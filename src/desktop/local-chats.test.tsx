@@ -187,6 +187,7 @@ import {
   localSelection,
   markLocalConversationRead,
   refreshChannel,
+  setChannels,
   setDiscordAccountFilter,
   setLocalSelection,
   touchLocalConversationActivity,
@@ -1319,7 +1320,7 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
       expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
       expect(
-        surface.getByText("On-demand only (default — stays on this device)")
+        surface.getByText("On-demand only (default; stays on this device)")
       ).toBeTruthy()
       expect(
         surface.getByText("Vault-encrypted cloud memory (opt-in)")
@@ -3052,5 +3053,65 @@ describe("Google Messages unified sidebar list", () => {
     } finally {
       window.dittoDesktop = prevDesktop
     }
+  })
+
+  it("shows reconnect state only for an invalidated Google Messages session while keeping Discord connected", async () => {
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: false,
+          configured: true,
+          loginPending: false,
+          reconnectRequired: true,
+          reconnectReason: "decryption_failed",
+          detail:
+            "Your saved Google Messages session could not be unlocked after this update. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected.",
+        },
+        rows: [],
+      },
+      discord: {
+        status: {
+          connected: true,
+          configured: true,
+          user: { id: "d-1", displayName: "Discord User", handle: "duser" },
+        },
+        rows: mockConversations,
+      },
+    })
+    setLocalSelection({ service: "googlemessages" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const view = render(() => (
+      <div>
+        <LocalChatRows provider="googlemessages" />
+        <LocalChatRows provider="discord" />
+        <LocalChatSurface surface={DummySurface} />
+      </div>
+    ))
+    flush()
+
+    // Google Messages sidebar & setup surface explicit reconnect state.
+    const gmDisconnected = view.getByTestId(
+      "googlemessages-sidebar-disconnected"
+    )
+    expect(gmDisconnected.getAttribute("data-reconnect-required")).toBe("true")
+    expect(gmDisconnected.textContent).toContain("Reconnect Google Messages")
+
+    const reconnectNotice = view.getByTestId("local-session-reconnect-notice")
+    expect(reconnectNotice.textContent).toContain("Reconnect Google Messages")
+    expect(reconnectNotice.textContent).toContain(
+      "Other connected chat apps are unaffected."
+    )
+    expect(
+      view.getByRole("button", { name: "Reconnect with Google" })
+    ).toBeTruthy()
+    expect(view.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+
+    // Sibling Discord stays connected and unaffected.
+    const discordHeader = view.getByTestId("discord-sidebar-header")
+    expect(discordHeader.textContent).toContain("Discord User · Connected")
+    expect(discordHeader.textContent).not.toContain("Reconnect Discord")
   })
 })

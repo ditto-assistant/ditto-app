@@ -67,6 +67,40 @@ vi.mock("@/hooks/usePeerTalk", () => ({
   useSendPeerTalkMessage: () => ({ mutate: mocks.mutate }),
 }))
 
+// The shared chat row needs the whole app's providers; the page's contract
+// is which rows it hands it, so record those.
+const chatRows = vi.hoisted(
+  () =>
+    [] as {
+      content?: string
+      isUser: boolean
+      isOptimistic?: boolean
+      respondingAgent?: { id: string; name: string } | null
+    }[]
+)
+vi.mock("@/components/chat-message/ChatMessage", () => ({
+  default: (props: {
+    content?: string
+    isUser: boolean
+    isOptimistic?: boolean
+    respondingAgent?: { id: string; name: string } | null
+  }) => {
+    chatRows.push(props)
+    return (
+      <div
+        data-testid="chat-message"
+        data-user={props.isUser ? "true" : "false"}
+      >
+        {props.content}
+      </div>
+    )
+  },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "me" }) }),
+}))
+vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => () => null }))
+
 const notifyError = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/errors", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -93,6 +127,15 @@ const sentMessage = (status: string) => ({
 })
 
 beforeEach(() => {
+  // The shared ChatScroller watches its content's size.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
   mocks.params = { handle: "@peyton" }
   mocks.agentQuery.data = undefined
   mocks.agentQuery.isSuccess = false
@@ -102,8 +145,12 @@ beforeEach(() => {
   mocks.mutate.mockReset()
   mocks.navigate.mockReset()
   notifyError.mockReset()
+  chatRows.length = 0
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function type(text: string) {
   const input = screen.getByPlaceholderText("Write a message")
@@ -172,6 +219,33 @@ describe("PeerTalk", () => {
     expect(screen.getByTestId("peer-talk-answering").textContent).toContain(
       "Travel agent is answering"
     )
+  })
+
+  it("renders the conversation with the shared chat rows", () => {
+    loaded()
+    mocks.messagesQuery.data = {
+      messages: [
+        sentMessage("delivered"),
+        {
+          ...sentMessage("delivered"),
+          message_id: "m-answer",
+          direction: "received",
+          body: "**Hi** there",
+        },
+      ],
+    }
+    render(() => <PeerTalk />)
+    flush()
+    const rows = screen.getAllByTestId("chat-message")
+    expect(rows.map((row) => row.dataset.user)).toEqual(["true", "false"])
+    expect(rows[1]!.textContent).toBe("**Hi** there")
+    // The agent's rows carry its own name, not the viewer's agent.
+    expect(chatRows.at(-1)?.respondingAgent).toEqual({
+      id: "agent_main",
+      name: "Travel agent",
+    })
+    // No bespoke send hint: the composer is the shared one.
+    expect(screen.queryByText(/Enter sends/)).toBeNull()
   })
 
   it("offers Add credits on peer_insufficient_credits and keeps the id for the retry", async () => {

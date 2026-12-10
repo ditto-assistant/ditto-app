@@ -43,8 +43,6 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
-import { useFeatures } from "@/hooks/useFeatures"
-import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 import type { JSX } from "@solidjs/web"
 
@@ -216,50 +214,34 @@ const DittoCodeTabContent: Component = () => {
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
   const keyStorageQuery = useUserKeyStorage()
-  // BYO harnesses (#1962) are gated behind multi_harness. When off, the backend
-  // forces every job to Ditto Code, so hide the default-harness picker entirely.
-  const featuresQuery = useFeatures()
   const { user } = useAuth()
   const client = useQueryClient()
   const [retainedKeys, setRetainedKeys] =
     createSignal<typeof keyStorageQuery.data>()
-  const [multiHarness, setMultiHarness] = createSignal(false)
   let retainedUID = user()?.uid
   createEffect(
     () => {
       const uid = user()?.uid
       void keyStorageQuery.dataUpdatedAt
-      void featuresQuery.dataUpdatedAt
       const denied =
         hasErrorStatus(keyStorageQuery.error, 401) ||
-        hasErrorStatus(keyStorageQuery.error, 403) ||
-        hasErrorStatus(featuresQuery.error, 401) ||
-        hasErrorStatus(featuresQuery.error, 403)
+        hasErrorStatus(keyStorageQuery.error, 403)
       const keys = uid
         ? client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
             "keyStorage",
             uid,
           ])
         : undefined
-      const flags = uid
-        ? client.getQueryData<NonNullable<typeof featuresQuery.data>>([
-            "features",
-            uid,
-          ])
-        : undefined
-      return { uid, denied, keys, flags }
+      return { uid, denied, keys }
     },
-    ({ uid, denied, keys, flags }) => {
+    ({ uid, denied, keys }) => {
       if (!uid || uid !== retainedUID || denied) {
         setRetainedKeys(undefined)
-        setMultiHarness(false)
         setSearch("")
       }
       retainedUID = uid
       if (!uid || denied) return
       if (keys !== undefined) setRetainedKeys(() => keys)
-      if (flags !== undefined)
-        setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
     }
   )
   // Raw provider ids with an enabled key, to gate BYO harness selection
@@ -385,103 +367,101 @@ const DittoCodeTabContent: Component = () => {
     <SettingsPage>
       <div class="settings-stack">
         <DittoCodeSettingsGroup title={t(msg("Defaults"))}>
-          <Show when={multiHarness()}>
-            <SettingsSection
-              title={t(msg("Default coding agent"))}
-              description={t(
-                msg(
-                  "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card."
-                )
-              )}
-              icon={Terminal}
-            >
-              <div class="flex flex-col gap-2">
-                <For each={HARNESSES}>
-                  {(h) => {
-                    const connected = () =>
-                      h.keyProvider === null ||
-                      enabledKeyProviders().has(h.keyProvider)
-                    const active = () =>
-                      (dittoCode.harness || HARNESS_DITTO_CODE) === h.id
-                    return (
-                      <div
+          <SettingsSection
+            title={t(msg("Default coding agent"))}
+            description={t(
+              msg(
+                "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card."
+              )
+            )}
+            icon={Terminal}
+          >
+            <div class="flex flex-col gap-2">
+              <For each={HARNESSES}>
+                {(h) => {
+                  const connected = () =>
+                    h.keyProvider === null ||
+                    enabledKeyProviders().has(h.keyProvider)
+                  const active = () =>
+                    (dittoCode.harness || HARNESS_DITTO_CODE) === h.id
+                  return (
+                    <div
+                      class={cn(
+                        "flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+                        active()
+                          ? "border-primary/50 bg-primary/5"
+                          : "bg-background/60"
+                      )}
+                    >
+                      {/* The label area selects the harness (only when the
+                        account is connected); an unconnected BYO harness
+                        routes the user to configure it instead of being inert. */}
+                      <button
+                        type="button"
+                        disabled={dittoCode.isPending || !connected()}
+                        onClick={() =>
+                          dittoCode.save({
+                            harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
+                          })
+                        }
                         class={cn(
-                          "flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
-                          active()
-                            ? "border-primary/50 bg-primary/5"
-                            : "bg-background/60"
+                          "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left",
+                          connected() ? "cursor-pointer" : "cursor-default"
                         )}
                       >
-                        {/* The label area selects the harness (only when the
-                          account is connected); an unconnected BYO harness
-                          routes the user to configure it instead of being inert. */}
-                        <button
-                          type="button"
-                          disabled={dittoCode.isPending || !connected()}
-                          onClick={() =>
-                            dittoCode.save({
-                              harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
-                            })
-                          }
-                          class={cn(
-                            "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left",
-                            connected() ? "cursor-pointer" : "cursor-default"
-                          )}
-                        >
-                          <div class="min-w-0">
-                            <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-                              {h.label}
-                              <Show when={h.id === HARNESS_DITTO_CODE}>
-                                <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                  <T>Free</T>
-                                </span>
-                              </Show>
-                            </div>
-                            <div class="truncate text-xs text-muted-foreground">
-                              {h.description}
-                            </div>
-                          </div>
-                        </button>
-                        <Show when={active()}>
-                          <Check class="h-4 w-4 shrink-0 text-primary" />
-                        </Show>
-                        <Show when={h.keyProvider && !connected()}>
-                          <div class="flex shrink-0 items-center gap-1.5">
-                            <Show when={h.keyDocsUrl}>
-                              <a
-                                href={h.keyDocsUrl!}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                                title={t(msg("Get a {{label}} API key"), {
-                                  label: h.label,
-                                })}
-                                aria-label={t(
-                                  msg("Get a {{label}} API key (opens docs)"),
-                                  { label: h.label }
-                                )}
-                              >
-                                <ExternalLink class="h-3.5 w-3.5" />
-                              </a>
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            {h.label}
+                            <Show when={h.id === HARNESS_DITTO_CODE}>
+                              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                <T>Free</T>
+                              </span>
                             </Show>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="h-7"
-                              onClick={openProviderKeys}
-                            >
-                              <KeyRound class="mr-1.5 h-3.5 w-3.5" />
-                              <T>Configure</T>
-                            </Button>
                           </div>
-                        </Show>
-                      </div>
-                    )
-                  }}
-                </For>
-              </div>
-            </SettingsSection>
-          </Show>
+                          <div class="truncate text-xs text-muted-foreground">
+                            {h.description}
+                          </div>
+                        </div>
+                      </button>
+                      <Show when={active()}>
+                        <Check class="h-4 w-4 shrink-0 text-primary" />
+                      </Show>
+                      <Show when={h.keyProvider && !connected()}>
+                        <div class="flex shrink-0 items-center gap-1.5">
+                          <Show when={h.keyDocsUrl}>
+                            <a
+                              href={h.keyDocsUrl!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                              title={t(msg("Get a {{label}} API key"), {
+                                label: h.label,
+                              })}
+                              aria-label={t(
+                                msg("Get a {{label}} API key (opens docs)"),
+                                { label: h.label }
+                              )}
+                            >
+                              <ExternalLink class="h-3.5 w-3.5" />
+                            </a>
+                          </Show>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-7"
+                            onClick={openProviderKeys}
+                          >
+                            <KeyRound class="mr-1.5 h-3.5 w-3.5" />
+                            <T>Configure</T>
+                          </Button>
+                        </div>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </SettingsSection>
           <SettingsSection
             title={t(msg("Model"))}
             description={t(

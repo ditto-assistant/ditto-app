@@ -5,28 +5,63 @@
  *   video-engine <command> <project-dir> [--manifest <path>] [--work <dir>]
  *                [--json] [command options]
  *   video-engine sim-snapshot|sim-control --sim-url <url> [--json] [options]
+ *   video-engine voices [--provider <id>] [--language <code>] [--key-file <path>] [--json]
  *
  * With --json, every child's output goes to stderr and stdout carries exactly
  * one JSON line: {ok: true, command, engineVersion, project, manifest, work,
  * result} or {ok: false, command, engineVersion, error: {code, message,
- * exitCode}}. Secrets (DITTO_TOKEN, ELEVENLABS_API_KEY) pass through the
- * environment only, never as arguments.
+ * exitCode}}. Secrets (DITTO_TOKEN, ELEVENLABS_API_KEY,
+ * GOOGLE_TTS_ACCESS_TOKEN) pass through the environment or --key-file only,
+ * never as arguments.
  */
 import { spawn } from "node:child_process"
-import { existsSync, readFileSync, realpathSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { constants as osConstants } from "node:os"
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { UnsafeTargetError } from "./atomic-write"
 import { chromiumInstalled } from "./chromium"
-import { inspect, InspectError } from "./inspect"
+import {
+  dittoRegistry,
+  FLAG_SOURCES,
+  FlagRegistryError,
+  type FlagRegistrySnapshot,
+  type FlagSource,
+  growthBookRegistry,
+  launchDarklyRegistry,
+  manifestFlags,
+} from "./flag-registry"
+import { builtMp4, inspect, InspectError } from "./inspect"
 import {
   mediaPaths,
   patchManifestFile,
   relativeFile,
   validateManifest,
 } from "./manifest-patch"
+import {
+  ASPECTS,
+  type Aspect,
+  ReframeError,
+  reframe,
+  thumbnail,
+} from "./reframe"
+import { perceptualDiff, PerceptualError, readTimeline } from "./perceptual"
+import { LOCATOR_FAILURE_FILE } from "./record-lib"
+import {
+  clearLocatorFailures,
+  cliStageRunner,
+  failedLocators,
+  rebuild,
+  RebuildError,
+  SLUG,
+} from "./rebuild"
 import { compileSceneFile, StepError } from "./scene-compile"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -79,7 +114,18 @@ const COMMANDS = {
     values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
   },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
-  qa: { flags: [], values: [] },
+  captions: { flags: [], values: ["--out"] },
+  qa: { flags: [], values: ["--flag-registry"] },
+  rebuild: {
+    flags: ["--dry-run", "--update-committed"],
+    values: ["--slug", "--sim-url", "--scenario", "--action-timeout"],
+    manifest: false,
+  },
+  "flag-registry": {
+    flags: [],
+    values: ["--source", "--file", "--out"],
+    required: ["--out"],
+  },
   "scene-compile": {
     flags: [],
     values: ["--scene", "--steps"],
@@ -111,6 +157,14 @@ const COMMANDS = {
     values: ["--at", "--out", "--max-bytes"],
     required: ["--at", "--out"],
   },
+  reframe: { flags: [], values: ["--aspect"], required: ["--aspect"] },
+  diff: { flags: [], values: ["--old"], required: ["--old"] },
+  thumbnail: { flags: [], values: ["--at"] },
+  voices: {
+    flags: [],
+    values: ["--provider", "--language", "--key-file"],
+    project: false,
+  },
 } as const satisfies Record<string, Spec>
 type Command = keyof typeof COMMANDS
 const spec = (c: Command): Spec => COMMANDS[c]
@@ -122,13 +176,25 @@ commands:
   chrome          browser frames -> <work>/chrome
   record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
-  qa              check the cut -> <work>/build/qa.json
+  captions        generate SRT -> <work>/out/<output>.srt [--out <file.srt>]
+  qa              check the cut -> <work>/build/qa.json   [--flag-registry <snapshot.json>]
+  rebuild         <repo-dir>: record, tts, chrome, build and qa every committed .ditto/videos/<slug>/
+                  against the repo's own [simulator]   [--slug a,b] [--dry-run] [--update-committed]
+                  [--sim-url <url>] [--scenario S] [--action-timeout <ms>]   (--work: the work root)
+  flag-registry   flag rollout snapshot for the audit    --out <file.json> [--source ditto|growthbook|launchdarkly] [--file <features.json>]
   scene-compile   steps -> <project-dir>/scenes/<scene>.ts   --scene <name> --steps <file.json>
   manifest-patch  RFC 6902 patch on the manifest     --patch <file.json>
   inspect         contact sheet of the cut           --at <1.5,3|scenes> --out <file.jpg> [--max-bytes N]
+  reframe         narrow cut following the cursor    --aspect <9:16|1:1>  -> <work>/out/<output>-9x16.mp4 + .srt
+  diff            old cut vs the built one, dHash per scene   --old <file.mp4>   -> {scenes, changed, markdown}
+  thumbnail       1280x720 and 720x1280 cover JPEGs  [--at <seconds>]    (default: the longest scene's midpoint)
 
   video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
   video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
+  video-engine voices       [--provider <id>] [--language <code>] [--key-file <path>]   voices per provider
+
+qa without --flag-registry fetches the snapshot from the manifest's flags.registry
+(ditto reads DITTO_TOKEN and DITTO_API_BASE) into <work>/build/flag-registry.json.
 
 --scenario opens every simulator page with ?scenario=S (letters, digits, - and _).
 
@@ -139,7 +205,9 @@ export class EngineError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly exitCode = 1
+    readonly exitCode = 1,
+    /** Structured detail for --json callers (error.details). */
+    readonly details?: unknown
   ) {
     super(message)
   }
@@ -206,6 +274,18 @@ export function parseArgs(argv: string[]): Args {
     )
   }
   if (
+    values["--provider"] !== undefined &&
+    !/^[a-z][a-z0-9_-]{0,31}$/.test(values["--provider"])
+  ) {
+    throw new EngineError("usage", "--provider must be a provider id", 2)
+  }
+  if (
+    values["--language"] !== undefined &&
+    !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(values["--language"])
+  ) {
+    throw new EngineError("usage", "--language must be a BCP-47 code", 2)
+  }
+  if (
     values["--scenario"] !== undefined &&
     !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(values["--scenario"])
   ) {
@@ -214,6 +294,19 @@ export function parseArgs(argv: string[]): Args {
       "--scenario must be letters, digits, - and _",
       2
     )
+  }
+  if (
+    values["--aspect"] !== undefined &&
+    !Object.hasOwn(ASPECTS, values["--aspect"])
+  ) {
+    throw new EngineError("usage", "--aspect must be 9:16 or 1:1", 2)
+  }
+  if (
+    command === "thumbnail" &&
+    values["--at"] !== undefined &&
+    !/^\d+(\.\d+)?$/.test(values["--at"])
+  ) {
+    throw new EngineError("usage", "--at must be a number of seconds", 2)
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
     throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
@@ -267,6 +360,91 @@ function run(
   })
 }
 
+/** Runs cmd and returns its stdout; stderr goes where run() sends it. */
+function capture(
+  cmd: string[],
+  json: boolean
+): Promise<{ code: number; stdout: string }> {
+  return new Promise((done, fail) => {
+    const child = spawn(cmd[0], cmd.slice(1), {
+      stdio: ["ignore", "pipe", json ? 2 : "inherit"],
+      env: process.env,
+    })
+    let stdout = ""
+    child.stdout?.setEncoding("utf8")
+    child.stdout?.on("data", (d: string) => (stdout += d))
+    child.on("error", fail)
+    child.on("close", (code, signal) =>
+      done({
+        code: code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1),
+        stdout,
+      })
+    )
+  })
+}
+
+export interface VoiceList {
+  providers: {
+    id: string
+    name: string
+    where: "local" | "proxy" | "byok"
+    available: boolean
+    voices: { id: string; name: string }[]
+    error?: string
+  }[]
+}
+
+/** voices without --json: one block per provider. */
+export function formatVoices(list: VoiceList): string {
+  return list.providers
+    .map((p) => {
+      const head = `${p.id} (${p.name}, ${p.where})`
+      if (!p.available) return `${head}: ${p.error ?? "unavailable"}`
+      const rows = p.voices.map((v) =>
+        v.name && v.name !== v.id ? `  ${v.id}  ${v.name}` : `  ${v.id}`
+      )
+      return [`${head}: ${p.voices.length} voice(s)`, ...rows].join("\n")
+    })
+    .join("\n\n")
+}
+
+async function executeVoices(a: Args): Promise<VoiceList> {
+  need("uv")
+  const opt = (flag: string) =>
+    a.values[flag] ? [flag, a.values[flag]] : ([] as string[])
+  const { code, stdout } = await capture(
+    [
+      ...PYTHON,
+      resolve(PY_DIR, "tts.py"),
+      "voices",
+      ...opt("--provider"),
+      ...opt("--language"),
+      ...opt("--key-file"),
+    ],
+    a.json
+  )
+  const line = stdout.trim().split("\n").pop() ?? ""
+  let list: VoiceList | null = null
+  try {
+    list = JSON.parse(line) as VoiceList
+  } catch {
+    list = null
+  }
+  if (code !== 0) {
+    const why = list?.providers?.find((p) => p.error)?.error
+    throw new EngineError(
+      code === 2 && why ? "voices_unavailable" : "step_failed",
+      why ?? `voices exited with code ${code}`,
+      code
+    )
+  }
+  if (!list || !Array.isArray(list.providers)) {
+    throw new EngineError("result_missing", "voices printed no voice list")
+  }
+  if (!a.json) console.log(formatVoices(list))
+  return list
+}
+
 function readJSON<T>(path: string): T {
   if (!existsSync(path)) {
     throw new EngineError(
@@ -279,8 +457,124 @@ function readJSON<T>(path: string): T {
 
 interface Manifest {
   output: string
+  slug?: string
   scenes?: { name: string }[]
   chrome?: Record<string, unknown>
+  flags?: unknown
+}
+
+/** The checkout a project lives in: the nearest parent with .git, else the project. */
+export function repoRootOf(project: string): string {
+  let dir = project
+  for (;;) {
+    if (existsSync(resolve(dir, ".git"))) return dir
+    const up = dirname(dir)
+    if (up === dir) return project
+    dir = up
+  }
+}
+
+/** Flags a recorded scene turned on by hand (record-lib's `flags` event). */
+function flagsSetByHand(work: string, m: Manifest): string[] {
+  const out = new Set<string>()
+  for (const { name } of m.scenes ?? []) {
+    const f = resolve(work, "rec", name, "events.json")
+    if (!existsSync(f)) continue
+    try {
+      const events = JSON.parse(readFileSync(f, "utf8")) as {
+        type?: string
+        data?: { flags?: Record<string, unknown> }
+      }[]
+      for (const e of events)
+        if (e?.type === "flags")
+          for (const [k, v] of Object.entries(e.data?.flags ?? {}))
+            if (v === true) out.add(k)
+    } catch {
+      // An unreadable event log is qa's to report.
+    }
+  }
+  return [...out]
+}
+
+/**
+ * The registry snapshot for the manifest's flags, from `source` (default: the
+ * manifest's flags.registry, else ditto). Throws FlagRegistryError.
+ */
+export async function flagRegistrySnapshot(
+  a: Args,
+  m: Manifest,
+  { source, file }: { source?: string; file?: string } = {},
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl?: typeof fetch
+): Promise<FlagRegistrySnapshot> {
+  const mf = manifestFlags(m)
+  const keys = [
+    ...new Set([
+      ...mf.used,
+      ...mf.overrides.map((o) => o.key),
+      ...flagsSetByHand(a.work, m),
+    ]),
+  ]
+  const src = (source ?? mf.registry.source) as FlagSource
+  if (!FLAG_SOURCES.includes(src))
+    throw new EngineError(
+      "usage",
+      `--source must be one of ${FLAG_SOURCES.join(", ")}`,
+      2
+    )
+  switch (src) {
+    case "ditto": {
+      const token = env.DITTO_TOKEN
+      if (!token)
+        throw new FlagRegistryError(
+          "the Ditto flag registry needs a signed-in token (DITTO_TOKEN)"
+        )
+      if (!keys.length)
+        return {
+          source: "ditto",
+          fetchedAt: new Date().toISOString(),
+          flags: [],
+        }
+      return dittoRegistry(keys, {
+        apiBase: env.DITTO_API_BASE || "https://api.heyditto.ai",
+        token,
+        fetchImpl,
+      })
+    }
+    case "growthbook": {
+      const root = repoRootOf(a.project)
+      const target = file
+        ? resolve(file)
+        : mf.registry.file
+          ? resolve(root, mf.registry.file)
+          : undefined
+      if (!target)
+        throw new FlagRegistryError(
+          "the GrowthBook registry needs flags.registry.file (or --file)"
+        )
+      // A manifest-named file stays inside the checkout.
+      if (!file && !insideDir(target, root))
+        throw new FlagRegistryError(
+          "flags.registry.file must stay inside the repository"
+        )
+      return growthBookRegistry(target, keys)
+    }
+    case "launchdarkly":
+      return launchDarklyRegistry(keys, {
+        project: mf.registry.project ?? "",
+        environment: mf.registry.environment ?? "production",
+      })
+  }
+}
+
+function insideDir(file: string, dir: string): boolean {
+  let real: string
+  try {
+    real = realpathSync(file)
+  } catch {
+    return resolve(file).startsWith(`${resolve(dir)}${sep}`)
+  }
+  return real.startsWith(`${realpathSync(dir)}${sep}`)
 }
 
 async function step(
@@ -295,6 +589,111 @@ async function step(
       `${a.command} exited with code ${code}`,
       code
     )
+  }
+}
+
+/**
+ * step() for record: when the recording fails and a scene wrote a locator
+ * failure, the error is `locator_failed` and names the locators
+ * (error.details.locatorFailures).
+ */
+async function stepWithLocators(
+  a: Args,
+  scenes: string[],
+  cmd: string[],
+  env?: Record<string, string>
+): Promise<void> {
+  try {
+    await step(a, cmd, env)
+  } catch (e) {
+    const failures = failedLocators(a.work, scenes, LOCATOR_FAILURE_FILE)
+    if (!(e instanceof EngineError) || !failures.length) throw e
+    const list = failures
+      .map((f) => `${f.scene}: ${f.action} ${f.locator}`)
+      .join("; ")
+    throw new EngineError(
+      "locator_failed",
+      `a scene's target no longer acts: ${list}`,
+      e.exitCode,
+      { locatorFailures: failures }
+    )
+  }
+}
+
+/** `rebuild`: <project-dir> is the repository; --work is the work root. */
+async function executeRebuild(a: Args): Promise<unknown> {
+  const slugs = a.values["--slug"]
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (slugs?.some((s) => !SLUG.test(s)))
+    throw new EngineError(
+      "usage",
+      "--slug must be video slugs (a-z, 0-9, -)",
+      2
+    )
+  const timeout = a.values["--action-timeout"]
+  if (
+    timeout !== undefined &&
+    (!/^[1-9][0-9]{2,5}$/.test(timeout) || Number(timeout) > 600_000)
+  )
+    throw new EngineError(
+      "usage",
+      "--action-timeout must be milliseconds from 100 to 600000",
+      2
+    )
+  if (a.flags.includes("--dry-run") && a.flags.includes("--update-committed"))
+    throw new EngineError(
+      "usage",
+      "--dry-run and --update-committed conflict",
+      2
+    )
+  const simUrl = a.values["--sim-url"]
+  if (simUrl !== undefined) {
+    let host = ""
+    try {
+      host = new URL(simUrl).hostname
+    } catch {}
+    if (host !== "127.0.0.1" && host !== "localhost")
+      throw new EngineError(
+        "usage",
+        "--sim-url must be on 127.0.0.1 or localhost",
+        2
+      )
+  }
+  if (
+    !existsSync(resolve(a.project, ".git")) &&
+    !existsSync(resolve(a.project, ".ditto"))
+  )
+    throw new EngineError("usage", `${a.project} is not a repository`, 2)
+  try {
+    const result = await rebuild({
+      repo: a.project,
+      slugs,
+      work: a.work === a.project ? undefined : a.work,
+      simUrl,
+      dryRun: a.flags.includes("--dry-run"),
+      updateCommitted: a.flags.includes("--update-committed"),
+      scenario: a.values["--scenario"],
+      actionTimeoutMs: timeout ? Number(timeout) : undefined,
+      runStage: cliStageRunner(resolve(SRC_DIR, "cli.ts")),
+    })
+    if (!result.ok) {
+      const failed = result.videos.filter((v) => !v.ok)
+      throw new EngineError(
+        "rebuild_failed",
+        failed
+          .map((v) => `${v.slug}: ${v.failedStage} failed: ${v.error}`)
+          .join("; "),
+        1,
+        result
+      )
+    }
+    return result
+  } catch (e) {
+    if (e instanceof RebuildError)
+      throw new EngineError(e.code, e.message, e.exitCode)
+    throw e
   }
 }
 
@@ -431,6 +830,11 @@ export function confinementErrors(
       e.includes("relative path inside") ||
       e === "the manifest must be a JSON object"
   )
+  // record.ts opens simRoute and each scene's route in the browser, so an
+  // off-app route is refused here, before any Chromium preflight, and never
+  // reaches a Desktop recording.
+  for (const e of validateManifest(m))
+    if (/^\/(simRoute|scenes\/\d+\/route) /.test(e)) errors.push(e)
   if (typeof m !== "object" || m === null || Array.isArray(m)) return errors
   const o = m as Record<string, unknown>
   const roots = [dirname(a.manifest), a.work]
@@ -456,6 +860,8 @@ function confineManifest(a: Args, m: Manifest) {
 }
 
 async function execute(a: Args): Promise<unknown> {
+  if (a.command === "voices") return executeVoices(a)
+  if (a.command === "rebuild") return executeRebuild(a)
   if (spec(a.command).project === false) return executeSim(a)
   if (a.command === "scene-compile") {
     try {
@@ -533,7 +939,9 @@ async function execute(a: Args): Promise<unknown> {
       ])
       return {
         dir: resolve(a.work, "chrome"),
-        variants: Object.keys(m.chrome ?? {}),
+        variants: Object.keys(m.chrome ?? {}).length
+          ? Object.keys(m.chrome ?? {})
+          : ["default"],
       }
     }
     case "record": {
@@ -559,20 +967,26 @@ async function execute(a: Args): Promise<unknown> {
       }
       await needChromium()
       const journal = a.values["--sim-journal"]
-      await step(a, [process.execPath, script, a.work], {
-        VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),
-        VIDEO_MANIFEST: a.manifest,
-        ...(simUrl ? { SIM_URL: simUrl } : {}),
-        ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
-        ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
-        ...(a.values["--scenario"]
-          ? { SIM_SCENARIO: a.values["--scenario"] }
-          : {}),
-      })
-      let events = 0
       const recorded = (m.scenes ?? []).filter(
         ({ name }) => !only?.length || only.includes(name)
       )
+      clearLocatorFailures(a.work, LOCATOR_FAILURE_FILE)
+      await stepWithLocators(
+        a,
+        recorded.map(({ name }) => name),
+        [process.execPath, script, a.work],
+        {
+          VIDEO_ENGINE_RECORD_LIB: resolve(SRC_DIR, "record-lib.ts"),
+          VIDEO_MANIFEST: a.manifest,
+          ...(simUrl ? { SIM_URL: simUrl } : {}),
+          ...(only?.length ? { VIDEO_SCENES: only.join(",") } : {}),
+          ...(journal ? { SIM_CONTROL_JOURNAL: resolve(journal) } : {}),
+          ...(a.values["--scenario"]
+            ? { SIM_SCENARIO: a.values["--scenario"] }
+            : {}),
+        }
+      )
+      let events = 0
       const scenes = recorded.map(({ name }) => {
         const dir = resolve(a.work, "rec", name)
         const f = readJSON<{ t0: number; end: number }>(
@@ -590,17 +1004,93 @@ async function execute(a: Args): Promise<unknown> {
       })
       const durationSec =
         Math.round(scenes.reduce((s, x) => s + x.durationSec, 0) * 1000) / 1000
-      return { scenes, durationSec, events }
+      return { scenes, durationSec, events, locatorFailures: [] }
     }
     case "build": {
       need("uv", "ffmpeg", "ffprobe")
       await step(a, py("build.py", ...a.flags))
       return readJSON(resolve(a.work, "build/result.json"))
     }
+    case "captions": {
+      need("uv")
+      const outPath = a.values["--out"]
+        ? resolve(a.values["--out"])
+        : resolve(
+            a.work,
+            "out",
+            `${basename(m.output).replace(/\.[^.]+$/, "")}.srt`
+          )
+      await step(a, py("captions.py", outPath))
+      if (!existsSync(outPath)) {
+        throw new EngineError(
+          "result_missing",
+          `expected captions at ${outPath}`
+        )
+      }
+      const srtText = readFileSync(outPath, "utf8")
+      const cueCount = srtText
+        .split(/\r?\n\r?\n/)
+        .map((block) => block.trim())
+        .filter(Boolean).length
+      return {
+        srt: outPath,
+        sizeBytes: Buffer.byteLength(srtText, "utf8"),
+        cueCount,
+      }
+    }
     case "qa": {
       need("uv", "ffmpeg", "ffprobe")
-      await step(a, py("qa.py"))
+      let registry = a.values["--flag-registry"]
+        ? resolve(a.values["--flag-registry"])
+        : undefined
+      if (
+        !registry &&
+        (manifestFlags(m).declared || flagsSetByHand(a.work, m).length)
+      ) {
+        // A registry that cannot be read is an audit issue, not a crash:
+        // the snapshot records why, and the audit fails.
+        let snapshot:
+          | FlagRegistrySnapshot
+          | { source: string; error: string; flags: [] }
+        try {
+          snapshot = await flagRegistrySnapshot(a, m)
+        } catch (e) {
+          if (!(e instanceof FlagRegistryError)) throw e
+          snapshot = {
+            source: manifestFlags(m).registry.source,
+            error: e.message,
+            flags: [],
+          }
+        }
+        mkdirSync(resolve(a.work, "build"), { recursive: true })
+        registry = resolve(a.work, "build/flag-registry.json")
+        writeFileSync(registry, `${JSON.stringify(snapshot, null, 1)}\n`)
+      }
+      await step(
+        a,
+        py("qa.py", ...(registry ? ["--flag-registry", registry] : []))
+      )
       return readJSON(resolve(a.work, "build/qa.json"))
+    }
+    case "flag-registry": {
+      let snapshot: FlagRegistrySnapshot
+      try {
+        snapshot = await flagRegistrySnapshot(a, m, {
+          source: a.values["--source"],
+          file: a.values["--file"],
+        })
+      } catch (e) {
+        if (e instanceof FlagRegistryError)
+          throw new EngineError("flag_registry_unavailable", e.message, 1)
+        throw e
+      }
+      const out = resolve(a.values["--out"])
+      writeFileSync(out, `${JSON.stringify(snapshot, null, 1)}\n`)
+      return {
+        file: out,
+        source: snapshot.source,
+        flags: snapshot.flags.length,
+      }
     }
     case "inspect": {
       need("ffmpeg", "ffprobe")
@@ -614,6 +1104,48 @@ async function execute(a: Args): Promise<unknown> {
         })
       } catch (e) {
         if (e instanceof InspectError)
+          throw new EngineError(e.code, e.message, e.exitCode)
+        throw e
+      }
+    }
+    case "diff": {
+      need("ffmpeg", "ffprobe")
+      const old = resolve(a.values["--old"])
+      if (!existsSync(old))
+        throw new EngineError("usage", `no file at ${old}`, 2)
+      try {
+        return perceptualDiff({
+          oldMp4: old,
+          newMp4: builtMp4(a.work, m),
+          timeline: readTimeline(a.work),
+          title: m.slug ?? basename(a.project),
+        })
+      } catch (e) {
+        if (e instanceof PerceptualError || e instanceof InspectError)
+          throw new EngineError(e.code, e.message, e.exitCode)
+        throw e
+      }
+    }
+    case "reframe":
+    case "thumbnail": {
+      need("ffmpeg", "ffprobe")
+      try {
+        return a.command === "reframe"
+          ? reframe({
+              work: a.work,
+              manifest: m,
+              aspect: a.values["--aspect"] as Aspect,
+            })
+          : thumbnail({
+              work: a.work,
+              manifest: m,
+              at:
+                a.values["--at"] === undefined
+                  ? undefined
+                  : Number(a.values["--at"]),
+            })
+      } catch (e) {
+        if (e instanceof ReframeError)
           throw new EngineError(e.code, e.message, e.exitCode)
         throw e
       }
@@ -639,7 +1171,9 @@ export async function main(argv: string[]): Promise<number> {
       const where =
         spec(a.command).project === false
           ? {}
-          : { project: a.project, manifest: a.manifest, work: a.work }
+          : a.command === "rebuild"
+            ? { project: a.project }
+            : { project: a.project, manifest: a.manifest, work: a.work }
       console.log(
         JSON.stringify({
           ok: true,
@@ -670,6 +1204,7 @@ export async function main(argv: string[]): Promise<number> {
             code: err.code,
             message: err.message,
             exitCode: err.exitCode,
+            ...(err.details === undefined ? {} : { details: err.details }),
           },
         })
       )

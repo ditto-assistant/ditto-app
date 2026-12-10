@@ -6,6 +6,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import {
   Check,
@@ -31,7 +32,8 @@ import {
   suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
-import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { FLAG_LOCAL_COMPUTERS, FLAG_MOBILE_CLOUD_BROWSER } from "@/api/features"
+import { MobileCloudBrowser } from "@/components/MobileCloudBrowser"
 import { ComputerHeaderPicker } from "@/components/computers/ComputerHeaderPicker"
 import {
   LocalComputerLiveView,
@@ -66,6 +68,7 @@ const WINDOW_SHADOW =
 
 export default function BrowserSurface() {
   const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
+  const mobileCloudBrowserEnabled = useFeature(FLAG_MOBILE_CLOUD_BROWSER)
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
   // A plain flag, not only the signal: a signal write is not visible to a
@@ -90,10 +93,26 @@ export default function BrowserSurface() {
   const [isCompactViewport, setIsCompactViewport] = createSignal(
     typeof window !== "undefined" && window.innerWidth < 768
   )
+  // Latch compact shell mode and mobile flag while a live viewSession is
+  // mounted so resizing across 768px or a background flag refresh never
+  // unmounts the iframe or replays a single-use view ticket.
+  const [sessionCompactViewport, setSessionCompactViewport] = createSignal(
+    typeof window !== "undefined" && window.innerWidth < 768
+  )
+  const [sessionMobileCloudBrowser, setSessionMobileCloudBrowser] =
+    createSignal(untrack(mobileCloudBrowserEnabled))
   const [isKeyboardOpen, setIsKeyboardOpen] = createSignal(
     typeof document !== "undefined" && softKeyboardOpen()
   )
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
+  createEffect(
+    () => ({ enabled: mobileCloudBrowserEnabled(), active: !!viewSession() }),
+    ({ enabled, active }) => {
+      if (!active) {
+        setSessionMobileCloudBrowser(enabled)
+      }
+    }
+  )
   const [tabs, setTabs] = createSignal<BrowserTab[]>([])
   const [selectedTabID, setSelectedTabID] = createSignal("")
   const [knownTabIDs, setKnownTabIDs] = createSignal(new Set<string>())
@@ -115,12 +134,15 @@ export default function BrowserSurface() {
   registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
   const [handingBack, setHandingBack] = createSignal(false)
+  const [mobileZoom, setMobileZoom] = createSignal(1)
+  const [mobilePanMode, setMobilePanMode] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const [localStreamState, setLocalStreamState] =
     createSignal<LocalStreamState>("connecting")
-  const pendingLocalComputerRequest = () => requestedLocalComputer?.()
-  const localComputer = () =>
-    localComputersEnabled() ? pendingLocalComputerRequest() : undefined
+  // Keep an already-requested local view rendered even if `local_computers`
+  // turns off mid-session; new local-view requests are gated at their entry
+  // points instead.
+  const localComputer = () => requestedLocalComputer?.()
   const activeComputerSessionID = () => {
     const req = requestedBrowserSession?.()
     if (req) return isDesktopBrowserSession(req) ? req.id : undefined
@@ -137,12 +159,17 @@ export default function BrowserSurface() {
     if (req) return isDesktopBrowserSession(req)
     return isDesktopBrowserSession(viewSession())
   }
+  const mobileCloudMode = () =>
+    sessionMobileCloudBrowser() &&
+    sessionCompactViewport() &&
+    !localComputer() &&
+    (!viewSession() || isDesktop())
   const session = createMemo(() => {
     const gen = generation()
     const seq = ++sessionRequestSeq
     // Never fall through to provisioning a cloud browser session when a local
     // Mac view was requested, even if the feature flag is off or turned off.
-    if (browserOpen?.() === false || pendingLocalComputerRequest()) {
+    if (browserOpen?.() === false || localComputer()) {
       return Promise.resolve({
         seq,
         value: undefined,
@@ -208,7 +235,7 @@ export default function BrowserSurface() {
   // connects, so say what is happening rather than showing an empty window.
   const startingComputer = () =>
     !minimized() &&
-    !pendingLocalComputerRequest() &&
+    !localComputer() &&
     browserOpen?.() !== false &&
     !viewSession() &&
     !connectionError()
@@ -230,8 +257,14 @@ export default function BrowserSurface() {
     clearTimeout(viewFrameStallTimer)
     viewFrameStallTimer = setTimeout(() => setViewFrameStalled(true), 20_000)
   }
-  createEffect(viewSession, () => {
+  createEffect(viewSession, (current) => {
     setViewFrameStalled(false)
+    setMobileZoom(1)
+    setMobilePanMode(false)
+    if (!current) {
+      setSessionCompactViewport(untrack(isCompactViewport))
+      setSessionMobileCloudBrowser(untrack(mobileCloudBrowserEnabled))
+    }
     return () => clearTimeout(viewFrameStallTimer)
   })
   const connectingDesktop = () =>
@@ -559,8 +592,6 @@ export default function BrowserSurface() {
   }
 
   const handleMessage = (event: MessageEvent) => {
-    const state = parseDesktopStateMessage(event.data)
-    if (!state) return
     const frame = liveViewFrame()
     const current = viewSession()
     if (!frame || !current || event.source !== frame.contentWindow) return
@@ -573,6 +604,22 @@ export default function BrowserSurface() {
       return
     }
     if (!allowedOrigins.has(event.origin)) return
+    if (
+      event.data &&
+      typeof event.data === "object" &&
+      (event.data as { type?: unknown }).type === "ditto-desktop-zoom"
+    ) {
+      const payload = event.data as { scale?: unknown; panMode?: unknown }
+      if (typeof payload.scale === "number" && Number.isFinite(payload.scale)) {
+        setMobileZoom(Math.min(3, Math.max(1, payload.scale)))
+      }
+      if (typeof payload.panMode === "boolean") {
+        setMobilePanMode(payload.panMode)
+      }
+      return
+    }
+    const state = parseDesktopStateMessage(event.data)
+    if (!state) return
     if (state === "expired") {
       // The single-use view ticket was already spent (a window restored or
       // remounted after its ticket was used or timed out). Mint a fresh one
@@ -612,7 +659,13 @@ export default function BrowserSurface() {
 
   onSettled(() => {
     window.addEventListener("message", handleMessage)
-    const syncViewport = () => setIsCompactViewport(window.innerWidth < 768)
+    const syncViewport = () => {
+      const compact = window.innerWidth < 768
+      setIsCompactViewport(compact)
+      if (!untrack(viewSession)) {
+        setSessionCompactViewport(compact)
+      }
+    }
     syncViewport()
     window.addEventListener("resize", syncViewport)
     const syncKeyboard = () => setIsKeyboardOpen(softKeyboardOpen())
@@ -637,7 +690,54 @@ export default function BrowserSurface() {
     window.removeEventListener("message", handleMessage)
   })
 
-  const viewURL = (value: BrowserSession) => browserViewURL(value.viewUrl)
+  // Pin the mobile query flag per mounted viewSession via untrack so crossing
+  // the compact viewport breakpoint or toggling the flag mid-session does not
+  // mutate iframe src and replay a single-use view ticket.
+  const viewURL = (value: BrowserSession) =>
+    browserViewURL(value.viewUrl, {
+      mobile: untrack(
+        () => sessionMobileCloudBrowser() && sessionCompactViewport()
+      ),
+    })
+
+  // Desktop sessions serve Ditto's embedded noVNC viewer directly from the
+  // Ditto API origin (unlike Browserbase sessions), so the viewURL origin is
+  // the iframe's actual document origin for postMessage controls.
+  const postDesktopControl = (payload: Record<string, unknown>) => {
+    const frame = liveViewFrame()
+    const current = viewSession()
+    if (!frame?.contentWindow || !current) return
+    let targetOrigin = window.location.origin
+    try {
+      targetOrigin = new URL(viewURL(current), window.location.origin).origin
+    } catch {
+      // Fall back to current origin for relative test URLs.
+    }
+    frame.contentWindow.postMessage(
+      { type: "ditto-desktop-control", ...payload },
+      targetOrigin
+    )
+  }
+
+  const setZoomLevel = (nextScale: number) => {
+    const clamped = Math.round(Math.min(3, Math.max(1, nextScale)) * 100) / 100
+    setMobileZoom(clamped)
+    if (clamped <= 1.01) setMobilePanMode(false)
+    postDesktopControl({ action: "set-zoom", scale: clamped })
+  }
+
+  const resetZoomLevel = () => {
+    setMobileZoom(1)
+    setMobilePanMode(false)
+    postDesktopControl({ action: "reset-zoom" })
+  }
+
+  const togglePanMode = () => {
+    if (mobileZoom() <= 1.01) return
+    const next = !mobilePanMode()
+    setMobilePanMode(next)
+    postDesktopControl({ action: "set-pan-mode", enabled: next })
+  }
 
   const iframeAllow = () => {
     const origins = new Set<string>(["https://www.browserbase.com"])
@@ -709,12 +809,21 @@ export default function BrowserSurface() {
 
   const windowStyle = (): JSX.CSSProperties => {
     const shadow = { "box-shadow": WINDOW_SHADOW }
+    if (mobileCloudMode() && !minimized()) {
+      return {
+        inset: "0",
+        width: "auto",
+        height: "auto",
+        "padding-top": "env(safe-area-inset-top, 0px)",
+        "padding-bottom": "env(safe-area-inset-bottom, 0px)",
+      }
+    }
     // Minimized wins: maximizing and then minimizing used to leave a full-bleed
     // empty shell, because the maximized inset ignored the collapse.
     if (maximized() && !minimized()) {
       return { ...shadow, inset: "1rem", width: "auto", height: "auto" }
     }
-    const current = position()
+    const current = mobileCloudMode() ? undefined : position()
     const dockTop =
       !current && (isKeyboardOpen() || (minimized() && isCompactViewport()))
     return {
@@ -779,339 +888,472 @@ export default function BrowserSurface() {
   return (
     <section
       class={[
-        "fixed z-[90] flex min-h-9 min-w-56 flex-col overflow-hidden rounded-xl bg-background ring-1 ring-foreground/10",
-        { resize: !maximized() && !minimized() },
+        "fixed z-[90] flex min-h-9 min-w-56 flex-col overflow-hidden bg-background",
+        mobileCloudMode() && !minimized()
+          ? "rounded-none ring-0"
+          : "rounded-xl ring-1 ring-foreground/10",
+        { resize: !mobileCloudMode() && !maximized() && !minimized() },
       ]}
       style={windowStyle()}
       data-main-surface="browser"
       aria-label="Remote browser"
     >
-      {/* One rail carries the window: drag anywhere, tabs when there is a
-          choice to make, controls on the right. It has to stay visible — the
-          live view is a cross-origin iframe, so the page never sees a hover
-          over it. */}
-      <div
-        class="flex h-9 shrink-0 cursor-move select-none items-center gap-1 pl-2 pr-1"
-        onPointerDown={startDrag}
+      <Show
+        when={!mobileCloudMode()}
+        fallback={
+          <>
+            <Show when={minimized()}>
+              <div class="flex h-9 shrink-0 select-none items-center gap-1 pl-2 pr-1">
+                <button
+                  type="button"
+                  class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  onClick={() => setMinimized(false)}
+                >
+                  <span class={desktopStatusDotClass()} aria-hidden="true" />
+                  <span class="truncate text-xs text-muted-foreground">
+                    {pageLabel()}
+                  </span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-7 text-muted-foreground"
+                  aria-label="Restore browser"
+                  onClick={() => setMinimized(false)}
+                >
+                  <Maximize2 size={14} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-7 text-muted-foreground"
+                  aria-label="Close browser"
+                  onClick={closeBrowser}
+                >
+                  <X size={15} />
+                </Button>
+              </div>
+            </Show>
+            <div
+              class="min-h-0 flex-1 flex-col"
+              style={{ display: minimized() ? "none" : "flex" }}
+            >
+              <MobileCloudBrowser
+                session={viewSession}
+                sessionScope={sessionScope}
+                tabs={tabs}
+                selectedTabID={selectedTabID}
+                switchingTab={switchingTab}
+                onSwitchTab={(tabID) => switchToTab(tabID)}
+                statusDotClass={desktopStatusDotClass}
+                egress={activeEgress}
+                streamState={streamState}
+                disconnected={disconnected}
+                connectionError={connectionError}
+                startingComputer={startingComputer}
+                startingSeconds={startingSeconds}
+                handingBack={handingBack}
+                zoom={mobileZoom}
+                panMode={mobilePanMode}
+                onSetZoom={setZoomLevel}
+                onResetZoom={resetZoomLevel}
+                onTogglePanMode={togglePanMode}
+                onPaste={() => void pasteClipboard()}
+                onCopy={() => void copySelection()}
+                onHandBack={() => void handBackToDitto()}
+                onRetry={retry}
+                onMinimize={() => setMinimized(true)}
+                onClose={closeBrowser}
+                streamSlot={
+                  <Show when={viewSession()} keyed>
+                    {(value) => (
+                      <div
+                        id="remote-browser-panel"
+                        class="relative h-full w-full"
+                        role="tabpanel"
+                      >
+                        <iframe
+                          ref={setLiveViewFrame}
+                          class="h-full w-full border-0 bg-black"
+                          src={viewURL(value)}
+                          title="Remote computer desktop"
+                          allow={iframeAllow()}
+                          onLoad={armViewFrameFallback}
+                        />
+                        <Show when={connectingDesktop()}>
+                          <div
+                            class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 text-center text-white"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            <Loader2
+                              size={24}
+                              class="animate-spin opacity-80"
+                            />
+                            <div class="text-sm">
+                              Connecting to the desktop...
+                            </div>
+                          </div>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+                }
+              />
+            </div>
+          </>
+        }
       >
-        <Show
-          when={showTabStrip()}
-          fallback={
-            <div class="flex min-w-0 flex-1 items-center gap-2">
-              <Show
-                when={minimized()}
-                fallback={
-                  <Show
-                    when={isDesktop()}
-                    fallback={
-                      <Show when={localComputersEnabled()}>
+        {/* One rail carries the window: drag anywhere, tabs when there is a
+            choice to make, controls on the right. It has to stay visible because
+            the live view is a cross-origin iframe, so the page never sees a hover
+            over it. */}
+        <div
+          class="flex h-9 shrink-0 cursor-move select-none items-center gap-1 pl-2 pr-1"
+          onPointerDown={startDrag}
+        >
+          <Show
+            when={showTabStrip()}
+            fallback={
+              <div class="flex min-w-0 flex-1 items-center gap-2">
+                <Show
+                  when={minimized()}
+                  fallback={
+                    <Show
+                      when={isDesktop()}
+                      fallback={
+                        <Show
+                          when={localComputersEnabled()}
+                          fallback={
+                            <Show when={localComputer()}>
+                              {(req) => (
+                                <>
+                                  <span
+                                    class={desktopStatusDotClass()}
+                                    aria-hidden="true"
+                                  />
+                                  <span class="truncate text-xs font-medium text-foreground/90">
+                                    {req().computerName || "Local Mac"}
+                                  </span>
+                                </>
+                              )}
+                            </Show>
+                          }
+                        >
+                          <ComputerHeaderPicker
+                            streamStatusDotClass={desktopStatusDotClass()}
+                          />
+                        </Show>
+                      }
+                    >
+                      <Show
+                        when={localComputersEnabled()}
+                        fallback={
+                          <>
+                            <span
+                              class={desktopStatusDotClass()}
+                              aria-hidden="true"
+                            />
+                            <span class="truncate text-xs font-medium text-foreground/90">
+                              Live computer
+                            </span>
+                          </>
+                        }
+                      >
                         <ComputerHeaderPicker
                           streamStatusDotClass={desktopStatusDotClass()}
                         />
                       </Show>
-                    }
-                  >
-                    <Show
-                      when={localComputersEnabled()}
-                      fallback={
-                        <>
-                          <span
-                            class={desktopStatusDotClass()}
-                            aria-hidden="true"
-                          />
-                          <span class="truncate text-xs font-medium text-foreground/90">
-                            Live computer
-                          </span>
-                        </>
-                      }
-                    >
-                      <ComputerHeaderPicker
-                        streamStatusDotClass={desktopStatusDotClass()}
-                      />
-                    </Show>
-                    <Show when={activeEgress()?.mode === "desktop"}>
-                      <span
-                        class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
-                        data-testid="browser-egress-badge"
-                        title="Web traffic is routing through your Ditto Desktop network"
+                      <Show when={activeEgress()?.mode === "desktop"}>
+                        <span
+                          class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                          data-testid="browser-egress-badge"
+                          title="Web traffic is routing through your Ditto Desktop network"
+                        >
+                          Via Desktop
+                        </span>
+                      </Show>
+                      <Show
+                        when={
+                          activeEgress()?.mode === "cloud" &&
+                          activeEgress()?.fallback
+                        }
                       >
-                        Via Desktop
-                      </span>
+                        <span
+                          class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                          data-testid="browser-egress-badge"
+                          title="Ditto Desktop disconnected; using standard cloud egress"
+                        >
+                          Cloud egress
+                        </span>
+                      </Show>
+                      <Show when={desktopHeaderLabel()}>
+                        <span class="truncate text-xs text-muted-foreground">
+                          {desktopHeaderLabel()}
+                        </span>
+                      </Show>
                     </Show>
-                    <Show
-                      when={
-                        activeEgress()?.mode === "cloud" &&
-                        activeEgress()?.fallback
-                      }
-                    >
-                      <span
-                        class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                        data-testid="browser-egress-badge"
-                        title="Ditto Desktop disconnected; using standard cloud egress"
-                      >
-                        Cloud egress
-                      </span>
-                    </Show>
-                    <Show when={desktopHeaderLabel()}>
-                      <span class="truncate text-xs text-muted-foreground">
-                        {desktopHeaderLabel()}
-                      </span>
-                    </Show>
-                  </Show>
-                }
-              >
-                <Monitor size={14} class="shrink-0 text-muted-foreground" />
-                <span class="truncate text-xs text-muted-foreground">
-                  {pageLabel()}
-                </span>
-              </Show>
-            </div>
-          }
-        >
-          <div
-            class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-            aria-label="Browser tabs"
-            role="tablist"
-          >
-            <For each={tabs()}>
-              {(tab) => (
-                <button
-                  type="button"
-                  id={`browser-tab-${tab.id}`}
-                  role="tab"
-                  aria-selected={tab.id === selectedTabID() ? "true" : "false"}
-                  aria-controls="remote-browser-panel"
-                  class={[
-                    "max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none",
-                    {
-                      "bg-muted text-foreground": tab.id === selectedTabID(),
-                      "text-muted-foreground": tab.id !== selectedTabID(),
-                    },
-                  ]}
-                  disabled={switchingTab()}
-                  onClick={() => switchToTab(tab.id)}
-                  title={tab.url}
+                  }
                 >
-                  {tab.title || tab.url}
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
-        <div class="flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none">
-          <Show
-            when={
-              !minimized() && !localComputer() && viewSession() && isDesktop()
+                  <Monitor size={14} class="shrink-0 text-muted-foreground" />
+                  <span class="truncate text-xs text-muted-foreground">
+                    {pageLabel()}
+                  </span>
+                </Show>
+              </div>
             }
           >
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 gap-1 px-2 text-xs text-current"
-              aria-label={
-                handingBack()
-                  ? "Saving session and handing control back to Ditto"
-                  : "Save session and hand control back to Ditto"
-              }
-              aria-busy={handingBack() ? "true" : undefined}
-              title={
-                handingBack()
-                  ? "Saving session…"
-                  : "Save session and hand control back to Ditto"
-              }
-              disabled={handingBack()}
-              onClick={handBackToDitto}
+            <div
+              class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              aria-label="Browser tabs"
+              role="tablist"
             >
-              <Show when={handingBack()} fallback={<Check size={14} />}>
-                <Loader2 size={14} class="animate-spin" />
-              </Show>
-              {handingBack() ? "Saving…" : "Hand back"}
-            </Button>
+              <For each={tabs()}>
+                {(tab) => (
+                  <button
+                    type="button"
+                    id={`browser-tab-${tab.id}`}
+                    role="tab"
+                    aria-selected={
+                      tab.id === selectedTabID() ? "true" : "false"
+                    }
+                    aria-controls="remote-browser-panel"
+                    class={[
+                      "max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none",
+                      {
+                        "bg-muted text-foreground": tab.id === selectedTabID(),
+                        "text-muted-foreground": tab.id !== selectedTabID(),
+                      },
+                    ]}
+                    disabled={switchingTab()}
+                    onClick={() => switchToTab(tab.id)}
+                    title={tab.url}
+                  >
+                    {tab.title || tab.url}
+                  </button>
+                )}
+              </For>
+            </div>
           </Show>
-          <Show when={!minimized() && !localComputer() && viewSession()}>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 gap-1 px-2 text-xs text-current"
-              aria-label="Paste from clipboard into remote browser"
-              title="Paste from clipboard"
-              onClick={pasteClipboard}
+          <div class="flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none">
+            <Show
+              when={
+                !minimized() && !localComputer() && viewSession() && isDesktop()
+              }
             >
-              <ClipboardPaste size={14} />
-              Paste
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 gap-1 px-2 text-xs text-current"
-              aria-label="Copy selected remote browser text"
-              title="Copy selected text"
-              onClick={copySelection}
-            >
-              <Clipboard size={14} />
-              Copy
-            </Button>
-          </Show>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-7 text-current"
-            aria-label={minimized() ? "Restore browser" : "Minimize browser"}
-            onClick={() => setMinimized((value) => !value)}
-          >
-            <Minus size={14} />
-          </Button>
-          <Show when={!minimized()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 gap-1 px-2 text-xs text-current"
+                aria-label={
+                  handingBack()
+                    ? "Saving session and handing control back to Ditto"
+                    : "Save session and hand control back to Ditto"
+                }
+                aria-busy={handingBack() ? "true" : undefined}
+                title={
+                  handingBack()
+                    ? "Saving session…"
+                    : "Save session and hand control back to Ditto"
+                }
+                disabled={handingBack()}
+                onClick={handBackToDitto}
+              >
+                <Show when={handingBack()} fallback={<Check size={14} />}>
+                  <Loader2 size={14} class="animate-spin" />
+                </Show>
+                {handingBack() ? "Saving…" : "Hand back"}
+              </Button>
+            </Show>
+            <Show when={!minimized() && !localComputer() && viewSession()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 gap-1 px-2 text-xs text-current"
+                aria-label="Paste from clipboard into remote browser"
+                title="Paste from clipboard"
+                onClick={pasteClipboard}
+              >
+                <ClipboardPaste size={14} />
+                Paste
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 gap-1 px-2 text-xs text-current"
+                aria-label="Copy selected remote browser text"
+                title="Copy selected text"
+                onClick={copySelection}
+              >
+                <Clipboard size={14} />
+                Copy
+              </Button>
+            </Show>
             <Button
               variant="ghost"
               size="icon"
               class="size-7 text-current"
-              aria-label={
-                maximized() ? "Restore browser window" : "Maximize browser"
-              }
-              onClick={() => setMaximized((value) => !value)}
+              aria-label={minimized() ? "Restore browser" : "Minimize browser"}
+              onClick={() => setMinimized((value) => !value)}
             >
-              <Show when={maximized()} fallback={<Maximize2 size={14} />}>
-                <Minimize2 size={14} />
-              </Show>
+              <Minus size={14} />
             </Button>
-          </Show>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-7 text-current"
-            aria-label="Close browser"
-            onClick={closeBrowser}
-          >
-            <X size={15} />
-          </Button>
+            <Show when={!minimized()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="size-7 text-current"
+                aria-label={
+                  maximized() ? "Restore browser window" : "Maximize browser"
+                }
+                onClick={() => setMaximized((value) => !value)}
+              >
+                <Show when={maximized()} fallback={<Maximize2 size={14} />}>
+                  <Minimize2 size={14} />
+                </Show>
+              </Button>
+            </Show>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-7 text-current"
+              aria-label="Close browser"
+              onClick={closeBrowser}
+            >
+              <X size={15} />
+            </Button>
+          </div>
         </div>
-      </div>
 
-      <Show when={localComputer()} keyed>
-        {(req) => (
+        <Show when={localComputer()} keyed>
+          {(req) => (
+            <div
+              id="local-computer-panel"
+              class="relative min-h-0 flex-1"
+              style={{ display: minimized() ? "none" : undefined }}
+              role="region"
+              aria-label={`${req.computerName || "Local Mac"} live view`}
+            >
+              <LocalComputerLiveView
+                computerId={req.computerId}
+                computerName={req.computerName}
+                focusTarget={req.focusTarget}
+                minimized={minimized()}
+                onStateChange={({ streamState: next }) =>
+                  setLocalStreamState(next)
+                }
+              />
+            </div>
+          )}
+        </Show>
+
+        <Show
+          when={
+            !minimized() &&
+            !localComputer() &&
+            (streamState() === "recovering" || streamState() === "reconnecting")
+          }
+        >
           <div
-            id="local-computer-panel"
-            class="relative min-h-0 flex-1"
-            style={{ display: minimized() ? "none" : undefined }}
+            class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+            role="status"
           >
-            <LocalComputerLiveView
-              computerId={req.computerId}
-              computerName={req.computerName}
-              focusTarget={req.focusTarget}
-              minimized={minimized()}
-              onStateChange={({ streamState: next }) =>
-                setLocalStreamState(next)
+            <Loader2 size={13} class="shrink-0 animate-spin" />
+            <span>
+              {streamState() === "recovering"
+                ? "Switching to a healthy computer… Your session is safe."
+                : "Reconnecting to live computer… Your session is safe."}
+            </span>
+          </div>
+        </Show>
+
+        <Show when={!minimized() && !localComputer() && disconnected()}>
+          <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
+            <span>The live view disconnected. Your session is saved.</span>
+            <Button variant="outline" size="sm" class="h-7" onClick={retry}>
+              Reconnect
+            </Button>
+          </div>
+        </Show>
+
+        <Show when={!minimized() && !localComputer() && connectionError()}>
+          <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            <Monitor size={28} class="text-muted-foreground" />
+            <div>
+              <div class="font-medium">
+                {isDesktop()
+                  ? "Couldn’t open the remote computer"
+                  : "Couldn’t open the remote browser"}
+              </div>
+              <div class="mt-1 text-sm text-muted-foreground">
+                Your saved session is safe. Try reconnecting.
+              </div>
+            </div>
+            <Button onClick={retry}>Try again</Button>
+          </div>
+        </Show>
+
+        <Show when={startingComputer()}>
+          <div
+            class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+            role="status"
+            aria-live="polite"
+          >
+            <Loader2 size={28} class="animate-spin text-muted-foreground" />
+            <div>
+              <div class="font-medium">
+                {isDesktop()
+                  ? "Starting your computer…"
+                  : "Opening the browser…"}
+              </div>
+              <div class="mt-1 text-sm text-muted-foreground tabular-nums">
+                {startingSeconds()}s · a fresh computer can take up to a minute
+              </div>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={!localComputer() ? viewSession() : undefined} keyed>
+          {(value) => (
+            <div
+              id="remote-browser-panel"
+              class="relative min-h-0 flex-1"
+              style={{ display: minimized() ? "none" : undefined }}
+              role="tabpanel"
+              aria-labelledby={
+                showTabStrip() && selectedTabID()
+                  ? `browser-tab-${selectedTabID()}`
+                  : undefined
               }
-            />
-          </div>
-        )}
-      </Show>
-
-      <Show
-        when={
-          !minimized() &&
-          !localComputer() &&
-          (streamState() === "recovering" || streamState() === "reconnecting")
-        }
-      >
-        <div
-          class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
-          role="status"
-        >
-          <Loader2 size={13} class="shrink-0 animate-spin" />
-          <span>
-            {streamState() === "recovering"
-              ? "Switching to a healthy computer… Your session is safe."
-              : "Reconnecting to live computer… Your session is safe."}
-          </span>
-        </div>
-      </Show>
-
-      <Show when={!minimized() && !localComputer() && disconnected()}>
-        <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
-          <span>The live view disconnected. Your session is saved.</span>
-          <Button variant="outline" size="sm" class="h-7" onClick={retry}>
-            Reconnect
-          </Button>
-        </div>
-      </Show>
-
-      <Show when={!minimized() && !localComputer() && connectionError()}>
-        <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <Monitor size={28} class="text-muted-foreground" />
-          <div>
-            <div class="font-medium">
-              {isDesktop()
-                ? "Couldn’t open the remote computer"
-                : "Couldn’t open the remote browser"}
-            </div>
-            <div class="mt-1 text-sm text-muted-foreground">
-              Your saved session is safe. Try reconnecting.
-            </div>
-          </div>
-          <Button onClick={retry}>Try again</Button>
-        </div>
-      </Show>
-
-      <Show when={startingComputer()}>
-        <div
-          class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
-          role="status"
-          aria-live="polite"
-        >
-          <Loader2 size={28} class="animate-spin text-muted-foreground" />
-          <div>
-            <div class="font-medium">
-              {isDesktop() ? "Starting your computer…" : "Opening the browser…"}
-            </div>
-            <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-              {startingSeconds()}s · a fresh computer can take up to a minute
-            </div>
-          </div>
-        </div>
-      </Show>
-
-      <Show when={!localComputer() ? viewSession() : undefined} keyed>
-        {(value) => (
-          <div
-            id="remote-browser-panel"
-            class="relative min-h-0 flex-1"
-            style={{ display: minimized() ? "none" : undefined }}
-            role="tabpanel"
-            aria-labelledby={
-              showTabStrip() && selectedTabID()
-                ? `browser-tab-${selectedTabID()}`
-                : undefined
-            }
-          >
-            {/* The ticket URL redirects from our API origin to Browserbase's
+            >
+              {/* The ticket URL redirects from our API origin to Browserbase's
                 www origin. Use the exact origin: Chromium does not grant the
                 redirected frame clipboard access with the wildcard here. */}
-            <iframe
-              ref={setLiveViewFrame}
-              class="h-full w-full border-0 bg-black"
-              src={viewURL(value)}
-              title={
-                isDesktop()
-                  ? "Remote computer desktop"
-                  : "Remote browser control"
-              }
-              allow={iframeAllow()}
-              onLoad={armViewFrameFallback}
-            />
-            <Show when={connectingDesktop()}>
-              <div
-                class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 text-center text-white"
-                role="status"
-                aria-live="polite"
-              >
-                <Loader2 size={24} class="animate-spin opacity-80" />
-                <div class="text-sm">Connecting to the desktop…</div>
-              </div>
-            </Show>
-          </div>
-        )}
+              <iframe
+                ref={setLiveViewFrame}
+                class="h-full w-full border-0 bg-black"
+                src={viewURL(value)}
+                title={
+                  isDesktop()
+                    ? "Remote computer desktop"
+                    : "Remote browser control"
+                }
+                allow={iframeAllow()}
+                onLoad={armViewFrameFallback}
+              />
+              <Show when={connectingDesktop()}>
+                <div
+                  class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 text-center text-white"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Loader2 size={24} class="animate-spin opacity-80" />
+                  <div class="text-sm">Connecting to the desktop…</div>
+                </div>
+              </Show>
+            </div>
+          )}
+        </Show>
       </Show>
     </section>
   )

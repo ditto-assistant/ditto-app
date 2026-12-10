@@ -24,6 +24,9 @@ export interface ElevenLabsRealtimeConfig {
   audioFormat?: string
   commitStrategy?: RealtimeCommitStrategy
   languageCode?: string
+  /** Other languages the speaker may use; with languageCode, detection is
+   * limited to these (ElevenLabs `secondary_languages`). */
+  secondaryLanguages?: readonly string[]
   connectTimeoutMs?: number
   maxBufferedChunks?: number
   createSocket?: RealtimeSocketFactory
@@ -88,6 +91,7 @@ export function buildElevenLabsRealtimeUrl(
     | "audioFormat"
     | "commitStrategy"
     | "languageCode"
+    | "secondaryLanguages"
   >
 ): string {
   const base = config.wsUrl || ELEVENLABS_REALTIME_WS_URL
@@ -110,6 +114,11 @@ export function buildElevenLabsRealtimeUrl(
   url.searchParams.set("commit_strategy", config.commitStrategy || "vad")
   if (config.languageCode) {
     url.searchParams.set("language_code", config.languageCode)
+    for (const lang of config.secondaryLanguages ?? []) {
+      if (lang !== config.languageCode) {
+        url.searchParams.append("secondary_languages", lang)
+      }
+    }
   }
   return url.toString()
 }

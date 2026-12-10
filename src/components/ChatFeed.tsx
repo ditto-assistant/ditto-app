@@ -87,10 +87,8 @@ import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_AGENT_GROUP_CHATS,
-  FLAG_CHAT_CONNECTORS,
+  FLAG_COLLAPSE_CROSS_AGENT_MESSAGES,
   FLAG_FOLD_THREADS,
-  FLAG_GEN_UI,
-  FLAG_NOTIFICATIONS,
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
 } from "@/api/features"
@@ -98,6 +96,7 @@ import { ConversationStartMarker } from "@/components/chat/ConversationStartMark
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
 import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
+import { OlderHistoryErrorRow } from "@/components/chat/OlderHistoryErrorRow"
 import {
   FoldedThreadBackBar,
   FoldedThreadPill,
@@ -155,6 +154,15 @@ import {
 } from "@/lib/agentActivityNote"
 import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
+import { CrossAgentReplyPreview } from "./chat-message/CrossAgentReplyPreview"
+import {
+  type CrossAgentCollapseState,
+  crossAgentReplyPreviewText,
+  resolveActiveHostAgentId,
+  settleCrossAgentCollapse,
+  shouldCollapseCrossAgentReply,
+} from "@/lib/crossAgentReply"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import {
   agentActivityGroups,
   agentActivityMemberHidden,
@@ -209,7 +217,7 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   type ChatScrollController,
   planPendingMessageSlide,
@@ -316,7 +324,12 @@ import {
   createChatFeedModeration,
 } from "./ChatFeed/queryProjections"
 import type { JSX } from "@solidjs/web"
-import { notifyError } from "@/lib/errors"
+import {
+  isRequestCancelledError,
+  notifyError,
+  type UserFacingError,
+} from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -380,8 +393,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
-  const featuresQuery = useFeatures()
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
   const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
   createEffect(
     () => groupChatsEnabled(),
@@ -416,15 +427,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const workflowSuggestionsEnabled = useFeature(
     FLAG_WORKFLOW_INLINE_SUGGESTIONS
   )
+  const collapseCrossAgentMessagesEnabled = useFeature(
+    FLAG_COLLAPSE_CROSS_AGENT_MESSAGES
+  )
   const cardCollectorMountedAt = Date.now()
-  const hasGenUICardSurface = () => genUIEnabled()
-  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
-  // The full-screen Notifications pane serves BOTH features, so it must render
-  // whenever either can put something in it. Gating it on gen_ui alone left the
-  // durable-inbox user with a working bell and popover whose "View all" opened
-  // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
-  // Gen UI's.
-  const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -491,7 +497,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // hook here and the one inside ConnectorChatSurface share a query key, so
   // this branch decision costs no extra fetch — and it `select`s down to a
   // count, so it does not also keep the whole transcript in a second store.
-  const chatConnectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const activeConnectorSession = createMemo(() => {
     if (mainSurface() !== "chat") return null
     const id = activeThreadId()
@@ -502,8 +507,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       : null
   })
   const connectorDecision = useConnectorSurfaceDecision(
-    () =>
-      chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
+    () => activeConnectorSession()?.id ?? null,
     () => {
       const session = activeConnectorSession()
       const provider = session?.metadata?.provider?.toLowerCase() ?? ""
@@ -517,17 +521,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // The provider owns this projection's request and every imperative cache write.
   // Pending connector decisions retain the ordinary feed until native/legacy is known.
   createRenderEffect(
-    () =>
-      [
-        activeConnectorSession()?.id,
-        connectorDecision(),
-        chatConnectorsEnabled(),
-      ] as const,
-    ([sessionID, decision, enabled]) => {
-      if (!sessionID || (enabled && decision === "pending")) return
+    () => [activeConnectorSession()?.id, connectorDecision()] as const,
+    ([sessionID, decision]) => {
+      if (!sessionID || decision === "pending") return
       conversationHistory.setConnectorPrivateHistory(
         sessionID,
-        enabled && decision === "native"
+        decision === "native"
       )
     }
   )
@@ -552,11 +551,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   )
   // Session to hand the native surface: non-null while the decision is
   // "native" (render it) or still "pending" (hold a skeleton rather than
-  // flashing the legacy cards and swapping). "legacy" — including flag off,
-  // empty thread, or endpoint error — falls through to the normal feed.
+  // flashing the legacy cards and swapping). "legacy" — including an empty
+  // thread or endpoint error — falls through to the normal feed.
   const connectorChatSession = createMemo(() => {
     const session = activeConnectorSession()
-    if (!session || !chatConnectorsEnabled()) return null
+    if (!session) return null
     return connectorDecision() === "legacy" ? null : session
   })
   // The session the mounted surface reads: the last non-null one. A non-keyed
@@ -678,6 +677,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       window.setTimeout(resolve, ms)
     })
 
+  const retryReplyJump = (
+    scope: string,
+    target: { pairID: string; role: MessageReplyRole },
+    staleCursor: boolean
+  ) => {
+    if (feedKey() !== scope) return
+    if (!staleCursor) {
+      void jumpToReplyTarget(target)
+      return
+    }
+    if (conversationHistory.hasActivePendingMessage()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = true
+      resumeReplyJumpTarget = { scope, target }
+      return
+    }
+    void conversationHistory
+      .refetch({ cancelRefetch: false, throwOnError: true })
+      .then(() => {
+        if (feedKey() === scope) void jumpToReplyTarget(target)
+      })
+      .catch((refetchError) => {
+        if (isRequestCancelledError(refetchError)) {
+          if (feedKey() === scope) {
+            resumeOlderPage = scope
+            resumeOlderPageStaleCursor = true
+            resumeReplyJumpTarget = { scope, target }
+          }
+          return
+        }
+        if (feedKey() === scope) {
+          notifyError(refetchError, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => retryReplyJump(scope, target, true),
+          })
+        }
+      })
+  }
+
   const jumpToReplyTarget = async (target: {
     pairID: string
     role: MessageReplyRole
@@ -686,6 +725,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!view || !view.isConnected) return
     const runId = ++replyJumpRunId
     const scope = feedKey()
+    if (resumeReplyJumpTarget?.scope === scope) {
+      resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
+    }
 
     let targetEl = findReplyTargetElement(view, target)
     let pagesLoaded = 0
@@ -704,16 +748,27 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       try {
         progressed = await conversationHistory.fetchNextPageIfIdle()
       } catch (error) {
-        if (runId === replyJumpRunId && feedKey() === scope) {
-          notifyError(error, t, {
-            operation: t(msg("Couldn't load older messages")),
-            where: "Chat history",
-          })
+        if (isRequestCancelledError(error)) {
+          progressed = false
+        } else {
+          if (runId === replyJumpRunId && feedKey() === scope) {
+            const staleCursor =
+              getErrorCode(error) === "conversation_feed_invalid"
+            notifyError(error, t, {
+              operation: t(msg("Couldn't load older messages")),
+              where: "Chat history",
+              onRetry: () => retryReplyJump(scope, target, staleCursor),
+            })
+          }
+          return
         }
-        return
       }
       if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
         return
+      if (progressed) {
+        autoLoadFailed.delete(scope)
+        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+      }
       if (!progressed) {
         if (
           busyWaits < MAX_BUSY_WAITS &&
@@ -795,6 +850,19 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Resolve the owning agent ID for the active thread, matching foldedAgentID's
+  // rules (Space Main `main:<kg>` stays distinct from personal Main `main`, and
+  // an unresolved thread returns "" rather than falling back to the thread ID).
+  const activeHostAgentId = createMemo(() =>
+    resolveActiveHostAgentId({
+      activeThreadId: activeThreadId(),
+      mainSessionId: MAIN_SESSION_ID,
+      activeKgID: activeKgID(),
+      sidebarAgents: sidebarAgents(),
+      sessions: sessions(),
+      getSessionAgentId: sessionAgentId,
+    })
+  )
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain. The rows
@@ -1135,17 +1203,30 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const autoLoadPending = new Set<string>()
   const autoLoadFailed = new Map<string, number>()
   const underfillRounds = new Map<string, number>()
+  const [olderLoadError, setOlderLoadError] = createSignal<{
+    scope: string
+    error: UserFacingError
+    staleCursor: boolean
+  } | null>(null)
+  const [retryingOlderLoad, setRetryingOlderLoad] = createSignal(false)
+  const activeOlderLoadError = createMemo(() => {
+    const current = olderLoadError()
+    return current && current.scope === feedKey() ? current : null
+  })
   const fetchApproachingOlderMessages = async (
     userGesture = false,
-    underfill = false
+    underfill = false,
+    supersededRetries = 0
   ) => {
     // Every automatic page starts here: none for a transcript nobody can see.
     if (!canPageHistory()) return
     const scope = feedKey()
     if (userGesture) underfillRounds.delete(scope)
     const failure = autoLoadFailed.get(scope)
-    if (failure && userGesture && Date.now() - failure > 3000)
+    if (failure && userGesture && Date.now() - failure > 3000) {
       autoLoadFailed.delete(scope)
+      if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    }
     if (
       autoLoadPending.has(scope) ||
       autoLoadFailed.has(scope) ||
@@ -1156,25 +1237,32 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       return
     autoLoadPending.add(scope)
     let succeeded = false
+    let failed = false
     try {
       succeeded = await conversationHistory.fetchNextPageIfIdle()
-      if (succeeded && resumeOlderPage === scope) resumeOlderPage = undefined
-      if (succeeded && underfill && feedKey() === scope)
-        underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+      if (succeeded) {
+        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+        if (resumeOlderPage === scope) {
+          resumeOlderPage = undefined
+          resumeOlderPageStaleCursor = false
+        }
+        if (underfill && feedKey() === scope)
+          underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+      }
     } catch (error) {
-      if (feedKey() === scope) {
-        autoLoadFailed.set(scope, Date.now())
-        notifyError(error, t, {
-          operation: t(msg("Couldn't load older messages")),
-          where: "Chat history",
-          onRetry: () => {
-            autoLoadFailed.delete(scope)
-            if (feedKey() !== scope) return
-            // A retry pressed away from the transcript runs on return.
-            if (canPageHistory()) void fetchApproachingOlderMessages()
-            else resumeOlderPage = scope
-          },
-        })
+      if (!isRequestCancelledError(error)) {
+        failed = true
+        if (feedKey() === scope) {
+          autoLoadFailed.set(scope, Date.now())
+          const staleCursor =
+            getErrorCode(error) === "conversation_feed_invalid"
+          const ue = notifyError(error, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => void retryOlderMessages(scope, staleCursor),
+          })
+          setOlderLoadError({ scope, error: ue, staleCursor })
+        }
       }
     } finally {
       autoLoadPending.delete(scope)
@@ -1187,7 +1275,92 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           )
             fillUnderfilledHistory()
         })
+      } else if (
+        !failed &&
+        feedKey() === scope &&
+        canPageHistory() &&
+        conversationHistory.hasNextPage()
+      ) {
+        // A head refresh superseded or cancelled this older-page fetch. If the
+        // refresh is still in flight, the post-fetch effect resumes via
+        // resumeOlderPage; if it already settled, retry up to twice after paint.
+        if (conversationHistory.isFetching()) {
+          resumeOlderPage = scope
+        } else if (
+          supersededRetries < 2 &&
+          (userGesture || underfill || resumeOlderPage === scope)
+        ) {
+          requestAnimationFrame(() => {
+            if (feedKey() === scope && canPageHistory()) {
+              void fetchApproachingOlderMessages(
+                userGesture,
+                underfill,
+                supersededRetries + 1
+              )
+            }
+          })
+        }
       }
+    }
+  }
+
+  const retryOlderMessages = async (
+    scope = feedKey(),
+    staleCursor = activeOlderLoadError()?.staleCursor ?? false
+  ) => {
+    autoLoadFailed.delete(scope)
+    if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    if (resumeReplyJumpTarget?.scope === scope)
+      resumeReplyJumpTarget = undefined
+    if (feedKey() !== scope) return
+    // A retry pressed away from the transcript runs on return.
+    if (!canPageHistory()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = staleCursor
+      return
+    }
+    setRetryingOlderLoad(true)
+    try {
+      if (staleCursor) {
+        // Never refetch over an active pending/streaming message; defer until
+        // the pending turn settles so server data cannot drop the optimistic pair.
+        if (conversationHistory.hasActivePendingMessage()) {
+          resumeOlderPage = scope
+          resumeOlderPageStaleCursor = true
+          return
+        }
+        // A 400 conversation_feed_invalid means the stored cursor no longer
+        // points to a valid row. Refresh the head window first so the next
+        // page request uses a fresh cursor instead of re-sending the dead one.
+        await conversationHistory.refetch({
+          cancelRefetch: false,
+          throwOnError: true,
+        })
+        if (feedKey() !== scope) return
+      }
+      await fetchApproachingOlderMessages(true)
+    } catch (error) {
+      if (isRequestCancelledError(error)) {
+        if (feedKey() === scope) {
+          resumeOlderPage = scope
+          resumeOlderPageStaleCursor = staleCursor
+        }
+        return
+      }
+      if (feedKey() === scope) {
+        autoLoadFailed.set(scope, Date.now())
+        const nextStaleCursor =
+          getErrorCode(error) === "conversation_feed_invalid"
+        const ue = notifyError(error, t, {
+          operation: t(msg("Couldn't load older messages")),
+          where: "Chat history",
+          onRetry: () => void retryOlderMessages(scope, nextStaleCursor),
+        })
+        setOlderLoadError({ scope, error: ue, staleCursor: nextStaleCursor })
+      }
+      return
+    } finally {
+      setRetryingOlderLoad(false)
     }
   }
 
@@ -1520,8 +1693,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
-    if (!hasGenUICardSurface())
-      return { cards: [], freshCardIDs: [], answers: [], notices: [] }
     const cards: AttentionCard[] = []
     const freshCardIDs: string[] = []
     // A memo may not write reactive state: upserting the notification here
@@ -1700,29 +1871,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
 
-  // Backroom can revoke the experiment while the app is open. Return to the
-  // stable chat surface immediately so a stale module-level Cards selection
-  // cannot leave the conversation hidden.
-  //
-  // The pane is now shared: it holds Gen UI cards AND the full-screen
-  // notification inbox. Revoking gen_ui must therefore only reclaim it when
-  // nothing else can fill it — gated on gen_ui alone, this effect slammed the
-  // pane shut on every render for a notifications-only user, so "View all"
-  // opened and closed in the same tick and the surface never appeared.
-  createEffect(
-    () =>
-      [
-        featuresQuery.status === "success" && !hasNotificationsSurface(),
-        cardSurfaceView(),
-      ] as const,
-    ([reclaimChat, surfaceView]) => {
-      if (reclaimChat) {
-        if (surfaceView === "cards") returnToRegularConversation()
-        else showChat()
-      }
-    }
-  )
-
   // Main surfaces are first-class views, not side effects of the chat feed.
   // A cold reload starts on "new-chat", but durable failed prompts must win over
   // that empty surface so a refresh can never hide the user's retry controls.
@@ -1745,10 +1893,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // the other surfaces unmount the scroller; the notification cards keep it
   // mounted under their stage, and Home renders in place of its rows.
   const transcriptShown = createMemo(
-    () =>
-      feedScrollReady() &&
-      !showHome() &&
-      !(hasNotificationsSurface() && cardSurfaceView() === "cards")
+    () => feedScrollReady() && !showHome() && cardSurfaceView() !== "cards"
   )
   // Asked when a page would start, so a background tab or a pane laid out
   // with no box (display: none) does not page either.
@@ -1768,6 +1913,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // a reader parked at the oldest row has no scroll left to ask with. The
   // ask is kept until a page for it has landed.
   let resumeOlderPage: string | undefined
+  let resumeOlderPageStaleCursor = false
+  let resumeReplyJumpTarget:
+    | { scope: string; target: { pairID: string; role: MessageReplyRole } }
+    | undefined
   createEffect(transcriptShown, (shown, wasShown) => {
     if (
       !shown &&
@@ -1783,12 +1932,36 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // and when the transcript is shown again: it resumes filling where it left.
   createEffect(
     () =>
-      [feedKey(), transcriptShown(), conversationHistory.isFetching()] as const,
-    ([scope, shown, fetching]) => {
+      [
+        feedKey(),
+        transcriptShown(),
+        conversationHistory.isFetching(),
+        conversationHistory.hasActivePendingMessage(),
+      ] as const,
+    ([scope, shown, fetching, hasPending]) => {
       if (!shown || fetching) return
       requestAnimationFrame(() => {
         if (feedKey() !== scope || !feedScroll?.element.isConnected) return
-        if (resumeOlderPage === scope) void fetchApproachingOlderMessages()
+        if (resumeOlderPage === scope) {
+          if (resumeOlderPageStaleCursor) {
+            if (hasPending || conversationHistory.hasActivePendingMessage())
+              return
+            resumeOlderPageStaleCursor = false
+            const deferredJump =
+              resumeReplyJumpTarget?.scope === scope
+                ? resumeReplyJumpTarget.target
+                : undefined
+            resumeReplyJumpTarget = undefined
+            if (deferredJump) {
+              resumeOlderPage = undefined
+              retryReplyJump(scope, deferredJump, true)
+            } else {
+              void retryOlderMessages(scope, true)
+            }
+          } else {
+            void fetchApproachingOlderMessages()
+          }
+        }
         // Skipped by its own guard when the resumed page just started.
         if (
           feedScroll.metrics().maxScroll === 0 &&
@@ -1824,7 +1997,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setReserveLatestTurn(false)
       autoLoadFailed.clear()
       underfillRounds.clear()
+      setOlderLoadError(null)
+      setRetryingOlderLoad(false)
       resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
     },
     { defer: true }
   )
@@ -2150,6 +2327,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   privatePendingMessageId={
                     streamingAssistant()?.pendingMessageId
                   }
+                  dittoReplying={conversationHistory.isSessionStreaming(
+                    mountedConnectorSession().id
+                  )}
                   hasOlderPrivateMessages={conversationHistory.hasNextPage()}
                   isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
                   onLoadOlderPrivateMessages={
@@ -2174,7 +2354,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           actorUID={authUser()?.uid}
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
-                          genUIEnabled={genUIEnabled()}
                           workflowFromChat={false}
                           workflowSuggestions={false}
                           latestMessageId={chatDisplayMessages().at(-1)?.id}
@@ -2188,9 +2367,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={true}>
-            <div
-              class={hasNotificationsSurface() ? "chat-card-stage" : "contents"}
-            >
+            <div class="chat-card-stage">
               {/*
                 One expression owns the whole class string. A dynamic `class`
                 compiles to `el.className = …`, which wipes anything `classList`
@@ -2203,26 +2380,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               <FeedCardChat>
                 <div
                   class={
-                    // The stage and this layer must use the SAME predicate as the
-                    // surface's own <Show>: they are what makes the pane a stack
-                    // rather than a column. Gated on gen_ui alone, a
-                    // notifications-only user got the surface rendered UNDER a
-                    // still-active transcript, so "View all" hid the composer and
-                    // otherwise appeared to do nothing.
-                    !hasNotificationsSurface()
-                      ? "contents"
-                      : cardSurfaceView() === "chat"
-                        ? "chat-transcript-layer is-active"
-                        : "chat-transcript-layer"
+                    // The stage and this layer are what makes the pane a stack
+                    // rather than a column.
+                    cardSurfaceView() === "chat"
+                      ? "chat-transcript-layer is-active"
+                      : "chat-transcript-layer"
                   }
-                  aria-hidden={
-                    hasNotificationsSurface() && cardSurfaceView() === "cards"
-                      ? "true"
-                      : "false"
-                  }
-                  inert={
-                    hasNotificationsSurface() && cardSurfaceView() === "cards"
-                  }
+                  aria-hidden={cardSurfaceView() === "cards" ? "true" : "false"}
+                  inert={cardSurfaceView() === "cards"}
                 >
                   <Show when={connectorDittoSession()}>
                     {(session) => (
@@ -2250,11 +2415,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
-                    jumpHidden={
-                      showHome() ||
-                      (hasNotificationsSurface() &&
-                        cardSurfaceView() === "cards")
-                    }
+                    jumpHidden={showHome() || cardSurfaceView() === "cards"}
                     onController={(controller) => {
                       feedScroll = controller
                       setFeedScrollReady(!!controller)
@@ -2360,12 +2521,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                               actorUID={authUser()?.uid}
                               kgID={activeKgID()}
                               canModerate={canModerateActiveGraph()}
-                              genUIEnabled={genUIEnabled()}
                               workflowFromChat={workflowFromChatEnabled()}
                               workflowSuggestions={
                                 workflowFromChatEnabled() &&
                                 workflowSuggestionsEnabled()
                               }
+                              collapseCrossAgentMessages={collapseCrossAgentMessagesEnabled()}
+                              hostAgentId={activeHostAgentId()}
                               sessionId={activeAgentID()}
                               isStreaming={!!streamingAssistant()}
                               isSummarizing={liveMode.isSummarizing()}
@@ -2395,6 +2557,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                               onJumpToReplyTarget={(target) =>
                                 void jumpToReplyTarget(target)
                               }
+                              olderLoadError={activeOlderLoadError()?.error}
+                              retryingOlderLoad={retryingOlderLoad()}
+                              onRetryOlderLoad={() => void retryOlderMessages()}
                             />
                           </AccessibleKnowledgeGraphsContext>
                         </Match>
@@ -2403,11 +2568,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   </ChatScroller>
                 </div>
               </FeedCardChat>
-              <Show
-                when={
-                  hasNotificationsSurface() && cardSurfaceView() === "cards"
-                }
-              >
+              <Show when={cardSurfaceView() === "cards"}>
                 {/* The old Cards drawer slot, repurposed: full-screen
                     Notifications (Aug 28 redesign — swipe deck removed). The
                     same inner Suspense keeps any cold read here off the
@@ -2421,9 +2582,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               {/* Gen UI renders as a modal over the live conversation — a
                   chip, a provenance chip, or a notification row opens the one
                   card it points at without leaving the chat. */}
-              <Show when={genUIEnabled()}>
-                <GenUICardModal cards={attentionCards()} />
-              </Show>
+              <GenUICardModal cards={attentionCards()} />
             </div>
           </Match>
         </Switch>
@@ -2619,7 +2778,6 @@ interface MessagesListProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   /** "Save as workflow" is switched on (the workflow_from_chat flag). */
   workflowFromChat: boolean
   /**
@@ -2627,6 +2785,10 @@ interface MessagesListProps {
    * workflow_from_chat, which its one action needs).
    */
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /**
    * Server id of the conversation these rows belong to ("main" for the main
    * chat). Lets a finished turn offer "Save as workflow".
@@ -2663,6 +2825,11 @@ interface MessagesListProps {
   }) => void
   /** The latest turn was sent from here: it reserves the viewport (CSS). */
   reserveLatestTurn: boolean
+  /** Inline error shown above the oldest loaded row when pagination fails. */
+  olderLoadError?: UserFacingError
+  /** True while a manual retry of older history is running. */
+  retryingOlderLoad?: boolean
+  onRetryOlderLoad?: () => void
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -2726,6 +2893,15 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           </Loading>
         </OptionalLazyBoundary>
       </Show>
+      <Show when={props.olderLoadError}>
+        {(error) => (
+          <OlderHistoryErrorRow
+            error={error()}
+            retrying={props.retryingOlderLoad}
+            onRetry={() => props.onRetryOlderLoad?.()}
+          />
+        )}
+      </Show>
       <ServerMessages
         messages={props.messages}
         foldedThreads={props.foldedThreads}
@@ -2741,9 +2917,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         actorUID={props.actorUID}
         kgID={props.kgID}
         canModerate={props.canModerate}
-        genUIEnabled={props.genUIEnabled}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
+        collapseCrossAgentMessages={props.collapseCrossAgentMessages}
+        hostAgentId={props.hostAgentId}
         sessionId={props.sessionId}
         openSuggestionPairId={openSuggestionPairId()}
         latestMessageId={latestMessageId()}
@@ -2817,9 +2994,12 @@ interface ServerMessagesProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -2857,9 +3037,12 @@ interface MessageRowProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -3128,6 +3311,53 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     live()?.mentionChain ?? props.message.mentionChain ?? null
   const isMentionFollowUp = () => !!mentionChain()?.triggeredByAgentName
 
+  const [crossAgentUserExpanded, setCrossAgentUserExpanded] = createSignal<
+    boolean | null
+  >(null)
+  const collapseCrossAgentState = createMemo<
+    CrossAgentCollapseState | undefined
+  >((previous) =>
+    settleCrossAgentCollapse(
+      previous,
+      shouldCollapseCrossAgentReply(
+        props.message,
+        {
+          pending: isPending(),
+          respondingAgent: respondingAgent(),
+          mentionChain: mentionChain(),
+          output: live()?.output,
+        },
+        {
+          enabled: !!props.collapseCrossAgentMessages,
+          hostAgentId: props.hostAgentId,
+        }
+      ),
+      {
+        pending: isPending(),
+        ready:
+          !!props.collapseCrossAgentMessages && !!props.hostAgentId?.trim(),
+        userExpanded: crossAgentUserExpanded(),
+      }
+    )
+  )
+  const collapseCrossAgentEligible = () =>
+    !!collapseCrossAgentState()?.collapsed
+  const crossAgentExpanded = () => crossAgentUserExpanded() === true
+  const crossAgentPreview = createMemo(() => {
+    if (!collapseCrossAgentEligible() || crossAgentExpanded()) return ""
+    return crossAgentReplyPreviewText(live()?.output ?? finalizedOutputParts())
+  })
+  const mentionHopCapNotice = createMemo(() => {
+    const chain = mentionChain()
+    if (isPending() || !chain?.stoppedByHopCap) return undefined
+    return (chain.hop ?? 0) > 0
+      ? t(msg("Mention chain paused at hop limit ({{hop}}/{{maxHops}})"), {
+          hop: chain.hop ?? 0,
+          maxHops: chain.maxHops ?? 3,
+        })
+      : t(msg("Mention chain paused at hop limit"))
+  })
+
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
   // saved, is machine-to-machine traffic. It rests as a one-line note and the
   // full pair opens in a modal for audit. Server-owned fields only.
@@ -3170,6 +3400,64 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (sender) return t(msg("Message from {{name}} via MCP"), { name: sender })
     return t(msg("Agent message via MCP"))
   }
+
+  const assistantMessage = () => (
+    <ChatMessage
+      outputParts={live()?.output ?? finalizedOutputParts()}
+      streamingArgs={live()?.streamingArgs}
+      pendingModerationText={live()?.pendingModerationText}
+      timestamp={props.message.timestamp}
+      isUser={false}
+      appConnectedLabel={appConnected() ?? undefined}
+      isOptimistic={isPending()}
+      isStreaming={isLiveStreaming()}
+      imagePartial={live()?.generatedImagePartial}
+      // Ditto tuning the request shows only while the reply starts; a
+      // finished reply keeps the details in its ⋯ menu instead.
+      autoDecision={live()?.autoDecision}
+      source={isPending() ? undefined : props.message.source}
+      inference={isPending() ? undefined : inferenceContext()}
+      feedbackType={isPending() ? undefined : props.message.feedbackType}
+      feedbackComment={isPending() ? undefined : props.message.feedbackComment}
+      authorUID={isPending() ? undefined : props.message.authorUID}
+      actorUID={props.actorUID}
+      kgID={props.kgID}
+      sessionId={props.sessionId}
+      canModerate={props.canModerate}
+      genUIEnabled
+      saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+      canForwardToAgent
+      canReplyToMessage
+      feed={isPending() ? undefined : props.message.feed}
+      respondingAgent={respondingAgent()}
+      mentionChain={mentionChain()}
+      afterReply={
+        <>
+          <Show when={!collapseCrossAgentEligible() && mentionHopCapNotice()}>
+            {(notice) => (
+              <div
+                class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                data-testid="mention-hop-cap-notice"
+              >
+                {notice()}
+              </div>
+            )}
+          </Show>
+          <Show when={!isPending() && workflowSuggestion()}>
+            {(offer) => (
+              <WorkflowSuggestionChip
+                source={offer().source}
+                suggestion={offer().suggestion}
+              />
+            )}
+          </Show>
+        </>
+      }
+      menuProps={{
+        id: props.message.id,
+      }}
+    />
+  )
 
   // The pair as it reads in the feed; an agent activity note mounts the same
   // content inside its audit modal instead.
@@ -3267,7 +3555,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           kgID={props.kgID}
           sessionId={props.sessionId}
           canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
+          genUIEnabled
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
           canReplyToMessage
@@ -3282,71 +3570,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
       {/* Assistant message: one instance whether streaming or finished. */}
       <Show when={showReply()}>
-        <ChatMessage
-          outputParts={live()?.output ?? finalizedOutputParts()}
-          streamingArgs={live()?.streamingArgs}
-          pendingModerationText={live()?.pendingModerationText}
-          timestamp={props.message.timestamp}
-          isUser={false}
-          appConnectedLabel={appConnected() ?? undefined}
-          isOptimistic={isPending()}
-          isStreaming={isLiveStreaming()}
-          imagePartial={live()?.generatedImagePartial}
-          // Ditto tuning the request shows only while the reply starts; a
-          // finished reply keeps the details in its ⋯ menu instead.
-          autoDecision={live()?.autoDecision}
-          source={isPending() ? undefined : props.message.source}
-          inference={isPending() ? undefined : inferenceContext()}
-          feedbackType={isPending() ? undefined : props.message.feedbackType}
-          feedbackComment={
-            isPending() ? undefined : props.message.feedbackComment
-          }
-          authorUID={isPending() ? undefined : props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          sessionId={props.sessionId}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
-          canForwardToAgent
-          canReplyToMessage
-          feed={isPending() ? undefined : props.message.feed}
-          respondingAgent={respondingAgent()}
-          mentionChain={mentionChain()}
-          afterReply={
-            <>
-              <Show when={!isPending() && mentionChain()?.stoppedByHopCap}>
-                <div
-                  class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
-                  data-testid="mention-hop-cap-notice"
-                >
-                  {(mentionChain()?.hop ?? 0) > 0
-                    ? t(
-                        msg(
-                          "Mention chain paused at hop limit ({{hop}}/{{maxHops}})"
-                        ),
-                        {
-                          hop: mentionChain()?.hop ?? 0,
-                          maxHops: mentionChain()?.maxHops ?? 3,
-                        }
-                      )
-                    : t(msg("Mention chain paused at hop limit"))}
-                </div>
-              </Show>
-              <Show when={!isPending() && workflowSuggestion()}>
-                {(offer) => (
-                  <WorkflowSuggestionChip
-                    source={offer().source}
-                    suggestion={offer().suggestion}
-                  />
-                )}
-              </Show>
-            </>
-          }
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
+        <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
+          <CrossAgentReplyPreview
+            agentName={respondingAgent()?.name || assistantDisplayName()}
+            triggeredByAgentName={mentionChain()?.triggeredByAgentName}
+            preview={crossAgentPreview()}
+            hopCapNotice={mentionHopCapNotice()}
+            pairId={props.message.id}
+            live={isLiveStreaming()}
+            expanded={crossAgentExpanded()}
+            onToggle={() =>
+              setCrossAgentUserExpanded((current) => !(current === true))
+            }
+          >
+            {assistantMessage}
+          </CrossAgentReplyPreview>
+        </Show>
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
@@ -3655,9 +3894,12 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       actorUID={props.actorUID}
                       kgID={props.kgID}
                       canModerate={props.canModerate}
-                      genUIEnabled={props.genUIEnabled}
                       workflowFromChat={props.workflowFromChat}
                       workflowSuggestions={props.workflowSuggestions}
+                      collapseCrossAgentMessages={
+                        props.collapseCrossAgentMessages
+                      }
+                      hostAgentId={props.hostAgentId}
                       sessionId={props.sessionId}
                       openSuggestionPairId={props.openSuggestionPairId}
                       latestMessageId={props.latestMessageId}

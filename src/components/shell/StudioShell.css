@@ -3081,3 +3081,59 @@ html:not(.dark) .studio-shell.product-shell {
     min-height: 44px;
   }
 }
+
+/* Mobile menus stay clear of the bottom search dock on Mobile Home and clear of
+   the bottom composer in chats, including on short or keyboard-open screens. */
+.studio-account-menu.is-mobile-home-menu {
+  max-height: min(
+    520px,
+    calc(
+      100dvh - 168px - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px)
+    ),
+    var(--kb-popper-content-available-height, 100dvh)
+  );
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 1023px) {
+  .mobile-agent-menu-content {
+    max-height: min(
+      calc(
+        100dvh - 148px - env(safe-area-inset-top, 0px) -
+          env(safe-area-inset-bottom, 0px)
+      ),
+      var(--kb-popper-content-available-height, 100dvh)
+    );
+    overscroll-behavior: contain;
+  }
+
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]:not(:has(.header-live-mode))
+    .mobile-agent-menu-trigger:is(
+      :active,
+      [aria-expanded="true"],
+      [data-expanded]
+    )::before {
+    border-color: color-mix(in oklab, var(--app-ink) 26%, transparent);
+    background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill-hover);
+  }
+
+  .studio-shell
+    .shell-header
+    :is(
+      .header-memory-drawer,
+      .header-notifications-drawer,
+      .header-context-drawer:not([data-file-preview="true"]):not(
+          [data-fullscreen="true"]
+        )
+    ) {
+    max-height: min(
+      var(
+        --app-header-drawer-max-height,
+        calc(100dvh - 100% - env(safe-area-inset-bottom, 0px) - 80px)
+      ),
+      calc(100dvh - 100% - env(safe-area-inset-bottom, 0px) - 16px)
+    );
+  }
+}

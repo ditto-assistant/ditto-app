@@ -106,12 +106,7 @@ export default function ConsentGate(props: {
       <Match when={decision() === "consent"}>
         <main class="flex-1 bg-background" data-testid="consent-gate" />
         <Loading fallback={<PageLoader />}>
-          <WelcomeModal
-            open
-            needsTerms
-            chat
-            onDone={() => setDecision("open")}
-          />
+          <WelcomeModal open needsTerms onDone={() => setDecision("open")} />
         </Loading>
       </Match>
     </Switch>

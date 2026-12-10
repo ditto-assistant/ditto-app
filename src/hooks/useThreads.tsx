@@ -267,7 +267,10 @@ interface ThreadContextType {
   touchSession: (sessionId: string) => void
 }
 
-const ThreadContext = createContext<ThreadContextType>()
+// A null default (not undefined) so an optional read outside the provider
+// returns null instead of throwing: Solid 2 throws for a missing provider
+// only when the context has no default.
+const ThreadContext = createContext<ThreadContextType | null>(null)
 
 export function ThreadProvider(props: {
   children: JSX.Element
@@ -2336,6 +2339,11 @@ export function useThreads() {
   const ctx = useContext(ThreadContext)
   if (!ctx) throw new Error("useThreads must be used within ThreadProvider")
   return ctx
+}
+
+/** The thread context when one is mounted (chat cards also render outside it). */
+export function useOptionalThreads(): ThreadContextType | undefined {
+  return useContext(ThreadContext) ?? undefined
 }
 
 export function useThreadSearch(

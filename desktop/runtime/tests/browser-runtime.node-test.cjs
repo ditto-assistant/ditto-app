@@ -362,3 +362,123 @@ test("SystemChromeCdpRuntime rejects unverified binaryPath and terminates retain
   await rt2.close("test_done");
   await runtime.close("test_done");
 });
+
+test("SystemChromeCdpRuntime enforces Browser.setDownloadBehavior with Ditto-owned downloads dir, deny mode, and symlink protection (DITTO-3589)", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-br-dl-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const discover = () => ({
+    chromeInstalled: true,
+    recommended: { id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true },
+    fallbacks: [],
+    all: [{ id: "chrome", name: "Google Chrome", binaryPath: "/fake/chrome", isPrimary: true }],
+    installPrompt: { required: false, title: "", message: "", downloadUrl: "" },
+  });
+
+  // 1. Default launch enforces Browser.setDownloadBehavior with a 0700 Ditto-owned downloads dir.
+  const dlCalls = [];
+  const profileDir = path.join(tmpDir, "browser-profile");
+  const rtAllow = new SystemChromeCdpRuntime({
+    profileDir,
+    discover,
+    spawnProcess: () =>
+      createFakeCdpProcess((msg, child) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.setDownloadBehavior") {
+          dlCalls.push(msg.params);
+          return {};
+        }
+        if (msg.method === "Browser.close") {
+          child.quitCleanly();
+          return {};
+        }
+        return {};
+      }),
+  });
+
+  const st = await rtAllow.launch();
+  assert.equal(dlCalls.length, 1, "launch must send Browser.setDownloadBehavior");
+  assert.equal(dlCalls[0].behavior, "allow");
+  const expectedDlDir = fs.realpathSync(path.join(profileDir, "downloads"));
+  assert.equal(dlCalls[0].downloadPath, expectedDlDir);
+  assert.equal(st.downloadsDir, path.join(profileDir, "downloads"));
+  assert.equal(st.downloadBehavior, "allow");
+  if (process.platform !== "win32") {
+    assert.equal(fs.statSync(expectedDlDir).mode & 0o777, 0o700);
+  }
+  await rtAllow.close("test_done");
+
+  // 2. Explicit deny policy sends { behavior: "deny" }.
+  const denyCalls = [];
+  const rtDeny = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile-deny"),
+    downloadBehavior: "deny",
+    discover,
+    spawnProcess: () =>
+      createFakeCdpProcess((msg, child) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.setDownloadBehavior") {
+          denyCalls.push(msg.params);
+          return {};
+        }
+        if (msg.method === "Browser.close") {
+          child.quitCleanly();
+          return {};
+        }
+        return {};
+      }),
+  });
+  const denyStatus = await rtDeny.launch();
+  assert.equal(denyCalls.length, 1);
+  assert.equal(denyCalls[0].behavior, "deny");
+  assert.equal(denyStatus.downloadBehavior, "deny");
+  await rtDeny.close("test_done");
+
+  // 3. Symlinked downloads directory inside the profile fails closed.
+  const symlinkProfile = path.join(tmpDir, "browser-profile-symlink");
+  const outsideTarget = path.join(tmpDir, "outside-downloads");
+  fs.mkdirSync(symlinkProfile, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(outsideTarget, { recursive: true });
+  fs.symlinkSync(outsideTarget, path.join(symlinkProfile, "downloads"));
+  const rtSymlink = new SystemChromeCdpRuntime({
+    profileDir: symlinkProfile,
+    discover,
+    spawnProcess: () =>
+      createFakeCdpProcess((msg, child) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.close") {
+          child.quitCleanly();
+          return {};
+        }
+        return {};
+      }),
+  });
+  await assert.rejects(() => rtSymlink.launch(), /unsafe|symlink/i);
+
+  // 4. Browser.setDownloadBehavior failure must fail closed and terminate the spawned child.
+  let failedChild = null;
+  const rtDlFail = new SystemChromeCdpRuntime({
+    profileDir: path.join(tmpDir, "browser-profile-dl-fail"),
+    discover,
+    spawnProcess: () => {
+      failedChild = createFakeCdpProcess((msg, child) => {
+        if (msg.method === "Browser.getVersion") return { product: "Chrome/138.0" };
+        if (msg.method === "Browser.setDownloadBehavior") {
+          throw new Error("setDownloadBehavior rejected");
+        }
+        if (msg.method === "Browser.close") {
+          child.quitCleanly();
+          return {};
+        }
+        return {};
+      });
+      return failedChild;
+    },
+  });
+  await assert.rejects(() => rtDlFail.launch(), /setDownloadBehavior rejected/i);
+  assert.equal(rtDlFail.status().running, false, "launch must not reach running when download policy fails");
+  assert.ok(
+    failedChild && (failedChild.exitCode !== null || failedChild.signalCode !== null),
+    "child process must be terminated on download policy failure",
+  );
+});

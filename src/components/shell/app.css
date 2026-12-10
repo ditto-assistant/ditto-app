@@ -13854,7 +13854,9 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
 .composer-action-menu {
   min-width: min(300px, calc(100vw - 32px)) !important;
-  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
   border-radius: 17px !important;
   padding: 0 !important;
   color: var(--app-ink, var(--popover-foreground)) !important;
@@ -17992,6 +17994,212 @@ html.dark
   margin: 0 0 10px;
   color: var(--app-danger, oklch(63% 0.2 25));
   font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   Talk to an agent (/talk/@username/<address>, FB-120). The page is its own
+   route, so it opens its own product shell; the feed is the shared
+   ChatScroller with ChatMessage rows and the composer is the connected-chat
+   composer frame (ConnectorChat.css).
+   --------------------------------------------------------------------------- */
+
+.product-shell.peer-talk-shell {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
+.peer-talk-surface {
+  width: 100%;
+  max-width: none;
+}
+
+.peer-talk-header {
+  display: grid;
+  width: min(100%, var(--app-thread-max-width, 52rem));
+  align-items: center;
+  margin-inline: auto;
+  padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+  gap: 10px 12px;
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+
+.peer-talk-back {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+  place-items: center;
+}
+
+.peer-talk-back:hover,
+.peer-talk-back:focus-visible {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.peer-talk-back:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring);
+}
+
+.peer-talk-back .brand-icon,
+.peer-talk-badge .brand-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.peer-talk-badge {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--app-raised);
+  color: var(--app-accent, var(--app-ink));
+  place-items: center;
+}
+
+.peer-talk-heading {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.peer-talk-heading h1 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peer-talk-meta {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.peer-talk-feed {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  flex: 1;
+}
+
+.peer-talk-scroll {
+  scrollbar-width: none;
+}
+
+.peer-talk-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.peer-talk-scroll > .chat-scroll-content {
+  padding: 8px 16px 16px;
+}
+
+.peer-talk-messages {
+  display: flex;
+  width: 100%;
+  max-width: var(--app-thread-max-width, 52rem);
+  flex-direction: column;
+  align-self: center;
+  gap: 4px;
+}
+
+.peer-talk-intro {
+  display: grid;
+  padding: 4px 0 16px;
+  gap: 10px;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.peer-talk-description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.peer-talk-shared {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--app-raised);
+}
+
+.peer-talk-shared h2 {
+  margin: 0 0 2px;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.peer-talk-shared p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.peer-talk-empty {
+  margin: 0;
+  padding: 32px 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.peer-talk-note {
+  margin: 0 0 10px;
+  color: var(--app-muted);
+  font-size: 13px;
+  text-align: end;
+}
+
+.peer-talk-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: start;
+}
+
+.peer-talk-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--app-danger) 12%, transparent);
+  color: var(--app-ink);
+  font-size: 13px;
+  gap: 8px 12px;
+}
+
+.peer-talk-problem-text {
+  margin: 0;
+  padding: 0 6px;
+  color: var(--app-danger);
+  font-size: 13px;
+}
+
+.peer-talk-answering {
+  padding: 4px 0 8px;
+}
+
+.peer-talk-composer {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
 }
 
 /* Left rail */

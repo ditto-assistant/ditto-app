@@ -78,13 +78,12 @@ import {
   retireConnectorDeleteIntent,
 } from "@/lib/connectorDeleteIntents"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { toUserFacingError } from "@/lib/errors"
+import { isRequestCancelledError, toUserFacingError } from "@/lib/errors"
 import { msg, type TranslateFn, useT } from "@/i18n"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
@@ -395,20 +394,35 @@ export function useConnectorSurfaceDecision(
   const revision = useQueryCacheRevision(() =>
     messagesQueryKey(user()?.uid, sessionID())
   )
-  return createMemo(() => {
-    const uid = user()?.uid
-    const id = sessionID()
-    void revision()
-    const cached = queryClient.getQueryData<
-      InfiniteData<ConnectorMessagesPage>
-    >(messagesQueryKey(uid, id))
-    return connectorSurfaceDecision({
-      isSuccess: query.isSuccess,
-      isError: query.isError,
-      messageCount: flattenConnectorPages(cached?.pages).length,
-      nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
-    })
-  })
+  // A cache reset empties the entry and reports "pending", but it says nothing
+  // new about which surface this thread gets. Answering "pending" there swapped
+  // ChatFeed's native branch for its skeleton, remounting the surface and
+  // dropping composer focus (DITTO-3700). Keep the settled answer for the same
+  // user and thread until the refetch settles; a new scope starts over.
+  const decision = createMemo(
+    (previous?: { scope: string; value: ConnectorSurfaceDecision }) => {
+      const uid = user()?.uid
+      const id = sessionID()
+      void revision()
+      const cached = queryClient.getQueryData<
+        InfiniteData<ConnectorMessagesPage>
+      >(messagesQueryKey(uid, id))
+      const scope = JSON.stringify([uid, id])
+      const value = connectorSurfaceDecision({
+        isSuccess: query.isSuccess,
+        isError: query.isError,
+        messageCount: flattenConnectorPages(cached?.pages).length,
+        nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
+      })
+      if (
+        previous?.scope === scope &&
+        (value === "pending" || value === previous.value)
+      )
+        return previous
+      return { scope, value }
+    }
+  )
+  return () => decision().value
 }
 
 export function useConnectorMessages(
@@ -968,9 +982,18 @@ export function useConnectorMessages(
       // Only this explicit event handler can invoke provider pagination.
       // Refetches and reconnect recovery read stored messages only.
       if (id !== sessionID()) return
-      if (query.hasNextPage)
-        return query.fetchNextPage({ cancelRefetch: false, throwOnError: true })
-      return query.refetch({ throwOnError: true })
+      try {
+        if (query.hasNextPage) {
+          return await query.fetchNextPage({
+            cancelRefetch: false,
+            throwOnError: true,
+          })
+        }
+        return await query.refetch({ throwOnError: true })
+      } catch (error) {
+        if (isRequestCancelledError(error)) return
+        throw error
+      }
     })().finally(() => {
       olderFlights.delete(scope)
       setOlderRequestRevision((value) => value + 1)
@@ -1191,7 +1214,6 @@ export function useConnectorParticipants(
 
 export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const { user } = useAuth()
-  const groupMeSyncEnabled = useFeature("groupme_history_sync")
   const [visible, setVisible] = createSignal(
     document.visibilityState === "visible"
   )
@@ -1209,17 +1231,15 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
       [
         session(),
         visible(),
-        groupMeSyncEnabled(),
         user()?.uid,
         untrackedQueryData(connections),
         connections.isPending,
       ] as const,
-    ([, , , , connectionData]) => {
+    ([, , , connectionData]) => {
       const current = session()
       const provider = current?.metadata?.provider?.toLowerCase()
       if (!current || !provider) return
-      if (provider === "groupme" && (!visible() || !groupMeSyncEnabled()))
-        return
+      if (provider === "groupme" && !visible()) return
       if (provider.toLowerCase() === "groupme") {
         const uid = user()?.uid
         if (!uid) return

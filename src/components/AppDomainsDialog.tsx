@@ -1,23 +1,30 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Check,
+  Cloud,
   Copy,
   ExternalLink,
   Globe,
   RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show, untrack } from "solid-js"
 import {
   addAppDomain,
   type AppDomain,
+  type AppDomainAllowance,
+  type AppDomainDNSSetup,
   type AppDomainRecord,
   appDomainsQueryKey,
   type AppDomainTarget,
+  appDomainTargetKey,
+  applyCloudflareDomainDNS,
   checkAppDomain,
   listAppDomains,
   parseDomainInput,
   removeAppDomain,
+  suggestPlatformLabel,
 } from "@/api/appDomains"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -43,6 +50,34 @@ interface AppDomainsDialogProps {
   projectName: string
 }
 
+type AddMode = "platform" | "custom"
+
+const formatMonthlyUSD = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+function isCustomPlanLocked(a?: AppDomainAllowance): boolean {
+  if (!a) return false
+  if (a.customDomainsAllowed !== undefined) {
+    return !a.customDomainsAllowed
+  }
+  return a.customIncluded === 0 && !a.canPayExtra
+}
+
+function hasStaticPlatformPair(a?: AppDomainAllowance): boolean {
+  return (
+    a !== undefined &&
+    a.staticPlatformUsed !== undefined &&
+    a.staticPlatformLimit !== undefined
+  )
+}
+
+function hasDynamicPlatformPair(a?: AppDomainAllowance): boolean {
+  return (
+    a !== undefined &&
+    a.dynamicPlatformUsed !== undefined &&
+    a.dynamicPlatformLimit !== undefined
+  )
+}
+
 /**
  * Publish a Ditto Code app on <name>.heyditto.app or a domain the person
  * owns (DITTO-3548). Only rendered behind the app_custom_domains flag.
@@ -50,8 +85,63 @@ interface AppDomainsDialogProps {
 export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const t = useT()
   const queryClient = useQueryClient()
-  const [input, setInput] = createSignal("")
+  const [mode, setMode] = createSignal<AddMode>("platform")
+  const [userPickedMode, setUserPickedMode] = createSignal(false)
+  const [platformInput, setPlatformInput] = createSignal("")
+  const [customInput, setCustomInput] = createSignal("")
   const [busy, setBusy] = createSignal<string | null>(null)
+  const [cfFormOpenFor, setCfFormOpenFor] = createSignal<string | null>(null)
+  const [cfToken, setCfToken] = createSignal("")
+  const [pendingConnectDomainId, setPendingConnectDomainId] = createSignal<
+    string | null
+  >(null)
+  const [pendingFocusCheck, setPendingFocusCheck] = createSignal(false)
+
+  const resetOnClose = () => {
+    setUserPickedMode(false)
+    setPendingFocusCheck(false)
+    setPendingConnectDomainId(null)
+    setPlatformInput("")
+    setCustomInput("")
+    setCfFormOpenFor(null)
+    setCfToken("")
+  }
+
+  createEffect(
+    () => ({
+      open: props.open,
+      domainId: pendingConnectDomainId(),
+    }),
+    ({ open, domainId }) => {
+      if (!open || !domainId) return
+      const onFocus = () => {
+        if (busy() !== null) {
+          setPendingFocusCheck(true)
+          return
+        }
+        setPendingFocusCheck(false)
+        setPendingConnectDomainId(null)
+        checkById(domainId)
+      }
+      window.addEventListener("focus", onFocus)
+      return () => window.removeEventListener("focus", onFocus)
+    }
+  )
+
+  createEffect(
+    () => ({
+      open: props.open,
+      domainId: pendingConnectDomainId(),
+      queued: pendingFocusCheck(),
+      currentBusy: busy(),
+    }),
+    ({ open, domainId, queued, currentBusy }) => {
+      if (!open || !domainId || !queued || currentBusy !== null) return
+      setPendingFocusCheck(false)
+      setPendingConnectDomainId(null)
+      untrack(() => checkById(domainId))
+    }
+  )
 
   const domainsQuery = useQuery(() => {
     const target = props.target
@@ -67,6 +157,41 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const data = () => queryData(domainsQuery)
   const domains = () => data()?.domains ?? []
   const platformDomain = () => data()?.platformDomain ?? "heyditto.app"
+  const allowance = (): AppDomainAllowance | undefined => data()?.allowance
+
+  // Default to the free heyditto.app tab when this app doesn't have one yet,
+  // or to Custom domain when a free address is already claimed and custom
+  // domains are available on the account's plan (only once per open/target so
+  // switching tabs manually is never overwritten).
+  let initializedFor = ""
+  createEffect(
+    () => {
+      const target = props.target
+      const loaded = data()
+      const customLocked = isCustomPlanLocked(loaded?.allowance)
+      return {
+        open: props.open,
+        key: target ? appDomainTargetKey(target) : "",
+        ready: loaded !== undefined,
+        hasPlatform:
+          loaded?.domains.some((d) => d.kind === "platform") ?? false,
+        customLocked,
+        picked: userPickedMode(),
+      }
+    },
+    ({ open, key, ready, hasPlatform, customLocked, picked }) => {
+      if (!open) {
+        initializedFor = ""
+        resetOnClose()
+        return
+      }
+      if (!key || !ready || initializedFor === key) return
+      initializedFor = key
+      if (!picked) {
+        setMode(hasPlatform && !customLocked ? "custom" : "platform")
+      }
+    }
+  )
 
   const refresh = () => {
     const target = props.target
@@ -94,17 +219,121 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     }
   }
 
-  const add = (event: SubmitEvent) => {
+  const parsedPlatform = () => {
+    const parsed = parseDomainInput(platformInput(), platformDomain())
+    return parsed && "subdomain" in parsed ? parsed.subdomain : null
+  }
+
+  const parsedCustom = () => {
+    const parsed = parseDomainInput(customInput(), platformDomain())
+    return parsed && "hostname" in parsed ? parsed.hostname : null
+  }
+
+  const suggestedSlug = () => {
+    const slug = suggestPlatformLabel(props.projectName)
+    if (!slug) return ""
+    const full = `${slug}.${platformDomain()}`
+    if (domains().some((d) => d.hostname === full)) return ""
+    return slug
+  }
+
+  const isStaticTarget = () => props.target?.kind === "artifact"
+
+  const effectivePlatformUsed = () => {
+    const a = allowance()
+    if (!a) return 0
+    if (isStaticTarget() && hasStaticPlatformPair(a)) {
+      return a.staticPlatformUsed!
+    }
+    if (!isStaticTarget() && hasDynamicPlatformPair(a)) {
+      return a.dynamicPlatformUsed!
+    }
+    return a.platformUsed
+  }
+
+  const effectivePlatformLimit = () => {
+    const a = allowance()
+    if (!a) return 0
+    if (isStaticTarget() && hasStaticPlatformPair(a)) {
+      return a.staticPlatformLimit!
+    }
+    if (!isStaticTarget() && hasDynamicPlatformPair(a)) {
+      return a.dynamicPlatformLimit!
+    }
+    return a.platformLimit
+  }
+
+  const platformAtLimit = () => {
+    const a = allowance()
+    return (
+      a !== undefined && effectivePlatformUsed() >= effectivePlatformLimit()
+    )
+  }
+
+  const customRequiresPaidPlan = () => isCustomPlanLocked(allowance())
+
+  const customAtHardLimit = () => {
+    const a = allowance()
+    return a !== undefined && a.customUsed >= a.customHardLimit
+  }
+
+  const customNeedsExtraCharge = () => {
+    const a = allowance()
+    return (
+      a !== undefined &&
+      !customRequiresPaidPlan() &&
+      a.customUsed >= a.customIncluded
+    )
+  }
+
+  const extraPriceLabel = () =>
+    formatMonthlyUSD(allowance()?.extraCustomMonthlyCents ?? 50)
+
+  const claimPlatform = (event: SubmitEvent) => {
     event.preventDefault()
     const target = props.target
-    const request = parseDomainInput(input(), platformDomain())
-    if (!target || !request) return
-    void run("add", t(msg("Couldn't add the domain")), async () => {
-      const added = await addAppDomain(target, request)
-      setInput("")
+    const subdomain = parsedPlatform()
+    if (!target || !subdomain || platformAtLimit()) return
+    void run("add-platform", t(msg("Couldn't claim the address")), async () => {
+      const added = await addAppDomain(target, { subdomain })
+      setPlatformInput("")
       toast.success(
         added.status === "active"
           ? t(msg("{{host}} is live"), { host: added.hostname })
+          : t(msg("Claimed {{host}}. It will be live shortly."), {
+              host: added.hostname,
+            })
+      )
+    })
+  }
+
+  const addCustom = (event: SubmitEvent) => {
+    event.preventDefault()
+    const target = props.target
+    const hostname = parsedCustom()
+    if (
+      !target ||
+      !hostname ||
+      customRequiresPaidPlan() ||
+      customAtHardLimit()
+    ) {
+      return
+    }
+    const acceptExtraCharge = customNeedsExtraCharge()
+    void run("add-custom", t(msg("Couldn't add the domain")), async () => {
+      const added = await addAppDomain(target, {
+        hostname,
+        acceptExtraCharge,
+      })
+      setCustomInput("")
+      toast.success(
+        added.dnsSetup?.provider === "cloudflare"
+          ? t(
+              msg(
+                "Added {{host}}. Cloudflare was detected — verify in one click below."
+              ),
+              { host: added.hostname }
+            )
           : t(msg("Added {{host}}. Set the DNS records below, then check."), {
               host: added.hostname,
             })
@@ -112,16 +341,78 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     })
   }
 
-  const check = (domain: AppDomain) => {
+  const checkById = (domainId: string) => {
     const target = props.target
     if (!target) return
     void run(
-      `check:${domain.id}`,
+      `check:${domainId}`,
       t(msg("Couldn't check the domain")),
       async () => {
-        const updated = await checkAppDomain(target, domain.id)
+        const updated = await checkAppDomain(target, domainId)
         if (updated.status === "active") {
           toast.success(t(msg("{{host}} is live"), { host: updated.hostname }))
+        }
+      }
+    )
+  }
+
+  const check = (domain: AppDomain) => checkById(domain.id)
+
+  const openDomainConnect = (domain: AppDomain, url: string) => {
+    window.open(url, "_blank", "noopener,noreferrer")
+    // Auto-check as soon as the user switches back from authorizing in their
+    // DNS provider tab so verification feels instant.
+    setPendingFocusCheck(false)
+    setPendingConnectDomainId(domain.id)
+  }
+
+  const submitCloudflareToken = (event: SubmitEvent, domain: AppDomain) => {
+    event.preventDefault()
+    const target = props.target
+    const token = cfToken().trim()
+    if (!target || !token) return
+    void run(
+      `cf:${domain.id}`,
+      t(msg("Couldn't configure DNS in Cloudflare")),
+      async () => {
+        try {
+          const result = await applyCloudflareDomainDNS(
+            target,
+            domain.id,
+            token
+          )
+          setCfFormOpenFor(null)
+          if (result.domain.status === "active") {
+            toast.success(
+              t(msg("{{host}} is live"), { host: result.domain.hostname })
+            )
+          } else if (result.domain.status === "provisioning") {
+            toast.success(
+              t(
+                msg(
+                  "Cloudflare DNS records added and verified — issuing HTTPS certificate."
+                )
+              )
+            )
+          } else if (result.appliedRecords === 0) {
+            toast.success(
+              t(
+                msg(
+                  "Cloudflare DNS records are already in place. Click Check again in a moment once DNS propagates."
+                )
+              )
+            )
+          } else {
+            toast.success(
+              t(
+                msg(
+                  "Cloudflare DNS records added. Click Check again in a moment once DNS propagates."
+                )
+              )
+            )
+          }
+        } finally {
+          setCfToken("")
         }
       }
     )
@@ -130,8 +421,20 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   const remove = (domain: AppDomain) => {
     const target = props.target
     if (!target) return
-    void run(`remove:${domain.id}`, t(msg("Couldn't remove the domain")), () =>
-      removeAppDomain(target, domain.id)
+    void run(
+      `remove:${domain.id}`,
+      t(msg("Couldn't remove the domain")),
+      async () => {
+        await removeAppDomain(target, domain.id)
+        if (pendingConnectDomainId() === domain.id) {
+          setPendingFocusCheck(false)
+          setPendingConnectDomainId(null)
+        }
+        if (cfFormOpenFor() === domain.id) {
+          setCfFormOpenFor(null)
+          setCfToken("")
+        }
+      }
     )
   }
 
@@ -145,14 +448,6 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     }
   }
 
-  const preview = () => {
-    const parsed = parseDomainInput(input(), platformDomain())
-    if (!parsed) return ""
-    return "subdomain" in parsed
-      ? `https://${parsed.subdomain}.${platformDomain()}`
-      : `https://${parsed.hostname}`
-  }
-
   return (
     <Dialog
       open={props.open}
@@ -160,7 +455,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
         if (open) return
         // A draft typed for one app must not be submitted to the next app
         // this dialog opens for.
-        setInput("")
+        resetOnClose()
         props.onClose()
       }}
     >
@@ -171,42 +466,284 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
           </DialogTitle>
           <DialogDescription>
             <T>
-              Choose a free <Var>{platformDomain()}</Var> address for{" "}
+              Claim a free <Var>{platformDomain()}</Var> address for{" "}
               <Var>{props.projectName}</Var>, or connect a domain you own.
             </T>
           </DialogDescription>
         </DialogHeader>
 
-        <form class="space-y-2" onSubmit={add}>
-          <label class="text-sm font-medium" for="app-domain-input">
-            <T>Name or domain</T>
-          </label>
-          <div class="flex gap-2">
-            <Input
-              id="app-domain-input"
-              class="min-w-0 flex-1"
-              value={input()}
-              onInput={(event) => setInput(event.currentTarget.value)}
-              placeholder={t(msg("my-app or app.example.com"))}
-              autocomplete="off"
-              spellcheck={false}
-              aria-describedby="app-domain-preview"
-            />
-            <Button
-              type="submit"
-              disabled={!preview() || busy() !== null}
-              class="min-h-11 md:min-h-9"
-            >
-              <T>Add</T>
-            </Button>
-          </div>
-          <p
-            id="app-domain-preview"
-            class="min-h-5 text-xs text-muted-foreground"
+        <div
+          role="group"
+          aria-label={t(msg("Domain type"))}
+          class="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={mode() === "platform" ? "true" : "false"}
+            class={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              mode() === "platform"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            onClick={() => {
+              setUserPickedMode(true)
+              setMode("platform")
+            }}
           >
-            <Show when={preview()}>{(url) => url()}</Show>
-          </p>
-        </form>
+            <T>
+              Free <Var>{platformDomain()}</Var>
+            </T>
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode() === "custom" ? "true" : "false"}
+            class={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              mode() === "custom"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            onClick={() => {
+              setUserPickedMode(true)
+              setMode("custom")
+            }}
+          >
+            <T>Custom domain</T>
+          </button>
+        </div>
+
+        <Show
+          when={mode() === "platform"}
+          fallback={
+            <form class="space-y-2" onSubmit={addCustom}>
+              <label class="text-sm font-medium" for="app-custom-domain-input">
+                <T>Your domain</T>
+              </label>
+              <div class="flex gap-2">
+                <Input
+                  id="app-custom-domain-input"
+                  class="min-w-0 flex-1"
+                  value={customInput()}
+                  onInput={(event) => setCustomInput(event.currentTarget.value)}
+                  placeholder={t(msg("app.example.com or example.com"))}
+                  autocomplete="off"
+                  spellcheck={false}
+                  disabled={customRequiresPaidPlan() || customAtHardLimit()}
+                  aria-describedby="app-custom-domain-hint"
+                />
+                <Button
+                  type="submit"
+                  disabled={
+                    !parsedCustom() ||
+                    busy() !== null ||
+                    customRequiresPaidPlan() ||
+                    customAtHardLimit() ||
+                    (customNeedsExtraCharge() &&
+                      allowance()?.canPayExtra === false)
+                  }
+                  class="min-h-11 shrink-0 md:min-h-9"
+                >
+                  <Show when={customNeedsExtraCharge()} fallback={<T>Add</T>}>
+                    <T>
+                      Add (<Var>{extraPriceLabel()}</Var>/mo)
+                    </T>
+                  </Show>
+                </Button>
+              </div>
+              <div
+                id="app-custom-domain-hint"
+                class="space-y-1 text-xs text-muted-foreground"
+              >
+                <Show when={parsedCustom()}>
+                  {(host) => <p class="font-mono">https://{host()}</p>}
+                </Show>
+                <Show when={allowance()}>
+                  {(al) => (
+                    <Show
+                      when={customRequiresPaidPlan()}
+                      fallback={
+                        <Show
+                          when={customAtHardLimit()}
+                          fallback={
+                            <Show
+                              when={customNeedsExtraCharge()}
+                              fallback={
+                                <p>
+                                  <T>
+                                    <Var>{al().customUsed}</Var> of{" "}
+                                    <Var>{al().customIncluded}</Var> included
+                                    custom domains used on{" "}
+                                    <Var>{al().planName}</Var>. Extra custom
+                                    domains are <Var>{extraPriceLabel()}</Var>
+                                    /month from Ditto credits.
+                                  </T>
+                                </p>
+                              }
+                            >
+                              <p class="rounded-md border border-border bg-muted/40 p-2 text-foreground">
+                                <T>
+                                  All <Var>{al().customIncluded}</Var> included
+                                  custom domains on <Var>{al().planName}</Var>{" "}
+                                  are used. Adding another costs{" "}
+                                  <Var>{extraPriceLabel()}</Var>/month from your
+                                  Ditto credits.
+                                </T>
+                              </p>
+                            </Show>
+                          }
+                        >
+                          <p>
+                            <T>
+                              Account limit of <Var>{al().customHardLimit}</Var>{" "}
+                              custom domains reached. Remove an unused domain
+                              first.
+                            </T>
+                          </p>
+                        </Show>
+                      }
+                    >
+                      <p class="rounded-md border border-border bg-muted/40 p-2 text-foreground">
+                        <T>
+                          Custom domains require a paid Ditto plan. Upgrade your
+                          plan or use a free <Var>{platformDomain()}</Var>{" "}
+                          address.
+                        </T>
+                      </p>
+                    </Show>
+                  )}
+                </Show>
+              </div>
+            </form>
+          }
+        >
+          <form class="space-y-2" onSubmit={claimPlatform}>
+            <label class="text-sm font-medium" for="app-platform-domain-input">
+              <T>Pick a free address</T>
+            </label>
+            <div class="flex gap-2">
+              <div class="flex min-w-0 flex-1 items-center rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+                <input
+                  id="app-platform-domain-input"
+                  type="text"
+                  class="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+                  value={platformInput()}
+                  onInput={(event) =>
+                    setPlatformInput(event.currentTarget.value)
+                  }
+                  placeholder={suggestedSlug() || t(msg("my-app"))}
+                  autocomplete="off"
+                  spellcheck={false}
+                  disabled={platformAtLimit()}
+                  aria-describedby="app-platform-domain-hint"
+                />
+                <span class="shrink-0 select-none border-l border-border bg-muted/40 px-2.5 py-2 font-mono text-xs text-muted-foreground">
+                  .{platformDomain()}
+                </span>
+              </div>
+              <Button
+                type="submit"
+                disabled={
+                  !parsedPlatform() || busy() !== null || platformAtLimit()
+                }
+                class="min-h-11 shrink-0 md:min-h-9"
+              >
+                <T>Claim</T>
+              </Button>
+            </div>
+            <Show
+              when={
+                suggestedSlug() && !platformInput().trim() && !platformAtLimit()
+              }
+            >
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-muted"
+                  onClick={() => setPlatformInput(suggestedSlug())}
+                >
+                  <Sparkles class="h-3 w-3 text-muted-foreground" />
+                  <T>
+                    Use{" "}
+                    <Var>
+                      {suggestedSlug()}.{platformDomain()}
+                    </Var>
+                  </T>
+                </button>
+              </div>
+            </Show>
+            <div
+              id="app-platform-domain-hint"
+              class="space-y-1 text-xs text-muted-foreground"
+            >
+              <Show when={parsedPlatform()}>
+                {(slug) => (
+                  <p class="font-mono">
+                    https://{slug()}.{platformDomain()}
+                  </p>
+                )}
+              </Show>
+              <Show
+                when={allowance()}
+                fallback={
+                  <p>
+                    <T>Free with HTTPS — live immediately, no DNS setup.</T>
+                  </p>
+                }
+              >
+                {(al) => (
+                  <Show
+                    when={platformAtLimit()}
+                    fallback={
+                      <p>
+                        <Show
+                          when={isStaticTarget() && hasStaticPlatformPair(al())}
+                          fallback={
+                            <Show
+                              when={
+                                !isStaticTarget() &&
+                                hasDynamicPlatformPair(al())
+                              }
+                              fallback={
+                                <T>
+                                  Free with HTTPS, live immediately.{" "}
+                                  <Var>{effectivePlatformUsed()}</Var> of{" "}
+                                  <Var>{effectivePlatformLimit()}</Var> free
+                                  addresses used on <Var>{al().planName}</Var>.
+                                </T>
+                              }
+                            >
+                              <T>
+                                Free with HTTPS, live immediately.{" "}
+                                <Var>{effectivePlatformUsed()}</Var> of{" "}
+                                <Var>{effectivePlatformLimit()}</Var> free app
+                                addresses used on <Var>{al().planName}</Var>.
+                              </T>
+                            </Show>
+                          }
+                        >
+                          <T>
+                            Free with HTTPS, live immediately.{" "}
+                            <Var>{effectivePlatformUsed()}</Var> of{" "}
+                            <Var>{effectivePlatformLimit()}</Var> free static
+                            addresses used on <Var>{al().planName}</Var>.
+                          </T>
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <p>
+                      <T>
+                        You've used all <Var>{effectivePlatformLimit()}</Var>{" "}
+                        free <Var>{platformDomain()}</Var> addresses for this
+                        type on <Var>{al().planName}</Var>. Remove one or
+                        upgrade your plan.
+                      </T>
+                    </p>
+                  </Show>
+                )}
+              </Show>
+            </div>
+          </form>
+        </Show>
 
         <Show
           when={!domainsQuery.isError}
@@ -250,7 +787,21 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                           <ExternalLink class="h-3 w-3 shrink-0" />
                         </a>
                       </Show>
-                      <StatusBadge status={domain().status} />
+                      <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                        <StatusBadge status={domain().status} />
+                        <Show when={domain().isPaidExtra}>
+                          <Badge variant="outline">
+                            <Show
+                              when={allowance()}
+                              fallback={<T>Extra domain</T>}
+                            >
+                              <T>
+                                <Var>{extraPriceLabel()}</Var>/mo
+                              </T>
+                            </Show>
+                          </Badge>
+                        </Show>
+                      </div>
                     </div>
                     <Show
                       when={
@@ -285,6 +836,15 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                     </Button>
                   </div>
 
+                  <Show when={domain().billingUnpaidSince}>
+                    <p role="status" class="text-xs text-muted-foreground">
+                      <T>
+                        Credit renewal is overdue for this extra custom domain.
+                        Add Ditto credits to keep billing current.
+                      </T>
+                    </p>
+                  </Show>
+
                   <Show when={domain().lastError}>
                     {(problem) => (
                       <p role="status" class="text-xs text-muted-foreground">
@@ -298,24 +858,59 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                       domain().kind === "custom" && domain().status !== "active"
                     }
                   >
-                    <div class="space-y-2">
-                      <p class="text-xs font-medium">
-                        <T>Add these records at your DNS provider</T>
-                      </p>
-                      <For
-                        each={domain().records}
-                        keyed={(record) => `${record.type}:${record.name}`}
-                      >
-                        {(record) => (
-                          <RecordRow record={record()} onCopy={copy} />
+                    <div class="space-y-2.5">
+                      <Show when={domain().dnsSetup}>
+                        {(setup) => (
+                          <DNSSetupCard
+                            domain={domain()}
+                            setup={setup()}
+                            busy={busy()}
+                            cfFormOpen={cfFormOpenFor() === domain().id}
+                            cfToken={cfToken()}
+                            onToggleCFForm={() => {
+                              setCfToken("")
+                              setCfFormOpenFor((cur) =>
+                                cur === domain().id ? null : domain().id
+                              )
+                            }}
+                            onCFTokenInput={setCfToken}
+                            onOpenDomainConnect={(url) =>
+                              openDomainConnect(domain(), url)
+                            }
+                            onSubmitCFToken={(event) =>
+                              submitCloudflareToken(event, domain())
+                            }
+                          />
                         )}
-                      </For>
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          If your domain is on Cloudflare, set the CNAME to DNS
-                          only (grey cloud) so the certificate can be issued.
-                        </T>
-                      </p>
+                      </Show>
+
+                      <div class="space-y-2">
+                        <p class="text-xs font-medium">
+                          <Show
+                            when={domain().dnsSetup}
+                            fallback={
+                              <T>Add these records at your DNS provider</T>
+                            }
+                          >
+                            <T>Or add these records manually</T>
+                          </Show>
+                        </p>
+                        <For
+                          each={domain().records}
+                          keyed={(record) => `${record.type}:${record.name}`}
+                        >
+                          {(record) => (
+                            <RecordRow record={record()} onCopy={copy} />
+                          )}
+                        </For>
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            If your domain is on Cloudflare, set the CNAME to
+                            DNS only (grey cloud) so the certificate can be
+                            issued.
+                          </T>
+                        </p>
+                      </div>
                     </div>
                   </Show>
                 </li>
@@ -333,27 +928,164 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
   )
 }
 
-function StatusBadge(props: { status: AppDomain["status"] }) {
+function DNSSetupCard(props: {
+  domain: AppDomain
+  setup: AppDomainDNSSetup
+  busy: string | null
+  cfFormOpen: boolean
+  cfToken: string
+  onToggleCFForm: () => void
+  onCFTokenInput: (val: string) => void
+  onOpenDomainConnect: (url: string) => void
+  onSubmitCFToken: (event: SubmitEvent) => void
+}) {
+  const t = useT()
   return (
-    <span class="mt-1 block">
-      <Show
-        when={props.status === "active"}
-        fallback={
-          <Badge variant="secondary">
-            <Show
-              when={props.status === "provisioning"}
-              fallback={<T>Waiting for DNS</T>}
-            >
-              <T>Issuing certificate</T>
+    <div class="space-y-2 rounded-md border border-border bg-muted/40 p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 text-xs font-medium">
+          <Cloud class="h-3.5 w-3.5 text-muted-foreground" />
+          <T>
+            <Var>{props.setup.providerName}</Var> detected
+          </T>
+        </div>
+
+        <Show
+          when={props.setup.domainConnectUrl}
+          fallback={
+            <Show when={props.setup.tokenCreateUrl}>
+              <Button
+                type="button"
+                size="sm"
+                variant={props.cfFormOpen ? "secondary" : "default"}
+                class="min-h-9 md:min-h-8"
+                disabled={props.busy !== null}
+                onClick={() => props.onToggleCFForm()}
+              >
+                <Show
+                  when={props.cfFormOpen}
+                  fallback={
+                    <T>
+                      Verify in <Var>{props.setup.providerName}</Var>
+                    </T>
+                  }
+                >
+                  <T>Hide setup</T>
+                </Show>
+              </Button>
             </Show>
-          </Badge>
+          }
+        >
+          {(dcUrl) => (
+            <Button
+              type="button"
+              size="sm"
+              class="min-h-9 md:min-h-8"
+              disabled={props.busy !== null}
+              onClick={() => props.onOpenDomainConnect(dcUrl())}
+            >
+              <T>
+                One-click verify in <Var>{props.setup.providerName}</Var>
+              </T>
+              <ExternalLink class="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </Show>
+      </div>
+
+      <Show when={props.setup.domainConnectUrl}>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Approve the DNS records in <Var>{props.setup.providerName}</Var> in
+            one click. Ditto checks your domain automatically when you return.
+          </T>
+        </p>
+      </Show>
+
+      <Show
+        when={
+          !props.setup.domainConnectUrl &&
+          props.setup.tokenCreateUrl &&
+          props.cfFormOpen
         }
       >
-        <Badge variant="success">
-          <T>Live</T>
-        </Badge>
+        <form
+          class="space-y-2 border-t border-border pt-2"
+          onSubmit={(event) => props.onSubmitCFToken(event)}
+        >
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Create a pre-scoped DNS token in Cloudflare, then paste it once so
+              Ditto can add the DNS-only (grey cloud) CNAME and verification TXT
+              record automatically.
+            </T>
+          </p>
+          <div>
+            <a
+              href={props.setup.tokenCreateUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <T>1. Create DNS token in Cloudflare</T>
+              <ExternalLink class="h-3 w-3" />
+            </a>
+          </div>
+          <div class="flex gap-2">
+            <Input
+              type="password"
+              class="min-w-0 flex-1"
+              value={props.cfToken}
+              onInput={(event) =>
+                props.onCFTokenInput(event.currentTarget.value)
+              }
+              placeholder={t(msg("2. Paste Cloudflare API token"))}
+              autocomplete="off"
+              spellcheck={false}
+              aria-label={t(msg("Cloudflare API token"))}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              class="min-h-10 shrink-0 md:min-h-9"
+              disabled={!props.cfToken.trim() || props.busy !== null}
+            >
+              <Show
+                when={props.busy === `cf:${props.domain.id}`}
+                fallback={<T>Add records & verify</T>}
+              >
+                <T>Applying…</T>
+              </Show>
+            </Button>
+          </div>
+          <p class="text-[11px] text-muted-foreground">
+            <T>Used once in memory and never saved.</T>
+          </p>
+        </form>
       </Show>
-    </span>
+    </div>
+  )
+}
+
+function StatusBadge(props: { status: AppDomain["status"] }) {
+  return (
+    <Show
+      when={props.status === "active"}
+      fallback={
+        <Badge variant="secondary">
+          <Show
+            when={props.status === "provisioning"}
+            fallback={<T>Waiting for DNS</T>}
+          >
+            <T>Issuing certificate</T>
+          </Show>
+        </Badge>
+      }
+    >
+      <Badge variant="success">
+        <T>Live</T>
+      </Badge>
+    </Show>
   )
 }
 

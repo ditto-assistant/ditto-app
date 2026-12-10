@@ -1,0 +1,901 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+vi.mock("electron", () => ({
+  app: { getPath: () => tmpdir() },
+  dialog: {
+    showMessageBox: vi.fn(async () => ({ response: 1 })),
+  },
+  ipcMain: { handle: vi.fn() },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: () => {
+      throw new Error("not mocked")
+    },
+    decryptString: () => {
+      throw new Error("not mocked")
+    },
+  },
+  systemPreferences: {
+    canPromptTouchID: () => false,
+    promptTouchID: async () => {
+      throw new Error("not mocked")
+    },
+  },
+}))
+
+import { ipcMain } from "electron"
+import type { SecretCipher } from "./localWallet"
+import { type XLocalAuthFetch, XLocalAuthManager } from "./xLocalAuth"
+import { DEFAULT_X_LOCAL_POLICY, XLocalVault } from "./xLocalVault"
+import {
+  PINNED_X_GRAPHQL_OPERATION_IDS,
+  XGraphqlOperationIds,
+} from "./xGraphqlOperations"
+import {
+  FileXWriteProposalLedger,
+  registerXWriteService,
+  X_CREATE_NOTE_TWEET_QUERY_ID,
+  X_CREATE_RETWEET_QUERY_ID,
+  X_CREATE_TWEET_QUERY_ID,
+  X_TWEET_MUTATION_PROVIDED_VARIABLES,
+  X_WEB_CREATE_NOTE_TWEET_URL,
+  X_WEB_CREATE_RETWEET_URL,
+  X_WEB_CREATE_TWEET_URL,
+  type XWriteConfirmationSummary,
+  XWriteService,
+  XWriteServiceError,
+} from "./xWriteService"
+
+function makeFakeCipher(): SecretCipher {
+  return {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    encryptString: (plainText: string) =>
+      Buffer.from(`sealed:${Buffer.from(plainText, "utf8").toString("hex")}`),
+    decryptString: (encrypted: Buffer) => {
+      const text = encrypted.toString("utf8")
+      if (!text.startsWith("sealed:")) throw new Error("corrupt")
+      return Buffer.from(text.slice("sealed:".length), "hex").toString("utf8")
+    },
+  }
+}
+
+const AUTH_TOKEN_COOKIE = "x_auth_token_MAIN_PROCESS_ONLY_881122"
+const CT0_COOKIE = "x_ct0_csrf_MAIN_PROCESS_ONLY_334455"
+const DM_PIN_SECRET = "4829"
+
+describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
+  const tempDirs: string[] = []
+
+  const makeTempDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-x-write-"))
+    tempDirs.push(dir)
+    return dir
+  }
+
+  const makeSeededAuthManager = (opts?: {
+    fetchImpl?: XLocalAuthFetch
+    writeApprovalMode?: "always_ask" | "allow_autonomous"
+    requireUserPresence?: boolean
+    promptUserPresence?: (reason: string) => Promise<void>
+    logError?: (msg: string) => void
+  }) => {
+    const dir = makeTempDir()
+    const vault = new XLocalVault(dir, makeFakeCipher(), "darwin")
+    vault.save({
+      connectedAt: new Date().toISOString(),
+      account: {
+        id: "100200300",
+        username: "localfounder",
+        name: "Local Founder",
+      },
+      cookies: {
+        auth_token: AUTH_TOKEN_COOKIE,
+        ct0: CT0_COOKIE,
+      },
+      policy: {
+        ...DEFAULT_X_LOCAL_POLICY,
+        writeApprovalMode: opts?.writeApprovalMode ?? "always_ask",
+        requireUserPresence: opts?.requireUserPresence ?? false,
+      },
+    })
+    return new XLocalAuthManager({
+      vault,
+      fetchImpl: opts?.fetchImpl,
+      canPromptUserPresence: () => true,
+      promptUserPresence: opts?.promptUserPresence ?? (async () => {}),
+      logError: opts?.logError ?? (() => {}),
+    })
+  }
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    vi.mocked(ipcMain.handle).mockReset()
+  })
+
+  it("sends posts the way x.com's web client does: live persisted mutation ids, { queryId, variables }, provided variables, no stale variables", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      calls.push({ url, body: JSON.parse(String(init?.body)) })
+      const key = url.includes("createTweetNoteTweetMutation")
+        ? "notetweet_create"
+        : "create_tweet"
+      return new Response(
+        JSON.stringify({
+          data: { [key]: { tweet_results: { result: { rest_id: "4242" } } } },
+        }),
+        { status: 200 }
+      )
+    }
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+    })
+
+    expect(X_WEB_CREATE_TWEET_URL).toBe(
+      `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+    )
+    expect(X_WEB_CREATE_RETWEET_URL).toBe(
+      `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+    )
+    // The placeholder ids x.com never served must not come back.
+    expect(X_WEB_CREATE_TWEET_URL).not.toContain("/CreateTweet/CreateTweet")
+
+    const post = await service.execute({
+      action: "create_post",
+      text: "Short post",
+      replySettings: "following",
+    })
+    expect(post.postId).toBe("4242")
+    expect(calls[0]!.url).toBe(X_WEB_CREATE_TWEET_URL)
+    expect(calls[0]!.body).toEqual({
+      queryId: X_CREATE_TWEET_QUERY_ID,
+      variables: {
+        tweet_text: "Short post",
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        conversation_control: { mode: "following" },
+        ...X_TWEET_MUTATION_PROVIDED_VARIABLES,
+      },
+    })
+    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(8)
+
+    // Above the standard limit, posts go through the long-post mutation and
+    // its `notetweet_create` response still yields the post id.
+    const longText = "a".repeat(281)
+    const long = await service.execute({
+      action: "create_post",
+      text: longText,
+    })
+    expect(long.postId).toBe("4242")
+    expect(calls[1]!.url).toBe(X_WEB_CREATE_NOTE_TWEET_URL)
+    expect(calls[1]!.body.queryId).toBe(X_CREATE_NOTE_TWEET_QUERY_ID)
+    expect(
+      (calls[1]!.body.variables as Record<string, unknown>).tweet_text
+    ).toBe(longText)
+
+    for (const call of calls) {
+      expect(JSON.stringify(call.body)).not.toContain("dark_request")
+      expect(call.body).not.toHaveProperty("features")
+    }
+  })
+
+  it("re-reads rotated mutation ids from x.com once when X answers 404, and posts with the new id", async () => {
+    const urls: string[] = []
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      urls.push(url)
+      bodies.push(JSON.parse(String(init?.body)))
+      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+        return new Response("", { status: 404 })
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "77" } } },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: "NewRotatedCreateTweetId1",
+    }))
+    const ledger = new FileXWriteProposalLedger(
+      join(makeTempDir(), "ledger.json")
+    )
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+      ledger,
+      operationIds: new XGraphqlOperationIds({ resolve }),
+    })
+    const receipt = await service.execute({
+      proposalId: "prop-rotated-1",
+      action: "create_post",
+      text: "after an x.com deploy",
+    })
+    expect(receipt.postId).toBe("77")
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(urls).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      "https://x.com/i/api/graphql/NewRotatedCreateTweetId1/CreateTweet",
+    ])
+    expect(bodies[1]!.queryId).toBe("NewRotatedCreateTweetId1")
+    expect(ledger.get("prop-rotated-1")?.outcome).toBe("confirmed")
+
+    // Later posts reuse the resolved id without another resolution.
+    await service.execute({ action: "create_post", text: "second" })
+    expect(urls.at(-1)).toContain("/NewRotatedCreateTweetId1/CreateTweet")
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("retries with an id another write already rotated, without walking the bundle again", async () => {
+    const urls: string[] = []
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: "RotatedByOtherWrite0001",
+    }))
+    const operationIds = new XGraphqlOperationIds({ resolve })
+    const fetchImpl: XLocalAuthFetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString()
+      urls.push(url)
+      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+        // Another write handled its own 404 and rotated the id while this
+        // request (sent with the old id) was in flight.
+        await operationIds.refresh("CreateTweet")
+        return new Response("", { status: 404 })
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "88" } } },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+      operationIds,
+    })
+    const receipt = await service.execute({
+      action: "create_post",
+      text: "raced",
+    })
+    expect(receipt.postId).toBe("88")
+    expect(urls).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      "https://x.com/i/api/graphql/RotatedByOtherWrite0001/CreateTweet",
+    ])
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("surfaces a failed id re-read as an explicit rejection: one request, nothing posted, proposal released", async () => {
+    const urls: string[] = []
+    const fetchImpl: XLocalAuthFetch = async (input) => {
+      urls.push(typeof input === "string" ? input : input.toString())
+      return new Response("", { status: 404 })
+    }
+    for (const resolve of [
+      async () => {
+        throw new Error("x.com unreachable")
+      },
+      // x.com still defines the same id: the 404 is X's own answer.
+      async () => ({ ...PINNED_X_GRAPHQL_OPERATION_IDS }),
+    ]) {
+      urls.length = 0
+      const ledger = new FileXWriteProposalLedger(
+        join(makeTempDir(), "ledger.json")
+      )
+      const service = new XWriteService({
+        authManager: makeSeededAuthManager({
+          fetchImpl,
+          writeApprovalMode: "allow_autonomous",
+        }),
+        ledger,
+        operationIds: new XGraphqlOperationIds({ resolve }),
+      })
+      const failure = service.execute({
+        proposalId: "prop-unresolved-1",
+        action: "repost",
+        targetPostId: "222333444",
+      })
+      await expect(failure).rejects.toMatchObject({
+        code: "x_api_error",
+        explicitRejection: true,
+      })
+      expect(urls).toEqual([X_WEB_CREATE_RETWEET_URL])
+      expect(ledger.get("prop-unresolved-1")).toBeNull()
+    }
+  })
+
+  it("enforces main-process confirmation under always_ask and runs all 5 X writes strictly to x.com", async () => {
+    const calls: Array<{
+      url: string
+      method: string
+      body?: string
+      cookie?: string
+      csrf?: string
+    }> = []
+    const confirmations: XWriteConfirmationSummary[] = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      const headers = new Headers(init?.headers)
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : undefined,
+        cookie: headers.get("cookie") ?? undefined,
+        csrf: headers.get("x-csrf-token") ?? undefined,
+      })
+      if (url.includes("/users/show.json")) {
+        return new Response(JSON.stringify({ id_str: "555666777" }), {
+          status: 200,
+        })
+      }
+      if (url.includes("/CreateRetweet")) {
+        return new Response(JSON.stringify({ data: { create_retweet: {} } }), {
+          status: 200,
+        })
+      }
+      if (url.includes("/dm/new2.json")) {
+        return new Response(
+          JSON.stringify({
+            entries: [
+              {
+                message: {
+                  id: "dm-evt-99",
+                  conversation_id: "100200300-555666777",
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: {
+              tweet_results: { result: { rest_id: "999888777" } },
+            },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+
+    const authManager = makeSeededAuthManager({
+      fetchImpl,
+      writeApprovalMode: "always_ask",
+    })
+
+    // Without main-process confirmWriteAction, always_ask fails closed
+    const serviceNoConfirm = new XWriteService({ authManager })
+    await expect(
+      serviceNoConfirm.execute({
+        action: "create_post",
+        text: "Should never run without main-process confirmation",
+      })
+    ).rejects.toMatchObject({ code: "approval_required" })
+    expect(calls).toHaveLength(0)
+
+    // Declining native dialog refuses before any HTTP call
+    const serviceDeclined = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => false,
+    })
+    await expect(
+      serviceDeclined.execute({
+        action: "create_post",
+        text: "Declined in native dialog",
+      })
+    ).rejects.toMatchObject({ code: "approval_required" })
+    expect(calls).toHaveLength(0)
+
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async (summary) => {
+        confirmations.push(summary)
+        return true
+      },
+    })
+
+    // 1. Create post
+    const post = await service.execute({
+      proposalId: "prop-post-1",
+      action: "create_post",
+      text: "Hello from local x.com session!",
+      replySettings: "following",
+    })
+    expect(post.postId).toBe("999888777")
+    expect(post.postUrl).toBe("https://x.com/i/web/status/999888777")
+
+    // 2. Reply post
+    const reply = await service.execute({
+      proposalId: "prop-reply-1",
+      action: "reply_post",
+      targetPostId: "111222333",
+      text: "Great point",
+    })
+    expect(reply.targetPostId).toBe("111222333")
+    expect(confirmations[1]?.targetLabel).toBe("Post #111222333")
+    expect(
+      JSON.parse(calls[1]!.body!).variables.reply.in_reply_to_tweet_id
+    ).toBe("111222333")
+
+    // 3. Repost
+    const repost = await service.execute({
+      proposalId: "prop-repost-1",
+      action: "repost",
+      targetPostId: "222333444",
+    })
+    expect(repost.reposted).toBe(true)
+    expect(JSON.parse(calls[2]!.body!)).toEqual({
+      queryId: X_CREATE_RETWEET_QUERY_ID,
+      variables: { tweetId: "222333444" },
+    })
+
+    // 4. Quote post
+    await service.execute({
+      proposalId: "prop-quote-1",
+      action: "quote_post",
+      targetPostId: "333444555",
+      text: "Adding thoughts",
+    })
+    expect(JSON.parse(calls[3]!.body!).variables.attachment_url).toBe(
+      "https://x.com/i/web/status/333444555"
+    )
+
+    // 5. Standard DM — resolves handle BEFORE confirmation dialog and omits DM text from receipt
+    const dmSecret = "PRIVATE_DM_BODY_NEVER_RETURNED_9911"
+    const dm = await service.execute({
+      proposalId: "prop-dm-1",
+      action: "send_dm",
+      recipientHandle: "@alice",
+      text: dmSecret,
+    })
+    expect(dm.dmEventId).toBe("dm-evt-99")
+    expect(dm.dmContentOmitted).toBe(true)
+    expect(confirmations[4]?.targetLabel).toBe("@alice (User ID 555666777)")
+    expect(confirmations[4]?.text).toBe(dmSecret)
+    const dmJson = JSON.stringify(dm)
+    expect(dmJson).not.toContain(dmSecret)
+    expect(dmJson).not.toContain(AUTH_TOKEN_COOKIE)
+    expect(dmJson).not.toContain(CT0_COOKIE)
+
+    // Every single HTTP request went strictly to https://x.com with local cookies attached in main process
+    for (const c of calls) {
+      expect(new URL(c.url).origin).toBe("https://x.com")
+      expect(c.cookie).toContain(AUTH_TOKEN_COOKIE)
+      expect(c.csrf).toBe(CT0_COOKIE)
+    }
+  })
+
+  it("ignores renderer-supplied userApproved: true over IPC under always_ask", async () => {
+    const fetchSpy = vi.fn()
+    const authManager = makeSeededAuthManager({
+      fetchImpl: fetchSpy as unknown as XLocalAuthFetch,
+      writeApprovalMode: "always_ask",
+    })
+    const confirmSpy = vi.fn(async () => false)
+
+    registerXWriteService({
+      authManager,
+      trustedSender: () => true,
+      isQuitting: () => false,
+      logError: () => {},
+      confirmWriteAction: confirmSpy,
+    })
+
+    const handler = vi.mocked(ipcMain.handle).mock.calls[0]?.[1]
+    expect(handler).toBeTypeOf("function")
+
+    const res = await handler!({} as never, "execute", {
+      action: "create_post",
+      text: "Spoofed renderer write",
+      userApproved: true,
+    } as never)
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(res).toMatchObject({ ok: false, code: "approval_required" })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("treats HTTP 200 GraphQL error bodies as failed writes and only classifies PIN errors for DMs", async () => {
+    let mode:
+      | "graphql_200_error"
+      | "non_dm_encrypted_media_400"
+      | "dm_pin_403" = "graphql_200_error"
+
+    const fetchImpl: XLocalAuthFetch = async () => {
+      if (mode === "graphql_200_error") {
+        return new Response(
+          JSON.stringify({
+            errors: [{ message: "Status is a duplicate.", code: 187 }],
+          }),
+          { status: 200 }
+        )
+      }
+      if (mode === "non_dm_encrypted_media_400") {
+        return new Response(
+          JSON.stringify({
+            errors: [{ message: "Unsupported encrypted media payload" }],
+          }),
+          { status: 400 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          errors: [{ message: "DM PIN required for encrypted session" }],
+        }),
+        { status: 403 }
+      )
+    }
+
+    const authManager = makeSeededAuthManager({ fetchImpl })
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+    })
+
+    await expect(
+      service.execute({
+        action: "create_post",
+        text: "Duplicate post test",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+
+    await expect(
+      service.execute({
+        action: "repost",
+        targetPostId: "123456789",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+
+    // Non-DM 400 mentioning "encrypted" must stay x_api_error, never x_dm_pin_required
+    mode = "non_dm_encrypted_media_400"
+    await expect(
+      service.execute({
+        action: "create_post",
+        text: "Post with media error",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+
+    // DM 403 mentioning "PIN" maps to x_dm_pin_required
+    mode = "dm_pin_403"
+    await expect(
+      service.execute({
+        action: "send_dm",
+        dmConversationId: "100-200",
+        text: "Hello",
+      })
+    ).rejects.toMatchObject({ code: "x_dm_pin_required" })
+  })
+
+  it("rejects DMs with multiple recipient identifiers and persists durable proposalId dedupe without DM text", async () => {
+    const ledgerDir = makeTempDir()
+    const ledgerPath = join(ledgerDir, "ledger.json")
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            entries: [{ message: { id: "dm-77", conversation_id: "conv-1" } }],
+          }),
+          { status: 200 }
+        )
+    )
+    const authManager = makeSeededAuthManager({
+      fetchImpl: fetchSpy as unknown as XLocalAuthFetch,
+    })
+    const service1 = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+      ledger: new FileXWriteProposalLedger(ledgerPath),
+    })
+
+    // Conflicting multiple recipient fields rejected before any network call
+    await expect(
+      service1.execute({
+        proposalId: "prop-ambig-1",
+        action: "send_dm",
+        recipientHandle: "@alice",
+        dmConversationId: "attacker-conv",
+        text: "Secret",
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Execute once and record in durable ledger
+    const dmBody = "NEVER_WRITE_DM_BODY_TO_LEDGER_FILE"
+    const receipt = await service1.execute({
+      proposalId: "prop-dedupe-1",
+      action: "send_dm",
+      dmConversationId: "conv-1",
+      text: dmBody,
+    })
+    expect(receipt.dmEventId).toBe("dm-77")
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Ledger file on disk must not contain DM plaintext
+    const diskJson = readFileSync(ledgerPath, "utf8")
+    expect(diskJson).toContain("prop-dedupe-1")
+    expect(diskJson).not.toContain(dmBody)
+
+    // New service instance (simulating app restart) rejects duplicate execution
+    const service2 = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+      ledger: new FileXWriteProposalLedger(ledgerPath),
+    })
+    expect(service2.getProposalStatus("prop-dedupe-1").executed).toBe(true)
+    await expect(
+      service2.execute({
+        proposalId: "prop-dedupe-1",
+        action: "send_dm",
+        dmConversationId: "conv-1",
+        text: dmBody,
+      })
+    ).rejects.toMatchObject({ code: "already_executed" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("supports opt-in allow_autonomous mode and enforces optional Touch ID presence", async () => {
+    const promptSpy = vi.fn(async () => {})
+    const fetchImpl: XLocalAuthFetch = async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "777111" } } },
+          },
+        }),
+        { status: 200 }
+      )
+
+    const authManager = makeSeededAuthManager({
+      fetchImpl,
+      writeApprovalMode: "allow_autonomous",
+      requireUserPresence: true,
+      promptUserPresence: promptSpy,
+    })
+    const service = new XWriteService({ authManager })
+
+    // Runs without per-write confirmation dialog under allow_autonomous, while still prompting Touch ID
+    const res = await service.execute({
+      action: "create_post",
+      text: "Autonomous agent post",
+    })
+    expect(res.postId).toBe("777111")
+    expect(promptSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("honors X encrypted DM PIN requirements and never silently downgrades to plaintext", async () => {
+    const fetchSpy = vi.fn()
+    const authManager = makeSeededAuthManager({
+      fetchImpl: fetchSpy as unknown as XLocalAuthFetch,
+    })
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+    })
+
+    // Without encryptedDmExecutor, fails immediately with x_dm_encrypted_protocol_required
+    expect(service.getCapabilities().encryptedDmSupported).toBe(false)
+    await expect(
+      service.execute({
+        action: "send_dm",
+        recipientHandle: "@bob",
+        text: "Encrypted message",
+        encryptedDm: true,
+      })
+    ).rejects.toMatchObject({ code: "x_dm_encrypted_protocol_required" })
+
+    // With encryptedDmExecutor configured, requires valid PIN first and routes
+    // network calls through authManager (enforcing Touch ID + disconnect abort, never raw cookies)
+    const promptSpy = vi.fn(async () => {})
+    const encFetchSpy = vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+    )
+    const encAuthManager = makeSeededAuthManager({
+      fetchImpl: encFetchSpy as unknown as XLocalAuthFetch,
+      writeApprovalMode: "allow_autonomous",
+      requireUserPresence: true,
+      promptUserPresence: promptSpy,
+    })
+    const sendEncryptedDMSpy = vi.fn(async (input) => {
+      expect("cookies" in input).toBe(false)
+      await input.executeAuthorizedRequest({
+        url: "https://x.com/i/api/1.1/dm/new2.json",
+        method: "POST",
+        body: "{}",
+      })
+      return { dmEventId: "enc-1" }
+    })
+    const serviceWithEnc = new XWriteService({
+      authManager: encAuthManager,
+      confirmWriteAction: async () => true,
+      encryptedDmExecutor: {
+        sendEncryptedDM: sendEncryptedDMSpy,
+      },
+    })
+    expect(serviceWithEnc.getCapabilities().encryptedDmSupported).toBe(true)
+    await expect(
+      serviceWithEnc.execute({
+        action: "send_dm",
+        recipientHandle: "@bob",
+        text: "Encrypted message",
+        encryptedDm: true,
+      })
+    ).rejects.toMatchObject({ code: "x_dm_pin_required" })
+
+    const encReceipt = await serviceWithEnc.execute({
+      proposalId: "prop-enc-1",
+      action: "send_dm",
+      recipientHandle: "@bob",
+      text: "Encrypted message",
+      encryptedDm: true,
+      localDmPin: DM_PIN_SECRET,
+    })
+    expect(encReceipt.dmEventId).toBe("enc-1")
+    expect(promptSpy).toHaveBeenCalledTimes(1)
+    expect(encFetchSpy).toHaveBeenCalledTimes(1)
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("blocks proposal replay on uncertain 200 responses, rejects >4 media IDs, and logs ledger persistence failures", async () => {
+    const fetchSpy = vi.fn(
+      async () => new Response(JSON.stringify({ data: {} }), { status: 200 })
+    )
+    const authManager = makeSeededAuthManager({
+      fetchImpl: fetchSpy as unknown as XLocalAuthFetch,
+    })
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+    })
+
+    // Reject >4 media IDs instead of silently dropping the 5th attachment
+    await expect(
+      service.execute({
+        proposalId: "prop-media-cap",
+        action: "create_post",
+        text: "Too many attachments",
+        mediaIds: ["1", "2", "3", "4", "5"],
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // HTTP 200 without postId throws x_api_error AND keeps proposalId marked as
+    // `uncertain` (NOT `executed: true`) so retrying never risks a duplicate post
+    await expect(
+      service.execute({
+        proposalId: "prop-uncertain-1",
+        action: "create_post",
+        text: "Ambiguous outcome",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    expect(service.getProposalStatus("prop-uncertain-1")).toMatchObject({
+      proposalId: "prop-uncertain-1",
+      executed: false,
+      outcome: "uncertain",
+    })
+
+    await expect(
+      service.execute({
+        proposalId: "prop-uncertain-1",
+        action: "create_post",
+        text: "Ambiguous outcome",
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Standard DM with >1 media ID rejected instead of silently dropping attachments
+    await expect(
+      service.execute({
+        proposalId: "prop-dm-media-cap",
+        action: "send_dm",
+        dmConversationId: "conv-1",
+        text: "Hello",
+        mediaIds: ["1", "2"],
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+
+    // Ledger persistence failure is logged instead of silently swallowed
+    const logSpy = vi.fn()
+    const badPath = join(makeTempDir(), "not-a-dir")
+    // Create a file at badPath so treating badPath/ledger.json as a nested file fails
+    const fs = await import("node:fs")
+    fs.writeFileSync(badPath, "blocker", "utf8")
+    const failingLedger = new FileXWriteProposalLedger(
+      join(badPath, "ledger.json"),
+      logSpy
+    )
+    failingLedger.record({
+      proposalId: "prop-fail-disk",
+      outcome: "confirmed",
+      receipt: { action: "create_post", postId: "1" },
+      executedAt: new Date().toISOString(),
+    })
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Failed to persist X write proposal ledger"),
+      expect.anything()
+    )
+  })
+
+  it("aborts in-flight X writes immediately on disconnect and redacts cookies, PIN, and DM text from errors/logs", async () => {
+    const logLines: string[] = []
+    let fetchStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      fetchStarted = resolve
+    })
+
+    const fetchImpl: XLocalAuthFetch = (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.includes("logout.json")) {
+        return Promise.resolve(new Response("{}", { status: 200 }))
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        fetchStarted()
+        if (init?.signal?.aborted) {
+          reject(new DOMException("Aborted", "AbortError"))
+          return
+        }
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"))
+        })
+      })
+    }
+
+    const authManager = makeSeededAuthManager({
+      fetchImpl,
+      logError: (msg) => logLines.push(msg),
+    })
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+      logError: (msg) => logLines.push(msg),
+    })
+
+    const pending = service.execute({
+      action: "create_post",
+      text: "Will be aborted on disconnect",
+    })
+
+    await started
+    await authManager.disconnect()
+
+    await expect(pending).rejects.toBeInstanceOf(XWriteServiceError)
+
+    // Subsequent writes fail immediately with not_connected
+    await expect(
+      service.execute({
+        action: "create_post",
+        text: "After disconnect",
+      })
+    ).rejects.toMatchObject({ code: "not_connected" })
+
+    const joinedLogs = logLines.join("\n")
+    expect(joinedLogs).not.toContain(AUTH_TOKEN_COOKIE)
+    expect(joinedLogs).not.toContain(CT0_COOKIE)
+    expect(joinedLogs).not.toContain(DM_PIN_SECRET)
+  })
+})

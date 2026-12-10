@@ -1524,3 +1524,248 @@ describe("updateService broken-build recovery", () => {
     expect(recoverFromBrokenBuild("after a healthy boot")).toBe(true)
   })
 })
+
+describe("updateService silent auto-apply on safe resume", () => {
+  const setVisibility = (value: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      value,
+      configurable: true,
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+  }
+
+  const makeWaitingRegistration = () => {
+    const worker = Object.assign(new EventTarget(), {
+      state: "installed" as ServiceWorkerState,
+      postMessage: vi.fn(),
+    })
+    const registration = {
+      waiting: worker,
+      active: null,
+      update: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ServiceWorkerRegistration
+    return { worker, registration }
+  }
+
+  beforeEach(() => {
+    // Detach any visibilitychange listeners left on document by earlier tests.
+    window.dispatchEvent(new Event("beforeunload"))
+    vi.useFakeTimers()
+    Object.defineProperty(globalThis, "localStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, "sessionStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    swCallbacks = {}
+    delete window.__updateSW
+    mockUpdateSW.mockReset()
+    vi.stubEnv("DEV", false)
+    Object.defineProperty(window, "location", {
+      value: { reload: vi.fn(), href: "https://app.heyditto.ai/" },
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    })
+    document.body.innerHTML = ""
+  })
+
+  afterEach(() => {
+    window.dispatchEvent(new Event("beforeunload"))
+    document.body.innerHTML = ""
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    })
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it("silently activates a waiting worker after being hidden >= 2 minutes", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const {
+      initUpdateService,
+      markAppBooted,
+      updateApplying,
+      updateApplyError,
+    } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(2 * 60 * 1000)
+    setVisibility("visible")
+
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+    // Silent resume never flashes the Updating Ditto or error toast.
+    expect(updateApplying()).toBe(false)
+    expect(updateApplyError()).toBeUndefined()
+    expect(window.location.reload).not.toHaveBeenCalled()
+
+    worker.state = "activated"
+    worker.dispatchEvent(new Event("statechange"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not auto-apply after a short tab switch (< 2 minutes)", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(90 * 1000)
+    setVisibility("visible")
+
+    expect(worker.postMessage).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("defers when composer drafts are still unflushed", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    const { registerDraftFlush } = await import("./draftFlushRegistry")
+    registerDraftFlush(
+      () => Promise.resolve(),
+      () => true
+    )
+
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+
+    expect(worker.postMessage).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("defers when an auto-update blocker (stream, Live Mode, popover) is active", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    const { registerAutoUpdateBlocker } =
+      await import("./updateAutoApplyRegistry")
+    const unregister = registerAutoUpdateBlocker(() => true)
+
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+    expect(worker.postMessage).not.toHaveBeenCalled()
+
+    // Once the blocker clears, the next safe resume applies it.
+    unregister()
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+  })
+
+  it("defers when an open dialog is mounted in the DOM", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    document.body.appendChild(dialog)
+
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+
+    expect(worker.postMessage).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("defers when a composer textarea or input is focused", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    textarea.focus()
+
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+
+    expect(worker.postMessage).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("enforces a per-version cooldown in sessionStorage to prevent reload loops", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    // First safe resume activates and records the cooldown.
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+
+    // Let activation time out silently; a second resume within 10 min is skipped.
+    await vi.advanceTimersByTimeAsync(6_000)
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it("fails silently without reloading or surfacing an error toast when activation times out", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const {
+      initUpdateService,
+      markAppBooted,
+      updateApplying,
+      updateApplyError,
+      getUpdateState,
+    } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+
+    setVisibility("hidden")
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    setVisibility("visible")
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(window.location.reload).not.toHaveBeenCalled()
+    expect(updateApplying()).toBe(false)
+    expect(updateApplyError()).toBeUndefined()
+    expect(getUpdateState().status).toBe("update-ready")
+  })
+})

@@ -5,19 +5,32 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  type StandingApprovalGrant,
+  FLAG_APPROVALS_PAGE_REDESIGN,
+  FLAG_MULTI_LEVEL_ALWAYS_APPROVE,
+  FLAG_SPACE_CHAT_APP_READ_GATE,
+} from "@/api/features"
+import {
+  formatStandingTargetLabel,
+  groupStandingApprovalsByTool,
+  standingApprovalAuditQueryKey,
   standingApprovalsQueryKey,
+  type StandingApprovalGrant,
 } from "@/api/standingApprovals"
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   listAudit: vi.fn(),
   revoke: vi.fn(),
+  consolidate: vi.fn(),
+  listChatReadPerms: vi.fn(),
+  listChatReadAudit: vi.fn(),
+  revokeChatReadPerm: vi.fn(),
   toastSuccess: vi.fn(),
-  multiLevelFlag: false,
+  flags: {} as Record<string, boolean>,
   user: () => ({ uid: "user-1" }) as { uid: string } | null,
 }))
 
@@ -29,11 +42,27 @@ vi.mock("@/api/standingApprovals", async (importOriginal) => {
     listStandingApprovals: (...args: unknown[]) => api.list(...args),
     listStandingApprovalAudit: (...args: unknown[]) => api.listAudit(...args),
     revokeStandingApproval: (...args: unknown[]) => api.revoke(...args),
+    consolidateStandingApprovals: (...args: unknown[]) =>
+      api.consolidate(...args),
+  }
+})
+
+vi.mock("@/api/spaceChatAppPermissions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/api/spaceChatAppPermissions")>()
+  return {
+    ...actual,
+    listSpaceChatAppPermissions: (...args: unknown[]) =>
+      api.listChatReadPerms(...args),
+    listSpaceChatAppReadAudit: (...args: unknown[]) =>
+      api.listChatReadAudit(...args),
+    revokeSpaceChatAppPermission: (...args: unknown[]) =>
+      api.revokeChatReadPerm(...args),
   }
 })
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useCachedFeature: () => () => api.multiLevelFlag,
+  useCachedFeature: (key: string) => () => Boolean(api.flags[key]),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -100,8 +129,12 @@ describe("StandingApprovalsTabContent", () => {
 
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
-    api.multiLevelFlag = false
+    api.flags[FLAG_MULTI_LEVEL_ALWAYS_APPROVE] = false
+    api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = false
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
     api.listAudit.mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadPerms.mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadAudit.mockResolvedValue({ ok: [], err: undefined })
   })
 
   afterEach(() => {
@@ -109,7 +142,7 @@ describe("StandingApprovalsTabContent", () => {
     vi.clearAllMocks()
   })
 
-  it("lists narrow standing approvals and revokes immediately on click", async () => {
+  it("lists narrow standing approvals and revokes immediately on click when redesign flag is OFF", async () => {
     api.list
       .mockResolvedValueOnce({ ok: grants, err: undefined })
       .mockResolvedValue({ ok: [grants[1]], err: undefined })
@@ -126,6 +159,7 @@ describe("StandingApprovalsTabContent", () => {
     expect(screen.getByText("Recipient: alice@example.com")).toBeInTheDocument()
     expect(screen.getByText("Channel: #ops")).toBeInTheDocument()
     expect(screen.getByText(/Used 3 times/)).toBeInTheDocument()
+    expect(screen.queryByTestId("standing-approvals-grouped")).toBeNull()
 
     const revokeButtons = screen.getAllByRole("button", { name: /revoke/i })
     fireEvent.click(revokeButtons[0])
@@ -166,7 +200,6 @@ describe("StandingApprovalsTabContent", () => {
     const revokeButtons = screen.getAllByRole("button", { name: /revoke/i })
     fireEvent.click(revokeButtons[0])
 
-    // User signs out before the revoke HTTP response arrives.
     api.user = () => null
     resolveRevoke({ ok: { revoked: true, id: "grant-gmail" }, err: undefined })
 
@@ -205,7 +238,7 @@ describe("StandingApprovalsTabContent", () => {
   })
 
   it("relabels raw IDs, displays created/expiry metadata, and renders the sanitized audit log when multi_level_always_approve is enabled", async () => {
-    api.multiLevelFlag = true
+    api.flags[FLAG_MULTI_LEVEL_ALWAYS_APPROVE] = true
     api.list.mockResolvedValue({
       ok: [
         {
@@ -277,7 +310,7 @@ describe("StandingApprovalsTabContent", () => {
   })
 
   it("shows an error state with retry when the audit log query fails instead of claiming no actions were auto-approved", async () => {
-    api.multiLevelFlag = true
+    api.flags[FLAG_MULTI_LEVEL_ALWAYS_APPROVE] = true
     api.list.mockResolvedValue({ ok: [], err: undefined })
     api.listAudit
       .mockResolvedValueOnce({
@@ -308,5 +341,572 @@ describe("StandingApprovalsTabContent", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }))
     expect(await screen.findByText("T3 Thread Send")).toBeInTheDocument()
+  })
+
+  describe("when approvals_page_redesign flag is ON", () => {
+    const mixedToolGrants: StandingApprovalGrant[] = [
+      {
+        id: "t3-1",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "t3_code__t3_thread_send@conversation:mcp:launch:1111aaaa",
+        actionKey: "t3_code__t3_thread_send",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "conversation",
+        targetValue: "mcp:launch:1111aaaa",
+        targetLabel: "this T3 thread",
+        scopeLevel: "target",
+        outbound: true,
+        useCount: 4,
+        createdAt: "2026-12-05T15:00:00Z",
+      },
+      {
+        id: "t3-2",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "t3_code__t3_thread_send@conversation:mcp:launch:2222bbbb",
+        actionKey: "t3_code__t3_thread_send",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "conversation",
+        targetValue: "mcp:launch:2222bbbb",
+        targetLabel: "this T3 thread",
+        scopeLevel: "target",
+        outbound: true,
+        useCount: 1,
+        createdAt: "2026-12-09T10:00:00Z",
+      },
+      {
+        id: "wf-1",
+        kgId: "",
+        source: "proposal",
+        toolKey: "proposal:recipe_run@workflow:wf-daily",
+        actionKey: "proposal:recipe_run",
+        actionLabel: "Run workflow",
+        appName: "Workflows",
+        targetKind: "workflow",
+        targetValue: "wf-daily",
+        targetLabel: "Daily triage",
+        scopeLevel: "target",
+        useCount: 2,
+        createdAt: "2026-12-07T10:00:00Z",
+      },
+      {
+        id: "tg-1",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "telegram_send_message@conversation:chat-99",
+        actionKey: "telegram_send_message",
+        actionLabel: "Telegram Send",
+        appName: "Telegram",
+        targetKind: "conversation",
+        targetValue: "chat-99",
+        targetLabel: "Team chat",
+        scopeLevel: "target",
+        outbound: true,
+        useCount: 1,
+        createdAt: "2026-12-08T10:00:00Z",
+      },
+    ]
+
+    beforeEach(() => {
+      api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = true
+    })
+
+    it("groups standing approvals by tool with counts, collapsible lists, and scope labels", async () => {
+      api.list.mockResolvedValue({ ok: mixedToolGrants, err: undefined })
+      renderTab()
+
+      const grouped = await screen.findByTestId("standing-approvals-grouped")
+      const t3Section = grouped.querySelector(
+        '[data-approval-tool-group="t3_code__t3_thread_send"]'
+      ) as HTMLElement
+      const wfSection = grouped.querySelector(
+        '[data-approval-tool-group="proposal:recipe_run"]'
+      ) as HTMLElement
+      const tgSection = grouped.querySelector(
+        '[data-approval-tool-group="telegram_send_message"]'
+      ) as HTMLElement
+
+      expect(t3Section).toBeTruthy()
+      expect(wfSection).toBeTruthy()
+      expect(tgSection).toBeTruthy()
+
+      expect(within(t3Section).getByText("2 grants")).toBeInTheDocument()
+      expect(within(wfSection).getByText("1 grant")).toBeInTheDocument()
+      expect(within(tgSection).getByText("1 grant")).toBeInTheDocument()
+
+      // Multi-entry group starts collapsed; expanding reveals per-conversation entries.
+      expect(
+        t3Section.querySelector('[data-group-list="t3_code__t3_thread_send"]')
+      ).toBeNull()
+      fireEvent.click(
+        t3Section.querySelector(
+          '[data-toggle-tool-group="t3_code__t3_thread_send"]'
+        ) as HTMLElement
+      )
+      await waitFor(() => {
+        const t3List = t3Section.querySelector(
+          '[data-group-list="t3_code__t3_thread_send"]'
+        ) as HTMLElement | null
+        expect(t3List).toBeTruthy()
+        expect(within(t3List!).getAllByText("Per conversation")).toHaveLength(2)
+      })
+
+      // Workflow group displays Per workflow scope badge.
+      expect(
+        within(wfSection).getAllByText("Per workflow").length
+      ).toBeGreaterThanOrEqual(1)
+
+      // Telegram Send is outbound messaging and does not offer account-wide Consolidate.
+      expect(
+        tgSection.querySelector(
+          '[data-consolidate-tool="telegram_send_message"]'
+        )
+      ).toBeNull()
+      expect(
+        t3Section.querySelector(
+          '[data-consolidate-tool="t3_code__t3_thread_send"]'
+        )
+      ).toBeTruthy()
+    })
+
+    it("never widens a grant without confirmation, consolidates only the same tool, and revokes the consolidated grant immediately", async () => {
+      const consolidatedGrant: StandingApprovalGrant = {
+        id: "t3-consolidated",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "t3_code__t3_thread_send@tool:*",
+        actionKey: "t3_code__t3_thread_send",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "tool",
+        targetValue: "*",
+        targetLabel: "all threads in this environment",
+        scopeLevel: "tool",
+        scopeSummary: "Any use of T3 Thread Send is always allowed.",
+        consolidated: true,
+        useCount: 0,
+        createdAt: "2026-12-09T12:00:00Z",
+      }
+
+      api.list
+        .mockResolvedValueOnce({ ok: mixedToolGrants, err: undefined })
+        .mockResolvedValueOnce({
+          ok: [consolidatedGrant, mixedToolGrants[2], mixedToolGrants[3]],
+          err: undefined,
+        })
+        .mockResolvedValue({
+          ok: [mixedToolGrants[2], mixedToolGrants[3]],
+          err: undefined,
+        })
+      api.consolidate.mockResolvedValue({
+        ok: {
+          grant: consolidatedGrant,
+          replacedGrantIds: ["t3-1", "t3-2"],
+          auditId: "audit-consol-1",
+        },
+        err: undefined,
+      })
+      api.revoke.mockResolvedValue({
+        ok: { revoked: true, id: "t3-consolidated" },
+        err: undefined,
+      })
+
+      renderTab()
+      const grouped = await screen.findByTestId("standing-approvals-grouped")
+
+      // Click Consolidate on T3 Thread Send: dialog opens, API NOT called yet.
+      const consolidateBtn = grouped.querySelector(
+        '[data-consolidate-tool="t3_code__t3_thread_send"]'
+      ) as HTMLElement
+      fireEvent.click(consolidateBtn)
+
+      const dialog = await screen.findByTestId("consolidate-approvals-dialog")
+      expect(api.consolidate).not.toHaveBeenCalled()
+      expect(
+        within(dialog).getByText("Any use of T3 Thread Send is always allowed.")
+      ).toBeInTheDocument()
+      expect(
+        within(dialog).getByText("All threads in this environment")
+      ).toBeInTheDocument()
+      expect(within(dialog).getByText("2 existing grants")).toBeInTheDocument()
+      expect(within(dialog).getByText("Created")).toBeInTheDocument()
+
+      // Cancelling makes zero API calls and keeps all grants intact.
+      fireEvent.click(within(dialog).getByRole("button", { name: /^cancel$/i }))
+      expect(api.consolidate).not.toHaveBeenCalled()
+
+      // Reopen and explicitly confirm consolidation.
+      fireEvent.click(consolidateBtn)
+      const confirmBtn = await screen.findByTestId(
+        "confirm-consolidation-button"
+      )
+      fireEvent.click(confirmBtn)
+
+      await waitFor(() => {
+        expect(api.consolidate).toHaveBeenCalledWith({
+          actionKey: "t3_code__t3_thread_send",
+          grantIds: ["t3-1", "t3-2"],
+          confirmed: true,
+        })
+      })
+
+      // Only T3 Thread Send was replaced; Run workflow and Telegram Send remain untouched.
+      expect(
+        await within(grouped).findByText(
+          "Any use of T3 Thread Send is always allowed."
+        )
+      ).toBeInTheDocument()
+      expect(within(grouped).getByText("Account-wide")).toBeInTheDocument()
+      expect(within(grouped).getByText("Run workflow")).toBeInTheDocument()
+      expect(within(grouped).getByText("Telegram Send")).toBeInTheDocument()
+
+      // Immediate revoke on the consolidated grant removes T3 Thread Send.
+      const revokeConsolidated = grouped.querySelector(
+        '[data-revoke-grant="t3-consolidated"]'
+      ) as HTMLElement
+      expect(revokeConsolidated).toBeTruthy()
+      fireEvent.click(revokeConsolidated)
+
+      await waitFor(() => {
+        expect(api.revoke).toHaveBeenCalledWith("t3-consolidated")
+        expect(
+          within(grouped).queryByText(
+            "Any use of T3 Thread Send is always allowed."
+          )
+        ).toBeNull()
+      })
+      expect(within(grouped).getByText("Run workflow")).toBeInTheDocument()
+      expect(within(grouped).getByText("Telegram Send")).toBeInTheDocument()
+    })
+
+    it("keeps all per-thread grants intact if consolidation fails", async () => {
+      api.list.mockResolvedValue({ ok: mixedToolGrants, err: undefined })
+      api.consolidate.mockResolvedValue({
+        ok: undefined,
+        err: new Error("Consolidation write failed"),
+      })
+
+      const { queryClient } = renderTab()
+      const grouped = await screen.findByTestId("standing-approvals-grouped")
+
+      fireEvent.click(
+        grouped.querySelector(
+          '[data-consolidate-tool="t3_code__t3_thread_send"]'
+        ) as HTMLElement
+      )
+      fireEvent.click(await screen.findByTestId("confirm-consolidation-button"))
+
+      expect(
+        await screen.findByTestId("consolidation-error")
+      ).toHaveTextContent("Consolidation write failed")
+
+      // Close dialog and verify both original per-thread grants are still intact.
+      fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }))
+      const cached = queryClient.getQueryData<StandingApprovalGrant[]>(
+        standingApprovalsQueryKey("user-1")
+      )
+      expect(cached?.map((g) => g.id)).toEqual(["t3-1", "t3-2", "wf-1", "tg-1"])
+
+      fireEvent.click(
+        grouped.querySelector(
+          '[data-toggle-tool-group="t3_code__t3_thread_send"]'
+        ) as HTMLElement
+      )
+      await waitFor(() => {
+        expect(
+          grouped.querySelector('[data-standing-grant-id="t3-1"]')
+        ).toBeTruthy()
+        expect(
+          grouped.querySelector('[data-standing-grant-id="t3-2"]')
+        ).toBeTruthy()
+      })
+    })
+
+    it("handles an empty consolidation success body by closing the dialog, showing an error, and refreshing", async () => {
+      api.list.mockResolvedValue({ ok: mixedToolGrants, err: undefined })
+      api.consolidate.mockResolvedValue({
+        ok: undefined as never,
+        err: undefined,
+      })
+
+      const { queryClient } = renderTab()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      const grouped = await screen.findByTestId("standing-approvals-grouped")
+
+      fireEvent.click(
+        grouped.querySelector(
+          '[data-consolidate-tool="t3_code__t3_thread_send"]'
+        ) as HTMLElement
+      )
+      fireEvent.click(await screen.findByTestId("confirm-consolidation-button"))
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            /couldn't confirm whether these standing approvals were consolidated/i
+          )
+        ).toBeInTheDocument()
+      })
+      expect(
+        screen.queryByTestId("confirm-consolidation-button")
+      ).not.toBeInTheDocument()
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: standingApprovalsQueryKey("user-1"),
+      })
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: standingApprovalAuditQueryKey("user-1"),
+      })
+    })
+
+    it("invalidates both standing approvals and audit queries on successful consolidation", async () => {
+      const consolidatedGrant: StandingApprovalGrant = {
+        id: "t3-consolidated-audit",
+        kgId: "",
+        source: "chat_tool",
+        toolKey: "t3_code__t3_thread_send@tool:*",
+        actionKey: "t3_code__t3_thread_send",
+        actionLabel: "T3 Thread Send",
+        appName: "T3 Code",
+        targetKind: "tool",
+        targetValue: "*",
+        targetLabel: "all threads in this environment",
+        scopeLevel: "tool",
+        scopeSummary: "Any use of T3 Thread Send is always allowed.",
+        consolidated: true,
+        consolidatable: true,
+        useCount: 0,
+        createdAt: "2026-12-09T12:00:00Z",
+      }
+      api.list.mockResolvedValue({ ok: mixedToolGrants, err: undefined })
+      api.consolidate.mockResolvedValue({
+        ok: {
+          grant: consolidatedGrant,
+          replacedGrantIds: ["t3-1", "t3-2"],
+          auditId: "audit-consol-2",
+        },
+        err: undefined,
+      })
+
+      const { queryClient } = renderTab()
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      const grouped = await screen.findByTestId("standing-approvals-grouped")
+
+      fireEvent.click(
+        grouped.querySelector(
+          '[data-consolidate-tool="t3_code__t3_thread_send"]'
+        ) as HTMLElement
+      )
+      fireEvent.click(await screen.findByTestId("confirm-consolidation-button"))
+
+      await waitFor(() => {
+        expect(invalidateSpy).toHaveBeenCalledWith({
+          queryKey: standingApprovalsQueryKey("user-1"),
+        })
+        expect(invalidateSpy).toHaveBeenCalledWith({
+          queryKey: standingApprovalAuditQueryKey("user-1"),
+        })
+      })
+    })
+
+    it("excludes non-T3 user MCP, category, blank-identity, and server-disallowed groups from consolidation and keeps tool target labels account-wide", () => {
+      expect(
+        formatStandingTargetLabel({
+          targetKind: "tool",
+          targetLabel: "alice@example.com",
+        })
+      ).toBe("all targets")
+
+      const groups = groupStandingApprovalsByTool([
+        {
+          id: "mcp-1",
+          kgId: "",
+          source: "chat_tool",
+          toolKey: "custom_mcp__list_items@target:alpha",
+          actionKey: "custom_mcp__list_items",
+          actionLabel: "List Items",
+          appName: "Custom MCP",
+          targetKind: "target",
+          targetValue: "alpha",
+          targetLabel: "Alpha",
+          scopeLevel: "target",
+          useCount: 1,
+          createdAt: "2026-12-09T10:00:00Z",
+        },
+        {
+          id: "cat-1",
+          kgId: "",
+          source: "chat_tool",
+          toolKey: "category:docs@agent:main",
+          actionKey: "category:docs",
+          actionLabel: "Docs edits",
+          appName: "Google Docs",
+          targetKind: "category",
+          targetValue: "main",
+          targetLabel: "Main Ditto",
+          scopeLevel: "category",
+          agentId: "main",
+          category: "docs",
+          useCount: 1,
+          createdAt: "2026-12-09T10:00:00Z",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000099",
+          kgId: "",
+          source: "chat_tool",
+          toolKey: "@target:orphan",
+          actionKey: "",
+          actionLabel: "Unknown tool",
+          targetKind: "target",
+          targetValue: "orphan",
+          targetLabel: "Orphan",
+          scopeLevel: "target",
+          useCount: 1,
+          createdAt: "2026-12-09T10:00:00Z",
+        },
+        {
+          id: "server-denied-1",
+          kgId: "",
+          source: "chat_tool",
+          toolKey: "t3_code__t3_thread_send@conversation:thr-1",
+          actionKey: "t3_code__t3_thread_send",
+          actionLabel: "T3 Thread Send",
+          appName: "T3 Code",
+          targetKind: "conversation",
+          targetValue: "thr-1",
+          targetLabel: "this T3 thread",
+          scopeLevel: "target",
+          consolidatable: false,
+          useCount: 1,
+          createdAt: "2026-12-09T10:00:00Z",
+        },
+      ])
+
+      for (const group of groups) {
+        expect(group.canConsolidate).toBe(false)
+      }
+    })
+  })
+
+  it("hides space chat-app read permissions when space_chat_app_read_gate is off", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    renderTab()
+    expect(
+      await screen.findByText("No standing approvals yet")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Space chat-app read permissions")).toBeNull()
+    expect(api.listChatReadPerms).not.toHaveBeenCalled()
+  })
+
+  it("lists and immediately revokes per-space chat-app read permissions when space_chat_app_read_gate is on", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    const perm = {
+      id: "perm-wa-1",
+      spaceId: "app_team_1",
+      spaceName: "Engineering Space",
+      app: "whatsapp",
+      appName: "WhatsApp",
+      grantMode: "always" as const,
+      useCount: 4,
+      createdAt: "2026-12-08T10:00:00Z",
+    }
+    api.listChatReadPerms
+      .mockResolvedValueOnce({ ok: [perm], err: undefined })
+      .mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadAudit.mockResolvedValue({
+      ok: [
+        {
+          id: "chat-audit-1",
+          spaceId: "app_team_1",
+          spaceName: "Engineering Space",
+          app: "whatsapp",
+          appName: "WhatsApp",
+          actorUid: "user-2",
+          actorName: "@alex",
+          grantMode: "always",
+          readKind: "tool",
+          toolName: "whatsapp_list_conversations",
+          createdAt: "2026-12-08T10:05:00Z",
+        },
+      ],
+      err: undefined,
+    })
+    api.revokeChatReadPerm.mockResolvedValue({
+      ok: { revoked: true, id: "perm-wa-1" },
+      err: undefined,
+    })
+
+    renderTab()
+
+    expect(
+      await screen.findByText("Space chat-app read permissions")
+    ).toBeInTheDocument()
+    expect(
+      (await screen.findAllByText("Engineering Space")).length
+    ).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText("WhatsApp").length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText("Always allow")).toBeInTheDocument()
+    expect(
+      screen.getByText("Recent chat-app reads in shared spaces")
+    ).toBeInTheDocument()
+    expect(await screen.findByText(/@alex/)).toBeInTheDocument()
+
+    const revokeBtn = document.querySelector(
+      '[data-revoke-chat-read-perm="perm-wa-1"]'
+    ) as HTMLButtonElement
+    expect(revokeBtn).not.toBeNull()
+    fireEvent.click(revokeBtn)
+
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-revoke-chat-read-perm="perm-wa-1"]')
+      ).toBeNull()
+    )
+    expect(api.revokeChatReadPerm).toHaveBeenCalledWith("perm-wa-1")
+    expect(api.toastSuccess).toHaveBeenCalled()
+  })
+
+  it("does not remove the permission or show success toast when revoke returns revoked=false", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    const perm = {
+      id: "perm-wa-2",
+      spaceId: "app_team_1",
+      spaceName: "Engineering Space",
+      app: "whatsapp",
+      appName: "WhatsApp",
+      grantMode: "always" as const,
+      useCount: 1,
+      createdAt: "2026-12-08T10:00:00Z",
+    }
+    api.listChatReadPerms.mockResolvedValue({ ok: [perm], err: undefined })
+    api.revokeChatReadPerm.mockResolvedValue({
+      ok: { revoked: false, id: "perm-wa-2" },
+      err: undefined,
+    })
+
+    const { queryClient } = renderTab()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    expect(await screen.findByText("Engineering Space")).toBeInTheDocument()
+    const revokeBtn = document.querySelector(
+      '[data-revoke-chat-read-perm="perm-wa-2"]'
+    ) as HTMLButtonElement
+    expect(revokeBtn).not.toBeNull()
+    fireEvent.click(revokeBtn)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't revoke this chat-app read permission/i
+    )
+    expect(api.toastSuccess).not.toHaveBeenCalled()
+    expect(screen.getByText("Engineering Space")).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-revoke-chat-read-perm="perm-wa-2"]')
+    ).not.toBeNull()
+    expect(invalidateSpy).toHaveBeenCalled()
   })
 })

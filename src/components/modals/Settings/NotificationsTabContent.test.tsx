@@ -1,20 +1,23 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { NotificationPreferencesSchema } from "@/api/notifications"
 import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
 import {
   NOTIFICATION_KINDS,
+  normalizeNotificationPreferences,
   resolveNotificationPreference,
 } from "@/hooks/useNotificationInbox"
+
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   platform: "web",
   pwa: false,
   physical: false,
   permission: (): string => "prompt",
+  storedPreferences: {} as Record<string, boolean>,
 }))
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.platform !== "web",
@@ -27,14 +30,24 @@ vi.mock("@/lib/activityIslandDevice", () => ({
     mocks.physical ? "physical" : "software",
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
-vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/useNotificationInbox")>()),
-  useNotificationPreferences: () => ({
-    query: {},
-    isEnabled: () => true,
-    update: { mutate: mocks.update },
-  }),
-}))
+vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/useNotificationInbox")>()
+  return {
+    ...actual,
+    useNotificationPreferences: () => {
+      const normalized = () =>
+        actual.normalizeNotificationPreferences(mocks.storedPreferences)
+      return {
+        query: {},
+        preferences: normalized,
+        isEnabled: (kind: string) =>
+          actual.resolveNotificationPreference(normalized(), kind),
+        update: { mutate: mocks.update },
+      }
+    },
+  }
+})
 vi.mock("@/components/NativeNotificationsController", () => ({
   nativeNotificationPermission: () => mocks.permission(),
   dittoLiveActivityCapabilities: () => ({ supported: true, enabled: true }),
@@ -42,7 +55,17 @@ vi.mock("@/components/NativeNotificationsController", () => ({
   refreshNativeNotificationPermission: vi.fn(),
   requestNativeNotificationPermission: vi.fn(),
 }))
+
+beforeEach(() => {
+  mocks.storedPreferences = {}
+  mocks.platform = "web"
+  mocks.pwa = false
+  mocks.physical = false
+  mocks.permission = () => "prompt"
+  mocks.update.mockClear()
+})
 afterEach(cleanup)
+
 describe("native notification setting visibility", () => {
   it.each([
     ["web", false, false],
@@ -102,7 +125,7 @@ it("updates the permission status and recovery action when access is revoked and
   expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
 })
 
-it("renders every real notification kind exactly once and writes only the chosen kind", () => {
+it("renders every active notification kind once, omits App updates, and writes only the chosen kind", () => {
   mocks.platform = "web"
   mocks.update.mockClear()
   render(() => (
@@ -110,7 +133,14 @@ it("renders every real notification kind exactly once and writes only the chosen
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(19)
+  expect(NOTIFICATION_KINDS).toHaveLength(18)
+  expect(
+    NOTIFICATION_KINDS.some((entry) => (entry.kind as string) === "app_updates")
+  ).toBe(false)
+  expect(screen.queryByText("Updates")).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("switch", { name: "App updates" })
+  ).not.toBeInTheDocument()
   expect(
     NOTIFICATION_KINDS.some(
       (entry) => entry.kind === "connector_reconnect_required"
@@ -121,11 +151,52 @@ it("renders every real notification kind exactly once and writes only the chosen
       name: item.label,
     })
     expect(switches).toHaveLength(1)
+    const expectedNext =
+      "defaultEnabled" in item && item.defaultEnabled === false
     fireEvent.click(switches[0])
     flush()
-    expect(mocks.update).toHaveBeenLastCalledWith({ [item.kind]: false })
+    expect(mocks.update).toHaveBeenLastCalledWith({ [item.kind]: expectedNext })
   }
   expect(mocks.update).toHaveBeenCalledTimes(NOTIFICATION_KINDS.length)
+})
+
+it("safely ignores a legacy stored app_updates preference without breaking parsing or settings", () => {
+  const parsed = NotificationPreferencesSchema.parse({
+    preferences: {
+      app_updates: true,
+      turn_completed: false,
+      workflow_needs_you_in_chat: true,
+    },
+  })
+  expect(normalizeNotificationPreferences(parsed.preferences)).toEqual({
+    turn_completed: false,
+    workflow_needs_you_in_chat: true,
+  })
+  expect(resolveNotificationPreference(parsed.preferences, "app_updates")).toBe(
+    false
+  )
+
+  mocks.storedPreferences = parsed.preferences
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+
+  expect(screen.queryByText("Updates")).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("switch", { name: "App updates" })
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole("switch", { name: "Replies" })).toHaveAttribute(
+    "aria-checked",
+    "false"
+  )
+  expect(
+    screen.getByRole("switch", { name: "Workflow questions in chats" })
+  ).toHaveAttribute("aria-checked", "true")
+  expect(
+    screen.getByRole("switch", { name: "Friend requests" })
+  ).toHaveAttribute("aria-checked", "true")
 })
 
 it("offers device notifications in an installed web app and explains a block", () => {
@@ -157,8 +228,8 @@ it("offers device notifications in an installed web app and explains a block", (
   mocks.pwa = false
 })
 
-// DITTO-2251: opt-in preferences (chat workflow questions and app updates) must
-// read as off until turned on, while per-kind mutes default to on.
+// DITTO-2251: opt-in preferences (chat workflow questions) must read as off
+// until turned on, while per-kind mutes default to on and retired keys read off.
 it("reads opt-in preferences as off until they are turned on", () => {
   expect(resolveNotificationPreference({}, "workflow_needs_you_in_chat")).toBe(
     false
@@ -172,7 +243,7 @@ it("reads opt-in preferences as off until they are turned on", () => {
   expect(resolveNotificationPreference({}, "app_updates")).toBe(false)
   expect(
     resolveNotificationPreference({ app_updates: true }, "app_updates")
-  ).toBe(true)
+  ).toBe(false)
   expect(resolveNotificationPreference({}, "workflow_needs_you")).toBe(true)
   expect(resolveNotificationPreference({}, "turn_completed")).toBe(true)
   expect(
@@ -181,5 +252,5 @@ it("reads opt-in preferences as off until they are turned on", () => {
   const optIns = NOTIFICATION_KINDS.filter(
     (item) => "defaultEnabled" in item && item.defaultEnabled === false
   ).map((item) => item.kind)
-  expect(optIns).toEqual(["workflow_needs_you_in_chat", "app_updates"])
+  expect(optIns).toEqual(["workflow_needs_you_in_chat"])
 })

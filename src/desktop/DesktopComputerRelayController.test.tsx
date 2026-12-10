@@ -134,6 +134,33 @@ describe("DesktopComputerRelayController", () => {
     expect(api.unlink).toHaveBeenCalled()
   })
 
+  it("syncs localBrowser availability with local_computers flag and sign-out", async () => {
+    const { api } = makeMockRelayApi()
+    const setAvailable = vi.fn().mockResolvedValue({ ok: true, value: true })
+    window.dittoDesktop = {
+      platform: "electron",
+      computerRelay: api,
+      localBrowser: { setAvailable },
+    } as never
+    setMockFlag(false)
+    setMockUser({
+      uid: "u-1",
+      getIdToken: vi.fn().mockResolvedValue("token-12345678901234567890"),
+    })
+
+    render(() => <DesktopComputerRelayController />)
+    await Promise.resolve()
+    expect(setAvailable).toHaveBeenLastCalledWith(false)
+
+    setMockFlag(true)
+    await Promise.resolve()
+    expect(setAvailable).toHaveBeenLastCalledWith(true)
+
+    setMockUser(null)
+    await Promise.resolve()
+    expect(setAvailable).toHaveBeenLastCalledWith(false)
+  })
+
   it("answers a token request with a fresh ID token for the same account", async () => {
     const { api } = makeMockRelayApi()
     let request: ((requestId: string) => void) | null = null

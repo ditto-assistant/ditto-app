@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { Errored, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   liveData: undefined as unknown,
   livePending: false,
+  liveError: false,
   artifacts: undefined as unknown,
   viewArtifact: vi.fn(),
   invalidateQueries: vi.fn(),
@@ -32,13 +33,27 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   // pre-approval self-heal query stays out of a dispatched card.
   useAgentJobDetail: (jobId: () => string | undefined) => ({
     get data() {
+      if (jobId() && mocks.liveError) {
+        throw new Error("live job fetch failed")
+      }
       return jobId() ? mocks.liveData : undefined
     },
     get isPending() {
       return !jobId() || mocks.livePending
     },
+    get isError() {
+      return !!jobId() && mocks.liveError
+    },
+    get isRefetchError() {
+      return false
+    },
     get isSuccess() {
-      return !!jobId() && !mocks.livePending && mocks.liveData !== undefined
+      return (
+        !!jobId() &&
+        !mocks.livePending &&
+        !mocks.liveError &&
+        mocks.liveData !== undefined
+      )
     },
   }),
   useAgentJobArtifacts: () => ({
@@ -102,6 +117,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
   beforeEach(() => {
     mocks.liveData = undefined
     mocks.livePending = false
+    mocks.liveError = false
     mocks.artifacts = undefined
     mocks.viewArtifact.mockReset()
     mocks.invalidateQueries.mockReset()
@@ -495,5 +511,18 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     await fireEvent.click(approve)
     flush()
     expect(mocks.approveJob).not.toHaveBeenCalled()
+  })
+
+  it("does not crash the surrounding error boundary when the live job query errors", () => {
+    mocks.liveError = true
+    render(
+      withQuery(() => (
+        <Errored fallback={() => <div>chat-crashed</div>}>
+          <JobApprovalCard proposal={proposal} />
+        </Errored>
+      ))
+    )
+    expect(screen.queryByText("chat-crashed")).toBeNull()
+    expect(screen.getByRole("button", { name: /approve & run/i })).toBeTruthy()
   })
 })

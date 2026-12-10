@@ -85,6 +85,9 @@ import {
   formatErrorDetails,
   userFacingErrorFromEntry,
 } from "@/lib/errors"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
+import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
 
 const kindIcon = (entry: Notification) => {
@@ -215,8 +218,16 @@ export const NotificationApprovalActions: Component<{
   entry: Notification
 }> = (props) => {
   const t = useT()
+  const bundledDesktopPasskeyBlocked = () =>
+    Boolean(
+      props.entry.approvalRequiresPasskey &&
+      isBundledDesktopPasskeyUnsupported()
+    )
   const nativePasskeyBlocked = () =>
-    Boolean(props.entry.approvalRequiresPasskey && isNativePlatform())
+    Boolean(
+      props.entry.approvalRequiresPasskey &&
+      (isNativePlatform() || isBundledDesktopPasskeyUnsupported())
+    )
   return (
     <>
       <button
@@ -226,11 +237,15 @@ export const NotificationApprovalActions: Component<{
           isNotificationPending(props.entry.id) || nativePasskeyBlocked()
         }
         title={
-          nativePasskeyBlocked()
-            ? t(
-                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
-              )
-            : undefined
+          bundledDesktopPasskeyBlocked()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : nativePasskeyBlocked()
+              ? t(
+                  msg(
+                    "Approve this purchase on heyditto.ai or in Ditto Desktop."
+                  )
+                )
+              : undefined
         }
         aria-busy={
           isNotificationActionPending(props.entry.id, "approve")
@@ -238,27 +253,34 @@ export const NotificationApprovalActions: Component<{
             : "false"
         }
         aria-label={
-          nativePasskeyBlocked()
+          bundledDesktopPasskeyBlocked()
             ? t(
-                msg(
-                  "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
-                ),
+                msg("Allow {{tool}} (approve on heyditto.ai in your browser)"),
                 { tool: props.entry.approvalTool || props.entry.title }
               )
-            : t(
-                isNotificationActionPending(props.entry.id, "approve")
-                  ? msg("Allowing {{tool}}…")
-                  : msg("Allow {{tool}}"),
-                { tool: props.entry.approvalTool || props.entry.title }
-              )
+            : nativePasskeyBlocked()
+              ? t(
+                  msg(
+                    "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
+                  ),
+                  { tool: props.entry.approvalTool || props.entry.title }
+                )
+              : t(
+                  isNotificationActionPending(props.entry.id, "approve")
+                    ? msg("Allowing {{tool}}…")
+                    : msg("Allow {{tool}}"),
+                  { tool: props.entry.approvalTool || props.entry.title }
+                )
         }
         onClick={() => void runNotificationApproval(props.entry, "approve")}
       >
         <NotificationActionLabel
           label={
-            nativePasskeyBlocked()
-              ? t(msg("Approve on web/Desktop"))
-              : t(msg("Allow"))
+            bundledDesktopPasskeyBlocked()
+              ? t(msg("Approve in browser"))
+              : nativePasskeyBlocked()
+                ? t(msg("Approve on web/Desktop"))
+                : t(msg("Allow"))
           }
           pendingLabel={t(msg("Allowing…"))}
           pending={isNotificationActionPending(props.entry.id, "approve")}
@@ -501,6 +523,9 @@ export const NotificationList: Component<{
   active?: boolean
 }> = (props) => {
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const workspaceDirectory = useWorkspaceDirectory()
   const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<Notification | null>(null)
@@ -657,7 +682,17 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
-      if (openMCPReconnect(entry.href)) return
+      if (
+        openMCPReconnect(entry.href, {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
+        })
+      )
+        return
       const target = new URL(entry.href, window.location.href)
       if (
         target.origin === window.location.origin &&

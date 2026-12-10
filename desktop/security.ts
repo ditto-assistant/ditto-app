@@ -1,21 +1,19 @@
-const DEFAULT_HOSTED_APP_URL = "https://assistant.heyditto.ai"
+import {
+  BUNDLED_APP_URL,
+  getDesktopURLOrigin,
+  isBundledAppURL,
+} from "./bundledRenderer"
+
 const DEVELOPMENT_APP_URL = "http://localhost:3000"
 
-const RELEASE_CHANNEL_APP_URLS = {
-  dev: "https://ditto-app-dev.web.app",
-  production: DEFAULT_HOSTED_APP_URL,
-  staging: "https://staging-app.heyditto.ai",
-} as const
-
-const TRUSTED_APP_HOSTS = new Set([
+const AUTH_CALLBACK_HOSTS = new Set([
   "assistant.heyditto.ai",
   "app.heyditto.ai",
   "staging-app.heyditto.ai",
   "ditto-app-dev.firebaseapp.com",
   "ditto-app-dev.web.app",
+  "heyditto.ai",
 ])
-
-const AUTH_CALLBACK_HOSTS = new Set([...TRUSTED_APP_HOSTS, "heyditto.ai"])
 
 const AUTH_POPUP_START_PATH_PREFIXES = new Map<string, readonly string[]>([
   ["accounts.google.com", ["/o/oauth2/", "/signin/oauth"]],
@@ -95,6 +93,7 @@ interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
   allowConnectionNavigation?: boolean
   allowGoogleMessagesSignIn?: boolean
+  allowXSignIn?: boolean
   allowDiscordCaptcha?: boolean
 }
 
@@ -113,10 +112,21 @@ interface WindowOpenPolicyOptions {
 }
 
 interface DesktopAppURLOptions {
+  /**
+   * Permits an explicit local loopback URL override (`http://localhost:*` /
+   * `http://127.0.0.1:*` / `http://[::1]:*`) in packaged smoke/QA runs. Normal
+   * packaged launches always load the bundled renderer at `ditto-desktop://app/`.
+   */
+  allowLoopbackOverride?: boolean
   buildOverride?: string
   isPackaged: boolean
   releaseChannel?: string
   runtimeOverride?: string
+}
+
+interface AllowedDesktopAppURLOptions {
+  allowLoopbackOverride?: boolean
+  isPackaged?: boolean
 }
 
 interface SecureWebPreferencesOptions {
@@ -192,24 +202,26 @@ export function isDesktopClipboardReadConsentRequest(
 }
 
 export function resolveDesktopAppURL({
+  allowLoopbackOverride = false,
   buildOverride,
   isPackaged,
-  releaseChannel,
   runtimeOverride,
 }: DesktopAppURLOptions): URL {
-  const fallback = new URL(
-    isPackaged ? DEFAULT_HOSTED_APP_URL : DEVELOPMENT_APP_URL
-  )
+  const fallback = new URL(isPackaged ? BUNDLED_APP_URL : DEVELOPMENT_APP_URL)
 
   for (const value of [runtimeOverride, buildOverride]) {
     if (!value) continue
 
     const url = parseURL(value)
-    if (url && isAllowedDesktopAppURL(url)) return url
-  }
-
-  if (isPackaged) {
-    return resolveReleaseChannelAppURL(releaseChannel) ?? fallback
+    if (
+      url &&
+      isAllowedDesktopAppURL(url, {
+        allowLoopbackOverride,
+        isPackaged,
+      })
+    ) {
+      return url
+    }
   }
 
   return fallback
@@ -223,31 +235,33 @@ function parseURL(value: string): URL | null {
   }
 }
 
-function resolveReleaseChannelAppURL(value: string | undefined): URL | null {
-  if (!value) return null
-
-  const releaseChannel = value.trim().toLowerCase()
-  const appURL =
-    RELEASE_CHANNEL_APP_URLS[
-      releaseChannel as keyof typeof RELEASE_CHANNEL_APP_URLS
-    ]
-
-  return appURL ? new URL(appURL) : null
-}
-
 function isLoopbackHost(hostname: string): boolean {
   return (
-    hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1"
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname === "[::1]"
   )
 }
 
-export function isAllowedDesktopAppURL(url: URL): boolean {
-  if (url.protocol === "https:" && TRUSTED_APP_HOSTS.has(url.hostname)) {
+export function isAllowedDesktopAppURL(
+  url: URL,
+  {
+    allowLoopbackOverride = false,
+    isPackaged = true,
+  }: AllowedDesktopAppURLOptions = {}
+): boolean {
+  if (isBundledAppURL(url)) {
     return true
   }
 
-  if (url.protocol === "http:" && isLoopbackHost(url.hostname)) {
-    return true
+  if (
+    url.protocol === "http:" &&
+    isLoopbackHost(url.hostname) &&
+    !url.username &&
+    !url.password
+  ) {
+    return !isPackaged || allowLoopbackOverride
   }
 
   return false
@@ -257,20 +271,18 @@ export function isTrustedAppURL(
   value: string,
   desktopAppOrigin: string
 ): boolean {
+  if (!desktopAppOrigin || desktopAppOrigin === "null") return false
   const url = parseURL(value)
   if (!url) return false
+  const origin = getDesktopURLOrigin(url)
+  if (origin === "null") return false
 
-  if (url.origin === desktopAppOrigin) return true
-  if (url.protocol === "https:" && TRUSTED_APP_HOSTS.has(url.hostname)) {
-    return true
-  }
-
-  return false
+  return origin === desktopAppOrigin
 }
 
 function isFirebaseAuthWidgetURL(url: URL, desktopAppOrigin: string): boolean {
   return (
-    (url.origin === desktopAppOrigin ||
+    (getDesktopURLOrigin(url) === desktopAppOrigin ||
       AUTH_CALLBACK_HOSTS.has(url.hostname)) &&
     AUTH_CALLBACK_PATH_PREFIXES.some((pathPrefix) =>
       url.pathname.startsWith(pathPrefix)
@@ -337,6 +349,17 @@ export function shouldGrantDesktopPermissionRequest({
     })
   }
 
+  if (permission === "notifications") {
+    return isTrustedDesktopPermissionSource({
+      desktopAppOrigin,
+      isMainFrame,
+      permission,
+      requestingUrl,
+      securityOrigin,
+      webContentsUrl,
+    })
+  }
+
   if (!CLIPBOARD_WRITE_PERMISSIONS.has(permission)) return false
 
   return isTrustedDesktopPermissionSource({
@@ -362,6 +385,18 @@ export function shouldGrantDesktopPermissionCheck({
   if (permission === "media") {
     if (mediaType !== "audio") return false
 
+    return isTrustedDesktopPermissionSource({
+      desktopAppOrigin,
+      isMainFrame,
+      permission,
+      requestingOrigin,
+      requestingUrl,
+      securityOrigin,
+      webContentsUrl,
+    })
+  }
+
+  if (permission === "notifications") {
     return isTrustedDesktopPermissionSource({
       desktopAppOrigin,
       isMainFrame,
@@ -445,6 +480,10 @@ export function isAllowedExternalURL(value: string): boolean {
     )
   if (url.protocol === "whatsapp:")
     return /^whatsapp:\/\/send\?phone=\d{7,15}$/.test(url.href)
+  // Strictly view-only X status deep link (never allow compose/write intents
+  // like twitter://post?message=...).
+  if (url.protocol === "twitter:")
+    return /^twitter:\/\/status\?id=\d{1,25}$/.test(url.href)
   if (url.protocol === "mailto:") return MAILTO_PATTERN.test(value)
   if (!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)) return false
   // user:pass@host links are a phishing shape ("https://bank.com@evil.example").
@@ -494,6 +533,40 @@ export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
   if (!url || url.protocol !== "https:") return false
   if (url.username || url.password) return false
   return GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname)
+}
+
+const X_SIGN_IN_EXACT_HOSTS = new Set([
+  "x.com",
+  "www.x.com",
+  "mobile.x.com",
+  "api.x.com",
+  "twitter.com",
+  "www.twitter.com",
+  "mobile.twitter.com",
+  "api.twitter.com",
+  ...Array.from(GOOGLE_MESSAGES_SIGN_IN_HOSTS).filter((host) =>
+    host.startsWith("accounts.google.")
+  ),
+  "appleid.apple.com",
+  "challenges.cloudflare.com",
+])
+
+export function isXSignInNavigationURL(value: string): boolean {
+  const url = parseURL(value)
+  if (!url || url.protocol !== "https:") return false
+  if (url.username || url.password) return false
+  const host = url.hostname.toLowerCase()
+  return (
+    X_SIGN_IN_EXACT_HOSTS.has(host) ||
+    host.endsWith(".x.com") ||
+    host.endsWith(".twitter.com") ||
+    host.endsWith(".arkoselabs.com") ||
+    host.endsWith(".funcaptcha.com")
+  )
+}
+
+export function isXSignInPopupURL(value: string): boolean {
+  return isBlankPopupURL(value) || isXSignInNavigationURL(value)
 }
 
 export function isDiscordCaptchaNavigationURL(value: string): boolean {
@@ -554,6 +627,7 @@ export function classifyNavigationURL(
     allowAuthNavigation = false,
     allowConnectionNavigation = false,
     allowGoogleMessagesSignIn = false,
+    allowXSignIn = false,
     allowDiscordCaptcha = false,
   }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
@@ -563,6 +637,10 @@ export function classifyNavigationURL(
 
   if (allowGoogleMessagesSignIn) {
     return isGoogleMessagesSignInNavigationURL(value) ? "allow-in-app" : "block"
+  }
+
+  if (allowXSignIn) {
+    return isXSignInNavigationURL(value) ? "allow-in-app" : "block"
   }
 
   if (allowConnectionNavigation) {
@@ -656,7 +734,22 @@ export function shouldInjectDesktopContentSecurityPolicy(
   if (!url) return false
   if (isFirebaseAuthWidgetURL(url, desktopAppOrigin)) return false
 
-  return isAllowedDesktopAppURL(url) || url.origin === desktopAppOrigin
+  return isTrustedAppURL(value, desktopAppOrigin)
+}
+
+function hasDocumentFetchPolicy(headerValue: string | string[]): boolean {
+  const values = Array.isArray(headerValue) ? headerValue : [headerValue]
+  return values.some((value) =>
+    value
+      .split(",")
+      .some((policy) =>
+        policy
+          .split(";")
+          .some((directive) =>
+            /^(?:default-src|script-src)(?:\s|$)/i.test(directive.trim())
+          )
+      )
+  )
 }
 
 export function withDesktopContentSecurityPolicy(
@@ -676,7 +769,20 @@ export function withDesktopContentSecurityPolicy(
   )
 
   if (existingHeaderName) {
-    return responseHeaders
+    const existingValue = responseHeaders[existingHeaderName]
+    if (hasDocumentFetchPolicy(existingValue)) {
+      return responseHeaders
+    }
+    const existingValues = Array.isArray(existingValue)
+      ? existingValue
+      : [existingValue]
+    return {
+      ...responseHeaders,
+      [existingHeaderName]: [
+        ...existingValues,
+        DESKTOP_CONTENT_SECURITY_POLICY,
+      ],
+    }
   }
 
   return {

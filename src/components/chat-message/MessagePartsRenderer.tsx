@@ -5,8 +5,13 @@ import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
   FLAG_CHAT_LINK_PREVIEWS,
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
+  FLAG_X_LOCAL_AUTH,
+  FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
@@ -104,6 +109,7 @@ import {
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
+import { ChatImageSlot } from "./ChatImageSlot"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
@@ -132,6 +138,10 @@ import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
+import { XWriteApprovalCard } from "./XWriteApprovalCard"
+import { parseXWriteProposal } from "@/lib/xWriteClient"
+import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
+import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
 import {
   FeedbackApprovalCard,
   parseFeedbackApprovalProposal,
@@ -152,6 +162,49 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
+import { TweetDraftCard } from "./TweetCard"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
+import {
+  parseTweetDraftCardProposal,
+  type TweetDraftCardProposal,
+} from "@/lib/tweetCardState"
+import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+
+const FlagGatedTweetDraftCard: Component<{
+  proposal: TweetDraftCardProposal
+}> = (props) => {
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const xLocalAuthEnabled = useCachedFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<
+    XLocalStatus | undefined
+  >(undefined)
+
+  createEffect(
+    () => [tweetCardEnabled(), xLocalAuthEnabled()] as const,
+    ([enabled, localAuthOn]) => {
+      if (!enabled || !localAuthOn || !xLocalAuthClient.isDesktopSupported()) {
+        setXLocalStatus(undefined)
+        return
+      }
+      let cancelled = false
+      void xLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!cancelled && res.ok) setXLocalStatus(res.value)
+        })
+        .catch(() => {})
+      return () => {
+        cancelled = true
+      }
+    }
+  )
+
+  return (
+    <Show when={tweetCardEnabled()}>
+      <TweetDraftCard proposal={props.proposal} xLocalStatus={xLocalStatus} />
+    </Show>
+  )
+}
 import {
   normalizeChatAppProvider,
   resolveChatAppLink,
@@ -280,6 +333,31 @@ const TOOL_META: Record<
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
   },
+  x_create_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X post..."),
+    doneLabel: msg("Drafted X post"),
+  },
+  x_reply_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X reply..."),
+    doneLabel: msg("Drafted X reply"),
+  },
+  x_quote_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X quote..."),
+    doneLabel: msg("Drafted X quote"),
+  },
+  x_repost: {
+    icon: AtSign,
+    activeLabel: msg("Preparing X repost..."),
+    doneLabel: msg("Prepared X repost"),
+  },
+  x_send_dm: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X DM..."),
+    doneLabel: msg("Drafted X DM"),
+  },
   discord_bot_setup: {
     icon: Hash,
     activeLabel: msg("Getting Discord bot setup steps..."),
@@ -379,6 +457,21 @@ const TOOL_META: Record<
     icon: Camera,
     activeLabel: msg("Searching Instagram..."),
     doneLabel: msg("Searched Instagram"),
+  },
+  instagram_create_post: {
+    icon: Camera,
+    activeLabel: msg("Drafting Instagram post..."),
+    doneLabel: msg("Drafted Instagram post"),
+  },
+  instagram_schedule_post: {
+    icon: Camera,
+    activeLabel: msg("Preparing scheduled Instagram post..."),
+    doneLabel: msg("Prepared scheduled Instagram post"),
+  },
+  instagram_cancel_scheduled_post: {
+    icon: Camera,
+    activeLabel: msg("Preparing Instagram cancel request..."),
+    doneLabel: msg("Prepared Instagram cancel request"),
   },
   search_facebook: {
     icon: Megaphone,
@@ -844,7 +937,10 @@ interface MessagePartsRendererProps {
   footer?: import("@solidjs/web").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
-  /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
+  /**
+   * This surface renders Gen UI cards (the chat feed passes it). Omitted is
+   * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
@@ -887,6 +983,10 @@ interface MessagePartsRendererProps {
    * (the Router activity browser); `earlier` marks parts loaded by "Show N
    * earlier items", which draw neither Details nor another such control.
    */
+  /** Optional active knowledge graph id for recovering expired image previews. */
+  kgID?: string
+  /** Optional owning agent/session id for recovering expired image previews. */
+  agentId?: string
   feed?: {
     address: FeedPairAddress
     summary: FeedSummary
@@ -904,6 +1004,48 @@ export const isOversizedToolResult = (output: string): boolean =>
 type ActivityPartItem = {
   part: ContentV2
   index: number
+}
+
+/**
+ * Whether two message parts hold the same content, whatever their identity.
+ *
+ * The app's QueryClient turns structural sharing off, so a refetch or a cache
+ * rewrite of a turn hands this renderer new part objects even when nothing in
+ * them changed. Keeping a display record only for the same reference rebuilt
+ * every card on such a refresh, and a card being edited lost its focused
+ * field, which on a phone closes the keyboard mid-sentence. Parts are plain
+ * JSON, so a structural walk is enough; it stops at the first difference.
+ */
+export function samePartContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object"
+  )
+    return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const other = b as unknown[]
+    return (
+      a.length === other.length &&
+      a.every((value, index) => samePartContent(value, other[index]))
+    )
+  }
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left).filter((key) => left[key] !== undefined)
+  if (
+    keys.length !==
+    Object.keys(right).filter((key) => right[key] !== undefined).length
+  )
+    return false
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      samePartContent(left[key], right[key])
+  )
 }
 
 type DisplayItem =
@@ -1010,7 +1152,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return map
   })
 
-  const chatDiscoveryEnabled = useFeature("chat_app_discovery")
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
   const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
@@ -1023,7 +1164,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts: new Set<string>(),
       apps: [] as ChatAppDiscoveryApp[],
     }
-    if (!chatDiscoveryEnabled()) return result
     const apps = new Map<string, ChatAppDiscoveryApp>()
     for (const [index, part] of props.parts
       .filter((part) => part.type !== "image")
@@ -1096,6 +1236,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // With the flag off neither draws, so the result falls back to the ordinary
   // tool row instead of disappearing.
   const suggestAgentsEnabled = useFeature("suggest_agents")
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -1143,6 +1287,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
+  const androidRenderingStability = useAndroidRenderingStability()
+  const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
+  const imageRecoveryAgentId = () => props.agentId
+  const artifactLinkRefreshEnabled = useCachedFeature(
+    FLAG_ARTIFACT_LINK_REFRESH
+  )
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file
@@ -1346,22 +1496,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   const displayItems = createMemo<DisplayItem[]>((previous) => {
-    // Appending a token/detail must not remount an already visible approval
-    // card and steal focus from its fields. Reuse unchanged display records.
+    // Appending a token/detail, or refetching the turn into equal copies of
+    // its parts, must not remount an already visible approval card and steal
+    // focus from its fields. Reuse unchanged display records: unchanged means
+    // the same content (samePartContent), not the same object.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
+              candidate.key === item.key &&
               candidate.index === item.index &&
-              candidate.part === item.part
+              samePartContent(candidate.part, item.part)
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
               candidate.items.every(
                 (entry, index) =>
-                  entry.part === item.items[index].part &&
-                  entry.index === item.items[index].index
+                  entry.index === item.items[index].index &&
+                  samePartContent(entry.part, item.items[index].part)
               )
         )
         return old ?? item
@@ -3021,10 +3174,63 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (
+          interactiveOutput?.kind === "x_write_proposal" &&
+          xLocalAuthEnabled() &&
+          xWriteToolsEnabled()
+        ) {
+          const proposal = parseXWriteProposal(interactiveOutput)
+          if (proposal?.status === "awaiting_confirmation") {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "x_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <XWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
+        if (
+          interactiveOutput?.kind === "instagram_write_proposal" &&
+          instagramLocalAuthEnabled() &&
+          instagramWriteToolsEnabled()
+        ) {
+          const proposal = parseInstagramWriteProposal(interactiveOutput)
+          if (proposal?.status === "awaiting_confirmation") {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "instagram_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <InstagramWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
         if (interactiveOutput?.kind === "tool_approval_proposal") {
           const proposal = parseToolApprovalProposal(interactiveOutput)
           if (proposal) {
             return <ToolApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "tweet_draft_card") {
+          const draftProposal = parseTweetDraftCardProposal(interactiveOutput)
+          if (draftProposal) {
+            return <FlagGatedTweetDraftCard proposal={draftProposal} />
           }
         }
 
@@ -3931,10 +4137,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? "document.csv"
             : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
-        // when the backend links it (part.artifactId), open it in the artifact
-        // editor rather than the download-only media viewer.
-        const editableArtifactId =
-          (isMarkdownDocument || isCsvDocument) && part.artifactId
+        // when artifact_link_refresh is enabled, materialized PDFs also open
+        // in the artifact previewer so previews and downloads use authenticated
+        // content instead of a presigned URL that can expire in chat history.
+        const resolveArtifactTargetId = () =>
+          part.artifactId &&
+          (isMarkdownDocument ||
+            isCsvDocument ||
+            (part.type === "application/pdf" && artifactLinkRefreshEnabled()))
             ? part.artifactId
             : null
         return (
@@ -3944,8 +4154,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              if (editableArtifactId) {
-                viewArtifact(editableArtifactId)
+              const targetId = resolveArtifactTargetId()
+              if (targetId) {
+                viewArtifact(targetId)
               } else {
                 handleImageClick(part.content, {
                   contentType: part.type,
@@ -4005,19 +4216,35 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       class={CHAT_ATTACHMENT_IMAGE_FRAME_CLASS}
       style={CHAT_ATTACHMENT_IMAGE_FRAME_STYLE}
     >
-      <img
-        src={image.content}
-        alt={
-          image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+      <Show
+        when={androidRenderingStability()}
+        fallback={
+          <img
+            src={image.content}
+            alt={
+              image.alt ||
+              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+            }
+            loading="lazy"
+            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+            draggable={false}
+            onClick={(e) => {
+              e.stopPropagation()
+              openImagePart(image)
+            }}
+          />
         }
-        loading="lazy"
-        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-        draggable={false}
-        onClick={(e) => {
-          e.stopPropagation()
-          openImagePart(image)
-        }}
-      />
+      >
+        <ChatImageSlot
+          image={image}
+          alt={
+            image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+          }
+          kgID={imageRecoveryKgID()}
+          agentId={imageRecoveryAgentId()}
+          onImageClick={openImagePart}
+        />
+      </Show>
     </div>
   )
 
@@ -4538,6 +4765,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts={parts}
       keyPrefix={`${props.keyPrefix}-feed-detail`}
       genUIEnabled={props.genUIEnabled}
+      kgID={imageRecoveryKgID()}
+      agentId={imageRecoveryAgentId()}
     />
   )
   const renderFeedEarlierParts = (parts: ContentV2[]) => (
@@ -4545,6 +4774,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts={parts}
       keyPrefix={`${props.keyPrefix}-earlier-${parts[0]?.index ?? 0}`}
       genUIEnabled={props.genUIEnabled}
+      kgID={imageRecoveryKgID()}
+      agentId={imageRecoveryAgentId()}
       compactAssistant={props.compactAssistant}
       // Earlier parts of a chat reply are still the reply: tool detail stays
       // hidden there too (FB-113).
@@ -4721,6 +4952,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <ImageCarousel
                 images={imageParts()}
                 keyPrefix={props.keyPrefix}
+                kgID={imageRecoveryKgID()}
+                agentId={imageRecoveryAgentId()}
                 onImageClick={openImagePart}
               />
             </Show>

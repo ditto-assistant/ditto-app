@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import type { Result } from "@/types/common"
 
@@ -87,11 +88,17 @@ function getTranscriptionErrorMessage(
 }
 
 export async function transcribeAudio(
-  audioFile: File
+  audioFile: File,
+  languages: readonly string[] = getSpeechLanguages()
 ): Promise<Result<TranscriptionResponse>> {
   try {
     const formData = new FormData()
     formData.append("audio", audioFile)
+    // The user's languages, primary first: the backend re-transcribes in the
+    // primary when Whisper detects a language outside this list (FB-106).
+    if (languages.length > 0) {
+      formData.append("languages", languages.join(","))
+    }
 
     const response = await fetchWithDittoHeaders(
       (userID) => `/api/v4/users/${userID}/transcribe`,

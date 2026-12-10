@@ -17,7 +17,6 @@ import { setCodeRuntime } from "./codeModeState"
 const mocks = vi.hoisted(() => ({
   createAgentJob: vi.fn(),
   notifyError: vi.fn(),
-  multiHarness: false,
   personalPRInbox: false,
   dittoCodeHarness: "",
   keys: [] as
@@ -89,11 +88,7 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (flag: string) => () =>
-    flag === "multi_harness"
-      ? mocks.multiHarness
-      : flag === "personal_pr_inbox"
-        ? mocks.personalPRInbox
-        : false,
+    flag === "personal_pr_inbox" ? mocks.personalPRInbox : false,
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
@@ -137,7 +132,6 @@ describe("Code task start progress", () => {
     setCodeTaskStartFailure(null)
     setCodeTaskDraft("")
     setCodeRuntime("code-user", { harness: undefined, model: undefined })
-    mocks.multiHarness = false
     mocks.personalPRInbox = false
     mocks.dittoCodeHarness = ""
     mocks.keys = []
@@ -240,7 +234,6 @@ describe("Code task start progress", () => {
   })
 
   it("preserves the selected coding model when an account-default BYO harness key is unavailable", async () => {
-    mocks.multiHarness = true
     mocks.dittoCodeHarness = "claude-code"
     mocks.keys = [{ provider: "claude", configured: false, enabled: false }]
     setCodeRuntime("code-user", { model: "openrouter::openai/gpt-5.5" })
@@ -265,10 +258,10 @@ describe("Code task start progress", () => {
     )
   })
 
-  it("explicitly requests Ditto Code when multi-harness is disabled despite a saved BYO default", async () => {
-    mocks.multiHarness = false
+  it("runs a chosen BYO harness with no feature flags (multi_harness is retired)", async () => {
     mocks.dittoCodeHarness = "codex"
     mocks.keys = [{ provider: "openai", configured: true, enabled: true }]
+    setCodeRuntime("code-user", { harness: "codex" })
     mocks.createAgentJob.mockResolvedValue({
       id: "job-2",
       kgId: "kg-a",
@@ -283,14 +276,13 @@ describe("Code task start progress", () => {
     expect(mocks.createAgentJob).toHaveBeenCalledWith(
       "code-user",
       expect.objectContaining({
-        harness: "ditto-code",
+        harness: "codex",
       }),
       expect.anything()
     )
   })
 
   it("does not downgrade a saved BYO harness while saved keys have not loaded yet", async () => {
-    mocks.multiHarness = true
     mocks.keys = undefined
     setCodeRuntime("code-user", { harness: "codex" })
     mocks.createAgentJob.mockResolvedValue({

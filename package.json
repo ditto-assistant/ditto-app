@@ -87,6 +87,7 @@
     "test:native-ios-notification-layout": "bun scripts/tests/native-ios-notification-layout.ts",
     "test:simulator-connected-send": "bun scripts/tests/simulator-connected-send-approval.ts",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
+    "test:simulator-scroll-matrix": "bun scripts/tests/simulator-scroll-regression-matrix.ts",
     "test:simulator-auto-history": "bun scripts/tests/simulator-auto-history-probe.ts",
     "test:simulator-underfilled-history": "bun scripts/tests/simulator-underfilled-history-probe.ts",
     "test:simulator-hidden-history": "bun scripts/tests/simulator-hidden-history-probe.ts",
@@ -126,7 +127,8 @@
     "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh",
     "desktop:dev": "bun scripts/desktop-dev.ts",
     "desktop:install-electron": "node node_modules/electron/install.js",
-    "desktop:build": "bun run desktop:build:providers && bun run desktop:build:channels && bun run desktop:build:grok && bun run desktop:build:computer && bun run desktop:build:security-key && bun run desktop:build:device-key && electron-vite build --config electron.vite.config.ts",
+    "desktop:build:renderer": "vite build",
+    "desktop:build": "bun run desktop:build:renderer && bun run desktop:build:providers && bun run desktop:build:channels && bun run desktop:build:grok && bun run desktop:build:computer && bun run desktop:build:browser-launcher && bun run desktop:build:security-key && bun run desktop:build:device-key && electron-vite build --config electron.vite.config.ts",
     "desktop:typecheck": "tsgo -p tsconfig.desktop.json",
     "desktop:pack": "bun run desktop:build && node scripts/stage-desktop-package.mjs",
     "desktop:dist": "bun run desktop:build && node scripts/stage-desktop-package.mjs --release",
@@ -135,11 +137,13 @@
     "desktop:artifact-manifest": "node scripts/desktop-artifact-manifest.mjs",
     "test:desktop-dev-smoke": "node scripts/tests/desktop-dev-smoke.mjs",
     "test:desktop-install-smoke": "node scripts/tests/desktop-install-smoke.mjs",
+    "test:desktop-windows-smoke": "node scripts/tests/desktop-windows-smoke.mjs",
     "test:desktop-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs",
     "test:desktop-simulator-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs --simulator",
     "test:desktop-security": "bun run desktop:build && node scripts/tests/desktop-security-audit.mjs",
-    "test:desktop-release": "node scripts/tests/desktop-release-audit.mjs && node --test scripts/tests/desktop-release-dispatch.test.mjs scripts/desktop/sign-mac.test.mjs scripts/desktop/verify-signatures.test.mjs",
+    "test:desktop-release": "node scripts/tests/desktop-release-audit.mjs && node --test scripts/tests/desktop-release-dispatch.test.mjs scripts/tests/desktop-dmg-assets.test.mjs scripts/desktop/sign-mac.test.mjs scripts/desktop/verify-signatures.test.mjs",
     "generate:desktop-icons": "node scripts/generate-desktop-icons.mjs",
+    "generate:desktop-dmg-assets": "node scripts/generate-desktop-dmg-assets.mjs",
     "desktop:build:providers": "node scripts/build-desktop-provider-runtime.mjs",
     "test:desktop-native": "node scripts/build-desktop-provider-runtime.mjs --fixtures && node --test desktop/runtime/tests/*.node-test.cjs",
     "test:desktop-policy": "vitest run --config vitest.desktop.config.ts",
@@ -147,6 +151,7 @@
     "desktop:build:grok": "node scripts/desktop/bundle-grok.mjs",
     "desktop:build:memory-harness": "node scripts/desktop/build-memory-harness.mjs",
     "desktop:build:computer": "node scripts/desktop/build-computer-sidecar.mjs --with-engine",
+    "desktop:build:browser-launcher": "node scripts/desktop/build-browser-launcher.mjs",
     "desktop:build:security-key": "node scripts/desktop/build-security-key-helper.mjs",
     "desktop:build:device-key": "node scripts/desktop/build-device-key-helper.mjs",
     "extension:build:companion": "node scripts/build-ditto-companion-extension.mjs"
@@ -341,6 +346,7 @@
     "@solid-primitives/drag-drop@0.1.0-next.0": "patches/@solid-primitives%2Fdrag-drop@0.1.0-next.0.patch",
     "@tanstack/hotkeys@0.18.0": "patches/@tanstack%2Fhotkeys@0.18.0.patch",
     "@tanstack/solid-query@6.0.0-rc.5": "patches/@tanstack%2Fsolid-query@6.0.0-rc.5.patch",
-    "@solidjs/signals@2.0.0-rc.19": "patches/@solidjs%2Fsignals@2.0.0-rc.19.patch"
+    "@solidjs/signals@2.0.0-rc.19": "patches/@solidjs%2Fsignals@2.0.0-rc.19.patch",
+    "solid-js@2.0.0-rc.19": "patches/solid-js@2.0.0-rc.19.patch"
   }
 }

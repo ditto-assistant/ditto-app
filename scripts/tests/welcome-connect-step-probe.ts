@@ -124,15 +124,9 @@ async function signIn(page: Page, consumes: boolean) {
 }
 
 const modal = (page: Page) => page.getByTestId("welcome-modal")
-// Chat-first onboarding (chat_onboarding) shows one Continue in place of
-// Connect apps + Start chatting; it then stands in for both.
-const buttonFor = (page: Page, which: Case["button"]) =>
-  modal(page)
-    .getByTestId(
-      which === "connect" ? "welcome-connect-apps" : "welcome-start-chatting"
-    )
-    .or(modal(page).getByTestId("welcome-continue"))
-    .first()
+// The welcome has one Continue; it stands in for every case's button.
+const buttonFor = (page: Page, _which: Case["button"]) =>
+  modal(page).getByTestId("welcome-continue")
 
 /** Something inside the modal that a person can actually see and read. */
 async function visibleFeedback(page: Page): Promise<string | null> {

@@ -44,6 +44,10 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+}))
 // Cards that navigate (a Home turn's "See it on Home") only need the
 // commands to exist here; navigation has its own tests.
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -2940,6 +2944,47 @@ describe("MessagePartsRenderer attachments", () => {
     }
   )
 
+  it("routes materialized PDF chat parts to viewArtifact only when artifact_link_refresh is enabled", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "application/pdf",
+        content:
+          "https://s3.hippius.com/ditto/u1/report.pdf?X-Amz-Signature=expired",
+        originalFilename: "report.pdf",
+        artifactId: "art-pdf-42",
+      },
+    ]
+
+    setTestFlags({})
+    mockHandleImageClick.mockClear()
+    mockViewArtifact.mockClear()
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pdf-artifact-off" />
+    ))
+    fireEvent.click(screen.getByLabelText("Open PDF: report.pdf"))
+    flush()
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+    expect(mockHandleImageClick).toHaveBeenCalledWith(parts[0]!.content, {
+      contentType: "application/pdf",
+      filename: "report.pdf",
+    })
+
+    cleanup()
+    setTestFlags({ artifact_link_refresh: true })
+    mockHandleImageClick.mockClear()
+    mockViewArtifact.mockClear()
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pdf-artifact-on" />
+    ))
+    fireEvent.click(screen.getByLabelText("Open PDF: report.pdf"))
+    flush()
+    expect(mockViewArtifact).toHaveBeenCalledExactlyOnceWith("art-pdf-42")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+    setTestFlags({})
+  })
+
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
       {
@@ -5408,7 +5453,8 @@ describe("chat app connection actions", () => {
       content: "Outlook is available. Use the button to connect.",
     },
   ]
-  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  // chat_app_discovery is retired: every case runs with an empty feature map.
+  beforeEach(() => setTestFlags({}))
   afterEach(() => setTestFlags({}))
 
   it.each(["search_tools", "discover_apps"])(
@@ -5449,10 +5495,9 @@ describe("chat app connection actions", () => {
     ).toBeVisible()
   })
 
-  it.each(["search_tools", "mcp__other__search_tools"])(
+  it.each(["mcp__other__search_tools"])(
     "retains generic result details when no card is admitted for %s",
     (tool) => {
-      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
       render(() => (
         <MessagePartsRenderer
           parts={parts(tool)}
@@ -5471,24 +5516,13 @@ describe("chat app connection actions", () => {
     }
   )
 
-  it("hides a replayed action immediately when the flag turns off", () => {
+  it("shows the action with an empty feature map", () => {
     render(() => (
       <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
     ))
     expect(
       screen.getByRole("button", { name: "Connect Outlook" })
     ).toBeVisible()
-    setTestFlags({})
-    flush()
-    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
-  })
-
-  it("does not show the action with the flag off initially", () => {
-    setTestFlags({})
-    render(() => (
-      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
-    ))
-    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it("does not trust a lookalike tool or its claimed origin", () => {
@@ -5850,7 +5884,7 @@ describe("chat app connection actions", () => {
     expect(screen.queryByTestId("chat-account-connection")).toBeNull()
   })
 
-  it("requires the presentation tool's real provenance and flag", () => {
+  it("requires the presentation tool's real provenance", () => {
     const forged = lookup("forged", [offer], "present_connector_panel")
     forged[0].toolCall!.name = "mcp__other__present_connector_panel"
     forged[1].toolCallResponse!.originToolName = "present_connector_panel"
@@ -5858,16 +5892,6 @@ describe("chat app connection actions", () => {
       <MessagePartsRenderer
         keyPrefix="forged-panel"
         parts={forged}
-        compactAssistant
-      />
-    ))
-    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
-    cleanup()
-    setTestFlags({})
-    render(() => (
-      <MessagePartsRenderer
-        keyPrefix="off-panel"
-        parts={lookup("panel", [offer], "present_connector_panel")}
         compactAssistant
       />
     ))
@@ -6810,4 +6834,146 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
     expect(container.querySelector(".chat-typing-dots")).toBeNull()
   })
+})
+
+// FB-113 sweep: every tool-result shape a browser, computer or Code Mode tool
+// hands back must reach a consumer chat reply as a card or nothing — never as
+// its raw envelope (view ticket, session id, console, /results listing).
+describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-113)", () => {
+  afterEach(cleanup)
+
+  const SESSION_ID = "ditto-c-sweep113"
+  const TICKET = "SWEEPTICKET113"
+  const CONSOLE = "console-line-sweep113"
+  const session = (mode?: string) => ({
+    id: SESSION_ID,
+    viewUrl: `/api/v5/browser/sessions/${SESSION_ID}/view/?ticket=${TICKET}`,
+    ...(mode ? { mode } : {}),
+    page: { title: "Example Domain", url: "https://example.com" },
+  })
+  const envelope = (extra: Record<string, unknown>) => ({
+    console: CONSOLE,
+    files: [{ path: "/results/page.html", bytes: 9000 }],
+    tool_calls: 2,
+    ...extra,
+  })
+
+  const shapes: Array<[string, string, unknown, string | undefined]> = [
+    [
+      "direct computer_browser session",
+      "computer_browser",
+      session(),
+      undefined,
+    ],
+    [
+      "direct desktop session",
+      "computer_browser",
+      session("desktop"),
+      undefined,
+    ],
+    [
+      "browser_snapshot with snapshot text",
+      "browser_snapshot",
+      { ...session(), snapshot: `${CONSOLE} /results/snap.txt` },
+      undefined,
+    ],
+    [
+      "run_code envelope with browser",
+      "run_code",
+      envelope({ browser: session(), return: "ok" }),
+      undefined,
+    ],
+    [
+      // At the Code Mode output cap the envelope is over the inline limit
+      // and used to fall to a raw "Large tool result" dump.
+      "run_code envelope with browser at the output cap",
+      "run_code",
+      envelope({
+        browser: session(),
+        console: `${CONSOLE}\n${"x".repeat(MAX_INLINE_TOOL_RESULT_CHARS)}`,
+        return: "ok",
+      }),
+      undefined,
+    ],
+    [
+      "run_code envelope with browser in return only",
+      "run_code",
+      envelope({ return: { first: session() } }),
+      undefined,
+    ],
+    [
+      "run_code envelope without browser",
+      "run_code",
+      envelope({ return: { saved: "/results/out.json" } }),
+      undefined,
+    ],
+    [
+      "double-encoded run_code envelope",
+      "run_code",
+      // A string field holding the envelope, so the stored output is the
+      // envelope serialized twice.
+      JSON.stringify(
+        JSON.stringify(envelope({ browser: session(), return: "ok" }))
+      ),
+      undefined,
+    ],
+    [
+      "nested Code Mode browser call",
+      "run_code",
+      session(),
+      "computer_browser",
+    ],
+  ]
+
+  for (const withText of [true, false]) {
+    for (const [label, toolName, output, originToolName] of shapes) {
+      it(`${label} (${withText ? "with" : "without"} answer text)`, () => {
+        const parts: ContentV2[] = [
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "sweep-1", name: toolName, args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: originToolName ? "code:sweep-1:1" : "sweep-1",
+              output:
+                typeof output === "string" ? output : JSON.stringify(output),
+              ...(originToolName ? { originToolName } : {}),
+            },
+          },
+          ...(withText
+            ? [{ type: "text" as const, content: "Here is what I found." }]
+            : []),
+        ]
+        const { container } = render(() => (
+          <MessagePartsRenderer
+            parts={parts}
+            keyPrefix={`sweep-${label}`}
+            compactAssistant
+            hideToolDetails
+          />
+        ))
+        const text = container.textContent ?? ""
+        const html = container.innerHTML
+        if (withText) {
+          expect(text).toContain("Here is what I found.")
+        }
+        expect(text).not.toContain(TICKET)
+        expect(html).not.toContain(TICKET)
+        expect(text).not.toContain(SESSION_ID)
+        expect(text).not.toContain(CONSOLE)
+        expect(text).not.toContain("/results/")
+        expect(text).not.toContain('"viewUrl"')
+        // Collapsed disclosures hide their text from textContent, so assert
+        // the raw-output controls themselves are absent too.
+        expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
+        expect(screen.queryByRole("button", { name: /Tool result/ })).toBeNull()
+        expect(screen.queryByText(/Large tool result/)).toBeNull()
+        expect(screen.queryByText("Show full result")).toBeNull()
+      })
+    }
+  }
 })

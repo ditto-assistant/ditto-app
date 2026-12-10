@@ -175,6 +175,29 @@ if [ "$offline" != "true" ]; then
   require_notarized "Ditto Computer Use.app" "$helper"
 fi
 
+# 2b. Verify Ditto Browser.app launcher shim (DITTO-3617)
+browser_launcher="$sidecars_dir/Ditto Browser.app"
+[ -d "$browser_launcher" ] || fail "Missing bundled Ditto Browser launcher: $browser_launcher"
+[ -x "$browser_launcher/Contents/MacOS/DittoBrowser" ] || fail "Missing launcher executable in $browser_launcher"
+[ -f "$browser_launcher/Contents/Resources/DittoBrowser.icns" ] || fail "Missing launcher icon in $browser_launcher"
+browser_launcher_plist="$browser_launcher/Contents/Info.plist"
+[ -f "$browser_launcher_plist" ] || fail "Ditto Browser.app missing Contents/Info.plist"
+[ "$("$plist_buddy" -c 'Print :CFBundleIdentifier' "$browser_launcher_plist" 2>/dev/null || true)" = "ai.heyditto.browser" ] || fail "Unexpected CFBundleIdentifier on Ditto Browser.app"
+[ "$("$plist_buddy" -c 'Print :CFBundleIconFile' "$browser_launcher_plist" 2>/dev/null || true)" = "DittoBrowser.icns" ] || fail "Unexpected CFBundleIconFile on Ditto Browser.app"
+[ "$("$plist_buddy" -c 'Print :LSUIElement' "$browser_launcher_plist" 2>/dev/null || true)" = "true" ] || fail "Ditto Browser.app must set LSUIElement=true"
+
+echo "Verifying Ditto Browser launcher: $browser_launcher"
+"$codesign_bin" --verify --deep --strict --verbose=2 "$browser_launcher"
+require_dev_id_signature "Ditto Browser.app" "$browser_launcher" "ai.heyditto.browser"
+require_designated_requirement "Ditto Browser.app" "$browser_launcher" "ai.heyditto.browser"
+
+browser_launcher_entitlements="$(extract_entitlement_keys "$browser_launcher")"
+[ -z "$browser_launcher_entitlements" ] || fail "Ditto Browser.app must not carry hardened-runtime relaxation entitlements; found: $(printf '%s' "$browser_launcher_entitlements" | tr '\n' ',')"
+
+if [ "$offline" != "true" ]; then
+  require_notarized "Ditto Browser.app" "$browser_launcher"
+fi
+
 # 3. Verify every standalone sidecar binary
 required_sidecars=(
   "ditto-computer-launcher"
@@ -214,4 +237,4 @@ for name in "${optional_sidecars[@]}"; do
   fi
 done
 
-echo "Signature verification passed: verified_app=1 verified_helper=1 verified_sidecars=$verified_sidecars team=$team offline=$offline"
+echo "Signature verification passed: verified_app=1 verified_helper=1 verified_browser_launcher=1 verified_sidecars=$verified_sidecars team=$team offline=$offline"

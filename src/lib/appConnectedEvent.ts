@@ -1,6 +1,6 @@
 /**
  * The turn Ditto runs in Main right after an app is connected (backend
- * `core.ReplyToAppConnection`, behind `chat_onboarding`). Its prompt is an app
+ * `core.ReplyToAppConnection`). Its prompt is an app
  * event, not something the person typed, so the feed draws its first line
  * ("Connected Gmail · me@example.com") as a small marker above Ditto's reply
  * instead of a user bubble.

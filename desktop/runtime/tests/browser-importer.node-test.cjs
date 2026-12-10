@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -1069,4 +1070,338 @@ test("reconciles partially rejected Storage.setCookies batches via readback and 
   );
   assert.equal(ensureRunningCalls, 0, "error path must not relaunch when automationPaused");
   assert.equal(pausedRuntime.isRunning(), false);
+});
+
+test("reconciles cookie values by SHA-256, tracks CHIPS partitionKey in readback and undo, and guards cookie-phase relaunch with _canRelaunchRuntime (DITTO-3613)", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-imp-3613-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const importedSecret = "IMPORTED_COOKIE_VALUE_3613_SECRET";
+  const srcFixture = createSyntheticProfileFixture(tmpDir, {
+    browserId: "chrome",
+    safeStoragePassword: "right-password",
+    cookieDbVersion: 24,
+    cookieSecret: importedSecret,
+  });
+
+  const makePartitionAwareRuntime = (profileDir, { rejectNames = new Set() } = {}) => {
+    const rt = createFakeRuntime(profileDir);
+    const samePk = (a, b) =>
+      JSON.stringify(a || null) === JSON.stringify(b || null);
+    const origSend = rt.sendCdp;
+    rt.sendCdp = async (method, params) => {
+      if (method === "Storage.setCookies") {
+        rt.cdpCalls.push({ method, params });
+        for (const c of params.cookies || []) {
+          if (rejectNames.has(c.name)) continue;
+          const domain = c.domain || (c.url ? new URL(c.url).hostname : "");
+          const idx = rt.storedCookies.findIndex(
+            (x) =>
+              x.domain === domain &&
+              x.name === c.name &&
+              x.path === c.path &&
+              samePk(x.partitionKey, c.partitionKey),
+          );
+          const next = { ...c, domain };
+          if (idx >= 0) rt.storedCookies[idx] = next;
+          else rt.storedCookies.push(next);
+        }
+        return {};
+      }
+      if (method === "Network.deleteCookies") {
+        rt.cdpCalls.push({ method, params });
+        for (let i = rt.storedCookies.length - 1; i >= 0; i -= 1) {
+          const c = rt.storedCookies[i];
+          if (
+            c.name === params.name &&
+            c.domain === params.domain &&
+            c.path === params.path &&
+            samePk(c.partitionKey, params.partitionKey)
+          ) {
+            rt.storedCookies.splice(i, 1);
+          }
+        }
+        return {};
+      }
+      return origSend(method, params);
+    };
+    return rt;
+  };
+
+  // 1. Value-hash reconciliation: pre-existing organic cookie with SAME domain/name/path
+  //    but DIFFERENT value must NOT be counted as imported when Storage.setCookies silently rejects.
+  const valTarget = path.join(tmpDir, "ditto-val-reconcile");
+  const valRuntime = makePartitionAwareRuntime(valTarget, {
+    rejectNames: new Set(["user_session"]),
+  });
+  valRuntime.storedCookies.push({
+    domain: ".github.com",
+    name: "user_session",
+    value: "PREEXISTING_ORGANIC_SESSION_VALUE",
+    path: "/",
+    secure: true,
+    httpOnly: true,
+  });
+  // Also pre-seed an organic UNPARTITIONED __Host-sid with the SAME value as the source partitioned __Host-sid.
+  valRuntime.storedCookies.push({
+    domain: "app.example.com",
+    name: "__Host-sid",
+    value: "HOST_ONLY_TOKEN_42",
+    path: "/",
+    secure: true,
+    httpOnly: true,
+  });
+
+  const valImporter = new BrowserProfileImporter({
+    runtime: valRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+
+  const valRes = await valImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true },
+  });
+  assert.equal(valRes.counts.cookies.imported, 1, "only partitioned __Host-sid succeeded; rejected user_session must fail");
+  assert.equal(valRes.counts.cookies.failed, 1);
+  assert.equal(valImporter.getImportStatus().trackedCounts.cookies, 1);
+
+  // Manifest must never contain plaintext cookie values.
+  const manifestText = fs.readFileSync(path.join(valTarget, MANIFEST_FILENAME), "utf8");
+  assert.equal(manifestText.includes(importedSecret), false);
+  assert.equal(manifestText.includes("HOST_ONLY_TOKEN_42"), false);
+
+  // Undo must remove ONLY the imported partitioned __Host-sid and preserve BOTH organic cookies!
+  const valCleared = await valImporter.clearImportedData();
+  assert.equal(valCleared.cleared.cookies, 1);
+  assert.equal(valRuntime.storedCookies.length, 2);
+  assert.ok(
+    valRuntime.storedCookies.some((c) => c.name === "user_session" && c.value === "PREEXISTING_ORGANIC_SESSION_VALUE"),
+    "organic user_session must survive undo",
+  );
+  assert.ok(
+    valRuntime.storedCookies.some((c) => c.name === "__Host-sid" && !c.partitionKey),
+    "organic unpartitioned __Host-sid must survive undo of partitioned __Host-sid",
+  );
+
+  // 2. CHIPS partitionKey mismatch during reconciliation: if partitioned set is silently dropped,
+  //    an existing unpartitioned cookie with the SAME domain/name/path/value must NOT falsely confirm it!
+  const chipsTarget = path.join(tmpDir, "ditto-chips-reconcile");
+  const chipsRuntime = makePartitionAwareRuntime(chipsTarget, {
+    rejectNames: new Set(["__Host-sid"]),
+  });
+  chipsRuntime.storedCookies.push({
+    domain: "app.example.com",
+    name: "__Host-sid",
+    value: "HOST_ONLY_TOKEN_42",
+    path: "/",
+    secure: true,
+    httpOnly: true,
+  });
+  const chipsImporter = new BrowserProfileImporter({
+    runtime: chipsRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+  const chipsRes = await chipsImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true },
+  });
+  assert.equal(chipsRes.counts.cookies.imported, 1, "unpartitioned organic cookie must not confirm dropped partitioned cookie");
+  assert.equal(chipsRes.counts.cookies.failed, 1);
+
+  // 3. Cookie-phase runtime.ensureRunning() is guarded by _canRelaunchRuntime(),
+  //    counting un-injected cookies as failed when automationPaused becomes true during offline merge.
+  const pauseTarget = path.join(tmpDir, "ditto-cookie-pause");
+  const pauseRuntime = createFakeRuntime(pauseTarget);
+  let automationPaused = false;
+  let ensureCalls = 0;
+  const origStatus = pauseRuntime.status;
+  const origClose = pauseRuntime.close;
+  const origEnsure = pauseRuntime.ensureRunning;
+  pauseRuntime.status = () => ({ ...origStatus(), automationPaused });
+  pauseRuntime.close = async (reason) => {
+    automationPaused = true;
+    return origClose(reason);
+  };
+  pauseRuntime.ensureRunning = async (opts) => {
+    ensureCalls += 1;
+    return origEnsure(opts);
+  };
+  await origEnsure();
+  assert.equal(pauseRuntime.isRunning(), true);
+
+  const pauseImporter = new BrowserProfileImporter({
+    runtime: pauseRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: srcFixture.userDataDir,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+
+  const pausedRes = await pauseImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { bookmarks: true, cookies: true },
+  });
+  assert.equal(ensureCalls, 0, "cookie phase must not relaunch Chrome when automationPaused is true");
+  assert.equal(pauseRuntime.isRunning(), false);
+  assert.equal(pausedRes.counts.bookmarks.imported, 2);
+  assert.equal(pausedRes.counts.cookies.imported, 0);
+  assert.equal(pausedRes.counts.cookies.failed, 2, "un-injected cookies must be counted as failed when paused");
+
+  // 4. Real CDP string-form partitionKey readback + RFC 6265 whitespace trimming reconcile & undo cleanly.
+  const stringPkSrcRoot = path.join(tmpDir, "string-pk-src");
+  const stringPkProfile = path.join(stringPkSrcRoot, "Default");
+  fs.mkdirSync(stringPkProfile, { recursive: true });
+  const spKey = deriveChromiumAesKey("right-password");
+  const spDb = new DatabaseSync(path.join(stringPkProfile, "Cookies"));
+  spDb.exec(`
+    CREATE TABLE meta (key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
+    CREATE TABLE cookies (
+      creation_utc INTEGER NOT NULL, host_key TEXT NOT NULL, name TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '', encrypted_value BLOB NOT NULL DEFAULT X'',
+      path TEXT NOT NULL DEFAULT '/', expires_utc INTEGER NOT NULL DEFAULT 0,
+      is_secure INTEGER NOT NULL DEFAULT 1, is_httponly INTEGER NOT NULL DEFAULT 1,
+      samesite INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 1,
+      source_scheme INTEGER NOT NULL DEFAULT 2, source_port INTEGER NOT NULL DEFAULT 443,
+      top_frame_site_key TEXT NOT NULL DEFAULT '', has_cross_site_ancestor INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+  spDb.prepare("INSERT INTO meta (key, value) VALUES ('version', '24')").run();
+  spDb
+    .prepare(
+      "INSERT INTO cookies (creation_utc, host_key, name, encrypted_value, path, expires_utc, top_frame_site_key, has_cross_site_ancestor) VALUES (?, ?, ?, ?, '/', ?, ?, ?)",
+    )
+    .run(
+      1,
+      "embed.example.com",
+      "__Host-chips",
+      encryptChromiumV10Value("  trimmed-chips-val \t", spKey, { domainHashHost: "embed.example.com" }),
+      FUTURE_WEBKIT_MICROS,
+      "https://top.example.org",
+      1,
+    );
+  spDb.close();
+  zeroBuffer(spKey);
+
+  const spTarget = path.join(tmpDir, "ditto-string-pk");
+  const spRuntime = createFakeRuntime(spTarget);
+  const spOrigSend = spRuntime.sendCdp;
+  spRuntime.sendCdp = async (method, params) => {
+    if (method === "Storage.setCookies") {
+      for (const c of params.cookies || []) {
+        const domain = c.domain || (c.url ? new URL(c.url).hostname : "");
+        spRuntime.storedCookies.push({
+          ...c,
+          domain,
+          // Simulate Chromium trimming ASCII SP/HTAB and older CDP returning string partitionKey.
+          value: String(c.value ?? "").replace(/^[ \t]+|[ \t]+$/g, ""),
+          partitionKey:
+            typeof c.partitionKey === "object" && c.partitionKey
+              ? c.partitionKey.topLevelSite
+              : c.partitionKey,
+        });
+      }
+      return {};
+    }
+    if (method === "Network.deleteCookies") {
+      for (let i = spRuntime.storedCookies.length - 1; i >= 0; i -= 1) {
+        const c = spRuntime.storedCookies[i];
+        if (
+          c.name === params.name &&
+          c.domain === params.domain &&
+          c.path === params.path &&
+          c.partitionKey === params.partitionKey
+        ) {
+          spRuntime.storedCookies.splice(i, 1);
+        }
+      }
+      return {};
+    }
+    return spOrigSend(method, params);
+  };
+
+  const spImporter = new BrowserProfileImporter({
+    runtime: spRuntime,
+    platform: "darwin",
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        keychainAccount: "Chrome",
+        userDataDir: stringPkSrcRoot,
+      },
+    ],
+    getSafeStoragePassword: async () => Buffer.from("right-password", "utf8"),
+  });
+  const spRes = await spImporter.importProfile({
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true },
+  });
+  assert.equal(spRes.counts.cookies.imported, 1, "string partitionKey + trimmed value must reconcile");
+  assert.equal(spRes.counts.cookies.failed, 0);
+  const spCleared = await spImporter.clearImportedData();
+  assert.equal(spCleared.cleared.cookies, 1, "string partitionKey cookie must undo cleanly");
+  assert.equal(spRuntime.storedCookies.length, 0);
+
+  // 5. Legacy manifest written before partitionKey hashing still undoes partitioned cookies.
+  const legacyTarget = path.join(tmpDir, "ditto-legacy-manifest");
+  const legacyRuntime = makePartitionAwareRuntime(legacyTarget);
+  await legacyRuntime.ensureRunning();
+  legacyRuntime.storedCookies.push({
+    domain: "embed.example.com",
+    name: "__Host-legacy",
+    value: "legacy-val",
+    path: "/",
+    secure: true,
+    httpOnly: true,
+    partitionKey: { topLevelSite: "https://top.example.org", hasCrossSiteAncestor: true },
+  });
+  fs.mkdirSync(legacyTarget, { recursive: true, mode: 0o700 });
+  const legacyHash = crypto
+    .createHash("sha256")
+    .update("embed.example.com\0__Host-legacy\0/")
+    .digest("hex");
+  fs.writeFileSync(
+    path.join(legacyTarget, MANIFEST_FILENAME),
+    JSON.stringify({ version: 1, cookieHashes: [legacyHash] }),
+    { mode: 0o600 },
+  );
+  const legacyImporter = new BrowserProfileImporter({
+    runtime: legacyRuntime,
+    platform: "darwin",
+  });
+  const legacyCleared = await legacyImporter.clearImportedData();
+  assert.equal(legacyCleared.cleared.cookies, 1, "legacy manifest without partitionKey hashes must still undo partitioned cookies");
+  assert.equal(legacyRuntime.storedCookies.length, 0);
 });

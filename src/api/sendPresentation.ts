@@ -1,9 +1,64 @@
 import { z } from "zod"
 
+export const TweetCaptionTrackSchema = z.object({
+  fileName: z.string(),
+  mimeType: z.string().nullish(),
+  sizeBytes: z.number().int().nonnegative().nullish(),
+  sizeLabel: z.string().nullish(),
+  sha256: z.string().nullish(),
+  languageCode: z.string().nullish(),
+  displayName: z.string().nullish(),
+  origin: z.string().nullish(),
+})
+
+export type TweetCaptionTrack = z.infer<typeof TweetCaptionTrackSchema>
+
 /**
- * Server-resolved open target for a connected chat app card. Carries only
- * non-secret destination URLs/IDs needed to open the conversation or channel
- * in its native app or web client without mutating anything.
+ * Non-secret media attachment descriptor displayed on a tweet or chat card.
+ * Reconciled with backend `ToolApprovalMediaItem` (#5456) and `TweetMediaAttachment`.
+ * Raw file bytes, cookies, and auth tokens never travel here.
+ */
+export const TweetMediaAttachmentSchema = z.object({
+  id: z.string().nullish(),
+  fileName: z.string(),
+  mimeType: z.string().nullish(),
+  /** Backend ToolApprovalMediaItem uses `mediaType`; draft cards may also pass `kind`. */
+  mediaType: z
+    .enum(["image", "gif", "video", "caption", "file"])
+    .nullish()
+    .catch(undefined),
+  kind: z
+    .enum(["image", "gif", "video", "caption", "file"])
+    .nullish()
+    .catch(undefined),
+  sizeBytes: z.number().int().nonnegative().nullish(),
+  sizeLabel: z.string().nullish(),
+  sha256: z.string().nullish(),
+  altText: z.string().nullish(),
+  captionFileName: z.string().nullish(),
+  captionTrack: TweetCaptionTrackSchema.nullish().catch(undefined),
+  /** Optional local blob:/data:image/ preview URI — never remote credential URLs. */
+  previewUrl: z.string().nullish(),
+})
+
+export type TweetMediaAttachment = z.infer<typeof TweetMediaAttachmentSchema>
+
+export const ToolApprovalTargetPostSchema = z.object({
+  action: z.string().nullish(),
+  targetPostId: z.string().nullish(),
+  targetHandle: z.string().nullish(),
+  accountHandle: z.string().nullish(),
+  targetExcerpt: z.string().nullish(),
+})
+
+export type ToolApprovalTargetPost = z.infer<
+  typeof ToolApprovalTargetPostSchema
+>
+
+/**
+ * Server-resolved open target for a connected chat app or X tweet card.
+ * Carries only non-secret destination URLs/IDs needed to open the conversation,
+ * channel, or post in its native app or web client without mutating anything.
  */
 export const ChatOpenTargetSchema = z.object({
   deepLink: z.string().nullish(),
@@ -15,6 +70,8 @@ export const ChatOpenTargetSchema = z.object({
   groupId: z.string().nullish(),
   messageId: z.string().nullish(),
   forumTopicId: z.string().nullish(),
+  postId: z.string().nullish(),
+  handle: z.string().nullish(),
 })
 
 export type ChatOpenTarget = z.infer<typeof ChatOpenTargetSchema>
@@ -25,8 +82,13 @@ export type ChatOpenTarget = z.infer<typeof ChatOpenTargetSchema>
  * (pkg/api/v2): built from the stored call, never the chat envelope.
  */
 export const SendPresentationSchema = z.object({
-  kind: z.enum(["connected_send", "email_send"]),
+  kind: z.enum(["connected_send", "email_send", "tweet_send"]),
   provider: z.string(),
+  /** X write action kind when kind === "tweet_send". */
+  action: z
+    .enum(["post", "reply", "quote", "repost", "dm"])
+    .nullish()
+    .catch(undefined),
   recipient: z.string().nullish(),
   /** Parent channel, server, or team context when distinct from recipient. */
   channel: z.string().nullish(),
@@ -56,6 +118,18 @@ export const SendPresentationSchema = z.object({
   toRequired: z.boolean().nullish(),
   /** Who a reply or saved draft goes to could not be read: not sendable. */
   recipientUnknown: z.boolean().nullish(),
+  /** Provider draft ID for GMAIL_SEND_DRAFT, shown in a Details section. */
+  draftId: z.string().nullish(),
+  /**
+   * Fingerprint of the draft content this card shows (GMAIL_SEND_DRAFT).
+   * Approve echoes it; the server refuses with `approval_draft_changed` when
+   * the draft changed since, so only the reviewed version is sent.
+   */
+  draftVersion: z.string().nullish(),
+  /** True when the saved draft could not be fetched; blocks Approve/Send. */
+  draftFetchFailed: z.boolean().nullish(),
+  /** True when edits update the draft first and Send requires a separate approval. */
+  editBeforeSend: z.boolean().nullish(),
   /** A send-as address the call names, other than `sender`. */
   from: z.string().nullish(),
   /** A mailbox the call sends from, other than the signed-in user's. */
@@ -64,11 +138,23 @@ export const SendPresentationSchema = z.object({
   signature: z.boolean().nullish(),
   reply: z.string().nullish(),
   attachments: z.number().int().nonnegative().nullish(),
+  media: z
+    .array(TweetMediaAttachmentSchema.optional().catch(undefined))
+    .transform((items) =>
+      items.filter((item): item is TweetMediaAttachment => item !== undefined)
+    )
+    .nullish()
+    .catch(undefined),
+  targetPost: ToolApprovalTargetPostSchema.nullish().catch(undefined),
+  targetPostId: z.string().nullish(),
+  targetAuthor: z.string().nullish(),
+  targetExcerpt: z.string().nullish(),
   isReply: z.boolean().nullish(),
   /** Why the message itself can't be changed ("blocks", "draft"). */
   readOnly: z.string().nullish(),
   editableFields: z.array(z.string()).nullish(),
   editable: z.boolean(),
+  standingApprovalDisabled: z.boolean().nullish(),
   maxLength: z.number().int().nonnegative().nullish(),
   maxBytes: z.number().int().nonnegative().nullish(),
   openTarget: ChatOpenTargetSchema.nullish().catch(undefined),

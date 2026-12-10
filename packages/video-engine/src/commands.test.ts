@@ -20,10 +20,17 @@ import { join, resolve } from "node:path"
 
 import { chromiumInstalled } from "./chromium"
 import { parseAt } from "./inspect"
-import { applyPatch, PatchError, validateManifest } from "./manifest-patch"
+import {
+  applyPatch,
+  PatchError,
+  SIM_ROUTE,
+  validateManifest,
+} from "./manifest-patch"
 import {
   compileSteps,
   GENERATED,
+  MAX_UPLOAD_BYTES,
+  RECORD_TS,
   sceneModule,
   StepError,
 } from "./scene-compile"
@@ -36,9 +43,14 @@ const EXAMPLES = resolve(
 )
 
 function cli(...args: string[]) {
+  return cliEnv({}, ...args)
+}
+
+function cliEnv(env: Record<string, string>, ...args: string[]) {
   const r = Bun.spawnSync([BIN, ...args, "--json"], {
     stdout: "pipe",
     stderr: "pipe",
+    env: { ...process.env, ...env },
   })
   const lines = r.stdout.toString().trim().split("\n")
   expect(lines).toHaveLength(1)
@@ -137,12 +149,102 @@ describe("manifest-patch", () => {
     }
   })
 
+  test("a scene route must be an app path", () => {
+    const base = { output: "x.mp4", vo: {}, scenes: [] as unknown[] }
+    expect(
+      validateManifest({
+        ...base,
+        scenes: [{ name: "s1", route: "/files/insights?x=1" }],
+      })
+    ).toEqual([])
+    for (const route of ["files", "//evil.example", "/a b", "/a\\b", 3])
+      expect(
+        validateManifest({ ...base, scenes: [{ name: "s1", route }] })
+      ).toEqual(["/scenes/0/route must be an app path starting with /"])
+  })
+
+  // Runs the generated record.ts against a fake record-lib that logs calls.
+  const runRecord = (manifest: unknown) => {
+    const dir = tmp()
+    mkdirSync(join(dir, "scenes"))
+    writeFileSync(join(dir, "record.ts"), RECORD_TS)
+    writeFileSync(
+      join(dir, "scenes", "s1.ts"),
+      "export default async () => {}\n"
+    )
+    json(dir, "video.json", manifest)
+    const log = join(dir, "calls.jsonl")
+    const lib = join(dir, "fake-lib.mjs")
+    writeFileSync(
+      lib,
+      `import { appendFileSync } from "node:fs"
+const call = (...a) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n")
+export const addressFor = (route) => "app.example.com" + route.split("?")[0]
+export const launch = async () => { call("launch"); return { browser: { close: async () => {} }, ctx: {}, errors: [] } }
+export const newPage = async () => ({})
+export const openSim = async (_p, route) => call("openSim", route)
+export const simGoto = async (_p, route) => call("simGoto", route)
+export class Scene {
+  async start(address) { call("start", address) }
+  async stop() {}
+}
+`
+    )
+    const r = spawnSync("bun", [join(dir, "record.ts"), dir], {
+      env: { ...process.env, VIDEO_ENGINE_RECORD_LIB: lib },
+      encoding: "utf8",
+    })
+    const calls = existsSync(log)
+      ? readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l))
+      : []
+    return { code: r.status, stderr: r.stderr, calls }
+  }
+
+  test("the generated record.ts opens a scene's route off camera and shows it", () => {
+    const r = runRecord({
+      output: "x.mp4",
+      simRoute: "/?demo",
+      scenes: [{ name: "s1", route: "/files/insights?x=1" }],
+    })
+    expect(r.code).toBe(0)
+    // simRoute first, then the scene's route, both before recording starts;
+    // the address bar's first url event is the scene's route.
+    expect(r.calls).toEqual([
+      ["launch"],
+      ["openSim", "/?demo"],
+      ["simGoto", "/files/insights?x=1"],
+      ["start", "app.example.com/files/insights"],
+    ])
+  })
+
+  test("the generated record.ts refuses a scene route that is not an app path", () => {
+    for (const route of [
+      "files",
+      "//evil.example/",
+      "https://evil.example/",
+      3,
+    ]) {
+      const r = runRecord({
+        output: "x.mp4",
+        scenes: [{ name: "s1", route }],
+      })
+      expect(r.code).not.toBe(0)
+      expect(r.stderr).toContain("route must be an app path")
+      // Nothing launched, so nothing navigated or recorded.
+      expect(r.calls).toEqual([])
+    }
+  })
+
   test("validation catches what the build would trip on", () => {
     const errors = validateManifest({
       output: "../x.mp4",
       intro: "/etc/intro.mp4",
       vo: { s1: "" },
       outroVo: "missing",
+      simRoute: "//evil.example/",
       chrome: { app: {} },
       scenes: [
         { name: "s1", vo: "s9", chrome: "web" },
@@ -155,6 +257,7 @@ describe("manifest-patch", () => {
       "/intro must be a relative path inside the project",
       "/vo/s1 must be non-empty text",
       "/outroVo must name a /vo line",
+      "/simRoute must be an app path starting with /, such as /?demo",
       "/scenes/0/vo must name a /vo line",
       "/scenes/0/chrome web is not in /chrome",
       "/scenes/1/name s1 is a duplicate",
@@ -280,6 +383,89 @@ describe("scene-compile", () => {
     ])
   })
 
+  test("upload answers the file chooser with a generated file, never a path", () => {
+    expect(
+      compileSteps([
+        {
+          upload: { role: "button", name: "choose a file" },
+          file: {
+            name: "chatgpt-export.zip",
+            mimeType: "application/zip",
+            sizeBytes: 1024,
+          },
+        },
+        {
+          upload: { testId: "drop" },
+          file: { name: "notes.md" },
+          ms: 500,
+          pause: 90,
+        },
+      ])
+    ).toEqual([
+      'await s.upload(page.getByRole("button", {"name":"choose a file"}).first(), {"name":"chatgpt-export.zip","mimeType":"application/zip","sizeBytes":1024})',
+      'await s.upload(page.getByTestId("drop").first(), {"name":"notes.md"}, 500, 90)',
+    ])
+    const bad: [unknown, string][] = [
+      [[{ upload: { testId: "x" } }], "must be {name"],
+      [
+        [{ upload: { testId: "x" }, file: { name: "../../etc/passwd" } }],
+        "plain file name",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "/etc/passwd" } }],
+        "plain file name",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: ".env" } }],
+        "plain file name",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "a.zip", path: "/x" } }],
+        "path is not allowed",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "a.zip", sizeBytes: -1 } }],
+        "whole number",
+      ],
+      [
+        [
+          {
+            upload: { testId: "x" },
+            file: { name: "a.zip", sizeBytes: 2 ** 40 },
+          },
+        ],
+        "whole number",
+      ],
+      [
+        [{ upload: { testId: "x" }, file: { name: "a.zip", mimeType: "zip" } }],
+        "media type",
+      ],
+      [
+        [
+          {
+            upload: { testId: "x" },
+            file: { name: "a.zip", sizeBytes: MAX_UPLOAD_BYTES + 1 },
+          },
+        ],
+        "whole number",
+      ],
+    ]
+    for (const [steps, msg] of bad)
+      expect(() => compileSteps(steps)).toThrow(msg)
+    // Media types are case-insensitive and compile lowercased.
+    expect(
+      compileSteps([
+        {
+          upload: { testId: "x" },
+          file: { name: "a.png", mimeType: "image/PNG" },
+        },
+      ])
+    ).toEqual([
+      'await s.upload(page.getByTestId("x").first(), {"name":"a.png","mimeType":"image/png"})',
+    ])
+    expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024)
+  })
+
   test("strings are literals, never code", () => {
     const [line] = compileSteps([{ type: '"); process.exit(1); ("' }])
     expect(line).toBe('await s.type("\\"); process.exit(1); (\\"", 40, 95)')
@@ -310,6 +496,21 @@ describe("scene-compile", () => {
     for (const [steps, msg] of bad)
       expect(() => compileSteps(steps)).toThrow(msg)
     expect(() => compileSteps([{ hold: "1" }])).toThrow(StepError)
+  })
+
+  test("the generated record.ts opens the manifest's simRoute", () => {
+    expect(RECORD_TS).toContain('lib.openSim(page, simRoute ?? "/")')
+    // A hand-edited video.json skips manifest-patch, so the generated
+    // record.ts checks simRoute itself before navigating.
+    expect(RECORD_TS).toContain("!APP_PATH.test(simRoute)")
+    const check = RECORD_TS.match(/const APP_PATH = \/(\^.*\$)\//)
+    expect(check).not.toBeNull()
+    // The same rule manifest-patch applies to simRoute and scene routes.
+    expect(check![1]).toBe(SIM_ROUTE.source)
+    const re = new RegExp(check![1])
+    expect(re.test("/?demo")).toBe(true)
+    for (const bad of ["//evil.example/", "https://evil.example/", "/\\evil"])
+      expect(re.test(bad)).toBe(false)
   })
 
   test("the generated module runs against the Scene API", async () => {
@@ -617,7 +818,7 @@ describe.skipIf(!hasChromium())(
       const journal = join(dir, "j")
       writeFileSync(
         journal,
-        `${JSON.stringify({ op: "scenario", args: { name: "recorded" } })}\n`
+        `${JSON.stringify({ op: "scenario", args: { name: "recorded" } })}\n${JSON.stringify({ op: "setFlags", args: { beta: true } })}\n`
       )
       const r = cli("record", dir, "--sim-url", url, "--sim-journal", journal)
       expect({
@@ -633,16 +834,44 @@ describe.skipIf(!hasChromium())(
         readFileSync(join(dir, "rec/s1/events.json"), "utf8")
       )
       expect(ev1.map((e: { type: string }) => e.type)).toEqual([
+        "flags",
         "url",
+        "cursor",
         "click",
         "success",
       ])
-      expect(ev1[0].data).toBe("app.example.test")
+      // Each scene starts with the simulator's flag state (qa's flagAudit).
+      expect(ev1[0]).toEqual({
+        t: 0,
+        type: "flags",
+        data: {
+          api: "__dittoSim",
+          flags: { beta: true },
+          effective: null,
+          defaultOn: true,
+        },
+      })
+      expect(ev1[1].data).toBe("app.example.test")
+
+      // The cursor event carries where it went and what it pointed at, for reframe.
+      expect(ev1[2].data).toMatchObject({
+        x: expect.any(Number),
+        y: expect.any(Number),
+        ms: expect.any(Number),
+        box: {
+          x: expect.any(Number),
+          y: expect.any(Number),
+          w: expect.any(Number),
+          h: expect.any(Number),
+        },
+      })
       const ev2 = JSON.parse(
         readFileSync(join(dir, "rec/s2/events.json"), "utf8")
       )
       expect(
-        ev2.map((e: { type: string; data?: string }) => [e.type, e.data])
+        ev2
+          .filter((e: { type: string }) => e.type !== "flags")
+          .map((e: { type: string; data?: string }) => [e.type, e.data])
       ).toEqual([
         ["url", "app.example.test"],
         ["url", `127.0.0.1:${port()}/next`],
@@ -652,6 +881,46 @@ describe.skipIf(!hasChromium())(
       expect(
         only.out.result.scenes.map((s: { name: string }) => s.name)
       ).toEqual(["s2"])
+    })
+
+    test("record names a target that no longer acts (locator_failed)", () => {
+      const dir = tmp()
+      writeFileSync(
+        join(dir, "video.json"),
+        JSON.stringify({ ...MANIFEST, scenes: [MANIFEST.scenes[0]] })
+      )
+      const steps = json(dir, "steps.json", [
+        { hold: 100 },
+        { click: { role: "button", name: "Gone", exact: true }, ms: 100 },
+      ])
+      expect(
+        cli("scene-compile", dir, "--scene", "s1", "--steps", steps).code
+      ).toBe(0)
+      const fast = { VIDEO_ENGINE_ACTION_TIMEOUT_MS: "1500" }
+      {
+        const r = cliEnv(fast, "record", dir, "--sim-url", url)
+        expect(r.code).not.toBe(0)
+        expect(r.out.error.code).toBe("locator_failed")
+        expect(r.out.error.details.locatorFailures).toEqual([
+          {
+            scene: "s1",
+            action: "moveTo",
+            locator: expect.stringContaining("Gone"),
+            message: expect.stringContaining("1500ms"),
+          },
+        ])
+        // A clean run afterwards reports none, from no stale file.
+        writeFileSync(
+          steps,
+          JSON.stringify([{ click: { role: "button", name: "Go" }, ms: 100 }])
+        )
+        expect(
+          cli("scene-compile", dir, "--scene", "s1", "--steps", steps).code
+        ).toBe(0)
+        const again = cliEnv(fast, "record", dir, "--sim-url", url)
+        expect(again.code).toBe(0)
+        expect(again.out.result.locatorFailures).toEqual([])
+      }
     })
   }
 )

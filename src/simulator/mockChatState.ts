@@ -1,3 +1,7 @@
+import {
+  AGENT_HANDOFF_THREAD_ID,
+  agentHandoffConversation,
+} from "./agentHandoffFixture"
 import { peerMessageFixture } from "./peerMessageFixture"
 import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -676,6 +680,34 @@ export const simulatorSessions: Session[] = [
     threadKind: "normal",
     createdAt: "2026-04-30T02:00:00.000Z",
     updatedAt: "2026-04-30T02:30:00.000Z",
+  },
+  {
+    // FB-128: Main Ditto hands work to other agents with message_agent; each
+    // decided handoff renders as a thread under the turn that asked for it.
+    id: AGENT_HANDOFF_THREAD_ID,
+    type: "chat",
+    title: "Agent Handoff QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T02:39:00.000Z",
+    updatedAt: "2026-04-30T02:44:00.000Z",
+  },
+  {
+    // FB-128: Travel chat with a Main Agent A2A mention handoff turn and a
+    // direct human @Main Agent turn to verify collapse_cross_agent_messages.
+    id: "sim-cross-agent-reply",
+    type: "chat",
+    title: "Travel Cross-Agent QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "sim-cross-agent-reply",
+    threadKind: "main",
+    createdAt: "2026-04-30T02:35:00.000Z",
+    updatedAt: "2026-04-30T02:38:00.000Z",
   },
   {
     id: "sim-usage-footer-race",
@@ -1681,7 +1713,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   approvalId: "sim-long-t3-launch-pending",
                   toolName: "mcp__t3-code__t3_thread_launch",
                   toolTitle:
-                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+                    "Launch T3 Code thread. https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
                   app: "T3 Code",
                   fields: [
                     { key: "message", label: "Message" },
@@ -1795,7 +1827,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   approvalId: "sim-long-t3-launch-decided",
                   toolName: "mcp__t3-code__t3_thread_launch",
                   toolTitle:
-                    "Launch T3 Code thread — https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+                    "Launch T3 Code thread. https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
                   app: "T3 Code",
                   fields: [
                     { key: "message", label: "Message" },
@@ -1830,6 +1862,48 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
+  [AGENT_HANDOFF_THREAD_ID, agentHandoffConversation()],
+  [
+    "sim-cross-agent-reply",
+    [
+      // Newest-first: direct human @Main Agent question (stays inline even when
+      // collapse_cross_agent_messages is on).
+      {
+        ...makeSimulatorMemory(
+          "sim-cross-agent-direct",
+          "@Main Agent what gate does the return flight leave from?",
+          "Your return flight departs from Terminal 1, Gate B14 at 6:40 PM.",
+          "2026-04-30T02:38:00.000Z"
+        ),
+        respondingAgent: { id: "main", name: "Main Agent" },
+      },
+      // A2A mention handoff from Travel to Main Agent (collapses into a preview
+      // with an expand control when collapse_cross_agent_messages is on).
+      {
+        ...makeSimulatorMemory(
+          "sim-cross-agent-handoff",
+          "[Travel mentioned @Main Agent]: check flight and hotel confirmation emails",
+          "I checked your airline and hotel confirmation emails. Your outbound flight leaves at 8:15 AM from Terminal 2 (confirmation XY94K2) and your hotel check-in opens at 3:00 PM with early bag drop included.",
+          "2026-04-30T02:36:30.000Z"
+        ),
+        respondingAgent: { id: "main", name: "Main Agent" },
+        mentionChain: {
+          originAgentID: "sim-cross-agent-reply",
+          triggeredByAgentID: "sim-cross-agent-reply",
+          triggeredByAgentName: "Travel",
+          hop: 1,
+          maxHops: 3,
+        },
+      },
+      // Host Travel agent turn initiating the handoff.
+      makeSimulatorMemory(
+        "sim-cross-agent-ask",
+        "Ask Main Agent to pull my flight and hotel confirmations.",
+        "Checking with @Main Agent for your flight and hotel confirmation details.",
+        "2026-04-30T02:35:00.000Z"
+      ),
+    ],
+  ],
   [
     "sim-usage-footer-race",
     [
@@ -2111,7 +2185,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       return makeSimulatorMemory(
         `sim-long-${n}`,
         `Follow-up ${n}: what should go into the partner launch tracker?`,
-        `For partner ${n}, keep the note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
+        `Keep the partner note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
         `2026-04-29T18:${String(n).padStart(2, "0")}:00.000Z`
       )
     }).reverse(),
@@ -2119,6 +2193,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
 ])
 
 export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  listSimulatorMutedThreads()
   if (isNewUserScenario()) return { items: [], nextCursor: "" }
   const status = params.get("status") ?? "active"
   const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
@@ -2204,15 +2279,258 @@ export const updateSimulatorSession = (
 export const setSimulatorSessionMemorySaving = (
   sessionId: string,
   enabled: boolean
-): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+): {
+  memorySaving: boolean
+  catchUpQueued: boolean
+  mutedConflict?: boolean
+} | null => {
+  listSimulatorMutedThreads()
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   const session = simulatorSessions[idx]
   if (!session || session.type !== "external" || !session.metadata?.provider)
     return null
+  const activeMute = simulatorMutedThreads.get(sessionId)
+  if (activeMute && activeMute.active && !activeMute.revokedAt) {
+    if (enabled) {
+      return {
+        memorySaving: false,
+        catchUpQueued: false,
+        mutedConflict: true,
+      }
+    }
+    simulatorPreMuteMemorySaving.set(sessionId, false)
+    simulatorSessions[idx] = { ...session, memorySaving: false }
+    persistSimulatorSessionMemorySaving(sessionId, false)
+    return { memorySaving: false, catchUpQueued: false }
+  }
   const wasOn = session.memorySaving ?? true
   simulatorSessions[idx] = { ...session, memorySaving: enabled }
   persistSimulatorSessionMemorySaving(sessionId, enabled)
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
+}
+
+type SimulatorMutedThread = {
+  sessionId: string
+  source: string
+  sourceThreadId?: string
+  label: string
+  reason?: string
+  scope: "until_revoked" | "until_time"
+  mutedUntil: string | null
+  active: boolean
+  mutedBy: string
+  changedAt: string
+  revokedAt?: string | null
+}
+
+type SimulatorMuteAuditEntry = {
+  id: string
+  sessionId: string
+  source?: string
+  sourceThreadId?: string
+  label?: string
+  action: "muted" | "snoozed" | "unmuted" | "expired"
+  scope: "until_revoked" | "until_time"
+  mutedUntil?: string | null
+  reason?: string
+  actor: "user" | "agent" | "system"
+  createdAt: string
+}
+
+const simulatorMutedThreads = new Map<string, SimulatorMutedThread>()
+const simulatorPreMuteMemorySaving = new Map<string, boolean | undefined>()
+const simulatorMuteAudit: SimulatorMuteAuditEntry[] = []
+let simulatorMuteAuditSeq = 0
+
+export const listSimulatorMutedThreads = (options?: {
+  source?: string
+  includeExpired?: boolean
+}): SimulatorMutedThread[] => {
+  const now = Date.now()
+  const rows: SimulatorMutedThread[] = []
+  for (const [sessionId, row] of simulatorMutedThreads.entries()) {
+    const expired =
+      row.mutedUntil != null &&
+      (Number.isNaN(Date.parse(row.mutedUntil)) ||
+        Date.parse(row.mutedUntil) <= now)
+    if (expired && row.active) {
+      const updatedRow: SimulatorMutedThread = { ...row, active: false }
+      simulatorMutedThreads.set(sessionId, updatedRow)
+      const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+      simulatorMuteAudit.unshift({
+        id: auditId,
+        sessionId,
+        source: row.source,
+        sourceThreadId: row.sourceThreadId,
+        label: row.label,
+        action: "expired",
+        scope: row.scope,
+        mutedUntil: row.mutedUntil,
+        reason: row.reason,
+        actor: "system",
+        createdAt: new Date(now).toISOString(),
+      })
+      const idx = simulatorSessions.findIndex((s) => s.id === sessionId)
+      if (idx !== -1) {
+        const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
+          ? simulatorPreMuteMemorySaving.get(sessionId)
+          : simulatorSessions[idx].memorySaving
+        simulatorPreMuteMemorySaving.delete(sessionId)
+        simulatorSessions[idx] = {
+          ...simulatorSessions[idx],
+          memorySaving: restoredMemorySaving,
+          mutedUntil: null,
+        }
+      }
+      if (
+        options?.includeExpired &&
+        (!options.source || updatedRow.source === options.source)
+      ) {
+        rows.push(updatedRow)
+      }
+      continue
+    }
+    const active = row.active && !expired && !row.revokedAt
+    if (!options?.includeExpired && !active) continue
+    if (options?.source && row.source !== options.source) continue
+    rows.push({ ...row, active })
+  }
+  return rows
+}
+
+export const muteSimulatorThread = (input: {
+  sessionId?: string
+  source?: string
+  sourceThreadId?: string
+  scope?: "until_revoked" | "until_time"
+  mutedUntil?: string
+  durationMinutes?: number
+  label?: string
+  reason?: string
+}): { mutedThread: SimulatorMutedThread; auditId: string } | null => {
+  const nowMs = Date.now()
+  const now = new Date(nowMs).toISOString()
+  const source = input.source?.trim().toLowerCase() || ""
+  const sourceThreadId = input.sourceThreadId?.trim() || ""
+  const sessionId =
+    input.sessionId?.trim() ||
+    `muted:${source || "external"}:${sourceThreadId || "thread"}`
+  const scope = input.scope === "until_time" ? "until_time" : "until_revoked"
+  let mutedUntil: string | null = null
+  if (scope === "until_time") {
+    if (input.mutedUntil?.trim()) {
+      const parsed = Date.parse(input.mutedUntil.trim())
+      if (Number.isNaN(parsed) || parsed <= nowMs) return null
+      mutedUntil = new Date(parsed).toISOString()
+    } else if (
+      typeof input.durationMinutes === "number" &&
+      input.durationMinutes > 0
+    ) {
+      mutedUntil = new Date(
+        nowMs + input.durationMinutes * 60_000
+      ).toISOString()
+    } else {
+      return null
+    }
+  }
+  const label = input.label?.trim() || sourceThreadId || sessionId
+  const record: SimulatorMutedThread = {
+    sessionId,
+    source,
+    sourceThreadId,
+    label,
+    reason: input.reason?.trim() || "",
+    scope,
+    mutedUntil,
+    active: true,
+    mutedBy: "user",
+    changedAt: now,
+    revokedAt: null,
+  }
+  simulatorMutedThreads.set(sessionId, record)
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  if (idx !== -1) {
+    if (!simulatorPreMuteMemorySaving.has(sessionId)) {
+      simulatorPreMuteMemorySaving.set(
+        sessionId,
+        simulatorSessions[idx].memorySaving
+      )
+    }
+    simulatorSessions[idx] = {
+      ...simulatorSessions[idx],
+      memorySaving: false,
+      mutedUntil,
+    }
+  }
+  const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+  simulatorMuteAudit.unshift({
+    id: auditId,
+    sessionId,
+    source,
+    sourceThreadId,
+    label,
+    action: scope === "until_time" ? "snoozed" : "muted",
+    scope,
+    mutedUntil,
+    reason: record.reason,
+    actor: "user",
+    createdAt: now,
+  })
+  return { mutedThread: record, auditId }
+}
+
+export const unmuteSimulatorThread = (
+  sessionId: string,
+  reason?: string
+): { sessionId: string; unmuted: boolean; auditId: string } | null => {
+  const existing = simulatorMutedThreads.get(sessionId)
+  if (!existing || !existing.active || existing.revokedAt) {
+    return null
+  }
+  const now = new Date().toISOString()
+  simulatorMutedThreads.set(sessionId, {
+    ...existing,
+    active: false,
+    mutedUntil: null,
+    revokedAt: now,
+    changedAt: now,
+  })
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  if (idx !== -1) {
+    const restoredMemorySaving = simulatorPreMuteMemorySaving.has(sessionId)
+      ? simulatorPreMuteMemorySaving.get(sessionId)
+      : simulatorSessions[idx].memorySaving
+    simulatorPreMuteMemorySaving.delete(sessionId)
+    simulatorSessions[idx] = {
+      ...simulatorSessions[idx],
+      memorySaving: restoredMemorySaving,
+      mutedUntil: null,
+    }
+  }
+  const auditId = `sim-mute-audit-${++simulatorMuteAuditSeq}`
+  simulatorMuteAudit.unshift({
+    id: auditId,
+    sessionId,
+    source: existing.source,
+    sourceThreadId: existing.sourceThreadId,
+    label: existing.label,
+    action: "unmuted",
+    scope: "until_revoked",
+    reason: reason?.trim() || "",
+    actor: "user",
+    createdAt: now,
+  })
+  return { sessionId, unmuted: true, auditId }
+}
+
+export const listSimulatorThreadMuteAudit = (options?: {
+  sessionId?: string
+  limit?: number
+}): SimulatorMuteAuditEntry[] => {
+  const filtered = options?.sessionId
+    ? simulatorMuteAudit.filter((row) => row.sessionId === options.sessionId)
+    : simulatorMuteAudit
+  return filtered.slice(0, options?.limit ?? 50)
 }
 
 // State kept elsewhere per chat (a guide's questions left, in
@@ -3319,9 +3637,12 @@ export const simulatorConnectorParticipants = (
       ? person.name.split(" ")[0].toLowerCase()
       : "",
     isSelf: person.isSelf,
-    isBot: false,
+    isBot: simulatorBotSenderIds.has(id),
   }))
 }
+
+/** Speakers the simulated provider reports as bots (`?botQA=1`). */
+const simulatorBotSenderIds = new Set<string>()
 
 /**
  * Subjects the V2 "New agent" sheet offers as context seeds. Deliberately
@@ -3432,6 +3753,48 @@ if (
       .get("external:telegram-sim-1")
       ?.slice(0, 2) ?? []
   )
+}
+
+// Opt-in browser QA fixture for FB-116: `?botQA=1` adds a Telegram DM with a
+// bot (an OpenClaw-style agent) so the "Waiting for <bot> to reply…" line can
+// be exercised without a real bot account.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("botQA") &&
+  !simulatorSessions.some(
+    (session) => session.id === "external:telegram-bot-qa"
+  )
+) {
+  const now = new Date().toISOString()
+  simulatorSessions.unshift({
+    id: "external:telegram-bot-qa",
+    type: "external",
+    title: "OpenClaw",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "telegram",
+      provider: "telegram",
+      logoKey: "telegram",
+      connector: "Telegram",
+      chat: "OpenClaw",
+      threadId: "user:900100",
+      threadKind: "dm",
+    },
+    createdAt: now,
+    updatedAt: now,
+  })
+  simulatorBotSenderIds.add("900100")
+  simulatorConnectorThreadMessages.set("external:telegram-bot-qa", [
+    cm(
+      "tgbot",
+      "900100",
+      "OpenClaw",
+      "Hi! I'm your OpenClaw agent. What should I work on?",
+      // Relative to now, so it is always before the user's send.
+      new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    ),
+  ])
 }
 
 // ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).

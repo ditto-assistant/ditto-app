@@ -144,6 +144,12 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     )
     if (copied) toast.success(t(msg("Error details copied")))
   }
+  const isBillingSettingsFailure = createMemo(
+    () =>
+      props.message.code === "resource_payment_hold" ||
+      props.message.code === "resource_subscription_expired" ||
+      props.message.code === "resource_subscription_required"
+  )
   const failureTitle = createMemo(() => {
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
     if (isSpendLimitFailure()) return failure().title
@@ -152,6 +158,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       return t(msg("Provider connection needs attention"))
     if (props.message.code === "generation_failed")
       return t(msg("Response failed"))
+    if (props.message.code) return failure().title
     return t(msg("Message needs attention"))
   })
   const openBillingSettings = () => {
@@ -306,6 +313,17 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <T>Review spending limits</T>
                 </Button>
               </Show>
+              <Show when={isBillingSettingsFailure()}>
+                <Button
+                  variant="default"
+                  class="h-11"
+                  data-testid="failed-prompt-billing-settings"
+                  onClick={openBillingSettings}
+                >
+                  <Coins aria-hidden="true" class="size-4" />
+                  <T>Usage settings</T>
+                </Button>
+              </Show>
               <Show when={isProviderCreditFailure() || providerAuthFailure()}>
                 <Button
                   variant="outline"
@@ -319,8 +337,10 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                 when={
                   !isOutOfCreditsFailure() &&
                   !isSpendLimitFailure() &&
+                  !isBillingSettingsFailure() &&
                   !isProviderCreditFailure() &&
-                  !providerAuthFailure()
+                  !providerAuthFailure() &&
+                  failure().reportable
                 }
               >
                 <Button

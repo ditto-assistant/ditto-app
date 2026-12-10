@@ -20,12 +20,13 @@ import {
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import { DittoBackendError } from "@/types/errors"
 import AppCatalog from "./AppCatalog"
+import * as composioApi from "@/api/composio"
 import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
 import type { JSX } from "@solidjs/web"
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.recommendationsEnabled(),
+  useFeature: () => () => mocks.flagsOn(),
 }))
 
 vi.mock("@/hooks/useAppRecommendations", () => ({
@@ -70,7 +71,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
 }))
 
 const mocks = vi.hoisted(() => ({
-  recommendationsEnabled: (() => true) as () => boolean,
+  flagsOn: (() => true) as () => boolean,
   suggestionsEnabled: (() => false) as () => boolean,
   recommendationError: false,
   recommendations: { apps: [] as ComposioApp[], basis: "personalized" },
@@ -374,7 +375,7 @@ const render = (ui: () => JSX.Element) =>
 
 describe("AppCatalog", () => {
   beforeEach(() => {
-    mocks.recommendationsEnabled = () => true
+    mocks.flagsOn = () => true
     mocks.recommendationError = false
     mocks.recommendations = { apps: [], basis: "personalized" }
     mocks.ownedApps = () => []
@@ -440,36 +441,13 @@ describe("AppCatalog", () => {
     expect(screen.getByText(/Search and update pages/)).toBeVisible()
   })
 
-  it("hides and stops suggestions when the feature grant is absent or revoked", () => {
-    const [granted, setGranted] = createSignal(false)
-    mocks.recommendationsEnabled = granted
+  it("offers suggestions with every feature flag off (app_recommendations is retired)", () => {
+    mocks.flagsOn = () => false
     render(() => <AppCatalog connectionDirectory />)
-    expect(
-      screen.queryByRole("button", { name: "Suggested" })
-    ).not.toBeInTheDocument()
     expect(mocks.suggestionsEnabled()).toBe(false)
-    setGranted(true)
-    flush()
     fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
     flush()
     expect(mocks.suggestionsEnabled()).toBe(true)
-    setGranted(false)
-    flush()
-    expect(
-      screen.queryByRole("button", { name: "Suggested" })
-    ).not.toBeInTheDocument()
-    expect(mocks.suggestionsEnabled()).toBe(false)
-    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    )
-    setGranted(true)
-    flush()
-    expect(screen.getByRole("button", { name: "Suggested" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    )
-    expect(mocks.suggestionsEnabled()).toBe(false)
   })
 
   it.each([false, true])(
@@ -3565,6 +3543,173 @@ describe("AppCatalog", () => {
       ).not.toBeInTheDocument()
     } finally {
       mocks.ownedAppsError = () => false
+    }
+  })
+
+  it("reports Desktop browser handoff failure for Google Search Console", async () => {
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "blocked" })
+    const toastError = vi.spyOn(toast, "error")
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+    const gscApp: ComposioApp = {
+      ...apps[2],
+      slug: "google_search_console",
+      name: "Google Search Console",
+      description: "Inspect search performance.",
+      connections: [],
+      connectionStatus: "available",
+    }
+    mocks.catalogApps = [gscApp]
+    mocks.connect.mockResolvedValueOnce({
+      redirectUrl: "https://connect.composio.dev/gsc",
+      connectedAccountId: "ca-gsc-handoff",
+    })
+    try {
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Google Search Console" })
+      )
+      flush()
+      const panel = screen.getByRole("region", {
+        name: "Review Google Search Console connection",
+      })
+      fireEvent.click(
+        within(panel).getByRole("button", {
+          name: "Continue to Google Search Console",
+        })
+      )
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Couldn't open Google Search Console in your browser to sign in."
+        )
+      )
+    } finally {
+      toastError.mockRestore()
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
+    }
+  })
+
+  it("shows an error toast when cancelling a pending Google Search Console connection fails on panel close", async () => {
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    const toastError = vi.spyOn(toast, "error")
+    const cancelSpy = vi
+      .spyOn(composioApi, "cancelPendingComposioConnection")
+      .mockResolvedValue({ err: new Error("upstream error") })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+    const gscApp: ComposioApp = {
+      ...apps[2],
+      slug: "google_search_console",
+      name: "Google Search Console",
+      description: "Inspect search performance.",
+      connections: [],
+      connectionStatus: "available",
+    }
+    mocks.catalogApps = [gscApp]
+    mocks.connect.mockResolvedValueOnce({
+      redirectUrl: "https://connect.composio.dev/gsc",
+      connectedAccountId: "ca-gsc-fail-cancel",
+    })
+    try {
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Google Search Console" })
+      )
+      flush()
+      const panel = screen.getByRole("region", {
+        name: "Review Google Search Console connection",
+      })
+      fireEvent.click(
+        within(panel).getByRole("button", {
+          name: "Continue to Google Search Console",
+        })
+      )
+      await waitFor(() => expect(openExternal).toHaveBeenCalledTimes(1))
+      fireEvent.click(
+        within(panel).getByRole("button", {
+          name: "Close connection details",
+        })
+      )
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Couldn't cancel the pending Google Search Console connection. Try again."
+        )
+      )
+      expect(mocks.refetch).toHaveBeenCalled()
+    } finally {
+      cancelSpy.mockRestore()
+      toastError.mockRestore()
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
+    }
+  })
+
+  it("stops polling an abandoned Desktop system-browser connection at the 15-minute deadline", async () => {
+    vi.useFakeTimers()
+    const originalDesktop = window.dittoDesktop
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+    const gscApp: ComposioApp = {
+      ...apps[2],
+      slug: "google_search_console",
+      name: "Google Search Console",
+      description: "Inspect search performance.",
+      connections: [],
+      connectionStatus: "available",
+    }
+    mocks.catalogApps = [gscApp]
+    mocks.connect.mockResolvedValueOnce({
+      redirectUrl: "https://connect.composio.dev/gsc",
+      connectedAccountId: "ca-gsc-abandoned",
+    })
+    try {
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect Google Search Console" })
+      )
+      flush()
+      const panel = screen.getByRole("region", {
+        name: "Review Google Search Console connection",
+      })
+      fireEvent.click(
+        within(panel).getByRole("button", {
+          name: "Continue to Google Search Console",
+        })
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(openExternal).toHaveBeenCalledTimes(1)
+      mocks.refetch.mockClear()
+
+      await vi.advanceTimersByTimeAsync(15 * 60_000 + 500)
+      const callsAtDeadline = mocks.refetch.mock.calls.length
+      expect(callsAtDeadline).toBeGreaterThan(0)
+
+      // Advancing further must not trigger additional polls once stopped.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(mocks.refetch).toHaveBeenCalledTimes(callsAtDeadline)
+    } finally {
+      vi.useRealTimers()
+      Object.defineProperty(window, "dittoDesktop", {
+        configurable: true,
+        value: originalDesktop,
+      })
     }
   })
 })

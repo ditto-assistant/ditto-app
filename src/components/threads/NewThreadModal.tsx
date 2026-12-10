@@ -21,6 +21,7 @@ import {
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
@@ -149,6 +150,16 @@ export function NewThreadModal() {
   const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
   const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
   const [avatarCustomized, setAvatarCustomized] = createSignal(false)
+  // The look the editor loaded, so picking a different avatar and then
+  // picking the original back is not an edit.
+  const [loadedAvatar, setLoadedAvatar] = createSignal<{
+    color: PixelColor
+    shape: PixelShape
+  }>({ color: "sky", shape: "round" })
+  const avatarChanged = () =>
+    avatarCustomized() &&
+    (avatarColor() !== loadedAvatar().color ||
+      avatarShape() !== loadedAvatar().shape)
   const [matchedAgentId, setMatchedAgentId] = createSignal<string | null>(null)
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -178,6 +189,39 @@ export function NewThreadModal() {
   >(new Map())
 
   const isEditing = () => !!editingSession()
+  // What the editor opened with, so Save Changes is enabled only once the
+  // person has changed something, and clearing a saved name is caught rather
+  // than silently keeping the old one (DITTO-3726).
+  const [savedFields, setSavedFields] = createSignal<{
+    title: string
+    details: string
+    tools: string[]
+  }>({ title: "", details: "", tools: [] })
+  const currentTools = () => (toolMode() === "all" ? [] : selectedTools())
+  const sameSet = (a: readonly string[], b: readonly string[]) => {
+    if (a.length !== b.length) return false
+    const set = new Set(a)
+    return b.every((value) => set.has(value))
+  }
+  const nameMissing = () =>
+    isEditing() && savedFields().title !== "" && title().trim() === ""
+  const hasUnsavedEdits = () => {
+    if (!isEditing()) return true
+    const saved = savedFields()
+    if (title().trim() !== saved.title) return true
+    if (isEditingChat()) return false
+    if (details() !== saved.details) return true
+    if (!sameSet(currentTools(), saved.tools)) return true
+    if (avatarChanged()) return true
+    const session = editingSession()
+    if (thoughtTrainId() !== (session?.metadata?.thought_train_id ?? null))
+      return true
+    if (hasSharedContext()) return false
+    return !sameSet(
+      allItems().map((item) => item.referenceId),
+      [...originalItemIds().keys()]
+    )
+  }
   const hasSharedContext = () => {
     const metadata = editingSession()?.metadata
     return (
@@ -218,6 +262,7 @@ export function NewThreadModal() {
       // main-agent pick never leaks into a subsequent child-chat rename.
       setAvatarColor("sky")
       setAvatarShape("round")
+      setLoadedAvatar({ color: "sky", shape: "round" })
       setAvatarCustomized(false)
       setMatchedAgentId(null)
       setCapabilityDialog(null)
@@ -238,7 +283,20 @@ export function NewThreadModal() {
       // A thread still carrying a writer default ("New Thread") has no name
       // yet, so the rename field opens EMPTY rather than pre-filled with
       // internal text the user would have to select and delete first.
-      setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
+      const seededTitle = isPlaceholderThreadTitle(session.title)
+        ? ""
+        : session.title
+      setTitle(seededTitle)
+      setSavedFields({
+        title: seededTitle.trim(),
+        details:
+          typeof session.metadata?.description === "string"
+            ? session.metadata.description
+            : "",
+        tools: isMainThread(session)
+          ? (session.metadata?.allowed_tools ?? [])
+          : [],
+      })
       // Child chats share their agent's configuration. Renaming one must
       // neither load nor rewrite the agent's context or tool allowlist.
       if (!isMainThread(session)) return
@@ -287,6 +345,7 @@ export function NewThreadModal() {
         pixelLook: storedPixelLook(existingAvatarMeta),
       })
       setAvatarColor(initialLook.color)
+      setLoadedAvatar({ color: initialLook.color, shape: initialLook.shape })
       setAvatarShape(initialLook.shape)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
@@ -397,6 +456,7 @@ export function NewThreadModal() {
 
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
+    if (nameMissing() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
       toolMode() === "custom" &&
@@ -416,7 +476,7 @@ export function NewThreadModal() {
         throw new Error("Agent configuration scope changed")
       if (editingChat) {
         await updateThread(editingSession()!.id, {
-          title: title() || undefined,
+          title: title().trim() || undefined,
         })
         track("threads", { action: "update", context: "title_only" })
         toast.success(t(msg("Chat updated")))
@@ -447,7 +507,7 @@ export function NewThreadModal() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              name: title() || session.title || t(msg("Ditto")),
+              name: title().trim() || session.title || t(msg("Ditto")),
             }),
           })
           if (!res.ok) throw new Error("Could not create agent context")
@@ -503,7 +563,7 @@ export function NewThreadModal() {
         const contextChanged =
           ttId !== (session.metadata?.thought_train_id ?? null)
         await updateThread(session.id, {
-          title: title() || undefined,
+          title: title().trim() || undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
           ...(detailsChanged || contextChanged
             ? {
@@ -517,7 +577,7 @@ export function NewThreadModal() {
         })
         let avatarSaveFailed = false
         const targetAgentId = matchedAgentId()
-        if (avatarCustomized() && targetAgentId) {
+        if (avatarChanged() && targetAgentId) {
           try {
             // Backend PATCH /api/v5/chat-agents/{id} materializes virtual Main
             // (personal and owned Spaces) idempotently, and updateThread above
@@ -564,7 +624,7 @@ export function NewThreadModal() {
           ? { color: avatarColor(), shape: avatarShape() }
           : undefined
         const newSession = await createThread({
-          title: title() || undefined,
+          title: title().trim() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
           ...(details() || pickedAvatar
@@ -760,8 +820,30 @@ export function NewThreadModal() {
               }
               value={title()}
               onInput={(e) => setTitle(e.currentTarget.value)}
-              class="min-h-12 w-full rounded-xl border border-input bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ring"
+              aria-invalid={nameMissing() ? "true" : undefined}
+              aria-describedby={
+                nameMissing() ? "thread-editor-name-error" : undefined
+              }
+              class={cn(
+                "min-h-12 w-full rounded-xl border border-input bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ring",
+                nameMissing() && "border-destructive focus:ring-destructive"
+              )}
             />
+            <Show when={nameMissing()}>
+              <p
+                id="thread-editor-name-error"
+                role="alert"
+                class="text-sm text-destructive"
+              >
+                {isEditingChat() ? (
+                  <T>Give this chat a name.</T>
+                ) : isAgentEditor() ? (
+                  <T>Give this agent a name.</T>
+                ) : (
+                  <T>Give this Ditto a name.</T>
+                )}
+              </p>
+            </Show>
           </div>
 
           <Show when={!isEditingChat()}>
@@ -1467,6 +1549,8 @@ export function NewThreadModal() {
               isSaving() ||
               isLoadingItems() ||
               contextError() ||
+              nameMissing() ||
+              !hasUnsavedEdits() ||
               (!isEditingChat() &&
                 toolMode() === "custom" &&
                 selectedTools().length === 0)

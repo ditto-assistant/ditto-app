@@ -9,6 +9,7 @@ import {
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { Computer } from "@/api/computers"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
   computerPresenceMeta,
@@ -28,6 +29,7 @@ import {
   useStopAllComputers,
 } from "@/hooks/useComputers"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   requestBrowser,
   requestedLocalComputer,
@@ -52,14 +54,20 @@ export interface ComputerHeaderPickerProps {
 export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
   const t = useT()
   const confirm = useConfirmationDialog()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const { activeThreadId } = useThreads()
   const activeKgId = useActiveGraphKgID()
 
   const threadId = () => activeThreadId() ?? "main"
   const kgId = () => activeKgId() ?? ""
 
-  const { query, computers, selectedComputerId, selectedComputer } =
-    useComputers(threadId, kgId)
+  const {
+    query,
+    computers,
+    selectedComputerId,
+    primaryComputerId,
+    selectedComputer,
+  } = useComputers(threadId, kgId)
   const selectMutation = useSelectChatComputer(threadId, kgId)
   const stopAllMutation = useStopAllComputers(threadId, kgId)
 
@@ -113,6 +121,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
 
   const switchLiveViewTo = (computer: Computer, label: string) => {
     if (computer.kind === "local") {
+      if (!localComputersEnabled()) return
       requestLocalComputerLiveView({
         computerId: computer.id,
         computerName: label,
@@ -373,6 +382,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
 
       <ComputerSettingsDialog
         computer={settingsComputer()}
+        primaryComputerId={primaryComputerId()}
         open={settingsComputerId() !== null}
         onOpenChange={(open) => {
           if (!open) {

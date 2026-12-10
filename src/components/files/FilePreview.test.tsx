@@ -42,6 +42,8 @@ const artifact = {
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
+  pdfMounts: 0,
+  lastPdfProps: null as Record<string, unknown> | null,
   rename: vi.fn(),
   downloading: vi.fn(),
   download: vi.fn(),
@@ -145,6 +147,26 @@ vi.mock("@/hooks/useActiveGraph", () => ({
       canAdminister: graph.canAdminister ?? mocks.canAdministerAccessor(),
     }
   },
+  writableActiveGraphTarget: (graph: {
+    ready?: boolean
+    canWrite?: boolean
+    alias?: string
+    kgID?: string
+    label?: string
+    companyID?: string
+    companySlug?: string
+    companyName?: string
+  }) =>
+    graph.ready && graph.canWrite
+      ? {
+          alias: graph.alias,
+          kgID: graph.kgID,
+          label: graph.label,
+          companyID: graph.companyID,
+          companySlug: graph.companySlug,
+          companyName: graph.companyName,
+        }
+      : null,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -211,6 +233,21 @@ vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
 vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/MarkdownRenderer")>()),
   default: (props: { children: string }) => <div>{props.children}</div>,
+}))
+
+vi.mock("@/components/PdfPreview", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.pdfMounts += 1
+    mocks.lastPdfProps = props
+    return (
+      <div
+        data-testid="pdf-preview-mock"
+        data-mount={String(mocks.pdfMounts)}
+        data-url={String(props.url ?? "")}
+        data-filename={String(props.filename ?? "")}
+      />
+    )
+  },
 }))
 
 const idleQuery = { data: undefined, isPending: false, isLoading: false }
@@ -3755,5 +3792,144 @@ describe("FilePreview", () => {
         title: "v1.2.txt",
       })
     )
+  })
+
+  it("remounts PdfPreview when switching between URL-less PDF artifacts", async () => {
+    mocks.pdfMounts = 0
+    mocks.lastPdfProps = null
+    const firstPdf = {
+      ...artifact,
+      id: "pdf-1",
+      title: "First report.pdf",
+      path: "reports/first.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      editable: false,
+      content: "",
+    } as AgentArtifact
+    const secondPdf = {
+      ...firstPdf,
+      id: "pdf-2",
+      title: "Second report.pdf",
+      path: "reports/second.pdf",
+    } as AgentArtifact
+
+    const [current, setCurrent] = createSignal(firstPdf)
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: current(), content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: current().id,
+          agentId: current().agentId,
+          artifact: current(),
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const firstEl = await screen.findByTestId("pdf-preview-mock")
+    expect(firstEl.getAttribute("data-mount")).toBe("1")
+    expect(firstEl.getAttribute("data-filename")).toBe("First report.pdf")
+
+    setCurrent(secondPdf)
+    flush()
+
+    await waitFor(() => {
+      const nextEl = screen.getByTestId("pdf-preview-mock")
+      expect(nextEl.getAttribute("data-mount")).toBe("2")
+      expect(nextEl.getAttribute("data-filename")).toBe("Second report.pdf")
+    })
+  })
+
+  it("keeps durable fileURL for non-PDF video previews while preferring signed URL for PDFs", async () => {
+    mocks.pdfMounts = 0
+    mocks.lastPdfProps = null
+    const durableVideoURL = "https://s3.hippius.com/ditto/u1/clips/demo.mp4"
+    const signedVideoURL = `${durableVideoURL}?X-Amz-Signature=signed`
+    const videoArtifact = {
+      ...artifact,
+      id: "video-1",
+      title: "Demo clip",
+      path: "clips/demo.mp4",
+      originalFilename: "demo.mp4",
+      artifactType: "attachment",
+      fileType: "mp4",
+      contentType: "video/mp4",
+      fileURL: durableVideoURL,
+      downloadURL: signedVideoURL,
+      editable: false,
+      content: "",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: videoArtifact, content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: videoArtifact.id,
+          agentId: videoArtifact.agentId,
+          artifact: videoArtifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const video = await screen.findByLabelText("Demo clip")
+    expect(video.getAttribute("src")).toBe(durableVideoURL)
+
+    cleanup()
+
+    const durablePdfURL = "https://s3.hippius.com/ditto/u1/reports/brief.pdf"
+    const signedPdfURL = `${durablePdfURL}?X-Amz-Signature=signed`
+    const pdfArtifact = {
+      ...artifact,
+      id: "pdf-signed-1",
+      title: "Signed brief.pdf",
+      path: "reports/brief.pdf",
+      originalFilename: "brief.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      fileURL: durablePdfURL,
+      downloadURL: signedPdfURL,
+      editable: false,
+      content: "",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: pdfArtifact, content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: pdfArtifact.id,
+          agentId: pdfArtifact.agentId,
+          artifact: pdfArtifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const pdfEl = await screen.findByTestId("pdf-preview-mock")
+    expect(pdfEl.getAttribute("data-url")).toBe(signedPdfURL)
   })
 })

@@ -6,6 +6,8 @@ import {
   ANALYTICS_PATH_WORDS,
   ANALYTICS_PROP_KEYS,
   redactAnalyticsPath,
+  sanitizeAnalyticsProps,
+  sanitizeFirstPartyEvent,
 } from "@/lib/analytics"
 import { VIEW_PATH_HEADS } from "@/lib/viewRoutes"
 
@@ -544,6 +546,80 @@ describe("analytics privacy guard (DITTO-2772)", () => {
   })
 })
 
+describe("first-party transport gets only sanitized events (DITTO-3472)", () => {
+  const files = listSourceFiles(SRC).map((full) => ({
+    file: relative(resolve("."), full),
+    src: readFileSync(full, "utf8"),
+  }))
+
+  it("is reached only through @/lib/analytics", () => {
+    // Anything that imports the transport could enqueue unsanitized events;
+    // only analytics.ts may (tests are outside this scan).
+    const importers = files
+      .filter(({ src }) =>
+        /from\s*["'](?:\.\/|@\/lib\/)analyticsFirstParty["']/.test(src)
+      )
+      .map(({ file }) => file)
+      .sort()
+    expect(importers).toEqual([join("src", "lib", "analytics.ts")])
+  })
+
+  it("enqueues only what sanitizeFirstPartyEvent returned", () => {
+    const src = readFileSync(join(SRC, "lib", "analytics.ts"), "utf8")
+    const enqueues = [...src.matchAll(/\.enqueue\(([^)]*)\)/g)].map((match) =>
+      match[1]!.trim()
+    )
+    expect(enqueues).toEqual(["event"])
+    expect(src).toMatch(/const event = sanitizeFirstPartyEvent\(/)
+  })
+
+  it("applies the Plausible rules to every first-party field", () => {
+    const leaks = {
+      action: "x",
+      ...({
+        email: "person@example.com",
+        teamId: "T01ABCDEF",
+        stack: "Error: x",
+      } as object),
+      context: "someone@example.com",
+      provider: "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60",
+    }
+    const event = sanitizeFirstPartyEvent(
+      "apps",
+      "https://assistant.heyditto.ai/companies/join/tok123?code=oauth&graph=app_1_u&utm_source=x#h",
+      leaks,
+      "https://mail.example.com/inbox/123?q=me@example.com"
+    )
+    expect(event).toEqual({
+      name: "apps",
+      url: "https://assistant.heyditto.ai/companies/join/:token?utm_source=x",
+      referrer: "https://mail.example.com",
+      props: sanitizeAnalyticsProps(leaks),
+    })
+    expect(event?.props).toEqual({ action: "x" })
+    expect(
+      sanitizeFirstPartyEvent("person@example.com", "https://a.b/")
+    ).toBeNull()
+    expect(sanitizeFirstPartyEvent("apps", "capacitor://localhost/")).toBeNull()
+    expect(
+      sanitizeFirstPartyEvent(
+        "apps",
+        "https://a.b/",
+        undefined,
+        "android-app://x"
+      )
+    ).toEqual({ name: "apps", url: "https://a.b/" })
+  })
+
+  it("caps first-party props at the endpoint's 20", () => {
+    const many = Object.fromEntries(
+      ANALYTICS_PROP_KEYS.slice(0, 25).map((key) => [key, "x"])
+    )
+    const event = sanitizeFirstPartyEvent("apps", "https://a.b/", many)
+    expect(Object.keys(event?.props ?? {})).toHaveLength(20)
+  })
+})
+
 /** The app's route tables; App.tsx mounts one or the other. */
 const APP_ROUTE_TABLES = ["src/FullApp.tsx", "src/OnboardingApp.tsx"]
 
@@ -647,6 +723,16 @@ describe("pageview path redaction covers every route (DITTO-2772)", () => {
     expect(redactAnalyticsPath("/files/quarterly-plan")).toBe("/files/:id")
     expect(redactAnalyticsPath("/settings/my-secret-project")).toBe(
       "/settings/:id"
+    )
+  })
+
+  it("redacts dynamic slots even when they match static Settings labels", () => {
+    expect(redactAnalyticsPath("/settings/security-keys")).toBe(
+      "/settings/security-keys"
+    )
+    expect(redactAnalyticsPath("/chat/security-keys")).toBe("/chat/:id")
+    expect(redactAnalyticsPath("/settings/apps/approvals")).toBe(
+      "/settings/apps/:app"
     )
   })
 

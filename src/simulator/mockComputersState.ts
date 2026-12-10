@@ -4,6 +4,7 @@
  * settings, and stop-all flows in the simulator and visual-review runs.
  */
 
+import { SIMULATOR_LIVE_VIEW_WS_PREFIX } from "@/api/computers"
 import { simulatorTimestamp } from "./mockChatState"
 
 export interface SimComputerPermissions {
@@ -227,6 +228,50 @@ function makeDefaultActions(): SimComputerAction[] {
 
 let simGrants: SimComputerGrant[] = makeDefaultGrants()
 let simActions: SimComputerAction[] = makeDefaultActions()
+let simActionSeq = 0
+let simGrantSeq = 0
+
+function nextSimulatorActionId(nowMs = Date.now()): string {
+  simActionSeq += 1
+  return `action-sim-${nowMs}-${simActionSeq}`
+}
+
+function nextSimulatorGrantId(nowMs = Date.now()): string {
+  simGrantSeq += 1
+  return `grant-sim-${nowMs}-${simGrantSeq}`
+}
+
+function paginateSimulatorActions(
+  source: SimComputerAction[],
+  options?: { before?: string; limit?: number }
+): { actions: SimComputerAction[]; nextBefore?: string } {
+  let items = source
+  const cursor = options?.before?.trim()
+  if (cursor) {
+    const byId = items.findIndex((a) => a.id === cursor)
+    if (byId >= 0) {
+      items = items.slice(byId + 1)
+    } else {
+      const parsedTime = Date.parse(cursor)
+      if (Number.isFinite(parsedTime)) {
+        items = items.filter((a) => Date.parse(a.createdAt) < parsedTime)
+      } else {
+        items = []
+      }
+    }
+  }
+  const rawLimit = options?.limit
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(200, Math.floor(rawLimit))
+      : 50
+  const page = items.slice(0, limit)
+  const nextBefore =
+    items.length > limit && page.length > 0
+      ? page[page.length - 1]!.id
+      : undefined
+  return nextBefore ? { actions: page, nextBefore } : { actions: page }
+}
 
 function scopeKey(threadId: string, kgId: string): string {
   return `${kgId.trim()}::${threadId.trim() || "main"}`
@@ -263,6 +308,8 @@ export function resetSimulatorComputers(): void {
   simCliHost = makeDefaultCliHost()
   simGrants = makeDefaultGrants()
   simActions = makeDefaultActions()
+  simActionSeq = 0
+  simGrantSeq = 0
   simCloudRunning = true
   simPrimaryComputerId = null
   simSelections.clear()
@@ -604,7 +651,7 @@ function revokeSimGrantsForComputer(computerId: string, reason: string) {
   const nowIso = new Date(now).toISOString()
   for (const grant of removed) {
     simActions.unshift({
-      id: `action-sim-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      id: nextSimulatorActionId(now),
       computerId,
       toolName: "grant_revoked",
       actionClass: "lifecycle",
@@ -633,7 +680,7 @@ export function stopAllSimulatorComputers() {
   const nowIso = new Date(now).toISOString()
   for (const grant of revokedGrants) {
     simActions.unshift({
-      id: `action-sim-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      id: nextSimulatorActionId(now),
       computerId: grant.computerId,
       toolName: "grant_revoked",
       actionClass: "lifecycle",
@@ -676,23 +723,24 @@ export function createSimulatorComputerGrant(
   }
 ) {
   const mins = Math.max(1, Math.min(60, Number(body.durationMinutes) || 30))
-  const now = new Date()
+  const nowMs = Date.now()
+  const now = new Date(nowMs)
   const grant: SimComputerGrant = {
-    id: `grant-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: nextSimulatorGrantId(nowMs),
     computerId,
     maxActionClass: body.maxActionClass === "observe" ? "observe" : "act",
     appName: body.appName,
     appBundleId: body.appBundleId,
     origin: body.origin,
     grantedByUid: "sim-user",
-    expiresAt: new Date(now.getTime() + mins * 60_000).toISOString(),
+    expiresAt: new Date(nowMs + mins * 60_000).toISOString(),
     useCount: 0,
     createdAt: now.toISOString(),
   }
   simGrants = [grant, ...simGrants]
   simActions = [
     {
-      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: nextSimulatorActionId(nowMs),
       computerId,
       toolName: "grant_created",
       actionClass: "lifecycle",
@@ -712,9 +760,10 @@ export function revokeSimulatorComputerGrant(grantId: string) {
   const existing = simGrants.find((g) => g.id === grantId)
   if (!existing) return null
   simGrants = simGrants.filter((g) => g.id !== grantId)
-  const nowIso = new Date().toISOString()
+  const nowMs = Date.now()
+  const nowIso = new Date(nowMs).toISOString()
   simActions.unshift({
-    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: nextSimulatorActionId(nowMs),
     computerId: existing.computerId,
     toolName: "grant_revoked",
     actionClass: "lifecycle",
@@ -728,16 +777,18 @@ export function revokeSimulatorComputerGrant(grantId: string) {
   return { grant: existing }
 }
 
-export function listSimulatorComputerActions(computerId: string) {
+export function listSimulatorComputerActions(
+  computerId: string,
+  options?: { before?: string; limit?: number }
+) {
   const actions = simActions.filter((a) => a.computerId === computerId)
-  return {
-    actions: actions.slice(0, 50),
-  }
+  return paginateSimulatorActions(actions, options)
 }
 
 export function listSimulatorAllComputerActions(options?: {
   threadId?: string
   computerId?: string
+  before?: string
   limit?: number
 }) {
   let actions = [...simActions]
@@ -749,14 +800,10 @@ export function listSimulatorAllComputerActions(options?: {
       (a) => !a.chatId || a.chatId === options.threadId?.trim()
     )
   }
-  const rawLimit = options?.limit
-  const limit =
-    typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0
-      ? Math.min(200, Math.floor(rawLimit))
-      : 50
-  return {
-    actions: actions.slice(0, limit),
-  }
+  return paginateSimulatorActions(actions, {
+    before: options?.before,
+    limit: options?.limit,
+  })
 }
 
 function findSimHostByComputerId(computerId: string): SimLocalHost | undefined {
@@ -783,9 +830,10 @@ export function takeOverSimulatorComputer(computerId: string) {
   if (!host) return null
   host.controlState = "human"
   host.controlPausedReason = ""
-  const nowIso = new Date().toISOString()
+  const nowMs = Date.now()
+  const nowIso = new Date(nowMs).toISOString()
   simActions.unshift({
-    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: nextSimulatorActionId(nowMs),
     computerId: `host:${host.id}`,
     toolName: "take_over",
     actionClass: "lifecycle",
@@ -808,9 +856,10 @@ export function handBackSimulatorComputer(computerId: string, note?: string) {
   if (!host) return null
   host.controlState = "agent"
   host.controlPausedReason = ""
-  const nowIso = new Date().toISOString()
+  const nowMs = Date.now()
+  const nowIso = new Date(nowMs).toISOString()
   simActions.unshift({
-    id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: nextSimulatorActionId(nowMs),
     computerId: `host:${host.id}`,
     toolName: "hand_back",
     actionClass: "lifecycle",
@@ -836,7 +885,8 @@ export function handBackSimulatorComputer(computerId: string, note?: string) {
 export function resumeSimulatorComputerControl(computerId: string) {
   const host = findSimHostByComputerId(computerId)
   if (!host) return null
-  const nowIso = new Date().toISOString()
+  const nowMs = Date.now()
+  const nowIso = new Date(nowMs).toISOString()
   if (host.controlState === "human") {
     return {
       computerId: `host:${host.id}`,
@@ -850,7 +900,7 @@ export function resumeSimulatorComputerControl(computerId: string) {
   host.controlPausedReason = ""
   if (wasPaused) {
     simActions.unshift({
-      id: `action-sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: nextSimulatorActionId(nowMs),
       computerId: `host:${host.id}`,
       toolName: "control_resumed",
       actionClass: "lifecycle",
@@ -869,15 +919,46 @@ export function resumeSimulatorComputerControl(computerId: string) {
   }
 }
 
+export function setSimulatorLocalHostPermissions(
+  hostId: string,
+  permissions: Partial<
+    Pick<SimComputerPermissions, "screenRecording" | "accessibility">
+  >
+) {
+  const host = findSimHostByComputerId(hostId)
+  if (!host) return null
+  if (typeof permissions.screenRecording === "boolean") {
+    host.permissions.screenRecording = permissions.screenRecording
+  }
+  if (typeof permissions.accessibility === "boolean") {
+    host.permissions.accessibility = permissions.accessibility
+  }
+  return { ...host.permissions }
+}
+
 export function mintSimulatorComputerLiveViewToken(
   computerId: string,
   viewerSessionId: string
 ) {
   const host = findSimHostByComputerId(computerId)
   if (!host) return null
-  const streamId = `sim-stream-${Date.now()}`
+  const nowMs = Date.now()
+  const streamId = `sim-stream-${nowMs}`
+  const encodedComputerId = encodeURIComponent(`host:${host.id}`)
+  let statusQuery = ""
+  if (host.online && host.enabled) {
+    const missingScreen = !host.permissions.screenRecording
+    const missingAccessibility = !host.permissions.accessibility
+    if (missingScreen && missingAccessibility) {
+      statusQuery = "?status=permissions_needed&code=permissions_missing"
+    } else if (missingScreen) {
+      statusQuery = "?status=permissions_needed&code=screen_recording_missing"
+    } else if (missingAccessibility) {
+      statusQuery = "?status=permissions_needed&code=accessibility_missing"
+    }
+  }
   return {
-    token: `sim-live-token-${viewerSessionId}-${Date.now()}`,
+    token: `sim-live-token-${viewerSessionId}-${nowMs}`,
     streamId,
     viewerSessionId,
     computerId: `host:${host.id}`,
@@ -885,8 +966,8 @@ export function mintSimulatorComputerLiveViewToken(
     controlState: host.controlState ?? "agent",
     pausedReason: host.controlPausedReason ?? "",
     relayConnected: host.online && host.enabled,
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    wsPath: `/api/v5/computers/live-view/ws/${encodeURIComponent(`host:${host.id}`)}`,
+    expiresAt: new Date(nowMs + 60_000).toISOString(),
+    wsPath: `${SIMULATOR_LIVE_VIEW_WS_PREFIX}${encodedComputerId}${statusQuery}`,
   }
 }
 

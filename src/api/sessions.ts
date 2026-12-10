@@ -219,6 +219,8 @@ const SessionBaseSchema = z.object({
   // Connected chats only: whether the chat saves to Ditto memories, which is
   // what lets agents search it. Absent (older backends) means saving is on.
   memorySaving: z.boolean().optional(),
+  // Optional snooze expiry timestamp when the thread is muted until a time.
+  mutedUntil: z.string().nullable().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
   // Compact sidebar metadata. These fields are optional on legacy /sessions
@@ -312,7 +314,7 @@ export type CreateSessionParams = {
   /** Client-generated idempotency key for double-click/retry-safe creation. */
   clientRequestID?: string
   allowedTools?: string[]
-  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  /** Ask the new agent to speak first. */
   welcome?: boolean
 }
 

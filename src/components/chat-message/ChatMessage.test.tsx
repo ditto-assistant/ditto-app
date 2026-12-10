@@ -133,10 +133,12 @@ vi.mock("./MessagePartsRenderer", () => ({
     isMessageStreaming?: boolean
     hideToolDetails?: boolean
     answerBubble?: boolean
+    agentId?: string
     liveProgress?: { summary: string; step?: number; total?: number }
   }) => (
     <div
       data-testid="message-parts"
+      data-agent-id={props.agentId ?? ""}
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
       data-answer-bubble={String(!!props.answerBubble)}
@@ -1503,5 +1505,38 @@ describe("MCP message delivery provenance", () => {
     flush()
     expect(parts).toHaveAttribute("data-live-progress", "")
     resetChatProgress()
+  })
+
+  it("forwards sessionId as artifact owner agentId on normal turns and falls back to respondingAgent", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        sessionId="agent-research"
+        kgID="kg-1"
+        outputParts={[{ type: "text", content: "Done" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "normal-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-agent-id",
+      "agent-research"
+    )
+    cleanup()
+
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        respondingAgent={{ id: "agent-mention", name: "Mention" }}
+        kgID="kg-1"
+        outputParts={[{ type: "text", content: "Mention reply" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "mention-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-agent-id",
+      "agent-mention"
+    )
   })
 })

@@ -57,7 +57,31 @@ function deferred() {
   return { promise, resolve };
 }
 
+// The engine's delivery stages as the real CLI reports them: files in
+// <work>/out named after the cut.
+const DELIVERY_STAGES = {
+  thumbnail: async ({ work }) => {
+    const out = path.join(work, "out");
+    fs.mkdirSync(out, { recursive: true });
+    const landscape = path.join(out, "launch-thumb.jpg");
+    const portrait = path.join(out, "launch-thumb-9x16.jpg");
+    fs.writeFileSync(landscape, "jpeg-16x9");
+    fs.writeFileSync(portrait, "jpeg-9x16");
+    return { t: 1, scene: "s1", landscape, portrait };
+  },
+  reframe: async ({ work, aspect }) => {
+    const tag = aspect === "9:16" ? "9x16" : "1x1";
+    const out = path.join(work, "out");
+    const mp4 = path.join(out, `launch-${tag}.mp4`);
+    const srt = path.join(out, `launch-${tag}.srt`);
+    fs.writeFileSync(mp4, `mp4-${tag}`);
+    fs.writeFileSync(srt, "1\n00:00:00,000 --> 00:00:01,000\nHi\n");
+    return { aspect, mp4, srt, width: 1080, height: 1920, durationSec: 1, moves: 2, warnings: [] };
+  },
+};
+
 function fakeEngine(handlers = {}) {
+  handlers = { ...DELIVERY_STAGES, ...handlers };
   const calls = [];
   return {
     calls,
@@ -162,7 +186,10 @@ test("voice and delivery fetch a fresh token before each cloud call", async (t) 
   assert.deepEqual(voice.ctx.secrets, [NEW_TOKEN]);
 
   seedCut(svc);
-  assert.equal((await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }))).state, "succeeded");
+  assert.equal(
+    (await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch", thumbnail: false }))).state,
+    "succeeded",
+  );
   assert.deepEqual(auths, [`Bearer ${NEW_TOKEN}`, `Bearer ${NEW_TOKEN}`]);
   assert.equal(refreshes, 3); // voice, MP4 upload, SRT upload
 });
@@ -509,10 +536,11 @@ test("retrying a delivery whose SRT failed reuses the uploaded MP4", async (t) =
   const { svc } = await service(t, { fetchImpl });
   seedCut(svc);
   svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
-  const failed = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  const args = { slug: "launch", title: "Launch", thumbnail: false };
+  const failed = await settle(svc, await svc.call("video_deliver", args));
   assert.equal(failed.state, "failed");
   srtFails = false;
-  const done = await settle(svc, await svc.call("video_deliver", { slug: "launch", title: "Launch" }));
+  const done = await settle(svc, await svc.call("video_deliver", args));
   assert.equal(done.state, "succeeded");
   assert.deepEqual(uploads, ["videos/launch/launch.mp4", "videos/launch/launch.srt", "videos/launch/launch.srt"]);
   assert.equal(done.mp4ArtifactId ?? done.result.mp4ArtifactId, "art-1");
@@ -813,24 +841,24 @@ test("{port} in build is refused when serve does not bind it", async (t) => {
   assert.match(error.message, /\{port\}/);
 });
 
-test("cached MP4 artifact ids are dropped on sign-out and account change", async (t) => {
+test("cached artifact ids are dropped on sign-out and account change", async (t) => {
   const { svc } = await service(t);
   svc.setAccount("uid-a");
   svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
-  svc.deliveredMp4.set("k", "art-a");
+  svc.delivered.set("k", new Map([["videos/x/x.mp4", "art-a"]]));
   // A token refresh for the same account keeps it.
   svc.setCredentials({ token: NEW_TOKEN, apiBase: API });
   svc.setAccount("uid-a");
-  assert.equal(svc.deliveredMp4.get("k"), "art-a");
+  assert.equal(svc.delivered.get("k").get("videos/x/x.mp4"), "art-a");
   svc.setCredentials(null);
-  assert.equal(svc.deliveredMp4.size, 0);
+  assert.equal(svc.delivered.size, 0);
   svc.setCredentials({ token: OLD_TOKEN, apiBase: API });
-  svc.deliveredMp4.set("k", "art-a");
+  svc.delivered.set("k", new Map([["videos/x/x.mp4", "art-a"]]));
   svc.setAccount("uid-b");
-  assert.equal(svc.deliveredMp4.size, 0);
-  svc.deliveredMp4.set("k", "art-b");
+  assert.equal(svc.delivered.size, 0);
+  svc.delivered.set("k", new Map([["videos/x/x.mp4", "art-b"]]));
   svc.setCredentials({ token: OLD_TOKEN, apiBase: "https://pr-1-api.heyditto.ai" });
-  assert.equal(svc.deliveredMp4.size, 0);
+  assert.equal(svc.delivered.size, 0);
 });
 
 test("the relay host names the account to Video Studio on link and clears it on unlink", async (t) => {

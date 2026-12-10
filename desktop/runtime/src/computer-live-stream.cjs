@@ -10,6 +10,7 @@ const MAX_IN_FLIGHT = 2
 const MAX_WIDTH = 2560
 const MIN_WIDTH = 320
 const SYNTHETIC_SUPPRESS_MS = 1500
+const MAX_SYNTHETIC_CALL_SUPPRESS_MS = 2000
 
 function clamp(val, min, max, fallback) {
   if (!Number.isFinite(val)) return fallback
@@ -72,6 +73,9 @@ class ComputerLiveStreamManager {
     this.sources = new Map()
     this.streams = new Map() // streamId -> state
     this.controlState = "agent"
+    this.activeSyntheticCallsMap = new Map()
+    this._nextSyntheticCallToken = 0
+    this.prevSyntheticInputAt = 0
     this.lastSyntheticInputAt = 0
     this.lastIdleSeconds = null
     this.localInputTimer = null
@@ -144,14 +148,58 @@ class ComputerLiveStreamManager {
     this.lastSyntheticInputAt = this.now()
   }
 
-  beginSyntheticInput() {
-    this.activeSyntheticCalls = (this.activeSyntheticCalls || 0) + 1
-    this.lastSyntheticInputAt = this.now()
+  get activeSyntheticCalls() {
+    return this.activeSyntheticCallsMap.size
   }
 
-  endSyntheticInput() {
-    this.activeSyntheticCalls = Math.max(0, (this.activeSyntheticCalls || 0) - 1)
-    this.lastSyntheticInputAt = this.now()
+  beginSyntheticInput() {
+    const nowMs = this.now()
+    if (this.activeSyntheticCallsMap.size === 0) {
+      this.prevSyntheticInputAt = this.lastSyntheticInputAt
+    }
+    const token = ++this._nextSyntheticCallToken
+    this.activeSyntheticCallsMap.set(token, nowMs)
+    this.lastSyntheticInputAt = nowMs
+    return token
+  }
+
+  endSyntheticInput({ applied = true, token = null } = {}) {
+    const nowMs = this.now()
+    let startedAt = 0
+    let endedTrackedCall = false
+    if (token !== null && token !== undefined) {
+      if (!this.activeSyntheticCallsMap.has(token)) {
+        return
+      }
+      startedAt = this.activeSyntheticCallsMap.get(token) || 0
+      this.activeSyntheticCallsMap.delete(token)
+      endedTrackedCall = true
+    } else if (this.activeSyntheticCallsMap.size > 0) {
+      const oldestKey = this.activeSyntheticCallsMap.keys().next().value
+      startedAt = this.activeSyntheticCallsMap.get(oldestKey) || 0
+      this.activeSyntheticCallsMap.delete(oldestKey)
+      endedTrackedCall = true
+    }
+    if (!endedTrackedCall) {
+      return
+    }
+    const wasLongCall =
+      startedAt > 0 && nowMs - startedAt >= MAX_SYNTHETIC_CALL_SUPPRESS_MS
+    if (applied === false) {
+      if (this.activeSyntheticCallsMap.size === 0) {
+        this.lastSyntheticInputAt = this.prevSyntheticInputAt || 0
+        this.prevSyntheticInputAt = 0
+      }
+      return
+    }
+    if (!wasLongCall) {
+      this.lastSyntheticInputAt = nowMs
+      if (this.activeSyntheticCallsMap.size > 0) {
+        this.prevSyntheticInputAt = nowMs
+      } else {
+        this.prevSyntheticInputAt = 0
+      }
+    }
   }
 
   setControlState(state) {
@@ -205,12 +253,19 @@ class ComputerLiveStreamManager {
       return
     }
     if (!Number.isFinite(idle)) return
+    let activeCallSuppressed = false
+    for (const startedAt of this.activeSyntheticCallsMap.values()) {
+      if (nowMs - startedAt < MAX_SYNTHETIC_CALL_SUPPRESS_MS) {
+        activeCallSuppressed = true
+        break
+      }
+    }
     if (
-      (this.activeSyntheticCalls || 0) > 0 ||
+      activeCallSuppressed ||
       nowMs - this.lastSyntheticInputAt < SYNTHETIC_SUPPRESS_MS
     ) {
-      // Keep baseline idle updated during synthetic calls so ending the call
-      // does not compare post-call idle (0s) against stale pre-call idle.
+      // Keep baseline idle updated during the bounded synthetic window so
+      // ending a short input call does not false-trigger on its own idle reset.
       this.lastIdleSeconds = idle
       return
     }
@@ -378,6 +433,8 @@ class ComputerLiveStreamManager {
 
   stopAll(reason = "stopped") {
     this.stopLocalInputMonitor()
+    this.activeSyntheticCallsMap.clear()
+    this.prevSyntheticInputAt = 0
     const ids = [...this.streams.keys()]
     for (const id of ids) {
       this.stopStream(id, reason, false)
@@ -548,4 +605,5 @@ module.exports = {
   MIN_FPS,
   MAX_FPS,
   MAX_IN_FLIGHT,
+  MAX_SYNTHETIC_CALL_SUPPRESS_MS,
 }

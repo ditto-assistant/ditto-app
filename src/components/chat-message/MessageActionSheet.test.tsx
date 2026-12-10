@@ -9,10 +9,19 @@ import { flush } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const beginMessageReply = vi.fn()
-const focusMainInput = vi.fn()
-const triggerHapticMock = vi.fn()
-const trackMock = vi.fn()
+const {
+  beginMessageReply,
+  focusMainInput,
+  triggerHapticMock,
+  trackMock,
+  submitFlagMock,
+} = vi.hoisted(() => ({
+  beginMessageReply: vi.fn(),
+  focusMainInput: vi.fn(),
+  triggerHapticMock: vi.fn(),
+  trackMock: vi.fn(),
+  submitFlagMock: vi.fn(async () => true),
+}))
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
@@ -59,7 +68,7 @@ vi.mock("@/hooks/usePairFeedback", () => ({
     isSubmitting: () => false,
     submitFeedback: vi.fn(),
     addComment: vi.fn(),
-    submitFlag: vi.fn(async () => true),
+    submitFlag: submitFlagMock,
     removeFeedback: vi.fn(),
     toggleFeedback: vi.fn(),
   }),
@@ -124,6 +133,7 @@ vi.mock("./MessagePartsRenderer", () => ({
   ),
 }))
 
+import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import ChatMessage from "./ChatMessage"
 
 function setPhone(phone: boolean) {
@@ -199,40 +209,57 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     const sheet = screen.getByTestId("message-action-sheet")
     const labels = within(sheet).getAllByRole("button").map(buttonLabel)
 
-    expect(labels).toEqual(["Reply", "Copy", "Select text", "More actions"])
+    expect(labels).toEqual([
+      "Reply",
+      "Copy",
+      "Select text",
+      "Report response",
+      "More actions",
+    ])
     expect(new Set(labels).size).toBe(labels.length)
     expect(
       within(sheet).queryByRole("button", { name: "Reply to message" })
     ).toBeNull()
     expect(within(sheet).queryByTestId("message-reply-action")).toBeNull()
 
-    // Opening More actions inside the sheet must not repeat Reply either.
+    // Opening More actions inside the sheet must mount into the sheet's own
+    // top-drawer stacking context (after the sheet in DOM order) so the menu
+    // paints above the sheet and stays accessible without hidden: true.
     const moreButton = within(sheet).getByRole("button", {
       name: "More actions",
     })
-    fireEvent.pointerDown(moreButton, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerDown(moreButton, { button: 0, pointerType: "touch" })
+    fireEvent.pointerUp(moreButton, { button: 0, pointerType: "touch" })
+    fireEvent.click(moreButton)
     flush()
     await settle()
 
-    const menu = screen.getByRole("menu", { hidden: true })
+    expect(moreButton).toHaveAttribute("aria-expanded", "true")
+    const menu = screen.getByRole("menu")
+    const drawerRoot = getTopDrawerPortalRoot()
+    expect(drawerRoot.contains(menu)).toBe(true)
+    expect(
+      Boolean(
+        sheet.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true)
     expect(
       within(menu).getByRole("menuitem", {
         name: "Bookmark",
-        hidden: true,
       })
     ).toBeInTheDocument()
-    for (const removed of [
-      "Helpful response",
-      "Unhelpful response",
-      "Report response",
-    ]) {
-      expect(
-        within(menu).queryByRole("menuitem", { name: removed, hidden: true })
-      ).toBeNull()
+    for (const removed of ["Helpful response", "Unhelpful response"]) {
+      expect(within(menu).queryByRole("menuitem", { name: removed })).toBeNull()
     }
+    // The sheet row is the report entry. More does not repeat it.
+    expect(
+      within(menu).queryByRole("menuitem", {
+        name: "Report response",
+      })
+    ).toBeNull()
     expect(within(menu).queryByTestId("message-reply-menu-item")).toBeNull()
     expect(
-      within(menu).queryByRole("menuitem", { name: /^Reply$/i, hidden: true })
+      within(menu).queryByRole("menuitem", { name: /^Reply$/i })
     ).toBeNull()
 
     // Dismiss the nested dropdown and verify the single Reply row works.
@@ -275,7 +302,42 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
 
     const sheet = screen.getByTestId("message-action-sheet")
     const labels = within(sheet).getAllByRole("button").map(buttonLabel)
-    expect(labels).toEqual(["Copy", "Select text", "More actions"])
+    expect(labels).toEqual([
+      "Copy",
+      "Select text",
+      "Report response",
+      "More actions",
+    ])
+  })
+
+  it("opens Report response from the action sheet and submits the chosen reason", async () => {
+    setPhone(true)
+    submitFlagMock.mockClear()
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Hello from **Ditto**" }]}
+        timestamp={new Date("2026-11-09T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "pair-1" }}
+        kgID="app_1_user"
+      />
+    ))
+
+    screen.getByTestId("message-action-sheet-trigger").click()
+    await settle()
+
+    const sheet = screen.getByTestId("message-action-sheet")
+    within(sheet).getByTestId("message-action-sheet-report").click()
+    await settle()
+
+    const dialog = screen.getByRole("dialog", { name: "Report response" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Harmful" }))
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Submit report" })
+    )
+    await settle()
+    expect(submitFlagMock).toHaveBeenCalledWith("harmful", "")
   })
 
   it("keeps one inline Reply button on desktop without duplicating it", () => {

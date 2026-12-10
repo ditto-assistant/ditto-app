@@ -187,4 +187,15 @@ describe("Launcher Code group", () => {
     expect(mocks.openSettings).toHaveBeenCalledOnce()
     expect(onNavigate).toHaveBeenCalledOnce()
   })
+
+  it("applies mobile-home clearance class when rendered in mobileHome mode", async () => {
+    render(() => <Launcher mobileHome />)
+    const menu = await openLauncher()
+    expect(menu).toHaveClass(
+      "floating-menu",
+      "portal-scope",
+      "launcher",
+      "is-mobile-home-menu"
+    )
+  })
 })

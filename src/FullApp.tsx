@@ -12,6 +12,7 @@ import {
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import AutoUpdateResumeGuard from "@/components/AutoUpdateResumeGuard"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
@@ -27,6 +28,7 @@ import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
 import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
+import MCPOAuthPasteHost from "@/components/apps/MCPOAuthPasteHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
@@ -100,6 +102,15 @@ const DesktopChannelRelayController = lazy(
 )
 const DesktopSecurityKeyController = lazy(
   () => import("@/desktop/DesktopSecurityKeyController")
+)
+const DesktopInstagramSchedulerController = lazy(
+  () => import("@/desktop/DesktopInstagramSchedulerController")
+)
+const DesktopSessionPersistenceController = lazy(
+  () => import("@/desktop/DesktopSessionPersistenceController")
+)
+const DesktopMachineConnectorsController = lazy(
+  () => import("@/desktop/DesktopMachineConnectorsController")
 )
 
 const Login = lazy(() => import("@/components/Login"))
@@ -842,7 +853,38 @@ const FullApp = () => {
                                   <DesktopSecurityKeyController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.instagramWrite
+                                    ?.setFeatureEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopInstagramSchedulerController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.identity
+                                    ?.setSessionPersistenceEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSessionPersistenceController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.connectorGrantsSetEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopMachineConnectorsController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
+                              <AutoUpdateResumeGuard />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
@@ -854,6 +896,7 @@ const FullApp = () => {
                               <ComposeModal />
                               <FullAppRouter />
                               <FeedbackCommentModalHost />
+                              <MCPOAuthPasteHost />
                             </BookmarkProvider>
                           </ModalProvider>
                         </MemoryNodeViewerProvider>

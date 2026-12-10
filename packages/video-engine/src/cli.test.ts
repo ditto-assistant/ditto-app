@@ -4,7 +4,13 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { UnsafeTargetError } from "./atomic-write"
-import { EngineError, parseArgs, playwrightError, simFailure } from "./cli"
+import {
+  EngineError,
+  formatVoices,
+  parseArgs,
+  playwrightError,
+  simFailure,
+} from "./cli"
 import { SimError } from "./sim"
 
 const BIN = resolve(import.meta.dir, "../bin/video-engine")
@@ -68,6 +74,25 @@ describe("parseArgs", () => {
       "--manifest needs a value"
     )
   })
+
+  test("parses standalone captions SRT command with optional --out", () => {
+    const a = parseArgs([
+      "captions",
+      "/p/demo",
+      "--work",
+      "/w",
+      "--out",
+      "/w/out/demo.srt",
+      "--json",
+    ])
+    expect(a).toMatchObject({
+      command: "captions",
+      project: "/p/demo",
+      work: "/w",
+      json: true,
+      values: { "--out": "/w/out/demo.srt" },
+    })
+  })
 })
 
 describe("--json", () => {
@@ -112,6 +137,92 @@ describe("--json", () => {
 
   test("--version prints the package version", () => {
     expect(cli("--version").stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+})
+
+describe("voices", () => {
+  test("takes no project dir and checks its options", () => {
+    expect(
+      parseArgs(["voices", "--provider", "google", "--language", "en-US"])
+    ).toMatchObject({
+      command: "voices",
+      values: { "--provider": "google", "--language": "en-US" },
+    })
+    expect(() => parseArgs(["voices", "/p"])).toThrow("takes no <project-dir>")
+    expect(() => parseArgs(["voices", "--provider", "Bad Id"])).toThrow(
+      "--provider must be a provider id"
+    )
+    expect(() => parseArgs(["voices", "--language", "en_US;"])).toThrow(
+      "--language must be a BCP-47 code"
+    )
+    expect(() => parseArgs(["voices", "--no-cache"])).toThrow(
+      "voices does not take --no-cache"
+    )
+  })
+
+  test("--json lists every provider in one envelope without keys", () => {
+    const r = Bun.spawnSync([BIN, "voices", "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+      },
+    })
+    const lines = r.stdout.toString().trim().split("\n")
+    expect(lines).toHaveLength(1)
+    const env = JSON.parse(lines[0])
+    expect(r.exitCode).toBe(0)
+    expect(env).toMatchObject({ ok: true, command: "voices" })
+    expect(env).not.toHaveProperty("project")
+    const ids = env.result.providers.map((p: { id: string }) => p.id)
+    expect(ids).toEqual(["elevenlabs", "ditto", "google", "kokoro"])
+    const google = env.result.providers[2]
+    expect(google).toMatchObject({ where: "byok", available: false })
+    expect(google.error).toContain("GOOGLE_TTS_ACCESS_TOKEN")
+    expect(env.result.providers[1].models).toContain("eleven_flash_v2_5")
+  })
+
+  test("a single unavailable provider fails with voices_unavailable", () => {
+    const r = Bun.spawnSync([BIN, "voices", "--provider", "google", "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+      },
+    })
+    expect(r.exitCode).toBe(2)
+    expect(JSON.parse(r.stdout.toString())).toMatchObject({
+      ok: false,
+      error: { code: "voices_unavailable", exitCode: 2 },
+    })
+  })
+
+  test("formats one block per provider", () => {
+    expect(
+      formatVoices({
+        providers: [
+          {
+            id: "kokoro",
+            name: "Kokoro",
+            where: "local",
+            available: true,
+            voices: [{ id: "af_heart", name: "Heart" }],
+          },
+          {
+            id: "google",
+            name: "Google Cloud TTS",
+            where: "byok",
+            available: false,
+            voices: [],
+            error: "needs a token",
+          },
+        ],
+      })
+    ).toBe(
+      "kokoro (Kokoro, local): 1 voice(s)\n  af_heart  Heart\n\ngoogle (Google Cloud TTS, byok): needs a token"
+    )
   })
 })
 

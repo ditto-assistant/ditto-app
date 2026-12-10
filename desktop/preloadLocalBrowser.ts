@@ -7,12 +7,18 @@ const CHANNEL = "desktop:local-browser"
 const EVENT_CHANNEL = "desktop:local-browser-event"
 const IMPORT_PROGRESS_CHANNEL = "desktop:local-browser-import-progress"
 const COMPANION_EVENT_CHANNEL = "desktop:local-browser-companion-event"
+const DOCK_EVENT_CHANNEL = "desktop:local-browser-dock-event"
 
 const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
 
 export const localBrowserPreload = Object.freeze({
+  setAvailable: (available: boolean) =>
+    invoke("set-available", Boolean(available)),
   status: () => invoke("status"),
+  launcherStatus: () => invoke("launcher-status"),
+  installLauncher: () => invoke("launcher-install"),
+  uninstallLauncher: () => invoke("launcher-uninstall"),
   setEnabled: (enabled: boolean) => invoke("set-enabled", Boolean(enabled)),
   discover: () => invoke("discover"),
   launch: (options?: Record<string, unknown>) =>
@@ -29,6 +35,26 @@ export const localBrowserPreload = Object.freeze({
     state: "normal" | "minimized" | "fullscreen",
     targetId?: string
   ) => invoke("set-window-state", state, targetId),
+  dockStatus: () => invoke("dock-status"),
+  setDockEnabled: (enabled: boolean) =>
+    invoke("dock-set-enabled", Boolean(enabled)),
+  dockOpen: (options?: Record<string, unknown>) =>
+    invoke("dock-open", options ?? {}),
+  dockUndock: (options?: { persistPreference?: boolean }) =>
+    invoke("dock-undock", options ?? {}),
+  dockClose: () => invoke("dock-close"),
+  dockSetRect: (rect: Record<string, unknown>) => invoke("dock-set-rect", rect),
+  dockSetInputFocus: (suppressed: boolean) =>
+    invoke("dock-set-input-focus", Boolean(suppressed)),
+  dockListTabs: () => invoke("dock-tabs"),
+  dockNewTab: (url?: string) => invoke("dock-tab-new", url ?? ""),
+  dockActivateTab: (targetId: string) => invoke("dock-tab-activate", targetId),
+  dockCloseTab: (targetId?: string) => invoke("dock-tab-close", targetId ?? ""),
+  dockNavigate: (url: string, targetId?: string) =>
+    invoke("dock-navigate", url, targetId ?? ""),
+  dockBack: (targetId?: string) => invoke("dock-back", targetId ?? ""),
+  dockForward: (targetId?: string) => invoke("dock-forward", targetId ?? ""),
+  dockReload: (targetId?: string) => invoke("dock-reload", targetId ?? ""),
   discoverImportProfiles: () => invoke("import-discover"),
   importStatus: () => invoke("import-status"),
   runImport: (request: Record<string, unknown>) =>
@@ -36,6 +62,7 @@ export const localBrowserPreload = Object.freeze({
   clearImportedData: () => invoke("import-clear"),
   openExtensionInstallPage: (extensionId: string) =>
     invoke("import-open-extension", extensionId),
+  openFullDiskAccessSettings: () => invoke("import-open-full-disk-access"),
   companionStatus: () => invoke("companion-status"),
   registerCompanionHost: (extensionId?: string) =>
     invoke("companion-register", extensionId ?? ""),
@@ -67,5 +94,12 @@ export const localBrowserPreload = Object.freeze({
     }
     ipcRenderer.on(COMPANION_EVENT_CHANNEL, listener)
     return () => ipcRenderer.removeListener(COMPANION_EVENT_CHANNEL, listener)
+  },
+  onDockStatus(callback: (status: unknown) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      callback(value)
+    }
+    ipcRenderer.on(DOCK_EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(DOCK_EVENT_CHANNEL, listener)
   },
 })

@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
+import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
@@ -1852,6 +1853,11 @@ export const WorkflowEditor: Component<{
   // second fails, a retry reuses this id and only writes the schedule.
   let created: { recipeId: string; specKey: string; kgId?: string } | null =
     null
+  // When switching a scheduled workflow to manual while clearing required-input
+  // defaults, the schedule is deleted before updateRecipe. Remember the deleted
+  // id across save attempts so a retry after a failed recipe update does not
+  // repeat the DELETE and hit a 404.
+  let preDeletedAutomationId: string | undefined
   const [createdId, setCreatedId] = createSignal<string | null>(null)
   const [scheduleUnsaved, setScheduleUnsaved] = createSignal(false)
   // Any change to "When it runs" makes the next press a fresh attempt.
@@ -1896,7 +1902,18 @@ export const WorkflowEditor: Component<{
       ...(props.entry && !isEdit() ? { entry: props.entry } : {}),
     }
     const specKey = JSON.stringify(spec)
-    const plan = planWorkflowSave(props.existing ?? {}, scheduled())
+    const existingAutomationId = props.existing?.automationId
+    const scheduleAlreadyDeleted =
+      !!existingAutomationId && preDeletedAutomationId === existingAutomationId
+    const effectiveExisting = scheduleAlreadyDeleted
+      ? { ...props.existing, automationId: undefined }
+      : (props.existing ?? {})
+    const plan = planWorkflowSave(effectiveExisting, scheduled())
+    const deletesScheduleBeforeUpdate =
+      plan.automation === "delete" &&
+      !!existingAutomationId &&
+      !scheduleAlreadyDeleted &&
+      missingUsualValues(spec.inputSchema).length > 0
     // The writes this press will make, in order, for the progress list.
     const waitsForDraft =
       !props.existing && !created && (draft.saving() || draft.pending())
@@ -1904,6 +1921,11 @@ export const WorkflowEditor: Component<{
     const steps: SaveStep[] = []
     if (waitsForDraft)
       steps.push({ phase: "draft", label: t(msg("Saving your last edits")) })
+    if (deletesScheduleBeforeUpdate)
+      steps.push({
+        phase: "schedule",
+        label: t(msg("Removing its schedule")),
+      })
     if (writesWorkflow)
       steps.push({
         phase: "workflow",
@@ -1911,7 +1933,7 @@ export const WorkflowEditor: Component<{
           ? t(msg("Saving the workflow"))
           : t(msg("Creating the workflow")),
       })
-    if (plan.automation !== "none")
+    if (plan.automation !== "none" && !deletesScheduleBeforeUpdate)
       steps.push({
         phase: "schedule",
         label:
@@ -1926,10 +1948,25 @@ export const WorkflowEditor: Component<{
       if (!disposed) setSaveSlow(true)
     }, SLOW_SAVE_MS)
     setSubmitting(true)
+    let scheduleDeletedBeforeUpdate = scheduleAlreadyDeleted
     try {
       // 1. The steps always live in a recipe. Reuse the workflow this review
       // already created, the autosaved draft row, or the existing recipe, and
       // promote/update it; otherwise create fresh.
+      // When switching an existing scheduled workflow to manual while removing
+      // defaults on required inputs, clear the schedule first so the backend
+      // required-input validation on active schedules accepts the update.
+      if (deletesScheduleBeforeUpdate && existingAutomationId) {
+        setSavePhase("schedule")
+        try {
+          await deleteAutomation.mutate(existingAutomationId)
+        } catch (delErr) {
+          if (!hasErrorStatus(delErr, 404)) throw delErr
+        }
+        preDeletedAutomationId = existingAutomationId
+        scheduleDeletedBeforeUpdate = true
+        if (disposed || user()?.uid !== editorUserID) return
+      }
       const existingId =
         props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
       if (disposed || user()?.uid !== editorUserID) return
@@ -1944,7 +1981,7 @@ export const WorkflowEditor: Component<{
       } else {
         const saved = await createRecipe.mutate({ ...spec, idempotencyKey })
         recipeId = saved.id
-        if (typeof saved.kgId === "string") recipeKgId = saved.kgId
+        if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
@@ -1965,8 +2002,11 @@ export const WorkflowEditor: Component<{
       }
       // 2. Reconcile the schedule (an automation that triggers the recipe).
       if (disposed || user()?.uid !== editorUserID) return
-      if (plan.automation !== "none") setSavePhase("schedule")
-      let automationId = props.existing?.automationId
+      if (plan.automation !== "none" && !scheduleDeletedBeforeUpdate)
+        setSavePhase("schedule")
+      let automationId = scheduleDeletedBeforeUpdate
+        ? undefined
+        : props.existing?.automationId
       try {
         if (
           (plan.automation === "create" || plan.automation === "update") &&
@@ -1995,7 +2035,9 @@ export const WorkflowEditor: Component<{
             })
             break
           case "delete":
-            await deleteAutomation.mutate(props.existing!.automationId!)
+            if (!scheduleDeletedBeforeUpdate) {
+              await deleteAutomation.mutate(props.existing!.automationId!)
+            }
             automationId = undefined
             break
         }
@@ -2037,9 +2079,15 @@ export const WorkflowEditor: Component<{
       // review's idempotency key.) Once the editor is gone, a toast is the
       // only place left to say it.
       if (!workflowInvalidReason(err)) {
-        const operation = isEdit()
-          ? t(msg("Couldn't save the workflow"))
-          : t(msg("Couldn't create the workflow"))
+        const operation = scheduleDeletedBeforeUpdate
+          ? t(
+              msg(
+                "The schedule was removed, but the workflow edits couldn't be saved"
+              )
+            )
+          : isEdit()
+            ? t(msg("Couldn't save the workflow"))
+            : t(msg("Couldn't create the workflow"))
         const where = isEdit() ? "Workflows › update" : "Workflows › create"
         if (disposed) notifyError(err, t, { operation, where })
         else {
@@ -3038,7 +3086,11 @@ export const WorkflowEditor: Component<{
             tabindex={-1}
             role="group"
             aria-label={t(msg("Trying it once"))}
-            class="rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            // Empty until a try (or what one needs) has something to say.
+            // Out of the flow while empty so it adds no gap under the title,
+            // but still rendered: a try started from the action row focuses
+            // it before its first line paints.
+            class="rounded-md empty:absolute focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <RehearsalStatus
               phase={rehearsal.phase()}
@@ -3095,7 +3147,13 @@ export const WorkflowEditor: Component<{
         {/* Draft autosave notice (create only; a chat draft skips the
           reassurance to keep the page to the draft itself) + failure warning. */}
         <Show when={!isEdit() && !fromChat()}>
-          <p class={helperText} role="status" aria-live="polite">
+          {/* The live region stays mounted so the first "Saving draft…" is
+              announced; while it is empty it sits out of the flow. */}
+          <p
+            class={cn(helperText, "empty:absolute")}
+            role="status"
+            aria-live="polite"
+          >
             {draft.lastError() ? null : draft.pending() ? (
               <T>Saving draft…</T>
             ) : draft.draftId() ? (

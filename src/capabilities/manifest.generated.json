@@ -1942,7 +1942,7 @@
     {
       "id": "discovery.install-app",
       "title": "Install Ditto as an app",
-      "summary": "Install Ditto on your phone or desktop as an app (PWA), with offline shell and update prompts; native iOS and Android apps are also available.",
+      "summary": "Install Ditto on your phone or desktop as an app (PWA) with an offline shell and automatic updates on return; native iOS and Android apps are also available.",
       "availability": "shipped",
       "constraints": [],
       "category": "discovery",
@@ -1956,7 +1956,7 @@
       "howTo": [
         "On web, use your browser's Install/Add to Home Screen option",
         "Or download the native app from the App Store / Google Play",
-        "Ditto prompts you to refresh when a new version is ready"
+        "The web app updates automatically when you return after being away, and prompts only if a cached build requires a reload"
       ],
       "keywords": [
         "pwa",
@@ -2041,7 +2041,7 @@
     {
       "id": "discovery.whats-new",
       "title": "What's new",
-      "summary": "Release notes and feature announcements, shown when Ditto updates.",
+      "summary": "Release notes and feature announcements available on demand in Settings.",
       "availability": "shipped",
       "constraints": [],
       "category": "discovery",
@@ -2052,7 +2052,7 @@
         "what changed recently"
       ],
       "howTo": [
-        "Open What's New from the menu, or it appears automatically after an update"
+        "Open Settings → Help & feedback → About to read release notes for current and past versions"
       ],
       "keywords": [
         "release notes",
@@ -2583,7 +2583,7 @@
       "id": "settings.apps",
       "title": "Connectors",
       "summary": "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
-      "availability": "conditional",
+      "availability": "shipped",
       "constraints": [],
       "category": "integrations",
       "kind": "settings-tab",
@@ -2638,10 +2638,7 @@
         "rcs"
       ],
       "requires": [],
-      "requiresAny": [
-        "feature:apps",
-        "feature:chat_connectors"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2686,7 +2683,7 @@
       "id": "settings.consoles",
       "title": "Admin & developer consoles",
       "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connectors → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
-      "availability": "conditional",
+      "availability": "shipped",
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
@@ -2737,10 +2734,7 @@
         "api key"
       ],
       "requires": [],
-      "requiresAny": [
-        "feature:companies",
-        "feature:apps"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3387,9 +3381,7 @@
       "requires": [
         "notifications"
       ],
-      "requiresAny": [
-        "feature:notifications"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",

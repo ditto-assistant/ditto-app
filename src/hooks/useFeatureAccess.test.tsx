@@ -22,7 +22,7 @@ afterEach(cleanup)
 it("keeps network failures retryable rather than successfully resolving a disabled map", async () => {
   mocks.fetch
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ features: { companies: true } })
+    .mockResolvedValueOnce({ features: { example_flag: true } })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -52,7 +52,7 @@ it("keeps network failures retryable rather than successfully resolving a disabl
   await screen.findByText("Access ready")
   await waitFor(() =>
     expect(client.getQueryData(["feature-access", "access-user"])).toEqual({
-      features: { companies: true },
+      features: { example_flag: true },
     })
   )
   client.clear()
@@ -60,7 +60,7 @@ it("keeps network failures retryable rather than successfully resolving a disabl
 
 it("retains a resolved feature map through a failed background refetch", async () => {
   mocks.fetch
-    .mockResolvedValueOnce({ features: { companies: true } })
+    .mockResolvedValueOnce({ features: { example_flag: true } })
     .mockRejectedValueOnce(new Error("offline"))
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -73,7 +73,7 @@ it("retains a resolved feature map through a failed background refetch", async (
         <span>
           {query.isPending
             ? "Checking"
-            : untrackedQueryData(query)?.features.companies
+            : untrackedQueryData(query)?.features.example_flag
               ? "Enabled"
               : "No cached access"}
         </span>
@@ -91,7 +91,7 @@ it("retains a resolved feature map through a failed background refetch", async (
   await screen.findByText("Access error")
   expect(screen.getByText("Enabled")).toBeInTheDocument()
   expect(client.getQueryData(["feature-access", "access-user"])).toEqual({
-    features: { companies: true },
+    features: { example_flag: true },
   })
   client.clear()
 })

@@ -4,6 +4,8 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
+  snapshot,
   untrack,
 } from "solid-js"
 import {
@@ -27,6 +29,7 @@ import {
 } from "@/api/computers"
 import { revokeHost, updateHostSettings } from "@/api/sessionControl"
 import { queryData } from "@/lib/queryData"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const COMPUTERS_QUERY_KEY = "computers"
@@ -129,15 +132,20 @@ export function useSelectChatComputer(
         },
         (prev) => {
           if (!prev) return prev
-          const nextPrimary =
+          const defaultComputerId =
+            response.defaultComputerId || prev.defaultComputerId
+          const rawPrimary =
             response.primaryComputerId ??
             prev.primaryComputerId ??
-            response.defaultComputerId
+            defaultComputerId
+          const nextPrimary = rawPrimary.startsWith("cloud:")
+            ? defaultComputerId
+            : rawPrimary
           return {
             ...prev,
             selectedComputerId: response.selectedComputerId,
             primaryComputerId: nextPrimary,
-            defaultComputerId: response.defaultComputerId,
+            defaultComputerId,
             computers: prev.computers.map((item) => ({
               ...item,
               selected: item.id === response.selectedComputerId,
@@ -322,6 +330,29 @@ export function useComputerActions(
   return { query, actions }
 }
 
+interface RetainedChatActionsState {
+  thread: string
+  actions: ComputerActionRecord[]
+  nextBefore: string | undefined
+  hasLoadedOlder: boolean
+}
+
+function mergeComputerActions(
+  ...groups: ReadonlyArray<readonly ComputerActionRecord[]>
+): ComputerActionRecord[] {
+  const seen = new Set<string>()
+  const merged: ComputerActionRecord[] = []
+  for (const group of groups) {
+    for (const item of group) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id)
+        merged.push(item)
+      }
+    }
+  }
+  return merged
+}
+
 /**
  * Unified cross-computer task Activity for one thread (`GET /api/v5/computers/actions`).
  * Returns steps across both Cloud computer and local Macs with each entry's
@@ -332,26 +363,15 @@ export function useChatComputerActions(
   enabled: Accessor<boolean> = () => true
 ) {
   const normalizedThread = createMemo(() => threadId()?.trim() || "main")
-  const [olderActions, setOlderActions] = createSignal<ComputerActionRecord[]>(
-    []
-  )
-  const [olderNextBefore, setOlderNextBefore] = createSignal<
-    string | undefined
-  >(undefined)
-  const [hasLoadedOlder, setHasLoadedOlder] = createSignal(false)
+  const [olderState, setOlderState] = createSignal<RetainedChatActionsState>({
+    thread: "",
+    actions: [],
+    nextBefore: undefined,
+    hasLoadedOlder: false,
+  })
   const [loadingOlder, setLoadingOlder] = createSignal(false)
   let loadGeneration = 0
-
-  createEffect(
-    () => normalizedThread(),
-    () => {
-      loadGeneration += 1
-      setOlderActions([])
-      setOlderNextBefore(undefined)
-      setHasLoadedOlder(false)
-      setLoadingOlder(false)
-    }
-  )
+  let prevThread: string | undefined
 
   const query = useDittoQuery({
     queryKey: () => ["computerActions", "thread", normalizedThread()] as const,
@@ -366,30 +386,65 @@ export function useChatComputerActions(
     retry: 1,
   })
 
-  const actions = createMemo<ComputerActionRecord[]>(() => {
-    const firstPage = queryData(query)?.actions ?? []
-    const extra = olderActions()
-    if (extra.length === 0) return firstPage
-    const seen = new Set(firstPage.map((a) => a.id))
-    const merged = [...firstPage]
-    for (const item of extra) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id)
-        merged.push(item)
+  // One keyed effect handles both thread-scope resets and retaining detached
+  // first-page snapshots after older pages have been loaded, avoiding both
+  // multi-effect ordering races and live Solid Query proxy storage.
+  createEffect(
+    () => {
+      const thread = normalizedThread()
+      const data = queryData(query)
+      const firstPage = data ? snapshot(deep(data.actions)) : undefined
+      return { thread, firstPage }
+    },
+    ({ thread, firstPage }) => {
+      if (prevThread !== thread) {
+        prevThread = thread
+        loadGeneration += 1
+        setLoadingOlder(false)
+        setOlderState({
+          thread,
+          actions: [],
+          nextBefore: undefined,
+          hasLoadedOlder: false,
+        })
+        return
       }
+      if (!firstPage || firstPage.length === 0) return
+      setOlderState((prev) => {
+        if (!prev.hasLoadedOlder || prev.thread !== thread) return prev
+        return {
+          ...prev,
+          actions: mergeComputerActions(firstPage, prev.actions),
+        }
+      })
     }
-    return merged
-  })
-
-  const nextBefore = createMemo<string | undefined>(() =>
-    hasLoadedOlder() ? olderNextBefore() : queryData(query)?.nextBefore
   )
 
+  const actions = createMemo<ComputerActionRecord[]>(() => {
+    const firstPage = queryData(query)?.actions ?? []
+    const state = olderState()
+    if (state.thread !== normalizedThread() || state.actions.length === 0) {
+      return firstPage
+    }
+    return mergeComputerActions(firstPage, state.actions)
+  })
+
+  const nextBefore = createMemo<string | undefined>(() => {
+    const state = olderState()
+    if (state.thread === normalizedThread() && state.hasLoadedOlder) {
+      return state.nextBefore
+    }
+    return queryData(query)?.nextBefore
+  })
+
   const loadOlder = async () => {
-    const cursor = untrack(nextBefore)
+    const cursor = untrackedSettled(nextBefore)
     if (!cursor || untrack(loadingOlder)) return
     const gen = loadGeneration
     const currentThread = untrack(normalizedThread)
+    const firstPageBeforeLoad = snapshot(
+      untrackedSettled(() => queryData(query)?.actions) ?? []
+    )
     setLoadingOlder(true)
     try {
       const page = await fetchAllComputerActions({
@@ -398,9 +453,23 @@ export function useChatComputerActions(
         limit: 30,
       })
       if (gen !== loadGeneration) return
-      setOlderActions((prev) => [...prev, ...page.actions])
-      setOlderNextBefore(page.nextBefore)
-      setHasLoadedOlder(true)
+      const latestFirstPage = snapshot(
+        untrackedSettled(() => queryData(query)?.actions) ?? []
+      )
+      setOlderState((prev) => {
+        const prior = prev.thread === currentThread ? prev.actions : []
+        return {
+          thread: currentThread,
+          actions: mergeComputerActions(
+            latestFirstPage,
+            firstPageBeforeLoad,
+            prior,
+            page.actions
+          ),
+          nextBefore: page.nextBefore,
+          hasLoadedOlder: true,
+        }
+      })
     } finally {
       if (gen === loadGeneration) {
         setLoadingOlder(false)

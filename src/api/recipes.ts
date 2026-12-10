@@ -766,7 +766,14 @@ export const ChatCardStatusSchema = z.object({
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
 export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
-  status: z.enum(["pending", "applying", "applied", "dismissed", "superseded"]),
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "started",
+    "dismissed",
+    "superseded",
+  ]),
 })
 export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
 
@@ -815,7 +822,12 @@ export function decideWorkflowAuthoring(
 export function setChatCardStatus(
   userId: string,
   toolCallId: string,
-  body: ChatCardStatus & { appendOnly?: boolean }
+  body: ChatCardStatus & {
+    appendOnly?: boolean
+    kind?: string
+    postId?: string
+    scheduledPostId?: string
+  }
 ): Promise<Result<ChatCardStatusRead>> {
   return fetchDittoAPI(
     `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,

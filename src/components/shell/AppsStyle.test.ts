@@ -136,12 +136,13 @@ describe("Apps tab consolidation", () => {
     expect(githubIndex).toBeLessThan(googleIndex)
   })
 
-  it("keeps chat apps behind their own flag inside the shared tab", () => {
-    expect(appsTab).toContain("useFeature(FLAG_CHAT_CONNECTORS)")
+  it("lists chat apps in the shared tab without a rollout flag", () => {
+    // chat_connectors is retired (always on).
+    expect(appsTab).not.toContain("FLAG_CHAT_CONNECTORS")
     expect(appsTab).toMatch(
-      /const apps: NativeCatalogApp\[\] = chatAppsEnabled\(\)\s*\? chat\.apps\(\)\.map/
+      /const apps: NativeCatalogApp\[\] = chat\.apps\(\)\.map/
     )
-    expect(appsTab).toContain("if (chatAppsEnabled()) chat.retryLists()")
+    expect(appsTab).toContain("chat.retryLists()")
   })
 
   it("drops the separate Connections tab and redirects its deep links", () => {

@@ -4,6 +4,7 @@ import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
 import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { resetSimulatorFlags, setSimulatorFlags } from "./simulatorFlags"
 import {
   handleMockChatSidebar,
   resetMockChatSidebarState,
@@ -621,6 +622,63 @@ describe("mock chat sidebar handler", () => {
     } finally {
       for (const item of previous) item.session.pinned = item.pinned
     }
+  })
+
+  it("drops chat apps whose flags are off from the counts", () => {
+    const providers = () =>
+      (
+        handleMockChatSidebar(`${base}/counts`)!.body as {
+          providers: Array<{ provider: string }>
+        }
+      ).providers.map((row) => row.provider)
+    expect(providers()).toContain("discord")
+    try {
+      setSimulatorFlags({ discord: false })
+      expect(providers()).not.toContain("discord")
+      expect(providers()).toContain("ditto")
+      // telegram / whatsapp / slack / chat_connectors are retired flags
+      // (always on): turning them off changes nothing.
+      setSimulatorFlags({
+        telegram: false,
+        whatsapp: false,
+        slack: false,
+        chat_connectors: false,
+      })
+      expect(providers()).toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+  })
+
+  it("hides a flagged-off chat app from list, unread, item and read too", () => {
+    type Rows = { items: Array<{ id: string; provider: string }> }
+    const providersIn = (path: string) =>
+      (handleMockChatSidebar(path)!.body as Rows).items.map(
+        (item) => item.provider
+      )
+    const discordId = (
+      handleMockChatSidebar(`${base}?provider=discord&limit=1`)!.body as Rows
+    ).items[0]?.id
+    expect(discordId).toBeTruthy()
+    const itemPath = `${base}/items/${encodeURIComponent(discordId!)}`
+    try {
+      setSimulatorFlags({ discord: false })
+      expect(providersIn(`${base}?limit=100`)).not.toContain("discord")
+      expect(providersIn(`${base}/unread?limit=100`)).not.toContain("discord")
+      expect(handleMockChatSidebar(itemPath)?.status).toBe(404)
+      expect(
+        handleMockChatSidebar(`${itemPath}/read`, {
+          method: "POST",
+          body: JSON.stringify({ readToken: "x" }),
+        })?.status
+      ).toBe(404)
+      // Other chat apps are unaffected by one app's flag.
+      expect(providersIn(`${base}?limit=100`)).toContain("slack")
+      expect(providersIn(`${base}?limit=100`)).toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+    expect(handleMockChatSidebar(itemPath)?.status).toBe(200)
   })
 
   it("normalizes providers to backend provider names", () => {

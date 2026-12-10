@@ -222,7 +222,10 @@ interface ChatMessageProps {
   sessionId?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
-  /** Backroom-controlled Gen UI capability for tool-result presentation. */
+  /**
+   * This surface renders Gen UI tool results (the chat feed passes it).
+   * Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /**
    * The saved turn a finalized assistant reply belongs to; offers "Save as
@@ -538,6 +541,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const usesActionSheet = () =>
     usesPhoneLayout() && !props.isOptimistic && !isStreaming()
   const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
+  // The report dialog lives in MessageActions, which only exists while the
+  // sheet is open. A setter function would be treated as an updater, so the
+  // opener is stored by returning it from one.
+  const [reportOpener, setReportOpener] = createSignal<
+    (() => void) | undefined
+  >()
+  const canReportResponse = () =>
+    !props.isUser && !rawProps.hideActions?.feedback && isWritable()
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
   let swallowNextClick = false
@@ -677,6 +688,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       !isAndroidExplicitContentHidden() &&
       getMessageText().trim().length > 0
   )
+
+  // ChatFeed supplies the thread's owning agent ID (activeAgentID() or
+  // MAIN_SESSION_ID) via props.sessionId; respondingAgent is only populated on
+  // @mention turns, so sessionId is the primary artifact owner for image recovery.
+  const artifactOwnerAgentId = () =>
+    props.sessionId ?? props.respondingAgent?.id
 
   const onReply = () => {
     if (!canReply()) return
@@ -983,6 +1000,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               onEdit={onEdit}
               canReply={!utility.inSheet && canReply()}
               onReply={utility.inSheet ? undefined : onReply}
+              reportInMenu={!utility.inSheet}
+              onBindReport={(open) => {
+                setReportOpener(() => open)
+              }}
+              onReportSubmitted={() => setActionSheetOpen(false)}
             />
           </Show>
         </Show>
@@ -1192,6 +1214,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 parts={props.inputParts!}
                                 keyPrefix="in"
                                 genUIEnabled={props.genUIEnabled}
+                                kgID={props.kgID}
+                                agentId={artifactOwnerAgentId()}
                                 feed={feedFor("input")}
                               />
                             }
@@ -1249,6 +1273,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     keyPrefix="out"
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
+                                    kgID={props.kgID}
+                                    agentId={artifactOwnerAgentId()}
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
@@ -1375,6 +1401,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                   <MessagePartsRenderer
                                     parts={props.connectorAttachments!}
                                     keyPrefix="connector-attachments"
+                                    kgID={props.kgID}
+                                    agentId={artifactOwnerAgentId()}
                                   />
                                 </Show>
                               </>
@@ -1478,6 +1506,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.inputParts!}
                         keyPrefix="in"
                         genUIEnabled={props.genUIEnabled}
+                        kgID={props.kgID}
+                        agentId={artifactOwnerAgentId()}
                       />
                     </Show>
                     <Show
@@ -1491,6 +1521,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
+                        kgID={props.kgID}
+                        agentId={artifactOwnerAgentId()}
                         isMessageStreaming={isStreaming()}
                       />
                     </Show>
@@ -1539,6 +1571,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
+                    kgID={props.kgID}
+                    agentId={artifactOwnerAgentId()}
                     isMessageStreaming={isStreaming()}
                     compactAssistant
                     header={
@@ -1578,6 +1612,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           onCopy={copyMessage}
           canReply={canReply()}
           onReply={onReply}
+          canReport={canReportResponse()}
+          onReport={() => reportOpener()?.()}
           text={isAndroidExplicitContentHidden() ? "" : getMessageText()}
         >
           <MessageUtility inSheet />

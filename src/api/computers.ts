@@ -360,6 +360,7 @@ export async function revokeComputerGrant(
 // --- Local computers P3 (DITTO-3259): Live View, Take over / Hand back -----
 
 export const COMPUTER_LIVE_VIEW_SUBPROTOCOL = "ditto-computer-live-v1"
+export const SIMULATOR_LIVE_VIEW_WS_PREFIX = "simulator://computers/live-view/"
 
 export const ComputerLiveViewTokenSchema = z.object({
   token: z.string(),
@@ -408,6 +409,9 @@ export async function mintComputerLiveViewToken(
 }
 
 export function buildComputerLiveViewWSUrl(wsPath: string): string {
+  if (wsPath.startsWith(SIMULATOR_LIVE_VIEW_WS_PREFIX)) {
+    return wsPath
+  }
   const base =
     getAPIBaseURL() ||
     (typeof window !== "undefined" ? window.location.origin : "")

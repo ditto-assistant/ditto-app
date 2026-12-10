@@ -1353,8 +1353,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
   {
     id: "chat-app-discovery",
     covers: ["tool:discover_apps", "result:chat-discovery"],
-    note: "App discovery offer (flag chat_app_discovery).",
-    flags: ["chat_app_discovery"],
+    note: "App discovery offer.",
     items: [
       pair(
         "qa-disc-1",

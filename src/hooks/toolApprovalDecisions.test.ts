@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   approveToolApproval: vi.fn(),
   rejectToolApproval: vi.fn(),
   requestPasskeyApprovalProof: vi.fn(),
+  isBundledDesktopPasskeyUnsupported: vi.fn(() => false),
   refreshNotificationInbox: vi.fn(),
   isNativePlatform: vi.fn(() => false),
   toastSuccess: vi.fn(),
@@ -17,6 +18,9 @@ vi.mock("@/api/toolApprovals", () => ({
 }))
 
 vi.mock("@/api/passkeys", () => ({
+  DESKTOP_PASSKEY_APPROVAL_GUIDANCE:
+    "Approve this purchase on heyditto.ai in your browser.",
+  isBundledDesktopPasskeyUnsupported: mocks.isBundledDesktopPasskeyUnsupported,
   requestPasskeyApprovalProof: mocks.requestPasskeyApprovalProof,
 }))
 
@@ -39,6 +43,7 @@ describe("allowToolApproval passkey support", () => {
   afterEach(() => {
     vi.clearAllMocks()
     mocks.isNativePlatform.mockReturnValue(false)
+    mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(false)
   })
 
   it("runs WebAuthn passkey ceremony and submits passkeyProof when requiresPasskey is set", async () => {
@@ -104,6 +109,18 @@ describe("allowToolApproval passkey support", () => {
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
       "Passkey verification was cancelled."
+    )
+  })
+
+  it("guides packaged desktop users to heyditto.ai in their browser instead of calling WebAuthn", async () => {
+    mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(true)
+
+    const ok = await allowToolApproval("apr-5", { requiresPasskey: true })
+    expect(ok).toBe(false)
+    expect(mocks.requestPasskeyApprovalProof).not.toHaveBeenCalled()
+    expect(mocks.approveToolApproval).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Approve this purchase on heyditto.ai in your browser."
     )
   })
 })

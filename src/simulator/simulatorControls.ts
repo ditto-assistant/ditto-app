@@ -82,6 +82,8 @@ import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "./scenarios/workflowFromChat"
+// Seeds the x-repost-demo connected chats when that scenario is open.
+import "./scenarios/xRepostDemo"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -1661,8 +1663,12 @@ export function installSimulatorControls(
       // A refetch, not a reset: the app's flags change as a rollout would
       // change them, with nothing torn down.
       await queryClient.refetchQueries({ queryKey: ["features"] })
+      // The simulated backend answers other endpoints from the flags too
+      // (discord off drops its seeded chat-app threads from the sidebar),
+      // so refresh everything else as well; a recorder replays setFlags
+      // after the app has already loaded.
       await queryClient.invalidateQueries({
-        queryKey: ["workflow-recommendations"],
+        predicate: (query) => query.queryKey[0] !== "features",
       })
     },
     setDisconnectedApps: async (apps) => {

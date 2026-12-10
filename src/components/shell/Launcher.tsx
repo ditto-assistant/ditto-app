@@ -53,6 +53,8 @@ export default function Launcher(props: {
   onNavigate?: () => void
   /** Where the menu opens: beside the pane, or below it on a phone. */
   placement?: "bottom-start" | "bottom-end" | "right-start"
+  /** Rendered in the phone home bar, where a bottom search dock sits below it. */
+  mobileHome?: boolean
   /** After an app's or client's chats open in the pane: the folded rail
       unfolds it, since the pane is where they show. */
   onDrill?: () => void
@@ -158,7 +160,13 @@ export default function Launcher(props: {
           </span>
         </Show>
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="floating-menu portal-scope launcher">
+      <DropdownMenuContent
+        class={
+          props.mobileHome
+            ? "floating-menu portal-scope launcher is-mobile-home-menu"
+            : "floating-menu portal-scope launcher"
+        }
+      >
         <DropdownMenuGroup class="launcher__group">
           <DropdownMenuLabel class="launcher__heading">
             <T>Apps</T>

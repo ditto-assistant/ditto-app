@@ -26,7 +26,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, flush, Loading, omit } from "solid-js"
+import { createSignal, flush, Loading, omit, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
@@ -87,7 +87,7 @@ vi.mock("@/api/chatAgents", async (importOriginal) => ({
   ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
 
-const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
+const localCards = vi.hoisted(() => ({ codeFollowups: false }))
 const mockPromptAutocomplete = createSignal(false)
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   usePromptAutocomplete: () => mockPromptAutocomplete[0],
@@ -102,17 +102,27 @@ const homePlacement = vi.hoisted(() => ({
 }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
+const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
+const finishedStreamDraftGuardFeature = vi.hoisted(() => ({ enabled: false }))
+const composerSingleSendGuardFeature = vi.hoisted(() => ({ enabled: false }))
+const resolveMockFeature = (key: string) =>
+  key === "code_task_followups"
+    ? localCards.codeFollowups
+    : (key === "chat_placement" && homePlacement.enabled) ||
+      (key === "bittensor_inference" && bittensorInference.enabled) ||
+      (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+      (key === "space_mentions" && spaceMentionsFeature.enabled) ||
+      (key === "composer_scroll_follow" &&
+        composerScrollFollowFeature.enabled) ||
+      (key === "composer_finished_stream_draft_guard" &&
+        finishedStreamDraftGuardFeature.enabled) ||
+      (key === "composer_single_send_guard" &&
+        (composerSingleSendGuardFeature.enabled ||
+          mockComposerSingleSendGuardEnabled[0]()))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () =>
-    key === "code_task_followups"
-      ? localCards.codeFollowups
-      : (key === "gen_ui" && localCards.enabled) ||
-        (key === "chat_placement" && homePlacement.enabled) ||
-        (key === "bittensor_inference" && bittensorInference.enabled) ||
-        (key === "agent_mentions" && agentMentionsFeature.enabled) ||
-        (key === "composer_scroll_follow" &&
-          composerScrollFollowFeature.enabled),
+  useFeature: (key: string) => () => resolveMockFeature(key),
+  useCachedFeature: (key: string) => () => resolveMockFeature(key),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -404,6 +414,7 @@ const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
 const mockCommandProtocolEnabled = createSignal(false)
+const mockComposerSingleSendGuardEnabled = createSignal(false)
 const mockSocketExecuteCommand = vi.fn()
 let mockSocketClientEnabled = true
 const mockSocketClient = {
@@ -1280,7 +1291,10 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   useQueryClient: () => realComposerQueryClient ?? mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
-    const key = options().queryKey
+    // Real @tanstack/solid-query evaluates `options()` inside a tracked
+    // computation. This stub only peeks at `queryKey` once at setup to pick a
+    // canned response, so read it explicitly untracked.
+    const key = untrack(() => options().queryKey)
     const realQuery = realComposerQueries.get(String(key[0]))
     if (realQuery) return realQuery()
     if (key.at(-1) === "mention-preview") {
@@ -1961,7 +1975,6 @@ beforeEach(() => {
   agentThreads.create.mockReset().mockResolvedValue({
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
-  localCards.enabled = false
   localCards.codeFollowups = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
@@ -2076,6 +2089,8 @@ beforeEach(() => {
 
   // Reset mock implementations
   agentMentionsFeature.enabled = false
+  spaceMentionsFeature.enabled = false
+  finishedStreamDraftGuardFeature.enabled = false
   mockSidebarAgents[1]([])
   mockMentionFileItems = []
   mockMentionDataAbsent = false
@@ -5107,6 +5122,101 @@ describe("SendMessage", () => {
       ])
       expect(agentItems[0]?.agent).toEqual(searchAgent)
       expect(agentItems[1]?.agent).toEqual(alphaResearchAgent)
+    })
+
+    it("offers readable spaces on @ when space_mentions is enabled and renders a dismissible scope chip", () => {
+      mockCacheClient.setQueryData(
+        ["accessibleKnowledgeGraphs", "test-user-123"],
+        {
+          knowledgeGraphs: [
+            {
+              alias: "main",
+              kgID: "user_memories_test-user-123",
+              isMain: true,
+              isCompanyMain: false,
+              appID: "",
+              graphSlug: "main",
+              mode: "personal",
+              role: "owner",
+              canRead: true,
+              canWrite: true,
+              name: "Personal Space",
+              owned: true,
+            },
+            {
+              alias: "omniaura/ditto/crm",
+              kgID: "app_crm_owner1",
+              isMain: false,
+              isCompanyMain: false,
+              appID: "crm",
+              graphSlug: "crm",
+              graphPath: "ditto/crm",
+              mode: "company",
+              role: "viewer",
+              canRead: true,
+              canWrite: false,
+              name: "CRM",
+              owned: false,
+              companyID: "comp-1",
+              companySlug: "omniaura",
+            },
+          ],
+        }
+      )
+
+      // Flag off: no spaces offered and no scope chip.
+      spaceMentionsFeature.enabled = false
+      const { unmount } = renderSendMessage()
+      const textareaOff = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textareaOff, {
+        target: { value: "@crm", selectionStart: 4 },
+      })
+      flush()
+      const pickerOff = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(
+        (pickerOff?.items ?? []).some((item) => item.kind === "space")
+      ).toBe(false)
+      expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
+      unmount()
+
+      // Flag on: typing @crm offers CRM space; selecting shows visible scope chip and dismiss removes it.
+      spaceMentionsFeature.enabled = true
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, {
+        target: { value: "@crm", selectionStart: 4 },
+      })
+      flush()
+      const pickerOn = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const spaceItems = (pickerOn?.items ?? []).filter(
+        (item) => item.kind === "space"
+      )
+      expect(spaceItems).toHaveLength(1)
+      expect(spaceItems[0]?.label).toBe("CRM")
+      expect(spaceItems[0]?.contextMention).toEqual({
+        type: "space",
+        id: "omniaura/ditto/crm",
+        token: "@space:omniaura/ditto/crm",
+      })
+
+      pickerOn?.onSelect(spaceItems[0]!)
+      flush()
+      const chip = screen.getByTestId("composer-space-scope-chip")
+      expect(chip.textContent).toContain("CRM")
+      expect(chip.textContent).toContain("@omniaura/ditto/crm")
+      expect(chip.textContent).toContain("Read-only")
+
+      const removeBtn = chip.querySelector(
+        'button[aria-label="Remove space scope"]'
+      ) as HTMLButtonElement
+      expect(removeBtn).toBeTruthy()
+      fireEvent.click(removeBtn)
+      flush()
+      expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
 
     it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
@@ -12557,6 +12667,494 @@ describe("SendMessage", () => {
         expect(unsent()).toEqual([])
         expect(unconfirmed()).toEqual([])
       }, 10_000)
+
+      describe("finished-stream draft guard (composer_finished_stream_draft_guard)", () => {
+        it("never restores an already-sent draft when SSE throws after pair finalization (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Send this exactly once")
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            opts?.onPairID?.("pair-finished-1")
+            throw new Error("network connection lost during teardown")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+              "pair-finished-1"
+            )
+          )
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).toHaveBeenCalledWith("")
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Send this exactly once"
+          )
+          expect(mockInterruptOptimisticMessage).not.toHaveBeenCalled()
+          expect(unsent()).toEqual([])
+          expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+        })
+
+        it("uses the dispatch-time flag snapshot when the flag turns off before an SSE teardown error", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Snapshot flag prompt")
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            opts?.onPairID?.("pair-snapshot-1")
+            // Features refetch disables the flag mid-flight before teardown throws.
+            finishedStreamDraftGuardFeature.enabled = false
+            throw new Error("network connection lost during teardown")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+              "pair-snapshot-1"
+            )
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).toHaveBeenCalledWith("")
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Snapshot flag prompt"
+          )
+          expect(unsent()).toEqual([])
+          expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+        })
+
+        it("preserves legacy restore behavior when composer_finished_stream_draft_guard is off by default", async () => {
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Legacy flag-off prompt")
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            opts?.onPairID?.("pair-legacy-1")
+            throw new Error("network connection lost during teardown")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockSetMessage).toHaveBeenCalledWith(
+              "Legacy flag-off prompt"
+            )
+          )
+        })
+
+        it("never restores an already-sent draft when SSE drops after stream open and the pending row was already settled in the background (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](false)
+          mockMessage[1]("Background stream prompt")
+          // Background stream / refetch already cleared the pending slot, so
+          // interruptOptimisticMessage returns false.
+          mockInterruptOptimisticMessage.mockReturnValue(false)
+          mockPrompt.mockImplementationOnce(async (opts?: any) => {
+            opts?.onOpen?.()
+            throw new Error("Failed to fetch")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Background stream prompt"
+          )
+          expect(unsent()).toEqual([])
+          expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+        })
+
+        it("treats a completed turn in queue.messages.snapshot during grace period as finished without restoring the draft or adding a pending row (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Completed in background snapshot")
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => {
+              emitSocketEvent({
+                type: "queue.messages.snapshot",
+                data: {
+                  items: [
+                    queueRow({
+                      id: "turn-bg-done",
+                      messageID: "turn-bg-done",
+                      clientMessageID: command.payload.clientMessageID,
+                      status: "completed",
+                      content: "Completed in background snapshot",
+                    }),
+                  ],
+                },
+              })
+              throw new Error("Chat command acknowledgement timed out")
+            }
+          )
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Completed in background snapshot"
+          )
+          // Already completed on the server: never add a pending remote row.
+          expect(mockAddCommandMessage).not.toHaveBeenCalled()
+          expect(unsent()).toEqual([])
+          expect(unconfirmed()).toEqual([])
+        })
+
+        it("clears a restored draft when a background-completed turn arrives via queue.messages.snapshot after grace period (flag on)", async () => {
+          vi.useFakeTimers()
+          try {
+            finishedStreamDraftGuardFeature.enabled = true
+            mockCommandProtocolEnabled[1](true)
+            mockMessage[1]("Background snapshot after grace")
+            let clientMessageID = ""
+            mockSocketExecuteCommand.mockImplementationOnce(
+              async (command: { payload: Record<string, unknown> }) => {
+                clientMessageID = String(command.payload.clientMessageID)
+                throw new Error("Chat command acknowledgement timed out")
+              }
+            )
+            renderSendMessage()
+
+            fireEvent.click(screen.getByLabelText("Send message"))
+            await vi.advanceTimersByTimeAsync(50)
+            expect(clientMessageID).not.toBe("")
+
+            // Grace period expires with no frame yet, restoring the draft.
+            await vi.advanceTimersByTimeAsync(4_100)
+            expect(unconfirmed()).toHaveLength(1)
+            expect(mockSetMessage).toHaveBeenLastCalledWith(
+              "Background snapshot after grace"
+            )
+
+            // Reconnect delivers a queue.messages.snapshot showing the turn
+            // already completed in the background.
+            emitSocketEvent({
+              type: "queue.messages.snapshot",
+              data: {
+                items: [
+                  queueRow({
+                    id: "turn-bg-snap-done",
+                    messageID: "turn-bg-snap-done",
+                    clientMessageID,
+                    status: "completed",
+                    content: "Background snapshot after grace",
+                  }),
+                ],
+              },
+            })
+            await vi.advanceTimersByTimeAsync(50)
+
+            expect(mockSetMessage).toHaveBeenLastCalledWith("")
+            expect(mockAddCommandMessage).not.toHaveBeenCalled()
+            expect(toastedWith(toast.info, "sent after all")).toHaveLength(1)
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
+        it("clears retained recovery entry when a background-completed turn arrives via queue cache after grace period (flag on)", async () => {
+          vi.useFakeTimers()
+          try {
+            finishedStreamDraftGuardFeature.enabled = true
+            mockCommandProtocolEnabled[1](true)
+            mockMessage[1]("Retained recovery prompt")
+            let clientMessageID = ""
+            mockSocketExecuteCommand.mockImplementationOnce(
+              async (command: { payload: Record<string, unknown> }) => {
+                clientMessageID = String(command.payload.clientMessageID)
+                throw new Error("Chat command acknowledgement timed out")
+              }
+            )
+            renderSendMessage()
+
+            fireEvent.click(screen.getByLabelText("Send message"))
+            await vi.advanceTimersByTimeAsync(50)
+            expect(clientMessageID).not.toBe("")
+
+            // User starts typing a new draft during the grace period, so when
+            // the grace period expires the unconfirmed prompt is held in the
+            // recovery tray instead of overwriting the composer.
+            mockMessage[1]("New unrelated draft")
+            await vi.advanceTimersByTimeAsync(4_100)
+            expect(unconfirmed()).toHaveLength(1)
+            expect(
+              screen.getByText("Message kept for recovery")
+            ).toBeInTheDocument()
+
+            // Android foreground resume refetches the queue via REST and finds
+            // the turn already completed in the background.
+            mockCacheClient.setQueryData(["chatQueue", "", "main"], {
+              agentID: "main",
+              agentTitle: "",
+              items: [
+                queueRow({
+                  id: "turn-bg-rest-done",
+                  messageID: "turn-bg-rest-done",
+                  clientMessageID,
+                  status: "completed",
+                  content: "Retained recovery prompt",
+                }),
+              ],
+              queuedCount: 0,
+              runningCount: 0,
+              lastActivityAt: "",
+            })
+            await vi.advanceTimersByTimeAsync(50)
+
+            expect(toastedWith(toast.info, "sent after all")).toHaveLength(1)
+            expect(
+              screen.queryByText("Message kept for recovery")
+            ).not.toBeInTheDocument()
+            expect(mockAddCommandMessage).not.toHaveBeenCalled()
+            // The user's newer draft stays untouched.
+            expect(mockMessage[0]()).toBe("New unrelated draft")
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
+        it("reports a failed receipt instead of completed when a background snapshot shows the turn failed (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => {
+              emitSocketEvent({
+                type: "queue.messages.snapshot",
+                data: {
+                  items: [
+                    queueRow({
+                      id: "turn-bg-failed",
+                      messageID: "turn-bg-failed",
+                      clientMessageID: command.payload.clientMessageID,
+                      status: "failed",
+                      content: "Prompt whose generation failed",
+                    }),
+                  ],
+                },
+              })
+              throw new Error("Chat command acknowledgement timed out")
+            }
+          )
+          renderSendMessage()
+
+          const receipt = await requestLivePrompt({
+            text: "Prompt whose generation failed",
+          })
+
+          expect(receipt).toEqual({
+            status: "failed",
+            reason: "The reply failed.",
+            turnID: "turn-bg-failed",
+          })
+          expect(mockAddCommandMessage).not.toHaveBeenCalled()
+          expect(mockSetMessage).toHaveBeenLastCalledWith("")
+          expect(mockMessage[0]()).toBe("")
+        })
+
+        it("skips a held Stop and releases waiting when an accepted turn becomes terminal while waiting for its name (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Held stop prompt")
+          let rejectCommand!: (err: Error) => void
+          let clientMessageID = ""
+          mockSocketExecuteCommand.mockImplementationOnce(
+            (command: { payload: Record<string, unknown> }) => {
+              clientMessageID = String(command.payload.clientMessageID)
+              // Frame proves acceptance before the turn has a server id.
+              emitSocketEvent({
+                type: "message",
+                clientMessageID,
+                status: "queued",
+              })
+              return new Promise((_, reject) => {
+                rejectCommand = reject
+              })
+            }
+          )
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() => expect(clientMessageID).not.toBe(""))
+
+          // User presses Stop while the send is still in flight.
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+
+          // The command ack times out, so the accepted path waits for the
+          // turn's name to carry out the held Stop.
+          rejectCommand(new Error("Chat command acknowledgement timed out"))
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+
+          // The frame that names the turn is already terminal (stream.chat.done).
+          emitSocketEvent({
+            type: "stream.chat.done",
+            clientMessageID,
+            turnID: "turn-named-done",
+          })
+          await new Promise((resolve) => setTimeout(resolve, 40))
+
+          // Never send a cancel command for a turn that already finished.
+          expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          expect(mockSetMessage).not.toHaveBeenCalledWith("Held stop prompt")
+        })
+
+        it("releases waiting state when an already-acked turn is observed terminal after a post-ack throw (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Acked then terminal prompt")
+          let clientMessageID = ""
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => {
+              clientMessageID = String(command.payload.clientMessageID)
+              return {
+                type: "command.ack",
+                data: {
+                  turnID: "turn-acked-terminal",
+                  messageID: "turn-acked-terminal",
+                  disposition: "starting",
+                  message: queueRow({
+                    id: "turn-acked-terminal",
+                    messageID: "turn-acked-terminal",
+                    clientMessageID,
+                    status: "running",
+                    content: "Acked then terminal prompt",
+                  }),
+                },
+              }
+            }
+          )
+          // Simulate a client-side throw right after ack while a reconnect
+          // snapshot already reports the turn completed.
+          mockAddCommandMessage.mockImplementationOnce(() => {
+            emitSocketEvent({
+              type: "queue.messages.snapshot",
+              data: {
+                items: [
+                  queueRow({
+                    id: "turn-acked-terminal",
+                    messageID: "turn-acked-terminal",
+                    clientMessageID,
+                    status: "completed",
+                    content: "Acked then terminal prompt",
+                  }),
+                ],
+              },
+            })
+            throw new Error("post-ack UI throw")
+          })
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(mockRefetchConversationHistory).toHaveBeenCalled()
+          )
+          await waitFor(() =>
+            expect(mockSetThreadWaiting).toHaveBeenLastCalledWith(
+              "main",
+              false,
+              undefined,
+              ""
+            )
+          )
+          expect(mockSetMessage).not.toHaveBeenCalledWith(
+            "Acked then terminal prompt"
+          )
+        })
+
+        it("preserves held Stop handling when an already-acked nonterminal turn throws post-ack (flag on)", async () => {
+          finishedStreamDraftGuardFeature.enabled = true
+          mockCommandProtocolEnabled[1](true)
+          mockMessage[1]("Acked nonterminal stop prompt")
+          let clientMessageID = ""
+          let resolveSubmit!: (value: unknown) => void
+          mockSocketExecuteCommand.mockImplementation(
+            (command: { name: string; payload: Record<string, unknown> }) => {
+              if (command.name === "turn.submit") {
+                clientMessageID = String(command.payload.clientMessageID)
+                return new Promise((resolve) => {
+                  resolveSubmit = resolve
+                })
+              }
+              return Promise.resolve({
+                type: "command.ack",
+                data: {
+                  turnID: String(command.payload.turnID),
+                  messageID: String(command.payload.turnID),
+                  disposition: "canceled",
+                  revision: 2,
+                  message: queueRow({
+                    id: String(command.payload.turnID),
+                    messageID: String(command.payload.turnID),
+                    status: "canceled",
+                  }),
+                },
+              })
+            }
+          )
+          mockAddCommandMessage.mockImplementationOnce(() => {
+            throw new Error("post-ack UI throw before stream finished")
+          })
+          try {
+            renderSendMessage()
+            fireEvent.click(screen.getByLabelText("Send message"))
+            await waitFor(() => expect(clientMessageID).not.toBe(""))
+
+            fireEvent.click(await screen.findByLabelText("Stop generation"))
+            resolveSubmit({
+              type: "command.ack",
+              data: {
+                turnID: "turn-acked-stop-1",
+                messageID: "turn-acked-stop-1",
+                disposition: "starting",
+                message: queueRow({
+                  id: "turn-acked-stop-1",
+                  messageID: "turn-acked-stop-1",
+                  clientMessageID,
+                  status: "running",
+                  content: "Acked nonterminal stop prompt",
+                }),
+              },
+            })
+
+            await waitFor(() =>
+              expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  name: "turn.cancel",
+                  payload: { turnID: "turn-acked-stop-1" },
+                })
+              )
+            )
+            expect(mockSetMessage).not.toHaveBeenCalledWith(
+              "Acked nonterminal stop prompt"
+            )
+          } finally {
+            mockSocketExecuteCommand.mockReset()
+          }
+        })
+      })
     })
 
     it("uses the prompt transport when chat commands are disabled locally", async () => {
@@ -12826,33 +13424,43 @@ describe("SendMessage", () => {
     it("does not touch the composer when stopping a replayed turn", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("already completed prompt")
+      // The turn's frames replay while turn.submit is still unanswered, and
+      // Stop is pressed in that window. Hold the submit ack so the frames and
+      // the Stop land there however long the local card lookup before
+      // dispatch takes.
+      const submitAck = createDeferred<void>()
       mockSocketExecuteCommand.mockImplementation(
-        async (command: {
-          name: string
-          payload: Record<string, unknown>
-        }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-complete",
-            messageID: "turn-command-complete",
-            disposition:
-              command.name === "turn.submit" ? "starting" : "canceled",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-complete",
+        async (command: { name: string; payload: Record<string, unknown> }) => {
+          if (command.name === "turn.submit") await submitAck.promise
+          return {
+            type: "command.ack",
+            data: {
+              turnID: "turn-command-complete",
               messageID: "turn-command-complete",
-              clientMessageID: String(command.payload.clientMessageID ?? ""),
-              content: "already completed prompt",
-              status: command.name === "turn.submit" ? "running" : "canceled",
-            }),
-          },
-        })
+              disposition:
+                command.name === "turn.submit" ? "starting" : "canceled",
+              revision: 1,
+              message: queueRow({
+                id: "turn-command-complete",
+                messageID: "turn-command-complete",
+                clientMessageID: String(command.payload.clientMessageID ?? ""),
+                content: "already completed prompt",
+                status: command.name === "turn.submit" ? "running" : "canceled",
+              }),
+            },
+          }
+        }
       )
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
       await waitFor(() => {
         expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "turn.submit" })
+        )
       })
 
       emitSocketEvent({
@@ -12871,10 +13479,17 @@ describe("SendMessage", () => {
         turnID: "turn-command-complete",
       })
       fireEvent.click(screen.getByLabelText("Stop generation"))
+      submitAck.resolve()
 
       await waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
       })
+      expect(mockSocketExecuteCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          name: "turn.cancel",
+          payload: { turnID: "turn-command-complete" },
+        })
+      )
       expect(mockSetMessage).not.toHaveBeenCalled()
       expect(toast.info).not.toHaveBeenCalled()
     })
@@ -17120,7 +17735,6 @@ describe("local card submission", () => {
     expect(mockPrompt).not.toHaveBeenCalled()
   })
   it("reuses a single optimistic user turn for a settings answer", async () => {
-    localCards.enabled = true
     mockAddOptimisticMessage.mockReturnValue("local-pair")
     renderSendMessage()
     fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
@@ -17137,7 +17751,6 @@ describe("local card submission", () => {
 
 describe("local provider context races", () => {
   it("recovers a consumed prompt and removes its pending row when stopped during lookup", async () => {
-    localCards.enabled = true
     const lookupResult = createDeferred<null>()
     const lookup = vi.fn(() => lookupResult.promise)
     const unregister = registerCardProvider(lookup)
@@ -17175,7 +17788,6 @@ describe("local provider context races", () => {
   })
 
   it("replaces Stop with Send when a newer draft is typed during local lookup", async () => {
-    localCards.enabled = true
     const lookupResult = createDeferred<null>()
     const lookup = vi.fn(() => lookupResult.promise)
     const unregister = registerCardProvider(lookup)
@@ -17206,7 +17818,6 @@ describe("local provider context races", () => {
   it.each(["stop", "workspace"])(
     "does not publish a local answer after %s during lookup",
     async (change) => {
-      localCards.enabled = true
       const deferred = createDeferred<{
         card: NonNullable<ReturnType<typeof settingsCard>>
         text: string
@@ -17422,7 +18033,6 @@ describe("sending from Home without a draft", () => {
     previousSurface = mainSurface()
     // Card lookup is awaited between drawing the row and dispatching, which
     // is the window in which ChatFeed's surface change lands.
-    localCards.enabled = true
   })
   afterEach(() => {
     resetRowMocks()
@@ -17559,5 +18169,581 @@ describe("sending from Home without a draft", () => {
     expect(mockPrompt.mock.calls[0]![0].voiceAgent).toBeFalsy()
     expect(mainSurface()).toBe("chat")
     expect(document.querySelector("[data-failed-submission]")).toBeNull()
+  })
+
+  describe("composer_single_send_guard (Android double-send hardening)", () => {
+    it("blocks concurrent double-submit during open IME composition and ignores held-clear stale text when flag is ON", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = true
+      mockCommandProtocolEnabled[1](true)
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-ime-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-ime-1",
+              turnID: "turn-ime-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, {
+          target: { value: "elaborate on option 3 for me" },
+        })
+        // Simulate Android Gboard keeping the final word in an open composition
+        // where blur() does not emit compositionend synchronously.
+        input.dispatchEvent(new CompositionEvent("compositionstart"))
+        const sendButton = screen.getByLabelText(
+          "Send message"
+        ) as HTMLButtonElement
+        fireEvent.click(sendButton)
+        // Send button is reactively locked while commitComposition is awaiting.
+        expect(sendButton.disabled).toBe(true)
+        // A rapid second tap while commitComposition awaits must be ignored.
+        fireEvent.click(sendButton)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+        // After the first send finishes, composition is still open so the DOM
+        // still displays the sent text under a held clear; tapping Send again
+        // must not dispatch a duplicate message.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(200)
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      } finally {
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps the in-flight entry latch active if the feature flag flips off mid-submission", async () => {
+      vi.useFakeTimers()
+      mockComposerSingleSendGuardEnabled[1](true)
+      mockCommandProtocolEnabled[1](true)
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-latch-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-latch-1",
+              turnID: "turn-latch-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const blurSpy = vi.spyOn(input, "blur")
+        fireEvent.input(input, {
+          target: { value: "Single send while flag flips off" },
+        })
+        // Start an open composition so the first handleSubmit suspends on
+        // await composerField.commitComposition() (150ms timeout) before
+        // submitInFlight is set.
+        input.dispatchEvent(new CompositionEvent("compositionstart"))
+        const sendButton = screen.getByLabelText(
+          "Send message"
+        ) as HTMLButtonElement
+        fireEvent.click(sendButton)
+        expect(sendButton.disabled).toBe(true)
+        expect(blurSpy).toHaveBeenCalledTimes(1)
+
+        // Advance 50ms into the 150ms commit wait, then flip the live feature
+        // flag OFF reactively while the first submit is still suspended
+        // inside commitComposition(). The guarded latch still blocks, so the
+        // Send button must stay disabled to match it.
+        await vi.advanceTimersByTimeAsync(50)
+        mockComposerSingleSendGuardEnabled[1](false)
+        flush()
+        expect(sendButton.disabled).toBe(true)
+
+        // Enter reaches handleSubmit directly with the live flag OFF; the
+        // in-flight guarded latch must block it before
+        // runHandleSubmit/commitComposition() can run a second time.
+        fireEvent.keyDown(input, { key: "Enter" })
+        expect(blurSpy).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(250)
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+        blurSpy.mockRestore()
+      } finally {
+        mockComposerSingleSendGuardEnabled[1](false)
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("blocks overlapping submit if the feature flag flips ON while an unguarded submission is mid-composition", async () => {
+      vi.useFakeTimers()
+      mockComposerSingleSendGuardEnabled[1](false)
+      mockCommandProtocolEnabled[1](true)
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-off-to-on-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-off-to-on-1",
+              turnID: "turn-off-to-on-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const blurSpy = vi.spyOn(input, "blur")
+        fireEvent.input(input, {
+          target: { value: "Single send while flag flips on" },
+        })
+        input.dispatchEvent(new CompositionEvent("compositionstart"))
+        const sendButton = screen.getByLabelText(
+          "Send message"
+        ) as HTMLButtonElement
+        // First submit starts with flag OFF and suspends in commitComposition().
+        fireEvent.click(sendButton)
+        expect(blurSpy).toHaveBeenCalledTimes(1)
+
+        // 50ms later, flip flag ON reactively. The latch now blocks because
+        // an unguarded submission is active, so the Send button must disable
+        // to match it, and Enter must not start a second submit before
+        // commitComposition().
+        await vi.advanceTimersByTimeAsync(50)
+        mockComposerSingleSendGuardEnabled[1](true)
+        flush()
+        expect(sendButton.disabled).toBe(true)
+        fireEvent.keyDown(input, { key: "Enter" })
+        expect(blurSpy).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(250)
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+        blurSpy.mockRestore()
+      } finally {
+        mockComposerSingleSendGuardEnabled[1](false)
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("reuses the same clientMessageID once within TURN_RECONCILE_MS, disposes the prior watcher, and expires the key afterwards", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = true
+      mockCommandProtocolEnabled[1](true)
+      const submittedClientIDs: string[] = []
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        if (command.name !== "turn.submit") {
+          return {
+            type: "command.ack",
+            commandID: command.commandID,
+            commandName: command.name,
+            result: {},
+          }
+        }
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        submittedClientIDs.push(payload.clientMessageID)
+        if (submittedClientIDs.length <= 2) {
+          throw new Error("Chat command acknowledgement timed out")
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-retry-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-retry-1",
+              turnID: "turn-retry-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, {
+          target: { value: "Check my schedule for tomorrow" },
+        })
+        // Attempt 1: unknown outcome restores draft and arms one resend key.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+        expect(mockMessage[0]()).toBe("Check my schedule for tomorrow")
+
+        // Attempt 2 within TURN_RECONCILE_MS reuses the original key once and
+        // disposes attempt 1's watcher. When attempt 2 also gets an unknown
+        // outcome, it does not re-arm the same key into a loop.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(submittedClientIDs).toHaveLength(2)
+        expect(submittedClientIDs[1]).toBe(submittedClientIDs[0])
+
+        // Attempt 3 gets a fresh key instead of looping forever on the old one.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(100)
+        expect(submittedClientIDs).toHaveLength(3)
+        expect(submittedClientIDs[2]).not.toBe(submittedClientIDs[1])
+      } finally {
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("suppresses stale held-Stop side effects from attempt 1 after a matching resend disposes its watch", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = true
+      mockCommandProtocolEnabled[1](true)
+      const submittedClientIDs: string[] = []
+      let failAttempt1!: (error: unknown) => void
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        if (command.name !== "turn.submit") {
+          return {
+            type: "command.ack",
+            commandID: command.commandID,
+            commandName: command.name,
+            result: {},
+          }
+        }
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        submittedClientIDs.push(payload.clientMessageID)
+        if (submittedClientIDs.length === 1) {
+          return new Promise((_resolve, reject) => {
+            failAttempt1 = reject
+          })
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-held-stop-resend-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-held-stop-resend-1",
+              turnID: "turn-held-stop-resend-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, {
+          target: { value: "Held stop superseded by resend" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(20)
+        expect(submittedClientIDs).toHaveLength(1)
+
+        // Press Stop during attempt 1 so it holds a Stop for the reconcile wait,
+        // then time out the ack so attempt 1 enters the unknown-outcome path.
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        failAttempt1(new Error("Chat command acknowledgement timed out"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+        expect(mockMessage[0]()).toBe("Held stop superseded by resend")
+
+        // Resend the restored unchanged draft: reuses the clientMessageID and
+        // disposes attempt 1's watch (marking it superseded).
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(100)
+        expect(submittedClientIDs).toHaveLength(2)
+        expect(submittedClientIDs[1]).toBe(submittedClientIDs[0])
+
+        // Advance well past TURN_RECONCILE_MS: attempt 1's superseded watch must
+        // not fire carryOutHeldStop or show a stale toast.
+        await vi.advanceTimersByTimeAsync(65_000)
+        expect(toast.info).not.toHaveBeenCalledWith(
+          "Couldn't stop the response yet. Press Stop once it starts."
+        )
+      } finally {
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("expires the unconfirmed resend key after TURN_RECONCILE_MS with no confirmation", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = true
+      mockCommandProtocolEnabled[1](true)
+      const submittedClientIDs: string[] = []
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        if (command.name !== "turn.submit") {
+          return {
+            type: "command.ack",
+            commandID: command.commandID,
+            commandName: command.name,
+            result: {},
+          }
+        }
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        submittedClientIDs.push(payload.clientMessageID)
+        if (submittedClientIDs.length === 1) {
+          throw new Error("Chat command acknowledgement timed out")
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-expired-1",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-expired-1",
+              turnID: "turn-expired-1",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, {
+          target: { value: "Expired reconcile window message" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+        // Advance past TURN_RECONCILE_MS: the resend key expires cleanly.
+        await vi.advanceTimersByTimeAsync(65_000)
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(100)
+        expect(submittedClientIDs).toHaveLength(2)
+        expect(submittedClientIDs[1]).not.toBe(submittedClientIDs[0])
+      } finally {
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("issues a fresh clientMessageID when the restored unconfirmed draft is edited before resending", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = true
+      mockCommandProtocolEnabled[1](true)
+      const submittedClientIDs: string[] = []
+      mockSocketExecuteCommand.mockImplementation(async (command) => {
+        if (command.name !== "turn.submit") {
+          return {
+            type: "command.ack",
+            commandID: command.commandID,
+            commandName: command.name,
+            result: {},
+          }
+        }
+        const payload = command.payload as {
+          clientMessageID: string
+          content: string
+        }
+        submittedClientIDs.push(payload.clientMessageID)
+        if (submittedClientIDs.length === 1) {
+          throw new Error("Chat command acknowledgement timed out")
+        }
+        return {
+          type: "command.ack",
+          commandID: command.commandID,
+          commandName: command.name,
+          clientMessageID: payload.clientMessageID,
+          result: {
+            turnID: "turn-retry-2",
+            disposition: "starting",
+            message: {
+              type: "message",
+              id: "turn-retry-2",
+              turnID: "turn-retry-2",
+              clientMessageID: payload.clientMessageID,
+              status: "running",
+              content: payload.content,
+            },
+          },
+        }
+      })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, {
+          target: { value: "Second unconfirmed draft" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+        expect(mockMessage[0]()).toBe("Second unconfirmed draft")
+        fireEvent.input(input, {
+          target: { value: "Second unconfirmed draft edited" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(100)
+        expect(submittedClientIDs).toHaveLength(2)
+        expect(submittedClientIDs[1]).not.toBe(submittedClientIDs[0])
+      } finally {
+        composerSingleSendGuardFeature.enabled = false
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps legacy behavior when composer_single_send_guard is OFF by default", async () => {
+      vi.useFakeTimers()
+      composerSingleSendGuardFeature.enabled = false
+      mockCommandProtocolEnabled[1](true)
+      const submittedClientIDs: string[] = []
+      mockSocketExecuteCommand
+        .mockImplementationOnce(async (command) => {
+          submittedClientIDs.push(
+            (command.payload as { clientMessageID: string }).clientMessageID
+          )
+          throw new Error("Chat command acknowledgement timed out")
+        })
+        .mockImplementationOnce(async (command) => {
+          const payload = command.payload as {
+            clientMessageID: string
+            content: string
+          }
+          submittedClientIDs.push(payload.clientMessageID)
+          return {
+            type: "command.ack",
+            commandID: command.commandID,
+            commandName: command.name,
+            clientMessageID: payload.clientMessageID,
+            result: {
+              turnID: "turn-off-1",
+              disposition: "starting",
+              message: {
+                type: "message",
+                id: "turn-off-1",
+                turnID: "turn-off-1",
+                clientMessageID: payload.clientMessageID,
+                status: "running",
+                content: payload.content,
+              },
+            },
+          }
+        })
+      try {
+        renderSendMessage()
+        const input = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(input, { target: { value: "Flag off message" } })
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.advanceTimersByTimeAsync(100)
+        expect(submittedClientIDs).toHaveLength(2)
+        expect(submittedClientIDs[1]).not.toBe(submittedClientIDs[0])
+      } finally {
+        mockSocketExecuteCommand.mockReset()
+        vi.useRealTimers()
+      }
+    })
+  })
+})
+
+describe("Solid 2 reactivity hygiene (DITTO-3703)", () => {
+  it("emits zero STRICT_READ_UNTRACKED diagnostics across mount, Code mode, account switch, and unmount", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const view = renderSendMessage()
+      requestCode()
+      flush()
+      mockAccountStateVersion[1]((version) => version + 1)
+      flush()
+      setMainSurface("chat")
+      flush()
+      view.unmount()
+
+      const strictReadWarnings = warnSpy.mock.calls.filter(
+        (args) =>
+          typeof args[0] === "string" &&
+          args[0].includes("STRICT_READ_UNTRACKED")
+      )
+      expect(strictReadWarnings).toEqual([])
+    } finally {
+      setMainSurface("chat")
+      warnSpy.mockRestore()
+    }
   })
 })

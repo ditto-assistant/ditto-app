@@ -50,6 +50,26 @@ class Checks(unittest.TestCase):
         self.assertEqual(qa.voice_overlaps(tl, {"a": 2.0, "b": 1.0}), [])
         self.assertEqual(qa.voice_overlaps(tl, {"a": 3.0, "b": 1.0}), [{"line": "b", "after": "a", "bySec": 0.5}])
 
+    def test_scene_renders_flag_official_brand_assets(self):
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            for scene, events in {
+                "pay": [{"t": 0.0, "type": "url", "data": "app.example.com/"},
+                        {"t": 1.234, "type": "render", "data": {"kind": "stripe-checkout", "brandAssets": "none"}}],
+                "alert": [{"t": 0.5, "type": "render", "data": {"kind": "slack-message", "brandAssets": "official"}}],
+                "unused": [{"t": 0.0, "type": "render", "data": {"kind": "gmail-inbox", "brandAssets": "official"}}],
+            }.items():
+                (work / "rec" / scene).mkdir(parents=True)
+                (work / "rec" / scene / "events.json").write_text(json.dumps(events))
+            tl = [{"scene": "pay", "start": 0.0}, {"scene": "alert", "start": 3.0}]
+            renders = qa.scene_renders(work, tl)
+            self.assertEqual(renders, [
+                {"scene": "pay", "t": 1.23, "kind": "stripe-checkout", "brandAssets": "none"},
+                {"scene": "alert", "t": 0.5, "kind": "slack-message", "brandAssets": "official"},
+            ])
+            # Without a timeline, every recorded scene counts.
+            self.assertEqual(len(qa.scene_renders(work, None)), 3)
+
 
 class Report(unittest.TestCase):
     def test_missing_cut_exits_2(self):
@@ -80,6 +100,7 @@ class Report(unittest.TestCase):
             self.assertIn("not checked", r["overlaps"][0]["issue"])
             self.assertLess(r["lufs"], -20)  # a quiet tone: out of spec, so no pass
             self.assertFalse(r["pass"])
+            self.assertEqual((r["renders"], r["brandReview"], r["needsHumanReview"]), ([], [], False))
 
     def test_silent_master_writes_valid_json(self):
         with tempfile.TemporaryDirectory() as d:

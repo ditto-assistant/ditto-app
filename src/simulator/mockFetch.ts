@@ -67,10 +67,10 @@ const simulatorProfileUploadResponse = () => ({
   username: "mayarivera",
   avatarURL: setSimulatorProfileAvatarUploaded(),
   profileDescription:
-    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+    "Product designer using Ditto to keep research, decisions and design work connected.",
   profileLinks: [
     { title: "Website", url: "https://heyditto.ai" },
-    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+    { title: "Portfolio", url: "https://example.com/portfolio" },
   ],
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,

@@ -11,11 +11,38 @@
  * places it 1:1 inside a browser window on a 1920x1080 canvas.
  */
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 
 export const VIEWPORT = { width: 1600, height: 900 }
+
+/**
+ * VIDEO_ENGINE_ACTION_TIMEOUT_MS bounds every Playwright action and wait in a
+ * recording (Playwright's default is 30 s). A drift dry run sets it low, so a
+ * locator that no longer matches fails fast instead of stalling the job.
+ */
+export function actionTimeout(env: Record<string, string | undefined> = process.env): number | undefined {
+  const n = Number(env.VIDEO_ENGINE_ACTION_TIMEOUT_MS)
+  return Number.isInteger(n) && n > 0 && n <= 600_000 ? n : undefined
+}
+
+/** The file a scene writes when one of its targets cannot be acted on. */
+export const LOCATOR_FAILURE_FILE = "locator-failure.json"
+
+/**
+ * What `video-engine record` reports for a target that failed: the scene,
+ * the Scene action, the locator as Playwright prints it and the first line of
+ * the error.
+ */
+export interface LocatorFailure {
+  scene: string
+  action: string
+  locator: string
+  message: string
+}
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Scene.upload allocates the file whole; scene-compile keeps the same cap. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 const CURSOR_INIT = () => {
   if (window.top !== window) return
@@ -99,6 +126,8 @@ export async function launch(): Promise<{ browser: Browser; ctx: BrowserContext;
  */
 export async function newContext(browser: Browser): Promise<BrowserContext> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: "dark" })
+  const timeout = actionTimeout()
+  if (timeout) ctx.setDefaultTimeout(timeout)
   // Local only. Fonts are the one exception, for the third-party renders.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost|fonts\.(googleapis|gstatic)\.com)/, (r) => r.abort())
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
@@ -154,8 +183,9 @@ export function addressFor(route: string, base = SIM_URL): string {
  * The simulator control ops (docs/architecture/video-studio-bridge.md). A
  * generated simulator exposes them on `window.__dittoSim`; Ditto's own
  * simulator has `window.__dittoSimulator`, whose methods are called by name
- * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame), with
- * `args.params` spread positionally when it is an array.
+ * (or `override` -> setEndpointOverride, `emit` -> emitChatFrame). On both,
+ * `args.params` is spread positionally when it is an array, so a two-argument
+ * op such as `override(matcher, response)` can be called.
  */
 export const SIM_OPS = ["scenario", "setFlags", "override", "clock", "latency", "emit"] as const
 export type SimOp = (typeof SIM_OPS)[number]
@@ -334,6 +364,68 @@ export function pathOf(url: string): string | null {
   }
 }
 
+/**
+ * What a scene's `flags` event records: the simulator's flag state when the
+ * scene started. `flags` are the flags set by hand (`__dittoSim.state().flags`),
+ * `effective` the full effective map when the simulator knows its registry,
+ * and `defaultOn` what an unlisted flag reads as (sim-runtime: on). `api` is
+ * null when the page has no control API, so nothing was captured.
+ */
+export interface SimFlagCapture {
+  api: "__dittoSim" | "__dittoSimulator" | null
+  flags: Record<string, boolean> | null
+  effective: Record<string, boolean> | null
+  defaultOn: boolean
+}
+
+export async function captureSimFlags(page: Page): Promise<SimFlagCapture> {
+  try {
+    return await page.evaluate(async () => {
+      const bools = (v: unknown): Record<string, boolean> | null => {
+        if (!v || typeof v !== "object" || Array.isArray(v)) return null
+        const out: Record<string, boolean> = {}
+        for (const [k, b] of Object.entries(v)) if (typeof b === "boolean") out[k] = b
+        return out
+      }
+      const w = window as any
+      const sim = w.__dittoSim
+      if (sim && typeof sim.state === "function") {
+        const st = await sim.state()
+        return {
+          api: "__dittoSim" as const,
+          flags: bools(st?.flags),
+          effective: bools(st?.flagsEffective),
+          defaultOn: st?.flagsDefault !== false,
+        }
+      }
+      return { api: w.__dittoSimulator ? ("__dittoSimulator" as const) : null, flags: null, effective: null, defaultOn: true }
+    })
+  } catch {
+    return { api: null, flags: null, effective: null, defaultOn: true }
+  }
+}
+
+/** Where a simulator serves third-party renders (`@heyditto/sim-runtime/render`). */
+export const RENDER_ROUTE_PREFIX = "/__ditto_sim/render/"
+
+/**
+ * The third-party render a URL shows, or null. `brandAssets` is "official"
+ * only when the URL asked for real brand marks; `qa` flags those cuts for
+ * human review.
+ */
+export function renderOf(url: string): { kind: string; brandAssets: "none" | "official" } | null {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  if (!u.pathname.startsWith(RENDER_ROUTE_PREFIX)) return null
+  const kind = u.pathname.slice(RENDER_ROUTE_PREFIX.length).replace(/\/$/, "")
+  if (!kind) return null
+  return { kind, brandAssets: u.searchParams.get("brandAssets") === "official" ? "official" : "none" }
+}
+
 export class Scene {
   frames: { ts: number; file: string }[] = []
   events: { t: number; type: string; data?: unknown }[] = []
@@ -342,6 +434,7 @@ export class Scene {
   private cdp: any
   private pending: Promise<unknown>[] = []
   private lastPath: string | null = null
+  private lastRender: string | null = null
   private quietNav = false
   private onNav?: (frame: unknown) => void
   readonly dir: string
@@ -350,7 +443,12 @@ export class Scene {
     this.dir = `${workDir}/rec/${name}`
   }
 
-  /** Cue for build.py: click | key | paste | send | success | card | answer | message | url */
+  /**
+   * Cue for build.py: click | key | paste | send | success | card | answer |
+   * message | url. `cursor` ({x, y, ms, box?}) and `focus` ({box}) carry
+   * viewport positions for `video-engine reframe`. `render` ({kind,
+   * brandAssets}) marks a third-party render on screen, for `qa`.
+   */
   ev(type: string, data?: unknown) {
     this.events.push({ t: Date.now() / 1000 - this.t0, type, data })
   }
@@ -371,8 +469,20 @@ export class Scene {
     await this.page.evaluate(() => (window as any).__cur?.install())
     await sleep(150)
     this.t0 = this.frames[0]?.ts ?? Date.now() / 1000
+    // The flag state this scene was recorded with, for qa's flagAudit.
+    this.events.push({ t: 0, type: "flags", data: await captureSimFlags(this.page) })
     this.ev("url", url)
+    this.noteRender(this.page.url())
     this.followAddressBar()
+  }
+
+  /** Logs a `render` event when the page moves onto (another) render. */
+  private noteRender(url: string) {
+    const r = renderOf(url)
+    const key = r ? `${r.kind}:${r.brandAssets}` : null
+    if (key === this.lastRender) return
+    this.lastRender = key
+    if (r) this.ev("render", r)
   }
 
   /**
@@ -386,6 +496,7 @@ export class Scene {
     this.onNav = (frame) => {
       if (frame !== this.page.mainFrame() || this.quietNav) return
       const url = (frame as { url(): string }).url()
+      this.noteRender(url)
       const p = pathOf(url)
       if (p === null || p === this.lastPath) return
       this.lastPath = p
@@ -407,6 +518,7 @@ export class Scene {
     }
     this.lastPath = pathOf(this.page.url())
     this.ev("url", show ?? addressFor(route))
+    this.noteRender(this.page.url())
   }
 
   async stop() {
@@ -421,8 +533,37 @@ export class Scene {
     console.log(`${this.name}: ${this.frames.length} frames, ${(end - this.t0).toFixed(2)}s`)
   }
 
+  /**
+   * Runs one action on a locator. When it throws (the target is gone,
+   * hidden or renamed), the scene writes rec/<scene>/locator-failure.json
+   * before the error ends the recording, so `video-engine record` can name
+   * the locator that rotted.
+   */
+  private async acting<T>(action: string, target: Locator, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (e) {
+      const failure: LocatorFailure = {
+        scene: this.name,
+        action,
+        locator: String(target),
+        message: (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 300),
+      }
+      try {
+        writeFileSync(`${this.dir}/${LOCATOR_FAILURE_FILE}`, JSON.stringify(failure))
+      } catch {}
+      throw e
+    }
+  }
+
   async moveTo(target: Locator | { x: number; y: number }, ms = 650) {
+    if (!("x" in target)) return this.acting("moveTo", target, () => this.moveToXY(target, ms))
+    return this.moveToXY(target, ms)
+  }
+
+  private async moveToXY(target: Locator | { x: number; y: number }, ms: number) {
     let x: number, y: number
+    let box: { x: number; y: number; w: number; h: number } | undefined
     if ("x" in target) ({ x, y } = target)
     else {
       await target.scrollIntoViewIfNeeded()
@@ -430,7 +571,11 @@ export class Scene {
       if (!b) throw new Error(`moveTo: ${target} has no box (hidden or detached)`)
       x = b.x + b.width / 2
       y = b.y + b.height / 2
+      box = { x: b.x, y: b.y, w: b.width, h: b.height }
     }
+    // Where the cursor is going and what it points at, in viewport pixels:
+    // `video-engine reframe` keeps both in a narrow crop.
+    this.ev("cursor", { x, y, ms, ...(box ? { box } : {}) })
     await this.page.evaluate(([x, y, ms]) => (window as any).__cur.move(x, y, ms), [x, y, ms] as const)
   }
 
@@ -439,7 +584,7 @@ export class Scene {
     await sleep(pause)
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
-    await target.click()
+    await this.acting("click", target, () => target.click())
   }
 
   /**
@@ -451,11 +596,59 @@ export class Scene {
     await sleep(pause)
     await this.page.evaluate(() => (window as any).__cur.press())
     this.ev("click")
-    await target.selectOption({ label: option })
+    await this.acting("select", target, () => target.selectOption({ label: option }))
+  }
+
+  /**
+   * Picks a file the way a person does: the cursor moves to `target` (the
+   * control that opens the file chooser) and clicks it, and the chooser is
+   * answered with a generated file. Headless Chromium draws no chooser. The
+   * file is `sizeBytes` zero bytes (default 0, at most 50 MiB) under `name`; no path is read,
+   * so a scene cannot pull a file off the Mac.
+   */
+  async upload(
+    target: Locator,
+    file: { name: string; mimeType?: string; sizeBytes?: number },
+    ms = 650,
+    pause = 140,
+  ) {
+    // The buffer is allocated whole; scene-compile caps it the same way, this
+    // covers a hand-written scene.
+    const size = file.sizeBytes ?? 0
+    if (!Number.isInteger(size) || size < 0 || size > MAX_UPLOAD_BYTES)
+      throw new Error(`upload: sizeBytes must be a whole number from 0 to ${MAX_UPLOAD_BYTES} (50 MiB)`)
+    await this.moveTo(target, ms)
+    await sleep(pause)
+    await this.page.evaluate(() => (window as any).__cur.press())
+    this.ev("click")
+    // A click that opens no file chooser fails the step in 10 s with a clear
+    // message instead of hanging until the job's time limit.
+    const [chooser] = await Promise.all([
+      this.page.waitForEvent("filechooser", { timeout: 10_000 }).catch((e: unknown) => {
+        // Only a timeout means "no chooser"; a closed page or browser keeps
+        // its own error.
+        if (e instanceof Error && e.name === "TimeoutError")
+          throw new Error("upload: the click did not open a file chooser within 10 s")
+        throw e
+      }),
+      target.click(),
+    ])
+    await chooser.setFiles({
+      name: file.name,
+      mimeType: file.mimeType ?? "application/octet-stream",
+      buffer: Buffer.alloc(size),
+    })
   }
 
   /** Real keystrokes with human jitter; each one is a key sound. */
   async type(text: string, min = 40, max = 95) {
+    const box = await this.page.evaluate(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const r = el.getBoundingClientRect()
+      return r.width && r.height ? { x: r.x, y: r.y, w: r.width, h: r.height } : null
+    })
+    if (box) this.ev("focus", { box })
     for (const ch of text) {
       await this.page.keyboard.type(ch)
       this.ev("key", ch)

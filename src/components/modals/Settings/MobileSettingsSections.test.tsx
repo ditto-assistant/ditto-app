@@ -123,7 +123,10 @@ describe("mobile Settings section picker", () => {
         .filter((row) => row.getAttribute("aria-checked") === "true")
     ).toEqual([general])
     // One row per page, not per tab.
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(13)
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(14)
+    expect(
+      screen.getByRole("menuitemradio", { name: "On this computer" })
+    ).toBeVisible()
     expect(screen.queryByRole("menuitemradio", { name: "Keyboard" })).toBeNull()
     // Choosing the page the active tab already sits on does not navigate.
     await waitFor(() => expect(general).toHaveFocus())
@@ -186,22 +189,26 @@ describe("mobile Settings section picker", () => {
     await waitFor(() => expect(first).toHaveFocus())
     const account = screen.getByRole("menuitemradio", { name: "Account" })
     expect(account).toHaveAttribute("aria-checked", "true")
-    // With Apps on, Connectors opens on Apps; gated off, it opens on MCP
-    // servers instead, so the Apps-backed row is removed.
+    // A page whose entry goes away (here Connectors, dropped by hand: no
+    // retained page is behind a flag on the web any more) loses its row.
     const appsConnectors = screen.getByRole("menuitemradio", {
       name: "Connectors",
     })
     expect(appsConnectors).toBeVisible()
     setItems(
-      visibleSettingsTabItems(() => false).map((item) =>
-        item.id === "general" ? { ...item, label: msg("Zebra account") } : item
-      )
+      visibleSettingsTabItems(() => false)
+        .filter((item) => item.id !== "apps")
+        .map((item) =>
+          item.id === "general"
+            ? { ...item, label: msg("Zebra account") }
+            : item
+        )
     )
     flush()
     expect(appsConnectors).not.toBeInTheDocument()
-    expect(screen.getByRole("menuitemradio", { name: "Connectors" })).not.toBe(
-      appsConnectors
-    )
+    expect(
+      screen.queryByRole("menuitemradio", { name: "Connectors" })
+    ).toBeNull()
     expect(screen.getByRole("menuitemradio", { name: "Zebra account" })).toBe(
       account
     )

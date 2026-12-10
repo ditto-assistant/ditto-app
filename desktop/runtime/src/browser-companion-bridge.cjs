@@ -1,5 +1,6 @@
 "use strict";
 
+const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -23,6 +24,10 @@ const {
 // CWS developer account (see docs/ditto-companion-chrome-web-store.md).
 // Remains empty until CWS upload; developers/QA can configure a local unpacked ID
 // via DITTO_COMPANION_EXTENSION_ID or the Local Browser drawer.
+// TODO(DITTO-3656): When pinning PUBLISHED_COMPANION_EXTENSION_ID here, also
+// tighten `frame-ancestors 'self' chrome-extension:` in firebase.json,
+// firebase.v2.json, and public/_headers to
+// `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>`.
 const PUBLISHED_COMPANION_EXTENSION_ID = "";
 
 const COMPANION_DIRNAME = "companion";
@@ -49,6 +54,36 @@ function safeLstat(filePath) {
   }
 }
 
+const WINDOWS_NATIVE_MESSAGING_REG_KEYS = Object.freeze([
+  `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\Vivaldi\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+]);
+
+function execReg(args, execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl("reg.exe", args, { windowsHide: true, timeout: 5_000 }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+function queryRegDefaultValue(regKey, execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl(
+      "reg.exe",
+      ["query", regKey, "/ve"],
+      { windowsHide: true, timeout: 5_000 },
+      (err, stdout = "") => {
+        if (err) return resolve("");
+        const match = String(stdout).match(/REG_SZ\s+([^\r\n]+)/i);
+        resolve(match ? match[1].trim() : "");
+      },
+    );
+  });
+}
+
 function writeFileAtomic(filePath, content, mode = 0o600) {
   const existing = safeLstat(filePath);
   if (existing && existing.isSymbolicLink()) {
@@ -56,7 +91,11 @@ function writeFileAtomic(filePath, content, mode = 0o600) {
   }
   const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(tmp, content, { mode });
-  fs.chmodSync(tmp, mode);
+  try {
+    fs.chmodSync(tmp, mode);
+  } catch {
+    // POSIX permissions ignored on Windows.
+  }
   fs.renameSync(tmp, filePath);
 }
 
@@ -78,7 +117,12 @@ function ensureSafeDirSync(dirPath) {
   }
   const realParent = fs.realpathSync(path.dirname(resolved));
   const realDir = fs.realpathSync(resolved);
-  if (realDir !== path.join(realParent, path.basename(resolved))) {
+  const expected = path.join(realParent, path.basename(resolved));
+  const matches =
+    process.platform === "win32"
+      ? realDir.toLowerCase() === expected.toLowerCase()
+      : realDir === expected;
+  if (!matches) {
     throw new Error(`Refusing symlinked directory path: ${resolved}`);
   }
   return realDir;
@@ -134,6 +178,8 @@ class BrowserCompanionBridge {
     socketPath = "",
     isRevoked = () => false,
     now = () => new Date(),
+    platform = process.platform,
+    execFile: execFileImpl = execFile,
   } = {}) {
     if (!runtime) {
       throw new Error("BrowserCompanionBridge requires a BrowserRuntime instance.");
@@ -160,6 +206,8 @@ class BrowserCompanionBridge {
     this.customSocketPath = socketPath;
     this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.now = typeof now === "function" ? now : () => new Date();
+    this._platform = platform;
+    this._execFile = typeof execFileImpl === "function" ? execFileImpl : execFile;
 
     this.companionDir = path.join(this.userDataDir, COMPANION_DIRNAME);
     this.settingsPath = path.join(this.companionDir, PERSISTED_SETTINGS_FILENAME);
@@ -941,11 +989,13 @@ class BrowserCompanionBridge {
 
     const launcherPath = path.join(companionDir, HOST_LAUNCHER_FILENAME);
     if (process.platform === "win32") {
+      const escapeCmd = (v) => String(v).replaceAll("%", "%%");
       const lines = [
         "@echo off",
+        "setlocal",
         ...(this.isElectron ? ["set ELECTRON_RUN_AS_NODE=1"] : []),
-        `set "DITTO_COMPANION_CONFIG=${hostConfigPath}"`,
-        `"${this.execPath}" "${hostScriptDest}" %*`,
+        `set "DITTO_COMPANION_CONFIG=${escapeCmd(hostConfigPath)}"`,
+        `"${escapeCmd(this.execPath)}" "${escapeCmd(hostScriptDest)}" %*`,
       ];
       writeFileAtomic(launcherPath, `${lines.join("\r\n")}\r\n`, 0o700);
     } else {
@@ -970,6 +1020,25 @@ class BrowserCompanionBridge {
     };
     writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
 
+    // On Windows, Chromium browsers look up Native Messaging hosts via HKCU Registry keys.
+    if (this._platform === "win32") {
+      const regResults = await Promise.all(
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map((regKey) =>
+          execReg(
+            ["add", regKey, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"],
+            this._execFile,
+          ),
+        ),
+      );
+      if (regResults.some((ok) => !ok)) {
+        const err = new Error(
+          "Could not write Windows Native Messaging registry keys.",
+        );
+        err.code = "registry_register_failed";
+        throw err;
+      }
+    }
+
     this.runtime.registerExtensionBridge?.(this);
     this._invalidateProfileCache();
     this._recordAudit("local_browser_companion_register", "succeeded", {
@@ -986,9 +1055,34 @@ class BrowserCompanionBridge {
    */
   async unregisterNativeHost({ clearCustomExtensionId = false } = {}) {
     const manifestPath = this.getNativeManifestPath();
+    let registeredManifestPath = manifestPath;
+    try {
+      registeredManifestPath = path.join(
+        fs.realpathSync(this.runtime.getProfileDir()),
+        NATIVE_HOSTS_DIRNAME,
+        NATIVE_MANIFEST_FILENAME,
+      );
+    } catch {
+      // Keep the unresolved path if the profile directory is unavailable.
+    }
     const manifestStat = safeLstat(manifestPath);
     if (manifestStat && !manifestStat.isSymbolicLink()) {
       await fsp.rm(manifestPath, { force: true }).catch(() => {});
+    }
+    if (this._platform === "win32") {
+      const ownedPaths = new Set([
+        manifestPath.toLowerCase(),
+        registeredManifestPath.toLowerCase(),
+      ]);
+      await Promise.all(
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map(async (regKey) => {
+          const current = await queryRegDefaultValue(regKey, this._execFile);
+          if (!current || !ownedPaths.has(current.toLowerCase())) {
+            return;
+          }
+          await execReg(["delete", regKey, "/f"], this._execFile);
+        }),
+      );
     }
 
     await this._closeSocketServer();

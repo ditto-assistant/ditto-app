@@ -6,7 +6,6 @@ import {
   Terminal,
 } from "@/components/shell/AppIcons"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
-import { FLAG_MULTI_HARNESS } from "@/api/features"
 import type { LLMModel } from "@/api/services"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -14,7 +13,6 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
-import { useFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { msg, T, useT } from "@/i18n"
@@ -187,7 +185,6 @@ export function CodeComposerHarness(props: {
   const uid = () => user()?.uid ?? ""
   const dittoCode = useDittoCodeSettings()
   const savedKeys = useSavedKeys()
-  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
 
   const [open, setOpen] = createSignal(false)
   const sheetId = createUniqueId()
@@ -204,11 +201,8 @@ export function CodeComposerHarness(props: {
 
   const runtime = () => codeRuntime(uid())
   const defaultHarnessId = () =>
-    multiHarness()
-      ? harnessOption(dittoCode.harness || HARNESS_DITTO_CODE).id
-      : HARNESS_DITTO_CODE
+    harnessOption(dittoCode.harness || HARNESS_DITTO_CODE).id
   const effectiveHarnessId = () => {
-    if (!multiHarness()) return HARNESS_DITTO_CODE
     const candidate = runtime().harness || defaultHarnessId()
     const option = harnessOption(candidate)
     if (option.keyProvider && !enabledKeyProviders().has(option.keyProvider)) {
@@ -274,7 +268,6 @@ export function CodeComposerHarness(props: {
         <CodeComposerHarnessSheet
           sheetId={sheetId}
           uid={uid()}
-          multiHarness={multiHarness()}
           defaultHarnessId={defaultHarnessId()}
           effectiveHarnessId={effectiveHarnessId()}
           isPlatformHarness={isPlatformHarness()}
@@ -295,7 +288,6 @@ export function CodeComposerHarness(props: {
 function CodeComposerHarnessSheet(props: {
   sheetId: string
   uid: string
-  multiHarness: boolean
   defaultHarnessId: string
   effectiveHarnessId: string
   isPlatformHarness: boolean
@@ -418,95 +410,93 @@ function CodeComposerHarnessSheet(props: {
         </header>
 
         <div class="code-repo-sheet-body code-harness-sheet-body">
-          <Show when={props.multiHarness}>
-            <div class="code-repo-section" aria-hidden="true">
-              <T>Execution harness</T>
-            </div>
-            <div
-              class="code-harness-list"
-              role="listbox"
-              aria-label={t(msg("Execution harness"))}
-              onKeyDown={handleListboxKeyDown}
-            >
-              <For each={HARNESSES}>
-                {(option) => {
-                  const connected = () =>
-                    option.keyProvider === null ||
-                    props.enabledKeyProviders.has(option.keyProvider)
-                  const selected = () => props.effectiveHarnessId === option.id
-                  const isDefault = () => props.defaultHarnessId === option.id
-                  const logo = HARNESS_LOGOS[option.id] ?? ""
-                  return (
-                    <div
-                      role="group"
-                      class={[
-                        "code-harness-row",
-                        {
-                          "is-current": selected(),
-                          "is-locked": !connected(),
-                        },
-                      ]}
+          <div class="code-repo-section" aria-hidden="true">
+            <T>Execution harness</T>
+          </div>
+          <div
+            class="code-harness-list"
+            role="listbox"
+            aria-label={t(msg("Execution harness"))}
+            onKeyDown={handleListboxKeyDown}
+          >
+            <For each={HARNESSES}>
+              {(option) => {
+                const connected = () =>
+                  option.keyProvider === null ||
+                  props.enabledKeyProviders.has(option.keyProvider)
+                const selected = () => props.effectiveHarnessId === option.id
+                const isDefault = () => props.defaultHarnessId === option.id
+                const logo = HARNESS_LOGOS[option.id] ?? ""
+                return (
+                  <div
+                    role="group"
+                    class={[
+                      "code-harness-row",
+                      {
+                        "is-current": selected(),
+                        "is-locked": !connected(),
+                      },
+                    ]}
+                  >
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={selected() ? "true" : "false"}
+                      disabled={!connected()}
+                      class="code-repo-option code-harness-option"
+                      data-testid={`code-harness-option-${option.id}`}
+                      onClick={() => pickHarness(option.id)}
                     >
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={selected() ? "true" : "false"}
-                        disabled={!connected()}
-                        class="code-repo-option code-harness-option"
-                        data-testid={`code-harness-option-${option.id}`}
-                        onClick={() => pickHarness(option.id)}
+                      <span class="code-repo-check" aria-hidden="true">
+                        <Show when={selected()}>
+                          <Check class="h-3.5 w-3.5" />
+                        </Show>
+                      </span>
+                      <Show
+                        when={logo}
+                        fallback={
+                          <Terminal
+                            class="h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                        }
                       >
-                        <span class="code-repo-check" aria-hidden="true">
-                          <Show when={selected()}>
-                            <Check class="h-3.5 w-3.5" />
+                        <ConnectorLogo logoKey={logo} size={15} decorative />
+                      </Show>
+                      <span class="code-harness-option-text">
+                        <span class="code-harness-option-title">
+                          {option.label}
+                          <Show when={isDefault()}>
+                            <span class="code-harness-badge">
+                              <T>Default</T>
+                            </span>
                           </Show>
                         </span>
-                        <Show
-                          when={logo}
-                          fallback={
-                            <Terminal
-                              class="h-3.5 w-3.5 shrink-0"
-                              aria-hidden="true"
-                            />
-                          }
-                        >
-                          <ConnectorLogo logoKey={logo} size={15} decorative />
-                        </Show>
-                        <span class="code-harness-option-text">
-                          <span class="code-harness-option-title">
-                            {option.label}
-                            <Show when={isDefault()}>
-                              <span class="code-harness-badge">
-                                <T>Default</T>
-                              </span>
-                            </Show>
-                          </span>
-                          <span class="code-harness-option-desc">
-                            {option.description}
-                          </span>
+                        <span class="code-harness-option-desc">
+                          {option.description}
+                        </span>
+                      </span>
+                    </button>
+                    <Show when={option.keyProvider && !connected()}>
+                      <button
+                        type="button"
+                        class="code-harness-connect"
+                        onClick={() => {
+                          props.onClose()
+                          openProviderKeys()
+                        }}
+                      >
+                        <KeyRound class="h-3 w-3" aria-hidden="true" />
+                        <span>
+                          <T>Connect</T>
                         </span>
                       </button>
-                      <Show when={option.keyProvider && !connected()}>
-                        <button
-                          type="button"
-                          class="code-harness-connect"
-                          onClick={() => {
-                            props.onClose()
-                            openProviderKeys()
-                          }}
-                        >
-                          <KeyRound class="h-3 w-3" aria-hidden="true" />
-                          <span>
-                            <T>Connect</T>
-                          </span>
-                        </button>
-                      </Show>
-                    </div>
-                  )
-                }}
-              </For>
-            </div>
-          </Show>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
 
           <Show when={props.isPlatformHarness}>
             <div class="code-repo-section" aria-hidden="true">

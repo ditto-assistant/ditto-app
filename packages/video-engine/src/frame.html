@@ -9,6 +9,8 @@
   or, for a native app window (editor, terminal), v = {"app":"<window title>"}: the
   same frame with a plain title bar, so app and browser scenes cut cleanly.
   The 1600x900 recording sits at (160,118); the window spans 160..1760 x 62..1018.
+  ?mode=lowerthird&text=<label> is a scene's beta lower-third: a pill at the
+  bottom left of the window, over the recording (video.json scenes[].lowerThird).
 -->
 <html>
 <head>
@@ -38,6 +40,9 @@
   .profile { position: absolute; right: 50px; top: 12px; height: 32px; border-radius: 16px; background: #35363a; display: none; align-items: center; gap: 8px; padding: 0 12px 0 4px; color: #e8eaed; font-size: 13.5px; font-weight: 500; }
   .profile i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-style: normal; font-size: 12px; font-weight: 600; }
   .chrome.app { background: #1b1d23; border-bottom: 1px solid #2b2e36; box-sizing: border-box; }
+  .lt { position: absolute; left: 196px; top: 940px; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 8px; border-radius: 22px; background: rgba(17, 19, 28, .88); box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.1); color: #f1f3f4; font-size: 17px; font-weight: 500; }
+  .lt:not(:has(span)) { padding: 0 8px; }
+  .lt b { height: 28px; display: grid; place-items: center; padding: 0 12px; border-radius: 14px; background: #f5b83d; color: #1a1300; font-size: 13.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
   .apptitle { position: absolute; left: 0; right: 0; text-align: center; color: #aeb3bd; font-size: 13.5px; font-weight: 500; pointer-events: none; }
 </style>
 </head>
@@ -60,6 +65,13 @@
   const mode = P.get("mode")
   if (mode === "bg") document.getElementById("win").style.display = "none"
   if (mode === "chrome") document.getElementById("bg").style.display = "none"
+  if (mode === "lowerthird") {
+    // A bare label ("Beta", "Coming soon") is the badge alone; a longer
+    // line gets a Beta badge in front of it.
+    const text = String(P.get("text") || "Beta").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    const bare = /^(beta|coming soon|preview)$/i.test(text)
+    document.body.innerHTML = `<div class="lt"><b>${bare ? text : "Beta"}</b>${bare ? "" : `<span>${text}</span>`}</div>`
+  }
   if (mode === "mask") {
     document.body.innerHTML = '<div style="position:absolute;left:0;top:0;width:1600px;height:900px;background:#fff;border-radius:0 0 12px 12px"></div>'
     document.body.style.background = "#000"

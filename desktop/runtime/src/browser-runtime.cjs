@@ -1,6 +1,6 @@
 "use strict";
 
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -9,7 +9,9 @@ const { CdpPipeClient } = require("./cdp-pipe.cjs");
 const { discoverChromiumBrowsers } = require("./chromium-discovery.cjs");
 
 const DEFAULT_PROFILE_DIRNAME = "browser-profile";
+const DEFAULT_DOWNLOADS_DIRNAME = "downloads";
 const ALLOWED_WINDOW_STATES = Object.freeze(["normal", "minimized", "fullscreen"]);
+const ALLOWED_DOWNLOAD_BEHAVIORS = Object.freeze(["allow", "allowAndName", "deny"]);
 const SHUTDOWN_CDP_GRACE_MS = 1_500;
 const SHUTDOWN_SIGTERM_GRACE_MS = 2_000;
 const SHUTDOWN_SIGKILL_GRACE_MS = 1_000;
@@ -18,12 +20,23 @@ const READY_TIMEOUT_MS = 15_000;
 const SYNC_DISCLOSURE =
   "Google sign-in and Chrome Sync are optional inside Ditto's browser profile. Sync stays off unless you turn it on in Chrome; if enabled, Chrome syncs bookmarks/passwords to your Google Account and revoking this Mac wipes only the local profile folder.";
 
-function defaultDittoProfileDir(platform = process.platform, homeDir = os.homedir(), userDataDir = "") {
+function defaultDittoProfileDir(
+  platform = process.platform,
+  homeDir = os.homedir(),
+  userDataDir = "",
+  env = process.env,
+) {
   if (platform === "darwin") {
     return path.join(homeDir, "Library", "Application Support", "Ditto", DEFAULT_PROFILE_DIRNAME);
   }
   if (userDataDir) {
     return path.join(userDataDir, DEFAULT_PROFILE_DIRNAME);
+  }
+  if (platform === "win32") {
+    const appData =
+      (typeof env?.APPDATA === "string" && env.APPDATA.trim()) ||
+      path.join(homeDir, "AppData", "Roaming");
+    return path.join(appData, "Ditto", DEFAULT_PROFILE_DIRNAME);
   }
   return path.join(homeDir, ".ditto", DEFAULT_PROFILE_DIRNAME);
 }
@@ -110,7 +123,11 @@ async function ensureSafeProfileDir(profileDir) {
   const realParent = await fsp.realpath(parent);
   const realProfile = await fsp.realpath(resolved);
   const expected = path.join(realParent, path.basename(resolved));
-  if (realProfile !== expected) {
+  const matches =
+    process.platform === "win32"
+      ? realProfile.toLowerCase() === expected.toLowerCase()
+      : realProfile === expected;
+  if (!matches) {
     throw new Error(`Refusing symlinked browser profile path: ${resolved}`);
   }
   return realProfile;
@@ -198,9 +215,36 @@ function waitForExit(child, timeoutMs) {
  * this BrowserRuntime instance. Never kills by binary name or touches any
  * other Chrome profile or user window.
  */
-function signalSpawnedTree(child, signal, detached) {
+function signalSpawnedTree(child, signal, detached, deps = {}) {
   if (!child || typeof child.pid !== "number" || child.pid <= 1) return;
-  if (detached && process.platform !== "win32") {
+  const platform = deps.platform ?? process.platform;
+  const execFileImpl = deps.execFile ?? execFile;
+  if (platform === "win32" && signal === "SIGKILL") {
+    try {
+      execFileImpl(
+        "taskkill",
+        ["/PID", String(child.pid), "/T", "/F"],
+        { windowsHide: true, timeout: 3_000 },
+        (error) => {
+          if (error) {
+            try {
+              child.kill(signal);
+            } catch {
+              // Already exited.
+            }
+          }
+        },
+      );
+    } catch {
+      try {
+        child.kill(signal);
+      } catch {
+        // Already exited.
+      }
+    }
+    return;
+  }
+  if (detached && platform !== "win32") {
     try {
       process.kill(-child.pid, signal);
       return;
@@ -230,6 +274,8 @@ function signalSpawnedTree(child, signal, detached) {
 class SystemChromeCdpRuntime {
   constructor({
     profileDir = "",
+    downloadsDir = "",
+    downloadBehavior = "allow",
     userDataDir = "",
     platform = process.platform,
     homeDir = os.homedir(),
@@ -244,6 +290,18 @@ class SystemChromeCdpRuntime {
     this.homeDir = homeDir;
     this.userDataDir = userDataDir;
     this.profileDir = profileDir || defaultDittoProfileDir(platform, homeDir, userDataDir);
+    const cleanBehavior =
+      typeof downloadBehavior === "string" ? downloadBehavior.trim() : "allow";
+    if (!ALLOWED_DOWNLOAD_BEHAVIORS.includes(cleanBehavior)) {
+      throw new Error(
+        `Invalid downloadBehavior "${downloadBehavior}". Must be one of: ${ALLOWED_DOWNLOAD_BEHAVIORS.join(", ")}.`,
+      );
+    }
+    this.downloadBehavior = cleanBehavior;
+    this.downloadsDir =
+      typeof downloadsDir === "string" && downloadsDir.trim()
+        ? downloadsDir.trim()
+        : path.join(this.profileDir, DEFAULT_DOWNLOADS_DIRNAME);
     this.discover = typeof discover === "function" ? discover : discoverChromiumBrowsers;
     this.spawnProcess = typeof spawnProcess === "function" ? spawnProcess : null;
     this.createCdpClient =
@@ -273,6 +331,10 @@ class SystemChromeCdpRuntime {
 
   getProfileDir() {
     return this.profileDir;
+  }
+
+  getDownloadsDir() {
+    return this.downloadsDir;
   }
 
   getCompanionExtensionSeam() {
@@ -315,6 +377,8 @@ class SystemChromeCdpRuntime {
       })),
       installPrompt: discovery.installPrompt,
       profileDir: this.profileDir,
+      downloadsDir: this.downloadsDir,
+      downloadBehavior: this.downloadBehavior,
       appMode: this.appMode,
       automationPaused: this.automationPaused,
       syncDisclosure: SYNC_DISCLOSURE,
@@ -448,6 +512,13 @@ class SystemChromeCdpRuntime {
     if (gen !== this.generation) {
       throw new Error("Browser launch cancelled.");
     }
+    let safeDownloadsDir = "";
+    if (this.downloadBehavior !== "deny") {
+      safeDownloadsDir = await ensureSafeProfileDir(this.downloadsDir);
+      if (gen !== this.generation) {
+        throw new Error("Browser launch cancelled.");
+      }
+    }
 
     const args = buildSystemChromeArgs(safeProfileDir, options);
     this.state = "starting";
@@ -547,6 +618,17 @@ class SystemChromeCdpRuntime {
     try {
       // Prove CDP pipe is responsive and wait for at least one browser version handshake.
       await cdp.send("Browser.getVersion", {}, { timeoutMs: this.readyTimeoutMs });
+      if (gen !== this.generation || this.cdp !== cdp) {
+        throw new Error("Browser launch cancelled.");
+      }
+      // Enforce Ditto-owned download directory or deny policy before any page action runs (DITTO-3589).
+      const downloadParams =
+        this.downloadBehavior === "deny"
+          ? { behavior: "deny" }
+          : { behavior: this.downloadBehavior, downloadPath: safeDownloadsDir };
+      await cdp.send("Browser.setDownloadBehavior", downloadParams, {
+        timeoutMs: this.readyTimeoutMs,
+      });
       if (gen !== this.generation || this.cdp !== cdp) {
         throw new Error("Browser launch cancelled.");
       }
@@ -785,7 +867,9 @@ class SystemChromeCdpRuntime {
 }
 
 module.exports = {
+  ALLOWED_DOWNLOAD_BEHAVIORS,
   ALLOWED_WINDOW_STATES,
+  DEFAULT_DOWNLOADS_DIRNAME,
   DEFAULT_PROFILE_DIRNAME,
   SYNC_DISCLOSURE,
   SystemChromeCdpRuntime,
@@ -793,5 +877,6 @@ module.exports = {
   defaultDittoProfileDir,
   ensureSafeProfileDir,
   normalizeWindowBoundsInput,
+  signalSpawnedTree,
   validateAppModeUrl,
 };

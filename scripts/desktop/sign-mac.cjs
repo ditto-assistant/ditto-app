@@ -1,17 +1,16 @@
-// Custom macOS signing hook for electron-builder (DITTO-3255).
+// Custom macOS signing hook for electron-builder (DITTO-3255, DITTO-3617).
 //
-// Signs Ditto Computer Use.app and every bundled native sidecar under
-// Contents/Resources/channel-sidecars/ with the same Developer ID Application
-// identity, hardened runtime, secure timestamp, and minimal sidecar
+// Signs Ditto Computer Use.app, Ditto Browser.app, and every bundled native
+// sidecar under Contents/Resources/channel-sidecars/ with the same Developer ID
+// Application identity, hardened runtime, secure timestamp, and minimal sidecar
 // entitlements (desktop/entitlements.sidecar.plist — no JIT, no unsigned
 // executable memory, no disable-library-validation, no audio-input).
 //
-// When notarization credentials are present, submits and staples
-// Ditto Computer Use.app BEFORE @electron/osx-sign seals the outer Ditto.app so
-// the helper carries its own stapled ticket when computer-helper.cjs copies it
-// out to ~/Library/Application Support/Ditto/computer-use/<digest>/ and
-// launches it independently via LaunchServices, while keeping Ditto.app's outer
-// deep signature completely valid.
+// When notarization credentials are present, submits and staples each embedded
+// .app bundle BEFORE @electron/osx-sign seals the outer Ditto.app so standalone
+// copies (Ditto Computer Use.app copied out for TCC persistence, or Ditto
+// Browser.app copied into /Applications on user action) carry their own stapled
+// tickets while keeping Ditto.app's outer deep signature completely valid.
 const { spawnSync } = require("node:child_process")
 const { existsSync, mkdtempSync, rmSync } = require("node:fs")
 const os = require("node:os")
@@ -22,6 +21,20 @@ const DITTO = "/usr/bin/ditto"
 const XCRUN = "/usr/bin/xcrun"
 const HELPER_BUNDLE_ID = "ai.heyditto.computer-use"
 const HELPER_APP_NAME = "Ditto Computer Use.app"
+const BROWSER_LAUNCHER_BUNDLE_ID = "ai.heyditto.browser"
+const BROWSER_LAUNCHER_APP_NAME = "Ditto Browser.app"
+const EMBEDDED_HELPER_APPS = Object.freeze([
+  Object.freeze({
+    name: HELPER_APP_NAME,
+    bundleId: HELPER_BUNDLE_ID,
+    archiveName: "DittoComputerUse.zip",
+  }),
+  Object.freeze({
+    name: BROWSER_LAUNCHER_APP_NAME,
+    bundleId: BROWSER_LAUNCHER_BUNDLE_ID,
+    archiveName: "DittoBrowser.zip",
+  }),
+])
 const SIDECARS_REL = path.join("Contents", "Resources", "channel-sidecars")
 const SIDECAR_ENTITLEMENTS = path.resolve(
   __dirname,
@@ -40,10 +53,18 @@ function isSidecarPath(appPath, filePath) {
   )
 }
 
-function isHelperAppPath(appPath, filePath) {
-  const helperRel = `Contents/Resources/channel-sidecars/${HELPER_APP_NAME}`
+function isEmbeddedAppPath(appPath, filePath, appName) {
+  const helperRel = `Contents/Resources/channel-sidecars/${appName}`
   const rel = normalizePosix(path.relative(appPath, filePath))
   return rel === helperRel || rel.startsWith(`${helperRel}/`)
+}
+
+function isHelperAppPath(appPath, filePath) {
+  return isEmbeddedAppPath(appPath, filePath, HELPER_APP_NAME)
+}
+
+function isBrowserLauncherAppPath(appPath, filePath) {
+  return isEmbeddedAppPath(appPath, filePath, BROWSER_LAUNCHER_APP_NAME)
 }
 
 function resolveNotaryCredentials(env = process.env) {
@@ -97,7 +118,10 @@ function runTool(command, args) {
   }
 }
 
-function signHelperApp(helperAppPath, { identity, keychain, entitlements }) {
+function signEmbeddedApp(
+  embeddedAppPath,
+  { appName, bundleId, identity, keychain, entitlements }
+) {
   const args = [
     "--force",
     "--sign",
@@ -108,44 +132,48 @@ function signHelperApp(helperAppPath, { identity, keychain, entitlements }) {
     "--entitlements",
     entitlements,
     "--identifier",
-    HELPER_BUNDLE_ID,
+    bundleId,
   ]
   if (keychain) args.push("--keychain", keychain)
-  args.push(helperAppPath)
+  args.push(embeddedAppPath)
   const signed = runTool(CODESIGN, args)
   if (signed.status !== 0) {
     console.error(signed.output)
-    throw new Error(`Failed to sign ${HELPER_APP_NAME}`)
+    throw new Error(`Failed to sign ${appName}`)
   }
   const verified = runTool(CODESIGN, [
     "--verify",
     "--deep",
     "--strict",
     "--verbose=2",
-    helperAppPath,
+    embeddedAppPath,
   ])
   if (verified.status !== 0) {
     console.error(verified.output)
-    throw new Error(`${HELPER_APP_NAME} failed signature verification`)
+    throw new Error(`${appName} failed signature verification`)
   }
 }
 
-function notarizeAndStapleHelperApp(helperAppPath, credentials) {
+function notarizeAndStapleEmbeddedApp(
+  embeddedAppPath,
+  { appName, archiveName },
+  credentials
+) {
   const workDir = mkdtempSync(path.join(os.tmpdir(), "ditto-helper-notary-"))
-  const zipPath = path.join(workDir, "DittoComputerUse.zip")
+  const zipPath = path.join(workDir, archiveName)
   try {
     const zipped = runTool(DITTO, [
       "-c",
       "-k",
       "--keepParent",
-      helperAppPath,
+      embeddedAppPath,
       zipPath,
     ])
     if (zipped.status !== 0) {
       console.error(zipped.output)
-      throw new Error(`Failed to archive ${HELPER_APP_NAME} for notarization`)
+      throw new Error(`Failed to archive ${appName} for notarization`)
     }
-    console.log(`${HELPER_APP_NAME}: submitting for notarization`)
+    console.log(`${appName}: submitting for notarization`)
     const submit = runTool(XCRUN, [
       "notarytool",
       "submit",
@@ -162,10 +190,10 @@ function notarizeAndStapleHelperApp(helperAppPath, credentials) {
       outcome = JSON.parse(submit.stdout)
     } catch {
       console.error(submit.output)
-      throw new Error(`notarytool did not return JSON for ${HELPER_APP_NAME}`)
+      throw new Error(`notarytool did not return JSON for ${appName}`)
     }
     console.log(
-      `${HELPER_APP_NAME}: notarization ${outcome.id ?? "(no id)"} ${outcome.status ?? "(no status)"}`
+      `${appName}: notarization ${outcome.id ?? "(no id)"} ${outcome.status ?? "(no status)"}`
     )
     if (outcome.status !== "Accepted") {
       if (/^[0-9a-f-]{36}$/i.test(outcome.id ?? "")) {
@@ -179,34 +207,30 @@ function notarizeAndStapleHelperApp(helperAppPath, credentials) {
       } else {
         console.error(submit.output)
       }
-      throw new Error(
-        `Apple did not accept ${HELPER_APP_NAME} for notarization`
-      )
+      throw new Error(`Apple did not accept ${appName} for notarization`)
     }
 
     let stapled
     for (let attempt = 1; attempt <= 5; attempt++) {
-      stapled = runTool(XCRUN, ["stapler", "staple", helperAppPath])
+      stapled = runTool(XCRUN, ["stapler", "staple", embeddedAppPath])
       if (stapled.status === 0) break
       if (attempt < 5) {
         console.error(
-          `${HELPER_APP_NAME}: stapler attempt ${attempt} failed (exit ${stapled.status}); retrying`
+          `${appName}: stapler attempt ${attempt} failed (exit ${stapled.status}); retrying`
         )
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000)
       }
     }
     if (stapled.status !== 0) {
       console.error(stapled.output)
-      throw new Error(
-        `Could not staple notarization ticket to ${HELPER_APP_NAME}`
-      )
+      throw new Error(`Could not staple notarization ticket to ${appName}`)
     }
-    const validate = runTool(XCRUN, ["stapler", "validate", helperAppPath])
+    const validate = runTool(XCRUN, ["stapler", "validate", embeddedAppPath])
     if (validate.status !== 0) {
       console.error(validate.output)
-      throw new Error(`Stapled ticket on ${HELPER_APP_NAME} failed validation`)
+      throw new Error(`Stapled ticket on ${appName} failed validation`)
     }
-    console.log(`${HELPER_APP_NAME}: signed, notarized and stapled`)
+    console.log(`${appName}: signed, notarized and stapled`)
   } finally {
     rmSync(workDir, { recursive: true, force: true })
   }
@@ -214,10 +238,18 @@ function notarizeAndStapleHelperApp(helperAppPath, credentials) {
 
 function buildAdjustedSignOptions(
   opts,
-  { sidecarEntitlements = SIDECAR_ENTITLEMENTS, skipHelperApp = false } = {}
+  {
+    sidecarEntitlements = SIDECAR_ENTITLEMENTS,
+    skipHelperApp = false,
+    skipBrowserLauncherApp = false,
+    skipEmbeddedApps = [],
+  } = {}
 ) {
   const baseIgnore = opts.ignore
   const baseOptionsForFile = opts.optionsForFile
+  const skippedApps = new Set(skipEmbeddedApps)
+  if (skipHelperApp) skippedApps.add(HELPER_APP_NAME)
+  if (skipBrowserLauncherApp) skippedApps.add(BROWSER_LAUNCHER_APP_NAME)
 
   const matchIgnoreEntry = (entry, filePath) => {
     if (typeof entry === "function") return Boolean(entry(filePath))
@@ -233,7 +265,9 @@ function buildAdjustedSignOptions(
   }
 
   const ignore = (filePath) => {
-    if (skipHelperApp && isHelperAppPath(opts.app, filePath)) return true
+    for (const appName of skippedApps) {
+      if (isEmbeddedAppPath(opts.app, filePath, appName)) return true
+    }
     if (Array.isArray(baseIgnore)) {
       return baseIgnore.some((entry) => matchIgnoreEntry(entry, filePath))
     }
@@ -268,28 +302,36 @@ async function signMac(opts) {
       `Missing sidecar entitlements plist: ${SIDECAR_ENTITLEMENTS}`
     )
   }
-  const helperAppPath = path.join(opts.app, SIDECARS_REL, HELPER_APP_NAME)
-  const hasHelperApp = existsSync(helperAppPath)
   const notaryCredentials = resolveNotaryCredentials(process.env)
+  const notarizedApps = []
 
-  let helperNotarized = false
-  if (hasHelperApp && opts.identity && notaryCredentials) {
-    signHelperApp(helperAppPath, {
-      identity: opts.identity,
-      keychain: opts.keychain,
-      entitlements: SIDECAR_ENTITLEMENTS,
-    })
-    notarizeAndStapleHelperApp(helperAppPath, notaryCredentials)
-    helperNotarized = true
-  } else if (hasHelperApp && opts.identity) {
-    console.warn(
-      `${HELPER_APP_NAME}: notarization credentials absent; signing without notarizing/stapling (quarantined standalone copies may be blocked by Gatekeeper)`
-    )
+  for (const embedded of EMBEDDED_HELPER_APPS) {
+    const embeddedAppPath = path.join(opts.app, SIDECARS_REL, embedded.name)
+    if (!existsSync(embeddedAppPath)) continue
+    if (opts.identity && notaryCredentials) {
+      signEmbeddedApp(embeddedAppPath, {
+        appName: embedded.name,
+        bundleId: embedded.bundleId,
+        identity: opts.identity,
+        keychain: opts.keychain,
+        entitlements: SIDECAR_ENTITLEMENTS,
+      })
+      notarizeAndStapleEmbeddedApp(
+        embeddedAppPath,
+        { appName: embedded.name, archiveName: embedded.archiveName },
+        notaryCredentials
+      )
+      notarizedApps.push(embedded.name)
+    } else if (opts.identity) {
+      console.warn(
+        `${embedded.name}: notarization credentials absent; signing without notarizing/stapling (quarantined standalone copies may be blocked by Gatekeeper)`
+      )
+    }
   }
 
   const adjusted = buildAdjustedSignOptions(opts, {
     sidecarEntitlements: SIDECAR_ENTITLEMENTS,
-    skipHelperApp: helperNotarized,
+    skipEmbeddedApps: notarizedApps,
   })
   const appBuilderMacCodeSign = require("app-builder-lib/out/codeSign/macCodeSign")
   return appBuilderMacCodeSign.sign(adjusted)
@@ -298,8 +340,13 @@ async function signMac(opts) {
 module.exports = signMac
 module.exports.sign = signMac
 module.exports.isSidecarPath = isSidecarPath
+module.exports.isEmbeddedAppPath = isEmbeddedAppPath
 module.exports.isHelperAppPath = isHelperAppPath
+module.exports.isBrowserLauncherAppPath = isBrowserLauncherAppPath
 module.exports.buildAdjustedSignOptions = buildAdjustedSignOptions
 module.exports.resolveNotaryCredentials = resolveNotaryCredentials
 module.exports.SIDECAR_ENTITLEMENTS = SIDECAR_ENTITLEMENTS
 module.exports.HELPER_BUNDLE_ID = HELPER_BUNDLE_ID
+module.exports.BROWSER_LAUNCHER_BUNDLE_ID = BROWSER_LAUNCHER_BUNDLE_ID
+module.exports.BROWSER_LAUNCHER_APP_NAME = BROWSER_LAUNCHER_APP_NAME
+module.exports.EMBEDDED_HELPER_APPS = EMBEDDED_HELPER_APPS

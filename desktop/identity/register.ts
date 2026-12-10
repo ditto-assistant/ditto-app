@@ -141,6 +141,14 @@ export function registerDesktopIdentity(options: {
   desktopAppOrigin: string
   authProviderOrigins: readonly string[]
   onAccountSwitch?: () => Promise<void> | void
+  shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
+  onAccountActivated?: (uid: string) => Promise<void> | void
+  onAccountSignedOut?: (uid: string) => Promise<void> | void
+  onAccountForgotten?: (uid: string) => Promise<void> | void
+  setSessionPersistenceEnabled?: (
+    enabled: boolean,
+    activeUid: string | null
+  ) => Promise<{ enabled: boolean }> | { enabled: boolean }
 }): DesktopIdentityHandle {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
@@ -293,6 +301,11 @@ export function registerDesktopIdentity(options: {
       ws,
       allowLoopbackPeers: options.smokeHooks,
       onAccountSwitch: options.onAccountSwitch,
+      shouldSkipInitialAccountSwitch: options.shouldSkipInitialAccountSwitch,
+      onAccountActivated: options.onAccountActivated,
+      onAccountSignedOut: options.onAccountSignedOut,
+      onAccountForgotten: options.onAccountForgotten,
+      setSessionPersistenceEnabled: options.setSessionPersistenceEnabled,
     })
     if (latestComputerUseCapabilities) {
       identity.updateComputerUseCapabilities(latestComputerUseCapabilities)

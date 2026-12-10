@@ -9,6 +9,22 @@ import type {
 } from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
+export interface DittoDesktopOAuthLoopbackAPI {
+  /** Starts a one-shot 127.0.0.1 relay to apiBase's OAuth callback. */
+  start(
+    apiBase: string
+  ): Promise<{ ok: true; port: number } | { error: string; ok: false }>
+  /**
+   * Arms the relay with the flow's OAuth state; it relays only a callback
+   * carrying it. Absent on desktop builds older than the state check.
+   */
+  expect?(
+    port: number,
+    state: string
+  ): Promise<{ ok: true } | { error: string; ok: false }>
+  stop(port: number): Promise<unknown>
+}
+
 export type DittoDesktopOpenExternalResult =
   | { ok: true }
   | { error: string; ok: false }
@@ -259,8 +275,36 @@ export interface DittoDesktopPlaidLocalAPI {
   disconnect(): Promise<PlaidLocalResult<PlaidLocalDisconnectOutcome>>
 }
 
+export type DittoDesktopOAuthAuthorizeMode = "popup" | "system-browser"
+
+export type DittoDesktopOAuthAuthorizeResult =
+  | { ok: true; callbackUrl: string; usedFallbackPopup?: boolean }
+  | {
+      ok: false
+      code:
+        | "cancelled"
+        | "timeout"
+        | "failed"
+        | "invalid"
+        | "open_failed"
+        | "state_mismatch"
+    }
+
+export interface DittoDesktopOAuthAPI {
+  authorize(options: {
+    authorizationUrl: string
+    redirectUri: string
+    flowId?: string
+    mode?: DittoDesktopOAuthAuthorizeMode
+    fallbackToPopup?: boolean
+  }): Promise<DittoDesktopOAuthAuthorizeResult>
+  cancel(flowId?: string): Promise<{ ok: boolean }>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
+  releaseChannel?: string
+  oauth?: DittoDesktopOAuthAPI
   updates?: DittoDesktopUpdatesAPI
   bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge
@@ -278,9 +322,18 @@ export interface DittoDesktopAPI {
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   plaidLocal?: DittoDesktopPlaidLocalAPI
+  xLocalAuth?: DittoDesktopXLocalAuthAPI
+  xWrite?: DittoDesktopXWriteAPI
+  instagramLocalAuth?: DittoDesktopInstagramLocalAuthAPI
+  instagramWrite?: DittoDesktopInstagramWriteAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
+  /**
+   * MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md).
+   * Absent on desktop builds that predate it.
+   */
+  oauthLoopback?: DittoDesktopOAuthLoopbackAPI
   persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
   onCommand(callback: (command: DittoDesktopCommand) => void): () => void
 }
@@ -465,6 +518,9 @@ export interface DittoDesktopIdentityAPI {
   status(): IdentityCall<DesktopIdentityStatus>
   signOut(uid: string): IdentityCall<DesktopIdentityStatus>
   unlink(): IdentityCall<DesktopIdentityStatus>
+  setSessionPersistenceEnabled?(
+    enabled: boolean
+  ): IdentityCall<{ enabled: boolean }>
   startLink(): IdentityCall<DesktopIdentityStatus>
   pollLink(): IdentityCall<{
     kind: "linked" | "pending" | "slow-down" | "expired" | "denied"
@@ -950,10 +1006,63 @@ export interface DesktopLocalBrowserStatus {
   appMode: boolean
   automationPaused: boolean
   browserControlEnabled?: boolean
+  dockEnabled?: boolean
+  docked?: boolean
   syncDisclosure: string
   lastExitCode: number | null
   lastExitSignal: string | null
   error: string
+}
+
+export type DesktopLocalBrowserDockMode =
+  | "idle"
+  | "docking"
+  | "docked"
+  | "undocking"
+  | "undocked"
+  | "closed_by_user"
+  | "error"
+
+export interface DesktopLocalBrowserDockTab {
+  targetId: string
+  url: string
+  title: string
+  active: boolean
+}
+
+export interface DesktopLocalBrowserDockRect {
+  x: number
+  y: number
+  width: number
+  height: number
+  zoomFactor?: number
+}
+
+export interface DesktopLocalBrowserDockStatus {
+  dockEnabled: boolean
+  mode: DesktopLocalBrowserDockMode
+  docked: boolean
+  chromeWindowId: number | null
+  contentRect: DesktopLocalBrowserDockRect | null
+  lastAppliedBounds: DesktopLocalBrowserWindowBounds | null
+  hostMinimized: boolean
+  hostFullScreen: boolean
+  hostFocused: boolean
+  displayId: number | string | null
+  scaleFactor: number
+  platform: string
+  tabs: DesktopLocalBrowserDockTab[]
+  activeTargetId: string
+  canGoBack: boolean
+  canGoForward: boolean
+  userClosedAt: number | null
+  error: string
+}
+
+export interface DesktopLocalBrowserDockOpenOptions {
+  initialUrl?: string
+  contentRect?: DesktopLocalBrowserDockRect
+  binaryPath?: string
 }
 
 export interface DesktopBrowserImportCategories {
@@ -966,7 +1075,7 @@ export interface DesktopBrowserImportCategories {
 
 export interface DesktopBrowserImportProfile {
   id: string
-  browserId: "chrome" | "brave" | "arc" | "edge"
+  browserId: "chrome" | "brave" | "arc" | "edge" | "safari"
   browserName: string
   keychainService: string
   profileDirName: string
@@ -974,6 +1083,7 @@ export interface DesktopBrowserImportProfile {
   email: string
   avatarDataUrl: string | null
   available: DesktopBrowserImportCategories
+  requiresFullDiskAccess?: boolean
 }
 
 export interface DesktopBrowserImportDiscovery {
@@ -1115,8 +1225,29 @@ export interface DesktopLocalBrowserCompanionControlResult {
   error?: string
 }
 
+export interface DesktopLocalBrowserLauncherStatus {
+  supported: boolean
+  platform: string
+  bundled: boolean
+  installed: boolean
+  needsUpdate: boolean
+  bundleId: string
+  installedPath: string | null
+  targetDir: string | null
+}
+
 export interface DittoDesktopLocalBrowserAPI {
+  setAvailable?(available: boolean): Promise<DesktopLocalBrowserResult<boolean>>
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
+  launcherStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserLauncherStatus>
+  >
+  installLauncher?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserLauncherStatus>
+  >
+  uninstallLauncher?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserLauncherStatus>
+  >
   setEnabled(
     enabled: boolean
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
@@ -1145,6 +1276,52 @@ export interface DittoDesktopLocalBrowserAPI {
     state: DesktopLocalBrowserWindowState,
     targetId?: string
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserWindowBoundsResult>>
+  dockStatus?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
+  >
+  setDockEnabled?(
+    enabled: boolean
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockOpen?(
+    options?: DesktopLocalBrowserDockOpenOptions
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockUndock?(options?: {
+    persistPreference?: boolean
+  }): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockClose?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
+  >
+  dockSetRect?(
+    rect: DesktopLocalBrowserDockRect
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockSetInputFocus?(
+    suppressed: boolean
+  ): Promise<DesktopLocalBrowserResult<{ suppressed: boolean }>>
+  dockListTabs?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
+  >
+  dockNewTab?(
+    url?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockActivateTab?(
+    targetId: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockCloseTab?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockNavigate?(
+    url: string,
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockBack?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockForward?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
+  dockReload?(
+    targetId?: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
   discoverImportProfiles?(): Promise<
     DesktopLocalBrowserResult<DesktopBrowserImportDiscovery>
   >
@@ -1163,6 +1340,9 @@ export interface DittoDesktopLocalBrowserAPI {
       storeUrl: string
       targetId: string
     }>
+  >
+  openFullDiskAccessSettings?(): Promise<
+    DesktopLocalBrowserResult<{ opened: boolean }>
   >
   companionStatus?(): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>
@@ -1196,6 +1376,9 @@ export interface DittoDesktopLocalBrowserAPI {
   ): () => void
   onCompanionStatus?(
     callback: (status: DesktopLocalBrowserCompanionStatus) => void
+  ): () => void
+  onDockStatus?(
+    callback: (status: DesktopLocalBrowserDockStatus) => void
   ): () => void
 }
 
@@ -1251,6 +1434,347 @@ export interface DittoDesktopSecurityKeyBridgeAPI {
   ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
   onStatus(
     callback: (status: DesktopSecurityKeyBridgeStatus) => void
+  ): () => void
+}
+
+export type DesktopXLocalAuthErrorCode =
+  | "unavailable"
+  | "cancelled"
+  | "timeout"
+  | "not_connected"
+  | "disallowed_host"
+  | "already_in_progress"
+  | "approval_required"
+  | "user_presence_unavailable"
+  | "user_presence_denied"
+  | "stopped"
+  | "unauthorized"
+  | "failed"
+
+export type DesktopXStorageBackend =
+  | "macos_keychain"
+  | "windows_dpapi"
+  | "linux_secret_service"
+  | "unavailable"
+
+export type DesktopXWriteApprovalMode = "always_ask" | "allow_autonomous"
+
+export interface DesktopXLocalPolicy {
+  readonly requireUserPresence: boolean
+  readonly writeApprovalMode: DesktopXWriteApprovalMode
+}
+
+export interface DesktopXLocalAccount {
+  readonly id: string
+  readonly username: string
+  readonly name: string
+  readonly profileImageUrl?: string
+}
+
+export interface DesktopXLocalStatus {
+  readonly connected: boolean
+  readonly vaultAvailable: boolean
+  readonly storageBackend: DesktopXStorageBackend
+  readonly pendingAuth: boolean
+  readonly userPresenceSupported: boolean
+  readonly account: DesktopXLocalAccount | null
+  readonly connectedAt: string | null
+  readonly policy: DesktopXLocalPolicy
+}
+
+export interface DesktopXLocalDisconnect {
+  readonly disconnected: true
+  readonly revokedRemotely: boolean
+  readonly revokeErrorCode?: string
+}
+
+export type DesktopXLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DesktopXLocalAuthErrorCode }
+
+export interface DittoDesktopXLocalAuthAPI {
+  status(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+  connect(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+  cancel(): Promise<DesktopXLocalResult<boolean>>
+  disconnect(): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
+  updatePolicy(patch: {
+    requireUserPresence?: boolean
+    writeApprovalMode?: DesktopXWriteApprovalMode
+  }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
+}
+
+export type DesktopXWriteAction =
+  | "create_post"
+  | "reply_post"
+  | "repost"
+  | "quote_post"
+  | "send_dm"
+
+export type DesktopXReplySettings =
+  | "everyone"
+  | "mentionedUsers"
+  | "following"
+  | "subscribers"
+  | "verified"
+
+export interface DesktopXWriteRequest {
+  readonly proposalId?: string
+  readonly action: DesktopXWriteAction
+  readonly text?: string
+  readonly targetPostId?: string
+  readonly replySettings?: DesktopXReplySettings
+  readonly mediaIds?: readonly string[]
+  readonly recipientHandle?: string
+  readonly recipientUserId?: string
+  readonly dmConversationId?: string
+  readonly encryptedDm?: boolean
+  readonly localDmPin?: string
+}
+
+export interface DesktopXWriteReceipt {
+  readonly action: DesktopXWriteAction
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly targetPostId?: string
+  readonly reposted?: boolean
+  readonly dmEventId?: string
+  readonly dmConversationId?: string
+  readonly dmContentOmitted?: boolean
+}
+
+export type DesktopXWriteProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
+export interface DesktopXWriteProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly outcome?: DesktopXWriteProposalOutcome
+  readonly receipt?: DesktopXWriteReceipt
+  readonly executedAt?: string
+}
+
+export interface DesktopXWriteCapabilities {
+  readonly encryptedDmSupported: boolean
+}
+
+export interface DittoDesktopXWriteAPI {
+  execute(
+    request: DesktopXWriteRequest
+  ): Promise<
+    | { ok: true; value: DesktopXWriteReceipt }
+    | { ok: false; code: string; message?: string }
+  >
+  getProposalStatus?(
+    proposalId: string
+  ): Promise<
+    | { ok: true; status: DesktopXWriteProposalStatus }
+    | { ok: false; code: string; message?: string }
+  >
+  getCapabilities?(): Promise<
+    | { ok: true; capabilities: DesktopXWriteCapabilities }
+    | { ok: false; code: string }
+  >
+}
+
+export type DesktopInstagramLocalAuthErrorCode =
+  | "unavailable"
+  | "cancelled"
+  | "timeout"
+  | "not_connected"
+  | "already_in_progress"
+  | "approval_required"
+  | "user_presence_unavailable"
+  | "user_presence_denied"
+  | "stopped"
+  | "unauthorized"
+  | "failed"
+
+export type DesktopInstagramStorageBackend =
+  | "local_chrome_profile"
+  | "unavailable"
+
+export type DesktopInstagramWriteApprovalMode =
+  | "always_ask"
+  | "allow_autonomous"
+
+export interface DesktopInstagramLocalPolicy {
+  readonly requireUserPresence: boolean
+  readonly writeApprovalMode: DesktopInstagramWriteApprovalMode
+}
+
+export interface DesktopInstagramLocalAccount {
+  readonly username: string
+  readonly name: string
+  readonly profileUrl?: string
+}
+
+export interface DesktopInstagramLocalStatus {
+  readonly connected: boolean
+  readonly browserAvailable: boolean
+  readonly storageBackend: DesktopInstagramStorageBackend
+  readonly pendingAuth: boolean
+  readonly userPresenceSupported: boolean
+  readonly account: DesktopInstagramLocalAccount | null
+  readonly connectedAt: string | null
+  readonly policy: DesktopInstagramLocalPolicy
+}
+
+export interface DesktopInstagramLocalDisconnect {
+  readonly disconnected: true
+  readonly clearedBrowserSession: boolean
+}
+
+export type DesktopInstagramLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DesktopInstagramLocalAuthErrorCode }
+
+export interface DittoDesktopInstagramLocalAuthAPI {
+  status(): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>
+  connect(): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>
+  cancel(): Promise<DesktopInstagramLocalResult<boolean>>
+  openSession(): Promise<DesktopInstagramLocalResult<boolean>>
+  disconnect(): Promise<
+    DesktopInstagramLocalResult<DesktopInstagramLocalDisconnect>
+  >
+  updatePolicy(patch: {
+    requireUserPresence?: boolean
+    writeApprovalMode?: DesktopInstagramWriteApprovalMode
+  }): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>
+}
+
+export type DesktopInstagramWriteAction =
+  | "create_post"
+  | "schedule_post"
+  | "cancel_scheduled_post"
+
+export interface DesktopInstagramMediaFileInput {
+  readonly filePath: string
+  readonly altText?: string
+}
+
+export interface DesktopInstagramWriteRequest {
+  readonly proposalId?: string
+  readonly action: DesktopInstagramWriteAction
+  readonly caption?: string
+  readonly location?: string
+  readonly mediaFiles?: readonly DesktopInstagramMediaFileInput[]
+  readonly scheduledFor?: string
+  readonly timezone?: string
+  readonly scheduledPostId?: string
+}
+
+export interface DesktopInstagramWriteReceipt {
+  readonly action: DesktopInstagramWriteAction
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly profileUrl?: string
+  readonly mediaCount?: number
+  readonly isCarousel?: boolean
+  readonly scheduledPostId?: string
+  readonly scheduledFor?: string
+  readonly cancelled?: boolean
+}
+
+export type DesktopInstagramProposalOutcome =
+  | "pending"
+  | "in_flight"
+  | "uncertain"
+  | "confirmed"
+
+export interface DesktopInstagramProposalStatus {
+  readonly proposalId: string
+  readonly executed: boolean
+  readonly outcome?: DesktopInstagramProposalOutcome
+  readonly receipt?: DesktopInstagramWriteReceipt
+  readonly executedAt?: string
+}
+
+export type DesktopInstagramScheduledPostStatus =
+  | "scheduled"
+  | "publishing"
+  | "published"
+  | "failed"
+  | "uncertain"
+  | "cancelled"
+  | "missed"
+
+export interface DesktopInstagramScheduledPost {
+  readonly id: string
+  readonly proposalId: string
+  readonly status: DesktopInstagramScheduledPostStatus
+  readonly scheduledFor: string
+  readonly timezone?: string
+  readonly caption: string
+  readonly location?: string
+  readonly accountUsername?: string
+  readonly mediaCount: number
+  readonly mediaNames: readonly string[]
+  readonly isCarousel: boolean
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly publishedAt?: string
+  readonly postId?: string
+  readonly postUrl?: string
+  readonly errorMessage?: string
+}
+
+export interface DesktopInstagramPickedMediaFile {
+  readonly filePath: string
+  readonly fileName: string
+  readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
+  readonly sizeBytes: number
+}
+
+export interface DittoDesktopInstagramWriteAPI {
+  execute(
+    request: DesktopInstagramWriteRequest
+  ): Promise<
+    | { ok: true; value: DesktopInstagramWriteReceipt }
+    | { ok: false; code: string; message?: string }
+  >
+  getProposalStatus?(
+    proposalId: string
+  ): Promise<
+    | { ok: true; status: DesktopInstagramProposalStatus }
+    | { ok: false; code: string; message?: string }
+  >
+  listScheduled?(): Promise<
+    | { ok: true; posts: DesktopInstagramScheduledPost[] }
+    | { ok: false; code: string; message?: string }
+  >
+  cancelScheduled?(
+    scheduleId: string
+  ): Promise<
+    | { ok: true; post: DesktopInstagramScheduledPost }
+    | { ok: false; code: string; message?: string }
+  >
+  publishScheduledNow?(
+    scheduleId: string
+  ): Promise<
+    | { ok: true; post: DesktopInstagramScheduledPost }
+    | { ok: false; code: string; message?: string }
+  >
+  pickMediaFiles?(): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
+  setFeatureEnabled?(
+    input:
+      | boolean
+      | {
+          readonly enabled: boolean
+          readonly apiBaseUrl?: string
+          readonly bearerToken?: string
+        }
+  ): Promise<
+    | { ok: true; enabled: boolean }
+    | { ok: false; code: string; message?: string }
+  >
+  onScheduleChange?(
+    callback: (posts: DesktopInstagramScheduledPost[]) => void
   ): () => void
 }
 

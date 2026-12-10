@@ -6,9 +6,29 @@ const MAX_TEXT_CHARS = 20_000;
 const DEFAULT_MAX_CHARS = 8_000;
 const MAX_ELEMENTS = 150;
 const MAX_AX_NODES = 200;
+const MAX_PROBED_CHILD_FRAMES = 16;
 const DEFAULT_SCROLL_PX = 600;
 const MAX_SCREENSHOT_BYTES = 3.5 * 1024 * 1024;
 const BLOCKED_SHORTCUT_KEYS = new Set(["q", "w", "h", "m", ",", "space"]);
+const SENSITIVE_PAGE_RANK = Object.freeze({
+  "": 0,
+  login: 1,
+  "2fa": 2,
+  payment: 3,
+});
+// Narrow host allowlist for embedded cross-origin payment card iframes used as
+// defense-in-depth only if an iframe cannot be probed in an isolated world.
+const PAYMENT_IFRAME_HOSTS = new Set([
+  "js.stripe.com",
+  "checkout.stripe.com",
+  "elements.stripe.com",
+  "assets.braintreegateway.com",
+  "js.squareup.com",
+  "web.squarecdn.com",
+  "sandbox.web.squarecdn.com",
+  "checkoutshopper-live.adyen.com",
+  "checkoutshopper-test.adyen.com",
+]);
 
 const BROWSER_TOOL_NAMES = new Set([
   "computer_browser",
@@ -53,6 +73,124 @@ function normalizeWebOrigin(raw) {
   } catch {
     return "";
   }
+}
+
+function redactTabUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  const trimmed = raw.trim();
+  if (trimmed.toLowerCase() === "about:blank") return "about:blank";
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      if (
+        !u.search &&
+        !u.hash &&
+        !u.username &&
+        !u.password &&
+        !trimmed.includes("?") &&
+        !trimmed.includes("#")
+      ) {
+        return trimmed;
+      }
+      u.username = "";
+      u.password = "";
+      u.search = "";
+      u.hash = "";
+      return u.toString();
+    }
+    return trimmed.split(/[?#]/, 1)[0];
+  } catch {
+    return trimmed.split(/[?#]/, 1)[0];
+  }
+}
+
+function isKnownPaymentIframeUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase().replace(/\.$/, "");
+    return PAYMENT_IFRAME_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
+
+function pickHigherSensitiveKind(a, b) {
+  const rankA = SENSITIVE_PAGE_RANK[a] ?? 0;
+  const rankB = SENSITIVE_PAGE_RANK[b] ?? 0;
+  return rankB > rankA ? b : a;
+}
+
+function collectChildFrames(frameTree, limit = MAX_PROBED_CHILD_FRAMES) {
+  const out = [];
+  const rootChildren = Array.isArray(frameTree?.childFrames) ? frameTree.childFrames : [];
+  const queue = [...rootChildren];
+  while (queue.length > 0 && out.length < limit) {
+    const node = queue.shift();
+    if (!node || typeof node !== "object") continue;
+    const frame = node.frame;
+    if (frame && typeof frame.id === "string" && frame.id) {
+      out.push({
+        id: frame.id,
+        url: typeof frame.url === "string" ? frame.url : "",
+        name: typeof frame.name === "string" ? frame.name : "",
+      });
+    }
+    if (Array.isArray(node.childFrames) && node.childFrames.length > 0) {
+      queue.push(...node.childFrames);
+    }
+  }
+  return out;
+}
+
+function buildIframeProbeExpression({ localX = null, localY = null } = {}) {
+  const hasPoint = Number.isFinite(localX) && Number.isFinite(localY);
+  const px = hasPoint ? Math.round(localX) : "null";
+  const py = hasPoint ? Math.round(localY) : "null";
+  return `(() => {
+    const isSecureInput = (el) => {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toLowerCase();
+      if (tag !== "input" && tag !== "textarea") return false;
+      const type = (el.getAttribute("type") || "").toLowerCase();
+      const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
+      const name = ((el.getAttribute("name") || "") + " " + (el.getAttribute("id") || "")).toLowerCase();
+      if (type === "password") return true;
+      if (/(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)/.test(ac)) return true;
+      if (/(password|passwd|passcode|otp|2fa|cvv|cvc|card.?number|ssn)/.test(name)) return true;
+      return false;
+    };
+    let node = null;
+    if (${hasPoint ? "true" : "false"} && typeof document.elementFromPoint === "function") {
+      try { node = document.elementFromPoint(${px}, ${py}); } catch {}
+    }
+    if (!node && document.activeElement && document.activeElement !== document.body) {
+      node = document.activeElement;
+    }
+    let elementLabel = "";
+    let elementRole = "";
+    let isSecureField = false;
+    if (node && node.tagName) {
+      elementRole = node.getAttribute("role") || node.tagName.toLowerCase();
+      elementLabel = (
+        node.getAttribute("aria-label") ||
+        node.innerText ||
+        node.getAttribute("placeholder") ||
+        node.getAttribute("title") ||
+        ""
+      ).trim().slice(0, 120);
+      isSecureField = isSecureInput(node);
+    }
+    let sensitivePageKind = "";
+    const hasPasswordField = Boolean(document.querySelector('input[type="password"]'));
+    const hasOtpField = Boolean(document.querySelector('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="2fa" i], input[name*="totp" i]'));
+    const hasPaymentField = Boolean(document.querySelector('input[autocomplete^="cc-"], input[name*="cardnumber" i], input[name*="cvv" i], input[name*="cvc" i]'));
+    if (hasPaymentField) sensitivePageKind = "payment";
+    else if (hasOtpField) sensitivePageKind = "2fa";
+    else if (hasPasswordField) sensitivePageKind = "login";
+    return { elementLabel, elementRole, isSecureField, sensitivePageKind };
+  })()`;
 }
 
 function validateWebNavigationUrl(raw) {
@@ -234,6 +372,7 @@ class LocalBrowserDriver {
     this._lastTaskLabel = "";
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
+    this.isolatedWorlds = new Map(); // "${sessionId}:${frameId}" -> executionContextId
     this.screencast = {
       active: false,
       targetId: "",
@@ -270,6 +409,16 @@ class LocalBrowserDriver {
 
   isHumanControlActive() {
     return this.humanControlActive === true;
+  }
+
+  _throwIfHumanControlActive() {
+    if (this.humanControlActive) {
+      const err = new Error(
+        "You currently have control of Ditto Browser. Click Hand back to resume agent actions.",
+      );
+      err.code = "human_control_active";
+      throw err;
+    }
   }
 
   setActivityListener(listener) {
@@ -396,46 +545,274 @@ class LocalBrowserDriver {
     return res?.result?.value;
   }
 
-  async _evalInIsolatedWorld(sessionId, expression) {
-    let contextId;
-    try {
-      const tree = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
-      const frameId = tree?.frameTree?.frame?.id;
-      if (frameId) {
-        const world = await this.runtime.sendCdp(
-          "Page.createIsolatedWorld",
-          {
-            frameId,
-            worldName: "ditto-policy-probe",
-            grantUniveralAccess: false,
-          },
-          { sessionId },
+  _getCachedIsolatedWorld(sessionId, frameId) {
+    if (!sessionId || !frameId) return undefined;
+    return this.isolatedWorlds.get(`${sessionId}:${frameId}`);
+  }
+
+  _setCachedIsolatedWorld(sessionId, frameId, contextId) {
+    if (!sessionId || !frameId || typeof contextId !== "number") return;
+    if (this.isolatedWorlds.size >= 256) {
+      this.isolatedWorlds.clear();
+    }
+    this.isolatedWorlds.set(`${sessionId}:${frameId}`, contextId);
+  }
+
+  _deleteCachedIsolatedWorld(sessionId, frameId) {
+    if (!sessionId || !frameId) return;
+    this.isolatedWorlds.delete(`${sessionId}:${frameId}`);
+  }
+
+  async _createIsolatedWorld(sessionId, frameId, { cacheContext = true } = {}) {
+    const world = await this.runtime.sendCdp(
+      "Page.createIsolatedWorld",
+      {
+        frameId,
+        worldName: "ditto-policy-probe",
+        grantUniveralAccess: false,
+      },
+      { sessionId },
+    );
+    if (typeof world?.executionContextId !== "number") {
+      throw new Error("Page.createIsolatedWorld did not return executionContextId.");
+    }
+    if (cacheContext) {
+      this._setCachedIsolatedWorld(sessionId, frameId, world.executionContextId);
+    }
+    return world.executionContextId;
+  }
+
+  async _evalInFrameIsolatedWorld(sessionId, frameId, expression, { cacheContext = true } = {}) {
+    const evalOnce = async (contextId) => {
+      const res = await this.runtime.sendCdp(
+        "Runtime.evaluate",
+        {
+          expression,
+          contextId,
+          returnByValue: true,
+          awaitPromise: false,
+        },
+        { sessionId },
+      );
+      if (res?.exceptionDetails) {
+        throw new Error(
+          res.exceptionDetails.exception?.description ||
+            res.exceptionDetails.text ||
+            "Browser evaluation failed.",
         );
-        if (typeof world?.executionContextId === "number") {
-          contextId = world.executionContextId;
+      }
+      return res?.result?.value;
+    };
+
+    if (cacheContext) {
+      const cached = this._getCachedIsolatedWorld(sessionId, frameId);
+      if (cached !== undefined) {
+        try {
+          return await evalOnce(cached);
+        } catch {
+          this._deleteCachedIsolatedWorld(sessionId, frameId);
         }
       }
-    } catch {
-      // Older or mocked CDP targets without Page.createIsolatedWorld fall back
-      // to Runtime.evaluate; origin/URL NEVER come from JS evaluation anyway.
     }
-    const evalParams = {
-      expression,
-      returnByValue: true,
-      awaitPromise: false,
+
+    const contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
+    try {
+      return await evalOnce(contextId);
+    } catch (err) {
+      if (cacheContext) {
+        this._deleteCachedIsolatedWorld(sessionId, frameId);
+      }
+      throw err;
+    }
+  }
+
+  async _evalInIsolatedWorld(sessionId, expression, { frameTree = null, cacheContext = true } = {}) {
+    const evalOnce = async (contextId) => {
+      const evalParams = {
+        expression,
+        returnByValue: true,
+        awaitPromise: false,
+      };
+      if (contextId !== undefined) {
+        evalParams.contextId = contextId;
+      }
+      const res = await this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId });
+      if (res?.exceptionDetails) {
+        throw new Error(
+          res.exceptionDetails.exception?.description ||
+            res.exceptionDetails.text ||
+            "Browser evaluation failed.",
+        );
+      }
+      return res?.result?.value;
     };
-    if (contextId !== undefined) {
-      evalParams.contextId = contextId;
+
+    let frameId = "";
+    try {
+      const tree = frameTree || (await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }));
+      frameId = typeof tree?.frameTree?.frame?.id === "string" ? tree.frameTree.frame.id : "";
+    } catch {
+      frameId = "";
     }
-    const res = await this.runtime.sendCdp("Runtime.evaluate", evalParams, { sessionId });
-    if (res?.exceptionDetails) {
-      throw new Error(
-        res.exceptionDetails.exception?.description ||
-          res.exceptionDetails.text ||
-          "Browser evaluation failed.",
+
+    if (frameId && cacheContext) {
+      const cached = this._getCachedIsolatedWorld(sessionId, frameId);
+      if (cached !== undefined) {
+        try {
+          return await evalOnce(cached);
+        } catch {
+          this._deleteCachedIsolatedWorld(sessionId, frameId);
+        }
+      }
+    }
+
+    let contextId;
+    if (frameId) {
+      try {
+        contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
+      } catch {
+        // Older or mocked CDP targets without Page.createIsolatedWorld fall back
+        // to Runtime.evaluate; origin/URL NEVER come from JS evaluation anyway.
+      }
+    }
+
+    try {
+      return await evalOnce(contextId);
+    } catch (err) {
+      if (frameId && contextId !== undefined && cacheContext) {
+        this._deleteCachedIsolatedWorld(sessionId, frameId);
+      }
+      throw err;
+    }
+  }
+
+  async _probeChildFrames(sessionId, childFrames, { targetedIframe = null, args = {} } = {}) {
+    let sensitivePageKind = "";
+    let isSecureField = false;
+    let elementLabel = "";
+    let elementRole = "";
+    let cachedIframeTargets = null;
+
+    const getIframeTargets = async () => {
+      if (cachedIframeTargets !== null) return cachedIframeTargets;
+      try {
+        const res = await this.runtime.sendCdp("Target.getTargets");
+        const infos = Array.isArray(res?.targetInfos) ? res.targetInfos : [];
+        cachedIframeTargets = infos.filter(
+          (t) => t && t.type === "iframe" && typeof t.targetId === "string",
+        );
+      } catch {
+        cachedIframeTargets = [];
+      }
+      return cachedIframeTargets;
+    };
+
+    const rawX = Number(args.x);
+    const rawY = Number(args.y);
+    const hasArgsPoint =
+      args.x !== undefined &&
+      args.x !== null &&
+      args.y !== undefined &&
+      args.y !== null &&
+      Number.isFinite(rawX) &&
+      Number.isFinite(rawY);
+
+    let targetedChildId = "";
+    if (targetedIframe && childFrames.length > 0) {
+      const exactMatch = childFrames.find(
+        (c) =>
+          (targetedIframe.src && c.url && targetedIframe.src === c.url) ||
+          (targetedIframe.name && c.name && targetedIframe.name === c.name),
       );
+      if (exactMatch) {
+        targetedChildId = exactMatch.id;
+      } else {
+        const declaredOrigin = normalizeWebOrigin(targetedIframe.src || "");
+        const sameOriginMatches = declaredOrigin
+          ? childFrames.filter((c) => normalizeWebOrigin(c.url || "") === declaredOrigin)
+          : [];
+        if (sameOriginMatches.length === 1) {
+          targetedChildId = sameOriginMatches[0].id;
+        } else if (childFrames.length === 1) {
+          targetedChildId = childFrames[0].id;
+        }
+      }
     }
-    return res?.result?.value;
+
+    for (const child of childFrames) {
+      const childUrl = child.url || "";
+      if (childUrl && /^(?:chrome-extension|devtools):/i.test(childUrl)) continue;
+
+      const matchesTargetedIframe = Boolean(targetedChildId && child.id === targetedChildId);
+      const localX =
+        matchesTargetedIframe && hasArgsPoint && Number.isFinite(targetedIframe.left)
+          ? rawX - targetedIframe.left
+          : null;
+      const localY =
+        matchesTargetedIframe && hasArgsPoint && Number.isFinite(targetedIframe.top)
+          ? rawY - targetedIframe.top
+          : null;
+      const probeExpr = buildIframeProbeExpression({ localX, localY });
+
+      let probed = null;
+      try {
+        probed = await this._evalInFrameIsolatedWorld(sessionId, child.id, probeExpr);
+      } catch {
+        // Cross-origin OOPIF frames live in their own CDP iframe target.
+        const iframeTargets = await getIframeTargets();
+        const oopif = iframeTargets.find((t) => t.targetId === child.id);
+        if (oopif) {
+          let iframeSessionId = "";
+          try {
+            const attached = await this.runtime.sendCdp("Target.attachToTarget", {
+              targetId: oopif.targetId,
+              flatten: true,
+            });
+            iframeSessionId = attached?.sessionId || "";
+            if (iframeSessionId) {
+              probed = await this._evalInIsolatedWorld(iframeSessionId, probeExpr, {
+                cacheContext: false,
+              });
+            }
+          } catch {
+            // Unscriptable or closed OOPIF target.
+          } finally {
+            if (iframeSessionId) {
+              await this.runtime
+                .sendCdp("Target.detachFromTarget", { sessionId: iframeSessionId })
+                .catch(() => {});
+            }
+          }
+        }
+      }
+
+      if (probed && typeof probed === "object") {
+        if (typeof probed.sensitivePageKind === "string" && probed.sensitivePageKind) {
+          sensitivePageKind = pickHigherSensitiveKind(sensitivePageKind, probed.sensitivePageKind);
+        }
+        if (probed.isSecureField === true || (matchesTargetedIframe && probed.sensitivePageKind)) {
+          isSecureField = true;
+        }
+        if (!elementLabel && typeof probed.elementLabel === "string" && probed.elementLabel) {
+          elementLabel = probed.elementLabel;
+        }
+        if (!elementRole && typeof probed.elementRole === "string" && probed.elementRole) {
+          elementRole = probed.elementRole;
+        }
+      } else if (isKnownPaymentIframeUrl(childUrl)) {
+        sensitivePageKind = pickHigherSensitiveKind(sensitivePageKind, "payment");
+        if (matchesTargetedIframe) {
+          isSecureField = true;
+        }
+      }
+    }
+
+    if (targetedIframe && isKnownPaymentIframeUrl(targetedIframe.src)) {
+      sensitivePageKind = pickHigherSensitiveKind(sensitivePageKind, "payment");
+      isSecureField = true;
+    }
+
+    return { sensitivePageKind, isSecureField, elementLabel, elementRole };
   }
 
   async _readCdpTargetInfo(target) {
@@ -533,10 +910,29 @@ class LocalBrowserDriver {
 
     const realOrigin = normalizeWebOrigin(realUrl);
     if (realOrigin) {
+      let frameTreeRes = null;
+      try {
+        frameTreeRes = await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId });
+      } catch {
+        frameTreeRes = null;
+      }
+
+      let targetedIframe = null;
       try {
         const refArg = typeof args.ref === "string" ? args.ref.trim() : "";
         const selectorArg = typeof args.selector === "string" ? args.selector.trim() : "";
         const targetTextArg = typeof args.target === "string" ? args.target.trim() : "";
+        const rawX = Number(args.x);
+        const rawY = Number(args.y);
+        const hasPointArg =
+          args.x !== undefined &&
+          args.x !== null &&
+          args.y !== undefined &&
+          args.y !== null &&
+          Number.isFinite(rawX) &&
+          Number.isFinite(rawY);
+        const pointX = hasPointArg ? Math.round(rawX) : "null";
+        const pointY = hasPointArg ? Math.round(rawY) : "null";
         const probed = await this._evalInIsolatedWorld(
           sessionId,
           `(() => {
@@ -556,6 +952,14 @@ class LocalBrowserDriver {
                 const byRef = document.querySelector('[data-ditto-ref="' + CSS.escape(t) + '"]');
                 if (byRef) return byRef;
               }
+              if (${hasPointArg ? "true" : "false"} && typeof document.elementFromPoint === "function") {
+                try {
+                  const atPoint = document.elementFromPoint(${pointX}, ${pointY});
+                  if (atPoint && atPoint !== document.body && atPoint !== document.documentElement) {
+                    return atPoint;
+                  }
+                } catch {}
+              }
               return document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
             };
             const isSecureInput = (el) => {
@@ -574,17 +978,28 @@ class LocalBrowserDriver {
             let elementLabel = "";
             let elementRole = "";
             let nodeSecure = false;
+            let targetedIframe = null;
             if (node && node.tagName) {
-              elementRole = node.getAttribute("role") || node.tagName.toLowerCase();
+              const tagLower = node.tagName.toLowerCase();
+              elementRole = node.getAttribute("role") || tagLower;
               elementLabel = (
                 node.getAttribute("aria-label") ||
                 node.innerText ||
                 node.getAttribute("placeholder") ||
                 node.getAttribute("title") ||
-                node.getAttribute("value") ||
                 ""
               ).trim().slice(0, 120);
               nodeSecure = isSecureInput(node);
+              if (tagLower === "iframe") {
+                const r = typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
+                targetedIframe = {
+                  src: String(node.src || node.getAttribute("src") || ""),
+                  name: String(node.getAttribute("name") || ""),
+                  title: String(node.getAttribute("title") || ""),
+                  left: r ? r.left : null,
+                  top: r ? r.top : null,
+                };
+              }
             }
             // Detect sensitive page kinds directly from real DOM in isolated world (DITTO-2569 handoff).
             let sensitivePageKind = "";
@@ -594,8 +1009,9 @@ class LocalBrowserDriver {
             if (hasPaymentField) sensitivePageKind = "payment";
             else if (hasOtpField) sensitivePageKind = "2fa";
             else if (hasPasswordField) sensitivePageKind = "login";
-            return { title, elementLabel, elementRole, isSecureField: nodeSecure, sensitivePageKind };
+            return { title, elementLabel, elementRole, isSecureField: nodeSecure, sensitivePageKind, targetedIframe };
           })()`,
+          { frameTree: frameTreeRes },
         );
         if (probed && typeof probed === "object") {
           // NEVER overwrite CDP realUrl/origin from JS evaluation.
@@ -606,9 +1022,39 @@ class LocalBrowserDriver {
           if (typeof probed.sensitivePageKind === "string") {
             sensitivePageKind = probed.sensitivePageKind;
           }
+          if (probed.targetedIframe && typeof probed.targetedIframe === "object") {
+            targetedIframe = probed.targetedIframe;
+          }
         }
       } catch {
         // Non-scriptable or navigating page: keep CDP target URL/title safely.
+      }
+
+      const childFrames = collectChildFrames(frameTreeRes?.frameTree, MAX_PROBED_CHILD_FRAMES);
+      if (childFrames.length > 0 || targetedIframe) {
+        try {
+          const iframeProbe = await this._probeChildFrames(sessionId, childFrames, {
+            targetedIframe,
+            args,
+          });
+          if (iframeProbe.sensitivePageKind) {
+            sensitivePageKind = pickHigherSensitiveKind(
+              sensitivePageKind,
+              iframeProbe.sensitivePageKind,
+            );
+          }
+          if (iframeProbe.isSecureField) {
+            isSecureField = true;
+          }
+          if ((!elementLabel || elementRole === "iframe") && iframeProbe.elementLabel) {
+            elementLabel = iframeProbe.elementLabel;
+          }
+          if ((!elementRole || elementRole === "iframe") && iframeProbe.elementRole) {
+            elementRole = iframeProbe.elementRole;
+          }
+        } catch {
+          // Best-effort iframe probing; never break main-frame CDP inspection.
+        }
       }
     }
 
@@ -982,6 +1428,20 @@ class LocalBrowserDriver {
       });
       return result;
     } catch (err) {
+      if (err && typeof err === "object" && err.code === "human_control_active") {
+        const reason = err.message;
+        this.localPolicy?.appendLog({
+          toolName,
+          decision: "refused_locally",
+          outcome: "blocked",
+          code: "human_control_active",
+          reason,
+          targetOrigin: realOrigin || destUrl || realUrl,
+          isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+          args,
+        });
+        return makeLocalRefusal("human_control_active", reason);
+      }
       const msg = err instanceof Error ? err.message : String(err);
       this.localPolicy?.appendLog({
         toolName,
@@ -1008,7 +1468,7 @@ class LocalBrowserDriver {
     return pages.map((p, index) => ({
       index,
       targetId: p.targetId,
-      url: p.url || "",
+      url: redactTabUrl(p.url || ""),
       origin: normalizeWebOrigin(p.url || ""),
       title: p.title || "",
       active: p.targetId === this.activeTargetId || (!this.activeTargetId && index === 0),
@@ -1027,8 +1487,11 @@ class LocalBrowserDriver {
     }
     if (tabAction === "new" || tabAction === "open") {
       const url = args.url ? validateWebNavigationUrl(args.url) : "about:blank";
+      const safeUrl = redactTabUrl(url);
+      this._throwIfHumanControlActive();
       const created = await this.runtime.sendCdp("Target.createTarget", { url });
       if (created?.targetId) {
+        this._throwIfHumanControlActive();
         this.activeTargetId = created.targetId;
         await this.runtime
           .sendCdp("Target.activateTarget", { targetId: created.targetId })
@@ -1040,8 +1503,8 @@ class LocalBrowserDriver {
       }
       const tabs = await this._formatTabsList();
       return makeMcpResult(
-        { ok: true, targetId: created?.targetId || "", url, tabs },
-        `Opened browser tab (${url}).`,
+        { ok: true, targetId: created?.targetId || "", url: safeUrl, tabs },
+        `Opened browser tab (${safeUrl}).`,
       );
     }
     if (tabAction === "switch") {
@@ -1055,14 +1518,16 @@ class LocalBrowserDriver {
         throw new Error(`Invalid tab_index ${args.tab_index}.`);
       }
       const chosen = pages[idx];
+      const safeChosenUrl = redactTabUrl(chosen.url || "");
+      this._throwIfHumanControlActive();
       this.activeTargetId = chosen.targetId;
       await this.runtime
         .sendCdp("Target.activateTarget", { targetId: chosen.targetId })
         .catch(() => {});
       const tabs = await this._formatTabsList();
       return makeMcpResult(
-        { ok: true, targetId: chosen.targetId, url: chosen.url, title: chosen.title, tabs },
-        `Switched to tab [${idx}] ${chosen.title || chosen.url}.`,
+        { ok: true, targetId: chosen.targetId, url: safeChosenUrl, title: chosen.title, tabs },
+        `Switched to tab [${idx}] ${chosen.title || safeChosenUrl}.`,
       );
     }
     if (tabAction === "close") {
@@ -1084,6 +1549,8 @@ class LocalBrowserDriver {
         throw new Error("No matching tab to close.");
       }
       const victim = pages[idx];
+      const safeVictimUrl = redactTabUrl(victim.url || "");
+      this._throwIfHumanControlActive();
       await this.runtime.sendCdp("Target.closeTarget", { targetId: victim.targetId });
       this.sessions.delete(victim.targetId);
       if (this.activeTargetId === victim.targetId) {
@@ -1095,7 +1562,7 @@ class LocalBrowserDriver {
       }
       return makeMcpResult(
         { ok: true, closedTargetId: victim.targetId, tabs },
-        `Closed tab [${idx}] (${victim.url || victim.title || "tab"}).`,
+        `Closed tab [${idx}] (${safeVictimUrl || victim.title || "tab"}).`,
       );
     }
     throw new Error(`Unsupported tab_action "${tabAction}".`);
@@ -1123,17 +1590,18 @@ class LocalBrowserDriver {
     const sameOrigin = Boolean(authNorm && landedOrigin && landedOrigin.toLowerCase() === authNorm);
     if (!sameOrigin) {
       // Action crossed origins (e.g. redirect, history back/forward): return
-      // ONLY URL/origin/title without page text, DOM elements, or screenshots
+      // ONLY redacted URL/origin/title without page text, DOM elements, or screenshots
       // so the model must run a separately policy-checked observe call.
+      const safeUrl = redactTabUrl(cdpInfo.url);
       return makeMcpResult(
         {
           ok: true,
-          url: cdpInfo.url,
+          url: safeUrl,
           origin: landedOrigin,
           title: cdpInfo.title,
           navigatedCrossOrigin: true,
         },
-        `Navigated to ${landedOrigin || cdpInfo.url || "another page"}. Run snapshot or screenshot separately to inspect the new origin.`,
+        `Navigated to ${landedOrigin || safeUrl || "another page"}. Run snapshot or screenshot separately to inspect the new origin.`,
       );
     }
     return this._handleSnapshot(snapshotArgs, target.targetId);
@@ -1144,11 +1612,26 @@ class LocalBrowserDriver {
     const destOrigin = normalizeWebOrigin(url);
     const target = await this._ensureActiveTarget();
     const sessionId = await this._ensureSession(target.targetId);
+    this._throwIfHumanControlActive();
     const navRes = await this.runtime.sendCdp("Page.navigate", { url }, { sessionId });
     if (navRes?.errorText) {
       throw new Error(`Navigation failed: ${navRes.errorText}`);
     }
     await this._waitForDocumentReady(sessionId, args.timeout_ms || 15_000);
+    if (this.humanControlActive) {
+      const cdpInfo = await this._readCdpTargetInfo(target);
+      const redactedUrl = redactTabUrl(cdpInfo.url);
+      return makeMcpResult(
+        {
+          ok: true,
+          url: redactedUrl,
+          origin: cdpInfo.origin,
+          title: cdpInfo.title,
+          pausedForHumanControl: true,
+        },
+        `Navigated to ${cdpInfo.origin || redactedUrl || "page"}; paused because human control is active.`,
+      );
+    }
     return this._snapshotIfSameOrigin(target, destOrigin, {
       ...args,
       includeScreenshot: Boolean(args.screenshot),
@@ -1306,12 +1789,13 @@ class LocalBrowserDriver {
     );
     const sessionId = await this._ensureSession(target.targetId);
     const image = await this._captureScreenshotImage(sessionId, Boolean(args.full_page));
-    const url = target.url || "";
+    const rawUrl = target.url || "";
+    const url = redactTabUrl(rawUrl);
     return makeMcpResult(
       {
         ok: true,
         url,
-        origin: normalizeWebOrigin(url),
+        origin: normalizeWebOrigin(rawUrl),
         title: target.title || "",
       },
       `Captured screenshot of ${target.title || url || "browser tab"}.`,
@@ -1369,13 +1853,35 @@ class LocalBrowserDriver {
     return rect;
   }
 
-  async _dispatchMouseClick(sessionId, x, y, { button = "left", clickCount = 1 } = {}) {
+  async _dispatchMouseClick(
+    sessionId,
+    x,
+    y,
+    { button = "left", clickCount = 1, allowDuringHumanControl = false } = {},
+  ) {
+    if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     await this.runtime.sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, { sessionId });
+    if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     await this.runtime.sendCdp(
       "Input.dispatchMouseEvent",
       { type: "mousePressed", x, y, button, clickCount },
       { sessionId },
     );
+    if (!allowDuringHumanControl && this.humanControlActive) {
+      // Release off-target so the page is not left stuck in a pressed/dragging
+      // state while avoiding activating a click on the target element.
+      await this.runtime
+        .sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: -1, y: -1 }, { sessionId })
+        .catch(() => {});
+      await this.runtime
+        .sendCdp(
+          "Input.dispatchMouseEvent",
+          { type: "mouseReleased", x: -1, y: -1, button, clickCount: 0 },
+          { sessionId },
+        )
+        .catch(() => {});
+      this._throwIfHumanControlActive();
+    }
     await this.runtime.sendCdp(
       "Input.dispatchMouseEvent",
       { type: "mouseReleased", x, y, button, clickCount },
@@ -1389,18 +1895,20 @@ class LocalBrowserDriver {
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
     const sessionId = await this._ensureSession(target.targetId);
+    this._throwIfHumanControlActive();
     const point = await this._locateElementPoint(sessionId, args);
+    this._throwIfHumanControlActive();
     await this._dispatchMouseClick(sessionId, point.x, point.y);
     await new Promise((r) => setTimeout(r, 150));
     const cdpInfo = await this._readCdpTargetInfo(target);
-    const url = cdpInfo.url;
+    const url = redactTabUrl(cdpInfo.url);
     const landedOrigin = cdpInfo.origin;
     const title = cdpInfo.title;
     const sameOrigin =
       !authorizedOrigin ||
       (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
     let image = null;
-    if (args.screenshot && sameOrigin) {
+    if (args.screenshot && sameOrigin && !this.humanControlActive) {
       image = await this._captureScreenshotImage(sessionId, false);
     }
     return makeMcpResult(
@@ -1428,10 +1936,13 @@ class LocalBrowserDriver {
     const sessionId = await this._ensureSession(target.targetId);
 
     if (args.ref || args.selector || args.target || (typeof args.x === "number" && typeof args.y === "number")) {
+      this._throwIfHumanControlActive();
       const point = await this._locateElementPoint(sessionId, args);
+      this._throwIfHumanControlActive();
       await this._dispatchMouseClick(sessionId, point.x, point.y);
     }
     if (args.clear !== false) {
+      this._throwIfHumanControlActive();
       await this._evalInTarget(
         sessionId,
         `(() => {
@@ -1450,19 +1961,21 @@ class LocalBrowserDriver {
       ).catch(() => {});
     }
     if (text) {
+      this._throwIfHumanControlActive();
       await this.runtime.sendCdp("Input.insertText", { text }, { sessionId });
     }
     if (args.submit === true) {
+      this._throwIfHumanControlActive();
       await this._dispatchKey(sessionId, "Enter");
     }
     const cdpInfo = await this._readCdpTargetInfo(target);
-    const url = cdpInfo.url;
+    const url = redactTabUrl(cdpInfo.url);
     const landedOrigin = cdpInfo.origin;
     const sameOrigin =
       !authorizedOrigin ||
       (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
     let image = null;
-    if (args.screenshot && sameOrigin) {
+    if (args.screenshot && sameOrigin && !this.humanControlActive) {
       image = await this._captureScreenshotImage(sessionId, false);
     }
     return makeMcpResult(
@@ -1478,7 +1991,7 @@ class LocalBrowserDriver {
     );
   }
 
-  async _dispatchKey(sessionId, rawKey, modifiers = 0) {
+  async _dispatchKey(sessionId, rawKey, modifiers = 0, { allowDuringHumanControl = false } = {}) {
     const clean = typeof rawKey === "string" ? rawKey.trim() : "";
     if (!clean) throw new Error("key is required.");
     const lower = clean.toLowerCase();
@@ -1491,6 +2004,7 @@ class LocalBrowserDriver {
       code: clean.length === 1 ? `Key${clean.toUpperCase()}` : clean,
       text: clean.length === 1 ? clean : undefined,
     };
+    if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     await this.runtime.sendCdp(
       "Input.dispatchKeyEvent",
       {
@@ -1503,6 +2017,23 @@ class LocalBrowserDriver {
       },
       { sessionId },
     );
+    if (!allowDuringHumanControl && this.humanControlActive) {
+      // Release the pressed key so the page is not left with a stuck key/modifier.
+      await this.runtime
+        .sendCdp(
+          "Input.dispatchKeyEvent",
+          {
+            type: "keyUp",
+            key: spec.key,
+            code: spec.code,
+            modifiers,
+            ...(spec.windowsVirtualKeyCode ? { windowsVirtualKeyCode: spec.windowsVirtualKeyCode } : {}),
+          },
+          { sessionId },
+        )
+        .catch(() => {});
+      this._throwIfHumanControlActive();
+    }
     await this.runtime.sendCdp(
       "Input.dispatchKeyEvent",
       {
@@ -1558,14 +2089,15 @@ class LocalBrowserDriver {
     );
     const sessionId = await this._ensureSession(target.targetId);
     const modifiers = this._parseModifierMask(args.modifiers);
+    this._throwIfHumanControlActive();
     await this._dispatchKey(sessionId, args.key, modifiers);
     return makeMcpResult(
-      { ok: true, key: args.key, modifiers, url: target.url || "" },
+      { ok: true, key: args.key, modifiers, url: redactTabUrl(target.url || "") },
       `Pressed ${args.key}.`,
     );
   }
 
-  async _handleScroll(args, targetId = "") {
+  async _handleScroll(args, targetId = "", { allowDuringHumanControl = false } = {}) {
     const target = await this._resolveTargetById(
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
@@ -1574,6 +2106,7 @@ class LocalBrowserDriver {
     const direction = typeof args.direction === "string" ? args.direction.trim().toLowerCase() : "down";
     const amount = Math.max(50, Math.min(5000, Number(args.amount) || DEFAULT_SCROLL_PX));
 
+    if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     if (direction === "top" || direction === "bottom") {
       await this._evalInTarget(
         sessionId,
@@ -1597,7 +2130,7 @@ class LocalBrowserDriver {
       );
     }
     return makeMcpResult(
-      { ok: true, direction, amount, url: target.url || "" },
+      { ok: true, direction, amount, url: redactTabUrl(target.url || "") },
       `Scrolled ${direction} (${amount}px).`,
     );
   }
@@ -1623,6 +2156,7 @@ class LocalBrowserDriver {
         return makeLocalRefusal(decision.code, decision.reason);
       }
     }
+    this._throwIfHumanControlActive();
     await this.runtime.sendCdp(
       "Page.navigateToHistoryEntry",
       { entryId: entries[nextIndex].id },
@@ -1635,6 +2169,7 @@ class LocalBrowserDriver {
   async _handleReload(targetId = "", authorizedOrigin = "") {
     const target = await this._resolveTargetById(targetId);
     const sessionId = await this._ensureSession(target.targetId);
+    this._throwIfHumanControlActive();
     await this.runtime.sendCdp("Page.reload", {}, { sessionId });
     await this._waitForDocumentReady(sessionId, 10_000);
     return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
@@ -1689,11 +2224,12 @@ class LocalBrowserDriver {
         await this._dispatchMouseClick(sessionId, Math.round(x), Math.round(y), {
           button: action === "right_click" ? "right" : "left",
           clickCount: action === "double_click" ? 2 : 1,
+          allowDuringHumanControl: true,
         });
         break;
       }
       case "scroll":
-        await this._handleScroll(args, target.targetId);
+        await this._handleScroll(args, target.targetId, { allowDuringHumanControl: true });
         break;
       case "type_text":
         if (typeof args.text === "string" && args.text) {
@@ -1701,7 +2237,9 @@ class LocalBrowserDriver {
         }
         break;
       case "press_key":
-        await this._dispatchKey(sessionId, args.key, this._parseModifierMask(args.modifiers));
+        await this._dispatchKey(sessionId, args.key, this._parseModifierMask(args.modifiers), {
+          allowDuringHumanControl: true,
+        });
         break;
       default:
         throw new Error(`Unsupported browser human input action "${action}".`);
@@ -1864,5 +2402,6 @@ module.exports = {
   isBrowserToolName,
   normalizeBrowserCall,
   normalizeWebOrigin,
+  redactTabUrl,
   validateWebNavigationUrl,
 };

@@ -76,7 +76,7 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
       window.show()
       void dialog.showMessageBox(window, { type: "warning", message, detail })
     }
-    if (window?.isFocused()) return sheet()
+    if (window?.isFocused() || !Notification.isSupported()) return sheet()
     const notification = new Notification({ title: message, body: detail })
     notification.once("failed", sheet)
     notification.show()

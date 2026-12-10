@@ -1,6 +1,9 @@
+import { FLAG_DISCORD } from "@/api/features"
+import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
@@ -207,9 +210,31 @@ function scopedSessions(
   kgID: string,
   status: SidebarStatus = "active"
 ) {
+  // Every sidebar endpoint (list, counts, unread, read and read-all) scopes
+  // through here, so a chat app whose flag is off (discord) has no threads
+  // anywhere, as the app's own gate hides it.
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === status
+    (session) => session.status === status && chatAppEnabled(session)
   )
+}
+
+function isMessagingConnectorSession(session: Session): boolean {
+  return MESSAGING_CONNECTOR_PROVIDERS.has(providerFor(session))
+}
+
+/**
+ * A chat app's threads show exactly when the app's own gate shows the app
+ * (src/components/apps/nativeAppVisibility.ts), so the simulator can't drift
+ * from it: an app with no gate entry (Google Messages) is always visible.
+ */
+const CHAT_APP_GATE_FLAGS = [FLAG_DISCORD] as const
+
+function chatAppEnabled(session: Session): boolean {
+  if (!isMessagingConnectorSession(session)) return true
+  const features = Object.fromEntries(
+    CHAT_APP_GATE_FLAGS.map((flag) => [flag, simulatorFlagOn(flag)])
+  )
+  return isNativeAppVisible(providerFor(session), features)
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {

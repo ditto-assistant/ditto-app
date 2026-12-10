@@ -19,12 +19,19 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
-import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import {
+  pendingComposioAppConnect,
+  pendingComposioAppReconnect,
+} from "@/hooks/useComposioConnectionCompletion"
+import {
+  FLAG_GSC_CONNECTOR_RECOVERY,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
+import { GSC_CONNECTOR_SLUG } from "@/lib/desktopComposioConnect"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -106,8 +113,8 @@ export function isChatConnectorPanelTool(name: string | undefined): boolean {
 export function ChatAppConnectionsCard(props: {
   apps: ChatAppDiscoveryApp[]
   /**
-   * The flag that admits this card. Defaults to chat_app_discovery, which owns
-   * tiles Ditto presents in a reply; chat-first onboarding passes its own.
+   * A rollout flag that admits this card. Tiles Ditto presents in a reply are
+   * always admitted (chat_app_discovery is retired); setup passes its own.
    */
   flag?: string
   /** The card's heading; defaults to "Apps for this request". */
@@ -118,7 +125,8 @@ export function ChatAppConnectionsCard(props: {
    */
   footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {
-  const enabled = useFeature(props.flag ?? "chat_app_discovery")
+  const flag = props.flag
+  const enabled = flag ? useFeature(flag) : () => true
   // During conversational onboarding nothing leaves the chat (DITTO-2778): a
   // chat app connects inside this card, never in a dialog or in Settings.
   const onboardingPhase = useConversationalOnboarding()
@@ -157,6 +165,9 @@ function CardBody(props: {
   // ships behind its flag, and off, a connection asks for Ditto's reply here
   // as it always has.
   const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
+  const isGscRecovery = (slug: string) =>
+    gscRecovery() && slug === GSC_CONNECTOR_SLUG
   const panelBase = createUniqueId()
   const panelId = (slug: string) => `${panelBase}-${slug}`
   const { user } = useAuth()
@@ -198,6 +209,8 @@ function CardBody(props: {
         return t(msg("Needs attention"))
       case "connecting":
         return t(msg("Connecting"))
+      case "not_finished":
+        return t(msg("Not finished"))
       case "setup_required":
         return t(msg("Setup required"))
       case "paid_plan":
@@ -216,6 +229,10 @@ function CardBody(props: {
     const current =
       liveApps().get(app.slug)?.connectionStatus ?? app.connectionStatus
     const uid = user()?.uid
+    if (uid && isGscRecovery(app.slug) && current === "connecting") {
+      const connectAttempt = pendingComposioAppConnect(uid, app.slug)
+      if (connectAttempt?.notFinished) return "not_finished"
+    }
     const attempt = uid ? pendingComposioAppReconnect(uid, app.slug) : undefined
     return current === "connected" && attempt
       ? attempt.verifying
@@ -387,6 +404,21 @@ function CardBody(props: {
                   // The setup chat answers in this card, not with a reply
                   // elsewhere.
                   reply={!(inSetup() && setupChat())}
+                  gscRecovery={isGscRecovery(app.slug)}
+                  pendingConnectionId={
+                    isGscRecovery(app.slug)
+                      ? ((user()?.uid
+                          ? pendingComposioAppConnect(user()!.uid, app.slug)?.id
+                          : undefined) ??
+                        liveApps()
+                          .get(app.slug)
+                          ?.connections.find(
+                            (connection) =>
+                              connection.status === "INITIATED" ||
+                              connection.status === "INITIALIZING"
+                          )?.id)
+                      : undefined
+                  }
                   class={connectionTileClass}
                   connectionStatus={status()}
                   reconnectId={reconnectId()}
