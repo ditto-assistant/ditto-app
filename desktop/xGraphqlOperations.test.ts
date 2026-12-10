@@ -7,6 +7,7 @@ import {
   X_RESOLUTION_REUSE_MS,
   X_WEB_LANDING_URL,
   XGraphqlOperationIds,
+  XGraphqlOperationResolutionError,
 } from "./xGraphqlOperations"
 
 const def = (id: string, name: string, kind = "mutation") =>
@@ -94,6 +95,17 @@ describe("x.com persisted GraphQL operation ids", () => {
         fetchImpl: siteFetch({ [X_WEB_LANDING_URL]: "<html></html>" }),
       })
     ).rejects.toThrow(/no x-web entry script/)
+    // A missing landing page is a hard failure, never a skippable chunk.
+    const landingGone = await resolveXGraphqlOperationIds(["CreateTweet"], {
+      fetchImpl: siteFetch({}),
+    }).catch((error: unknown) => error)
+    expect(landingGone).toBeInstanceOf(XGraphqlOperationResolutionError)
+    expect((landingGone as XGraphqlOperationResolutionError).message).toMatch(
+      /landing page failed.*HTTP 404/
+    )
+    expect(
+      (landingGone as XGraphqlOperationResolutionError).skippableChunk
+    ).toBe(false)
   })
 
   it("keeps the ids it found when another requested id is missing", async () => {

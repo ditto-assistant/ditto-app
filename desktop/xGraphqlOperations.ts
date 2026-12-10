@@ -83,8 +83,12 @@ export class XGraphqlOperationResolutionError extends Error {
   }
 }
 
-/** After a resolution, repeat 404s within this window reuse its result. */
-export const X_RESOLUTION_REUSE_MS = 10 * 60 * 1000
+/**
+ * After a resolution, repeat 404s within this window reuse its result rather
+ * than re-walk the bundle. Kept short: if x.com rotates an id just after a
+ * resolution, posts recover once the window passes.
+ */
+export const X_RESOLUTION_REUSE_MS = 60 * 1000
 
 /** Extracts every `name -> id` persisted operation defined in one bundle file. */
 export function extractXGraphqlOperationIds(
@@ -199,7 +203,11 @@ export async function resolveXGraphqlOperationIds(
     if (signal.aborted) {
       throw new XGraphqlOperationResolutionError("resolution timed out")
     }
-    throw error
+    // The landing page is required: never report its failure as a skippable
+    // chunk, whatever the status.
+    throw new XGraphqlOperationResolutionError(
+      `x.com landing page failed: ${error instanceof Error ? error.message : "fetch failed"}`
+    )
   })
   const queue: string[] = []
   for (const match of landing.matchAll(ENTRY_SCRIPT_RE)) queue.push(match[1]!)
