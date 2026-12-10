@@ -5,6 +5,7 @@ import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
   FLAG_CHAT_LINK_PREVIEWS,
+  FLAG_INSTAGRAM_LOCAL,
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
@@ -137,6 +138,8 @@ import {
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
 import { XWriteApprovalCard } from "./XWriteApprovalCard"
+import { InstagramPostApprovalCard } from "./InstagramPostApprovalCard"
+import { parseInstagramPostProposal } from "@/lib/instagramLocalClient"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
 import {
   FeedbackApprovalCard,
@@ -1176,6 +1179,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const suggestAgentsEnabled = useFeature("suggest_agents")
   const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
   const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
+  const instagramLocalEnabled = useFeature(FLAG_INSTAGRAM_LOCAL)
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -3101,6 +3105,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <ArtifactDeleteApprovalCard proposal={proposal} />
               </CardOutcomeProvider>
             )
+          }
+        }
+
+        if (
+          interactiveOutput?.kind === "instagram_post_proposal" &&
+          instagramLocalEnabled()
+        ) {
+          const proposal = parseInstagramPostProposal(interactiveOutput)
+          if (proposal?.status === "awaiting_confirmation") {
+            return <InstagramPostApprovalCard proposal={proposal} />
           }
         }
 

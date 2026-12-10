@@ -59,6 +59,10 @@ import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
+import {
+  type InstagramBrowser,
+  registerInstagramLocalService,
+} from "./instagramLocalService"
 import { registerXLocalAuth } from "./xLocalAuth"
 import { registerXWriteService } from "./xWriteService"
 import { resolveDesktopApiBase } from "./identity/apiBase"
@@ -936,6 +940,25 @@ registerXWriteService({
     null,
 })
 
+const instagramLocal = registerInstagramLocalService({
+  runtime: localBrowserHandle.getRuntime() as unknown as InstagramBrowser,
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+  getParentWindow: () =>
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
+    null,
+})
+
+async function clearInstagramLocalForSignOut(): Promise<void> {
+  try {
+    instagramLocal.cancelAll()
+  } catch (error) {
+    logDesktopError("Failed to cancel local Instagram schedules", error)
+  }
+}
+
 async function clearXLocalAuthForSignOut(): Promise<void> {
   try {
     await xLocalAuthManager.clearForSignOut()
@@ -999,6 +1022,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     } finally {
       await clearPlaidLocalForSignOut()
       await clearXLocalAuthForSignOut()
+      await clearInstagramLocalForSignOut()
     }
   },
 })
@@ -1600,6 +1624,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   } finally {
     await clearPlaidLocalForSignOut()
     await clearXLocalAuthForSignOut()
+    await clearInstagramLocalForSignOut()
   }
 })
 

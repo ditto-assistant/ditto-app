@@ -272,6 +272,64 @@ export interface DittoDesktopOAuthAPI {
   cancel(flowId?: string): Promise<{ ok: boolean }>
 }
 
+export interface DittoDesktopInstagramReceipt {
+  ok: boolean
+  code: string
+  signedIn?: boolean
+  username?: string
+  mediaId?: string
+  permalink?: string
+  scheduled?: boolean
+}
+
+export interface DittoDesktopInstagramSchedule {
+  id: string
+  proposalId: string
+  publishAt: string
+  status: string
+  imageCount: number
+  permalink?: string
+  errorCode?: string
+}
+
+export interface DittoDesktopInstagramStatus {
+  supported: boolean
+  profileScope: "ditto-browser-profile"
+  browserRunning: boolean
+  scheduledCount: number
+  jobs: readonly DittoDesktopInstagramSchedule[]
+}
+
+export interface DittoDesktopInstagramLocalAPI {
+  status(): Promise<
+    | { ok: true; value: DittoDesktopInstagramStatus }
+    | { ok: false; code: string }
+  >
+  openSignIn(): Promise<
+    | { ok: true; value: DittoDesktopInstagramReceipt }
+    | { ok: false; code: string }
+  >
+  disconnect(): Promise<
+    | { ok: true; value: DittoDesktopInstagramStatus }
+    | { ok: false; code: string }
+  >
+  execute(request: {
+    proposalId?: string
+    caption: string
+    imagePaths: readonly string[]
+    scheduleAt?: string
+  }): Promise<
+    | {
+        ok: true
+        value: {
+          receipt: DittoDesktopInstagramReceipt
+          schedule?: DittoDesktopInstagramSchedule
+        }
+      }
+    | { ok: false; code: string }
+  >
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
   releaseChannel?: string
@@ -295,6 +353,7 @@ export interface DittoDesktopAPI {
   plaidLocal?: DittoDesktopPlaidLocalAPI
   xLocalAuth?: DittoDesktopXLocalAuthAPI
   xWrite?: DittoDesktopXWriteAPI
+  instagramLocal?: DittoDesktopInstagramLocalAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>

@@ -225,6 +225,11 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Device-local Instagram in the Ditto Desktop Chrome profile. The person
+// signs in themselves. Posts and carousels are driven inside that profile.
+// Cookies never leave it. Ships OFF globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_LOCAL = "instagram_local"
+
 // Android rendering stability fixes: recoverable image/file previews with
 // broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
 // tracking and native keyboard geometry cleanup, plus hysteresis for the

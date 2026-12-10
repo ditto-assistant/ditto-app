@@ -1,3 +1,4 @@
+import { Camera } from "lucide-solid"
 import { deep, snapshot } from "solid-js"
 import { queryData } from "@/lib/queryData"
 import {
@@ -67,6 +68,7 @@ import {
   type ObsidianConnection,
 } from "@/api/obsidian"
 import {
+  FLAG_INSTAGRAM_LOCAL,
   FLAG_OBSIDIAN,
   FLAG_PLAID_LOCAL_FIRST,
   FLAG_X_LOCAL_AUTH,
@@ -75,6 +77,7 @@ import { PlaidLocalPanel } from "./PlaidLocalPanel"
 import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
 import { SiTwitter } from "@/lib/brand-icons"
 import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import { InstagramLocalPanel } from "./InstagramLocalPanel"
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -277,6 +280,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
   })
   const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const instagramLocalEnabled = useFeature(FLAG_INSTAGRAM_LOCAL)
   const [xLocalStatus, setXLocalStatus] = createSignal<XLocalStatus | null>(
     null
   )
@@ -636,6 +640,22 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         connected: Boolean(xState?.connected),
         status: xState?.connected ? "connected" : "available",
         onManage: () => setOpenAppId(X_LOCAL_APP_ID),
+      })
+    }
+    if (instagramLocalEnabled()) {
+      apps.push({
+        slug: INSTAGRAM_LOCAL_APP_ID,
+        name: "Instagram",
+        description: t(
+          msg(
+            "Sign in yourself in Ditto's browser and publish photos from that session."
+          )
+        ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<Camera class="h-4 w-4" />} />,
+        connected: false,
+        status: "available",
+        onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
       })
     }
     apps.push(...officialMcp.apps())
@@ -1037,6 +1057,36 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         </SettingsAppDialog>
       </Show>
 
+      <Show when={instagramLocalEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === INSTAGRAM_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<Camera class="h-4 w-4" />} />}
+          name="Instagram"
+          description={
+            <T>
+              Sign in to Instagram yourself in Ditto's browser. Posts stay on
+              this computer's session.
+            </T>
+          }
+          status="available"
+        >
+          <SettingsAppSection
+            title={<T>Local Instagram session</T>}
+            description={
+              <T>
+                Single photos and carousels publish from the Ditto browser
+                profile after you approve them in chat.
+              </T>
+            }
+          >
+            <InstagramLocalPanel />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -1071,6 +1121,7 @@ const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 const PLAID_LOCAL_APP_ID = "__plaid_local"
 const X_LOCAL_APP_ID = "__x_local"
+const INSTAGRAM_LOCAL_APP_ID = "__instagram_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */

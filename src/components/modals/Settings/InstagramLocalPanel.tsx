@@ -1,0 +1,140 @@
+import { Camera } from "lucide-solid"
+import { Component, createEffect, createSignal, Show } from "solid-js"
+import { FLAG_INSTAGRAM_LOCAL } from "@/api/features"
+import { Button } from "@/components/ui/button"
+import { useFeature } from "@/hooks/useFeatures"
+import { msg, T, useT } from "@/i18n"
+import { instagramLocalBridge } from "@/lib/instagramLocalClient"
+
+export const InstagramLocalPanel: Component = () => {
+  const t = useT()
+  const enabled = useFeature(FLAG_INSTAGRAM_LOCAL)
+  const [username, setUsername] = createSignal<string | null>(null)
+  const [signedIn, setSignedIn] = createSignal(false)
+  const [scheduledCount, setScheduledCount] = createSignal(0)
+  const [message, setMessage] = createSignal<string | null>(null)
+  const [busy, setBusy] = createSignal(false)
+
+  const refresh = async () => {
+    const bridge = instagramLocalBridge()
+    if (!bridge) {
+      setMessage(t(msg("Instagram in Ditto is available in the desktop app.")))
+      return
+    }
+    const status = await bridge.status()
+    if (!status.ok) {
+      setMessage(t(msg("Could not read the local Instagram session.")))
+      return
+    }
+    setScheduledCount(status.value.scheduledCount)
+  }
+
+  createEffect(enabled, (on) => {
+    if (!on) {
+      setUsername(null)
+      setSignedIn(false)
+      return
+    }
+    void refresh()
+  })
+
+  const openSignIn = async () => {
+    const bridge = instagramLocalBridge()
+    if (!bridge) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await bridge.openSignIn()
+      if (!result.ok) {
+        setMessage(t(msg("Could not open Instagram in the Ditto browser.")))
+        return
+      }
+      setSignedIn(result.value.signedIn === true)
+      setUsername(result.value.username ?? null)
+      if (result.value.signedIn !== true) {
+        setMessage(
+          t(
+            msg(
+              "Sign in to Instagram in the browser window. Ditto does not see your password."
+            )
+          )
+        )
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disconnect = async () => {
+    const bridge = instagramLocalBridge()
+    if (!bridge) return
+    setBusy(true)
+    try {
+      await bridge.disconnect()
+      setSignedIn(false)
+      setUsername(null)
+      setScheduledCount(0)
+      setMessage(
+        t(
+          msg(
+            "Ditto stopped driving Instagram and cancelled local schedules. Sign out inside Instagram if you want that session gone."
+          )
+        )
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Show when={enabled()}>
+      <section class="space-y-3" data-testid="instagram-local-panel">
+        <div class="flex items-center gap-2">
+          <Camera size={18} />
+          <h3 class="text-sm font-medium">
+            <T>Instagram on this computer</T>
+          </h3>
+        </div>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Instagram opens in Ditto's browser profile. You sign in yourself.
+            Posts and carousels are published from that session. Ditto does not
+            copy cookies or your password.
+          </T>
+        </p>
+        <Show when={signedIn() && username()}>
+          <p class="text-sm">
+            <T>Signed in as</T> @{username()}
+          </p>
+        </Show>
+        <Show when={scheduledCount() > 0}>
+          <p class="text-sm text-muted-foreground">
+            {scheduledCount()} <T>local schedules waiting on this computer.</T>
+          </p>
+        </Show>
+        <Show when={message()}>
+          <p class="text-sm" role="status">
+            {message()}
+          </p>
+        </Show>
+        <div class="flex gap-2">
+          <Button
+            type="button"
+            disabled={busy()}
+            onClick={() => void openSignIn()}
+          >
+            <T>Open Instagram</T>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy()}
+            onClick={() => void disconnect()}
+          >
+            <T>Stop driving Instagram</T>
+          </Button>
+        </div>
+      </section>
+    </Show>
+  )
+}

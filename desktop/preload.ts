@@ -14,6 +14,7 @@ import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
 import { plaidLocalPreload } from "./preloadPlaidLocal"
+import { instagramLocalPreload } from "./preloadInstagramLocal"
 import { xLocalAuthPreload } from "./preloadXLocalAuth"
 import { xWritePreload } from "./preloadXWrite"
 
@@ -297,6 +298,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   xLocalAuth: xLocalAuthPreload,
   xWrite: xWritePreload,
+  instagramLocal: instagramLocalPreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {
