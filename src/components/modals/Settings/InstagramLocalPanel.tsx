@@ -90,10 +90,11 @@ export const InstagramLocalPanel: Component<{
         )
         return
       }
-      setSignedIn(false)
-      setUsername(null)
+      const signed = result.value.signedIn === true
+      setSignedIn(signed)
+      setUsername(signed ? (result.value.username ?? null) : null)
       setScheduledCount(0)
-      props.onSignedInChange?.(false)
+      props.onSignedInChange?.(signed)
       setMessage(
         t(
           msg(

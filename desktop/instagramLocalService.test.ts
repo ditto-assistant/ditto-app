@@ -22,6 +22,8 @@ class FakeBrowser implements InstagramBrowser {
   running = false
   uploads = 0
   failNextConfigure = false
+  ambiguousNextConfigure = false
+  targets: { type: string; url: string; targetId: string }[] | null = null
 
   isRunning() {
     return this.running
@@ -40,7 +42,7 @@ class FakeBrowser implements InstagramBrowser {
     this.methods.push(method)
     if (method === "Target.getTargets") {
       return {
-        targetInfos: [
+        targetInfos: this.targets ?? [
           {
             type: "page",
             url: "https://www.instagram.com/",
@@ -59,6 +61,15 @@ class FakeBrowser implements InstagramBrowser {
           if (url.includes("rupload")) {
             this.uploads += 1
             return { ok: true, json: async () => ({}) }
+          }
+          if (this.ambiguousNextConfigure) {
+            this.ambiguousNextConfigure = false
+            return {
+              ok: true,
+              json: async () => {
+                throw new Error("unreadable")
+              },
+            }
           }
           if (this.failNextConfigure) {
             this.failNextConfigure = false
@@ -220,5 +231,41 @@ describe("InstagramLocalController", () => {
     await expect(
       controller.execute({ caption: "nope", imagePaths: [photo] })
     ).rejects.toThrow(/path_not_allowed/)
+  })
+
+  it("does not open Instagram just to read status", async () => {
+    const { browser, controller } = setup()
+    browser.running = true
+    browser.targets = [
+      { type: "page", url: "https://example.com/", targetId: "other" },
+    ]
+    const status = await controller.status()
+    expect(status.signedIn).toBe(false)
+    expect(browser.methods).not.toContain("Target.createTarget")
+  })
+
+  it("does not upload again when a reused configure response is unreadable", async () => {
+    let now = Date.parse("2026-12-09T12:00:00.000Z")
+    const { dir, photo, browser, controller } = setup(() => now)
+    browser.configureOk = false
+    browser.configureMessage = "schedule not available for this account"
+    await controller.execute({
+      proposalId: "sched-ambiguous",
+      caption: "later",
+      imagePaths: [photo],
+      scheduleAt: "2026-12-09T18:00:00.000Z",
+    })
+    expect(browser.uploads).toBe(1)
+    browser.configureOk = true
+    browser.ambiguousNextConfigure = true
+    now = Date.parse("2026-12-09T18:00:00.000Z")
+    await controller.publishDueJobs()
+    expect(browser.uploads).toBe(1)
+    const saved = readFileSync(
+      path.join(dir, "instagram-local-schedule.json"),
+      "utf8"
+    )
+    expect(saved).toContain("configure_uncertain")
+    expect(saved).not.toContain('"status":"posted"')
   })
 })

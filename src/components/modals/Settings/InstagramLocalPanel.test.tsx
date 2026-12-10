@@ -174,4 +174,46 @@ describe("InstagramLocalPanel", () => {
       expect(onSignedInChange).toHaveBeenLastCalledWith(false)
     })
   })
+
+  it("keeps a live sign-in after automation stops", async () => {
+    setTestFlags({ [FLAG_INSTAGRAM_LOCAL]: true })
+    const onSignedInChange = vi.fn()
+    desktop({
+      status: async () => ({
+        ok: true,
+        value: {
+          supported: true,
+          profileScope: "ditto-browser-profile",
+          browserRunning: true,
+          signedIn: true,
+          username: "ada",
+          scheduledCount: 0,
+          jobs: [],
+        },
+      }),
+      disconnect: async () => ({
+        ok: true,
+        value: {
+          supported: true,
+          profileScope: "ditto-browser-profile",
+          browserRunning: true,
+          signedIn: true,
+          username: "ada",
+          scheduledCount: 0,
+          jobs: [],
+        },
+      }),
+    })
+    render(() => <InstagramLocalPanel onSignedInChange={onSignedInChange} />)
+    await waitFor(() => {
+      expect(onSignedInChange).toHaveBeenCalledWith(true)
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop driving Instagram" })
+    )
+    await waitFor(() => {
+      expect(screen.getByText(/Signed in as/)).toBeTruthy()
+    })
+    expect(onSignedInChange).not.toHaveBeenCalledWith(false)
+  })
 })

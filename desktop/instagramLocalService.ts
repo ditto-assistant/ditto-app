@@ -134,9 +134,24 @@ export class InstagramLocalController {
     let username: string | undefined
     if (this.runtime.isRunning()) {
       try {
-        const session = await this.evaluate("status", {})
-        signedIn = session.signedIn === true
-        username = session.username
+        const listed = await this.guardedCdp("Target.getTargets")
+        const infos =
+          isRecord(listed) && Array.isArray(listed.targetInfos)
+            ? listed.targetInfos
+            : []
+        const hasInstagram = infos.some((info) => {
+          if (!isRecord(info) || info.type !== "page") return false
+          const url = typeof info.url === "string" ? info.url : ""
+          return (
+            url.startsWith(INSTAGRAM_HOME_URL) ||
+            url.startsWith("https://instagram.com/")
+          )
+        })
+        if (hasInstagram) {
+          const session = await this.evaluate("status", {})
+          signedIn = session.signedIn === true
+          username = session.username
+        }
       } catch {
         signedIn = false
       }

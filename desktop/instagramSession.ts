@@ -229,8 +229,13 @@ async function dittoInstagramCall(op, payload, env) {
     }, headers),
     body: body.toString(),
   });
+  let parsed = false;
   let json = {};
-  try { json = await conf.json(); } catch { json = {}; }
+  try {
+    json = await conf.json();
+    parsed = true;
+  } catch { parsed = false; }
+  if (!parsed) return { ok: false, code: "configure_uncertain" };
   const media = json && json.media ? json.media : {};
   const mediaCode = dittoSafeMediaCode(media.code);
   const mediaId = dittoSafeId(media.pk || media.id);
@@ -247,7 +252,10 @@ async function dittoInstagramCall(op, payload, env) {
   if (message.indexOf("schedule") !== -1) {
     return { ok: false, code: "schedule_unavailable", uploadIds: uploads };
   }
-  return { ok: false, code: "configure_failed" };
+  if (!conf.ok && (json.status === "fail" || message)) {
+    return { ok: false, code: "configure_failed", uploadIds: uploads };
+  }
+  return { ok: false, code: "configure_uncertain" };
 }
 `
 
