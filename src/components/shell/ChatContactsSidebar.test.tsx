@@ -261,11 +261,6 @@ vi.mock("@/lib/connectorFolders", () => ({
   persistConnectorFolderPrefs: (next: Record<string, boolean>) => {
     mocks.folderPrefs = next
   },
-  isConnectorFolderOpen: (
-    prefs: Record<string, boolean>,
-    key: string,
-    size: number
-  ) => prefs[key] ?? size <= 8,
 }))
 
 vi.mock("@/hooks/useThreadStreaming", () => ({
