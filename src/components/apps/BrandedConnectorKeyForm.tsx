@@ -73,12 +73,15 @@ const BrandedConnectorKeyForm: Component<{
     }
     // The field keeps the key only until it is saved: a failed save leaves
     // it for another try instead of making the person paste it again.
+    // Saving disables the field, which drops focus; a failed save hands it
+    // back so the person can retry from the keyboard.
     props.onSubmit(value.trim()).then(
       (saved) => {
         if (saved) field.value = ""
+        else field.focus()
       },
       // The caller reports a failed save; the key stays for another try.
-      () => undefined
+      () => field.focus()
     )
   }
 

@@ -295,6 +295,19 @@ describe("BrandedConnectorDialog", () => {
       await Promise.resolve()
       await Promise.resolve()
       expect(keyField().value).toBe("optia_live_abc")
+      await vi.waitFor(() => expect(document.activeElement).toBe(keyField()))
+    })
+
+    it("explains, rather than offering Connect, when the key spec is unreadable", () => {
+      renderDialog({ ...optia, api_key: undefined }, [], false, undefined)
+      expect(
+        screen.queryByRole("button", { name: `Connect ${optia.name}` })
+      ).toBeNull()
+      expect(
+        screen.getByText(
+          `${optia.name} needs an API key, but its setup details aren't available right now. Try again later.`
+        )
+      ).toBeInTheDocument()
     })
 
     it("keeps the key and raises nothing when saving it throws", async () => {

@@ -20,6 +20,7 @@ import {
   hasOfficialMcpKey,
   officialMcpAPIKey,
   officialMcpAppStatus,
+  officialMcpDeclaresAPIKey,
   officialMcpKeyRejected,
 } from "./officialMcpApps"
 
@@ -94,13 +95,32 @@ const BrandedConnectorDialog: Component<{
                             })}
                       </p>
                     </Show>
-                    <Button
-                      class="min-h-11 w-full"
-                      onClick={() => props.onConnect()}
-                      disabled={props.busy}
+                    <Show
+                      when={
+                        officialMcpDeclaresAPIKey(app()) &&
+                        !officialMcpAPIKey(app())
+                      }
+                      fallback={
+                        <Button
+                          class="min-h-11 w-full"
+                          onClick={() => props.onConnect()}
+                          disabled={props.busy}
+                        >
+                          {t(msg("Connect {{name}}"), { name: app().name })}
+                        </Button>
+                      }
                     >
-                      {t(msg("Connect {{name}}"), { name: app().name })}
-                    </Button>
+                      {/* Declares an API key but its setup details did not
+                          load: a Connect button here could do nothing. */}
+                      <p class="text-sm text-destructive">
+                        {t(
+                          msg(
+                            "{{name}} needs an API key, but its setup details aren't available right now. Try again later."
+                          ),
+                          { name: app().name }
+                        )}
+                      </p>
+                    </Show>
                   </div>
                 }
               >
