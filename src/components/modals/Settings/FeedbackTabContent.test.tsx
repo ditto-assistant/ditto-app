@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import FeedbackTabContent from "./FeedbackTabContent"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   uid: "feedback-user",
   queuePrefill: vi.fn(),
+  searchParams: {} as Record<string, string | undefined>,
+  setSearchParams: vi.fn(),
+  reportId: undefined as (() => string | undefined) | undefined,
   reports: {
     isSuccess: true,
     isPending: false,
@@ -64,8 +67,15 @@ vi.mock("@/lib/pendingComposerPrefill", () => ({
   queueComposerPrefill: mocks.queuePrefill,
 }))
 
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
+}))
+
 vi.mock("@/hooks/useFeedbackReports", () => ({
-  useFeedbackReport: () => ({ isSuccess: false, data: undefined }),
+  useFeedbackReport: (id: () => string | undefined) => {
+    mocks.reportId = id
+    return { isSuccess: false, data: undefined }
+  },
   useFeedbackReports: () => mocks.reports,
   useFeedbackSummary: () => mocks.summary,
 }))
@@ -76,7 +86,12 @@ vi.mock("@/components/chat-message/FeedbackReportDialog", () => ({
     props.state ? (
       <span data-testid="engineering-badge">{props.state}</span>
     ) : null,
-  FeedbackReportDialog: () => null,
+  // A Solid component runs once: read `open` inside JSX so it stays reactive.
+  FeedbackReportDialog: (props: { open: boolean }) => (
+    <Show when={props.open}>
+      <div data-testid="feedback-report-dialog" />
+    </Show>
+  ),
   FeedbackStatusBadge: () => null,
 }))
 
@@ -91,6 +106,9 @@ describe("FeedbackTabContent empty state", () => {
     mocks.activeThreadId = null
     mocks.setActiveThreadId.mockClear()
     mocks.queuePrefill.mockClear()
+    mocks.searchParams = {}
+    mocks.setSearchParams.mockClear()
+    mocks.reportId = undefined
     mocks.reports = {
       isSuccess: true,
       isPending: false,
@@ -109,6 +127,29 @@ describe("FeedbackTabContent empty state", () => {
   })
 
   afterEach(() => cleanup())
+
+  it("opens the report a feedback notification links to and consumes the link", async () => {
+    mocks.searchParams = { report: "rep-42" }
+    render(() => <FeedbackTabContent />)
+    flush()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("feedback-report-dialog")).toBeInTheDocument()
+    )
+    expect(mocks.reportId?.()).toBe("rep-42")
+    expect(mocks.setSearchParams).toHaveBeenCalledWith(
+      { report: undefined },
+      { replace: true, scroll: false }
+    )
+  })
+
+  it("opens no report without a report link", () => {
+    render(() => <FeedbackTabContent />)
+    flush()
+
+    expect(screen.queryByTestId("feedback-report-dialog")).toBeNull()
+    expect(mocks.setSearchParams).not.toHaveBeenCalled()
+  })
 
   it("starts a report draft in chat without sending it", async () => {
     render(() => <FeedbackTabContent />)

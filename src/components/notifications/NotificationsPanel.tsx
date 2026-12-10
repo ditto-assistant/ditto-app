@@ -21,6 +21,7 @@ import {
   Info,
   Link2,
   LoaderCircle,
+  MessageSquareText,
   Share2,
   ShieldAlert,
   Users,
@@ -121,6 +122,8 @@ const kindIcon = (entry: Notification) => {
       return Link2
     case "tool_approval":
       return ShieldAlert
+    case "feedback":
+      return MessageSquareText
     default:
       return Info
   }

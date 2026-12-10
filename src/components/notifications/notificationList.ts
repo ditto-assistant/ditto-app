@@ -42,6 +42,9 @@ export type NotificationKind =
   // An error the app showed as a toast. The toast is gone in seconds; this is
   // the copy the person can come back to and act on (see errorInbox.ts).
   | "error"
+  // The Ditto team started working on, fixed, or closed (with a note)
+  // feedback the person filed. Taps open the report in Settings ▸ Feedback.
+  | "feedback"
   | "system"
 
 /**
@@ -109,6 +112,8 @@ export function kindFromServerKind(kind: string): NotificationKind {
       return "tool_approval"
     case "error":
       return "error"
+    case "feedback_status_changed":
+      return "feedback"
     default:
       return "system"
   }
