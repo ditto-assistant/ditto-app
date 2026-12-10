@@ -33,6 +33,13 @@ import { DEFAULT_X_LOCAL_POLICY, XLocalVault } from "./xLocalVault"
 import {
   FileXWriteProposalLedger,
   registerXWriteService,
+  X_CREATE_NOTE_TWEET_QUERY_ID,
+  X_CREATE_RETWEET_QUERY_ID,
+  X_CREATE_TWEET_QUERY_ID,
+  X_TWEET_MUTATION_PROVIDED_VARIABLES,
+  X_WEB_CREATE_NOTE_TWEET_URL,
+  X_WEB_CREATE_RETWEET_URL,
+  X_WEB_CREATE_TWEET_URL,
   type XWriteConfirmationSummary,
   XWriteService,
   XWriteServiceError,
@@ -105,6 +112,76 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       rmSync(dir, { recursive: true, force: true })
     }
     vi.mocked(ipcMain.handle).mockReset()
+  })
+
+  it("sends posts the way x.com's web client does: live persisted mutation ids, { queryId, variables }, provided variables, no stale variables", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      calls.push({ url, body: JSON.parse(String(init?.body)) })
+      const key = url.includes("createTweetNoteTweetMutation")
+        ? "notetweet_create"
+        : "create_tweet"
+      return new Response(
+        JSON.stringify({
+          data: { [key]: { tweet_results: { result: { rest_id: "4242" } } } },
+        }),
+        { status: 200 }
+      )
+    }
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+    })
+
+    expect(X_WEB_CREATE_TWEET_URL).toBe(
+      `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+    )
+    expect(X_WEB_CREATE_RETWEET_URL).toBe(
+      `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+    )
+    // The placeholder ids x.com never served must not come back.
+    expect(X_WEB_CREATE_TWEET_URL).not.toContain("/CreateTweet/CreateTweet")
+
+    const post = await service.execute({
+      action: "create_post",
+      text: "Short post",
+      replySettings: "following",
+    })
+    expect(post.postId).toBe("4242")
+    expect(calls[0]!.url).toBe(X_WEB_CREATE_TWEET_URL)
+    expect(calls[0]!.body).toEqual({
+      queryId: X_CREATE_TWEET_QUERY_ID,
+      variables: {
+        tweet_text: "Short post",
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        conversation_control: { mode: "following" },
+        ...X_TWEET_MUTATION_PROVIDED_VARIABLES,
+      },
+    })
+    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(8)
+
+    // Above the standard limit, posts go through the long-post mutation and
+    // its `notetweet_create` response still yields the post id.
+    const longText = "a".repeat(281)
+    const long = await service.execute({
+      action: "create_post",
+      text: longText,
+    })
+    expect(long.postId).toBe("4242")
+    expect(calls[1]!.url).toBe(X_WEB_CREATE_NOTE_TWEET_URL)
+    expect(calls[1]!.body.queryId).toBe(X_CREATE_NOTE_TWEET_QUERY_ID)
+    expect(
+      (calls[1]!.body.variables as Record<string, unknown>).tweet_text
+    ).toBe(longText)
+
+    for (const call of calls) {
+      expect(JSON.stringify(call.body)).not.toContain("dark_request")
+      expect(call.body).not.toHaveProperty("features")
+    }
   })
 
   it("enforces main-process confirmation under always_ask and runs all 5 X writes strictly to x.com", async () => {
@@ -229,7 +306,10 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       targetPostId: "222333444",
     })
     expect(repost.reposted).toBe(true)
-    expect(JSON.parse(calls[2]!.body!).variables.tweet_id).toBe("222333444")
+    expect(JSON.parse(calls[2]!.body!)).toEqual({
+      queryId: X_CREATE_RETWEET_QUERY_ID,
+      variables: { tweetId: "222333444" },
+    })
 
     // 4. Quote post
     await service.execute({
