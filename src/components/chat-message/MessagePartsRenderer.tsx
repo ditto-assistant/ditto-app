@@ -1006,6 +1006,48 @@ type ActivityPartItem = {
   index: number
 }
 
+/**
+ * Whether two message parts hold the same content, whatever their identity.
+ *
+ * The app's QueryClient turns structural sharing off, so a refetch or a cache
+ * rewrite of a turn hands this renderer new part objects even when nothing in
+ * them changed. Keeping a display record only for the same reference rebuilt
+ * every card on such a refresh, and a card being edited lost its focused
+ * field, which on a phone closes the keyboard mid-sentence. Parts are plain
+ * JSON, so a structural walk is enough; it stops at the first difference.
+ */
+export function samePartContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object"
+  )
+    return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const other = b as unknown[]
+    return (
+      a.length === other.length &&
+      a.every((value, index) => samePartContent(value, other[index]))
+    )
+  }
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left).filter((key) => left[key] !== undefined)
+  if (
+    keys.length !==
+    Object.keys(right).filter((key) => right[key] !== undefined).length
+  )
+    return false
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      samePartContent(left[key], right[key])
+  )
+}
+
 type DisplayItem =
   | {
       type: "activity"
@@ -1454,22 +1496,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   const displayItems = createMemo<DisplayItem[]>((previous) => {
-    // Appending a token/detail must not remount an already visible approval
-    // card and steal focus from its fields. Reuse unchanged display records.
+    // Appending a token/detail, or refetching the turn into equal copies of
+    // its parts, must not remount an already visible approval card and steal
+    // focus from its fields. Reuse unchanged display records: unchanged means
+    // the same content (samePartContent), not the same object.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
+              candidate.key === item.key &&
               candidate.index === item.index &&
-              candidate.part === item.part
+              samePartContent(candidate.part, item.part)
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
               candidate.items.every(
                 (entry, index) =>
-                  entry.part === item.items[index].part &&
-                  entry.index === item.items[index].index
+                  entry.index === item.items[index].index &&
+                  samePartContent(entry.part, item.items[index].part)
               )
         )
         return old ?? item
