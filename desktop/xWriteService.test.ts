@@ -242,6 +242,50 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(resolve).toHaveBeenCalledTimes(1)
   })
 
+  it("retries with an id another write already rotated, without walking the bundle again", async () => {
+    const urls: string[] = []
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: "RotatedByOtherWrite0001",
+    }))
+    const operationIds = new XGraphqlOperationIds({ resolve })
+    const fetchImpl: XLocalAuthFetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString()
+      urls.push(url)
+      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+        // Another write handled its own 404 and rotated the id while this
+        // request (sent with the old id) was in flight.
+        await operationIds.refresh("CreateTweet")
+        return new Response("", { status: 404 })
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "88" } } },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+      operationIds,
+    })
+    const receipt = await service.execute({
+      action: "create_post",
+      text: "raced",
+    })
+    expect(receipt.postId).toBe("88")
+    expect(urls).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      "https://x.com/i/api/graphql/RotatedByOtherWrite0001/CreateTweet",
+    ])
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
   it("surfaces a failed id re-read as an explicit rejection: one request, nothing posted, proposal released", async () => {
     const urls: string[] = []
     const fetchImpl: XLocalAuthFetch = async (input) => {

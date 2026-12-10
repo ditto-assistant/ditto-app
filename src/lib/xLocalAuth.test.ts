@@ -115,9 +115,15 @@ describe("xLocalAuth shared module (local x.com session)", () => {
 
 describe("formatXAccountLabel", () => {
   it("formats real handles as @handle and twid placeholders as an account ID", () => {
-    expect(formatXAccountLabel("founder")).toBe("@founder")
-    expect(formatXAccountLabel("@founder")).toBe("@founder")
-    expect(formatXAccountLabel("id:123456789")).toBe("X account ID 123456789")
+    const t = ((key: string, vars?: Record<string, unknown>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_, k: string) =>
+        String(vars?.[k] ?? "")
+      )) as unknown as Parameters<typeof formatXAccountLabel>[1]
+    expect(formatXAccountLabel("founder", t)).toBe("@founder")
+    expect(formatXAccountLabel("@founder", t)).toBe("@founder")
+    expect(formatXAccountLabel("id:123456789", t)).toBe(
+      "X account ID 123456789"
+    )
     expect(xPlaceholderAccountId("id:42")).toBe("42")
     expect(xPlaceholderAccountId("founder")).toBeNull()
   })

@@ -71,12 +71,20 @@ export class XGraphqlOperationResolutionError extends Error {
     /** Ids found before the walk stopped; callers may keep them. */
     readonly partial: Readonly<
       Partial<Record<XGraphqlOperationName, string>>
-    > = {}
+    > = {},
+    /**
+     * A single chunk that can be skipped without stopping the walk: it is
+     * missing (404) or over the size limit.
+     */
+    readonly skippableChunk = false
   ) {
     super(message)
     this.name = "XGraphqlOperationResolutionError"
   }
 }
+
+/** After a resolution, repeat 404s within this window reuse its result. */
+export const X_RESOLUTION_REUSE_MS = 10 * 60 * 1000
 
 /** Extracts every `name -> id` persisted operation defined in one bundle file. */
 export function extractXGraphqlOperationIds(
@@ -105,7 +113,11 @@ async function readBounded(
   const declared = Number(response.headers.get("content-length"))
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel().catch(() => undefined)
-    throw new XGraphqlOperationResolutionError("x.com bundle file too large")
+    throw new XGraphqlOperationResolutionError(
+      "x.com bundle file too large",
+      {},
+      true
+    )
   }
   if (!response.body) return ""
   const reader = response.body.getReader()
@@ -118,7 +130,11 @@ async function readBounded(
     size += value.byteLength
     if (size > maxBytes) {
       await reader.cancel().catch(() => undefined)
-      throw new XGraphqlOperationResolutionError("x.com bundle file too large")
+      throw new XGraphqlOperationResolutionError(
+        "x.com bundle file too large",
+        {},
+        true
+      )
     }
     text += decoder.decode(value, { stream: true })
   }
@@ -143,7 +159,9 @@ async function fetchText(
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     throw new XGraphqlOperationResolutionError(
-      `x.com bundle file answered HTTP ${response.status}`
+      `x.com bundle file answered HTTP ${response.status}`,
+      {},
+      response.status === 404
     )
   }
   return readBounded(response, maxBytes)
@@ -232,16 +250,29 @@ export async function resolveXGraphqlOperationIds(
           userAgent,
           signal,
           maxFileBytes
-        ).catch(
-          () =>
-            // One missing or oversized chunk does not stop the walk; an abort
-            // is caught at the top of the next batch.
-            ""
-        )
+        ).catch((error: unknown) => {
+          // An abort is reported at the top of the next batch. A missing or
+          // oversized chunk is skipped; anything else (403, 429, 5xx, network)
+          // means x.com is refusing us, so stop instead of fetching on.
+          if (signal.aborted) return ""
+          if (
+            error instanceof XGraphqlOperationResolutionError &&
+            error.skippableChunk
+          ) {
+            return ""
+          }
+          throw error
+        })
       )
-    )
+    ).catch((error: unknown) => {
+      throw new XGraphqlOperationResolutionError(
+        `x.com bundle walk stopped: ${error instanceof Error ? error.message : "fetch failed"}`,
+        partial()
+      )
+    })
     for (const source of sources) {
-      totalBytes += source.length
+      // The budget is in bytes; JS string length counts UTF-16 units.
+      totalBytes += Buffer.byteLength(source, "utf8")
       if (totalBytes > maxTotalBytes) {
         throw new XGraphqlOperationResolutionError(
           `x.com bundle exceeded ${maxTotalBytes} bytes without the needed operations`,
@@ -275,13 +306,17 @@ export class XGraphqlOperationIds {
   private current: Record<XGraphqlOperationName, string>
   private inFlight: Promise<boolean> | null = null
   private readonly resolve: () => Promise<Record<XGraphqlOperationName, string>>
+  private readonly now: () => number
+  private lastResolvedAt: number | null = null
 
   constructor(
     options: {
       readonly initial?: Readonly<Record<XGraphqlOperationName, string>>
       readonly resolve?: () => Promise<Record<XGraphqlOperationName, string>>
+      readonly now?: () => number
     } & ResolveXGraphqlOperationIdsOptions = {}
   ) {
+    this.now = options.now ?? (() => Date.now())
     this.current = { ...(options.initial ?? PINNED_X_GRAPHQL_OPERATION_IDS) }
     this.resolve =
       options.resolve ??
@@ -307,10 +342,21 @@ export class XGraphqlOperationIds {
    */
   async refresh(name: XGraphqlOperationName): Promise<boolean> {
     const before = this.current[name]
+    // A 404 that is not about a stale id (e.g. a deleted reply target) would
+    // otherwise re-walk the bundle on every retry. The ids were read moments
+    // ago, so they are current: report "unchanged" without another walk.
+    if (
+      !this.inFlight &&
+      this.lastResolvedAt !== null &&
+      this.now() - this.lastResolvedAt < X_RESOLUTION_REUSE_MS
+    ) {
+      return false
+    }
     if (!this.inFlight) {
       this.inFlight = this.resolve()
         .then((ids) => {
           this.current = { ...this.current, ...ids }
+          this.lastResolvedAt = this.now()
           return true
         })
         .catch((error: unknown) => {

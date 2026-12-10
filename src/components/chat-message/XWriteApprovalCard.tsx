@@ -547,7 +547,7 @@ export const XWriteApprovalCard: Component<{
 
   const activeAccountHandle = createMemo(() => {
     const acct = status().account
-    if (acct?.username) return formatXAccountLabel(acct.username)
+    if (acct?.username) return formatXAccountLabel(acct.username, t)
     return spec().targetAccount
   })
 
