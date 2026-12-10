@@ -13,7 +13,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Check, Loader2, Plug } from "@/components/shell/AppIcons"
 import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
-import { startMCPServerOAuth } from "@/api/mcpServers"
+import { startMCPServerOAuthWithRelay } from "@/lib/mcpOAuthLoopback"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { useMCPServersList } from "@/hooks/useMCPServers"
@@ -429,7 +429,7 @@ function McpServerSignInButton(props: {
       }) ?? undefined
     setBusy(true)
     try {
-      const result = await startMCPServerOAuth(props.serverId)
+      const result = await startMCPServerOAuthWithRelay(props.serverId)
       if (result.err || !result.ok) throw result.err ?? new Error("no URL")
       const authorizationURL = requireSafeAuthorizationURL(
         result.ok.authorization_url

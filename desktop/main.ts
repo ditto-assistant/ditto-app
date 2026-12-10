@@ -107,6 +107,7 @@ import {
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
+import { startOAuthLoopback, stopOAuthLoopback } from "./oauthLoopback"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
@@ -1727,6 +1728,24 @@ ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
   return ok
     ? { ok: true }
     : { error: "URL is not allowlisted for external navigation", ok: false }
+})
+
+// MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md): a
+// one-shot 127.0.0.1 listener that redirects the authorization response to
+// Ditto's callback, for connectors whose authorization server only accepts
+// loopback redirects.
+ipcMain.handle(
+  "desktop:oauth-loopback-start",
+  async (event, apiBase: unknown) => {
+    if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+    return startOAuthLoopback(apiBase)
+  }
+)
+
+ipcMain.handle("desktop:oauth-loopback-stop", (event, port: unknown) => {
+  if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+  stopOAuthLoopback(port)
+  return { ok: true }
 })
 
 ipcMain.handle("desktop:clear-auth-session", async (event) => {

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import {
+  CompleteMCPServerOAuthResponseSchema,
+  completeMCPServerOAuth,
   createMCPServer,
   CreateMCPServerRequestSchema,
   deleteMCPServer,
@@ -1068,6 +1070,64 @@ describe("startMCPServerOAuth", () => {
 
     const result = await startMCPServerOAuth("s1")
     expect(result).toEqual({ err: "registration failed" })
+  })
+
+  it("offers a loopback port in the body when the caller has one", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { authorization_url: "x" } })
+    await startMCPServerOAuth("s1", { loopbackPort: 53682 })
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/mcp/servers/s1/oauth/start",
+      StartMCPServerOAuthResponseSchema,
+      { method: "POST", body: { loopback_port: 53682 } }
+    )
+  })
+
+  it("reads the redirect mode, defaulting to web", () => {
+    expect(
+      StartMCPServerOAuthResponseSchema.parse({ authorization_url: "x" })
+        .redirect_mode
+    ).toBe("web")
+    expect(
+      StartMCPServerOAuthResponseSchema.parse({
+        authorization_url: "x",
+        redirect_mode: "paste",
+        redirect_uri: "http://127.0.0.1:53682/callback",
+      })
+    ).toEqual({
+      authorization_url: "x",
+      redirect_mode: "paste",
+      redirect_uri: "http://127.0.0.1:53682/callback",
+    })
+    expect(
+      StartMCPServerOAuthResponseSchema.parse({
+        authorization_url: "x",
+        redirect_mode: "something-new",
+      }).redirect_mode
+    ).toBe("web")
+  })
+})
+
+describe("completeMCPServerOAuth", () => {
+  beforeEach(() => {
+    mockFetchDittoAPI.mockReset()
+  })
+
+  it("POSTs the pasted address, scoped to an organization when given", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { success: true } })
+    await completeMCPServerOAuth(
+      "http://127.0.0.1:53682/callback?code=c&state=s",
+      {
+        companyId: "co 1",
+      }
+    )
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/mcp/oauth/complete?company_id=co%201",
+      CompleteMCPServerOAuthResponseSchema,
+      {
+        method: "POST",
+        body: { url: "http://127.0.0.1:53682/callback?code=c&state=s" },
+      }
+    )
   })
 })
 

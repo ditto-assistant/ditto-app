@@ -392,6 +392,14 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
   },
+  oauthLoopback: {
+    start: (
+      apiBase: string
+    ): Promise<{ ok: true; port: number } | { error: string; ok: false }> =>
+      ipcRenderer.invoke("desktop:oauth-loopback-start", apiBase),
+    stop: (port: number): Promise<unknown> =>
+      ipcRenderer.invoke("desktop:oauth-loopback-stop", port),
+  },
   clearAuthSession(): Promise<AuthSessionClearResult> {
     return ipcRenderer.invoke("desktop:clear-auth-session")
   },
