@@ -10,9 +10,10 @@
  * - flush when 10 events are queued, 5 s after the first unsent event, and
  *   when the page is hidden or unloaded;
  * - at most 20 events per request, at most 100 queued (oldest dropped);
- * - `navigator.sendBeacon` with a `text/plain` Blob (a CORS simple request,
- *   no preflight), falling back to a `keepalive` fetch with
- *   `credentials: "omit"`;
+ * - a `keepalive` fetch with a `text/plain` body (a CORS simple request, no
+ *   preflight) and `credentials: "omit"`. Never `navigator.sendBeacon`: a
+ *   beacon always sends credentials, so it would carry the API host's
+ *   cookies (the parent-domain `__session`, say);
  * - no cookies, no auth header, no visitor or session id, no storage;
  * - a failed send is dropped: no retry, never a throw.
  *
@@ -98,17 +99,6 @@ function bodies(queued: QueuedEvent[]): string[] {
 }
 
 function send(url: string, body: string): void {
-  try {
-    const beacon = navigator.sendBeacon?.bind(navigator)
-    if (
-      beacon &&
-      beacon(url, new Blob([body], { type: "text/plain;charset=UTF-8" }))
-    ) {
-      return
-    }
-  } catch {
-    // Fall through to fetch.
-  }
   try {
     void fetch(url, {
       method: "POST",

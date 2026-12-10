@@ -9,15 +9,18 @@ import {
 const ENDPOINT = "https://api.example.test/api/v5/analytics/events"
 
 describe("first-party transport", () => {
-  const beacon = vi.fn((_url: string, _body?: BodyInit | null) => true)
+  const post = vi.fn((_url: string, _init?: RequestInit) =>
+    Promise.resolve(new Response(null, { status: 202 }))
+  )
+  const sendBeacon = vi.fn(() => true)
   let transport: FirstPartyTransport | undefined
   let suppressed = false
 
   async function batches() {
     return Promise.all(
-      beacon.mock.calls.map(
-        async ([, blob]) =>
-          JSON.parse(await (blob as Blob).text()) as {
+      post.mock.calls.map(
+        async ([, init]) =>
+          JSON.parse(init!.body as string) as {
             w?: number
             events: Array<{ name: string }>
           }
@@ -37,10 +40,11 @@ describe("first-party transport", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    beacon.mockClear()
-    beacon.mockImplementation(() => true)
+    post.mockClear()
+    sendBeacon.mockClear()
+    vi.stubGlobal("fetch", post)
     Object.defineProperty(navigator, "sendBeacon", {
-      value: beacon,
+      value: sendBeacon,
       configurable: true,
     })
     suppressed = false
@@ -49,6 +53,7 @@ describe("first-party transport", () => {
   afterEach(() => {
     transport?.uninstall()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it("batches the spec body shape and nothing else", async () => {
@@ -60,8 +65,16 @@ describe("first-party transport", () => {
     })
     t.enqueue({ name: "apps", url: "https://a.test/x", props: { a: "1" } })
     t.flush()
-    expect(beacon).toHaveBeenCalledTimes(1)
-    expect(beacon.mock.calls[0]![0]).toBe(ENDPOINT)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0]![0]).toBe(ENDPOINT)
+    // Cookieless: a credential-omitting fetch, never a beacon (beacons
+    // always send credentials).
+    expect(post.mock.calls[0]![1]).toMatchObject({
+      method: "POST",
+      keepalive: true,
+      credentials: "omit",
+    })
+    expect(sendBeacon).not.toHaveBeenCalled()
     const [body] = await batches()
     expect(Object.keys(body!).sort()).toEqual(["events", "w"])
     expect(body).toEqual({
@@ -80,7 +93,7 @@ describe("first-party transport", () => {
       flushAt: 1_000,
     })
     for (let i = 0; i < 130; i++) transport.enqueue(ev(i))
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     transport.flush()
     const sent = await batches()
     expect(sent.map((b) => b.events.length)).toEqual([20, 20, 20, 20, 20])
@@ -100,7 +113,9 @@ describe("first-party transport", () => {
       transport.enqueue({ name: `e${i}`, url: `https://a.test/${long}` })
     }
     transport.flush()
-    const sent = beacon.mock.calls.map(([, blob]) => (blob as Blob).size)
+    const sent = post.mock.calls.map(
+      ([, init]) => new TextEncoder().encode(init!.body as string).length
+    )
     expect(sent.length).toBeGreaterThan(1)
     expect(sent.every((size) => size <= 15 * 1024)).toBe(true)
     expect((await batches()).flatMap((b) => b.events)).toHaveLength(20)
@@ -119,7 +134,9 @@ describe("first-party transport", () => {
       transport.enqueue({ name: `e${i}`, url: `https://a.test/${wide}` })
     }
     transport.flush()
-    const sent = beacon.mock.calls.map(([, blob]) => (blob as Blob).size)
+    const sent = post.mock.calls.map(
+      ([, init]) => new TextEncoder().encode(init!.body as string).length
+    )
     expect(sent.length).toBeGreaterThan(1)
     expect(sent.every((size) => size <= 15 * 1024)).toBe(true)
     expect((await batches()).flatMap((b) => b.events)).toHaveLength(20)
@@ -153,13 +170,13 @@ describe("first-party transport", () => {
     const t = make()
     t.enqueue(ev(1))
     vi.advanceTimersByTime(4_999)
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
-    expect(beacon).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledTimes(1)
     for (let i = 0; i < 10; i++) t.enqueue(ev(i))
-    expect(beacon).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenCalledTimes(2)
     vi.advanceTimersByTime(10_000)
-    expect(beacon).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenCalledTimes(2)
   })
 
   it("drops a batch with no endpoint and never retries", () => {
@@ -171,7 +188,7 @@ describe("first-party transport", () => {
     t.enqueue(ev(1))
     vi.advanceTimersByTime(5_000)
     t.flush()
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   })
 
   it("sends nothing queued once suppressed", () => {
@@ -180,7 +197,7 @@ describe("first-party transport", () => {
     suppressed = true
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   })
 
   it("stops listening when uninstalled", () => {
@@ -190,6 +207,6 @@ describe("first-party transport", () => {
     transport = undefined
     window.dispatchEvent(new Event("pagehide"))
     vi.advanceTimersByTime(5_000)
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   })
 })

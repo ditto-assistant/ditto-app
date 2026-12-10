@@ -115,6 +115,23 @@ export function setAnalyticsOptOut(optOut: boolean): void {
   if (optOut) {
     pending.length = 0
     firstParty?.clear()
+    silenceTrackerEngagement()
+  }
+}
+
+/**
+ * Stop a loaded tracker's engagement pings, which never pass through
+ * `transformRequest`. The tracker stops them itself when it drops a
+ * pageview, and with suppression now on `transformRequest` drops this one,
+ * so nothing is sent. The next pageview the tracker accepts restarts them.
+ */
+function silenceTrackerEngagement(): void {
+  try {
+    emitToTracker?.("pageview", {
+      url: redactAnalyticsUrl(window.location.href),
+    })
+  } catch {
+    // The tracker is third-party code; see track().
   }
 }
 

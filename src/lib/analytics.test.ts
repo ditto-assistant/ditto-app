@@ -476,20 +476,24 @@ describe("analyticsSizeBucket", () => {
 // ============================================================================
 
 describe("first-party dual-send", () => {
-  const beacon = vi.fn((_url: string, _body?: BodyInit | null) => true)
+  // The first-party sink sends with fetch; a beacon would carry cookies.
+  const post = vi.fn((_url: string, _init?: RequestInit) =>
+    Promise.resolve(new Response(null, { status: 202 }))
+  )
+  const sendBeacon = vi.fn(() => true)
   const originalBeacon = Object.getOwnPropertyDescriptor(
     navigator,
     "sendBeacon"
   )
 
-  async function beaconBodies(): Promise<
+  async function sentBodies(): Promise<
     Array<{ url: string; type: string; body: unknown }>
   > {
     return Promise.all(
-      beacon.mock.calls.map(async ([url, blob]) => ({
+      post.mock.calls.map(async ([url, init]) => ({
         url,
-        type: (blob as Blob).type,
-        body: JSON.parse(await (blob as Blob).text()),
+        type: (init!.headers as Record<string, string>)["Content-Type"]!,
+        body: JSON.parse(init!.body as string),
       }))
     )
   }
@@ -508,9 +512,13 @@ describe("first-party dual-send", () => {
   beforeEach(() => {
     setPageUrl("https://assistant.heyditto.ai/")
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    beacon.mockClear()
-    beacon.mockImplementation(() => true)
-    setNavigator("sendBeacon", beacon)
+    post.mockClear()
+    post.mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: 202 }))
+    )
+    sendBeacon.mockClear()
+    vi.stubGlobal("fetch", post)
+    setNavigator("sendBeacon", sendBeacon)
     setNavigator("globalPrivacyControl", undefined)
     setNavigator("doNotTrack", null)
     setNavigator("webdriver", false)
@@ -518,6 +526,8 @@ describe("first-party dual-send", () => {
   })
 
   afterEach(() => {
+    expect(sendBeacon).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
     if (originalBeacon)
       Object.defineProperty(navigator, "sendBeacon", originalBeacon)
@@ -537,15 +547,15 @@ describe("first-party dual-send", () => {
       ...({ email: "person@example.com" } as object),
       context: "someone@example.com",
     })
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     vi.advanceTimersByTime(4_999)
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
-    const [sentBatch] = await beaconBodies()
+    const [sentBatch] = await sentBodies()
     expect(sentBatch!.url).toBe(
       "https://api.heyditto.ai/api/v5/analytics/events"
     )
-    expect(sentBatch!.type).toBe("text/plain;charset=utf-8")
+    expect(sentBatch!.type).toBe("text/plain;charset=UTF-8")
     expect(sentBatch!.body).toEqual({
       w: window.innerWidth,
       events: [
@@ -576,7 +586,7 @@ describe("first-party dual-send", () => {
     await loadAnalytics("production", "/")
     window.history.pushState(null, "", "/settings")
     vi.advanceTimersByTime(5_000)
-    const [sentBatch] = await beaconBodies()
+    const [sentBatch] = await sentBodies()
     const events = (sentBatch!.body as { events: unknown[] }).events
     expect(events).toEqual([
       {
@@ -598,19 +608,19 @@ describe("first-party dual-send", () => {
     track("compose", { action: "attach" })
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     setNavigator("webdriver", false)
 
     window.localStorage.setItem("plausible_ignore", "true")
     track("compose", { action: "attach" })
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     window.localStorage.removeItem("plausible_ignore")
 
     track("compose", { action: "attach" })
     vi.advanceTimersByTime(5_000)
-    expect(beacon).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -624,23 +634,23 @@ describe("first-party dual-send", () => {
     track("compose", { action: "attach" })
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   })
 
   it("flushes at 10 events and caps a request at 20", async () => {
     const { track } = await loadAnalytics("production")
     for (let i = 0; i < 8; i++) track("compose", { action: "attach" })
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     track("compose", { action: "attach" }) // pageview + 9 = 10
-    expect(beacon).toHaveBeenCalledTimes(1)
-    const [first] = await beaconBodies()
+    expect(post).toHaveBeenCalledTimes(1)
+    const [first] = await sentBodies()
     expect((first!.body as { events: unknown[] }).events).toHaveLength(10)
   })
 
   it("flushes on pagehide and when the page is hidden", async () => {
     const { track } = await loadAnalytics("production")
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledTimes(1)
     track("compose", { action: "attach" })
     Object.defineProperty(document, "visibilityState", {
       value: "hidden",
@@ -651,8 +661,8 @@ describe("first-party dual-send", () => {
       value: "visible",
       configurable: true,
     })
-    expect(beacon).toHaveBeenCalledTimes(2)
-    const bodies = await beaconBodies()
+    expect(post).toHaveBeenCalledTimes(2)
+    const bodies = await sentBodies()
     expect(
       bodies.map((b) =>
         (b.body as { events: Array<{ name: string }> }).events.map(
@@ -662,8 +672,7 @@ describe("first-party dual-send", () => {
     ).toEqual([["pageview"], ["compose"]])
   })
 
-  it("falls back to a credential-free keepalive fetch", async () => {
-    beacon.mockImplementation(() => false)
+  it("sends one credential-free keepalive fetch and never retries", async () => {
     const fetchMock = vi.fn(() => Promise.reject(new Error("offline")))
     vi.stubGlobal("fetch", fetchMock)
     await loadAnalytics("production")
@@ -690,10 +699,7 @@ describe("first-party dual-send", () => {
     vi.unstubAllGlobals()
   })
 
-  it("swallows a throwing sendBeacon and fetch", async () => {
-    beacon.mockImplementation(() => {
-      throw new Error("beacon blew up")
-    })
+  it("swallows a throwing fetch", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
@@ -723,7 +729,7 @@ describe("first-party dual-send", () => {
     window.history.pushState(null, "", "/settings")
     vi.advanceTimersByTime(10_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     expect(tracker.init).not.toHaveBeenCalled()
     expect(tracker.track).not.toHaveBeenCalled()
   })
@@ -739,10 +745,15 @@ describe("first-party dual-send", () => {
     track("compose", { action: "attach" })
     vi.advanceTimersByTime(10_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).not.toHaveBeenCalled()
-    expect(tracker.track).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    // Only the pageview that silences engagement pings, which
+    // transformRequest refuses below.
+    expect(tracker.track.mock.calls.map(([name]) => name)).toEqual(["pageview"])
     // The tracker's own pings are refused too.
     const transform = tracker.init.mock.calls[0]![0].transformRequest
+    expect(
+      transform({ n: "pageview", u: "https://assistant.heyditto.ai/", d: "x" })
+    ).toBeNull()
     expect(
       transform({
         n: "engagement",
@@ -753,6 +764,47 @@ describe("first-party dual-send", () => {
     setAnalyticsOptOut(false)
     expect(isAnalyticsOptedOut()).toBe(false)
     expect(window.localStorage.getItem("ditto_analytics_optout")).toBeNull()
+  })
+
+  it("opting out stops the real tracker's engagement pings", async () => {
+    // Run the real tracker behind the mock so its engagement pings, which
+    // skip transformRequest, actually reach fetch.
+    const actual = await vi.importActual<
+      typeof import("@plausible-analytics/tracker")
+    >("@plausible-analytics/tracker")
+    // jsdom has no ResizeObserver; the tracker's init needs one.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    tracker.init.mockImplementation(actual.init)
+    tracker.track.mockImplementation(actual.track)
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", {
+        value: state,
+        configurable: true,
+      })
+      document.dispatchEvent(new Event("visibilitychange"))
+    }
+    const plausibleNames = () =>
+      post.mock.calls
+        .filter(([url]) => String(url).includes("plausible.io"))
+        .map(([, init]) => JSON.parse(init!.body as string).n as string)
+    try {
+      const { setAnalyticsOptOut } = await loadAnalytics("production")
+      expect(plausibleNames()).toEqual(["pageview"])
+      setAnalyticsOptOut(true)
+      post.mockClear()
+      setVisibility("hidden")
+      window.dispatchEvent(new Event("pagehide"))
+      expect(plausibleNames()).toEqual([])
+    } finally {
+      setVisibility("visible")
+    }
   })
 
   it("survives storage that throws", async () => {
@@ -779,7 +831,7 @@ describe("first-party dual-send", () => {
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
     expect(tracker.track.mock.calls.length).toBe(before)
-    expect(beacon).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     expect(getItem).toHaveBeenCalled()
     expect(setItem).toHaveBeenCalled()
     getItem.mockRestore()
@@ -795,7 +847,7 @@ describe("first-party dual-send", () => {
     window.history.pushState(null, "", "/settings")
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(beacon).toHaveBeenCalled()
+    expect(post).toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(document.cookie).toBe(cookieBefore)
@@ -812,7 +864,7 @@ describe("first-party dual-send", () => {
       track("compose", { action: "attach" })
       vi.advanceTimersByTime(10_000)
       window.dispatchEvent(new Event("pagehide"))
-      expect(beacon).not.toHaveBeenCalled()
+      expect(post).not.toHaveBeenCalled()
     }
   )
 })
