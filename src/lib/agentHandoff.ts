@@ -21,7 +21,9 @@ const nonEmpty = (value: unknown): string =>
 /** The parts of `DirectAgentMessageResult` the thread draws. */
 const DirectAgentMessageResultSchema = z
   .object({
-    status: z.string().nullish(),
+    // Every recorded send has a status; a result without one is not a
+    // handoff this thread can describe.
+    status: z.string().min(1),
     agent_id: z.string().nullish(),
     agent_name: z.string().nullish(),
     thread_id: z.string().nullish(),
@@ -73,9 +75,14 @@ const replyFromResult = (
       return { state: "failed" }
     case "canceled":
       return { state: "canceled" }
-    default:
-      // "pending", "queued", "running": the agent is still on it.
+    case "pending":
+    case "queued":
+    case "running":
       return { state: "working" }
+    default:
+      // The send finished with an outcome this client does not know: say
+      // no reply is coming rather than spinning forever.
+      return { state: "failed" }
   }
 }
 
@@ -105,7 +112,10 @@ export function agentHandoffFromApproval(
   if (!request) return null
 
   const applied = row.status === "applied"
-  if (!applied && !options.sending) return null
+  // "sending" only while the row is still undecided or being applied: a row
+  // that came back rejected, failed or expired keeps its approval card.
+  const inFlight = row.status === "pending" || row.status === "applying"
+  if (!applied && !(options.sending && inFlight)) return null
 
   const parsed = DirectAgentMessageResultSchema.safeParse(row.result)
   const result = parsed.success ? parsed.data : undefined

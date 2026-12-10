@@ -895,7 +895,7 @@ body.kb-open
   margin-left: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--muted-foreground);
   font: inherit;
@@ -914,7 +914,8 @@ body.kb-open
   outline-offset: 2px;
 }
 
-@media (min-width: 640px) {
+/* Compact only where a mouse aims; touch keeps the 44px target. */
+@media (min-width: 640px) and (pointer: fine) {
   .agent-handoff-open {
     min-height: 32px;
   }

@@ -69,6 +69,8 @@ describe("agentHandoffFromApproval", () => {
   it.each([
     ["pending", "working"],
     ["queued", "working"],
+    ["running", "working"],
+    ["timed_out", "failed"],
     ["failed", "failed"],
     ["canceled", "canceled"],
   ])("maps result status %s to %s", (status, state) => {
@@ -92,6 +94,18 @@ describe("agentHandoffFromApproval", () => {
       )?.reply
     ).toEqual({ state: "sending" })
   })
+
+  it.each(["rejected", "failed", "expired"])(
+    "keeps the approval card for a %s row even while a decision is in flight",
+    (status) => {
+      expect(
+        agentHandoffFromApproval(
+          { toolName: "message_agent", status, arguments: args },
+          { sending: true }
+        )
+      ).toBeNull()
+    }
+  )
 
   it.each([
     ["another tool", { toolName: "gmail_send" }],
@@ -125,5 +139,7 @@ describe("agentHandoffFromApproval", () => {
   it("leaves an applied row without a readable result to the approval card", () => {
     expect(agentHandoffFromApproval(applied(undefined))).toBeNull()
     expect(agentHandoffFromApproval(applied("not json"))).toBeNull()
+    expect(agentHandoffFromApproval(applied({}))).toBeNull()
+    expect(agentHandoffFromApproval(applied({ status: "" }))).toBeNull()
   })
 })

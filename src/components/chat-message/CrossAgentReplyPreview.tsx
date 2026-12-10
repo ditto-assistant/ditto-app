@@ -25,6 +25,8 @@ export function CrossAgentReplyPreview(props: {
   detail?: string
   /** The agent's face; a generic bot mark when absent. */
   leading?: JSX.Element
+  /** The body is a thread with this agent, not one message from it. */
+  thread?: boolean
   /** Single-line clipped preview of the reply text. */
   preview: string
   /** Optional hop-cap notice kept visible even while collapsed. */
@@ -54,9 +56,14 @@ export function CrossAgentReplyPreview(props: {
         ? `${props.agentName}, ${props.detail}`
         : props.agentName
     const base = props.live ? `${who}. ${t(msg("Ditto is replying"))}` : who
-    const verb = props.expanded
-      ? t(msg("Collapse message from {{agent}}"), { agent: props.agentName })
-      : t(msg("Expand message from {{agent}}"), { agent: props.agentName })
+    const agent = { agent: props.agentName }
+    const verb = props.thread
+      ? props.expanded
+        ? t(msg("Collapse thread with {{agent}}"), agent)
+        : t(msg("Expand thread with {{agent}}"), agent)
+      : props.expanded
+        ? t(msg("Collapse message from {{agent}}"), agent)
+        : t(msg("Expand message from {{agent}}"), agent)
     return !props.expanded && props.preview
       ? `${base}. ${props.preview}. ${verb}`
       : `${base}. ${verb}`

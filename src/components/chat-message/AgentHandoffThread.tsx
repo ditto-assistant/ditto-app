@@ -107,17 +107,24 @@ export function AgentHandoffThread(props: {
     const reply = replyText()
     if (reply)
       return crossAgentReplyPreviewText([{ type: "text", content: reply }])
+    // Answered, but the reply could only be read in the agent's own chat.
+    if (props.handoff.reply.state === "answered")
+      return t(msg("Replied in its own chat."))
     return agentActivityPreview(`${sourceName()}: ${props.handoff.request}`)
   }
 
-  // The thread that received the message when this chat has it (a handoff
-  // can go to one of the agent's other threads), else the agent's main chat.
+  // The thread that received the message (a handoff can go to one of the
+  // agent's other threads). A Main alias ("main", "main:<kg>") is not a
+  // thread id this Space can open as is, so it opens the agent's own main
+  // chat row instead.
   const openTarget = () => {
     const agent = target()
-    if (!surfaces || !threads || !agent) return
+    if (!surfaces || !agent) return
     const sent = props.handoff.targetThreadId
-    const known = !!sent && threads.sessions().some((row) => row.id === sent)
-    surfaces.openThread(known ? sent : agent.mainThreadId || agent.id)
+    const mainAlias = sent === "main" || sent.startsWith("main:")
+    surfaces.openThread(
+      sent && !mainAlias ? sent : agent.mainThreadId || agent.id
+    )
   }
 
   const author = (name: string, note?: JSX.Element) => (
@@ -154,6 +161,7 @@ export function AgentHandoffThread(props: {
           />
         }
         preview={preview()}
+        thread
         pairId={`handoff-${props.id}`}
         expanded={expanded()}
         onToggle={() => setExpanded((open) => !open)}
