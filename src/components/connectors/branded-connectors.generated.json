@@ -74,6 +74,45 @@
       "tools": {
         "holds_undeclared_writes": true
       }
+    },
+    {
+      "id": "canva",
+      "name": "Canva",
+      "description": "Create, edit, resize and review Canva designs, presentations and social carousels with Canva AI. Signs in with your Canva account.",
+      "categories": [
+        "Design",
+        "Marketing"
+      ],
+      "auth": "oauth",
+      "url": "https://mcp.canva.com/mcp",
+      "logo_url": "/api/v5/branded-connectors/canva/logo?v=49512b474d4d",
+      "tools": {
+        "holds_undeclared_writes": false
+      }
+    },
+    {
+      "id": "optia",
+      "name": "Optia",
+      "description": "See how often ChatGPT, Claude, Perplexity and Gemini recommend your business, who they name instead, and the fixes Optia drafts. Connects with your Optia API key. Ditto asks before anything that changes your Optia account.",
+      "categories": [
+        "Marketing"
+      ],
+      "auth": "api_key",
+      "url": "https://tryoptia.com/api/mcp",
+      "logo_url": "/api/v5/branded-connectors/optia/logo?v=fe33e0b3ced7",
+      "tools": {
+        "holds_undeclared_writes": true
+      },
+      "api_key": {
+        "header": "Authorization",
+        "scheme": "Bearer",
+        "prefix": "optia_live_",
+        "help": "Create a key in Optia under Settings \u003e API \u0026 MCP, then paste it here.",
+        "help_url": "https://tryoptia.com"
+      },
+      "skills": [
+        "optia-ai-visibility"
+      ]
     }
   ]
 }
