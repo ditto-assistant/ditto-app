@@ -357,7 +357,12 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                       <div>
                         <div class="flex items-center gap-2">
                           <span class="text-sm font-medium text-foreground">
-                            @{current().account!.username}
+                            {/* The twid fallback stores `id:<n>` when X
+                                would not say the handle; never show it as
+                                an @handle. */}
+                            {current().account!.username.startsWith("id:")
+                              ? `${t("X account ID")} ${current().account!.username.slice(3)}`
+                              : `@${current().account!.username}`}
                           </span>
                           <Badge variant="secondary" class="text-[11px]">
                             <T>Local Keychain</T>
