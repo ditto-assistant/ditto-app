@@ -380,10 +380,15 @@ export function useNotificationInbox() {
   let appliedDecidable: typeof decidable.data | undefined
   let appliedUid = ""
   // Installed by an effect (not during setup) so the store write lands outside
-  // an owned scope, exactly as when it was keyed on the rollout flag.
+  // an owned scope, and only while signed in: a signed-out session must not
+  // send read requests for rows still in the store.
   createEffect(
-    () => true,
-    () => {
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
+        setNotificationReadSync(null)
+        return
+      }
       setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
       return () => {
         setNotificationReadSync(null)
