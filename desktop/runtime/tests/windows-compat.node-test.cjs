@@ -22,7 +22,17 @@ const {
   windowsBatchCommand,
 } = require("../src/channels.cjs");
 const { signalSpawnedTree } = require("../src/browser-runtime.cjs");
-const { BrowserCompanionBridge } = require("../src/browser-companion-bridge.cjs");
+const {
+  BrowserCompanionBridge,
+  NATIVE_HOSTS_DIRNAME,
+  NATIVE_MANIFEST_FILENAME,
+} = require("../src/browser-companion-bridge.cjs");
+
+// Registration writes fs.realpathSync of the profile. GitHub's Windows runner
+// gives os.tmpdir() as an 8.3 short path (RUNNER~1) that realpath expands.
+function registeredManifestPath(profileDir) {
+  return path.join(fs.realpathSync(profileDir), NATIVE_HOSTS_DIRNAME, NATIVE_MANIFEST_FILENAME);
+}
 
 test("Windows Chromium 32-byte AES-256-GCM v10 encrypt/decrypt round-trips cookies (v20 & v24) and passwords", () => {
   const key = crypto.randomBytes(32);
@@ -372,7 +382,7 @@ test("BrowserCompanionBridge fails on Windows registry write errors and preserve
 
   await bridgeA.registerNativeHost(extId);
   await bridgeB.registerNativeHost(extId);
-  const manifestB = bridgeB.getNativeManifestPath();
+  const manifestB = registeredManifestPath(profileB);
   assert.ok(registry.size > 0);
   for (const val of registry.values()) {
     assert.equal(val, manifestB);
