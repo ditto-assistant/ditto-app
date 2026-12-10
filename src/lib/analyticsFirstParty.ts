@@ -4,7 +4,8 @@
  * `@/lib/analytics` hands every event it gives Plausible to this queue as
  * well, already sanitized (`sanitizeFirstPartyEvent`). The queue batches them
  * to `POST {API base}/api/v5/analytics/events` as
- * `{ w, events: [{ name, url, referrer?, props? }] }`:
+ * `{ w, events: [{ name, url, referrer?, props? }] }`, where `w` is the
+ * viewport width when those events happened:
  *
  * - flush when 10 events are queued, 5 s after the first unsent event, and
  *   when the page is hidden or unloaded;
@@ -24,8 +25,8 @@ export const FIRST_PARTY_FLUSH_AT = 10
 export const FIRST_PARTY_FLUSH_DELAY_MS = 5_000
 export const FIRST_PARTY_MAX_BATCH = 20
 export const FIRST_PARTY_MAX_QUEUE = 100
-/** The endpoint refuses bodies over 16 KiB; stay under it. */
-const MAX_BODY_CHARS = 15 * 1024
+/** The endpoint refuses bodies over 16 KiB; stay under it (UTF-8 bytes). */
+const MAX_BODY_BYTES = 15 * 1024
 
 export interface FirstPartyTransportOptions {
   /** The endpoint URL at send time, or null to drop the batch. */
@@ -50,24 +51,48 @@ function viewportWidth(): number | undefined {
   return Number.isFinite(width) && width > 0 ? Math.round(width) : undefined
 }
 
-/** JSON bodies for `events`, each at most 20 events and under the size cap. */
-function bodies(events: FirstPartyAnalyticsEvent[]): string[] {
-  const w = viewportWidth()
+/** An event and the viewport width when it happened. */
+interface QueuedEvent {
+  event: FirstPartyAnalyticsEvent
+  w: number | undefined
+}
+
+const encoder = new TextEncoder()
+
+/**
+ * JSON bodies for `queued`: consecutive events with the same width share a
+ * body, each at most 20 events and under the byte cap.
+ */
+function bodies(queued: QueuedEvent[]): string[] {
   const out: string[] = []
-  const add = (chunk: FirstPartyAnalyticsEvent[]) => {
+  const add = (w: number | undefined, chunk: FirstPartyAnalyticsEvent[]) => {
     const body = JSON.stringify(
       w === undefined ? { events: chunk } : { w, events: chunk }
     )
-    if (body.length <= MAX_BODY_CHARS) out.push(body)
+    if (encoder.encode(body).length <= MAX_BODY_BYTES) out.push(body)
     else if (chunk.length > 1) {
       const half = Math.ceil(chunk.length / 2)
-      add(chunk.slice(0, half))
-      add(chunk.slice(half))
+      add(w, chunk.slice(0, half))
+      add(w, chunk.slice(half))
     }
     // A single event over the cap is dropped.
   }
-  for (let i = 0; i < events.length; i += FIRST_PARTY_MAX_BATCH) {
-    add(events.slice(i, i + FIRST_PARTY_MAX_BATCH))
+  let start = 0
+  while (start < queued.length) {
+    const w = queued[start]!.w
+    let end = start + 1
+    while (
+      end < queued.length &&
+      end - start < FIRST_PARTY_MAX_BATCH &&
+      queued[end]!.w === w
+    ) {
+      end++
+    }
+    add(
+      w,
+      queued.slice(start, end).map((q) => q.event)
+    )
+    start = end
   }
   return out
 }
@@ -102,7 +127,7 @@ export function createFirstPartyTransport(
   options: FirstPartyTransportOptions
 ): FirstPartyTransport {
   const flushAt = options.flushAt ?? FIRST_PARTY_FLUSH_AT
-  const queue: FirstPartyAnalyticsEvent[] = []
+  const queue: QueuedEvent[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const cancelTimer = () => {
@@ -131,7 +156,7 @@ export function createFirstPartyTransport(
 
   const enqueue = (event: FirstPartyAnalyticsEvent) => {
     try {
-      queue.push(event)
+      queue.push({ event, w: viewportWidth() })
       if (queue.length > FIRST_PARTY_MAX_QUEUE) {
         queue.splice(0, queue.length - FIRST_PARTY_MAX_QUEUE)
       }

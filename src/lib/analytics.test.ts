@@ -498,7 +498,15 @@ describe("first-party dual-send", () => {
     Object.defineProperty(navigator, key, { value, configurable: true })
   }
 
+  // jsdom serves http://localhost:3000, which the tracker gate (and so the
+  // first-party sink) ignores; run these on the production host instead.
+  const dom = (
+    globalThis as { jsdom?: { reconfigure(o: { url: string }): void } }
+  ).jsdom!
+  const setPageUrl = (url: string) => dom.reconfigure({ url })
+
   beforeEach(() => {
+    setPageUrl("https://assistant.heyditto.ai/")
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     beacon.mockClear()
     beacon.mockImplementation(() => true)
@@ -515,6 +523,7 @@ describe("first-party dual-send", () => {
       Object.defineProperty(navigator, "sendBeacon", originalBeacon)
     else delete (navigator as { sendBeacon?: unknown }).sendBeacon
     window.localStorage.clear()
+    setPageUrl("http://localhost:3000/")
   })
 
   it("sends the same sanitized events to the API endpoint after 5 s", async () => {
@@ -602,6 +611,20 @@ describe("first-party dual-send", () => {
     track("compose", { action: "attach" })
     vi.advanceTimersByTime(5_000)
     expect(beacon).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    "http://localhost:3000/",
+    "https://localhost/",
+    "http://127.0.0.1:8080/",
+    "http://[::1]:3000/",
+  ])("skips a page served from %s, like the tracker", async (url) => {
+    setPageUrl(url)
+    const { track } = await loadAnalytics("production")
+    track("compose", { action: "attach" })
+    vi.advanceTimersByTime(5_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).not.toHaveBeenCalled()
   })
 
   it("flushes at 10 events and caps a request at 20", async () => {
@@ -733,13 +756,15 @@ describe("first-party dual-send", () => {
   })
 
   it("survives storage that throws", async () => {
+    // The test setup gives localStorage its own methods, so spy on the
+    // instance: a Storage.prototype spy would never be called.
     const getItem = vi
-      .spyOn(Storage.prototype, "getItem")
+      .spyOn(window.localStorage, "getItem")
       .mockImplementation(() => {
         throw new Error("SecurityError")
       })
     const setItem = vi
-      .spyOn(Storage.prototype, "setItem")
+      .spyOn(window.localStorage, "setItem")
       .mockImplementation(() => {
         throw new Error("SecurityError")
       })
@@ -747,14 +772,23 @@ describe("first-party dual-send", () => {
       await loadAnalytics("production")
     expect(isAnalyticsOptedOut()).toBe(false)
     expect(() => setAnalyticsOptOut(true)).not.toThrow()
+    // Storage could not save it, but the opt-out holds for this page load.
+    expect(isAnalyticsOptedOut()).toBe(true)
+    const before = tracker.track.mock.calls.length
     expect(() => track("compose", { action: "attach" })).not.toThrow()
+    vi.advanceTimersByTime(5_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(tracker.track.mock.calls.length).toBe(before)
+    expect(beacon).not.toHaveBeenCalled()
+    expect(getItem).toHaveBeenCalled()
+    expect(setItem).toHaveBeenCalled()
     getItem.mockRestore()
     setItem.mockRestore()
   })
 
   it("writes no cookie or storage key while tracking", async () => {
-    const setItem = vi.spyOn(Storage.prototype, "setItem")
-    const removeItem = vi.spyOn(Storage.prototype, "removeItem")
+    const setItem = vi.spyOn(window.localStorage, "setItem")
+    const removeItem = vi.spyOn(window.localStorage, "removeItem")
     const cookieBefore = document.cookie
     const { track } = await loadAnalytics("production")
     track("compose", { action: "attach" })

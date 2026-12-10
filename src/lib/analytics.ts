@@ -83,11 +83,19 @@ export type {
  */
 export const ANALYTICS_OPT_OUT_KEY = "ditto_analytics_optout"
 
+/**
+ * An opt-out made this page load. It holds even when storage is blocked and
+ * `setAnalyticsOptOut` could not persist it.
+ */
+let optedOutThisSession = false
+
 /** Whether the visitor opted out with the explicit control. */
 export function isAnalyticsOptedOut(): boolean {
+  if (optedOutThisSession) return true
   try {
     return window.localStorage.getItem(ANALYTICS_OPT_OUT_KEY) === "1"
   } catch {
+    // Blocked storage holds no saved opt-out: nothing could have written one.
     return false
   }
 }
@@ -97,6 +105,7 @@ export function isAnalyticsOptedOut(): boolean {
  * not yet sent.
  */
 export function setAnalyticsOptOut(optOut: boolean): void {
+  optedOutThisSession = optOut
   try {
     if (optOut) window.localStorage.setItem(ANALYTICS_OPT_OUT_KEY, "1")
     else window.localStorage.removeItem(ANALYTICS_OPT_OUT_KEY)
@@ -124,15 +133,29 @@ export function isAnalyticsSuppressed(): boolean {
   return isAnalyticsOptedOut()
 }
 
+/** The tracker's own localhost pattern. */
+const LOCAL_HOSTNAME = /^localhost$|^127(\.[0-9]+){0,2}\.[0-9]+$|^\[::1?\]$/
+
 /**
  * What the Plausible tracker drops before `transformRequest` ever runs
- * (tracker `track.js`): automated browsers (`navigator.webdriver`, Cypress,
- * PhantomJS, Nightmare) and a browser that set `plausible_ignore`. The
+ * (tracker `track.js`): a page served from localhost, 127.x, [::1] or
+ * `file:` (which includes the Capacitor native shells), automated browsers
+ * (`navigator.webdriver`, Cypress, PhantomJS, Nightmare) and a browser that
+ * set `plausible_ignore`. The
  * first-party sink applies the same gate, so the two sinks agree during the
  * dual-send comparison and crawlers stay out of our counts after cutover.
  * Read only, never written.
  */
 export function isTrackerIgnored(): boolean {
+  try {
+    if (
+      LOCAL_HOSTNAME.test(window.location.hostname) ||
+      window.location.protocol === "file:"
+    )
+      return true
+  } catch {
+    // Unreadable: no signal.
+  }
   try {
     const w = window as Window & {
       Cypress?: unknown

@@ -106,6 +106,49 @@ describe("first-party transport", () => {
     expect((await batches()).flatMap((b) => b.events)).toHaveLength(20)
   })
 
+  it("measures the body limit in UTF-8 bytes, not characters", async () => {
+    transport = createFirstPartyTransport({
+      endpoint: () => ENDPOINT,
+      suppressed: () => false,
+      flushAt: 1_000,
+    })
+    // 300 three-byte characters: ~900 bytes per event but ~300 UTF-16 units,
+    // so 20 of them fit a character count and overflow a byte count.
+    const wide = "\u20ac".repeat(300)
+    for (let i = 0; i < 20; i++) {
+      transport.enqueue({ name: `e${i}`, url: `https://a.test/${wide}` })
+    }
+    transport.flush()
+    const sent = beacon.mock.calls.map(([, blob]) => (blob as Blob).size)
+    expect(sent.length).toBeGreaterThan(1)
+    expect(sent.every((size) => size <= 15 * 1024)).toBe(true)
+    expect((await batches()).flatMap((b) => b.events)).toHaveLength(20)
+  })
+
+  it("reports the viewport width each event happened at", async () => {
+    const original = window.innerWidth
+    const setWidth = (value: number) =>
+      Object.defineProperty(window, "innerWidth", {
+        value,
+        configurable: true,
+      })
+    try {
+      const t = make()
+      setWidth(400)
+      t.enqueue(ev(1))
+      t.enqueue(ev(2))
+      setWidth(1200)
+      t.enqueue(ev(3))
+      t.flush()
+      expect(await batches()).toEqual([
+        { w: 400, events: [ev(1), ev(2)] },
+        { w: 1200, events: [ev(3)] },
+      ])
+    } finally {
+      setWidth(original)
+    }
+  })
+
   it("flushes after 5 s once, and at 10 queued", () => {
     const t = make()
     t.enqueue(ev(1))
