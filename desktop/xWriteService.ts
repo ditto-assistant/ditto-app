@@ -36,6 +36,8 @@ import {
   type XGraphqlOperationName,
 } from "./xGraphqlOperations"
 import {
+  isXIdPlaceholderUsername,
+  X_ID_PLACEHOLDER_USERNAME_PREFIX,
   XLocalAuthError,
   type XLocalAuthErrorCode,
   type XLocalAuthManager,
@@ -617,7 +619,11 @@ function actionConfirmLabel(action: XWriteActionType): {
 function formatConfirmationDetail(summary: XWriteConfirmationSummary): string {
   const lines: string[] = []
   if (summary.accountHandle) {
-    lines.push(`Account: @${summary.accountHandle.replace(/^@/, "")}`)
+    lines.push(
+      isXIdPlaceholderUsername(summary.accountHandle)
+        ? `Account: X account ID ${summary.accountHandle.slice(X_ID_PLACEHOLDER_USERNAME_PREFIX.length)}`
+        : `Account: @${summary.accountHandle.replace(/^@/, "")}`
+    )
   }
   if (summary.targetLabel) {
     lines.push(`Target: ${summary.targetLabel}`)

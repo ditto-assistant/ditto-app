@@ -58,6 +58,8 @@ import type { JSX } from "@solidjs/web"
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
 const HEADLINE_MAX_LEN = 100
+// Past this a subject description is clamped to a few lines with Show more.
+const LONG_DESCRIPTION_CHARS = 600
 const TITLE_FALLBACK = "Memory Pair"
 
 interface SubjectMemoryItem {
@@ -565,6 +567,17 @@ const SubjectDetail: Component<{
     setEditingName(true)
   }
 
+  // A description long enough to dominate the panel starts clamped. Subjects
+  // still waiting on backend refinement can carry thousands of characters of
+  // raw " | "-joined notes (DITTO-3724). Expansion is scoped to the subject id,
+  // so switching subjects starts clamped again without a reset effect.
+  const [expandedDescFor, setExpandedDescFor] = createSignal<string | null>(
+    null
+  )
+  const descIsLong = () =>
+    (props.subject.description?.length ?? 0) > LONG_DESCRIPTION_CHARS
+  const descExpanded = () => expandedDescFor() === props.subject.id
+
   const startEditDesc = () => {
     setDescValue(props.subject.description ?? "")
     setEditingDesc(true)
@@ -767,10 +780,36 @@ const SubjectDetail: Component<{
               }
             >
               <div class="flex items-start gap-2">
-                <div class="flex-1 text-sm leading-relaxed text-foreground/80">
-                  <MarkdownRenderer>
-                    {props.subject.description!}
-                  </MarkdownRenderer>
+                <div class="min-w-0 flex-1 text-sm leading-relaxed text-foreground/80">
+                  <div
+                    id={`subject-description-${props.subject.id}`}
+                    data-testid="subject-description"
+                    class={cn(
+                      "break-words",
+                      descIsLong() && !descExpanded() && "line-clamp-6"
+                    )}
+                  >
+                    <MarkdownRenderer>
+                      {props.subject.description!}
+                    </MarkdownRenderer>
+                  </div>
+                  <Show when={descIsLong()}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedDescFor(
+                          descExpanded() ? null : props.subject.id
+                        )
+                      }}
+                      aria-expanded={descExpanded() ? "true" : "false"}
+                      aria-controls={`subject-description-${props.subject.id}`}
+                      class="mt-1 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+                    >
+                      <Show when={descExpanded()} fallback={<T>Show more</T>}>
+                        <T>Show less</T>
+                      </Show>
+                    </button>
+                  </Show>
                 </div>
                 <Show when={writable()}>
                   <button
