@@ -760,7 +760,12 @@ describe("AccountTabContent", () => {
     const firstName = screen.getByLabelText("First name")
     await fireEvent.input(firstName, { target: { value: "Updated" } })
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
-    await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+        firstName: "Updated",
+      })
+    )
+    // Wait for the save to settle: the button reads "Saving" while pending.
     await screen.findByRole("button", { name: "Save Profile" })
     expect(screen.getByLabelText("First name")).toBe(firstName)
     // The saved name is the new baseline, so there is nothing left to save
