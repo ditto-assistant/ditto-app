@@ -77,8 +77,11 @@ describe("MachineConnectorGrants", () => {
     expect(store.revoke("discord", ACCOUNT_A)).toBe(true)
     expect(store.isGranted("discord", ACCOUNT_A)).toBe(false)
     expect(log).toHaveBeenCalled()
-    // A grant must persist, so it fails loudly instead.
+    // A grant must persist, so it fails loudly and is not left in effect.
     expect(() => store.grant("discord", ACCOUNT_B)).toThrow(/symlink/)
+    expect(store.isGranted("discord", ACCOUNT_B)).toBe(false)
+    expect(() => store.setEnabled(true)).toThrow(/symlink/)
+    expect(store.isEnabled()).toBe(false)
   })
 
   it("claims a pre-existing session once, and never after a revoke", () => {

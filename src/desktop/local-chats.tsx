@@ -4548,6 +4548,7 @@ function LocalChatSurfaceInner(props: {
                   service() !== "imessage" &&
                   service() !== "slack" &&
                   !state()?.status?.connected &&
+                  !state()?.status?.grantRequired &&
                   state()?.status?.configured !== false
                 }
               >
@@ -4581,6 +4582,7 @@ function LocalChatSurfaceInner(props: {
                 when={
                   service() === "googlemessages" &&
                   !state()?.status?.connected &&
+                  !state()?.status?.grantRequired &&
                   state()?.status?.configured !== false &&
                   !busy()
                 }

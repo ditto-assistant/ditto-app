@@ -267,12 +267,18 @@ export class MachineConnectorGrants {
       ...next,
       updatedAt: this.now().toISOString(),
     }
-    // Memory first: a revoke is enforced even when the disk write fails.
+    const previous = this.cached
+    // Memory first: a revoke is enforced even when the disk write fails. A
+    // grant or mode change that cannot be saved is undone, so nothing is
+    // authorized that a restart would forget.
     this.cached = stamped
     try {
       this.writeState(stamped)
     } catch (error) {
-      if (mustPersist) throw error
+      if (mustPersist) {
+        this.cached = previous
+        throw error
+      }
       this.log("Failed to persist machine connector grants", error)
     }
   }

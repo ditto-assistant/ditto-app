@@ -41,10 +41,6 @@ function bridge(): DesktopChannelBridge | undefined {
     : (window.dittoDesktop?.channels as DesktopChannelBridge | undefined)
 }
 
-export function machineConnectorsSupported(): boolean {
-  return typeof bridge()?.connectorGrantsList === "function"
-}
-
 let lastUids: string[] = []
 let refreshGeneration = 0
 

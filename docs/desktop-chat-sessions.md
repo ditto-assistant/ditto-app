@@ -147,6 +147,11 @@ accounts use them through grants:
   account sees a redacted status (`grantRequired: true`, no account details),
   may sign a connector in only when the computer holds no session for it (it
   is granted on completion), and receives no message events for it.
+- **Limitation: cloud sync runs for the active account only.** The renderer
+  drives `desktop:chat-sync` for whichever account is active, as before, so a
+  granted account that is not active keeps live relay access (its agents can
+  read and send) but its background cloud sync pauses until it is active
+  again.
 - **Revoking takes effect at once.** The grant is re-checked when a relay
   request arrives and again before a read's result is sent, so a revoke
   during an in-flight read withholds what it read. Writes that already ran

@@ -336,3 +336,54 @@ test("legacy mode (flag off) keeps single-account behavior", async (t) => {
   await linkRelay(host, ACCOUNT_B)
   assert.equal(first.readyState, FakeWebSocket.CLOSED, "one relay at a time")
 })
+
+test("relay status never reports another account's relay", async (t) => {
+  const { host, access } = setup(t)
+  access.grant("discord", ACCOUNT_A)
+  await linkRelay(host, ACCOUNT_A)
+  assert.equal((await host.relayCall("status")).connected, true, "uid-less status keeps legacy shape")
+  assert.equal((await host.relayCall("status", ACCOUNT_A)).connected, true)
+  assert.deepEqual(await host.relayCall("status", ACCOUNT_B), { connected: false, leaseID: "" })
+})
+
+test("a second account cannot take over a sign-in another account started", async (t) => {
+  const { host, gm, access } = setup(t)
+  gm.state.connected = false
+  access.grant("googlemessages", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  // B is ungranted; the computer holds no Google Messages session yet.
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  access.state.active = ACCOUNT_A
+  await assert.rejects(host.callAs(ACCOUNT_A, "login", "googlemessages"), /Another Ditto account/)
+  host.forwardEmit({ service: "googlemessages", event: "login.completed" })
+  assert.equal(access.isGranted("googlemessages", ACCOUNT_B), true, "the grant goes to who signed in")
+})
+
+test("a failed sign-in releases the pending owner and is still reported to it", async (t) => {
+  const { host, gm, access, events } = setup(t)
+  gm.state.connected = false
+  access.claim("googlemessages", ACCOUNT_A)
+  access.revoke("googlemessages", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  await host.callAs(ACCOUNT_B, "login", "googlemessages")
+  events.length = 0
+  host.forwardEmit({ service: "googlemessages", event: "login.failed" })
+  assert.equal(events.filter((e) => e.event === "login.failed").length, 1)
+  assert.equal(access.isGranted("googlemessages", ACCOUNT_B), false)
+  // A different account may now start one.
+  access.state.active = ACCOUNT_A
+  await host.callAs(ACCOUNT_A, "login", "googlemessages")
+})
+
+test("an ungranted account receives connection status only as a data-free hint", async (t) => {
+  const { host, access, events } = setup(t)
+  access.grant("discord", ACCOUNT_A)
+  access.state.active = ACCOUNT_B
+  events.length = 0
+  host.forwardEmit({
+    service: "discord",
+    event: "connection.status",
+    data: { connected: true, displayName: "someone" },
+  })
+  assert.deepEqual(events, [{ service: "discord", event: "connection.status" }])
+})

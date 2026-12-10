@@ -12,7 +12,8 @@
  */
 export interface ChatConnectorTeardownDeps {
   machineMode: boolean
-  quitting: boolean
+  /** Read again after each await: the app can start quitting meanwhile. */
+  isQuitting(): boolean
   runtime?: {
     call(method: string, service: unknown, ...args: unknown[]): Promise<unknown>
     stopGoogleMessagesSidecar?: () => Promise<void>
@@ -29,7 +30,7 @@ export async function teardownChatConnectorsForAccountChange(
 ): Promise<ChatConnectorTeardownResult> {
   if (deps.machineMode) return "kept"
   const label = reason === "switch" ? "on account switch" : "on sign-out"
-  if (deps.quitting || !deps.runtime) {
+  if (deps.isQuitting() || !deps.runtime) {
     // Clear the persisted session without lazily starting the channel
     // runtime during an account change.
     deps.clearGoogleMessagesVault()
@@ -42,7 +43,7 @@ export async function teardownChatConnectorsForAccountChange(
     deps.log(`Failed to log out of Google Messages ${label}`, error)
     deps.clearGoogleMessagesVault()
   }
-  if (!deps.quitting) {
+  if (!deps.isQuitting()) {
     try {
       await runtime.stopGoogleMessagesSidecar?.()
     } catch (error) {

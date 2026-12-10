@@ -567,7 +567,7 @@ export function initializeLocalChannels() {
       // A grant changed or the active Ditto account switched (machine-level
       // connectors). Re-read only services already opened, so this never
       // starts a sidecar or restores a session implicitly.
-      if (channels()[event.service]?.status !== undefined)
+      if (channels()[event.service] !== undefined)
         void refreshChannel(event.service)
       return
     }

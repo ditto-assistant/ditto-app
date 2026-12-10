@@ -1,4 +1,4 @@
-import { createEffect, createMemo } from "solid-js"
+import { createEffect, createMemo, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { listSignedInUsers } from "@/lib/firebase"
@@ -194,15 +194,22 @@ export default function DesktopChannelRelayController() {
         }
       }
     }
+    const onOnline = () => void reconcile()
+    window.addEventListener("online", onOnline)
     void reconcile()
     const timer = setInterval(() => void reconcile(), HEARTBEAT_RECONCILE_MS)
     return () => {
       disposed = true
       clearInterval(timer)
-      const active = auth.user()?.uid
+      window.removeEventListener("online", onOnline)
+      const next = untrack(otherGrantedUids)
+      const stillWanted = new Set(next ? next.split("\n") : [])
+      const active = untrack(() => auth.user()?.uid)
       for (const uid of wanted) {
-        // The newly active account keeps its relay through the main effect.
-        if (uid !== active) void api!.channelRelayUnlink?.(uid)?.catch(() => {})
+        // Keep the newly active account's relay (main effect) and every
+        // account that is still granted; unlink only removed ones.
+        if (uid !== active && !stillWanted.has(uid))
+          void api!.channelRelayUnlink?.(uid)?.catch(() => {})
       }
     }
   })

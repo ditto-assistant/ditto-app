@@ -1243,7 +1243,7 @@ desktopIdentityHandle = registerDesktopIdentity({
       await teardownChatConnectorsForAccountChange(
         {
           machineMode: machineChatConnectorsEnabled(),
-          quitting,
+          isQuitting: () => quitting,
           runtime: channelRuntime,
           clearGoogleMessagesVault: () =>
             new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear(),
@@ -1846,7 +1846,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     await teardownChatConnectorsForAccountChange(
       {
         machineMode: machineChatConnectorsEnabled(),
-        quitting,
+        isQuitting: () => quitting,
         runtime: channelRuntime,
         clearGoogleMessagesVault: () =>
           new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear(),

@@ -38,7 +38,7 @@ function desktop(machineMode: boolean) {
       await teardownChatConnectorsForAccountChange(
         {
           machineMode: grants.isEnabled(),
-          quitting: false,
+          isQuitting: () => false,
           runtime,
           clearGoogleMessagesVault: () => {
             vaultCleared += 1

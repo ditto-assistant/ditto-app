@@ -352,14 +352,19 @@ class ChannelRuntime {
     this.extraRelays = new Map()
     this.renderEmit = emit
     const forwardEmit = (event) => {
-      if (
-        event &&
-        event.event === "login.completed" &&
-        MACHINE_CONNECTOR_SERVICES.has(event.service)
-      ) {
+      const machineConnector =
+        event && MACHINE_CONNECTOR_SERVICES.has(event.service)
+      // Decide visibility before the pending sign-in is consumed, so the
+      // account that started it still receives its completion or failure.
+      const visibility = this.eventVisibilityForActiveAccount(event)
+      if (machineConnector && event.event === "login.completed") {
         this.grantPendingLogin(event.service)
+      } else if (machineConnector && event.event === "login.failed") {
+        this.pendingLoginUid.delete(event.service)
       }
-      if (this.eventVisibleToActiveAccount(event)) emit(event)
+      if (visibility === "full") emit(event)
+      else if (visibility === "hint")
+        emit({ service: event.service, event: event.event })
       if (
         event &&
         (event.service === "discord" || event.service === "googlemessages") &&
@@ -449,17 +454,21 @@ class ChannelRuntime {
       return null
     }
   }
-  eventVisibleToActiveAccount(event) {
-    if (!event || !MACHINE_CONNECTOR_SERVICES.has(event.service)) return true
-    if (!this.machineMode()) return true
+  /** "full", "hint" (event name only, no data) or "none". */
+  eventVisibilityForActiveAccount(event) {
+    if (!event || !MACHINE_CONNECTOR_SERVICES.has(event.service)) return "full"
+    if (!this.machineMode()) return "full"
     const uid = this.activeUid()
-    if (this.accountMayUse(event.service, uid)) return true
-    if (!UNGRANTED_EVENTS.has(event.event)) return false
-    // Sign-in progress belongs to whoever started it; connection status is
-    // reduced to a "something changed" hint with no account details.
+    if (this.accountMayUse(event.service, uid)) return "full"
+    if (!UNGRANTED_EVENTS.has(event.event)) return "none"
+    // Sign-in progress belongs to whoever started it.
     if (event.event.startsWith("login."))
-      return Boolean(uid) && this.pendingLoginUid.get(event.service) === uid
-    return true
+      return uid && this.pendingLoginUid.get(event.service) === uid
+        ? "full"
+        : "none"
+    // Connection status is reduced to a "something changed" hint with no
+    // account details.
+    return "hint"
   }
   grantPendingLogin(service) {
     const uid = this.pendingLoginUid.get(service)
@@ -470,6 +479,13 @@ class ChannelRuntime {
     } catch {
       // Persisting failed; the account can share it again from settings.
     }
+  }
+  /** Records who started a sign-in; refuses while another account's is open. */
+  claimPendingLogin(service, uid) {
+    const current = this.pendingLoginUid.get(service)
+    if (current && current !== uid)
+      throw new Error("Another Ditto account is signing in to this chat app.")
+    this.pendingLoginUid.set(service, uid)
   }
   /**
    * Re-evaluates every running consumer after a grant changes or the active
@@ -518,7 +534,12 @@ class ChannelRuntime {
       }
     }
     if (account && this.accountMayUse(service, account)) {
-      if (method === "login") this.pendingLoginUid.set(service, account)
+      if (method === "login") this.claimPendingLogin(service, account)
+      if (
+        method === "cancel-login" &&
+        this.pendingLoginUid.get(service) === account
+      )
+        this.pendingLoginUid.delete(service)
       return this.call(method, service, ...args)
     }
     if (!account || !UNGRANTED_METHODS.has(method))
@@ -550,7 +571,7 @@ class ChannelRuntime {
       const current = await this.call("status", service)
       if (current && (current.connected || current.loginPending))
         throw new ConnectorNotSharedError(service)
-      this.pendingLoginUid.set(service, account)
+      this.claimPendingLogin(service, account)
       return this.call("login", service, ...args)
     }
     // cancel-login: only the account that started the sign-in.
@@ -1388,7 +1409,11 @@ class ChannelRuntime {
     switch (method) {
       case "status": {
         const uid = typeof args[0] === "string" ? args[0] : ""
-        return (uid && this.relayForUid(uid))?.status() ?? this.relay.status()
+        if (!uid) return this.relay.status()
+        // Never report another account's relay for an unknown uid.
+        return (
+          this.relayForUid(uid)?.status() ?? { connected: false, leaseID: "" }
+        )
       }
       case "link": {
         const [uid, token, apiBase] = args
@@ -1416,7 +1441,14 @@ class ChannelRuntime {
             this.extraRelays.set(uid, relay)
           }
         }
-        return relay.link(uid, token, apiBase)
+        try {
+          return await relay.link(uid, token, apiBase)
+        } catch (error) {
+          // A failed link must not hold one of the per-account relay slots.
+          if (relay !== this.relay && this.extraRelays.get(uid) === relay)
+            this.extraRelays.delete(uid)
+          throw error
+        }
       }
       case "unlink": {
         const uid = typeof args[0] === "string" ? args[0] : ""
