@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
+import { DittoHTTPError } from "@/types/errors"
 import {
   parseToolApprovalProposal,
   ToolApprovalCard,
@@ -350,6 +351,28 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     // ... and the thread has not opened as if the message were on its way.
     expect(thread()).toBeNull()
     expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("closes the thread while a passkey the server asked for is being proved", async () => {
+    // The row did not say a passkey was needed; Approve answers 428.
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(428, "HTTP 428", {
+        payload: { status: 428, code: "passkey_required" },
+      }),
+    })
+    api.get.mockResolvedValue(row("pending"))
+    renderCard()
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    fireEvent.click(approve)
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    // The passkey prompt is open (it never resolves here): no "sending" thread.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+    expect(thread()).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).not.toBeNull()
   })
 
   it("keeps the approval card when the person rejected the message", async () => {

@@ -398,6 +398,8 @@ export const ToolApprovalCard: Component<{
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
+  // A passkey proof is being asked for: the person is still approving.
+  const [provingPasskey, setProvingPasskey] = createSignal(false)
   const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
@@ -465,6 +467,7 @@ export const ToolApprovalCard: Component<{
       setDecisionError("")
       setRefused(false)
       setDecidedHere(false)
+      setProvingPasskey(false)
       setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
@@ -890,7 +893,10 @@ export const ToolApprovalCard: Component<{
         setDeciding(null)
         return
       }
-      const proofRes = await requestPasskeyApprovalProof(id)
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
       if (
         generation !== decisionGeneration ||
         approvalId() !== id ||
@@ -939,7 +945,10 @@ export const ToolApprovalCard: Component<{
         setDeciding(null)
         return
       }
-      const proofRes = await requestPasskeyApprovalProof(id)
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
       if (
         generation !== decisionGeneration ||
         approvalId() !== id ||
@@ -1324,13 +1333,15 @@ export const ToolApprovalCard: Component<{
   )
   const agentHandoff = createMemo(() => {
     if (!agentDirectMessagingEnabled()) return null
-    // A passkey-gated approval is still asking the person while "approving",
-    // so its thread waits for the decision to land.
+    // A passkey-gated approval is still asking the person while "approving"
+    // (known from the row, or a passkey the server asked for on Approve), so
+    // its thread waits for the decision to land.
     const sending =
       state() === "approving" &&
       deciding() !== "reject" &&
       !!row() &&
-      !row()?.requiresPasskey
+      !row()?.requiresPasskey &&
+      !provingPasskey()
     return agentHandoffFromApproval(row(), { sending })
   })
 
