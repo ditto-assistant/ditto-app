@@ -5089,13 +5089,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         lastFollowTop = 0
         setShowJumpToLatest(false)
       }
+      // Whatever this run decides, a landing queued for the previous rows is
+      // stale now.
+      const token = ++landingToken
       // A remount, an uncached switch and a reset arrive with the transcript
       // still loading; the rows land a moment later and this runs again.
-      if (loading) {
-        // A landing queued before the reload would measure emptied rows.
-        landingToken += 1
-        return
-      }
+      if (loading) return
       if (count === 0) {
         // Settled empty: there is no row to restore to, so stop owing one.
         // A failed load keeps the debt for the recovery poll's rows.
@@ -5111,7 +5110,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       // with `pinned` cleared by the resulting scroll event. A microtask
       // runs after that queue drains and before the frame paints, so the
       // landing is both measured against the right rows and invisible.
-      const token = ++landingToken
       queueMicrotask(() => {
         if (token !== landingToken) return
         land()
