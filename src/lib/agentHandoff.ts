@@ -52,6 +52,8 @@ export interface AgentHandoff {
   targetName: string
   /** The target agent's thread that received the message. */
   targetThreadId: string
+  /** The Space the target lives in, when it is not the person's own. */
+  spaceName?: string
   /** The agent that asked (owner of the chat the card sits in). */
   sourceAgentId: string
   /** What the asking agent sent. */
@@ -115,7 +117,12 @@ export function agentHandoffFromApproval(
     nonEmpty(result?.agent_name) || nonEmpty(args.agent_name) || ""
   if (!targetName) return null
 
+  // The backend names the target's Space only outside the personal one
+  // (`space` is its graph id, empty for personal).
+  const spaceName = nonEmpty(args.space) ? nonEmpty(args.space_name) : ""
+
   return {
+    ...(spaceName ? { spaceName } : {}),
     targetAgentId: nonEmpty(result?.agent_id) || nonEmpty(args.agent),
     targetName,
     targetThreadId: nonEmpty(result?.thread_id) || nonEmpty(args.thread_id),

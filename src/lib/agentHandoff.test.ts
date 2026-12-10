@@ -40,6 +40,26 @@ describe("agentHandoffFromApproval", () => {
     })
   })
 
+  it("names the target's Space only outside the personal one", () => {
+    expect(
+      agentHandoffFromApproval(applied({ status: "completed" }))
+    ).not.toHaveProperty("spaceName")
+    expect(
+      agentHandoffFromApproval(
+        applied(
+          { status: "completed" },
+          {
+            arguments: {
+              ...args,
+              space: "app_aurora_owner",
+              space_name: "Aurora team",
+            },
+          }
+        )
+      )?.spaceName
+    ).toBe("Aurora team")
+  })
+
   it("keeps a completed reply whose text stayed in the agent's own chat", () => {
     expect(
       agentHandoffFromApproval(applied({ status: "completed" }))?.reply

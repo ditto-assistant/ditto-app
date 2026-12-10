@@ -110,10 +110,14 @@ export function AgentHandoffThread(props: {
     return agentActivityPreview(`${sourceName()}: ${props.handoff.request}`)
   }
 
+  // The thread that received the message when this chat has it (a handoff
+  // can go to one of the agent's other threads), else the agent's main chat.
   const openTarget = () => {
     const agent = target()
-    if (!surfaces || !agent) return
-    surfaces.openThread(agent.mainThreadId || agent.id)
+    if (!surfaces || !threads || !agent) return
+    const sent = props.handoff.targetThreadId
+    const known = !!sent && threads.sessions().some((row) => row.id === sent)
+    surfaces.openThread(known ? sent : agent.mainThreadId || agent.id)
   }
 
   const author = (name: string, note?: JSX.Element) => (
@@ -167,9 +171,20 @@ export function AgentHandoffThread(props: {
                 <div class="agent-handoff-message-body">
                   {author(
                     sourceName(),
-                    <T>
-                      to <Var>{targetName()}</Var>
-                    </T>
+                    <Show
+                      when={props.handoff.spaceName}
+                      fallback={
+                        <T>
+                          to <Var>{targetName()}</Var>
+                        </T>
+                      }
+                    >
+                      {(space) => (
+                        <T>
+                          to <Var>{targetName()}</Var> in <Var>{space()}</Var>
+                        </T>
+                      )}
+                    </Show>
                   )}
                   <p class="agent-handoff-request">{props.handoff.request}</p>
                 </div>

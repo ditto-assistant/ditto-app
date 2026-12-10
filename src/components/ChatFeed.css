@@ -754,7 +754,24 @@ body.kb-open
 .agent-handoff {
   min-width: 0;
   margin: 6px 0;
+  border-radius: 10px;
+}
+
+/* After Approve, focus moves here from the button that went away; keyboard
+   users see where it landed. */
+.agent-handoff:focus {
   outline: none;
+}
+
+.agent-handoff:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* "couldn't reply" is the one state that needs the person; it reads as such
+   even collapsed (the words carry it, the colour only reinforces). */
+.agent-handoff[data-reply-state="failed"] .cross-agent-reply-via {
+  color: var(--destructive);
 }
 
 .agent-handoff .cross-agent-reply {
@@ -840,6 +857,17 @@ body.kb-open
 
 .agent-handoff-reply {
   margin-top: 2px;
+}
+
+/* The reply's Markdown starts and ends flush with the request, so both
+   messages sit the same distance from their author lines and the thread's
+   action stays close to the last message. */
+.agent-handoff-reply .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.agent-handoff-reply .markdown-content > :last-child {
+  margin-bottom: 0;
 }
 
 .agent-handoff-reply > :first-child {

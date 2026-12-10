@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   sidebarAgents: undefined as
     | { id: string; name: string; mainThreadId: string }[]
     | undefined,
+  sessionIds: [] as string[],
 }))
 
 vi.mock("@/hooks/useThreads", async (importOriginal) => {
@@ -35,6 +36,7 @@ vi.mock("@/hooks/useThreads", async (importOriginal) => {
     useOptionalThreads: () =>
       api.sidebarAgents
         ? {
+            sessions: () => api.sessionIds.map((id) => ({ id })),
             sidebarAgents: () =>
               api.sidebarAgents!.map((agent) => ({
                 kind: "chat",
@@ -163,6 +165,7 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
   beforeEach(() => {
     api.flags = { agent_direct_messaging: true }
     api.sidebarAgents = undefined
+    api.sessionIds = []
     clearHydratedChatCardStates()
   })
 
@@ -227,6 +230,21 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     flush()
     fireEvent.click(screen.getByTestId("agent-handoff-open"))
     expect(api.openThread).toHaveBeenCalledWith("research-main")
+    cleanup()
+
+    // A message sent to one of the agent's other threads opens that thread
+    // when this chat has it.
+    api.openThread.mockClear()
+    api.sessionIds = ["research-side"]
+    api.get.mockResolvedValue(
+      row("applied", { result: { ...answered, thread_id: "research-side" } })
+    )
+    renderCard()
+    await waitFor(() => expect(thread()).not.toBeNull())
+    fireEvent.click(toggle())
+    flush()
+    fireEvent.click(screen.getByTestId("agent-handoff-open"))
+    expect(api.openThread).toHaveBeenCalledWith("research-side")
   })
 
   it("says when the agent is still working or could not reply", async () => {

@@ -19,6 +19,7 @@ interface HandoffFixture {
   message: string
   result: Record<string, unknown>
   timestamp: string
+  space?: { kgId: string; name: string }
 }
 
 const RESEARCH = {
@@ -60,6 +61,7 @@ const handoffs: HandoffFixture[] = [
     prompt: "Have the Ops agent check whether the March invoice went out.",
     lead: "Asking the Ops agent now.",
     target: OPS,
+    space: { kgId: "app_sim_aurora_team", name: "Aurora team" },
     message:
       "Did the March invoice for Aurora go out? If it did, when, and to which address?",
     result: {
@@ -68,7 +70,7 @@ const handoffs: HandoffFixture[] = [
       agent_id: OPS.id,
       agent_name: OPS.name,
       thread_id: OPS.threadId,
-      space_name: "Personal",
+      space_name: "Aurora team",
       instructions:
         "The target agent is still working on this message in its dedicated thread. Do not resend the same message.",
     },
@@ -98,8 +100,9 @@ const handoffs: HandoffFixture[] = [
 const args = (h: HandoffFixture) => ({
   agent: h.target.id,
   agent_name: h.target.name,
-  space: "personal",
-  space_name: "Personal",
+  // The backend names a Space only outside the personal one.
+  ...(h.space ? { space: h.space.kgId, space_name: h.space.name } : {}),
+  ownership: h.space ? "shared_space" : "personal",
   thread_id: h.target.threadId,
   message: h.message,
   source_agent_id: "main",
