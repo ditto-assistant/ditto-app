@@ -14,10 +14,13 @@ import {
   QueryClientProvider,
 } from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
-import { createSignal, flush, snapshot } from "solid-js"
+import { createRenderEffect, createSignal, flush, snapshot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessage, ConnectorMessagesPage } from "@/api/connectors"
-import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import {
+  type ConnectorSurfaceDecision,
+  mergeConnectorMessagePages,
+} from "@/lib/connectorChat"
 import { toast } from "@/lib/toast"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { DittoHTTPError } from "@/types/errors"
@@ -1078,6 +1081,65 @@ describe("connector message list is derived once per change", () => {
     expect(mocks.listConnectorMessages).toHaveBeenCalledTimes(1)
     // ...and the two observers agree, despite storing different shapes.
     expect(both.result.full.decision()).toBe(both.result.decision())
+  })
+
+  it("keeps the settled branch through a cache reset of the same thread (DITTO-3700)", async () => {
+    // resetQueries empties the entry and reports pending. Answering "pending"
+    // made ChatFeed swap the native surface for its skeleton — a remount that
+    // dropped composer focus — although the reset said nothing new about
+    // which surface the thread gets.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const seen: ConnectorSurfaceDecision[] = []
+    const { result } = renderHook(
+      () => {
+        const decision = useConnectorSurfaceDecision(() => "thread-A")
+        createRenderEffect(decision, (value) => {
+          seen.push(value)
+        })
+        return decision
+      },
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+    seen.length = 0
+
+    let resolveRefetch!: (value: { ok: ConnectorMessagesPage }) => void
+    mocks.listConnectorMessages.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRefetch = resolve
+      })
+    )
+    const reset = queryClient.resetQueries({
+      queryKey: ["connector-messages", "u1", "thread-A"],
+    })
+    flush()
+    await tick()
+    expect(
+      queryClient.getQueryState(["connector-messages", "u1", "thread-A"])
+        ?.status
+    ).toBe("pending")
+    expect(result()).toBe("native")
+
+    resolveRefetch({ ok: page(["m1", "m2"]) })
+    await reset
+    flush()
+    expect(result()).toBe("native")
+    expect(seen).not.toContain("pending")
+  })
+
+  it("still adopts an authoritative answer after a reset", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-A"),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+    // The thread really is empty now: the refetch settles and decides.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    await queryClient.resetQueries({
+      queryKey: ["connector-messages", "u1", "thread-A"],
+    })
+    await waitFor(() => expect(result()).toBe("legacy"))
   })
 
   it("stays pending with no session, so a disabled connector path is inert", async () => {
