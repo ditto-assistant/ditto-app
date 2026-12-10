@@ -11,6 +11,11 @@
  * the Google Workspace set earn 2B, every other app 1B, clamped to the cap, and
  * each group pays once.
  */
+import {
+  deliverSimulatorSetupCard,
+  resetSimulatorFirstSessionSetup,
+  scheduleSimulatorAppConnectedReply,
+} from "../scenarios/firstSessionSetup"
 import { isNewUserScenario } from "../simulatorScenario"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
@@ -117,6 +122,7 @@ export function recordSimulatorConnection(
 ) {
   if (kind === "composio") connectedComposio.add(ref)
   if (!isNewUserScenario()) return
+  if (kind === "composio") scheduleSimulatorAppConnectedReply(ref)
   const group =
     kind === "composio" && GOOGLE_SLUGS.has(ref) ? "google_workspace" : ref
   if (rewards.some((reward) => reward.group === group)) return
@@ -189,14 +195,18 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
     profile = next
     return reply(view())
   }),
-  route("POST", "/api/v5/onboarding/notifications", ({ body }) =>
-    reply({
-      kind: typeof body.kind === "string" ? body.kind : "",
+  route("POST", "/api/v5/onboarding/notifications", ({ body }) => {
+    const kind = typeof body.kind === "string" ? body.kind : ""
+    // A brand-new account gets a scripted card in Main, as the backend
+    // writes it; everyone gets the receipt.
+    deliverSimulatorSetupCard(kind)
+    return reply({
+      kind,
       messageId: "sim-onboarding-notification",
       threadId: "main",
       created: true,
     })
-  ),
+  }),
 ]
 
 /** The cross-tool intent the simulated account arrived with, if any. */
@@ -210,4 +220,5 @@ export function resetSimulatorOnboardingProfile(): void {
   profile = isNewUserScenario() ? freshProfile() : establishedProfile()
   rewards.length = 0
   connectedComposio.clear()
+  resetSimulatorFirstSessionSetup()
 }
