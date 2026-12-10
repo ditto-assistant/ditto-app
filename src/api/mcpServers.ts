@@ -34,6 +34,15 @@ export const MCPServerOAuthStatusSchema = z.enum([
   "expired",
 ])
 
+// A recent connect failure the backend knows about (process-local, best
+// effort): absent means nothing is known, not that the server is healthy.
+// `reason` is a fixed, credential-free backend phrase.
+export const MCPServerConnectionHealthSchema = z.object({
+  status: z.string(),
+  reason: z.string().optional(),
+  failures: z.number().optional(),
+})
+
 export const MCPServerSchema = z.object({
   id: z.string(),
   user_id: z.string(),
@@ -54,6 +63,8 @@ export const MCPServerSchema = z.object({
   // lib/brandedConnectors.ts). Present: draw the partner's app. Absent: a
   // custom MCP server.
   connector: BrandedConnectorSchema.optional(),
+  connection_health:
+    MCPServerConnectionHealthSchema.optional().catch(undefined),
 })
 
 export const MCPServerListResponseSchema = z
