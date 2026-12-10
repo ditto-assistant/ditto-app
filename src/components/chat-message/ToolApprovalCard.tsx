@@ -41,7 +41,11 @@ import {
   requestPasskeyApprovalProof,
 } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
-import { FLAG_LOCAL_COMPUTERS, FLAG_TWEET_CARD } from "@/api/features"
+import {
+  FLAG_AGENT_DIRECT_MESSAGING,
+  FLAG_LOCAL_COMPUTERS,
+  FLAG_TWEET_CARD,
+} from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -92,6 +96,8 @@ import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
 import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { agentHandoffFromApproval } from "@/lib/agentHandoff"
+import { AgentHandoffThread } from "./AgentHandoffThread"
 
 /** The held chat sends a card draws as a message, by tool name. */
 const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
@@ -1308,6 +1314,21 @@ export const ToolApprovalCard: Component<{
     </Show>
   )
 
+  // An approved message to another agent is a conversation, not a decided
+  // permission: it draws as a thread under this turn with the agent's reply
+  // (FB-128). It opens the moment Approve is tapped, so the request is never
+  // replaced by a spinner card. Rejected, failed and undecided rows keep the
+  // approval card.
+  const agentDirectMessagingEnabled = useCachedFeature(
+    FLAG_AGENT_DIRECT_MESSAGING
+  )
+  const agentHandoff = createMemo(() => {
+    if (!agentDirectMessagingEnabled()) return null
+    const sending =
+      state() === "approving" && deciding() !== "reject" && !!row()
+    return agentHandoffFromApproval(row(), { sending })
+  })
+
   const chatOpenTarget = createMemo(() => {
     const pres = chatPresentation()
     const tool = row()?.toolName ?? envelopeTool()
@@ -1322,89 +1343,104 @@ export const ToolApprovalCard: Component<{
   })
 
   return (
-    <Show
-      when={isTweetSend()}
-      fallback={
-        <Show
-          when={isChatSend()}
-          fallback={
-            <Show when={isEmailSend()} fallback={genericCard()}>
-              <EmailSendApproval
-                approvalId={approvalId()}
-                state={state}
-                presentation={emailPresentation}
-                provider={() => preloadEmail()?.provider}
-                isReply={() => preloadEmail()?.isReply}
-                draft={emailDraft}
-                setDraft={setEmailDraft}
-                decisionError={decisionError}
-                refused={refused}
-                outcome={emailOutcome}
-                search={(query, signal) =>
-                  searchApprovalContacts(
-                    { source: "tool", id: approvalId() },
-                    query,
-                    signal
-                  )
-                }
-                onSend={sendEmail}
-                onDiscard={() => void decide("reject")}
-                onReload={() => void query.refetch()}
-                setStatusRef={(el) => (statusRef = el)}
-                footer={standingBar()}
-              />
-            </Show>
-          }
-        >
-          <ChatSendApproval
-            approvalId={approvalId()}
-            state={state}
-            presentation={chatPresentation}
-            provider={CHAT_SEND_TOOLS[envelopeTool()]}
-            placeholderText={envelopeText}
-            result={() => row()?.result}
-            delivery={delivery}
-            deliveryRef={deliveryRef}
-            onCopyRef={() => void copyReference()}
-            onRetryDelivery={
-              isGroupMeSend() ? () => void retryDelivery() : undefined
-            }
-            retrying={retrying}
-            checkingDelivery={() => query.isFetching}
-            draft={draft}
-            setDraft={setDraft}
-            decisionError={decisionError}
-            refused={refused}
-            onSend={sendChat}
-            onDiscard={() => void decide("reject")}
-            onReload={() => void query.refetch()}
-            setStatusRef={(el) => (statusRef = el)}
-            openTarget={chatOpenTarget}
-            footer={standingBar()}
-          />
-        </Show>
-      }
-    >
-      <TweetCard
-        cardId={approvalId()}
-        state={state}
-        presentation={tweetPresentation}
-        action={X_WRITE_TOOLS[envelopeTool()]}
-        placeholderText={envelopeText}
-        result={() => row()?.result}
-        draft={draft}
-        setDraft={setDraft}
-        decisionError={decisionError}
-        refused={refused}
-        errorRef={deliveryRef}
-        onCopyRef={() => void copyReference()}
-        onSend={sendTweet}
-        onDiscard={() => void decide("reject")}
-        onReload={() => void query.refetch()}
-        setStatusRef={(el) => (statusRef = el)}
-      />
+    <Show when={agentHandoff()} fallback={approvalCard()}>
+      {(handoff) => (
+        <AgentHandoffThread
+          handoff={handoff()}
+          id={approvalId()}
+          setStatusRef={(el) => (statusRef = el)}
+          footer={standingBar()}
+        />
+      )}
     </Show>
   )
+
+  function approvalCard() {
+    return (
+      <Show
+        when={isTweetSend()}
+        fallback={
+          <Show
+            when={isChatSend()}
+            fallback={
+              <Show when={isEmailSend()} fallback={genericCard()}>
+                <EmailSendApproval
+                  approvalId={approvalId()}
+                  state={state}
+                  presentation={emailPresentation}
+                  provider={() => preloadEmail()?.provider}
+                  isReply={() => preloadEmail()?.isReply}
+                  draft={emailDraft}
+                  setDraft={setEmailDraft}
+                  decisionError={decisionError}
+                  refused={refused}
+                  outcome={emailOutcome}
+                  search={(query, signal) =>
+                    searchApprovalContacts(
+                      { source: "tool", id: approvalId() },
+                      query,
+                      signal
+                    )
+                  }
+                  onSend={sendEmail}
+                  onDiscard={() => void decide("reject")}
+                  onReload={() => void query.refetch()}
+                  setStatusRef={(el) => (statusRef = el)}
+                  footer={standingBar()}
+                />
+              </Show>
+            }
+          >
+            <ChatSendApproval
+              approvalId={approvalId()}
+              state={state}
+              presentation={chatPresentation}
+              provider={CHAT_SEND_TOOLS[envelopeTool()]}
+              placeholderText={envelopeText}
+              result={() => row()?.result}
+              delivery={delivery}
+              deliveryRef={deliveryRef}
+              onCopyRef={() => void copyReference()}
+              onRetryDelivery={
+                isGroupMeSend() ? () => void retryDelivery() : undefined
+              }
+              retrying={retrying}
+              checkingDelivery={() => query.isFetching}
+              draft={draft}
+              setDraft={setDraft}
+              decisionError={decisionError}
+              refused={refused}
+              onSend={sendChat}
+              onDiscard={() => void decide("reject")}
+              onReload={() => void query.refetch()}
+              setStatusRef={(el) => (statusRef = el)}
+              openTarget={chatOpenTarget}
+              footer={standingBar()}
+            />
+          </Show>
+        }
+      >
+        <TweetCard
+          cardId={approvalId()}
+          state={state}
+          presentation={tweetPresentation}
+          action={X_WRITE_TOOLS[envelopeTool()]}
+          placeholderText={envelopeText}
+          result={() => row()?.result}
+          draft={draft}
+          setDraft={setDraft}
+          decisionError={decisionError}
+          refused={refused}
+          errorRef={deliveryRef}
+          onCopyRef={() => void copyReference()}
+          onSend={sendTweet}
+          onDiscard={() => void decide("reject")}
+          onReload={() => void query.refetch()}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
 
   function genericCard() {
     const decidedView = () => (

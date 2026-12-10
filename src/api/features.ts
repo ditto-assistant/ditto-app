@@ -275,6 +275,12 @@ export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
   "collapse_cross_agent_messages"
 
+// Direct agent-to-agent messaging (backend `message_agent`). In chat, an
+// approved handoff draws as a thread under the turn that asked for it rather
+// than a bare "Approved" card. Ships OFF globally (on for Omni Aura); fails
+// closed while unresolved.
+export const FLAG_AGENT_DIRECT_MESSAGING = "agent_direct_messaging"
+
 // Per-space, per-app read approval gate for personal chat apps (WhatsApp,
 // Telegram, Discord, Slack, Google Messages, GroupMe) outside single-member
 // personal spaces, with Allow once / Always allow and Settings revocation.

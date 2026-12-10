@@ -1,0 +1,313 @@
+import { flush, Loading } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ToolApproval } from "@/api/chatToolApprovals"
+import { clearHydratedChatCardStates } from "@/lib/chatCardState"
+import {
+  parseToolApprovalProposal,
+  ToolApprovalCard,
+  type ToolApprovalProposal,
+} from "./ToolApprovalCard"
+
+const api = vi.hoisted(() => ({
+  get: vi.fn(),
+  approve: vi.fn(),
+  reject: vi.fn(),
+  flags: {} as Record<string, boolean>,
+  openThread: vi.fn(),
+  // Undefined: the card is rendered outside the app's ThreadProvider.
+  sidebarAgents: undefined as
+    | { id: string; name: string; mainThreadId: string }[]
+    | undefined,
+}))
+
+vi.mock("@/hooks/useThreads", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useThreads")>()
+  return {
+    ...actual,
+    useOptionalThreads: () =>
+      api.sidebarAgents
+        ? {
+            sidebarAgents: () =>
+              api.sidebarAgents!.map((agent) => ({
+                kind: "chat",
+                kgId: "",
+                status: "active",
+                pinned: false,
+                threadCount: 1,
+                lastActivityAt: null,
+                metadata: {},
+                connections: [],
+                ...agent,
+              })),
+          }
+        : undefined,
+  }
+})
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread: api.openThread }),
+}))
+
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fetchDittoAPI")>()
+  return { ...actual, fetchDittoAPIOrThrow: api.get }
+})
+
+vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/api/chatToolApprovals")>()
+  return {
+    ...actual,
+    approveToolApproval: api.approve,
+    rejectToolApproval: api.reject,
+  }
+})
+
+vi.mock("@/hooks/useFeatures", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useFeatures")>()
+  return {
+    ...actual,
+    useCachedFeature: (key: string) => () => api.flags[key] ?? false,
+  }
+})
+
+// In the app the reply renders under ModalProvider (FullApp); here it only has
+// to reach the Markdown renderer intact. The simulator probe checks the drawn
+// Markdown.
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children?: string }) => (
+    <div data-testid="handoff-markdown">{props.children}</div>
+  ),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
+const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
+
+const args = {
+  agent: "agent-research",
+  agent_name: "Research agent",
+  space: "personal",
+  space_name: "Personal",
+  thread_id: "research-main",
+  message: "What did you find on Lisbon hotels?",
+  source_agent_id: "main",
+}
+
+const proposal = parseToolApprovalProposal({
+  kind: "tool_approval_proposal",
+  approvalId: "approval-1",
+  status: "awaiting_confirmation",
+  spec: {
+    approvalId: "approval-1",
+    toolName: "message_agent",
+    toolTitle: "Message agent Research agent",
+    arguments: args,
+    expiresAt: future(),
+  },
+}) as ToolApprovalProposal
+
+const answered = {
+  message_id: "msg-1",
+  status: "completed",
+  agent_id: "agent-research",
+  agent_name: "Research agent",
+  thread_id: "research-main",
+  space_name: "Personal",
+  pair_id: "pair-1",
+  answer: "Three good fits, all with **free cancellation**.",
+}
+
+function row(
+  status: ToolApproval["status"],
+  extra: Partial<ToolApproval> = {}
+): ToolApproval {
+  return {
+    id: "approval-1",
+    status,
+    toolName: "message_agent",
+    toolTitle: "Message agent Research agent",
+    arguments: args,
+    expiresAt: future(),
+    ...extra,
+  }
+}
+
+function renderCard() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <Loading fallback={<p>suspense fallback</p>}>
+        <ToolApprovalCard proposal={proposal} />
+      </Loading>
+    </QueryClientProvider>
+  ))
+}
+
+const thread = () => document.querySelector("[data-agent-handoff]")
+const toggle = () => screen.getByTestId("cross-agent-reply-toggle")
+
+describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
+  beforeEach(() => {
+    api.flags = { agent_direct_messaging: true }
+    api.sidebarAgents = undefined
+    clearHydratedChatCardStates()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    clearHydratedChatCardStates()
+  })
+
+  it("draws an approved handoff as a collapsed thread with the reply", async () => {
+    api.get.mockResolvedValue(row("applied", { result: answered }))
+    renderCard()
+    await waitFor(() => expect(thread()).not.toBeNull())
+    expect(thread()?.getAttribute("data-reply-state")).toBe("answered")
+    expect(toggle()).toHaveAttribute("aria-expanded", "false")
+    expect(toggle().textContent).toContain("Research agent")
+    expect(toggle().textContent).toContain("1 reply")
+    // The one-line preview is the reply, without Markdown markers.
+    expect(toggle().textContent).toContain(
+      "Three good fits, all with free cancellation."
+    )
+    expect(
+      screen.queryByText("Approved. Ditto is picking it up from here.")
+    ).toBeNull()
+    expect(document.querySelector("[data-tool-approval]")).toBeNull()
+
+    fireEvent.click(toggle())
+    flush()
+    expect(toggle()).toHaveAttribute("aria-expanded", "true")
+    const messages = screen.getByRole("list", {
+      name: "Thread with Research agent",
+    })
+    expect(messages.querySelectorAll(":scope > li")).toHaveLength(2)
+    expect(messages.textContent).toContain(
+      "What did you find on Lisbon hotels?"
+    )
+    expect(screen.getByTestId("handoff-markdown").textContent).toBe(
+      "Three good fits, all with **free cancellation**."
+    )
+  })
+
+  it("offers the messaged agent's chat when this person can open it", async () => {
+    api.get.mockResolvedValue(row("applied", { result: answered }))
+    renderCard()
+    await waitFor(() => expect(thread()).not.toBeNull())
+    fireEvent.click(toggle())
+    flush()
+    // Outside the app shell there is nowhere to go.
+    expect(screen.queryByTestId("agent-handoff-open")).toBeNull()
+    cleanup()
+
+    api.sidebarAgents = [
+      {
+        id: "agent-research",
+        name: "Research agent",
+        mainThreadId: "research-main",
+      },
+    ]
+    renderCard()
+    await waitFor(() => expect(thread()).not.toBeNull())
+    fireEvent.click(toggle())
+    flush()
+    fireEvent.click(screen.getByTestId("agent-handoff-open"))
+    expect(api.openThread).toHaveBeenCalledWith("research-main")
+  })
+
+  it("says when the agent is still working or could not reply", async () => {
+    api.get.mockResolvedValue(
+      row("applied", { result: { ...answered, status: "pending", answer: "" } })
+    )
+    renderCard()
+    await waitFor(() => expect(thread()).not.toBeNull())
+    expect(thread()?.getAttribute("data-reply-state")).toBe("working")
+    expect(toggle().textContent).toContain("working on it")
+    // Until there is a reply, the preview is the request.
+    expect(toggle().textContent).toContain(
+      "Main Agent: What did you find on Lisbon hotels?"
+    )
+    cleanup()
+
+    api.get.mockResolvedValue(
+      row("applied", {
+        result: {
+          ...answered,
+          status: "failed",
+          answer: "",
+          failure: "upstream 502 from provider",
+        },
+      })
+    )
+    renderCard()
+    await waitFor(() => expect(thread()).not.toBeNull())
+    expect(thread()?.getAttribute("data-reply-state")).toBe("failed")
+    fireEvent.click(toggle())
+    flush()
+    expect(thread()?.textContent).toContain(
+      "Research agent couldn’t answer this message."
+    )
+    expect(thread()?.textContent).not.toContain("upstream 502")
+  })
+
+  it("opens the thread the moment Approve is tapped", async () => {
+    let settle!: (value: unknown) => void
+    api.approve.mockReturnValue(new Promise((resolve) => (settle = resolve)))
+    api.get.mockResolvedValue(row("pending"))
+    renderCard()
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    fireEvent.click(approve)
+    flush()
+    await waitFor(() =>
+      expect(thread()?.getAttribute("data-reply-state")).toBe("sending")
+    )
+    expect(toggle().textContent).toContain("sending…")
+
+    api.get.mockResolvedValue(row("applied", { result: answered }))
+    settle({ ok: row("applied", { result: answered }), err: undefined })
+    await waitFor(() =>
+      expect(thread()?.getAttribute("data-reply-state")).toBe("answered")
+    )
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    // Focus lands on the thread, not on the removed Approve button.
+    await waitFor(() => expect(document.activeElement).toBe(thread()))
+  })
+
+  it("keeps the approval card when the person rejected the message", async () => {
+    api.get.mockResolvedValue(row("rejected"))
+    renderCard()
+    await waitFor(() =>
+      expect(
+        screen.getByText("Rejected. Nothing was sent or changed.")
+      ).toBeInTheDocument()
+    )
+    expect(thread()).toBeNull()
+  })
+
+  it("keeps today's approval card while agent_direct_messaging is off", async () => {
+    api.flags = {}
+    api.get.mockResolvedValue(row("applied", { result: answered }))
+    renderCard()
+    await waitFor(() =>
+      expect(
+        screen.getByText("Approved. Ditto is picking it up from here.")
+      ).toBeInTheDocument()
+    )
+    expect(thread()).toBeNull()
+  })
+})
