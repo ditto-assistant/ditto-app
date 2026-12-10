@@ -1,6 +1,8 @@
-import { createEffect } from "solid-js"
+import { createEffect, createMemo } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { listSignedInUsers } from "@/lib/firebase"
+import { machineConnectorGrants } from "./machineConnectors"
 
 const INITIAL_BACKOFF_MS = 2_000
 const MAX_BACKOFF_MS = 60_000
@@ -146,7 +148,62 @@ export default function DesktopChannelRelayController() {
       window.removeEventListener("online", onOnline)
       window.removeEventListener("offline", onOffline)
       offChannelEvent?.()
-      void api!.channelRelayUnlink?.()?.catch(() => {})
+      // Only this account's relay: with machine-level connectors, other
+      // granted accounts keep theirs across the switch.
+      void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
+    }
+  })
+
+  // Machine-level connectors: every other signed-in account that holds a
+  // grant keeps its own relay, so its cloud agents can still use the
+  // connectors it was granted while another account is active. Grants are
+  // enforced by the desktop shell on every request; this only decides which
+  // links to keep open.
+  const otherGrantedUids = createMemo(() => {
+    const state = machineConnectorGrants()
+    if (!state.enabled) return ""
+    const active = auth.user()?.uid
+    return Object.entries(state.grants)
+      .filter(([uid, services]) => uid !== active && services.length > 0)
+      .map(([uid]) => uid)
+      .sort()
+      .join("\n")
+  })
+
+  createEffect(otherGrantedUids, (joined) => {
+    const wanted = new Set(joined ? joined.split("\n") : [])
+    if (wanted.size === 0) return
+    let disposed = false
+    const reconcile = async () => {
+      if (disposed || navigator.onLine === false) return
+      let users: Awaited<ReturnType<typeof listSignedInUsers>> = []
+      try {
+        users = await listSignedInUsers()
+      } catch {
+        return
+      }
+      const base = getAPIBaseURL()
+      for (const { user } of users) {
+        if (disposed || !wanted.has(user.uid)) continue
+        try {
+          const token = await user.getIdToken()
+          if (disposed) return
+          await api!.channelRelayLink!(user.uid, token, base)
+        } catch {
+          // Retried on the next reconcile tick.
+        }
+      }
+    }
+    void reconcile()
+    const timer = setInterval(() => void reconcile(), HEARTBEAT_RECONCILE_MS)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+      const active = auth.user()?.uid
+      for (const uid of wanted) {
+        // The newly active account keeps its relay through the main effect.
+        if (uid !== active) void api!.channelRelayUnlink?.(uid)?.catch(() => {})
+      }
     }
   })
 

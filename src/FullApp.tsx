@@ -108,6 +108,9 @@ const DesktopInstagramSchedulerController = lazy(
 const DesktopSessionPersistenceController = lazy(
   () => import("@/desktop/DesktopSessionPersistenceController")
 )
+const DesktopMachineConnectorsController = lazy(
+  () => import("@/desktop/DesktopMachineConnectorsController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const AuthAction = lazy(() => import("@/screens/AuthAction"))
@@ -867,6 +870,16 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopSessionPersistenceController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.connectorGrantsSetEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopMachineConnectorsController />
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />

@@ -265,8 +265,22 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     ) => syncCall("failed", uid, key, detail),
     channelRelayLink: (uid: string, token: string, apiBase: string) =>
       relayCall("link", uid, token, apiBase),
-    channelRelayUnlink: () => relayCall("unlink"),
-    channelRelayStatus: () => relayCall("status"),
+    channelRelayUnlink: (uid?: string) =>
+      typeof uid === "string" && uid
+        ? relayCall("unlink", uid)
+        : relayCall("unlink"),
+    channelRelayStatus: (uid?: string) =>
+      typeof uid === "string" && uid
+        ? relayCall("status", uid)
+        : relayCall("status"),
+    connectorGrantsSetEnabled: (enabled: boolean) =>
+      grantsCall("set-enabled", Boolean(enabled)),
+    connectorGrantsList: (uids: string[]) =>
+      grantsCall("list", Array.isArray(uids) ? uids.slice(0, 32) : []),
+    connectorGrant: (service: string, uid: string) =>
+      grantsCall("grant", service, uid),
+    connectorRevoke: (service: string, uid: string) =>
+      grantsCall("revoke", service, uid),
     onChannelEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)
@@ -424,6 +438,11 @@ async function channelCall(method: string, ...args: unknown[]) {
 async function syncCall(method: string, ...args: unknown[]) {
   return unwrapChannel(
     await ipcRenderer.invoke("desktop:chat-sync", method, ...args)
+  )
+}
+async function grantsCall(method: string, ...args: unknown[]) {
+  return unwrapChannel(
+    await ipcRenderer.invoke("desktop:connector-grants", method, ...args)
   )
 }
 async function relayCall(method: string, ...args: unknown[]) {

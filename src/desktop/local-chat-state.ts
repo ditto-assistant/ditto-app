@@ -563,6 +563,14 @@ export function initializeLocalChannels() {
   // Managing a local service is the first explicit native account access.
   unsubscribeChannelEvents = currentBridge.onChannelEvent((event) => {
     const eventAccountId = event.accountId || event.data?.accountId || ""
+    if (event.event === "access.changed") {
+      // A grant changed or the active Ditto account switched (machine-level
+      // connectors). Re-read only services already opened, so this never
+      // starts a sidecar or restores a session implicitly.
+      if (channels()[event.service]?.status !== undefined)
+        void refreshChannel(event.service)
+      return
+    }
     if (
       ["connection.ready", "login.completed", "connection.status"].includes(
         event.event

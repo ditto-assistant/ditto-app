@@ -81,6 +81,42 @@ const IMESSAGE_ACCOUNT = "this-mac"
 // client-nonce receipt API, so their uncertain sends stay fenced to prevent
 // duplicate delivery.
 const receiptServices = new Set(["discord", "telegram"])
+// Chat connectors whose sessions belong to the computer when
+// desktop_machine_chat_connectors is on; Ditto accounts use them by grant.
+// iMessage and Slack are read-only readers of OS/app data with no Ditto-held
+// session, so they keep following the active account as before.
+const MACHINE_CONNECTOR_SERVICES = new Set([
+  "discord",
+  "googlemessages",
+  "telegram",
+])
+// Methods an account without a grant may still call. `status` is redacted;
+// `login` is refused while the computer already holds a session.
+const UNGRANTED_METHODS = new Set(["status", "login", "cancel-login"])
+// Renderer events an ungranted active account may see: enough to follow its
+// own first sign-in, never message content or account details.
+const UNGRANTED_EVENTS = new Set([
+  "login.qr",
+  "login.scanned",
+  "login.captcha",
+  "login.completed",
+  "login.failed",
+  "connection.status",
+])
+class ConnectorNotSharedError extends Error {
+  constructor(service) {
+    const name =
+      service === "googlemessages"
+        ? "Google Messages"
+        : service === "discord"
+          ? "Discord"
+          : service === "telegram"
+            ? "Telegram"
+            : "This chat app"
+    super(`${name} on this computer is not shared with this Ditto account.`)
+    this.code = "connector-not-shared"
+  }
+}
 const conversation = (value) => {
   if (typeof value !== "string" || !value || value.length > 150)
     throw new Error("Choose a conversation.")
@@ -286,6 +322,7 @@ class ChannelRuntime {
     slackDownloadDirs = undefined,
     localHarness = null,
     localHarnessPolicy = null,
+    connectorAccess = null,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -305,8 +342,24 @@ class ChannelRuntime {
     }
     this.mux = new ChatAccountMultiplexer()
     this.multiAccountEnabled = Boolean(multiAccountEnabled)
+    // { enabled(): boolean, isGranted(service, uid), claim(service, uid),
+    //   grant(service, uid), activeUid(): string|null } — machine-level
+    // connectors. Absent or disabled means the legacy single-account behavior.
+    this.access = connectorAccess
+    // service -> uid of the Ditto account that started the current sign-in.
+    this.pendingLoginUid = new Map()
+    this.relayOptions = { allowLocal, localHarness, localHarnessPolicy }
+    this.extraRelays = new Map()
+    this.renderEmit = emit
     const forwardEmit = (event) => {
-      emit(event)
+      if (
+        event &&
+        event.event === "login.completed" &&
+        MACHINE_CONNECTOR_SERVICES.has(event.service)
+      ) {
+        this.grantPendingLogin(event.service)
+      }
+      if (this.eventVisibleToActiveAccount(event)) emit(event)
       if (
         event &&
         (event.service === "discord" || event.service === "googlemessages") &&
@@ -317,7 +370,7 @@ class ChannelRuntime {
           "directory.changed",
         ].includes(event.event)
       ) {
-        this.relay?.refreshPresence()
+        this.refreshAllPresence()
       }
     }
     this.channels = new Channels(binaryDir, this.home, forwardEmit, {
@@ -336,28 +389,189 @@ class ChannelRuntime {
     if (localSlack === false) {
       this.supportedServices.delete("slack")
     }
-    this.sync = new Sync(this.home, this.channels)
-    this.relay = new Relay({
-      channelRuntime: this,
-      allowLocal,
-      emit: forwardEmit,
-      localHarness,
-      localHarnessPolicy,
+    this.sync = new Sync(this.home, this.channels, {
+      canUseProvider: (uid, provider) => this.accountMayUse(provider, uid),
     })
+    this.forwardEmit = forwardEmit
+    this.Relay = Relay
+    this.relay = this.createRelay()
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
     this.closing = false
   }
+  createRelay() {
+    const relay = new this.Relay({
+      channelRuntime: this,
+      allowLocal: this.relayOptions.allowLocal,
+      emit: this.forwardEmit,
+      localHarness: this.relayOptions.localHarness,
+      localHarnessPolicy: this.relayOptions.localHarnessPolicy,
+      canUseService: (service, uid) => this.accountMayUse(service, uid),
+    })
+    return relay
+  }
+  allRelays() {
+    return [this.relay, ...this.extraRelays.values()].filter(Boolean)
+  }
+  relayForUid(uid) {
+    return this.allRelays().find((relay) => relay.uid && relay.uid === uid)
+  }
+  refreshAllPresence() {
+    for (const relay of this.allRelays()) relay.refreshPresence?.()
+  }
+  machineMode() {
+    try {
+      return Boolean(this.access && this.access.enabled() === true)
+    } catch {
+      return false
+    }
+  }
+  /**
+   * Whether Ditto account `uid` may use `service` on this computer. Always
+   * true outside machine mode and for services that are not machine-level.
+   */
+  accountMayUse(service, uid) {
+    if (!this.machineMode() || !MACHINE_CONNECTOR_SERVICES.has(service))
+      return true
+    if (typeof uid !== "string" || !uid) return false
+    try {
+      return this.access.isGranted(service, uid) === true
+    } catch {
+      return false
+    }
+  }
+  activeUid() {
+    try {
+      const uid = this.access?.activeUid?.()
+      return typeof uid === "string" && uid ? uid : null
+    } catch {
+      return null
+    }
+  }
+  eventVisibleToActiveAccount(event) {
+    if (!event || !MACHINE_CONNECTOR_SERVICES.has(event.service)) return true
+    if (!this.machineMode()) return true
+    const uid = this.activeUid()
+    if (this.accountMayUse(event.service, uid)) return true
+    if (!UNGRANTED_EVENTS.has(event.event)) return false
+    // Sign-in progress belongs to whoever started it; connection status is
+    // reduced to a "something changed" hint with no account details.
+    if (event.event.startsWith("login."))
+      return Boolean(uid) && this.pendingLoginUid.get(event.service) === uid
+    return true
+  }
+  grantPendingLogin(service) {
+    const uid = this.pendingLoginUid.get(service)
+    this.pendingLoginUid.delete(service)
+    if (!uid || !this.machineMode()) return
+    try {
+      this.access.grant(service, uid)
+    } catch {
+      // Persisting failed; the account can share it again from settings.
+    }
+  }
+  /**
+   * Re-evaluates every running consumer after a grant changes or the active
+   * account switches: relay presence is rebuilt from grants, and the renderer
+   * is told to re-read connector status.
+   */
+  onAccessChanged() {
+    this.refreshAllPresence()
+    for (const service of MACHINE_CONNECTOR_SERVICES) {
+      try {
+        this.renderEmit({ service, event: "access.changed" })
+      } catch {
+        // Renderer listeners must never break access changes.
+      }
+    }
+  }
+  /**
+   * Local IPC entry point for the active Ditto account. Outside machine mode
+   * this is exactly `call`. In machine mode an account without a grant sees a
+   * redacted status, may sign in only when the computer holds no session yet
+   * (the grant follows on completion), and is refused everything else.
+   */
+  async callAs(uid, method, service, ...args) {
+    if (
+      method === "set-multi-account" ||
+      !this.machineMode() ||
+      !MACHINE_CONNECTOR_SERVICES.has(service)
+    ) {
+      return this.call(method, service, ...args)
+    }
+    const account = typeof uid === "string" && uid ? uid : null
+    if (
+      account &&
+      !this.accountMayUse(service, account) &&
+      !this.access.isClaimed?.(service)
+    ) {
+      // A session that predates machine mode goes to the first account that
+      // uses it while it is connected; once claimed this never runs again.
+      const current = await this.call("status", service)
+      if (current && current.connected === true) {
+        try {
+          this.access.claim(service, account)
+        } catch {
+          // Treated as ungranted below.
+        }
+      }
+    }
+    if (account && this.accountMayUse(service, account)) {
+      if (method === "login") this.pendingLoginUid.set(service, account)
+      return this.call(method, service, ...args)
+    }
+    if (!account || !UNGRANTED_METHODS.has(method))
+      throw new ConnectorNotSharedError(service)
+    if (method === "status") {
+      const current = await this.call("status", service)
+      const heldByComputer = Boolean(
+        current && (current.connected || current.loginPending)
+      )
+      const ownLogin = this.pendingLoginUid.get(service) === account
+      if (ownLogin) return current
+      return {
+        connected: false,
+        configured: current?.configured,
+        loginPending: false,
+        grantRequired: heldByComputer,
+        multiAccountSupported: current?.multiAccountSupported,
+        multiAccountEnabled: current?.multiAccountEnabled,
+        accounts: [],
+        ...(heldByComputer
+          ? {
+              detail:
+                "Signed in on this computer. Share it with this Ditto account to use it here.",
+            }
+          : {}),
+      }
+    }
+    if (method === "login") {
+      const current = await this.call("status", service)
+      if (current && (current.connected || current.loginPending))
+        throw new ConnectorNotSharedError(service)
+      this.pendingLoginUid.set(service, account)
+      return this.call("login", service, ...args)
+    }
+    // cancel-login: only the account that started the sign-in.
+    if (this.pendingLoginUid.get(service) !== account)
+      throw new ConnectorNotSharedError(service)
+    this.pendingLoginUid.delete(service)
+    return this.call("cancel-login", service, ...args)
+  }
   setLocalHarnessBridge({
     localHarness = null,
     localHarnessPolicy = null,
   } = {}) {
-    this.relay.localHarness = localHarness
-    this.relay.localHarnessPolicy =
+    this.relayOptions.localHarness = localHarness
+    this.relayOptions.localHarnessPolicy =
       typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
-    if (typeof this.relay.pushPresence === "function") {
-      void this.relay.pushPresence().catch(() => {})
+    for (const relay of this.allRelays()) {
+      relay.localHarness = localHarness
+      relay.localHarnessPolicy = this.relayOptions.localHarnessPolicy
+      if (typeof relay.pushPresence === "function") {
+        void relay.pushPresence().catch(() => {})
+      }
     }
   }
   setMultiAccountEnabled(enabled) {
@@ -1094,6 +1308,11 @@ class ChannelRuntime {
     if (this.closing) throw new Error("Local chats are closing.")
     if (typeof uid !== "string" || !uid || uid.length > 256)
       throw new Error("Sign in with Ditto first.")
+    if (
+      ["select", "account", "touch"].includes(method) &&
+      !this.accountMayUse(args[0], uid)
+    )
+      throw new ConnectorNotSharedError(args[0])
     switch (method) {
       case "status":
         return this.sync.status(uid)
@@ -1167,8 +1386,10 @@ class ChannelRuntime {
   async performRelay(method, ...args) {
     if (this.closing) throw new Error("Local chats are closing.")
     switch (method) {
-      case "status":
-        return this.relay.status()
+      case "status": {
+        const uid = typeof args[0] === "string" ? args[0] : ""
+        return (uid && this.relayForUid(uid))?.status() ?? this.relay.status()
+      }
       case "link": {
         const [uid, token, apiBase] = args
         if (
@@ -1178,15 +1399,47 @@ class ChannelRuntime {
         ) {
           throw new Error("Invalid local chat relay link arguments.")
         }
-        return this.relay.link(uid, token, apiBase)
+        if (!this.machineMode()) {
+          // Legacy: one relay, for the active account only.
+          this.stopExtraRelays()
+          return this.relay.link(uid, token, apiBase)
+        }
+        // Machine mode: one relay per Ditto account, each answering only for
+        // the connectors that account has been granted.
+        let relay = this.relayForUid(uid)
+        if (!relay) {
+          if (!this.relay.uid) relay = this.relay
+          else {
+            if (this.extraRelays.size >= 16)
+              throw new Error("Too many Ditto accounts linked to local chats.")
+            relay = this.createRelay()
+            this.extraRelays.set(uid, relay)
+          }
+        }
+        return relay.link(uid, token, apiBase)
       }
-      case "unlink":
-        return this.relay.stop()
+      case "unlink": {
+        const uid = typeof args[0] === "string" ? args[0] : ""
+        if (!uid) {
+          this.stopExtraRelays()
+          return this.relay.stop()
+        }
+        const relay = this.relayForUid(uid)
+        if (!relay) return { connected: false, leaseID: "" }
+        for (const [key, value] of this.extraRelays)
+          if (value === relay) this.extraRelays.delete(key)
+        return relay.stop()
+      }
       default:
         throw new Error("Unsupported local chat relay operation.")
     }
   }
+  stopExtraRelays() {
+    for (const relay of this.extraRelays.values()) relay.stop()
+    this.extraRelays.clear()
+  }
   stopRelayForSuspend() {
+    this.stopExtraRelays()
     this.relay?.stop()
   }
   async stopGoogleMessagesSidecar() {
@@ -1195,6 +1448,7 @@ class ChannelRuntime {
   close() {
     if (this.closed) return this.closed
     this.closing = true
+    this.stopExtraRelays()
     this.relay?.stop()
     const children = Object.values(this.channels.clients)
       .map((client) => client.child)

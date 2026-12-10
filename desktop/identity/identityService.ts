@@ -149,6 +149,12 @@ export interface IdentityDeps {
   onAccountActivated?: (uid: string) => Promise<void> | void
   /** Optional hook invoked after the active account signs out. */
   onAccountSignedOut?: (uid: string) => Promise<void> | void
+  /**
+   * Optional hook invoked when any account (active or not) is signed out of
+   * this computer, after its key and link are removed. Machine-level chat
+   * connectors revoke that account's grants here.
+   */
+  onAccountForgotten?: (uid: string) => Promise<void> | void
   /** Optional handler invoked when the renderer syncs `desktop_preserve_sessions_on_update`. */
   setSessionPersistenceEnabled?: (
     enabled: boolean,
@@ -476,6 +482,11 @@ export class DesktopIdentity {
     }
     await this.deviceKeys.wipeKeyAsync(uid)
     this.deps.vault.clear(uid)
+    try {
+      await this.deps.onAccountForgotten?.(uid)
+    } catch {
+      // The hook handles its own logging; sign-out must complete.
+    }
     return this.publish()
   }
 

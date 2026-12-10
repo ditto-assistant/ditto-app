@@ -1,0 +1,122 @@
+/**
+ * Renderer view of machine-level chat connectors
+ * (`desktop_machine_chat_connectors`): whether the desktop shell enforces
+ * them, and which machine connectors each signed-in Ditto account may use.
+ *
+ * The Electron main process owns the grants (stored as one-way account
+ * hashes); this module only mirrors the answer for the accounts this window
+ * holds, so the relay controller and the sharing UI read one source.
+ */
+import { createSignal } from "solid-js"
+import type {
+  DesktopChannelBridge,
+  MachineConnectorGrantsList,
+  MachineConnectorService,
+} from "@/types/desktopChannels"
+
+export const MACHINE_CONNECTOR_SERVICES: readonly MachineConnectorService[] = [
+  "discord",
+  "googlemessages",
+  "telegram",
+]
+
+export function isMachineConnectorService(
+  service: string | undefined
+): service is MachineConnectorService {
+  return (
+    !!service &&
+    (MACHINE_CONNECTOR_SERVICES as readonly string[]).includes(service)
+  )
+}
+
+const EMPTY: MachineConnectorGrantsList = { enabled: false, grants: {} }
+
+const [machineConnectorGrants, setMachineConnectorGrants] =
+  createSignal<MachineConnectorGrantsList>(EMPTY)
+export { machineConnectorGrants }
+
+function bridge(): DesktopChannelBridge | undefined {
+  return typeof window === "undefined"
+    ? undefined
+    : (window.dittoDesktop?.channels as DesktopChannelBridge | undefined)
+}
+
+export function machineConnectorsSupported(): boolean {
+  return typeof bridge()?.connectorGrantsList === "function"
+}
+
+let lastUids: string[] = []
+let refreshGeneration = 0
+
+/** Re-reads grants for the given signed-in accounts (or the last set asked). */
+export async function refreshMachineConnectorGrants(
+  uids: readonly string[] = lastUids
+): Promise<MachineConnectorGrantsList> {
+  const list = bridge()?.connectorGrantsList
+  lastUids = [...new Set(uids.filter(Boolean))].slice(0, 32)
+  if (typeof list !== "function") {
+    setMachineConnectorGrants(EMPTY)
+    return EMPTY
+  }
+  const generation = ++refreshGeneration
+  try {
+    const value = await list(lastUids)
+    const next: MachineConnectorGrantsList = {
+      enabled: value?.enabled === true,
+      grants:
+        value?.grants && typeof value.grants === "object" ? value.grants : {},
+    }
+    if (generation === refreshGeneration) setMachineConnectorGrants(next)
+    return next
+  } catch {
+    return machineConnectorGrants()
+  }
+}
+
+export function accountMayUseMachineConnector(
+  uid: string | null | undefined,
+  service: MachineConnectorService
+): boolean {
+  const state = machineConnectorGrants()
+  if (!state.enabled) return true
+  return !!uid && (state.grants[uid] ?? []).includes(service)
+}
+
+/** Shares (grant) or stops sharing (revoke) a connector with one account. */
+export async function setMachineConnectorShared(
+  service: MachineConnectorService,
+  uid: string,
+  shared: boolean
+): Promise<void> {
+  const api = bridge()
+  const call = shared ? api?.connectorGrant : api?.connectorRevoke
+  if (typeof call !== "function") return
+  try {
+    await call(service, uid)
+  } finally {
+    await refreshMachineConnectorGrants()
+  }
+}
+
+let unsubscribe: (() => void) | undefined
+
+/** Keeps the mirror fresh when the shell reports an access change. */
+export function watchMachineConnectorAccess(): () => void {
+  const api = bridge()
+  if (unsubscribe || typeof api?.onChannelEvent !== "function") {
+    return () => {}
+  }
+  let pending: ReturnType<typeof setTimeout> | undefined
+  const off = api.onChannelEvent((event) => {
+    if (event?.event !== "access.changed") return
+    // One event arrives per machine connector; coalesce them.
+    clearTimeout(pending)
+    pending = setTimeout(() => void refreshMachineConnectorGrants(), 50)
+  })
+  unsubscribe = () => {
+    clearTimeout(pending)
+    off()
+    unsubscribe = undefined
+  }
+  return unsubscribe
+}
