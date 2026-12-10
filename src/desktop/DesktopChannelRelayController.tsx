@@ -176,6 +176,8 @@ export default function DesktopChannelRelayController() {
     const wanted = new Set(joined ? joined.split("\n") : [])
     if (wanted.size === 0) return
     let disposed = false
+    let running = false
+    let retryDelay = INITIAL_BACKOFF_MS
     let retry: ReturnType<typeof setTimeout> | undefined
     const stillWanted = (uid: string) => {
       const next = untrack(otherGrantedUids)
@@ -183,26 +185,38 @@ export default function DesktopChannelRelayController() {
     }
     const scheduleRetry = () => {
       if (disposed || retry !== undefined) return
+      const delay = retryDelay
+      retryDelay = Math.min(retryDelay * 2, MAX_BACKOFF_MS)
       retry = setTimeout(() => {
         retry = undefined
         void reconcile()
-      }, INITIAL_BACKOFF_MS)
+      }, delay)
     }
     const reconcile = async () => {
-      if (disposed || navigator.onLine === false) return
+      // One pass at a time; a pending backoff retry owns the next attempt.
+      if (disposed || running || navigator.onLine === false) return
+      running = true
+      try {
+        if (await reconcileOnce()) retryDelay = INITIAL_BACKOFF_MS
+        else scheduleRetry()
+      } finally {
+        running = false
+      }
+    }
+    const reconcileOnce = async (): Promise<boolean> => {
       let users: Awaited<ReturnType<typeof listSignedInUsers>> = []
       try {
         users = await listSignedInUsers()
       } catch {
-        scheduleRetry()
-        return
+        return false
       }
+      let ok = true
       const base = getAPIBaseURL()
       for (const { user } of users) {
         if (disposed || !wanted.has(user.uid)) continue
         try {
           const token = await user.getIdToken()
-          if (disposed) return
+          if (disposed) return true
           await api!.channelRelayLink!(user.uid, token, base)
           // A revoke can land while the link is in flight, after cleanup
           // already ran; close the late link if nobody wants it.
@@ -213,14 +227,17 @@ export default function DesktopChannelRelayController() {
           )
             void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
         } catch {
-          scheduleRetry()
+          ok = false
         }
       }
+      return ok
     }
     const onOnline = () => void reconcile()
     window.addEventListener("online", onOnline)
     void reconcile()
-    const timer = setInterval(() => void reconcile(), HEARTBEAT_RECONCILE_MS)
+    const timer = setInterval(() => {
+      if (retry === undefined) void reconcile()
+    }, HEARTBEAT_RECONCILE_MS)
     return () => {
       disposed = true
       clearInterval(timer)

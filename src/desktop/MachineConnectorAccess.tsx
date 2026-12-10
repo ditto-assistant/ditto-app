@@ -8,6 +8,7 @@ import type { LocalStatus } from "./local-chat-model"
 import {
   accountMayUseMachineConnector,
   machineConnectorGrants,
+  machineConnectorGrantsFresh,
   setMachineConnectorShared,
 } from "./machineConnectors"
 
@@ -70,9 +71,11 @@ export default function MachineConnectorAccess(props: {
       toast.error(
         shared
           ? `Couldn't share ${props.serviceName} with that account.`
-          : stillShared
-            ? `Couldn't stop sharing ${props.serviceName}.`
-            : `Stopped sharing ${props.serviceName}, but couldn't save it. Try again before restarting Ditto.`
+          : !machineConnectorGrantsFresh()
+            ? `Couldn't confirm whether ${props.serviceName} is still shared. Check again in a moment.`
+            : stillShared
+              ? `Couldn't stop sharing ${props.serviceName}.`
+              : `Stopped sharing ${props.serviceName}, but couldn't save it. Try again before restarting Ditto.`
       )
     } finally {
       setPending(null)

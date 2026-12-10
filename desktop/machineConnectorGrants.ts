@@ -144,6 +144,9 @@ function accountHash(uid: unknown): string | null {
 export class MachineConnectorGrants {
   readonly file: string
   private cached: MachineConnectorGrantsState | null = null
+  // A revoke applied in memory but not yet on disk, and whether the caller
+  // has been told about it yet.
+  private revokeDirty = false
   private unsavedRevoke = false
 
   constructor(
@@ -235,7 +238,12 @@ export class MachineConnectorGrants {
     const hash = accountHash(uid)
     if (!hash) return false
     const current = this.state()
-    if (!current.grants[service][hash]) return false
+    if (!current.grants[service][hash]) {
+      // Nothing to remove, but an earlier revoke may still be unsaved: try
+      // again so a retry does not report success while the disk disagrees.
+      if (this.revokeDirty) this.commit(current, false)
+      return false
+    }
     const remaining = { ...current.grants[service] }
     delete remaining[hash]
     this.commit(
@@ -269,6 +277,11 @@ export class MachineConnectorGrants {
     return unsaved
   }
 
+  /** True while any revoke is applied in memory but not saved. */
+  hasUnsavedRevoke(): boolean {
+    return this.revokeDirty
+  }
+
   grantedServices(uid: unknown): MachineConnectorService[] {
     return MACHINE_CONNECTOR_SERVICES.filter((service) =>
       this.isGranted(service, uid)
@@ -288,12 +301,14 @@ export class MachineConnectorGrants {
     try {
       this.writeState(stamped)
       // The whole cached state is on disk now, earlier revokes included.
+      this.revokeDirty = false
       this.unsavedRevoke = false
     } catch (error) {
       if (mustPersist) {
         this.cached = previous
         throw error
       }
+      this.revokeDirty = true
       this.unsavedRevoke = true
       this.log("Failed to persist machine connector grants", error)
     }
@@ -396,7 +411,10 @@ export function handleMachineConnectorGrantsCall(
       if (method === "grant" && !changed)
         throw new Error("Couldn't share this chat app with that account.")
       if (changed) onChange(uid)
-      if (method === "revoke" && store.takeUnsavedRevoke())
+      if (
+        method === "revoke" &&
+        (store.takeUnsavedRevoke() || store.hasUnsavedRevoke())
+      )
         throw new Error(
           "Stopped sharing on this computer, but couldn't save it. Try again before restarting Ditto."
         )

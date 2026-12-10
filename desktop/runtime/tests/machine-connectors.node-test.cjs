@@ -426,3 +426,11 @@ test("a granted account cannot cancel another account's sign-in", async (t) => {
   access.state.active = ACCOUNT_B
   await host.callAs(ACCOUNT_B, "cancel-login", "googlemessages")
 })
+
+test("an ungranted account cannot sign in over a live session nobody has claimed", async (t) => {
+  const { host, access } = setup(t)
+  // Discord is connected on the computer from before machine mode; unclaimed.
+  await assert.rejects(host.callAs(ACCOUNT_B, "login", "discord"), /not shared/)
+  assert.equal(access.isGranted("discord", ACCOUNT_B), false)
+  assert.equal(access.isClaimed("discord"), false, "a refused login claims nothing")
+})

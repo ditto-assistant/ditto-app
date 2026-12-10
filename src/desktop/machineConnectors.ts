@@ -34,6 +34,10 @@ const EMPTY: MachineConnectorGrantsList = { enabled: false, grants: {} }
 const [machineConnectorGrants, setMachineConnectorGrants] =
   createSignal<MachineConnectorGrantsList>(EMPTY)
 export { machineConnectorGrants }
+const [machineConnectorGrantsFresh, setMachineConnectorGrantsFresh] =
+  createSignal(true)
+/** Whether the mirror was re-read successfully after the last share change. */
+export { machineConnectorGrantsFresh }
 
 function bridge(): DesktopChannelBridge | undefined {
   return typeof window === "undefined"
@@ -47,7 +51,7 @@ let refreshGeneration = 0
 /** Re-reads grants for the given signed-in accounts (or the last set asked). */
 export async function refreshMachineConnectorGrants(
   uids: readonly string[] = lastUids
-): Promise<MachineConnectorGrantsList> {
+): Promise<MachineConnectorGrantsList | null> {
   const list = bridge()?.connectorGrantsList
   // Matches MAX_LISTED_ACCOUNTS in the desktop shell.
   lastUids = [...new Set(uids.filter(Boolean))].slice(0, 64)
@@ -65,8 +69,10 @@ export async function refreshMachineConnectorGrants(
     }
     if (generation === refreshGeneration) setMachineConnectorGrants(next)
     return next
-  } catch {
-    return machineConnectorGrants()
+  } catch (error) {
+    // Keep the last answer on screen, but tell callers it is not fresh.
+    console.warn("[desktop] could not read connector sharing", error)
+    return null
   }
 }
 
@@ -85,6 +91,8 @@ export async function setMachineConnectorShared(
   uid: string,
   shared: boolean
 ): Promise<void> {
+  // Callers read the refreshed mirror afterwards; `machineConnectorGrantsFresh`
+  // says whether that read succeeded.
   const api = bridge()
   const call = shared ? api?.connectorGrant : api?.connectorRevoke
   if (typeof call !== "function")
@@ -92,7 +100,9 @@ export async function setMachineConnectorShared(
   try {
     await call(service, uid)
   } finally {
-    await refreshMachineConnectorGrants()
+    setMachineConnectorGrantsFresh(
+      (await refreshMachineConnectorGrants()) !== null
+    )
   }
 }
 

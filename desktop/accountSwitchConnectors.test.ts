@@ -119,6 +119,24 @@ describe("account switch and chat connectors", () => {
     }
   })
 
+  it("sign-out completes when revoking the account's grants fails", async () => {
+    const dir = tempDir("ditto-account-forget-")
+    try {
+      const h = harness({
+        dir: dir.path,
+        onAccountForgotten: async () => {
+          throw new Error("grants file unwritable")
+        },
+      })
+      await h.identity.dispatch("account.set-active", ["account-a"])
+      await expect(
+        h.identity.dispatch("account.sign-out", ["account-a"])
+      ).resolves.toMatchObject({ account: "none" })
+    } finally {
+      dir.remove()
+    }
+  })
+
   it("legacy mode (flag off) still signs Google Messages out on a switch", async () => {
     // Negative control: this is the reported bug, and it must stay exactly
     // as it was while the flag is off.

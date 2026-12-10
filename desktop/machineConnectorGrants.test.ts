@@ -233,6 +233,28 @@ describe("handleMachineConnectorGrantsCall", () => {
         )
       ).toThrow(/couldn't save/)
       expect(store.isGranted("telegram", ACCOUNT_B)).toBe(false)
+      // A retry while the disk still refuses keeps reporting it.
+      expect(() =>
+        handleMachineConnectorGrantsCall(
+          store,
+          "revoke",
+          ["telegram", ACCOUNT_B],
+          onChange
+        )
+      ).toThrow(/couldn't save/)
+      // Once the disk recovers, the retry saves and succeeds.
+      unlinkSync(file)
+      expect(
+        handleMachineConnectorGrantsCall(
+          store,
+          "revoke",
+          ["telegram", ACCOUNT_B],
+          onChange
+        )
+      ).toEqual({ service: "telegram", granted: false })
+      expect(
+        new MachineConnectorGrants(path).isGranted("telegram", ACCOUNT_B)
+      ).toBe(false)
 
       expect(() =>
         handleMachineConnectorGrantsCall(

@@ -533,8 +533,10 @@ class ChannelRuntime {
       account &&
       !this.accountMayUse(service, account) &&
       !this.access.isClaimed?.(service) &&
-      // Never claim a session another account is signing in right now.
-      !this.pendingLoginUid.has(service)
+      // Never claim a session another account is signing in right now, and
+      // never through `login`, which must stay refused over a live session.
+      !this.pendingLoginUid.has(service) &&
+      method !== "login"
     ) {
       // A session that predates machine mode goes to the first account that
       // uses it while it is connected; once claimed this never runs again.

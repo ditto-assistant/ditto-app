@@ -10,11 +10,14 @@ const {
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
 const RELAY_CAPABILITIES = ["send_attachments"]
-const READ_ACTIONS = new Set([
-  "list_accounts",
-  "list_conversations",
-  "read_messages",
-  "refresh_attachments",
+// Actions with an external effect. Every other action only reads, so its
+// result is withheld if the grant is revoked while it runs.
+const WRITE_ACTIONS = new Set([
+  "send_message",
+  "react_message",
+  "edit_message",
+  "delete_message",
+  "send_typing",
 ])
 const MAX_FRAME_BYTES = 256 * 1024
 const MAX_DEADLINE_WINDOW_MS = 365_000
@@ -470,7 +473,7 @@ class ChannelRelay {
         )
         // A grant revoked while a read ran must not deliver what it read.
         // Writes already happened; their receipt is still reported honestly.
-        if (READ_ACTIONS.has(frame.action)) this.assertServiceAllowed(service)
+        if (!WRITE_ACTIONS.has(frame.action)) this.assertServiceAllowed(service)
       }
     } catch (error) {
       errorMessage = String(
