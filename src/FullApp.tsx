@@ -28,6 +28,7 @@ import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
 import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
+import MCPOAuthPasteHost from "@/components/apps/MCPOAuthPasteHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
@@ -882,6 +883,7 @@ const FullApp = () => {
                               <ComposeModal />
                               <FullAppRouter />
                               <FeedbackCommentModalHost />
+                              <MCPOAuthPasteHost />
                             </BookmarkProvider>
                           </ModalProvider>
                         </MemoryNodeViewerProvider>

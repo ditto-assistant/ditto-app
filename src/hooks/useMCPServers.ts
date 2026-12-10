@@ -12,11 +12,11 @@ import {
   MCPServerToolsResponseSchema,
   refreshMCPServerTools,
   type RefreshMCPServerToolsResponse,
-  startMCPServerOAuth,
   updateMCPServer,
   UpdateMCPServerRequest,
 } from "@/api/mcpServers"
 import { useAuth } from "@/hooks/useAuth"
+import { startMCPServerOAuthWithRelay } from "@/lib/mcpOAuthLoopback"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -113,7 +113,7 @@ export function useStartMCPServerOAuth() {
   return useMutation(() => ({
     mutationFn: async (id: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await startMCPServerOAuth(id)
+      const result = await startMCPServerOAuthWithRelay(id)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to start OAuth flow")
       }

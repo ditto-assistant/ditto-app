@@ -9,6 +9,22 @@ import type {
 } from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
+export interface DittoDesktopOAuthLoopbackAPI {
+  /** Starts a one-shot 127.0.0.1 relay to apiBase's OAuth callback. */
+  start(
+    apiBase: string
+  ): Promise<{ ok: true; port: number } | { error: string; ok: false }>
+  /**
+   * Arms the relay with the flow's OAuth state; it relays only a callback
+   * carrying it. Absent on desktop builds older than the state check.
+   */
+  expect?(
+    port: number,
+    state: string
+  ): Promise<{ ok: true } | { error: string; ok: false }>
+  stop(port: number): Promise<unknown>
+}
+
 export type DittoDesktopOpenExternalResult =
   | { ok: true }
   | { error: string; ok: false }
@@ -313,6 +329,11 @@ export interface DittoDesktopAPI {
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
+  /**
+   * MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md).
+   * Absent on desktop builds that predate it.
+   */
+  oauthLoopback?: DittoDesktopOAuthLoopbackAPI
   persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
   onCommand(callback: (command: DittoDesktopCommand) => void): () => void
 }
