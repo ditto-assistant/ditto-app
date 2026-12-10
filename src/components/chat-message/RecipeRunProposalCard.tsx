@@ -8,14 +8,24 @@ import {
 } from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
+import { FLAG_RECIPE_RUN_APPROVAL_NOTICES } from "@/api/features"
+import { setChatCardStatus } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
+import * as authHooks from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { msg, T, useT } from "@/i18n"
+import {
+  chatCardStateKey,
+  hydratedCardState,
+  RECIPE_RUN_STARTED_STATUSES,
+} from "@/lib/chatCardState"
 import { useCardOutcome } from "./cardOutcome"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 /**
  * RecipeRunProposalSchema mirrors the backend recipeRunProposal emitted by the
@@ -51,13 +61,50 @@ export function parseRecipeRunProposal(
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/started status means the user already kicked off this run, so on a
 // chat reload the card should render terminal instead of a fresh Run button.
-const STARTED_PROPOSAL_STATUSES = new Set([
-  "applied",
-  "committed",
-  "started",
-  "ran",
-  "confirmed",
+const STARTED_PROPOSAL_STATUSES = RECIPE_RUN_STARTED_STATUSES
+
+const ENHANCED_STARTED_STATUSES = new Set([
+  ...STARTED_PROPOSAL_STATUSES,
+  "approved",
 ])
+
+const CANCELLED_PROPOSAL_STATUSES = new Set([
+  "dismissed",
+  "cancelled",
+  "superseded",
+])
+
+type RunCardSessionDecision = {
+  status: "started" | "cancelled"
+  runId?: string
+}
+
+// In-session decision ledger keyed by (uid, toolCallId) so remounts or stale
+// WebSocket frames never revert an already-started or dismissed Run card back
+// to "Run now" while recipe_run_approval_notices is enabled.
+const runCardDecisions = new Map<string, RunCardSessionDecision>()
+const [runCardDecisionsVersion, setRunCardDecisionsVersion] = createSignal(0)
+
+function runCardDecisionKey(
+  uid: string | undefined,
+  toolCallId: string
+): string {
+  return `${uid ?? ""}\x00${toolCallId}`
+}
+
+/** Test-only reset for in-session Run card decisions. */
+export function clearRecipeRunCardDecisions(): void {
+  runCardDecisions.clear()
+  setRunCardDecisionsVersion((v) => v + 1)
+}
+
+function useOptionalAuthUser(): () => { uid: string } | null | undefined {
+  try {
+    return authHooks.useAuth().user
+  } catch {
+    return () => undefined
+  }
+}
 
 export const RecipeRunProposalCard: Component<{
   proposal: RecipeRunProposal
@@ -68,16 +115,14 @@ export const RecipeRunProposalCard: Component<{
   toolCallId?: string
 }> = (props) => {
   const t = useT()
+  const enhancedNotices = useCachedFeature(FLAG_RECIPE_RUN_APPROVAL_NOTICES)
+  const authUser = useOptionalAuthUser()
   // Quiet: this card confirms the start itself, with a link to the run. The
   // hook's own toast would say "Run started" a second time.
   const runNow = useRunRecipeNow({ quiet: true })
   const [localState, setState] = createSignal<
     "pending" | "running" | "started" | "cancelled" | "error"
   >("pending")
-  const state = () =>
-    STARTED_PROPOSAL_STATUSES.has(props.proposal.status)
-      ? "started"
-      : localState()
   const [errorMsg, setErrorMsg] = createSignal("")
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   const reportOutcome = useCardOutcome()
@@ -86,7 +131,52 @@ export const RecipeRunProposalCard: Component<{
   // started before that existed comes back without one, and opens the
   // workflow's page, where that run is listed.
   const [localRunId, setRunId] = createSignal("")
-  const runId = () => props.proposal.runId || localRunId()
+  const hydrated = createMemo(() => {
+    if (!enhancedNotices() || !props.toolCallId) return undefined
+    return hydratedCardState(
+      authUser()?.uid,
+      chatCardStateKey(props.toolCallId)
+    )
+  })
+  const sessionDecision = createMemo(() => {
+    if (!enhancedNotices() || !props.toolCallId) return undefined
+    void runCardDecisionsVersion()
+    return runCardDecisions.get(
+      runCardDecisionKey(authUser()?.uid, props.toolCallId)
+    )
+  })
+  const runId = () =>
+    enhancedNotices()
+      ? props.proposal.runId ||
+        hydrated()?.runId ||
+        sessionDecision()?.runId ||
+        localRunId()
+      : props.proposal.runId || localRunId()
+  const state = () => {
+    if (!enhancedNotices()) {
+      return STARTED_PROPOSAL_STATUSES.has(props.proposal.status)
+        ? "started"
+        : localState()
+    }
+    const hydratedStatus = hydrated()?.status ?? ""
+    const session = sessionDecision()
+    if (
+      ENHANCED_STARTED_STATUSES.has(props.proposal.status) ||
+      ENHANCED_STARTED_STATUSES.has(hydratedStatus) ||
+      session?.status === "started" ||
+      !!runId()
+    ) {
+      return "started"
+    }
+    if (
+      CANCELLED_PROPOSAL_STATUSES.has(props.proposal.status) ||
+      CANCELLED_PROPOSAL_STATUSES.has(hydratedStatus) ||
+      session?.status === "cancelled"
+    ) {
+      return "cancelled"
+    }
+    return localState()
+  }
   // Started by picking it in the composer: the card is the run, so it leads
   // with the run and leaves out the steps and the "started" line.
   const startedWithCard = () => !!props.proposal.runId
@@ -97,12 +187,25 @@ export const RecipeRunProposalCard: Component<{
     })
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
 
+  let runInFlight = false
   const onRun = async () => {
+    if (enhancedNotices()) {
+      const current = state()
+      if (
+        runInFlight ||
+        current === "running" ||
+        current === "started" ||
+        current === "cancelled"
+      ) {
+        return
+      }
+    }
     if (props.proposal.kgId === undefined) {
       setState("error")
       setErrorMsg(t(msg("This legacy proposal has no verified workspace.")))
       return
     }
+    runInFlight = true
     setState("running")
     try {
       const run = await runNow.mutate({
@@ -112,6 +215,13 @@ export const RecipeRunProposalCard: Component<{
         toolCallId: props.toolCallId,
       })
       setRunId(run.id)
+      if (enhancedNotices() && props.toolCallId) {
+        runCardDecisions.set(
+          runCardDecisionKey(authUser()?.uid, props.toolCallId),
+          { status: "started", runId: run.id }
+        )
+        setRunCardDecisionsVersion((v) => v + 1)
+      }
       setState("started")
       reportOutcome("approved", props.proposal.recipeName)
     } catch {
@@ -119,7 +229,62 @@ export const RecipeRunProposalCard: Component<{
       // notifyError; the card only needs to say it did not start.
       setState("error")
       setErrorMsg(t(msg("The run didn't start.")))
+    } finally {
+      runInFlight = false
     }
+  }
+
+  const onDismiss = () => {
+    if (enhancedNotices()) {
+      const current = state()
+      if (
+        runInFlight ||
+        current === "running" ||
+        current === "started" ||
+        current === "cancelled"
+      ) {
+        return
+      }
+      const toolCallId = props.toolCallId
+      if (toolCallId) {
+        const uid = authUser()?.uid
+        const decisionKey = runCardDecisionKey(uid, toolCallId)
+        runCardDecisions.set(decisionKey, {
+          status: "cancelled",
+        })
+        setRunCardDecisionsVersion((v) => v + 1)
+        setState("cancelled")
+        if (uid) {
+          const revertDismissal = (err: unknown) => {
+            runCardDecisions.delete(decisionKey)
+            setRunCardDecisionsVersion((v) => v + 1)
+            setState("error")
+            setErrorMsg(
+              t(msg("The dismissal couldn't be saved. Please try again."))
+            )
+            console.warn("could not record run card dismissal", err)
+          }
+          void setChatCardStatus(uid, toolCallId, {
+            status: "dismissed",
+          }).then((res) => {
+            if (res.err) {
+              revertDismissal(res.err)
+              return
+            }
+            if (RECIPE_RUN_STARTED_STATUSES.has(res.ok?.status ?? "")) {
+              runCardDecisions.set(decisionKey, { status: "started" })
+              setRunCardDecisionsVersion((v) => v + 1)
+              setState("started")
+              return
+            }
+            reportOutcome("dismissed", props.proposal.recipeName)
+          }, revertDismissal)
+          return
+        }
+      }
+    }
+    setState("cancelled")
+    reportOutcome("dismissed", props.proposal.recipeName)
   }
 
   return (
@@ -198,10 +363,7 @@ export const RecipeRunProposalCard: Component<{
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  setState("cancelled")
-                  reportOutcome("dismissed", props.proposal.recipeName)
-                }}
+                onClick={onDismiss}
                 disabled={state() === "running"}
               >
                 <X size={14} /> <T>Dismiss</T>
@@ -217,6 +379,18 @@ export const RecipeRunProposalCard: Component<{
               />
             )}
           </Show>
+          <ProposalStandingApprovalBar
+            eligible={() =>
+              state() === "started" && props.proposal.kgId !== undefined
+            }
+            kind="recipe_run_proposal"
+            kgId={() => props.proposal.kgId}
+            targetKind="workflow"
+            targetValue={() => props.proposal.recipeId}
+            targetLabel={() => props.proposal.recipeName}
+            actionLabel={() => t(msg("Run workflow"))}
+            appName="Workflows"
+          />
         </div>
       </div>
     </div>

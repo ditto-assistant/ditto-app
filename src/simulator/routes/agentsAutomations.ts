@@ -17,6 +17,7 @@ import type {
 import { simulatorTimestamp } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { isWorkflowsDocsScenario } from "../simulatorScenario"
+import { startSimulatorRecipeRun } from "./agentsRecipes"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -55,6 +56,10 @@ const automationDefaults = {
   spentMillicents: 0,
   maxRuns: 0,
   runCount: 0,
+  runsReserved: 0,
+  completionReason: "",
+  finalRunId: "",
+  finalRecipeRunId: "",
   consecutiveFailures: 0,
   disableOnFailureCount: 0,
   startAt: null,
@@ -132,6 +137,50 @@ export const simulatorAutomationList = (): Automation[] =>
 
 const findAutomation = (id: string) =>
   automations.find((automation) => automation.id === id)
+
+/**
+ * The schedule a multi-step workflow has now, from its automation row, or
+ * null when it has none (never set, or deleted in Settings).
+ */
+export function simulatorRecipeSchedule(
+  recipeId: string
+): { cronExpr: string; timezone: string } | null {
+  const row = automations.find((automation) => automation.recipeId === recipeId)
+  return row ? { cronExpr: row.cronExpr, timezone: row.timezone } : null
+}
+
+/**
+ * Sets (or with `cronExpr` null, removes) the schedule of a multi-step
+ * workflow, in place: the row keeps its id and run count. Used by
+ * workflowApply.ts, as the backend's applyRecipeSchedule.
+ */
+export function setSimulatorRecipeSchedule(
+  recipeId: string,
+  name: string,
+  schedule: { cronExpr: string; timezone: string } | null
+): Automation | undefined {
+  const current = automations.find((row) => row.recipeId === recipeId)
+  if (!schedule) {
+    if (current) automations = automations.filter((row) => row !== current)
+    return undefined
+  }
+  if (current) return patchAutomation(current.id, { name, ...schedule })
+  automationCounter += 1
+  const at = nowISO()
+  const automation: Automation = {
+    ...automationDefaults,
+    id: `sim-automation-${automationCounter}`,
+    name,
+    triggerType: "cron",
+    executionMode: "recipe",
+    recipeId,
+    ...schedule,
+    createdAt: at,
+    updatedAt: at,
+  }
+  automations = [automation, ...automations]
+  return { ...automation }
+}
 
 function patchAutomation(id: string, patch: Partial<Automation>) {
   const current = findAutomation(id)
@@ -279,6 +328,13 @@ function runNow(automation: Automation): AutomationRun {
     recipeRunId: "",
     createdAt: at,
   }
+  // A multi-step workflow's schedule dispatches a run of the workflow; the
+  // app follows recipeRunId to it.
+  const recipeRun =
+    automation.executionMode === "recipe" && automation.recipeId
+      ? startSimulatorRecipeRun(automation.recipeId, automation.kgId)
+      : undefined
+  if (recipeRun) run = { ...run, output: "", recipeRunId: recipeRun.id }
   if (gated) {
     actionCounter += 1
     const action: ProposedAction = {
@@ -288,11 +344,11 @@ function runNow(automation: Automation): AutomationRun {
       userId: SIMULATOR_USER_ID,
       toolName: gated,
       args: {
-        to: "priya@northstarlabs.ai",
+        to: "priya@northstar.example",
         subject: `${automation.name}: this week`,
         body: "Hi Priya, here is this week's summary. Three updates, no blockers.",
       },
-      summary: "Email this run's summary to priya@northstarlabs.ai",
+      summary: "Email this run's summary to priya@northstar.example",
       status: "pending",
       createdAt: at,
       resolvedAt: null,

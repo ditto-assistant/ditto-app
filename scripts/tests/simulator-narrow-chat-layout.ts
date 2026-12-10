@@ -7,6 +7,7 @@
  */
 import { mkdir } from "node:fs/promises"
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
@@ -476,7 +477,7 @@ export async function runNarrowChatLayout(
       )
       await closeMobileAppMenu(page)
       assert(
-        (await composer.inputValue()) === draft &&
+        (await readComposerValue(composer)) === draft &&
           (await originalComposer.evaluate((node) => node.isConnected)),
         "Studio mobile navigation lost the narrow draft"
       )

@@ -14,11 +14,17 @@ import {
   approveComposioActionProposal,
   type ComposioActionProposalResponse,
   denyComposioActionProposal,
+  editComposioActionDraft,
   getComposioActionProposal,
 } from "@/api/composio"
+import { FLAG_GMAIL_SEND_DRAFT_REVIEW } from "@/api/features"
+import { grantComposioStandingApproval } from "@/api/standingApprovals"
+import { StandingApprovalBar } from "./StandingApprovalBar"
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { composioActionCardKey, hydratedCardState } from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import {
   clearGenUIDraft,
@@ -34,16 +40,27 @@ import {
 import { getErrorCode } from "@/types/errors"
 import { useCardOutcome } from "./cardOutcome"
 import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
+import {
   type EmailOutcome,
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
-import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import { emitGmailSentReceipt } from "./gmailSentReceipt"
+import {
+  draftSaveRefusalText,
+  sendEditRefusalText,
+  TERMINAL_EDIT_REFUSALS,
+} from "./sendEditErrors"
 import {
   CHAT_SEND_APPS,
   type TelegramCardState as SendCardState,
   TelegramSendApproval,
 } from "./TelegramSendApproval"
+import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 
 export const ComposioActionProposalSchema = z.object({
   kind: z.literal("composio_action_proposal"),
@@ -88,10 +105,6 @@ export function parseComposioActionProposal(
   const result = ComposioActionProposalSchema.safeParse(value)
   return result.success ? result.data : null
 }
-
-// How often a card whose decision recovered to "executing" re-reads the row
-// until the run settles.
-const EXECUTING_POLL_MS = 1500
 
 type CardState =
   | "pending"
@@ -148,30 +161,59 @@ export const composioActionProposalQueryKey = (
  * first request was still out, so it could send a second decision.
  */
 const [inFlightDecisions, setInFlightDecisions] = createSignal<
-  Readonly<Record<string, "approve" | "deny">>
+  Readonly<Record<string, "approve" | "deny" | "save_draft">>
 >({})
 
 const inFlightKey = (userId: string, proposalId: string) =>
   `${userId}\u0000${proposalId}`
 
 /**
- * Connected-app sends the server can describe as a message (DITTO-2469).
- * While the proposal loads, these draw the calm send card rather than the
- * generic one; a proposal the server does not describe (a Slack channel it
- * could not name, say) still falls back to the generic card.
+ * Tracks hydrated GMAIL_SEND_DRAFT cards that have already completed their
+ * one-time presentation recovery GET for a given hydrated revision, so
+ * remounts reuse the cached query data instead of refetching on every mount.
+ */
+const MAX_RECOVERED_DRAFT_FETCHES = 500
+const [recoveredDraftFetches, setRecoveredDraftFetches] = createSignal<
+  Readonly<Record<string, string>>
+>({})
+
+function recordRecoveredDraftFetch(flightKey: string, revision: string): void {
+  setRecoveredDraftFetches((current) => {
+    if (current[flightKey] === revision) return current
+    const next: Record<string, string> = { ...current, [flightKey]: revision }
+    const keys = Object.keys(next)
+    if (keys.length > MAX_RECOVERED_DRAFT_FETCHES) {
+      delete next[keys[0]!]
+    }
+    return next
+  })
+}
+
+/**
+ * Connected-app sends the server can describe as a message or email (DITTO-2469).
+ * While the proposal loads, known email and chat tools draw their calm send
+ * card from the first frame using the tool's own provider and reply intent,
+ * rather than flashing the generic fallback card; once the server responds,
+ * a proposal without a supported presentation still falls back to the generic
+ * card.
  */
 /** Mail providers the email card draws. */
 const EMAIL_PROVIDERS: ReadonlySet<string> = new Set(["gmail", "outlook"])
 
-const DESCRIBED_SENDS: ReadonlySet<string> = new Set([
-  "GMAIL_SEND_EMAIL",
-  "GMAIL_REPLY_TO_THREAD",
-  "OUTLOOK_SEND_EMAIL",
-  "OUTLOOK_REPLY_EMAIL",
-  "OUTLOOK_SEND_DRAFT",
-  "SLACK_SEND_MESSAGE",
-  "SLACK_CHAT_POST_MESSAGE",
-])
+const COMPOSIO_EMAIL_TOOLS: Readonly<
+  Record<string, { provider: "gmail" | "outlook"; isReply?: boolean }>
+> = {
+  GMAIL_SEND_EMAIL: { provider: "gmail" },
+  GMAIL_REPLY_TO_THREAD: { provider: "gmail", isReply: true },
+  OUTLOOK_SEND_EMAIL: { provider: "outlook" },
+  OUTLOOK_REPLY_EMAIL: { provider: "outlook", isReply: true },
+  OUTLOOK_SEND_DRAFT: { provider: "outlook" },
+}
+
+const COMPOSIO_CHAT_TOOLS: Readonly<Record<string, string>> = {
+  SLACK_SEND_MESSAGE: "slack",
+  SLACK_CHAT_POST_MESSAGE: "slack",
+}
 
 /** Slack answers a posted message with ok and its timestamp. */
 function slackSendConfirmed(result: unknown): boolean {
@@ -204,11 +246,16 @@ export const ComposioActionApprovalCard: Component<{
   const [awaitingRun, setAwaitingRun] = createSignal(false)
   // Why an edited send was refused; the proposal stays waiting.
   const [editError, setEditError] = createSignal("")
+  // Saving an in-place Gmail draft edit before separate send approval.
+  const [savingDraft, setSavingDraft] = createSignal(false)
+  const [draftSavedMessage, setDraftSavedMessage] = createSignal("")
+  const gmailDraftReviewEnabled = useCachedFeature(FLAG_GMAIL_SEND_DRAFT_REVIEW)
   // A refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   // This card instance's own decision landed: only then does the outcome
   // take focus, never for a proposal already decided when it mounted.
   const [decidedHere, setDecidedHere] = createSignal(false)
+  const [approvedHere, setApprovedHere] = createSignal(false)
   // A different proposal (or account) in this card starts clean.
   createEffect(
     () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
@@ -218,52 +265,103 @@ export const ComposioActionApprovalCard: Component<{
       // Drafts stay keyed by account and proposal; in-flight fences are
       // shared and keyed the same way.
       setDecidedHere(false)
+      setApprovedHere(false)
       setRefused(false)
       setOverride(null)
       setErrorMessage("")
       setEditError("")
+      setSavingDraft(false)
+      setDraftSavedMessage("")
       setAwaitingRun(false)
     }
   )
 
-  const serverQuery = useQuery(() => ({
-    queryKey: composioActionProposalQueryKey(
+  const hydratedState = () =>
+    hydratedCardState(
       auth.user()?.uid,
-      spec().proposalId
-    ),
-    enabled: !!auth.user()?.uid,
-    // A decision card must never paint from a stale answer: the app default
-    // (five minutes, persisted to IndexedDB) kept `pending` alive across
-    // reloads after the action had already run.
-    staleTime: 0,
-    // An approval whose request was lost (remount, closed tab), or whose
-    // decision errored while the run was still executing (DITTO-2468),
-    // settles here instead of spinning until the next reload.
-    // Polling stops once a check fails (after the client's own retry): an
-    // expired session must not keep hitting the API. The card then says it
-    // cannot confirm the outcome and offers a manual check.
-    // awaitingRun is read here, not in the callback, so a change re-applies
-    // the options.
-    // Either way a failed check stops the polling (the card then offers a
-    // manual check).
-    refetchInterval: awaitingRun()
-      ? (query) => (query.state.status !== "error" ? EXECUTING_POLL_MS : false)
-      : (query) =>
-          query.state.data?.status === "executing" &&
-          query.state.status !== "error"
-            ? EXECUTING_POLL_MS
-            : false,
-    queryFn: async () => {
-      const userId = auth.user()?.uid
-      if (!userId) throw new Error("Sign in to review this action")
-      const response = await getComposioActionProposal(
-        userId,
-        spec().proposalId
-      )
-      if (response.err) throw response.err
-      return response.ok
-    },
-  }))
+      composioActionCardKey(spec().proposalId)
+    )
+
+  const serverQuery = useQuery(() => {
+    const uid = auth.user()?.uid
+    const proposalId = spec().proposalId
+    const hState = hydratedCardState(uid, composioActionCardKey(proposalId))
+    const hydrated = hState !== undefined
+    const recoveringRun = awaitingRun()
+    const hydratedExecuting =
+      hState !== undefined &&
+      hState.composioAction !== undefined &&
+      (hState.status === "executing" || hState.status === "applying")
+    const hydratedPresentation = (
+      hState?.composioAction as
+        | { presentation?: { draftFetchFailed?: boolean } | null }
+        | undefined
+    )?.presentation
+    const hydratedHasPresentation =
+      hydratedPresentation != null && !hydratedPresentation.draftFetchFailed
+    const hydratedRevision = hState?.updatedAt ?? "hydrated"
+    const alreadyRecoveredDraft =
+      !!uid &&
+      recoveredDraftFetches()[inFlightKey(uid, proposalId)] === hydratedRevision
+    const needsGmailDraftPresentation =
+      gmailDraftReviewEnabled() &&
+      spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
+      hydrated &&
+      !hydratedHasPresentation &&
+      !alreadyRecoveredDraft
+    const needsExecutingRecovery = recoveringRun || hydratedExecuting
+    return {
+      queryKey: composioActionProposalQueryKey(uid, proposalId),
+      // Skip per-card GETs when history or WebSocket already hydrated this
+      // card. State changes arrive over WebSocket (`chat.card.updated`) and
+      // reconnects catch up via conversation history — no polling unless
+      // recovering an in-flight executing decision or fetching a Gmail draft
+      // presentation omitted from history hydration.
+      enabled:
+        !!uid &&
+        (!hydrated || needsExecutingRecovery || needsGmailDraftPresentation),
+      staleTime:
+        hydrated && !needsExecutingRecovery && !needsGmailDraftPresentation
+          ? Number.POSITIVE_INFINITY
+          : 0,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchInterval: needsExecutingRecovery
+        ? (query: { state: { status: string } }) =>
+            query.state.status !== "error" ? 1500 : false
+        : false,
+      queryFn: async () => {
+        const userId = auth.user()?.uid
+        if (!userId) throw new Error("Sign in to review this action")
+        const targetProposalId = spec().proposalId
+        const response = await getComposioActionProposal(
+          userId,
+          targetProposalId
+        )
+        if (response.err) throw response.err
+        // Record a recovery GET that settled the card: a decided proposal, or
+        // any presentation, including a draft-fetch failure (that card offers
+        // Check again). A pending response with no presentation renders the
+        // generic card, which has no retry, so it keeps retrying on remount.
+        if (
+          spec().toolSlug.toUpperCase() === "GMAIL_SEND_DRAFT" &&
+          (response.ok.status !== "pending" || response.ok.presentation != null)
+        ) {
+          const currentHydrated = hydratedCardState(
+            userId,
+            composioActionCardKey(targetProposalId)
+          )
+          if (currentHydrated !== undefined) {
+            recordRecoveredDraftFetch(
+              inFlightKey(userId, targetProposalId),
+              currentHydrated.updatedAt ?? "hydrated"
+            )
+          }
+        }
+        return response.ok
+      },
+    }
+  })
   const serverState = () => queryData(serverQuery)
 
   const inFlight = () => {
@@ -277,10 +375,21 @@ export const ComposioActionApprovalCard: Component<{
     const local = override()
     if (local) return local
     const shared = inFlight()
-    if (shared) return shared === "approve" ? "approving" : "denying"
+    if (shared === "approve") return "approving"
+    if (shared === "deny") return "denying"
+    const rawHydratedStatus = hydratedState()?.status
+    const normalizedHydratedStatus =
+      rawHydratedStatus === "rejected"
+        ? "denied"
+        : rawHydratedStatus === "applying"
+          ? "executing"
+          : rawHydratedStatus
     switch (
       resolveComposioProposalStatus(
-        serverState()?.status,
+        serverState()?.status ??
+          (normalizedHydratedStatus as
+            | ComposioActionProposalResponse["status"]
+            | undefined),
         props.proposal.status
       )
     ) {
@@ -322,7 +431,8 @@ export const ComposioActionApprovalCard: Component<{
 
   const runDecision = async (
     decision: "approve" | "deny",
-    edits?: SendEdits
+    edits?: SendEdits,
+    draftVersion?: string
   ) => {
     const userId = auth.user()?.uid
     if (!userId) {
@@ -330,20 +440,39 @@ export const ComposioActionApprovalCard: Component<{
       setErrorMessage(t(msg("Sign in again to review this action.")))
       return
     }
-    const key = composioActionProposalQueryKey(userId, spec().proposalId)
-    const flightKey = inFlightKey(userId, spec().proposalId)
-    // Another copy of this card already sent a decision; wait for it.
-    if (inFlightDecisions()[flightKey]) return
+    const proposalId = spec().proposalId
+    const prePresentation = emailPresentation()
+    const key = composioActionProposalQueryKey(userId, proposalId)
+    const flightKey = inFlightKey(userId, proposalId)
+    // Another copy of this card already sent a decision or draft save; wait for it.
+    const active = inFlightDecisions()[flightKey]
+    if (active) {
+      if (active === "save_draft") {
+        setEditError(
+          t(msg("Another action is already in progress for this draft."))
+        )
+      }
+      return
+    }
     setOverride(null)
     setEditError("")
+    setDraftSavedMessage("")
     // A dismiss leaves an earlier send refusal standing.
     if (decision === "approve") setRefused(false)
     setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
       response = await (decision === "approve"
-        ? approveComposioActionProposal(userId, spec().proposalId, edits)
-        : denyComposioActionProposal(userId, spec().proposalId))
+        ? draftVersion
+          ? approveComposioActionProposal(
+              userId,
+              proposalId,
+              edits,
+              draftVersion
+            )
+          : // Other sends keep their exact call, unchanged by draft review.
+            approveComposioActionProposal(userId, proposalId, edits)
+        : denyComposioActionProposal(userId, proposalId))
       if (!response.err) {
         // Before the in-flight marker is released, so no copy of the card
         // can see `pending` in between.
@@ -369,6 +498,13 @@ export const ComposioActionApprovalCard: Component<{
       } else if (refreshed.data?.status === "executing") {
         // This card's decision is running: its outcome takes focus later.
         setDecidedHere(true)
+        if (
+          decision === "approve" &&
+          spec().proposalId === proposalId &&
+          auth.user()?.uid === userId
+        ) {
+          setApprovedHere(true)
+        }
         setAwaitingRun(true)
       } else if (refreshed.data?.status === "pending") {
         // Refused before anything ran (an edit the server would not
@@ -386,11 +522,45 @@ export const ComposioActionApprovalCard: Component<{
         }
       } else {
         setDecidedHere(true)
+        if (
+          decision === "approve" &&
+          spec().proposalId === proposalId &&
+          auth.user()?.uid === userId
+        ) {
+          setApprovedHere(true)
+          if (
+            refreshed.data?.status === "approved" &&
+            emailSendConfirmed(refreshed.data.result)
+          ) {
+            emitGmailSentReceipt({
+              scope: userId,
+              source: "composio",
+              id: proposalId,
+              presentation: refreshed.data.presentation ?? prePresentation,
+              t,
+            })
+          }
+        }
         reportLanded(refreshed.data?.status)
       }
       return
     }
     setDecidedHere(true)
+    if (decision === "approve" && auth.user()?.uid === userId) {
+      if (spec().proposalId === proposalId) setApprovedHere(true)
+      if (
+        response.ok.status === "approved" &&
+        emailSendConfirmed(response.ok.result)
+      ) {
+        emitGmailSentReceipt({
+          scope: userId,
+          source: "composio",
+          id: proposalId,
+          presentation: response.ok.presentation ?? prePresentation,
+          t,
+        })
+      }
+    }
     // The decision was written above to the shared (and persisted) query
     // cache, not only this instance: the card remounts when its message
     // re-renders with the rewritten envelope, and a copy of the same proposal
@@ -412,16 +582,17 @@ export const ComposioActionApprovalCard: Component<{
   // A held send the server describes (DITTO-2469): drawn as the message
   // or email it is, edited in place, never as raw arguments.
   const presentation = () => serverState()?.presentation ?? undefined
-  // Only a presentation this card can draw: an unknown chat app or mail
-  // provider keeps the generic card rather than an empty or mislabelled one.
-  const describedSend = () =>
-    !!chatPresentation() ||
-    !!emailPresentation() ||
-    // Before the row loads only a Slack send draws the calm card: an email
-    // waits for the server to name its provider (review f_c08714020302).
-    (!serverState() &&
-      spec().toolSlug.startsWith("SLACK_") &&
-      DESCRIBED_SENDS.has(spec().toolSlug))
+  const toolSlugUpper = () => spec().toolSlug.toUpperCase()
+  const isGmailSendDraft = () => toolSlugUpper() === "GMAIL_SEND_DRAFT"
+  const preloadEmail = () => {
+    if (isGmailSendDraft()) {
+      return gmailDraftReviewEnabled()
+        ? { provider: "gmail" as const }
+        : undefined
+    }
+    return COMPOSIO_EMAIL_TOOLS[toolSlugUpper()]
+  }
+  const preloadChatProvider = () => COMPOSIO_CHAT_TOOLS[toolSlugUpper()]
   const chatPresentation = () => {
     const p = presentation()
     return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
@@ -429,12 +600,21 @@ export const ComposioActionApprovalCard: Component<{
       : undefined
   }
   const emailPresentation = () => {
+    if (isGmailSendDraft() && !gmailDraftReviewEnabled()) return undefined
     const p = presentation()
     return p?.kind === "email_send" && EMAIL_PROVIDERS.has(p.provider)
       ? p
       : undefined
   }
-  const isEmail = () => !!emailPresentation()
+  // Only a presentation this card can draw: before the row loads, known email
+  // and chat tools render their typed card immediately (no generic fallback
+  // flash), with provider and reply intent from the tool slug. Once the row
+  // loads, an unknown provider or missing presentation falls back to generic.
+  const isEmail = () =>
+    !!emailPresentation() || (!serverState() && !!preloadEmail())
+  const isChat = () =>
+    !!chatPresentation() || (!serverState() && !!preloadChatProvider())
+  const describedSend = () => isEmail() || isChat()
 
   const sendState = createMemo<SendCardState>(() => {
     switch (state()) {
@@ -479,6 +659,7 @@ export const ComposioActionApprovalCard: Component<{
     return key ? emailDraftFromFields(genUIDraftFor(key)?.fields) : {}
   }
   const setEmailDraft = (next: EmailDraft) => {
+    setDraftSavedMessage("")
     const key = draftKey()
     if (!key) return
     if (Object.keys(next).length === 0) clearGenUIDraft(key)
@@ -513,13 +694,132 @@ export const ComposioActionApprovalCard: Component<{
         : undefined
     )
   }
+  const isSavingDraft = () => savingDraft() || inFlight() === "save_draft"
   const sendEmail = (draft: EmailDraft) => {
     const p = emailPresentation()
     if (!p) return
+    if (inFlight()) {
+      setEditError(
+        t(msg("Another action is already in progress for this draft."))
+      )
+      return
+    }
+    if (p.editBeforeSend) {
+      // Two-step draft review: never send the saved draft while local edits are unsaved.
+      const pendingEdits = p.editable
+        ? emailEdits(p, draft, p.editableFields ?? [])
+        : {}
+      if (Object.keys(pendingEdits).length > 0) {
+        setEditError(
+          t(
+            msg(
+              "Save your changes to the draft first, then approve sending it."
+            )
+          )
+        )
+        return
+      }
+      // Approve exactly the draft version this card shows. If an agent or
+      // Gmail changed the draft since, the server refuses, the refusal path
+      // refetches, and the person reviews the new content before sending.
+      void runDecision("approve", undefined, p.draftVersion ?? undefined)
+      return
+    }
     void runDecision(
       "approve",
       p.editable ? emailEdits(p, draft, p.editableFields ?? []) : undefined
     )
+  }
+  const saveEmailDraft = async (draft: EmailDraft) => {
+    const userId = auth.user()?.uid
+    const p = emailPresentation()
+    if (!userId || !p || !p.editBeforeSend || !p.editable) return
+    const proposalId = spec().proposalId
+    const originalDraftKey = draftKey()
+    const stillSameCard = () =>
+      auth.user()?.uid === userId && spec().proposalId === proposalId
+    const flightKey = inFlightKey(userId, proposalId)
+    const active = inFlightDecisions()[flightKey]
+    if (savingDraft() || active) {
+      if (active && active !== "save_draft") {
+        setEditError(
+          t(msg("Another action is already in progress for this draft."))
+        )
+      }
+      return
+    }
+    const edits = emailEdits(p, draft, p.editableFields ?? [])
+    if (Object.keys(edits).length === 0) {
+      // Never discard the person's draft here: a refetch can narrow the
+      // editable fields under it, and clearing would lose their edits.
+      setEditError(
+        t(msg("No editable changes to save. Your draft has been kept."))
+      )
+      return
+    }
+    setEditError("")
+    setDraftSavedMessage("")
+    setSavingDraft(true)
+    setInFlightDecisions((current) => ({
+      ...current,
+      [flightKey]: "save_draft",
+    }))
+    let failed = false
+    try {
+      const response = await editComposioActionDraft(userId, proposalId, edits)
+      if (response.err) {
+        failed = true
+        if (stillSameCard()) {
+          const code = getErrorCode(response.err)
+          setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
+          setEditError(
+            draftSaveRefusalText(t, code) ??
+              t(
+                msg(
+                  "Couldn't update this draft. Your changes are kept. Try again."
+                )
+              )
+          )
+        }
+      } else {
+        const key = composioActionProposalQueryKey(userId, proposalId)
+        await queryClient.cancelQueries({ queryKey: key })
+        queryClient.setQueryData<ComposioActionProposalResponse>(
+          key,
+          response.ok
+        )
+        if (stillSameCard()) {
+          setEmailDraft({})
+          setDraftSavedMessage(
+            t(msg("Draft updated. Review and click Send to approve."))
+          )
+        } else if (originalDraftKey) {
+          clearGenUIDraft(originalDraftKey)
+        }
+      }
+    } catch {
+      failed = true
+      if (stillSameCard()) {
+        setEditError(
+          t(
+            msg("Couldn't update this draft. Your changes are kept. Try again.")
+          )
+        )
+      }
+    } finally {
+      setInFlightDecisions((current) => {
+        if (current[flightKey] !== "save_draft") return current
+        const rest = { ...current }
+        delete rest[flightKey]
+        return rest
+      })
+      if (stillSameCard()) {
+        setSavingDraft(false)
+      }
+    }
+    if (failed && stillSameCard()) {
+      void serverQuery.refetch()
+    }
   }
   const sendError = () =>
     editError() || (state() === "error" ? errorMessage() : "") || ""
@@ -528,21 +828,53 @@ export const ComposioActionApprovalCard: Component<{
     if (spec().toolkitSlug === "outlook") return "accepted"
     return emailSendConfirmed(serverState()?.result) ? "sent" : "uncertain"
   }
+
+  // Emit a sent-receipt system notification once an approval decided here
+  // settles as a confirmed Gmail send (including executing -> approved polling).
+  createEffect(
+    () =>
+      [
+        approvedHere(),
+        sendState(),
+        emailOutcome(),
+        emailPresentation(),
+        spec().proposalId,
+        auth.user()?.uid ?? "",
+      ] as const,
+    ([approved, currentState, outcome, presentation, id, uid]) => {
+      if (
+        !approved ||
+        currentState !== "applied" ||
+        outcome !== "sent" ||
+        !presentation ||
+        !id
+      )
+        return
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "composio",
+        id,
+        presentation,
+        t,
+      })
+    }
+  )
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
   createEffect(
-    // Both are tracked: a recovered decision can set decidedHere after
+    // All are tracked: a recovered decision can set decidedHere after
     // the state already turned terminal, or before (review f_ca4798b9425b).
-    () => [sendState(), decidedHere()] as const,
-    ([current, decided]) => {
-      if (
-        decided &&
-        describedSend() &&
-        (current === "applied" ||
-          current === "rejected" ||
-          current === "failed")
-      )
+    () => [sendState(), state(), decidedHere(), describedSend()] as const,
+    ([currentSend, currentState, decided, isDescribed]) => {
+      if (!decided) return
+      const settled = isDescribed
+        ? currentSend === "applied" ||
+          currentSend === "rejected" ||
+          currentSend === "failed"
+        : currentState === "approved" || currentState === "denied"
+      if (settled) {
         queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
+      }
     }
   )
 
@@ -560,6 +892,51 @@ export const ComposioActionApprovalCard: Component<{
     JSON.stringify(spec().arguments, null, 2)
   )
 
+  const canCollapse = createMemo(
+    () => state() === "approved" || state() === "denied"
+  )
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`
+  )
+
+  const refreshAfterStandingChange = () => {
+    const uid = auth.user()?.uid
+    if (uid) {
+      void queryClient
+        .invalidateQueries({
+          queryKey: composioActionProposalQueryKey(uid, spec().proposalId),
+        })
+        .catch(() => {})
+    }
+  }
+
+  const standingBar = () => (
+    <StandingApprovalBar
+      standing={() => serverState()?.standingApproval ?? undefined}
+      onGrant={async () => {
+        const uid = auth.user()?.uid
+        if (!uid) {
+          return { ok: undefined, err: new Error("Sign in to continue") }
+        }
+        return grantComposioStandingApproval(uid, spec().proposalId)
+      }}
+      onChanged={refreshAfterStandingChange}
+    />
+  )
+
+  const chatOpenTarget = createMemo(() => {
+    const pres = chatPresentation()
+    return resolveChatAppLink({
+      provider: pres?.provider ?? preloadChatProvider() ?? spec().toolkitSlug,
+      toolName: spec().toolSlug,
+      openTarget: pres?.openTarget,
+      destinationKind: pres?.destinationKind,
+      arguments: spec().arguments,
+      result: serverState()?.result,
+    })
+  })
+
   const describedCard = () => (
     <div data-composio-action-proposal={spec().proposalId}>
       <Show
@@ -569,7 +946,7 @@ export const ComposioActionApprovalCard: Component<{
             approvalId={spec().proposalId}
             state={sendState}
             presentation={chatPresentation}
-            provider="slack"
+            provider={preloadChatProvider() ?? "slack"}
             placeholderText={() => ""}
             result={() => serverState()?.result}
             confirmed={() =>
@@ -584,6 +961,8 @@ export const ComposioActionApprovalCard: Component<{
             onDiscard={() => void runDecision("deny")}
             onReload={() => void serverQuery.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            openTarget={chatOpenTarget}
+            footer={standingBar()}
           />
         }
       >
@@ -591,6 +970,8 @@ export const ComposioActionApprovalCard: Component<{
           approvalId={spec().proposalId}
           state={sendState}
           presentation={emailPresentation}
+          provider={() => preloadEmail()?.provider}
+          isReply={() => preloadEmail()?.isReply}
           draft={emailDraft}
           setDraft={setEmailDraft}
           decisionError={sendError}
@@ -604,9 +985,13 @@ export const ComposioActionApprovalCard: Component<{
             )
           }
           onSend={sendEmail}
+          onSaveDraft={(draft) => void saveEmailDraft(draft)}
+          savingDraft={isSavingDraft}
+          draftSavedMessage={draftSavedMessage}
           onDiscard={() => void runDecision("deny")}
           onReload={() => void serverQuery.refetch()}
           setStatusRef={(el) => (statusRef = el)}
+          footer={standingBar()}
         />
       </Show>
     </div>
@@ -619,173 +1004,287 @@ export const ComposioActionApprovalCard: Component<{
   )
 
   function genericCard() {
-    return (
-      <div
-        class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
-        data-composio-action-proposal={spec().proposalId}
+    const decidedView = () => (
+      <DecidedApprovalShell
+        expanded={collapse.expanded}
+        onToggle={collapse.toggle}
+        statusRef={(el) => (statusRef = el)}
+        dataComposioActionProposal={spec().proposalId}
+        headerAction={<OpenInChatAppButton target={chatOpenTarget} compact />}
+        footer={standingBar()}
+        icon={
+          <Show
+            when={state() === "approved"}
+            fallback={
+              <X size={16} class="text-muted-foreground" aria-hidden="true" />
+            }
+          >
+            <Check size={16} class="text-muted-foreground" aria-hidden="true" />
+          </Show>
+        }
+        title={spec().actionName}
+        subtitle={
+          <>
+            {spec().appName}
+            <Show when={spec().account}> · {spec().account}</Show>
+          </>
+        }
+        outcome={
+          <Show
+            when={state() === "approved"}
+            fallback={<T>Rejected — nothing was changed</T>}
+          >
+            <T>Approved and completed</T>
+          </Show>
+        }
       >
-        <div class="flex items-start gap-3">
-          <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
-          <div class="min-w-0 flex-1">
-            <p class="text-xs font-medium text-destructive">
-              <T>Confirmation required</T>
-            </p>
-            <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
-            <p class="mt-1 text-sm text-muted-foreground">
-              <T>Review this action before Ditto runs it in</T> {spec().appName}
-              <Show when={spec().account}> · {spec().account}</Show>.
-            </p>
-
-            <Show when={spec().target}>
-              {(target) => (
-                <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
-                  <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                    <span>
-                      <T>Target</T>
-                    </span>
-                    <span>
+        <Show when={spec().target}>
+          {(target) => (
+            <div class="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+              <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>
+                  <T>Target</T>
+                </span>
+                <span>
+                  <Show
+                    when={target().kind === "folder"}
+                    fallback={
                       <Show
-                        when={target().kind === "folder"}
-                        fallback={
-                          <Show
-                            when={target().kind === "file"}
-                            fallback={<T>File or folder</T>}
-                          >
-                            <T>File</T>
-                          </Show>
-                        }
+                        when={target().kind === "file"}
+                        fallback={<T>File or folder</T>}
                       >
-                        <T>Folder</T>
+                        <T>File</T>
                       </Show>
-                    </span>
-                  </div>
-                  <p class="mt-0.5 truncate text-sm font-medium">
-                    {target().name || target().id}
-                  </p>
-                  <Show when={target().name}>
-                    <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                      {target().id}
-                    </p>
+                    }
+                  >
+                    <T>Folder</T>
                   </Show>
-                </div>
-              )}
-            </Show>
-
-            <details class="mt-3 rounded-md border border-border px-3 py-2">
-              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                <T>Review exact arguments</T>
-              </summary>
-              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                {argumentsJSON()}
-              </pre>
-            </details>
-
-            <p class="mt-2 text-xs text-muted-foreground">
-              <T>The action will run only if you tap Approve.</T>
-            </p>
-
-            <Show when={state() === "failed" || state() === "error"}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                {errorMessage() || serverState()?.error}
+                </span>
+              </div>
+              <p class="mt-0.5 truncate text-sm font-medium">
+                {target().name || target().id}
               </p>
-            </Show>
-
-            <div class="mt-3 flex gap-2" aria-live="polite">
-              <Show
-                when={
-                  state() === "pending" ||
-                  state() === "approving" ||
-                  state() === "denying" ||
-                  state() === "error"
-                }
-                fallback={
-                  <Show
-                    when={state() !== "unconfirmed"}
-                    fallback={
-                      <div class="flex flex-col items-start gap-2">
-                        <p class="text-sm text-muted-foreground" role="status">
-                          {t(
-                            msg(
-                              "Approved, but Ditto couldn't check whether it finished. It will not run again."
-                            )
-                          )}
-                        </p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void serverQuery.refetch()}
-                        >
-                          <T>Check again</T>
-                        </Button>
-                      </div>
-                    }
-                  >
-                    <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                      <Check size={14} />
-                      <Show
-                        when={state() === "approved"}
-                        fallback={
-                          state() === "denied" ? (
-                            <T>Rejected — nothing was changed</T>
-                          ) : state() === "expired" ? (
-                            <T>Expired — nothing was changed</T>
-                          ) : (
-                            <T>Action failed and was not retried</T>
-                          )
-                        }
-                      >
-                        <T>Approved and completed</T>
-                      </Show>
-                    </span>
-                  </Show>
-                }
-              >
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => void runDecision("approve")}
-                  disabled={state() === "approving" || state() === "denying"}
-                >
-                  <Show
-                    when={state() === "approving"}
-                    fallback={<T>Approve</T>}
-                  >
-                    <Loader2 size={14} class="animate-spin" /> <T>Running…</T>
-                  </Show>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void runDecision("deny")}
-                  disabled={state() === "approving" || state() === "denying"}
-                >
-                  <Show
-                    when={state() === "denying"}
-                    fallback={
-                      <>
-                        <X size={14} /> <T>Reject</T>
-                      </>
-                    }
-                  >
-                    <Loader2 size={14} class="animate-spin" />
-                  </Show>
-                </Button>
+              <Show when={target().name}>
+                <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                  {target().id}
+                </p>
               </Show>
             </div>
+          )}
+        </Show>
 
-            <Show when={state() === "approved" && resultJSON()}>
-              <details class="mt-3 rounded-md border border-border px-3 py-2">
+        <details class="min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
+          <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+            <T>Review exact arguments</T>
+          </summary>
+          <pre
+            tabindex="0"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {argumentsJSON()}
+          </pre>
+        </details>
+
+        <Show when={state() === "approved" && resultJSON()}>
+          <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
+            <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+              <T>Result</T>
+            </summary>
+            <pre
+              tabindex="0"
+              class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {resultJSON()}
+            </pre>
+          </details>
+        </Show>
+      </DecidedApprovalShell>
+    )
+
+    return (
+      <Show when={!collapse.collapsible()} fallback={decidedView()}>
+        <div
+          class="not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-destructive/30 bg-card p-4"
+          data-composio-action-proposal={spec().proposalId}
+        >
+          <div class="flex min-w-0 items-start gap-3">
+            <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-destructive">
+                <T>Confirmation required</T>
+              </p>
+              <h3 class="mt-0.5 min-w-0 font-medium [overflow-wrap:anywhere]">
+                {spec().actionName}
+              </h3>
+              <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                <T>Review this action before Ditto runs it in</T>{" "}
+                {spec().appName}
+                <Show when={spec().account}> · {spec().account}</Show>.
+              </p>
+
+              <Show when={spec().target}>
+                {(target) => (
+                  <div class="mt-3 min-w-0 max-w-full rounded-md border border-border bg-muted/40 px-3 py-2">
+                    <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                      <span>
+                        <T>Target</T>
+                      </span>
+                      <span>
+                        <Show
+                          when={target().kind === "folder"}
+                          fallback={
+                            <Show
+                              when={target().kind === "file"}
+                              fallback={<T>File or folder</T>}
+                            >
+                              <T>File</T>
+                            </Show>
+                          }
+                        >
+                          <T>Folder</T>
+                        </Show>
+                      </span>
+                    </div>
+                    <p class="mt-0.5 truncate text-sm font-medium">
+                      {target().name || target().id}
+                    </p>
+                    <Show when={target().name}>
+                      <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                        {target().id}
+                      </p>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
+              <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  <T>Result</T>
+                  <T>Review exact arguments</T>
                 </summary>
-                <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                  {resultJSON()}
+                <pre
+                  tabindex="0"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {argumentsJSON()}
                 </pre>
               </details>
-            </Show>
+              <p class="mt-2 text-xs text-muted-foreground">
+                <T>The action will run only if you tap Approve.</T>
+              </p>
+
+              <Show when={state() === "failed" || state() === "error"}>
+                <p
+                  class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
+                  role="alert"
+                >
+                  {errorMessage() || serverState()?.error}
+                </p>
+              </Show>
+
+              <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+                <Show
+                  when={
+                    state() === "pending" ||
+                    state() === "approving" ||
+                    state() === "denying" ||
+                    state() === "error"
+                  }
+                  fallback={
+                    <Show
+                      when={state() !== "unconfirmed"}
+                      fallback={
+                        <div class="flex flex-col items-start gap-2">
+                          <p
+                            class="text-sm text-muted-foreground"
+                            role="status"
+                          >
+                            {t(
+                              msg(
+                                "Approved, but Ditto couldn't check whether it finished. It will not run again."
+                              )
+                            )}
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void serverQuery.refetch()}
+                          >
+                            <T>Check again</T>
+                          </Button>
+                        </div>
+                      }
+                    >
+                      <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                        <Check size={14} />
+                        <Show
+                          when={state() === "approved"}
+                          fallback={
+                            state() === "denied" ? (
+                              <T>Rejected — nothing was changed</T>
+                            ) : state() === "expired" ? (
+                              <T>Expired — nothing was changed</T>
+                            ) : (
+                              <T>Action failed and was not retried</T>
+                            )
+                          }
+                        >
+                          <T>Approved and completed</T>
+                        </Show>
+                      </span>
+                    </Show>
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => void runDecision("approve")}
+                    disabled={state() === "approving" || state() === "denying"}
+                  >
+                    <Show
+                      when={state() === "approving"}
+                      fallback={<T>Approve</T>}
+                    >
+                      <Loader2 size={14} class="animate-spin" /> <T>Running…</T>
+                    </Show>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void runDecision("deny")}
+                    disabled={state() === "approving" || state() === "denying"}
+                  >
+                    <Show
+                      when={state() === "denying"}
+                      fallback={
+                        <>
+                          <X size={14} /> <T>Reject</T>
+                        </>
+                      }
+                    >
+                      <Loader2 size={14} class="animate-spin" />
+                    </Show>
+                  </Button>
+                </Show>
+              </div>
+
+              <Show when={state() === "approved" && resultJSON()}>
+                <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
+                  <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                    <T>Result</T>
+                  </summary>
+                  <pre
+                    tabindex="0"
+                    class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {resultJSON()}
+                  </pre>
+                </details>
+              </Show>
+            </div>
           </div>
+          {standingBar()}
         </div>
-      </div>
+      </Show>
     )
   }
 }

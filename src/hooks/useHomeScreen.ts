@@ -75,6 +75,25 @@ const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
 
+export interface LocalComputerFocusTarget {
+  x?: number
+  y?: number
+  frameWidth?: number
+  frameHeight?: number
+  label?: string
+  approvalId?: string
+}
+
+export interface RequestedLocalComputer {
+  computerId: string
+  computerName?: string
+  focusTarget?: LocalComputerFocusTarget
+}
+
+const [requestedLocalComputer, setRequestedLocalComputer] = createSignal<
+  RequestedLocalComputer | undefined
+>(undefined)
+
 const NON_TEXT_INPUT_TYPES = new Set([
   "button",
   "checkbox",
@@ -219,6 +238,7 @@ const applyRequestedBrowserSession = (
       isDesktopBrowserSession(session)
     if (alreadyOpenSameDesktop) return
     requestedBrowserSessionFreshFlag = freshTicket
+    setRequestedLocalComputer(undefined)
     setRequestedBrowserSession((prev) =>
       prev &&
       prev.id === session.id &&
@@ -236,7 +256,26 @@ const clearRequestedBrowserSession = () => {
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
 }
+const clearRequestedLocalComputer = () => {
+  setRequestedLocalComputer(undefined)
+}
+const requestLocalComputerLiveView = (target: RequestedLocalComputer) => {
+  if (!target.computerId?.trim()) return
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+  setRequestedLocalComputer({
+    computerId: target.computerId.trim(),
+    computerName: target.computerName?.trim() || undefined,
+    focusTarget: target.focusTarget,
+  })
+  setBrowserAutoOpenSuppressed(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
+  setBrowserOpen(true)
+}
 const requestBrowser = (session?: BrowserSession) => {
+  setRequestedLocalComputer(undefined)
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
   browserAutoMinimized = false
@@ -251,6 +290,7 @@ const closeBrowser = () => {
   setBrowserMinimizedSignal(false)
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
+  setRequestedLocalComputer(undefined)
   setBrowserAutoOpenSuppressed(true)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
@@ -427,6 +467,8 @@ export interface ActiveSubjectData {
   name: string
   description?: string | null
   pairCount?: number
+  /** The viewer's hidden/locked mark, when the list knew it. */
+  privacy?: "hidden" | "locked"
 }
 
 const [activeSubjectData, setActiveSubjectData] =
@@ -485,17 +527,20 @@ export type SettingsSurfaceTab =
   | "workflows"
   | "archived"
   | "ditto-code"
+  | "local-computer"
   | "models"
   | "voice"
   | "storage"
   | "mcp"
   | "ditto-mcp"
   | "security"
+  | "approvals"
   | "security-keys"
   | "secrets"
   | "consoles"
   | "import"
   | "passport"
+  | "teleport"
   | "dev"
   | "about"
   | "danger"
@@ -521,17 +566,20 @@ export const normalizeSettingsSurfaceTab = (
     case "workflows":
     case "archived":
     case "ditto-code":
+    case "local-computer":
     case "models":
     case "voice":
     case "storage":
     case "mcp":
     case "ditto-mcp":
     case "security":
+    case "approvals":
     case "security-keys":
     case "secrets":
     case "consoles":
     case "import":
     case "passport":
+    case "teleport":
     case "dev":
     case "about":
     case "danger":
@@ -582,9 +630,10 @@ export const normalizeSettingsSurfaceTab = (
     case "hippius":
     case "private-storage":
       return "storage"
-    // Teleport became a section of the Ditto Code page (DITTO-2124).
-    case "teleport":
-      return "ditto-code"
+    case "this-computer":
+    case "on-this-computer":
+    case "desktop":
+      return "local-computer"
     // "MCP servers & tools" split in two (DITTO-2524): /settings/mcp keeps the
     // third-party servers Ditto uses; connecting Ditto into Claude, Codex,
     // Cursor and the rest, with the personal MCP keys, is its own page.
@@ -618,7 +667,9 @@ const getLastSettingsTab = (): SettingsSurfaceTab => {
     const stored = normalizeSettingsSurfaceTab(
       localStorage.getItem(SETTINGS_LAST_TAB_KEY)
     )
-    if (stored && isSettingsTab(stored)) return stored
+    if (stored && isSettingsTab(stored)) {
+      return stored
+    }
   } catch {
     // localStorage not available
   }
@@ -745,6 +796,9 @@ export {
   requestedBrowserSession,
   consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,
+  requestedLocalComputer,
+  requestLocalComputerLiveView,
+  clearRequestedLocalComputer,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,

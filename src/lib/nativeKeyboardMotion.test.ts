@@ -10,6 +10,7 @@ vi.mock("./platform", () => ({
 vi.mock("./systemBars", () => ({
   setAndroidKeyboardMotionEnabled: mocks.setEnabled,
 }))
+import { setAndroidRenderingStabilityEnabled } from "./androidRenderingStability"
 import {
   installNativeKeyboardMotion,
   NATIVE_KEYBOARD_MOTION_EVENT,
@@ -69,6 +70,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  setAndroidRenderingStabilityEnabled(false)
   dispose?.()
   dispose = undefined
   delete window.__dittoKeyboardMotion
@@ -140,5 +142,53 @@ describe("native keyboard timeline ownership", () => {
     expect(
       document.documentElement.style.getPropertyValue("--keyboard-height")
     ).toBe("300px")
+  })
+
+  it("releases stale Android fixed keyboard geometry on orientation change when stability flag is on", () => {
+    mocks.android = true
+    setAndroidRenderingStabilityEnabled(true)
+    document.body.className = "platform-native platform-android"
+    document.querySelector<HTMLElement>("#composer")!.focus()
+    dispose = installNativeKeyboardMotion()
+    send(0)
+    expect(document.body.classList.contains("native-keyboard-motion")).toBe(
+      true
+    )
+    expect(
+      document.documentElement.style.getPropertyValue(
+        "--native-keyboard-height"
+      )
+    ).toBe("508px")
+
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 844,
+    })
+    window.dispatchEvent(new Event("orientationchange"))
+
+    expectReleased()
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(false)
+    expect(window.__dittoKeyboardMotion).toBeUndefined()
+  })
+
+  it("releases Android keyboard ownership when tapping outside a hidden composer under stability flag", () => {
+    mocks.android = true
+    setAndroidRenderingStabilityEnabled(true)
+    document.body.className = "platform-native platform-android"
+    const region = document.querySelector<HTMLElement>(
+      ".mobile-command-region"
+    )!
+    document.querySelector<HTMLElement>("#composer")!.focus()
+    dispose = installNativeKeyboardMotion()
+    send(0)
+    expect(document.body.classList.contains("kb-open")).toBe(true)
+
+    region.classList.add("is-composer-hidden")
+    const shell = document.querySelector<HTMLElement>(".product-shell")!
+    shell.dispatchEvent(new Event("pointerdown", { bubbles: true }))
+
+    expectReleased()
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(false)
+    expect(window.__dittoKeyboardMotion).toBeUndefined()
   })
 })

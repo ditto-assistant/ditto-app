@@ -298,6 +298,77 @@ test("discord: attachment contentType, long filename extension preservation, err
   assert.ok(badPercent.filename.endsWith(".txt"))
 })
 
+test("discord: relayed send with staged image cleans temp dir and echoes message.created to ChannelRuntime emit", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-relay-"))
+  const bin = path.join(root, "bin")
+  const stateDir = path.join(root, "state")
+  fs.mkdirSync(bin)
+  const peer = path.join(__dirname, "fixtures/channel-sidecar.cjs")
+  fs.writeFileSync(
+    path.join(bin, "ditto-discord-sidecar"),
+    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=discord\nexec ${quote(process.execPath)} ${quote(peer)} "$@"\n`,
+    { mode: 0o700 }
+  )
+  const events = []
+  const originalFetch = globalThis.fetch
+  const imagePayload = Buffer.from("\x89PNG\r\n\x1a\nrelayed-image")
+  const transferId = randomUUID()
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith(`/api/v5/desktop/channels/attachments/${transferId}`)) {
+      return new Response(imagePayload, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" },
+      })
+    }
+    return new Response("not found", { status: 404 })
+  }
+  const host = new ChannelRuntime({
+    home: stateDir,
+    binaryDir: bin,
+    allowLocal: true,
+    emit: (e) => events.push(e),
+  })
+  t.after(async () => {
+    globalThis.fetch = originalFetch
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  host.relay.base = "http://127.0.0.1:8080"
+  host.relay.token = "relay-token"
+  const actionId = randomUUID()
+  const result = await host.relay.dispatch(
+    "discord",
+    "send_message",
+    {
+      accountId: "discord-fixture",
+      channelId: "fixture-chat",
+      content: "from mobile",
+      actionId,
+      attachments: [
+        {
+          id: transferId,
+          name: "mobile.png",
+          contentType: "image/png",
+          size: imagePayload.byteLength,
+        },
+      ],
+    },
+    randomUUID()
+  )
+  assert.equal(result.sent, true)
+  assert.equal(result.message.attachments.length, 1)
+  assert.equal(result.message.attachments[0].filename, "mobile.png")
+  assert.equal(result.message.attachments[0].size, imagePayload.byteLength)
+
+  const remaining = fs.readdirSync(stateDir).filter(entry => entry.startsWith(".upload-"))
+  assert.equal(remaining.length, 0, "staged upload temp dir must be cleaned up after relayed send")
+
+  const created = events.filter(e => e.event === "message.created" && e.data?.id === result.message.id)
+  assert.ok(created.length >= 1, "relayed send must emit message.created to desktop listeners")
+  assert.equal(created[created.length - 1].data.attachments[0].filename, "mobile.png")
+})
+
 test("Google Messages requires explicit on-demand sidecar configuration (no bundled AGPL binary)", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
   const host = new ChannelRuntime({ home: root, binaryDir: root })

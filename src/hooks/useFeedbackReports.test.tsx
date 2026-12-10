@@ -3,13 +3,16 @@ import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import {
   focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FeedbackReport, FeedbackReportSpec } from "@/api/feedbackReports"
+import { DittoHTTPError } from "@/types/errors"
 import {
   useCreateFeedbackReport,
+  useFeedbackMessages,
   useFeedbackReport,
   useFeedbackReportByToolCall,
   useFeedbackReports,
@@ -21,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   createFeedbackReport: vi.fn(),
   getFeedbackReportByToolCall: vi.fn(),
   getFeedbackReport: vi.fn(),
+  listFeedbackMessages: vi.fn(),
   listFeedbackReports: vi.fn(),
   getFeedbackSummary: vi.fn(),
 }))
@@ -29,6 +33,7 @@ vi.mock("@/api/feedbackReports", () => ({
   createFeedbackReport: mocks.createFeedbackReport,
   getFeedbackReportByToolCall: mocks.getFeedbackReportByToolCall,
   getFeedbackReport: mocks.getFeedbackReport,
+  listFeedbackMessages: mocks.listFeedbackMessages,
   listFeedbackReports: mocks.listFeedbackReports,
   getFeedbackSummary: mocks.getFeedbackSummary,
 }))
@@ -221,5 +226,77 @@ describe("feedback report query cache", () => {
     focusManager.setFocused(true)
     await vi.advanceTimersByTimeAsync(10)
     expect(mocks.getFeedbackReport.mock.calls.length).toBe(before)
+  })
+
+  it("stops polling and refetching a 404 report on interval, focus, reconnect, and remount", async () => {
+    vi.useFakeTimers()
+    focusManager.setFocused(true)
+    onlineManager.setOnline(true)
+    mocks.getFeedbackReport.mockReset()
+    mocks.getFeedbackReport.mockRejectedValue(
+      new DittoHTTPError(404, "feedback report not found")
+    )
+    const Harness = () => {
+      const detail = useFeedbackReport(() => "missing-draft")
+      return (
+        <span>
+          {detail.isSuccess && detail.data === null ? "missing" : "loading"}
+        </span>
+      )
+    }
+    const first = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(first.container.textContent).toBe("missing")
+    expect(mocks.getFeedbackReport).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(180_010)
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(mocks.getFeedbackReport).toHaveBeenCalledTimes(1)
+
+    first.unmount()
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(mocks.getFeedbackReport).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not retry or focus-refetch feedback messages after a 404", async () => {
+    vi.useFakeTimers()
+    focusManager.setFocused(true)
+    const retryQueryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 10 } },
+    })
+    mocks.listFeedbackMessages.mockReset()
+    mocks.listFeedbackMessages.mockRejectedValue(
+      new DittoHTTPError(404, "feedback report not found")
+    )
+    const Harness = () => {
+      const messages = useFeedbackMessages(() => "missing-draft")
+      return <span>{messages.isError ? "missing" : "loading"}</span>
+    }
+    const view = render(() => (
+      <QueryClientProvider client={retryQueryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(view.container.textContent).toBe("missing")
+    expect(mocks.listFeedbackMessages).toHaveBeenCalledTimes(1)
+
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(mocks.listFeedbackMessages).toHaveBeenCalledTimes(1)
   })
 })

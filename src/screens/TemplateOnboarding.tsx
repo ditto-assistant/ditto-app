@@ -26,11 +26,13 @@ import {
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   useOnboardingJourney,
   useOnboardingMutations,
@@ -42,6 +44,7 @@ import {
 } from "@/lib/onboardingIntent"
 import { getErrorMessage } from "@/types/errors"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import { bindDesktopComposioConnection } from "@/lib/desktopComposioConnect"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
@@ -129,6 +132,9 @@ export default function TemplateOnboarding(
   const journey = useOnboardingJourney(journeyId)
   const mutations = useOnboardingMutations()
   const connect = useConnectComposioApp()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const oauthTimers = new Set<number>()
 
   // Guard empty queries while tracking the reconciled data fields directly.
@@ -214,7 +220,14 @@ export default function TemplateOnboarding(
   }
 
   const startConnection = (slug: string, label: string) => {
-    const popup = openComposioConnectPopup(slug)
+    const popup = openComposioConnectPopup(slug, {
+      useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+      onDesktopOpenFailed: () => {
+        toast.error(
+          `Couldn't open your browser to connect ${label}. Try again.`
+        )
+      },
+    })
     if (!popup) {
       toast.error(`Allow pop-ups to connect ${label}.`)
       return
@@ -222,6 +235,7 @@ export default function TemplateOnboarding(
     void connect
       .mutate({ slug })
       .then(({ redirectUrl, connectedAccountId }) => {
+        bindDesktopComposioConnection(popup, connectedAccountId)
         popup.location.href = redirectUrl
         const timer = window.setInterval(() => {
           if (!popup.closed) return

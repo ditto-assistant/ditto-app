@@ -35,9 +35,6 @@ const tabsByCapabilityPath = new Map<string, SettingsSurfaceTab>(
     [`/customize/${tab}`, tab] as const,
   ])
 )
-// Teleport became a section of Ditto Code (DITTO-2124).
-for (const prefix of ["/connections", "/ai", "/customize", "/settings"])
-  tabsByCapabilityPath.set(`${prefix}/teleport`, "ditto-code")
 
 export function tabForCapabilityLink(
   path: string | undefined

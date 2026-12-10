@@ -1,7 +1,13 @@
 import { ChevronLeft } from "lucide-solid"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import {
+  FLAG_ANDROID_RENDERING_STABILITY,
+  FLAG_FOLD_THREADS,
+  FLAG_LOCAL_COMPUTERS,
+} from "@/api/features"
+import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
+import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
@@ -31,6 +37,10 @@ import {
 } from "@/components/notifications/notificationList"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  ExternalChatAvatar,
+  externalChatAvatarSource,
+} from "./ExternalChatAvatar"
 import { GroupMeAvatar } from "./GroupMeAvatar"
 import MobileAgentMenu from "@/components/shell/MobileAgentMenu"
 import MobileAppMenu from "@/components/shell/MobileAppMenu"
@@ -47,6 +57,7 @@ import { useShellChrome } from "@/components/onboarding/conversationalOnboarding
 import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
+import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   agentTasksView,
@@ -109,6 +120,11 @@ import { DESKTOP_MEDIA_QUERY, panelShowsChats } from "@/lib/shell"
 import { isMobileHomePath } from "@/lib/viewRoutes"
 export { isMobileHomePath }
 import {
+  loadDesktopSidebarCollapsed,
+  setDesktopSidebarCollapsedState,
+  sidebarUrlOverride,
+} from "@/lib/appPageRoutes"
+import {
   clampDesktopSidebarWidth,
   DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP,
   DESKTOP_SIDEBAR_KEYBOARD_STEP,
@@ -128,24 +144,6 @@ const MOBILE_SIDEBAR_EDGE_WIDTH = 24
 const MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
 const MOBILE_SIDEBAR_GESTURE_SLOP = 8
 const MOBILE_SIDEBAR_OPEN_THRESHOLD = 48
-const DESKTOP_SIDEBAR_STORAGE_KEY = "ditto.v2.desktopSidebarCollapsed"
-
-function loadDesktopSidebarCollapsed(): boolean {
-  if (typeof window === "undefined") return false
-  try {
-    return window.localStorage.getItem(DESKTOP_SIDEBAR_STORAGE_KEY) === "true"
-  } catch {
-    return false
-  }
-}
-
-function persistDesktopSidebarCollapsed(collapsed: boolean): void {
-  try {
-    window.localStorage.setItem(DESKTOP_SIDEBAR_STORAGE_KEY, String(collapsed))
-  } catch {
-    // A blocked localStorage only makes the preference session-scoped.
-  }
-}
 
 type SidebarTouchOpenGesture = {
   identifier: number
@@ -177,6 +175,9 @@ const DesktopChatSync = lazy(() =>
     default: module.DesktopChatSync,
   }))
 )
+const DockedLocalBrowser = lazy(
+  () => import("@/components/desktop/DockedLocalBrowser")
+)
 
 interface ShellProps {
   /**
@@ -192,9 +193,31 @@ export default function Shell(props: ShellProps) {
   const { isPWA } = getPlatformInfo()
   const t = useT()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
+  const showDockedLocalBrowser = () =>
+    localComputersEnabled() &&
+    isDesktop() &&
+    Boolean(window.dittoDesktop?.localBrowser?.dockOpen) &&
+    dockedBrowserOpen()
+  const initialDesktopSidebarCollapsed = (() => {
+    const urlState = untrack(sidebarUrlOverride)
+    if (urlState === "open") return false
+    if (urlState === "closed") return true
+    return loadDesktopSidebarCollapsed()
+  })()
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
-    loadDesktopSidebarCollapsed()
+    initialDesktopSidebarCollapsed
   )
+  createEffect(desktopSidebarCollapsed, (collapsed) => {
+    setDesktopSidebarCollapsedState(collapsed, {
+      persist: false,
+      fromUrl: true,
+    })
+  })
+  createEffect(sidebarUrlOverride, (urlState) => {
+    if (urlState === "open") setDesktopSidebarCollapsed(false)
+    else if (urlState === "closed") setDesktopSidebarCollapsed(true)
+  })
   // `null` keeps the approved 248px sidebar default; a
   // number pins the grid track to the width the user dragged to.
   const [desktopSidebarWidth, setDesktopSidebarWidth] = createSignal<
@@ -253,6 +276,7 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  useChatAppsPrefsSync()
   const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(
@@ -357,7 +381,7 @@ export default function Shell(props: ShellProps) {
     if (isDesktop()) {
       if (desktopSidebarCollapsed()) {
         setDesktopSidebarCollapsed(false)
-        persistDesktopSidebarCollapsed(false)
+        setDesktopSidebarCollapsedState(false)
       }
       queueMicrotask(() => {
         const target = shellRef?.querySelector<HTMLElement>(
@@ -472,7 +496,7 @@ export default function Shell(props: ShellProps) {
     // The column-reverse feed keeps its bottom (or the reader's anchor)
     // through the width change by itself.
     setDesktopSidebarCollapsed(collapsed)
-    persistDesktopSidebarCollapsed(collapsed)
+    setDesktopSidebarCollapsedState(collapsed)
     queueMicrotask(() => {
       if (collapsed !== desktopSidebarCollapsed()) return
       // The toggle does not move, so focus simply stays on it.
@@ -804,7 +828,11 @@ export default function Shell(props: ShellProps) {
   if (typeof window !== "undefined") {
     const isAppDrillProviderAvailable = (provider: string): boolean => {
       const target = normalizeChatSidebarProvider(provider)
-      if (target === "discord" && window.dittoDesktop?.channels) return true
+      if (
+        (target === "discord" || target === "googlemessages") &&
+        window.dittoDesktop?.channels
+      )
+        return true
       const providers = sidebarCounts?.()?.providers
       if (!providers) return true
       return providers.some(
@@ -1034,6 +1062,12 @@ export default function Shell(props: ShellProps) {
     },
     { ignoreInputs: false }
   )
+  const androidRenderingStability = useFeature(FLAG_ANDROID_RENDERING_STABILITY)
+  createEffect(androidRenderingStability, (enabled) => {
+    setAndroidRenderingStabilityEnabled(enabled)
+  })
+  onCleanup(() => setAndroidRenderingStabilityEnabled(false))
+
   onSettled(() => {
     const disposeKeyboardMotion = isNativePlatform()
       ? installNativeKeyboardMotion()
@@ -1207,6 +1241,11 @@ export default function Shell(props: ShellProps) {
 
         <div
           class="shell-stage"
+          style={
+            showDockedLocalBrowser()
+              ? { "padding-right": `${dockedBrowserWidth()}px` }
+              : undefined
+          }
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -1260,6 +1299,11 @@ export default function Shell(props: ShellProps) {
       </Show>
       <Show when={moveAgentTarget()}>
         <MoveAgentModalHost />
+      </Show>
+      <Show when={showDockedLocalBrowser()}>
+        <Loading fallback={null}>
+          <DockedLocalBrowser />
+        </Loading>
       </Show>
     </ShellNavigationContext>
   )
@@ -1622,6 +1666,81 @@ function ShellHeader(props: {
       }
     }
   )
+  // On mobile, attached header drawers (Chat details and Notifications) hang
+  // directly below the bar. Keep their max-height 12px above a bottom-docked
+  // composer so they do not overlap the input on short or keyboard-open screens.
+  createEffect(
+    () => !props.isDesktop && (contextMounted() || notificationsPopoverOpen()),
+    (active) => {
+      const header = headerRef
+      if (!active || !header) return
+      let frame = 0
+      let observed: Element | null = null
+      const resize =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => schedule())
+      resize?.observe(header)
+      const measure = () => {
+        frame = 0
+        const composer = document.querySelector(".composer-shell-root")
+        if (composer !== observed) {
+          if (observed) resize?.unobserve(observed)
+          if (composer) resize?.observe(composer)
+          observed = composer
+        }
+        const visualViewport = window.visualViewport
+        const viewportTop = visualViewport?.offsetTop ?? 0
+        const viewportBottom =
+          viewportTop + (visualViewport?.height ?? window.innerHeight)
+        const headerBox = header.getBoundingClientRect()
+        const drawerTop = Math.max(0, headerBox.bottom - 5)
+        const box = composer?.getBoundingClientRect()
+        const bottomDocked = !!box && viewportBottom - box.bottom < 160
+        const overlaps =
+          bottomDocked && box.bottom > viewportTop && box.top < viewportBottom
+        const limit = overlaps
+          ? Math.max(box.top, viewportTop) - 12
+          : viewportBottom - 12
+        header.style.setProperty(
+          "--app-header-drawer-max-height",
+          `${Math.max(0, Math.round(limit - drawerTop))}px`
+        )
+      }
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(measure)
+      }
+      const addsComposer = (records: MutationRecord[]) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches(".composer-shell-root") ||
+                node.querySelector(".composer-shell-root"))
+            )
+              return true
+        return false
+      }
+      const mutations = new MutationObserver((records) => {
+        if (observed ? !observed.isConnected : addsComposer(records)) schedule()
+      })
+      mutations.observe(document.body, { childList: true, subtree: true })
+      const visual = window.visualViewport
+      window.addEventListener("resize", schedule)
+      visual?.addEventListener("resize", schedule)
+      visual?.addEventListener("scroll", schedule)
+      measure()
+      return () => {
+        cancelAnimationFrame(frame)
+        mutations.disconnect()
+        resize?.disconnect()
+        window.removeEventListener("resize", schedule)
+        visual?.removeEventListener("resize", schedule)
+        visual?.removeEventListener("scroll", schedule)
+        header.style.removeProperty("--app-header-drawer-max-height")
+      }
+    }
+  )
   createEffect(notificationsPopoverOpen, (open) => {
     if (!open || !contextDrawerOpen()) return
     // Keep a dirty file editor mounted until its existing leave guard agrees.
@@ -1812,23 +1931,39 @@ function ShellHeader(props: {
             </Show>
           }
         >
-          {(session) => (
-            <Show
-              when={session().metadata?.provider?.toLowerCase() === "groupme"}
-              fallback={
-                <ConnectorLogo
-                  logoKey={session().metadata?.logoKey}
-                  provider={session().metadata?.provider}
-                  size={24}
+          {(session) => {
+            const provider = session().metadata?.provider?.toLowerCase()
+            const discordAvatar =
+              provider === "discord"
+                ? externalChatAvatarSource(session())
+                : undefined
+            return (
+              <Show
+                when={provider === "groupme"}
+                fallback={
+                  <Show
+                    when={discordAvatar?.photo ? discordAvatar : undefined}
+                    fallback={
+                      <ConnectorLogo
+                        logoKey={session().metadata?.logoKey}
+                        provider={session().metadata?.provider}
+                        size={24}
+                      />
+                    }
+                  >
+                    {(source) => (
+                      <ExternalChatAvatar source={source()} size={24} />
+                    )}
+                  </Show>
+                }
+              >
+                <GroupMeAvatar
+                  source={session().metadata?.avatarUrl}
+                  title={session().title ?? "GroupMe"}
                 />
-              }
-            >
-              <GroupMeAvatar
-                source={session().metadata?.avatarUrl}
-                title={session().title ?? "GroupMe"}
-              />
-            </Show>
-          )}
+              </Show>
+            )
+          }}
         </Show>
       </span>
     </Show>
@@ -1975,7 +2110,15 @@ function ShellHeader(props: {
                     fallback={
                       <>
                         <span class="studio-header-title">{headerTitle()}</span>
-                        <Show when={localHeaderSession()}>
+                        <Show
+                          when={
+                            localHeaderSession() &&
+                            localHeaderSession()?.metadata?.provider !==
+                              "discord" &&
+                            localHeaderSession()?.metadata?.provider !==
+                              "googlemessages"
+                          }
+                        >
                           <span class="ditto-local-badge">Local</span>
                         </Show>
                       </>
@@ -2007,7 +2150,14 @@ function ShellHeader(props: {
               >
                 {titleLogo()}
                 <span class="studio-header-title">{headerTitle()}</span>
-                <Show when={localHeaderSession()}>
+                <Show
+                  when={
+                    localHeaderSession() &&
+                    localHeaderSession()?.metadata?.provider !== "discord" &&
+                    localHeaderSession()?.metadata?.provider !==
+                      "googlemessages"
+                  }
+                >
                   <span class="ditto-local-badge">Local</span>
                 </Show>
               </button>

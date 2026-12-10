@@ -8,17 +8,22 @@
 
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import {
+  focusManager,
   onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
-import { createSignal, flush, snapshot } from "solid-js"
+import { createRenderEffect, createSignal, flush, snapshot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessage, ConnectorMessagesPage } from "@/api/connectors"
-import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import {
+  type ConnectorSurfaceDecision,
+  mergeConnectorMessagePages,
+} from "@/lib/connectorChat"
 import { toast } from "@/lib/toast"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { DittoHTTPError } from "@/types/errors"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
   publishChatSocketCapabilities,
@@ -27,13 +32,15 @@ import {
 
 const mocks = vi.hoisted(() => ({
   currentUID: "u1",
-  groupMeSyncEnabled: true,
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
   editConnectorMessage: vi.fn(),
-  listConnectorReactionOptions: vi.fn(() =>
+  listConnectorReactionOptions: vi.fn<() => Promise<unknown>>(() =>
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
+  ),
+  listConnectorParticipants: vi.fn<() => Promise<unknown>>(() =>
+    Promise.resolve({ ok: [] })
   ),
   syncConnection: vi.fn(),
   loadGroupMePage: vi.fn(),
@@ -48,6 +55,7 @@ vi.mock("@/api/connectors", () => ({
   reactToConnectorMessage: mocks.reactToConnectorMessage,
   editConnectorMessage: mocks.editConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
+  listConnectorParticipants: mocks.listConnectorParticipants,
   syncConnection: mocks.syncConnection,
   loadGroupMePage: mocks.loadGroupMePage,
 }))
@@ -61,10 +69,6 @@ vi.mock("@/hooks/useAuth", () => ({
       return auth.principal
     },
   }),
-}))
-
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.groupMeSyncEnabled,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -87,6 +91,7 @@ import {
   connectorMessagesRecoveryInterval,
   optimisticConnectorReactions,
   useConnectorMessages,
+  useConnectorParticipants,
   useConnectorAutoSync,
   useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
@@ -112,7 +117,6 @@ describe("useConnectorAutoSync", () => {
       .mockImplementation(() => (visible ? "visible" : "hidden"))
     const queryClient = new QueryClient()
     mocks.connectionsPending = false
-    mocks.groupMeSyncEnabled = true
     mocks.connections = [
       {
         id: "groupme-activity",
@@ -154,47 +158,6 @@ describe("useConnectorAutoSync", () => {
     await tick()
     expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
-    hook.cleanup()
-    visibility.mockRestore()
-    queryClient.clear()
-  })
-
-  it("keeps foreground GroupMe refresh disabled when the cache flag is off", async () => {
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("visible")
-    const queryClient = new QueryClient()
-    mocks.connectionsPending = false
-    mocks.groupMeSyncEnabled = false
-    mocks.connections = [
-      {
-        id: "groupme-disabled",
-        provider: "groupme",
-        status: "active",
-        lastSyncedAt: null,
-      },
-    ]
-    mocks.syncConnection.mockReset()
-    mocks.loadGroupMePage.mockReset()
-    const wrapper = (props: { children: JSX.Element }) => (
-      <QueryClientProvider client={queryClient}>
-        {props.children}
-      </QueryClientProvider>
-    )
-    const hook = renderHook(
-      () =>
-        useConnectorAutoSync(
-          () =>
-            ({
-              id: "groupme-activity-disabled",
-              metadata: { provider: "GroupMe" },
-            }) as never
-        ),
-      { wrapper }
-    )
-    await tick()
-    expect(mocks.syncConnection).not.toHaveBeenCalled()
-    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
     hook.cleanup()
     visibility.mockRestore()
     queryClient.clear()
@@ -1120,6 +1083,67 @@ describe("connector message list is derived once per change", () => {
     expect(both.result.full.decision()).toBe(both.result.decision())
   })
 
+  it("keeps the settled branch through a cache reset of the same thread (DITTO-3700)", async () => {
+    // resetQueries empties the entry and reports pending. Answering "pending"
+    // made ChatFeed swap the native surface for its skeleton — a remount that
+    // dropped composer focus — although the reset said nothing new about
+    // which surface the thread gets.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const seen: ConnectorSurfaceDecision[] = []
+    const { result } = renderHook(
+      () => {
+        const decision = useConnectorSurfaceDecision(() => "thread-A")
+        createRenderEffect(decision, (value) => {
+          seen.push(value)
+        })
+        return decision
+      },
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+    seen.length = 0
+
+    let resolveRefetch!: (value: { ok: ConnectorMessagesPage }) => void
+    mocks.listConnectorMessages.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRefetch = resolve
+      })
+    )
+    const reset = queryClient.resetQueries({
+      queryKey: ["connector-messages", "u1", "thread-A"],
+    })
+    flush()
+    await tick()
+    expect(
+      queryClient.getQueryState(["connector-messages", "u1", "thread-A"])
+        ?.status
+    ).toBe("pending")
+    expect(result()).toBe("native")
+
+    resolveRefetch({ ok: page(["m1", "m2"]) })
+    await reset
+    flush()
+    expect(result()).toBe("native")
+    // Neither the reset nor the refill changed the answer, so nothing that
+    // branches on it re-ran.
+    expect(seen).toEqual([])
+  })
+
+  it("still adopts an authoritative answer after a reset", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-A"),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+    // The thread really is empty now: the refetch settles and decides.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    await queryClient.resetQueries({
+      queryKey: ["connector-messages", "u1", "thread-A"],
+    })
+    await waitFor(() => expect(result()).toBe("legacy"))
+  })
+
   it("stays pending with no session, so a disabled connector path is inert", async () => {
     // What ChatFeed sees when the connectors flag is off: the shared query is
     // disabled, so this must report "pending" exactly as the old full hook did
@@ -1368,5 +1392,206 @@ describe("connector message reactions never leak across shifted messages", () =>
       ["215375", ["❤️:1:me"]],
     ])
     cleanup()
+  })
+
+  it("does not retry or focus-refetch reaction options or participants after a 422 inactive connection error", async () => {
+    vi.useFakeTimers()
+    const retryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 50 } },
+    })
+    const retryWrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={retryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    focusManager.setFocused(true)
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    mocks.listConnectorReactionOptions.mockReset().mockResolvedValue({
+      err: new DittoHTTPError(
+        422,
+        "chatconnect: the googlemessages connection is not active"
+      ),
+    })
+    mocks.listConnectorParticipants.mockReset().mockResolvedValue({
+      err: new DittoHTTPError(
+        422,
+        "chatconnect: the googlemessages connection is not active"
+      ),
+    })
+
+    const { cleanup } = renderHook(
+      () => {
+        useConnectorMessages(() => "external:googlemessages-192-523c385d")
+        useConnectorParticipants(
+          () => "external:googlemessages-192-523c385d",
+          () => true
+        )
+      },
+      { wrapper: retryWrapper }
+    )
+    try {
+      await vi.advanceTimersByTimeAsync(250)
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalledTimes(1)
+      expect(mocks.listConnectorParticipants).toHaveBeenCalledTimes(1)
+
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await vi.advanceTimersByTimeAsync(250)
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalledTimes(1)
+      expect(mocks.listConnectorParticipants).toHaveBeenCalledTimes(1)
+    } finally {
+      focusManager.setFocused(undefined)
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
+  it("still retries transient 500 errors for reaction options", async () => {
+    vi.useFakeTimers()
+    const retryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 50 } },
+    })
+    const retryWrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={retryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    mocks.listConnectorReactionOptions
+      .mockReset()
+      .mockResolvedValueOnce({ err: new DittoHTTPError(500, "temporary") })
+      .mockResolvedValueOnce({
+        ok: {
+          reactions: [{ emoji: "👍", title: "Thumbs up" }],
+          customAllowed: false,
+        },
+      })
+
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "external:slack-retry-500"),
+      { wrapper: retryWrapper }
+    )
+    try {
+      await vi.advanceTimersByTimeAsync(150)
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalledTimes(2)
+      expect(result.reactionOptions().reactions).toHaveLength(1)
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
+  it("ignores CancelledError when overlapping invalidations cancel fetchOlder and still propagates real errors for retry", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const msgNew = makeMessage(2, {
+      id: "m-new",
+      messageId: "m-new",
+      text: "newest",
+      sentAt: "2026-12-09T10:29:00Z",
+    })
+    const msgOld = makeMessage(1, {
+      id: "m-old",
+      messageId: "m-old",
+      text: "older",
+      sentAt: "2026-12-09T10:20:00Z",
+    })
+
+    const page1: ConnectorMessagesPage = {
+      messages: [msgNew],
+      hasMore: true,
+      nextCursor: "older-cursor",
+    }
+    const page2: ConnectorMessagesPage = {
+      messages: [msgOld],
+      hasMore: false,
+      nextCursor: "",
+    }
+
+    let resolveOlder1!: (val: { ok: ConnectorMessagesPage }) => void
+    let resolveHead2!: (val: { ok: ConnectorMessagesPage }) => void
+    let resolveHead3!: (val: { ok: ConnectorMessagesPage }) => void
+    let headCalls = 0
+    let olderCalls = 0
+
+    mocks.listConnectorMessages
+      .mockReset()
+      .mockImplementation(
+        (_sessionID: string, options?: { limit?: number; cursor?: string }) => {
+          if (options?.cursor === "older-cursor") {
+            olderCalls += 1
+            if (olderCalls === 1) {
+              return new Promise((resolve) => {
+                resolveOlder1 = resolve
+              })
+            }
+            if (olderCalls === 2) {
+              return Promise.resolve({
+                err: new DittoHTTPError(503, "connector unavailable"),
+              })
+            }
+            return Promise.resolve({ ok: page2 })
+          }
+          headCalls += 1
+          if (headCalls === 1) return Promise.resolve({ ok: page1 })
+          if (headCalls === 2) {
+            return new Promise((resolve) => {
+              resolveHead2 = resolve
+            })
+          }
+          if (headCalls === 3) {
+            return new Promise((resolve) => {
+              resolveHead3 = resolve
+            })
+          }
+          return Promise.resolve({ ok: page1 })
+        }
+      )
+
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "external:slack-cancel-test"),
+      { wrapper }
+    )
+    try {
+      await waitFor(() => expect(result.messages().length).toBe(1))
+      expect(result.hasMore()).toBe(true)
+
+      const olderPromise = result.fetchOlder()
+      await waitFor(() => expect(olderCalls).toBe(1))
+
+      const inv1 = queryClient.invalidateQueries({
+        queryKey: ["connector-messages", "u1", "external:slack-cancel-test"],
+      })
+      await waitFor(() => expect(headCalls).toBe(2))
+      const inv2 = queryClient.invalidateQueries({
+        queryKey: ["connector-messages", "u1", "external:slack-cancel-test"],
+      })
+      await waitFor(() => expect(headCalls).toBe(3))
+
+      resolveHead3({ ok: page1 })
+      void resolveOlder1
+      void resolveHead2
+      await Promise.allSettled([inv1, inv2])
+
+      // Cancellation resolves cleanly without surfacing a false error.
+      await expect(olderPromise).resolves.toBeUndefined()
+
+      // A real 503 error still rejects so the UI can report what failed and retry.
+      await expect(result.fetchOlder()).rejects.toThrow("connector unavailable")
+
+      // Retrying succeeds and loads the older message.
+      await expect(result.fetchOlder()).resolves.toBeDefined()
+      await waitFor(() =>
+        expect(result.messages().map((m) => m.id)).toEqual(["m-old", "m-new"])
+      )
+    } finally {
+      cleanup()
+    }
   })
 })

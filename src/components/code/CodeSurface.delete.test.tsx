@@ -45,6 +45,21 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
 }))
+vi.mock("@/hooks/useDittoCodeSettings", () => ({
+  useDittoCodeSettings: () => ({
+    harness: "",
+    model: "",
+    customInstructions: "",
+  }),
+}))
+vi.mock("@/hooks/useAllServices", () => ({
+  useAllServices: () => ({
+    promptModels: () => [],
+  }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () => [],
+}))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({}),
@@ -55,6 +70,12 @@ vi.mock("./CodeGateCard", () => ({
   useCodeGate: () => ({ state: () => "ready" }),
 }))
 vi.mock("./CodeSidebarPanel", () => ({ CodeSidebarPanel: () => null }))
+vi.mock("./CodeRemotePanel", () => ({
+  CodeConnectedHostsStrip: () => null,
+}))
+vi.mock("./CodeAttentionStrip", () => ({
+  CodeAttentionStrip: () => null,
+}))
 vi.mock("./useCodeTasks", () => ({
   useCodeTaskList: () => ({ jobs: () => [mocks.job] }),
   useCodeTask: () => () => mocks.job,

@@ -3,6 +3,10 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/shell/app.css"), "utf8")
+const studioChatStyles = readFileSync(
+  resolve("src/components/shell/StudioChat.css"),
+  "utf8"
+)
 const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
 const feedStyles = readFileSync(resolve("src/components/ChatFeed.css"), "utf8")
 const connectorSurface = readFileSync(
@@ -61,7 +65,7 @@ describe("V2 mobile composer drawer styles", () => {
     // Published as the draft changes too, not only from the observer, so the
     // feed never resizes for a frame and the scroll controller never reacts.
     expect(sendMessage).toMatch(
-      /\(\) =>\s*\[\s*composerFieldElement\(\),\s*composerText\(\),\s*showUsageLimitCard\(\),\s*composerExpanded\(\),\s*hasComposerAttachments\(\),?\s*\] as const,\s*\(\[textarea, , blocked\]\) => \{\s*if \(textarea && !blocked && !isDesktopViewport\(\)\)\s*publishComposerGrowth\(textarea\)/
+      /\(\) =>\s*\[\s*composerFieldElement\(\),\s*composerText\(\),\s*showUsageLimitCard\(\),\s*composerExpanded\(\),\s*hasComposerAttachments\(\),\s*isDesktopViewport\(\),?\s*\] as const,\s*\(\[textarea, , blocked, , , desktop\]\) => \{\s*if \(textarea && !blocked && !desktop\)\s*publishComposerGrowth\(textarea\)/
     )
     expect(styles).toMatch(
       /\.product-shell \.mobile-command-region \{[^}]*margin: calc\(-1 \* var\(--composer-growth, 0px\)\) 0 0;/
@@ -94,53 +98,48 @@ describe("V2 mobile composer drawer styles", () => {
     )
   })
 
-  it("does not force an empty connected composer drawer to stay expanded", () => {
-    expect(feedStyles).toMatch(
-      /:not\([\s\S]*?min-height:\s*0;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom\)/
-    )
-    expect(feedStyles).toMatch(
-      /min-height:\s*var\(--connector-composer-space,\s*86px\)/
-    )
-  })
-
-  it("centers destination choices and reveals them only while composing", () => {
-    expect(feedStyles).toMatch(
-      /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;/
-    )
-    expect(feedStyles).toMatch(
-      /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;/
-    )
-  })
-
-  it("keeps destination controls visible and clickable without :has support", () => {
-    const fallback = feedStyles.match(
+  it("keeps connected destination choices persistently visible and clickable on blur", () => {
+    const shelf = feedStyles.match(
       /\.connector-destination-shelf\s*\{([^}]*)\}/
     )?.[1]
-    expect(fallback).toContain("pointer-events: none")
+    expect(shelf).toContain("justify-content: center")
+    expect(shelf).toContain("pointer-events: none")
+    expect(shelf).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
     expect(feedStyles).toMatch(
       /\.connector-destination-shelf \.connector-mode-option\[aria-pressed\]\s*\{[^}]*pointer-events:\s*auto;/
     )
-    expect(fallback).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
-    expect(feedStyles).toMatch(
-      /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf\s*\{[^}]*pointer-events:\s*none;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
+    expect(feedStyles).not.toMatch(
+      /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf/
+    )
+    expect(feedStyles).not.toMatch(
+      /\.connector-destination-shelf\s*\{[^}]*(?:visibility:\s*hidden|opacity:\s*0)/
     )
   })
 
-  it("keeps the destination dock expanded for disabled and action-needed composers", () => {
-    const focusedDock = feedStyles.slice(
-      feedStyles.indexOf("/* Both focused destinations"),
-      feedStyles.indexOf("/* The idle caption")
-    )
-    for (const condition of [
-      '.connector-composer[data-composer-disabled="true"]',
-      ".connector-composer-help.is-action-needed",
-    ]) {
-      expect(focusedDock).toContain(condition)
-    }
-    expect(focusedDock).toContain(
+  it("reserves stable connected dock height and overlap across focus and blur", () => {
+    const dockRule = feedStyles.match(
+      /\.product-shell \.has-inline-connector \.connector-composer-dock,\s*\.product-shell\s+\.has-inline-connector\s+>\s+\.mobile-command-region:not\(\.is-composer-hidden\)\s*\{([^}]*)\}/
+    )?.[1]
+    expect(dockRule).toContain(
       "min-height: max(var(--connector-composer-space, 86px), 188px)"
     )
-    expect(focusedDock).toContain("--connector-dock-overlap")
+    expect(dockRule).toContain(
+      "var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)"
+    )
+    expect(dockRule).toContain("flex-shrink: 0;")
+    expect(feedStyles).toMatch(
+      /\.product-shell \.has-inline-connector \.connector-composer-dock\s*\{[^}]*pointer-events:\s*none;/
+    )
+    expect(feedStyles).toMatch(
+      /\.product-shell \.has-inline-connector \.connector-composer\s*\{[^}]*pointer-events:\s*auto;/
+    )
+    expect(feedStyles).toContain("--connector-dock-overlap:")
+    expect(feedStyles).not.toMatch(
+      /\.chat-feed-container\.has-inline-connector:not\(\s*:has\([\s\S]*?\.connector-composer-dock/
+    )
+    expect(feedStyles).not.toMatch(
+      /\.chat-feed-container\.has-inline-connector:not\(\s*:has\([\s\S]*?\.connector-composer\s*\{/
+    )
     expect(connectorSurface).toContain('class="connector-composer-dock"')
   })
 
@@ -267,4 +266,58 @@ it("measures the idle private caption above the input without expanding the focu
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"
   )
+})
+
+describe("composer reply preview and audio bar layout", () => {
+  it("spans the reply banner across all composer grid columns above the textarea", () => {
+    expect(studioChatStyles).toMatch(
+      /\.composer-form-body\s*>\s*:is\([\s\S]*?\.composer-reply-banner,[\s\S]*?\)\s*\{[\s\S]*?grid-column:\s*1 \/ -1;[\s\S]*?grid-row:\s*auto;[\s\S]*?order:\s*0;/
+    )
+    expect(styles).toMatch(
+      /\.product-shell \.composer-form-body > \.composer-reply-banner\s*\{[\s\S]*?grid-column:\s*1 \/ -1;/
+    )
+  })
+
+  it("places the inline voice recorder bar on its own row so it never overlaps banners or text", () => {
+    const studioRecorder = studioChatStyles.match(
+      /\.composer-form-body\[data-voice-recording="true"\]\s+\[data-testid="inline-voice-recorder"\]\s*\{([^}]*)\}/
+    )?.[1]
+    expect(studioRecorder).toContain("grid-column: 1 / -1;")
+    expect(studioRecorder).toContain("grid-row: auto;")
+    expect(studioRecorder).toContain("order: 1;")
+    expect(studioRecorder).not.toContain("grid-row: 1;")
+
+    const appRecorder = styles.match(
+      /\.product-shell \.composer-form-body \[data-testid="inline-voice-recorder"\]\s*\{([^}]*)\}/
+    )?.[1]
+    expect(appRecorder).toContain("grid-column: 1 / -1;")
+    expect(appRecorder).toContain("grid-row: auto;")
+    expect(appRecorder).toContain("order: 1;")
+    expect(appRecorder).not.toContain("grid-row: 1;")
+
+    expect(studioChatStyles).toMatch(
+      /\.mobile-command-region\s+\.composer-form-body\[data-voice-recording="true"\]\s+\.composer-context-deck\s*\{\s*display:\s*none !important;/
+    )
+  })
+
+  it("keeps the composer textarea visible above the dictation controls during live dictation without overlapping controls", () => {
+    expect(studioChatStyles).toMatch(
+      /\.composer-form-body\[data-voice-recording="true"\]:not\(\s*\[data-voice-dictating="true"\]\s*\)\s*\.composer-message-box-row\s*\{\s*display:\s*none !important;/
+    )
+    expect(studioChatStyles).toMatch(
+      /\.composer-form-body\[data-voice-dictating="true"\]\s*\.composer-message-box-row\s*\{[\s\S]*?grid-column:\s*1 \/ -1;[\s\S]*?grid-row:\s*auto;[\s\S]*?order:\s*0;/
+    )
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-voice-recording="true"\]:not\(\s*\[data-voice-dictating="true"\]\s*\)\s*\.composer-message-box-row\s*\{\s*display:\s*none !important;/
+    )
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-voice-dictating="true"\]\s*\.composer-message-box-row\s*\{[\s\S]*?grid-column:\s*1 \/ -1;[\s\S]*?grid-row:\s*auto;[\s\S]*?order:\s*0;/
+    )
+  })
+
+  it("clears the desktop context deck above the composer when the read-aloud audio bar is visible", () => {
+    expect(studioChatStyles).toMatch(
+      /\.audio-controls-overlay:has\([\s\S]*?\[data-v2-composer-layout="context"\][\s\S]*?\)\s*\{\s*margin-bottom:\s*64px;/
+    )
+  })
 })

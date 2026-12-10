@@ -11,11 +11,11 @@ import {
   listConnections,
   listConnectors,
 } from "@/api/connectors"
-import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH, FLAG_DISCORD } from "@/api/features"
 import { connectorProjectionRevision } from "@/api/chatSocket"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
-import { useFeature } from "@/hooks/useFeatures"
+import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
@@ -25,6 +25,8 @@ import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
 import {
+  connectorOAuthRedirectUri,
+  isBundledDesktopOrigin,
   savePendingConnectorOAuth,
   savePendingNativeConnectorOAuth,
   savePopupConnectorOAuth,
@@ -67,8 +69,10 @@ export function useChatApps(
   const requiresPaidPlan = () =>
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
-  const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const slackStatus = useSlackStatus()
   const discordStatus = useDiscordStatus()
 
@@ -193,8 +197,9 @@ export function useChatApps(
     return status.data?.installs?.length ?? 0
   }
 
+  // The Slack bot is always on; Discord's still rolls out behind its flag.
   const botEnabled = (kind: BotKind): boolean =>
-    kind === "slack" ? slackEnabled() : discordEnabled()
+    kind === "slack" || discordEnabled()
 
   /**
    * One entry per chat app, each merging the app's bot half and its
@@ -260,6 +265,8 @@ export function useChatApps(
        * OAuth step loads there instead of leaving this tab (DITTO-2778).
        */
       oauthWindow?: Window | null
+      /** Bypass system-browser OAuth and use the embedded Electron popup. */
+      forcePopup?: boolean
     } = {}
   ): Promise<ConnectStep> => {
     let billingSnapshot = resourceBilling.snapshot()
@@ -300,7 +307,133 @@ export function useChatApps(
       })
       return { kind: "error", error: result.err }
     }
-    const challenge = result.ok.challenge
+    let outcome = result.ok
+    let challenge = outcome.challenge
+    if (challenge?.kind === "oauth" && isBundledDesktopOrigin()) {
+      const oauthBridge = window.dittoDesktop?.oauth
+      if (!oauthBridge?.authorize) {
+        track("connectors", { action: "connect_failed", provider })
+        toast.error(t(msg("Couldn't finish connecting.")))
+        return { kind: "error" }
+      }
+      if (signal?.aborted) return { kind: "error" }
+      const flowId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const cancelOAuth = () => {
+        void oauthBridge.cancel(flowId)
+      }
+      signal?.addEventListener("abort", cancelOAuth, { once: true })
+      let authResult: Awaited<ReturnType<typeof oauthBridge.authorize>>
+      const useSystemBrowser =
+        !connectOptions.forcePopup && desktopSystemBrowserOAuth()
+      try {
+        authResult = await oauthBridge.authorize({
+          authorizationUrl: challenge.prompt,
+          redirectUri: connectorOAuthRedirectUri(provider),
+          flowId,
+          ...(useSystemBrowser
+            ? { mode: "system-browser" as const, fallbackToPopup: true }
+            : {}),
+        })
+      } finally {
+        signal?.removeEventListener("abort", cancelOAuth)
+      }
+      if (signal?.aborted) return { kind: "error" }
+      if (!authResult.ok) {
+        if (authResult.code === "state_mismatch") {
+          track("connectors", { action: "connect_failed", provider })
+          toast.error(t(msg("Sign-in failed: invalid OAuth state")))
+        } else if (authResult.code === "invalid") {
+          track("connectors", { action: "connect_failed", provider })
+          toast.error(t(msg("Couldn't finish connecting.")))
+        } else if (authResult.code !== "cancelled") {
+          track("connectors", { action: "connect_failed", provider })
+          if (useSystemBrowser) {
+            toast.error(
+              t(
+                msg(
+                  "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+                )
+              ),
+              {
+                action: {
+                  label: t(msg("Use in-app window")),
+                  onClick: () => {
+                    if (signal?.aborted) return
+                    void handleConnect(provider, creds, signal, {
+                      ...connectOptions,
+                      forcePopup: true,
+                    })
+                  },
+                },
+              }
+            )
+          } else {
+            toast.error(t(msg("Couldn't finish connecting.")))
+          }
+        }
+        return { kind: "error" }
+      }
+      let callbackParams: URLSearchParams
+      try {
+        callbackParams = new URL(authResult.callbackUrl).searchParams
+      } catch {
+        track("connectors", { action: "connect_failed", provider })
+        toast.error(t(msg("Couldn't finish connecting.")))
+        return { kind: "error" }
+      }
+      const providerError = callbackParams.get("error")
+      if (providerError) {
+        track("connectors", { action: "connect_failed", provider })
+        toast.error(
+          providerError === "access_denied"
+            ? t(msg("Authorization was cancelled."))
+            : t(msg("The provider returned an error: {{error}}"), {
+                error: providerError,
+              })
+        )
+        return { kind: "error" }
+      }
+      const code = callbackParams.get("code")
+      const oauthState = callbackParams.get("state") ?? ""
+      let authorizeState: string | null = null
+      try {
+        authorizeState = new URL(challenge.prompt).searchParams.get("state")
+      } catch {
+        // A malformed authorization URL cannot be matched to this callback.
+      }
+      if (
+        !code ||
+        !oauthState ||
+        !authorizeState ||
+        oauthState !== authorizeState
+      ) {
+        track("connectors", { action: "connect_failed", provider })
+        toast.error(t(msg("Couldn't finish connecting.")))
+        return { kind: "error" }
+      }
+      const exchange = await connectProvider(
+        provider,
+        { code, oauthState, _state: challenge.state },
+        signal
+      )
+      if (signal?.aborted) return { kind: "error" }
+      if (exchange.err) {
+        track("connectors", { action: "connect_failed", provider })
+        const name = apps().find((app) => app.id === provider)?.name ?? provider
+        notifyError(exchange.err, t, {
+          operation: t(msg("Couldn't connect {{provider}}"), {
+            provider: name,
+          }),
+          where: options.where ?? "Apps › Connect",
+        })
+        return { kind: "error", error: exchange.err }
+      }
+      outcome = exchange.ok
+      challenge = outcome.challenge
+    }
     if (challenge?.kind === "oauth" && usesNativeConnectorOAuth(provider)) {
       try {
         savePendingNativeConnectorOAuth(provider, challenge.prompt, {
@@ -346,7 +479,7 @@ export function useChatApps(
     // means the flow neither advanced nor completed. Treating that as success
     // would close the dialog and toast "Connected undefined" while nothing was
     // actually persisted, leaving the user with no way to tell it had failed.
-    const conn = result.ok.connection
+    const conn = outcome.connection
     if (!conn) {
       track("connectors", { action: "connect_failed", provider })
       toast.error(
@@ -359,13 +492,13 @@ export function useChatApps(
     track("connectors", { action: "connect_succeeded", provider })
     const name = conn.displayName || conn.name || provider
     toast.success(t(msg("Connected {{name}}."), { name }))
-    announceConnectionBonus(result.ok.connectionBonus, name, t)
+    announceConnectionBonus(outcome.connectionBonus, name, t)
     void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     void queryClient.invalidateQueries({ queryKey: ["connector-connections"] })
     void refetchConnections()
     void queryClient.invalidateQueries({ queryKey: ["connector-attention"] })
     // The catalog carries the bonus offer; a first connection uses it up.
-    if (result.ok.connectionBonus > 0) void refetchConnectors()
+    if (outcome.connectionBonus > 0) void refetchConnectors()
     return { kind: "done" }
   }
 

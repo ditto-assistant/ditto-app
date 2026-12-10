@@ -112,10 +112,27 @@ describe("queryClient", () => {
     expect(defaults.queries?.refetchOnWindowFocus).toBe(false)
   })
 
-  it("sets retry to 1", async () => {
+  it("retries transient errors once and skips terminal 4xx errors", async () => {
     const { queryClient } = await freshImport()
+    const { DittoHTTPError } = await import("@/types/errors")
     const defaults = queryClient.getDefaultOptions()
-    expect(defaults.queries?.retry).toBe(1)
+    const retry = defaults.queries?.retry
+    expect(typeof retry).toBe("function")
+    if (typeof retry !== "function") return
+    expect(retry(0, new Error("network blip"))).toBe(true)
+    expect(retry(1, new Error("network blip"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(503, "HTTP 503: Unavailable"))).toBe(
+      true
+    )
+    expect(retry(0, new DittoHTTPError(404, "HTTP 404: Not Found"))).toBe(false)
+    expect(
+      retry(0, new DittoHTTPError(402, "HTTP 402: Payment Required"))
+    ).toBe(false)
+    expect(retry(0, new DittoHTTPError(403, "HTTP 403: Forbidden"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(422, "HTTP 422: Invalid"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(401, "HTTP 401: Unauthorized"))).toBe(
+      true
+    )
   })
 
   it("disables index-based structuralSharing so Solid projections never alias sibling arrays", async () => {
@@ -170,6 +187,9 @@ describe("persistOptions", () => {
       client.setQueryData(["memory-search", "uid"], { big: "search" })
       client.setQueryData(["memory-graph", "uid"], { big: "graph" })
       client.setQueryData(["memory-facts", "uid"], { big: "facts" })
+      client.setQueryData(["agentDraft", 0, "uid", "main", "", "uid"], {
+        prompt: "mirrored in localStorage",
+      })
       client.setQueryData(["personality", "uid"], { kept: "personality" })
       client.setQueryData(["conversations", "uid", ""], { kept: true })
       const persisted = dehydrate(client, persistOptions.dehydrateOptions)
@@ -178,6 +198,36 @@ describe("persistOptions", () => {
         "conversations",
       ])
     } finally {
+      client.clear()
+    }
+  })
+
+  it("persists agentDraft in IndexedDB when localStorage is unavailable", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    )
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError")
+      },
+    })
+    try {
+      client.setQueryData(["agentDraft", 0, "uid", "main", "", "uid"], {
+        prompt: "fallback when localStorage is blocked",
+      })
+      const persisted = dehydrate(client, persistOptions.dehydrateOptions)
+      expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "agentDraft",
+      ])
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, "localStorage", originalDescriptor)
+      }
       client.clear()
     }
   })

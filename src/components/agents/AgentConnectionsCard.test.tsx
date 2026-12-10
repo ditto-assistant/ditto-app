@@ -18,6 +18,12 @@ const mocks = vi.hoisted(() => ({
   keys: {} as QueryState,
   grants: {} as QueryState,
   agents: {} as QueryState,
+  chats: {
+    data: { enabled: false, connections: [] as unknown[] },
+    isSuccess: true,
+    isRefetchError: false,
+    refetch: () => Promise.resolve(undefined),
+  },
   uid: () => "user-1" as string | undefined,
 }))
 
@@ -26,6 +32,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useMCPKeys", () => ({
   useMCPKeysList: () => mocks.keys,
+  useChatAppChoices: () => mocks.chats,
   useRevokeMCPKey: () => ({ mutate: vi.fn() }),
   getMCPKeyDisplayName: (name: string) => name,
 }))
@@ -241,5 +248,67 @@ describe("Apps connected to your memory: loading and recovery", () => {
     expect(rows[0].textContent).toContain("Codex key")
     expect(rows[0].textContent).toContain("2026")
     expect(rows[1].textContent).toContain("Claude Desktop")
+  })
+})
+
+describe("Apps connected to your memory: chat apps (DITTO-2804)", () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it("offers a chat picker for keys and chats:read connections only while the account may use chats", () => {
+    const { setKeys, setGrants } = setup()
+    mocks.chats = {
+      data: { enabled: false, connections: [] },
+      isSuccess: true,
+      isRefetchError: false,
+      refetch: () => Promise.resolve(undefined),
+    }
+    setKeys({ data: { keys: [{ ...key, tools: [], chatConnections: [] }] } })
+    setGrants({
+      data: {
+        grants: [
+          {
+            ...grant,
+            scope: "mcp:read chats:read",
+            chatConnections: [
+              {
+                connection_id: "tg",
+                account_binding:
+                  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                platform: "telegram",
+              },
+            ],
+          },
+          {
+            ...grant,
+            id: "grant-2",
+            name: "Cursor",
+            scope: "mcp:read",
+            chatConnections: [],
+          },
+        ],
+      },
+    })
+    const off = render(() => <AgentConnectionsCard />)
+    expect(screen.queryByRole("button", { name: /Chat apps for/ })).toBeNull()
+    off.unmount()
+
+    mocks.chats = {
+      data: { enabled: true, connections: [] },
+      isSuccess: true,
+      isRefetchError: false,
+      refetch: () => Promise.resolve(undefined),
+    }
+    render(() => <AgentConnectionsCard />)
+    expect(
+      screen.getByRole("button", { name: "Chat apps for Codex key" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Chat apps for Claude Desktop" })
+    ).toBeInTheDocument()
+    // A connection approved without chats:read needs a fresh consent.
+    expect(
+      screen.queryByRole("button", { name: "Chat apps for Cursor" })
+    ).toBeNull()
+    expect(screen.getByText(/Reads 1 chat apps/)).toBeInTheDocument()
   })
 })

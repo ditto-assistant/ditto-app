@@ -46,6 +46,34 @@ describe("auto-top-up requests", () => {
     )
     expect(fetchAPI).toHaveBeenCalledTimes(1)
   })
+  it("routes staging desktop billing return URLs to the staging web app", async () => {
+    const originalLocation = window.location
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      releaseChannel: "staging",
+    }
+    try {
+      await setupAutoTopUp("org-1")
+      expect(fetchAPI).toHaveBeenCalledWith(
+        "/api/v5/companies/org-1/billing/autotopup/setup",
+        expect.anything(),
+        {
+          method: "POST",
+          body: {
+            returnUrl: "https://staging-app.heyditto.ai/settings/usage",
+          },
+        }
+      )
+    } finally {
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+      vi.unstubAllGlobals()
+    }
+  })
   it("gets configuration without granting credits or changing it", async () => {
     await getAutoTopUp("org-1")
     expect(fetchAPI).toHaveBeenCalledWith(

@@ -1,4 +1,5 @@
 import { toUserFacingError } from "@/lib/errors"
+import { isTerminalPollError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useQuery } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -21,6 +22,8 @@ import {
   createSignal,
   deep,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -52,6 +55,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -79,6 +84,12 @@ import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
+)
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
 // Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
@@ -290,12 +301,34 @@ export default function ImportTabContent() {
     let cancelled = false
     let pollInFlight = false
     let consecutiveFailures = 0
-    const handle = window.setInterval(async () => {
-      if (pollInFlight) return
+    const pollOnce = async () => {
+      if (cancelled || pollInFlight) return
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return
       pollInFlight = true
       try {
         const result = await getPassportJob(id)
+        if (cancelled) return
         if (result.err) {
+          if (isTerminalPollError(result.err)) {
+            cancelled = true
+            window.clearInterval(handle)
+            const message = toUserFacingError(result.err, t).message
+            toast.error(message)
+            setJob((current) =>
+              current && current.id === id
+                ? {
+                    ...current,
+                    status: "error",
+                    error: message,
+                  }
+                : current
+            )
+            return
+          }
           consecutiveFailures++
           if (consecutiveFailures === 3) {
             // Surface only once per streak so we don't spam.
@@ -312,10 +345,20 @@ export default function ImportTabContent() {
       } finally {
         pollInFlight = false
       }
-    }, POLL_INTERVAL_MS)
+    }
+    const handle = window.setInterval(() => void pollOnce(), POLL_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollOnce()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
     return () => {
       cancelled = true
       window.clearInterval(handle)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
     }
   })
 
@@ -549,9 +592,23 @@ export default function ImportTabContent() {
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   return (
     <SettingsPage class="settings-import-page">
+      <Loading fallback={null}>
+        <Show when={window.dittoDesktop?.legacyImport}>
+          <DesktopLegacyImport />
+        </Show>
+        <Show
+          when={
+            localComputersFlag() &&
+            window.dittoDesktop?.localBrowser?.discoverImportProfiles
+          }
+        >
+          <DesktopBrowserImport />
+        </Show>
+      </Loading>
       <SettingsIntro
         title={<T>Import memory</T>}
         description={

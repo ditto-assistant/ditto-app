@@ -31,6 +31,7 @@ import {
   type SidebarDrill,
   useAgentPaneDirectory,
 } from "./agentPane"
+import { focusCodeRouter } from "@/components/code/codeModeState"
 import { routerEndpointName } from "./dittoCodeFilter"
 import "./Launcher.css"
 
@@ -52,6 +53,8 @@ export default function Launcher(props: {
   onNavigate?: () => void
   /** Where the menu opens: beside the pane, or below it on a phone. */
   placement?: "bottom-start" | "bottom-end" | "right-start"
+  /** Rendered in the phone home bar, where a bottom search dock sits below it. */
+  mobileHome?: boolean
   /** After an app's or client's chats open in the pane: the folded rail
       unfolds it, since the pane is where they show. */
   onDrill?: () => void
@@ -157,7 +160,13 @@ export default function Launcher(props: {
           </span>
         </Show>
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="floating-menu portal-scope launcher">
+      <DropdownMenuContent
+        class={
+          props.mobileHome
+            ? "floating-menu portal-scope launcher is-mobile-home-menu"
+            : "floating-menu portal-scope launcher"
+        }
+      >
         <DropdownMenuGroup class="launcher__group">
           <DropdownMenuLabel class="launcher__heading">
             <T>Apps</T>
@@ -200,7 +209,9 @@ export default function Launcher(props: {
         <Show
           when={
             window.dittoDesktop?.channels &&
-            localServices.some((service) => service !== "discord")
+            localServices.some(
+              (service) => service !== "discord" && service !== "googlemessages"
+            )
           }
         >
           <DropdownMenuGroup class="launcher__group">
@@ -209,7 +220,10 @@ export default function Launcher(props: {
             </DropdownMenuLabel>
             <div class="launcher__grid">
               <For
-                each={localServices.filter((service) => service !== "discord")}
+                each={localServices.filter(
+                  (service) =>
+                    service !== "discord" && service !== "googlemessages"
+                )}
               >
                 {(service) => (
                   <Cell
@@ -246,14 +260,17 @@ export default function Launcher(props: {
               )}
             </For>
             {/* Ditto Router endpoints and their recorded sessions
-                (DITTO-2489): dev work, kept out of the agent list. A
-                finished session is archived from its row menu. */}
+                (DITTO-2489): dev work, hosted in the Code tab rather than
+                Apps or the agent list. */}
             <For each={pane.routers()} keyed={(agent) => agent.id}>
               {(agent) => (
                 <Cell
                   label={routerEndpointName(agent()) || t(msg("Router"))}
                   icon={() => <AgentAvatar agent={agent()} size={28} />}
-                  onSelect={() => drillInto({ kind: "agent", agent: agent() })}
+                  onSelect={() => {
+                    focusCodeRouter(agent().id)
+                    go(() => surfaces.openPrimary("code"))
+                  }}
                 />
               )}
             </For>
@@ -294,6 +311,13 @@ export default function Launcher(props: {
               icon={() => <BrandIcon name="folder" size={20} />}
               onSelect={() => go(() => surfaces.openArchive())}
             />
+            <Show when={chrome.shows("settings")}>
+              <Cell
+                label={t(msg("Settings"))}
+                icon={() => <BrandIcon name="sliders" size={20} />}
+                onSelect={() => go(() => surfaces.openSettings())}
+              />
+            </Show>
           </div>
         </DropdownMenuGroup>
       </DropdownMenuContent>

@@ -17,12 +17,14 @@ import {
   localSessionID,
   type LocalStatus,
 } from "./local-chat-model"
-import { touchDiscordChatForSync } from "./chat-sync"
+import { touchLocalChatForSync } from "./chat-sync"
 export { isLocalSessionID, localServiceName, localServices }
 export const bridge = () =>
   window.dittoDesktop?.channels as DesktopChannelBridge
 interface ChannelState {
   status?: LocalStatus
+  /** The desktop channel bridge instance that produced `status`. */
+  bridge?: DesktopChannelBridge
   rows: LocalConversation[]
   loading?: boolean
   error?: string
@@ -116,27 +118,37 @@ function isNewerSnowflake(candidate?: string, current?: string): boolean {
   return candidate > current
 }
 
-const flights = new Map<LocalService, Promise<void>>()
+const flights = new Map<
+  LocalService,
+  { bridge: DesktopChannelBridge; promise: Promise<void> }
+>()
 const pendingRefreshes = new Set<LocalService>()
 export async function refreshChannel(
   service: LocalService,
   options?: { queueIfInFlight?: boolean }
 ): Promise<void> {
-  if (flights.has(service)) {
+  const activeBridge = bridge()
+  if (!activeBridge) return
+  const existingFlight = flights.get(service)
+  if (existingFlight && existingFlight.bridge === activeBridge) {
     if (options?.queueIfInFlight !== false) {
       pendingRefreshes.add(service)
     }
-    return flights.get(service)
+    return existingFlight.promise
   }
+  pendingRefreshes.delete(service)
+  let flightEntry!: { bridge: DesktopChannelBridge; promise: Promise<void> }
   const request = (async () => {
     update(service, { loading: true, error: "", statusError: "" })
     let statusResolved = false
     try {
-      const status = await bridge().channelStatus(service)
+      const status = await activeBridge.channelStatus(service)
+      if (bridge() !== activeBridge) return
       statusResolved = true
       const connected = connectedLocalAccounts(status)
       update(service, {
         status,
+        bridge: activeBridge,
         rows: status.connected ? (channels()[service]?.rows ?? []) : [],
       })
       if (
@@ -150,13 +162,16 @@ export async function refreshChannel(
       let rows: LocalConversation[] = []
       let partialError = ""
       if (status.connected) {
-        if (service === "discord" && connected.length > 1) {
+        if (
+          (service === "discord" || service === "slack") &&
+          connected.length > 1
+        ) {
           let failedCount = 0
           let firstError: unknown = null
           const perAccount = await Promise.all(
             connected.map(async (acct) => {
               try {
-                const list = await bridge().channelConversations(
+                const list = await activeBridge.channelConversations(
                   service,
                   acct.accountId
                 )
@@ -174,6 +189,7 @@ export async function refreshChannel(
               }
             })
           )
+          if (bridge() !== activeBridge) return
           if (failedCount === connected.length && firstError !== null) {
             throw firstError
           }
@@ -187,7 +203,8 @@ export async function refreshChannel(
               : latestRows.filter((row) => row.accountId === entry.accountId)
           )
         } else {
-          rows = await bridge().channelConversations(service)
+          rows = await activeBridge.channelConversations(service)
+          if (bridge() !== activeBridge) return
         }
       }
       // Preserve optimistic read state and any newer realtime message activity
@@ -308,22 +325,33 @@ export async function refreshChannel(
         }
       }
     } catch (error) {
+      if (bridge() !== activeBridge) return
       const message = localError(error)
       update(service, {
         error: message,
         ...(statusResolved ? {} : { statusError: message }),
       })
     } finally {
-      update(service, { loading: false })
+      if (flights.get(service) === flightEntry) {
+        setChannels((current) =>
+          current[service]
+            ? { ...current, [service]: { ...current[service], loading: false } }
+            : current
+        )
+      }
     }
   })()
-  flights.set(service, request)
+  flightEntry = { bridge: activeBridge, promise: request }
+  flights.set(service, flightEntry)
   try {
     await request
   } finally {
-    flights.delete(service)
-    if (pendingRefreshes.delete(service)) {
-      void refreshChannel(service)
+    if (flights.get(service) === flightEntry) {
+      flights.delete(service)
+      if (pendingRefreshes.has(service) && bridge()) {
+        pendingRefreshes.delete(service)
+        void refreshChannel(service)
+      }
     }
   }
 }
@@ -482,8 +510,12 @@ export function openLocalConversation(
   upsertLocalConversation(service, conversation)
   setLocalSelection({ service, conversation })
   const accountId = resolveConversationAccountId(service, conversation)
-  if (service === "discord" && conversation.id) {
-    touchDiscordChatForSync(
+  if (
+    (service === "discord" || service === "googlemessages") &&
+    conversation.id
+  ) {
+    touchLocalChatForSync(
+      service,
       conversation.id,
       accountId || conversation.accountId || undefined
     )
@@ -512,15 +544,24 @@ export function openLocalConversation(
   }
 }
 
-let initialized = false
+let initializedBridge: DesktopChannelBridge | null = null
+let unsubscribeChannelEvents: (() => void) | undefined
 const directoryTimers = new Map<LocalService, ReturnType<typeof setTimeout>>()
 
 export function initializeLocalChannels() {
-  if (initialized || !bridge()) return
-  initialized = true
+  const currentBridge = bridge()
+  if (
+    !currentBridge ||
+    typeof currentBridge.onChannelEvent !== "function" ||
+    initializedBridge === currentBridge
+  ) {
+    return
+  }
+  unsubscribeChannelEvents?.()
+  initializedBridge = currentBridge
   // Opening the shared app must not restore provider credentials implicitly.
   // Managing a local service is the first explicit native account access.
-  bridge().onChannelEvent((event) => {
+  unsubscribeChannelEvents = currentBridge.onChannelEvent((event) => {
     const eventAccountId = event.accountId || event.data?.accountId || ""
     if (
       ["connection.ready", "login.completed", "connection.status"].includes(
@@ -700,11 +741,13 @@ export function localConnection(session: Session): Connection | null {
   const accountConnected =
     connected.length > 0 ? Boolean(matchedAccount) : Boolean(status?.connected)
   const shortLabel = localAccountShortLabel(matchedAccount)
+  const deviceNoun =
+    selection.service === "googlemessages" ? "this computer" : "this Mac"
   const sendHint = !canSendLocally(selection)
-    ? "This iMessage group is read-only on this Mac"
+    ? `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
     : connected.length > 1 && shortLabel
-      ? `Sends as ${shortLabel} from this Mac`
-      : "Sends as you from this Mac"
+      ? `Sends as ${shortLabel} from ${deviceNoun}`
+      : `Sends as you from ${deviceNoun}`
   return {
     id: targetAccountId
       ? `desktop-local:${selection.service}:${targetAccountId}`

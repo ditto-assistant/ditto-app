@@ -13,7 +13,11 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
-import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
+import {
+  canApproveByVoice,
+  isDelegatedApproval,
+  matchesApprovalReadBack,
+} from "@/lib/liveDelegatedApproval"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
@@ -90,6 +94,14 @@ export type LiveClientMessage =
   | { type: "activity_end" }
   | { type: "recovery_input_ready"; id: string }
   | { type: "user_approval_response"; id: string; approved: boolean }
+  | { type: "shown_approval_cards"; cardIds: string[] }
+  | {
+      type: "approval_read_back"
+      id: string
+      action: string
+      target: string
+    }
+  | { type: "refresh_context" }
 
 const MAX_CALL_CONTROL_NOTICE_IDS = 64
 
@@ -166,6 +178,55 @@ export interface PendingApproval {
   args: Record<string, unknown>
   /** Server-set: a voice-delegated task's card (backend voice_delegation). */
   delegated?: boolean
+  /** Server-set: sends, payments, deletions, and merges remain strictly tap-only. */
+  tapOnly?: boolean
+  /** Server-set category explaining why the card is tap-only. */
+  tapOnlyReason?: string
+  /** Server-derived exact action label for verbal read-back verification. */
+  approvalAction?: string
+  /** Server-derived exact target label for verbal read-back verification. */
+  approvalTarget?: string
+}
+
+export interface CallContextT3Thread {
+  id: string
+  threadId?: string
+  title: string
+  hostName?: string
+  harness?: string
+  status: string
+  hostConnected: boolean
+  pendingPrompt?: boolean
+  updatedAt: string
+}
+
+export interface CallContextApproval {
+  id: string
+  toolName: string
+  action: string
+  target: string
+  status: string
+  tapOnly: boolean
+  tapOnlyReason?: string
+  createdAt: string
+}
+
+export interface CallContextReceipt {
+  id: string
+  kind: "approval" | "voice_task"
+  action: string
+  target?: string
+  status: string
+  summary?: string
+  at: string
+}
+
+export interface CallContextSnapshot {
+  generatedAt: string
+  activeT3Threads: CallContextT3Thread[]
+  pendingApprovals: CallContextApproval[]
+  lastReceipts: CallContextReceipt[]
+  degraded?: boolean
 }
 
 /** Progress of a task voice handed to the attached agent (delegated_task). */
@@ -376,6 +437,14 @@ interface LiveModeContextValue {
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
   delegatedTasks: Accessor<DelegatedTask[]>
+  callContextSnapshot: Accessor<CallContextSnapshot | null>
+  refreshCallContext: () => void
+  reportShownApprovalCard: (cardId: string, shown: boolean) => void
+  reportApprovalReadBack: (
+    cardId: string,
+    action: string,
+    target: string
+  ) => void
   respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
   speechAmplitude: Accessor<number>
@@ -520,6 +589,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<PendingApproval | null>(null)
   const [approvalResolution, setApprovalResolution] =
     createSignal<ApprovalResolution | null>(null)
+  const [callContextSnapshot, setCallContextSnapshot] =
+    createSignal<CallContextSnapshot | null>(null)
+  const shownApprovalCardCounts = new Map<string, number>()
+  let lastSentShownCardKey = ""
+  let shownCardSyncPending = false
+  let approvalReadBackBuffer = ""
+  let approvalReadBackReportedId = ""
   const [isSummarizing, setIsSummarizing] = createSignal(false)
   const [desktopComputerActive, setDesktopComputerActive] = createSignal(false)
   const [desktopActing, setDesktopActing] = createSignal(false)
@@ -1443,6 +1519,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         reconnectAttempts = 0
         contextSocket = socket
         clientActions.sessionStarted()
+        if (
+          mode() !== "meeting" &&
+          (shownApprovalCardCounts.size > 0 ||
+            shownCardSyncPending ||
+            lastSentShownCardKey !== "")
+        ) {
+          syncShownApprovalCards(true)
+        }
         desktopExt?.start()
         if (isReconnect) {
           track(
@@ -1579,6 +1663,39 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
+          if (role === "user") {
+            // Reset the read-back accumulator on each user turn so read-back
+            // must come from a single assistant read-back response rather than
+            // words pieced together across unrelated earlier turns.
+            approvalReadBackBuffer = ""
+          }
+          if (role === "assistant" && typeof text === "string") {
+            const currentApproval = pendingApproval()
+            if (
+              currentApproval &&
+              canApproveByVoice(currentApproval) &&
+              currentApproval.approvalAction?.trim() &&
+              currentApproval.approvalTarget?.trim() &&
+              approvalReadBackReportedId !== currentApproval.id
+            ) {
+              approvalReadBackBuffer = `${approvalReadBackBuffer} ${text}`
+              if (
+                matchesApprovalReadBack(
+                  approvalReadBackBuffer,
+                  currentApproval.approvalAction,
+                  currentApproval.approvalTarget
+                )
+              ) {
+                approvalReadBackBuffer = ""
+                approvalReadBackReportedId = currentApproval.id
+                reportApprovalReadBack(
+                  currentApproval.id,
+                  currentApproval.approvalAction,
+                  currentApproval.approvalTarget
+                )
+              }
+            }
+          }
           if (state() === "tool_calling") {
             resetToolResultGraceTimer()
             setState("listening")
@@ -1618,15 +1735,36 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         // show the Approve/Decline card. The call stays parked server-side
         // until the user responds or it times out as a denial.
         setApprovalResolution(null)
+        approvalReadBackBuffer = ""
+        approvalReadBackReportedId = ""
         setPendingApproval({
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
-          // Only the server's top-level field marks a delegated card.
+          // Only the server's top-level fields set delegated / tap-only / read-back metadata.
           ...(data.delegated === true ? { delegated: true } : {}),
+          ...(data.tapOnly === true ? { tapOnly: true } : {}),
+          ...(typeof data.tapOnlyReason === "string" && data.tapOnlyReason
+            ? { tapOnlyReason: data.tapOnlyReason }
+            : {}),
+          ...(typeof data.approvalAction === "string" && data.approvalAction
+            ? { approvalAction: data.approvalAction }
+            : {}),
+          ...(typeof data.approvalTarget === "string" && data.approvalTarget
+            ? { approvalTarget: data.approvalTarget }
+            : {}),
         })
         break
 
+      case "call_context_snapshot": {
+        if (mode() === "meeting") break
+        if (data.snapshot && typeof data.snapshot === "object") {
+          setCallContextSnapshot(data.snapshot as CallContextSnapshot)
+        }
+        break
+      }
+
+      case "voice_main_task":
       case "delegated_task": {
         if (mode() === "meeting") break
         const status = data.status as DelegatedTaskStatus
@@ -1675,6 +1813,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "user_approval_resolved": {
         const id = (data.id as string) ?? ""
+        approvalReadBackBuffer = ""
+        if (
+          id &&
+          data.status !== "not_recorded" &&
+          approvalReadBackReportedId === id
+        ) {
+          approvalReadBackReportedId = ""
+        }
         if (id && data.status === "not_recorded") {
           // The answer did not land; nothing changed and the card is still
           // open on the server. Show it again rather than a final failure.
@@ -1682,13 +1828,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             (pendingApproval()?.id === id ? pendingApproval() : null) ??
             (approvalResolution()?.id === id ? approvalResolution() : null)
           if (card) {
-            const { id: cardId, name, args, delegated } = card
+            const {
+              id: cardId,
+              name,
+              args,
+              delegated,
+              tapOnly,
+              tapOnlyReason,
+              approvalAction,
+              approvalTarget,
+            } = card
             setApprovalResolution(null)
             setPendingApproval({
               id: cardId,
               name,
               args,
               ...(delegated ? { delegated: true } : {}),
+              ...(tapOnly ? { tapOnly: true } : {}),
+              ...(tapOnlyReason ? { tapOnlyReason } : {}),
+              ...(approvalAction ? { approvalAction } : {}),
+              ...(approvalTarget ? { approvalTarget } : {}),
             })
           }
           // Its own toast id: clearing the resolution above dismisses the
@@ -1718,6 +1877,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
           ...(current?.delegated ? { delegated: true } : {}),
+          ...(current?.tapOnly ? { tapOnly: true } : {}),
+          ...(current?.tapOnlyReason
+            ? { tapOnlyReason: current.tapOnlyReason }
+            : {}),
+          ...(current?.approvalAction
+            ? { approvalAction: current.approvalAction }
+            : {}),
+          ...(current?.approvalTarget
+            ? { approvalTarget: current.approvalTarget }
+            : {}),
           status,
         })
         break
@@ -2351,6 +2520,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
+    setCallContextSnapshot(null)
+    shownApprovalCardCounts.clear()
+    lastSentShownCardKey = ""
+    shownCardSyncPending = false
+    approvalReadBackBuffer = ""
+    approvalReadBackReportedId = ""
     setDelegatedTasks([])
     delegatedTaskText.clear()
     warnedUnknownFrames.clear()
@@ -2471,6 +2646,54 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     for (const socket of endingSockets.keys()) closeEndingSocket(socket)
     clearSummarizing()
   })
+
+  function syncShownApprovalCards(force = false) {
+    if (!isActive() || mode() !== "live") return
+    const ids = Array.from(shownApprovalCardCounts.keys()).sort()
+    const key = ids.join(",")
+    if (!force && !shownCardSyncPending && key === lastSentShownCardKey) return
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "shown_approval_cards", cardIds: ids }))
+      lastSentShownCardKey = key
+      shownCardSyncPending = false
+      return
+    }
+    shownCardSyncPending = true
+  }
+
+  function reportShownApprovalCard(cardId: string, shown: boolean) {
+    const id = cardId.trim()
+    if (!id) return
+    const current = shownApprovalCardCounts.get(id) ?? 0
+    if (shown) {
+      shownApprovalCardCounts.set(id, current + 1)
+    } else if (current <= 1) {
+      shownApprovalCardCounts.delete(id)
+    } else {
+      shownApprovalCardCounts.set(id, current - 1)
+    }
+    syncShownApprovalCards(false)
+  }
+
+  function reportApprovalReadBack(
+    cardId: string,
+    action: string,
+    target: string
+  ) {
+    const id = cardId.trim()
+    if (!id || !isActive() || mode() !== "live") return
+    sendLiveMessage({
+      type: "approval_read_back",
+      id,
+      action,
+      target,
+    })
+  }
+
+  function refreshCallContext() {
+    if (!isActive() || mode() !== "live") return
+    sendLiveMessage({ type: "refresh_context" })
+  }
 
   // Sends the user's tap on the approval card back to the backend, which
   // resolves the parked tool call. Replace the actionable card with an
@@ -2601,6 +2824,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     pendingApproval,
     approvalResolution,
     delegatedTasks,
+    callContextSnapshot,
+    refreshCallContext,
+    reportShownApprovalCard,
+    reportApprovalReadBack,
     respondToApproval,
     amplitude: audio.amplitude,
     speechAmplitude: audio.playbackAmplitude,

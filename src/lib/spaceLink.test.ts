@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   buildSpaceLink,
+  DEV_APP_ORIGIN,
   PUBLIC_APP_ORIGIN,
+  shareableAppOrigin,
   signedOutSpaceDestination,
+  STAGING_APP_ORIGIN,
 } from "./spaceLink"
 
 const platform = vi.hoisted(() => ({ native: false }))
@@ -13,6 +16,8 @@ vi.mock("@/lib/platform", () => ({
 describe("buildSpaceLink", () => {
   afterEach(() => {
     platform.native = false
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    vi.unstubAllGlobals()
   })
 
   it("links a Space by its ?graph= alias on this origin", () => {
@@ -37,6 +42,30 @@ describe("buildSpaceLink", () => {
     expect(buildSpaceLink("app_123")).toBe(
       `${PUBLIC_APP_ORIGIN}/?graph=app_123`
     )
+  })
+
+  it("resolves packaged desktop origins by release channel", () => {
+    const originalLocation = window.location
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+
+    expect(shareableAppOrigin()).toBe(PUBLIC_APP_ORIGIN)
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      releaseChannel: "staging",
+    }
+    expect(shareableAppOrigin()).toBe(STAGING_APP_ORIGIN)
+    expect(buildSpaceLink("app_123")).toBe(
+      `${STAGING_APP_ORIGIN}/?graph=app_123`
+    )
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      releaseChannel: "dev",
+    }
+    expect(shareableAppOrigin()).toBe(DEV_APP_ORIGIN)
   })
 })
 

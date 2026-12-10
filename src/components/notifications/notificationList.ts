@@ -184,6 +184,12 @@ export type Notification = {
   approvalTool?: string
   /** True when approving this row requires a WebAuthn passkey ceremony. */
   approvalRequiresPasskey?: boolean
+  /** Local computer approval metadata (DITTO-3258). */
+  approvalCanGrantScoped?: boolean
+  approvalComputerName?: string
+  approvalActionClass?: string
+  approvalTargetApp?: string
+  approvalTargetOrigin?: string
   /**
    * Set on error entries: the client-safe facts behind the row's detail view
    * and its buttons. Never raw error text — only what the toast could show.

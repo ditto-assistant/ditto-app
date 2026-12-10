@@ -7,7 +7,11 @@ const vm = require("node:vm");
 const { createRequire } = require("node:module");
 const childProcess = require("node:child_process");
 const net = require("node:net");
-const { updatePlan, EngineMaintenance } = require("../src/maintenance.cjs");
+const {
+  updatePlan,
+  EngineMaintenance,
+  resolveCommandInvocation,
+} = require("../src/maintenance.cjs");
 
 test("updates the actual npm owner and leaves vendor bundles and unknown installs alone", () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ditto-engine-")));
@@ -259,4 +263,58 @@ test("engine version and update errors preserve UTF-8 across output chunks", asy
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("resolveCommandInvocation quotes Windows .cmd/.bat shims and arguments with spaces and shell metacharacters", () => {
+  const npmCmd = "C:\\Users\\John Smith\\AppData\\Roaming\\npm\\npm.cmd";
+  const prefix = "C:\\Users\\John Smith\\AppData\\Roaming\\npm";
+  const invoked = resolveCommandInvocation(
+    npmCmd,
+    ["install", "-g", "--prefix", prefix, "@anthropic-ai/claude-code@latest"],
+    "win32",
+    { ComSpec: "C:\\Windows\\System32\\cmd.exe" },
+  );
+  assert.equal(invoked.command, "C:\\Windows\\System32\\cmd.exe");
+  assert.deepEqual(invoked.args.slice(0, 3), ["/d", "/s", "/c"]);
+  assert.equal(
+    invoked.args[3],
+    `""${npmCmd}" "install" "-g" "--prefix" "${prefix}" "@anthropic-ai/claude-code@latest""`,
+  );
+  assert.equal(invoked.options.shell, false);
+  assert.equal(invoked.options.windowsVerbatimArguments, true);
+  assert.equal(invoked.options.windowsHide, true);
+
+  // Rejects % and control characters before invoking cmd.exe /c.
+  assert.throws(
+    () =>
+      resolveCommandInvocation(
+        "C:\\Users\\A%TEMP%B\\npm\\npm.cmd",
+        ["--prefix", "C:\\Users\\A%PATH%B\\npm"],
+        "win32",
+        { ComSpec: "cmd.exe" },
+      ),
+    /%/,
+  );
+  assert.throws(
+    () => resolveCommandInvocation(npmCmd, ["ok\r\nevil"], "win32", {}),
+    /control characters/i,
+  );
+
+  // Non-.cmd binaries on Windows and all POSIX binaries stay shell-free direct invocations.
+  assert.deepEqual(
+    resolveCommandInvocation("C:\\Program Files\\Claude\\claude.exe", ["--version"], "win32", {}),
+    {
+      command: "C:\\Program Files\\Claude\\claude.exe",
+      args: ["--version"],
+      options: {},
+    },
+  );
+  assert.deepEqual(
+    resolveCommandInvocation("/usr/local/bin/npm", ["install", "-g"], "darwin", {}),
+    {
+      command: "/usr/local/bin/npm",
+      args: ["install", "-g"],
+      options: {},
+    },
+  );
 });

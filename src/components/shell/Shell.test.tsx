@@ -60,6 +60,12 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     refetch: vi.fn(),
   }),
 }))
+vi.mock("@/hooks/useAgentShares", () => ({
+  useSharedAgentsWithMe: () => ({
+    agents: () => [],
+    isLoading: () => false,
+  }),
+}))
 import {
   fireEvent,
   render,
@@ -87,6 +93,7 @@ import {
 import {
   rightSidebarOpen,
   setRightPaneTab,
+  setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
@@ -2099,6 +2106,130 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("keeps mobile header drawers above the composer on short viewports", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "chat"
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 420,
+    })
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("shell-header")) return box(0, 0, 390, 60)
+        if (this.classList.contains("composer-shell-root"))
+          return box(16, 360, 358, 52)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => <Shell chatFeed={<div class="composer-shell-root" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      toggleNotificationsPopover(true)
+      flush()
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe(`${360 - 12 - 55}px`)
+      )
+      toggleNotificationsPopover(false)
+      flush()
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("")
+      )
+    } finally {
+      rects.mockRestore()
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalInnerHeight,
+      })
+    }
+  })
+
+  it("clamps mobile drawer max-height below 120px and accounts for visualViewport.offsetTop", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "chat"
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const visualViewport = Object.assign(new EventTarget(), {
+      height: 240,
+      offsetTop: 80,
+    })
+    const originalVisualViewport = window.visualViewport
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: visualViewport,
+    })
+    let composerTop = 140
+    let composerBottom = 310
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("shell-header")) return box(0, 0, 390, 60)
+        if (this.classList.contains("composer-shell-root"))
+          return box(16, composerTop, 358, composerBottom - composerTop)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => <Shell chatFeed={<div class="composer-shell-root" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      toggleNotificationsPopover(true)
+      flush()
+      // visualViewport bottom is 80 + 240 = 320; composer bottom 310 is docked within 160px.
+      // Drawer top 55, composer top 140 less 12px gap = 128; 128 - 55 = 73px (< 120px floor).
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("73px")
+      )
+
+      // When composer sits higher than drawerTop + 12 at offsetTop 0, clamp at 0px rather than negative.
+      visualViewport.offsetTop = 0
+      composerTop = 60
+      composerBottom = 200
+      visualViewport.dispatchEvent(new Event("scroll"))
+      await waitFor(() =>
+        expect(
+          header.style.getPropertyValue("--app-header-drawer-max-height")
+        ).toBe("0px")
+      )
+      toggleNotificationsPopover(false)
+      flush()
+    } finally {
+      rects.mockRestore()
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: originalVisualViewport,
+      })
+    }
+  })
+
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
     async (desktop) => {
@@ -2191,6 +2322,7 @@ describe("Shell desktop sidebar", () => {
       artifact: null,
     }
     render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    setRightSidebarDirectPreview(true)
     setRightSidebarOpen(true)
     setRightSidebarFullscreen(true)
     flush()
@@ -2638,12 +2770,14 @@ describe("Shell desktop sidebar", () => {
           name: /Account menu for Alan/,
         })
       ).toBeVisible()
-      // Settings lives in the account menu now: no gear or "Exit settings"
-      // footer on the home.
+      // Settings is directly reachable in the mobile home header (no Exit settings footer).
+      const settingsButton = within(menu).getByRole("button", {
+        name: "Settings",
+      })
+      expect(settingsButton).toBeVisible()
+      expect(settingsButton.closest(".mobile-home__bar")).not.toBeNull()
       expect(
-        within(menu).queryByRole("button", {
-          name: /^(Exit settings|Settings)$/,
-        })
+        within(menu).queryByRole("button", { name: "Exit settings" })
       ).toBeNull()
       // No rail on the home either: the launcher in its header carries the
       // destinations.
@@ -2708,15 +2842,18 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
-    // Appearance and Settings live in the account menu, not on the home.
+    // Appearance lives in the account menu; Settings is directly reachable in the header.
     expect(
       within(drawer).queryByRole("button", { name: "Switch to light theme" })
     ).toBeNull()
     expect(
-      within(drawer).queryByRole("button", {
-        name: /^(Exit settings|Settings)$/,
-      })
+      within(drawer).queryByRole("button", { name: "Exit settings" })
     ).toBeNull()
+    const settingsBtn = within(header).getByRole("button", { name: "Settings" })
+    expect(settingsBtn).toBeVisible()
+    await fireEvent.click(settingsBtn)
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
   it("uses the destination names and icons inside the drawer's launcher", async () => {
@@ -3221,14 +3358,13 @@ describe("Shell desktop sidebar", () => {
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
-    // No gear on the phone home: Settings opens from the account menu's
-    // Account item, straight onto the full surface.
+    // Settings also opens from the account menu straight onto the full surface.
     await fireEvent.pointerDown(
       within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
       { pointerType: "mouse", button: 0 }
     )
     // Kobalte selects on pointer up, not on click.
-    const item = await screen.findByRole("menuitem", { name: "Account" })
+    const item = await screen.findByRole("menuitem", { name: "Settings" })
     await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
     await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
     await fireEvent.click(item)
@@ -3463,14 +3599,14 @@ describe("Shell desktop sidebar", () => {
     }
 
     const drawer = await openDrawer()
-    // The account row opens its menu; Account is the full settings surface.
+    // The account menu's Settings item opens the full settings surface.
     await fireEvent.pointerDown(
       within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
       { pointerType: "mouse", button: 0 }
     )
     {
       // Kobalte selects on pointer up, not on click.
-      const item = await screen.findByRole("menuitem", { name: "Account" })
+      const item = await screen.findByRole("menuitem", { name: "Settings" })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
@@ -3883,8 +4019,8 @@ describe("Shell desktop sidebar", () => {
         within(pane).queryByRole("button", { name: "New chat" })
       ).toBeNull()
       // One entry per page, each id its page's first visible tab. Every flag
-      // is off here, so Connectors opens on Use Ditto in other apps rather
-      // than Apps.
+      // is off here; Apps and the consoles link-out are no longer flagged, so
+      // Connectors opens on Apps and Developer on the consoles.
       const ids = within(navigation)
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
@@ -3899,14 +4035,14 @@ describe("Shell desktop sidebar", () => {
         "models",
         "groups",
         "workflows",
-        "ditto-mcp",
-        "dev",
+        "apps",
+        "consoles",
         "feedback",
       ])
       expect(ids).not.toContain("teleport")
       // The active tab selects the entry of the page that holds it: Agents
       // (a quiet tab) and Custom tools (MCP) both live on Connectors.
-      const entry = document.getElementById("studio-settings-tab-ditto-mcp")
+      const entry = document.getElementById("studio-settings-tab-apps")
       expect(entry).toHaveAttribute("aria-selected", "true")
       expect(entry).toHaveAccessibleName("Connectors")
       expect(
@@ -3920,9 +4056,9 @@ describe("Shell desktop sidebar", () => {
       )
       expect(mocks.openSettings).toHaveBeenCalledWith("models")
       await fireEvent.click(
-        document.getElementById("studio-settings-tab-ditto-mcp")!
+        document.getElementById("studio-settings-tab-apps")!
       )
-      expect(mocks.openSettings).toHaveBeenCalledWith("ditto-mcp")
+      expect(mocks.openSettings).toHaveBeenCalledWith("apps")
       await fireEvent.click(
         document.getElementById("studio-settings-tab-workflows")!
       )
@@ -4058,12 +4194,12 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    // Every flag is off here, so Connectors opens on Use Ditto in other apps.
-    ["models", "Models", "Connectors", "ditto-mcp"],
-    ["mcp", "Connectors", "Automation", "workflows"],
+    // Every flag is off here; Connectors still opens on Apps (no flag).
+    ["models", "Models", "Connectors", "apps"],
+    ["mcp", "Connectors", "Workflows", "workflows"],
     ["mcp", "Connectors", "Models", "models"],
     ["ditto-mcp", "Connectors", "Models", "models"],
-    ["preferences", "General", "Automation", "workflows"],
+    ["preferences", "General", "Workflows", "workflows"],
   ] as const)(
     "switches Settings sections from the desktop title on %s, including former Customize pages",
     async (tab, page, target, targetTab) => {

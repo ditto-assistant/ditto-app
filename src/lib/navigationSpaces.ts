@@ -28,9 +28,11 @@ export const SETTINGS_TAB_LAYOUTS = {
     "referrals",
     "import",
     "passport",
+    "teleport",
     // Where your data and credentials live (DITTO-2126); /connections/secrets
     // and /connections/storage open them here.
     "security",
+    "approvals",
     "security-keys",
     "secrets",
     "storage",
@@ -40,15 +42,16 @@ export const SETTINGS_TAB_LAYOUTS = {
     "feedback",
     "about",
   ],
-  // What Ditto says and does. Ditto Code is how Ditto behaves when it codes,
-  // with Teleport as a section of its page (DITTO-2124).
+  // What Ditto says and does. Ditto Code defaults sit beside Models, local
+  // desktop controls sit in On this computer, and Workflows stands on its own.
   ai: [
     "instructions",
     "skills",
     "groups",
     "models",
-    "workflows",
     "ditto-code",
+    "local-computer",
+    "workflows",
     "agents",
   ],
   // What Ditto can reach, then where Ditto can be reached from (DITTO-2524).

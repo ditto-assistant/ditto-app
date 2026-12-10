@@ -15,10 +15,11 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { LocalChatRows } from "@/desktop/lazy-local-chats"
+import { LocalChatRows, preloadLocalChats } from "@/desktop/lazy-local-chats"
 import {
   channels,
   clearLocalSelection,
+  initializeLocalChannels,
   localServiceName,
   refreshChannel,
 } from "@/desktop/local-chat-state"
@@ -26,6 +27,7 @@ import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { isFoldedChat } from "@/lib/foldedThreads"
@@ -62,8 +64,6 @@ import {
   isRouterEndpointAgent,
   routerEndpointName,
 } from "./dittoCodeFilter"
-import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
-import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
@@ -74,8 +74,15 @@ import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
+import { AgentMutedThreadsSection } from "./AgentMutedThreadsSection"
+import { AgentOwnedWorkflowsSection } from "@/components/workflows/AgentOwnedWorkflowsSection"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
+import {
+  reportScopedProviderLane,
+  setPendingMessagingRoute,
+} from "@/lib/appPageRoutes"
+import { CloudDiscordPane } from "./CloudDiscordDirectory"
 import {
   APP_LABELS,
   isMainAgentActiveThread,
@@ -83,6 +90,8 @@ import {
   mainThreadIdOf,
   recentThreadsByAgent,
   setSidebarDrill,
+  sidebarAppDisplayName,
+  sidebarAppMeta,
   sidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
@@ -182,13 +191,40 @@ export default function BotSidebar(props: {
   const threads = useThreads()
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
+  onSettled(() => {
+    const activeBridge =
+      typeof window !== "undefined" ? window.dittoDesktop?.channels : undefined
+    if (typeof activeBridge?.channelStatus !== "function") {
+      return
+    }
+    let disposed = false
+    const warmConnectedGoogleMessages = () => {
+      const gmState = channels().googlemessages
+      if (
+        disposed ||
+        window.dittoDesktop?.channels !== activeBridge ||
+        gmState?.bridge !== activeBridge ||
+        !gmState?.status?.connected
+      ) {
+        return
+      }
+      initializeLocalChannels()
+      void preloadLocalChats()
+    }
+    const gmState = channels().googlemessages
+    if (!gmState?.status || gmState.bridge !== activeBridge) {
+      void refreshChannel("googlemessages", { queueIfInFlight: false }).then(
+        warmConnectedGoogleMessages
+      )
+    } else {
+      warmConnectedGoogleMessages()
+    }
+    return () => {
+      disposed = true
+    }
+  })
   const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
   onCleanup(longPress.dispose)
-  const [agentDialog, setAgentDialog] = createSignal<{
-    kind: "projects" | "skills"
-    agentId: string
-    agentName: string
-  } | null>(null)
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
@@ -253,22 +289,27 @@ export default function BotSidebar(props: {
     const all = others()
     if (!sections.available())
       return [{ id: "", name: "", agents: all, threadIds: [] as string[] }]
-    const entries = sections.sections().map((section) => ({
-      id: section.id,
-      name: section.name,
-      // Folded chats are pills in their agent's chat, not section rows. A
-      // section row whose thread has not loaded yet could be either, so it
-      // waits; sessions (MCP, coding clients) stay.
-      threadIds: threadsFolded()
-        ? section.threadIds.filter((id) => {
-            const session = sessionById().get(id)
-            return !!session && !isFoldedChat(session)
-          })
-        : section.threadIds,
-      agents: sections.agentsAvailable()
-        ? all.filter((agent) => section.agentIds.includes(agent.id))
-        : [],
-    }))
+    const entries = sections.sections().map((section) => {
+      const sectionAgentIds = sections.agentsAvailable()
+        ? new Set(section.agentIds)
+        : undefined
+      return {
+        id: section.id,
+        name: section.name,
+        // Folded chats are pills in their agent's chat, not section rows. A
+        // section row whose thread has not loaded yet could be either, so it
+        // waits; sessions (MCP, coding clients) stay.
+        threadIds: threadsFolded()
+          ? section.threadIds.filter((id) => {
+              const session = sessionById().get(id)
+              return !!session && !isFoldedChat(session)
+            })
+          : section.threadIds,
+        agents: sectionAgentIds
+          ? all.filter((agent) => sectionAgentIds.has(agent.id))
+          : [],
+      }
+    })
     if (!sections.agentsAvailable()) {
       entries.push({ id: "", name: "", agents: all, threadIds: [] })
       return entries
@@ -470,7 +511,10 @@ export default function BotSidebar(props: {
     writeCollapsed(next)
   }
 
+  const kgID = useActiveGraphKgID()
   let autoRequests = 0
+  let lastLoaded = 0
+  let lastKgID: string | undefined
   // A section lists the agents filed in it wherever they sit in the
   // directory, so with filed agents the pane reads ahead as it always did.
   const readsAhead = createMemo(
@@ -480,21 +524,31 @@ export default function BotSidebar(props: {
   )
   createEffect(
     () => ({
+      kgID: kgID(),
       more: directory.hasNextPage(),
       busy: directory.isFetching(),
       failed: directory.isError(),
       loaded: directory.agents().length,
+      listable: agentRowCount(),
       // The next page is wanted once the reader nears the end of the rows
       // already built from the pages loaded, or while those pages cannot
-      // fill a first screen (connector agents are filtered out of the pane).
+      // fill a first screen (non-agent rows like coding clients, MCP
+      // containers, or Router endpoints are filtered out of the pane).
       wanted:
         readsAhead() ||
         agentRowCount() < FIRST_AGENT_ROWS ||
         (nearRowsEnd() && agentRowBudget() >= agentRowCount()),
     }),
     (state) => {
+      // A new Space or a reset/collapsed directory gets its own bounded
+      // page-read allowance (still capped at AUTO_DIRECTORY_REQUESTS per reset).
+      if (state.kgID !== lastKgID || state.loaded < lastLoaded) {
+        autoRequests = 0
+      }
+      lastKgID = state.kgID
+      lastLoaded = state.loaded
       if (!state.more || state.busy || state.failed || !state.wanted) return
-      if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
+      if (state.listable >= AUTO_DIRECTORY_AGENTS) return
       if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
       autoRequests += 1
       void directory.fetchNextPage()
@@ -926,7 +980,52 @@ export default function BotSidebar(props: {
         >
           <UnifiedDiscordPane
             mobile={props.mobile}
-            onBack={() => setSidebarDrill(null)}
+            onBack={() => {
+              setPendingMessagingRoute(null)
+              setSidebarDrill(null)
+            }}
+            onBeforeOpen={dropPendingOpen}
+            onNavigate={props.onNavigate}
+          />
+        </Match>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
+            if (!window.dittoDesktop?.channels) return false
+            return (
+              (current?.kind === "app" &&
+                current.provider === "googlemessages") ||
+              (current?.kind === "local" &&
+                current.service === "googlemessages")
+            )
+          })()}
+        >
+          <UnifiedGoogleMessagesPane
+            mobile={props.mobile}
+            onBack={() => {
+              setPendingMessagingRoute(null)
+              setSidebarDrill(null)
+            }}
+            onBeforeOpen={dropPendingOpen}
+            onNavigate={props.onNavigate}
+          />
+        </Match>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
+            return (
+              !window.dittoDesktop?.channels &&
+              current?.kind === "app" &&
+              current.provider === "discord"
+            )
+          })()}
+        >
+          <CloudDiscordPane
+            mobile={props.mobile}
+            onBack={() => {
+              setPendingMessagingRoute(null)
+              setSidebarDrill(null)
+            }}
             onBeforeOpen={dropPendingOpen}
             onNavigate={props.onNavigate}
           />
@@ -940,7 +1039,10 @@ export default function BotSidebar(props: {
           {(service) => (
             <LocalChatPane
               service={service()}
-              onBack={() => setSidebarDrill(null)}
+              onBack={() => {
+                setPendingMessagingRoute(null)
+                setSidebarDrill(null)
+              }}
               onNavigate={props.onNavigate}
             />
           )}
@@ -950,7 +1052,10 @@ export default function BotSidebar(props: {
             <BotThreads
               drill={current()}
               mobile={props.mobile}
-              onBack={() => setSidebarDrill(null)}
+              onBack={() => {
+                setPendingMessagingRoute(null)
+                setSidebarDrill(null)
+              }}
               onBeforeOpen={dropPendingOpen}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
@@ -963,22 +1068,9 @@ export default function BotSidebar(props: {
             {(main) => {
               const mainPress = longPress.rowHandlers((trigger) =>
                 contextMenus.openAgentContextMenu(trigger, main(), {
-                  onOpen: () => openBot(main()),
                   onShowHistory: () =>
                     setSidebarDrill({ kind: "agent", agent: main() }),
                   onNavigate: props.onNavigate,
-                  onOpenProjects: () =>
-                    setAgentDialog({
-                      kind: "projects",
-                      agentId: "main",
-                      agentName: agentName(main()),
-                    }),
-                  onOpenSkills: () =>
-                    setAgentDialog({
-                      kind: "skills",
-                      agentId: "main",
-                      agentName: agentName(main()),
-                    }),
                 })
               )
               return (
@@ -1061,6 +1153,7 @@ export default function BotSidebar(props: {
                         onShowHistory={() =>
                           setSidebarDrill({ kind: "agent", agent: main() })
                         }
+                        contextMenus={contextMenus}
                       />
                     </Show>
                   </div>
@@ -1074,6 +1167,7 @@ export default function BotSidebar(props: {
           </Show>
           <ChatAppsSection
             apps={pane.apps}
+            aiApps={pane.aiApps}
             mobile={props.mobile}
             onNavigate={props.onNavigate}
           />
@@ -1262,7 +1356,6 @@ export default function BotSidebar(props: {
                       {(agent) => {
                         const agentPress = longPress.rowHandlers((trigger) =>
                           contextMenus.openAgentContextMenu(trigger, agent(), {
-                            onOpen: () => openBot(agent()),
                             onShowHistory: () =>
                               setSidebarDrill({
                                 kind: "agent",
@@ -1280,18 +1373,6 @@ export default function BotSidebar(props: {
                               }
                               props.onNavigate?.()
                             },
-                            onOpenProjects: () =>
-                              setAgentDialog({
-                                kind: "projects",
-                                agentId: agent().id,
-                                agentName: agent().name,
-                              }),
-                            onOpenSkills: () =>
-                              setAgentDialog({
-                                kind: "skills",
-                                agentId: agent().id,
-                                agentName: agent().name,
-                              }),
                             sections: sections.sections(),
                             sectionId: group().id || undefined,
                             onNewSection: sections.agentsAvailable()
@@ -1417,6 +1498,7 @@ export default function BotSidebar(props: {
                                                 ))
                                         : undefined
                                     }
+                                    contextMenus={contextMenus}
                                   />
                                 </span>
                               </Show>
@@ -1561,24 +1643,6 @@ export default function BotSidebar(props: {
           </Show>
         </Match>
       </Switch>
-      <Show when={agentDialog()?.kind === "projects" ? agentDialog() : null}>
-        {(dialog) => (
-          <AgentProjectsDialog
-            agentId={dialog().agentId}
-            agentName={dialog().agentName}
-            onClose={() => setAgentDialog(null)}
-          />
-        )}
-      </Show>
-      <Show when={agentDialog()?.kind === "skills" ? agentDialog() : null}>
-        {(dialog) => (
-          <AgentSkillsDialog
-            agentId={dialog().agentId}
-            agentName={dialog().agentName}
-            onClose={() => setAgentDialog(null)}
-          />
-        )}
-      </Show>
     </div>
   )
 }
@@ -1635,6 +1699,13 @@ function UnifiedDiscordPane(props: {
           session.metadata?.source !== "desktop-local"
       )
   )
+  createEffect(
+    () => ({ sessions: botRows(), pending: lane.isPending() }),
+    (snapshot) => {
+      reportScopedProviderLane("discord", snapshot)
+    }
+  )
+  onCleanup(() => reportScopedProviderLane("discord", null))
   const cloudBot = useCloudDiscordBot()
   const hasCloudBot = createMemo(
     () => cloudBot().connected || botRows().length > 0
@@ -1647,13 +1718,17 @@ function UnifiedDiscordPane(props: {
   })
   const openBotSession = (session: Session): void => {
     props.onBeforeOpen?.()
+    setPendingMessagingRoute(null)
     clearLocalSelection()
     threads.registerThreadMetadata(session)
     surfaces.openThread(session.id)
     props.onNavigate?.()
   }
   return (
-    <section class="bot-threads" aria-label={APP_LABELS.discord}>
+    <section
+      class="bot-threads bot-threads--discord"
+      aria-label={APP_LABELS.discord}
+    >
       <header class="bot-threads__head">
         <button
           type="button"
@@ -1684,6 +1759,98 @@ function UnifiedDiscordPane(props: {
         onLoadMoreBotSessions={() => void lane.fetchNextPage()}
         activeBotThreadId={!props.mobile ? threads.activeThreadId() : null}
         onOpenBotSession={openBotSession}
+        onNavigate={props.onNavigate}
+      />
+    </section>
+  )
+}
+
+function UnifiedGoogleMessagesPane(props: {
+  mobile?: boolean
+  onBack: () => void
+  onBeforeOpen?: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
+  const [search, setSearch] = createSignal("")
+  const lane = useAppScopedThreads({
+    provider: () => "googlemessages",
+    agentId: () => "",
+    search,
+    enabled: () => true,
+  })
+  const cloudRows = createMemo(() => {
+    const gmState = channels().googlemessages
+    const localConnected =
+      gmState?.status?.connected === true ||
+      (gmState?.status?.connected !== false && gmState?.loading === true)
+    return lane
+      .sessions()
+      .filter(
+        (session) =>
+          session.status !== "archived" &&
+          session.status !== "deleted" &&
+          !isDittoCodeSession(session) &&
+          (!localConnected || session.metadata?.source !== "desktop-local")
+      )
+  })
+  createEffect(
+    () => ({ sessions: cloudRows(), pending: lane.isPending() }),
+    (snapshot) => {
+      reportScopedProviderLane("googlemessages", snapshot)
+    }
+  )
+  onCleanup(() => reportScopedProviderLane("googlemessages", null))
+  onSettled(() => {
+    const gmState = channels().googlemessages
+    if (!gmState?.status && !gmState?.loading) {
+      void refreshChannel("googlemessages")
+    }
+  })
+  const openCloudSession = (session: Session): void => {
+    props.onBeforeOpen?.()
+    setPendingMessagingRoute(null)
+    clearLocalSelection()
+    threads.registerThreadMetadata(session)
+    surfaces.openThread(session.id)
+    props.onNavigate?.()
+  }
+  return (
+    <section
+      class="bot-threads bot-threads--googlemessages"
+      aria-label={APP_LABELS.googlemessages}
+    >
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider="googlemessages" size={28} />
+        <h3>{APP_LABELS.googlemessages}</h3>
+      </div>
+      <LocalChatRows
+        provider="googlemessages"
+        showSetup
+        search={search()}
+        onSearchChange={setSearch}
+        botSessions={cloudRows()}
+        botLoading={lane.isPending() && cloudRows().length === 0}
+        botHasMore={lane.hasNextPage()}
+        botLoadingMore={lane.isFetching()}
+        onLoadMoreBotSessions={() => void lane.fetchNextPage()}
+        activeBotThreadId={!props.mobile ? threads.activeThreadId() : null}
+        onOpenBotSession={openCloudSession}
         onNavigate={props.onNavigate}
       />
     </section>
@@ -1772,7 +1939,7 @@ function BotThreads(props: {
     if (current)
       return current.kind === "main"
         ? mainAgentVisibleName(current.name, t(msg("Ditto")))
-        : current.name || t(msg("Ditto"))
+        : sidebarAppDisplayName(current) || current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
@@ -1790,8 +1957,31 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  let reportedProvider = ""
+  createEffect(
+    () => ({
+      provider: provider(),
+      sessions: rows(),
+      pending: lane.isPending(),
+    }),
+    ({ provider: activeProvider, sessions, pending }) => {
+      if (reportedProvider && reportedProvider !== activeProvider) {
+        reportScopedProviderLane(reportedProvider, null)
+      }
+      reportedProvider = activeProvider
+      if (!activeProvider) return
+      reportScopedProviderLane(activeProvider, { sessions, pending })
+    }
+  )
+  onCleanup(() => {
+    if (reportedProvider) {
+      reportScopedProviderLane(reportedProvider, null)
+      reportedProvider = ""
+    }
+  })
   const open = (session: Session): void => {
     props.onBeforeOpen?.()
+    setPendingMessagingRoute(null)
     const current = agent()
     if (current) announceSidebarBurrowIfSwitching(pixelStageKeyFor(current))
     threads.registerThreadMetadata(session, current ? [current] : undefined)
@@ -1866,6 +2056,7 @@ function BotThreads(props: {
                 onNavigate={props.onNavigate}
                 onMoved={props.onBack}
                 newThread={!threadsFolded()}
+                contextMenus={contextMenus}
               />
             </>
           )}
@@ -1876,13 +2067,29 @@ function BotThreads(props: {
           when={agent()}
           fallback={<AppAvatar provider={provider()} size={32} />}
         >
-          {(current) => (
-            <AgentAvatar
-              agent={current()}
-              size={32}
-              working={props.isWorking(current())}
-            />
-          )}
+          {(current) => {
+            const appMeta = () => sidebarAppMeta(current())
+            return (
+              <Show
+                when={appMeta()}
+                fallback={
+                  <AgentAvatar
+                    agent={current()}
+                    size={32}
+                    working={props.isWorking(current())}
+                  />
+                }
+              >
+                {(meta) => (
+                  <AppAvatar
+                    provider={meta().logoKey || meta().slug}
+                    mcpClient
+                    size={32}
+                  />
+                )}
+              </Show>
+            )
+          }}
         </Show>
         <h3>{title()}</h3>
       </div>
@@ -1900,6 +2107,20 @@ function BotThreads(props: {
           compact
           onNavigate={props.onNavigate}
         />
+      </Show>
+      <Show
+        when={
+          agent() &&
+          !isOtherAppsContainer(agent()!) &&
+          !isRouterEndpointAgent(agent()!)
+        }
+      >
+        <AgentOwnedWorkflowsSection
+          agentId={agent()!.id}
+          isMain={agent()!.kind === "main"}
+          onNavigate={props.onNavigate}
+        />
+        <AgentMutedThreadsSection isMain={agent()!.kind === "main"} />
       </Show>
       <Show
         when={!lane.isPending() || rows().length}

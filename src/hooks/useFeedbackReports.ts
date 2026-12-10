@@ -21,6 +21,10 @@ import { setChatCardStatus } from "@/api/recipes"
 import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
+import { getErrorStatus, isTerminalPollError } from "@/types/errors"
+
+const isFeedbackReportNotFound = (error: unknown): boolean =>
+  getErrorStatus(error) === 404
 
 /** unwrap throws the Result error so mutations surface it via onError. */
 function unwrap<T>(r: { ok?: T; err?: Error }): T {
@@ -118,24 +122,37 @@ export function useFeedbackReportByToolCall(
   })
 }
 
-/** One report (draft or submitted) with attachments and engineering state. */
+/** One report (draft or submitted) with attachments and engineering state, or null when 404. */
 export function useFeedbackReport(
   id: () => string | undefined,
   enabled?: () => boolean
 ) {
   const { user } = useAuth()
-  return useQuery<FeedbackReport>(() => {
+  return useQuery<FeedbackReport | null>(() => {
     const uid = user()?.uid
     const reportId = id()
     return {
       queryKey: reportKey(uid, reportId ?? ""),
-      queryFn: () => getFeedbackReport(uid as string, reportId as string),
+      queryFn: async () => {
+        try {
+          return await getFeedbackReport(uid as string, reportId as string)
+        } catch (error) {
+          if (isFeedbackReportNotFound(error)) return null
+          throw error
+        }
+      },
       enabled: !!uid && !!reportId && (enabled ? enabled() : true),
-      staleTime: 5_000,
+      staleTime: (query) => (query.state.data === null ? Infinity : 5_000),
       refetchInterval: (query) =>
-        query.state.data?.status === "draft" ? false : FEEDBACK_REFRESH_MS,
+        query.state.data === null || query.state.data?.status === "draft"
+          ? false
+          : FEEDBACK_REFRESH_MS,
       refetchIntervalInBackground: false,
-      refetchOnWindowFocus: (query) => query.state.data?.status !== "draft",
+      refetchOnWindowFocus: (query) =>
+        query.state.data !== null && query.state.data?.status !== "draft",
+      refetchOnReconnect: (query) =>
+        query.state.data !== null && query.state.data?.status !== "draft",
+      refetchOnMount: (query) => query.state.data !== null,
       retry: false,
     }
   })
@@ -152,9 +169,10 @@ export function useFeedbackReports(status?: () => string | undefined) {
       queryFn: () => listFeedbackReports(uid as string, filter),
       enabled: !!uid,
       staleTime: 15_000,
-      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchInterval: (query) =>
+        isTerminalPollError(query.state.error) ? false : FEEDBACK_REFRESH_MS,
       refetchIntervalInBackground: false,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     }
   })
 }
@@ -168,9 +186,10 @@ export function useFeedbackSummary() {
       queryFn: () => getFeedbackSummary(uid as string),
       enabled: !!uid,
       staleTime: 15_000,
-      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchInterval: (query) =>
+        isTerminalPollError(query.state.error) ? false : FEEDBACK_REFRESH_MS,
       refetchIntervalInBackground: false,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     }
   })
 }
@@ -185,6 +204,13 @@ export function useFeedbackMessages(id: () => string | undefined) {
       queryFn: () => listFeedbackMessages(uid as string, reportId as string),
       enabled: !!uid && !!reportId,
       staleTime: 5_000,
+      retry: (failureCount, error) =>
+        !isFeedbackReportNotFound(error) && failureCount < 3,
+      refetchOnWindowFocus: (query) =>
+        !isFeedbackReportNotFound(query.state.error),
+      refetchOnReconnect: (query) =>
+        !isFeedbackReportNotFound(query.state.error),
+      refetchOnMount: (query) => !isFeedbackReportNotFound(query.state.error),
     }
   })
 }

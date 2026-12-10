@@ -1,7 +1,17 @@
 import type { ChatProgressState } from "@/lib/chatProgress"
+import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
-import { useFeature } from "@/hooks/useFeatures"
+import {
+  FLAG_CHAT_CARD_OPEN_IN_APP,
+  FLAG_CHAT_LINK_PREVIEWS,
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
+  FLAG_X_LOCAL_AUTH,
+  FLAG_X_WRITE_TOOLS,
+} from "@/api/features"
+import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
@@ -99,6 +109,7 @@ import {
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
+import { ChatImageSlot } from "./ChatImageSlot"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
@@ -127,6 +138,10 @@ import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
+import { XWriteApprovalCard } from "./XWriteApprovalCard"
+import { parseXWriteProposal } from "@/lib/xWriteClient"
+import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
+import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
 import {
   FeedbackApprovalCard,
   parseFeedbackApprovalProposal,
@@ -135,6 +150,10 @@ import {
   parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import {
+  parseWorkflowRunReport,
+  WorkflowRunReportCard,
+} from "./WorkflowRunReportCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   isGenerativeCardOutput,
@@ -143,6 +162,54 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
+import { TweetDraftCard } from "./TweetCard"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
+import {
+  parseTweetDraftCardProposal,
+  type TweetDraftCardProposal,
+} from "@/lib/tweetCardState"
+import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+
+const FlagGatedTweetDraftCard: Component<{
+  proposal: TweetDraftCardProposal
+}> = (props) => {
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const xLocalAuthEnabled = useCachedFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<
+    XLocalStatus | undefined
+  >(undefined)
+
+  createEffect(
+    () => [tweetCardEnabled(), xLocalAuthEnabled()] as const,
+    ([enabled, localAuthOn]) => {
+      if (!enabled || !localAuthOn || !xLocalAuthClient.isDesktopSupported()) {
+        setXLocalStatus(undefined)
+        return
+      }
+      let cancelled = false
+      void xLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!cancelled && res.ok) setXLocalStatus(res.value)
+        })
+        .catch(() => {})
+      return () => {
+        cancelled = true
+      }
+    }
+  )
+
+  return (
+    <Show when={tweetCardEnabled()}>
+      <TweetDraftCard proposal={props.proposal} xLocalStatus={xLocalStatus} />
+    </Show>
+  )
+}
+import {
+  normalizeChatAppProvider,
+  resolveChatAppLink,
+} from "@/lib/chatAppLinks"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { CardOutcomeProvider } from "./cardOutcome"
 import {
   ChatAccountConnectionCard,
@@ -191,6 +258,10 @@ import {
 } from "@/lib/systemNotificationEvent"
 import { homeTurnCardRecord } from "@/lib/homeTurnCard"
 import { homeAnswerText } from "@/lib/homeAnswerText"
+import {
+  formatCollapsedErrorSummary,
+  MAX_COLLAPSED_ERROR_SUMMARY_CHARS,
+} from "./toolErrorSummary"
 
 // Drawn only during inbox-first setup (DITTO-2777, DITTO-2779), so they stay
 // out of the chat bundle.
@@ -261,6 +332,31 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
+  },
+  x_create_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X post..."),
+    doneLabel: msg("Drafted X post"),
+  },
+  x_reply_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X reply..."),
+    doneLabel: msg("Drafted X reply"),
+  },
+  x_quote_post: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X quote..."),
+    doneLabel: msg("Drafted X quote"),
+  },
+  x_repost: {
+    icon: AtSign,
+    activeLabel: msg("Preparing X repost..."),
+    doneLabel: msg("Prepared X repost"),
+  },
+  x_send_dm: {
+    icon: AtSign,
+    activeLabel: msg("Drafting X DM..."),
+    doneLabel: msg("Drafted X DM"),
   },
   discord_bot_setup: {
     icon: Hash,
@@ -361,6 +457,21 @@ const TOOL_META: Record<
     icon: Camera,
     activeLabel: msg("Searching Instagram..."),
     doneLabel: msg("Searched Instagram"),
+  },
+  instagram_create_post: {
+    icon: Camera,
+    activeLabel: msg("Drafting Instagram post..."),
+    doneLabel: msg("Drafted Instagram post"),
+  },
+  instagram_schedule_post: {
+    icon: Camera,
+    activeLabel: msg("Preparing scheduled Instagram post..."),
+    doneLabel: msg("Prepared scheduled Instagram post"),
+  },
+  instagram_cancel_scheduled_post: {
+    icon: Camera,
+    activeLabel: msg("Preparing Instagram cancel request..."),
+    doneLabel: msg("Prepared Instagram cancel request"),
   },
   search_facebook: {
     icon: Megaphone,
@@ -525,6 +636,16 @@ const TOOL_META: Record<
     icon: Waypoints,
     activeLabel: msg("Reading the run..."),
     doneLabel: msg("Read the run"),
+  },
+  get_workflow_run_report: {
+    icon: Waypoints,
+    activeLabel: msg("Reading workflow run report..."),
+    doneLabel: msg("Read workflow run report"),
+  },
+  workflow_status: {
+    icon: Waypoints,
+    activeLabel: msg("Checking workflow status..."),
+    doneLabel: msg("Checked workflow status"),
   },
   list_schedules: {
     icon: Waypoints,
@@ -762,6 +883,23 @@ const getToolResultError = (
   }
 }
 
+const summarizeToolError = (error: ToolResultError): string => {
+  const messageSummary = formatCollapsedErrorSummary(error.message)
+  if (error.code) {
+    const rawCode = formatCollapsedErrorSummary(error.code)
+    if (!rawCode) return messageSummary
+    if (!messageSummary || messageSummary === rawCode) return rawCode
+    const codeBudget = Math.floor((MAX_COLLAPSED_ERROR_SUMMARY_CHARS - 2) / 2)
+    const code = formatCollapsedErrorSummary(error.code, codeBudget)
+    const remaining = Math.max(
+      1,
+      MAX_COLLAPSED_ERROR_SUMMARY_CHARS - code.length - 2
+    )
+    return `${code}: ${formatCollapsedErrorSummary(error.message, remaining)}`
+  }
+  return messageSummary
+}
+
 /** Format a snake_case tool name into a human-readable label.
  * Handles MCP prefixed names like "heyditto__fetch_memories" → "Heyditto: Fetch Memories" */
 function formatToolName(name: string): string {
@@ -799,7 +937,10 @@ interface MessagePartsRendererProps {
   footer?: import("@solidjs/web").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
-  /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
+  /**
+   * This surface renders Gen UI cards (the chat feed passes it). Omitted is
+   * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
@@ -842,6 +983,10 @@ interface MessagePartsRendererProps {
    * (the Router activity browser); `earlier` marks parts loaded by "Show N
    * earlier items", which draw neither Details nor another such control.
    */
+  /** Optional active knowledge graph id for recovering expired image previews. */
+  kgID?: string
+  /** Optional owning agent/session id for recovering expired image previews. */
+  agentId?: string
   feed?: {
     address: FeedPairAddress
     summary: FeedSummary
@@ -859,6 +1004,48 @@ export const isOversizedToolResult = (output: string): boolean =>
 type ActivityPartItem = {
   part: ContentV2
   index: number
+}
+
+/**
+ * Whether two message parts hold the same content, whatever their identity.
+ *
+ * The app's QueryClient turns structural sharing off, so a refetch or a cache
+ * rewrite of a turn hands this renderer new part objects even when nothing in
+ * them changed. Keeping a display record only for the same reference rebuilt
+ * every card on such a refresh, and a card being edited lost its focused
+ * field, which on a phone closes the keyboard mid-sentence. Parts are plain
+ * JSON, so a structural walk is enough; it stops at the first difference.
+ */
+export function samePartContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object"
+  )
+    return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const other = b as unknown[]
+    return (
+      a.length === other.length &&
+      a.every((value, index) => samePartContent(value, other[index]))
+    )
+  }
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left).filter((key) => left[key] !== undefined)
+  if (
+    keys.length !==
+    Object.keys(right).filter((key) => right[key] !== undefined).length
+  )
+    return false
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      samePartContent(left[key], right[key])
+  )
 }
 
 type DisplayItem =
@@ -965,7 +1152,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return map
   })
 
-  const chatDiscoveryEnabled = useFeature("chat_app_discovery")
+  const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
+  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -976,7 +1164,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts: new Set<string>(),
       apps: [] as ChatAppDiscoveryApp[],
     }
-    if (!chatDiscoveryEnabled()) return result
     const apps = new Map<string, ChatAppDiscoveryApp>()
     for (const [index, part] of props.parts
       .filter((part) => part.type !== "image")
@@ -1049,6 +1236,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // With the flag off neither draws, so the result falls back to the ordinary
   // tool row instead of disappearing.
   const suggestAgentsEnabled = useFeature("suggest_agents")
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -1096,6 +1287,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
+  const androidRenderingStability = useAndroidRenderingStability()
+  const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
+  const imageRecoveryAgentId = () => props.agentId
+  const artifactLinkRefreshEnabled = useCachedFeature(
+    FLAG_ARTIFACT_LINK_REFRESH
+  )
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file
@@ -1299,22 +1496,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   const displayItems = createMemo<DisplayItem[]>((previous) => {
-    // Appending a token/detail must not remount an already visible approval
-    // card and steal focus from its fields. Reuse unchanged display records.
+    // Appending a token/detail, or refetching the turn into equal copies of
+    // its parts, must not remount an already visible approval card and steal
+    // focus from its fields. Reuse unchanged display records: unchanged means
+    // the same content (samePartContent), not the same object.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
+              candidate.key === item.key &&
               candidate.index === item.index &&
-              candidate.part === item.part
+              samePartContent(candidate.part, item.part)
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
               candidate.items.every(
                 (entry, index) =>
-                  entry.part === item.items[index].part &&
-                  entry.index === item.items[index].index
+                  entry.index === item.items[index].index &&
+                  samePartContent(entry.part, item.items[index].part)
               )
         )
         return old ?? item
@@ -1460,7 +1660,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 (candidate) =>
                   candidate.type === "tool_call" &&
                   candidate.toolCall?.id === part.toolCallResponse?.id
-              )?.toolCall?.name ?? part.callName)
+              )?.toolCall?.name ??
+              part.toolCallResponse?.originToolName ??
+              part.callName)
             : undefined
         // Artifact results expose an Open action. Code execution output is
         // activity detail, including when it is the only output in the turn.
@@ -1958,6 +2160,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               {audioProps.filename}
             </span>
           </div>
+          <AudioPlaybackWaveform
+            isPlaying={isPlaying()}
+            progressPercent={
+              duration() > 0 ? (currentTime() / duration()) * 100 : 0
+            }
+            class="mb-1"
+          />
           <div class="flex items-center gap-2">
             <span class="text-xs text-muted-foreground w-10 text-right">
               {formatMediaTime(currentTime())}
@@ -2056,7 +2265,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "text":
         return (
-          <MarkdownRenderer math streaming={props.isMessageStreaming}>
+          <MarkdownRenderer
+            math
+            streaming={props.isMessageStreaming}
+            linkPreviews={chatLinkPreviewsEnabled()}
+          >
             {textPartSource(part)}
           </MarkdownRenderer>
         )
@@ -2169,6 +2382,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? null
             : parseConnectorToolMessages(name, payload.value)
         })
+        // Chat app read and status tool cards link directly to the referenced
+        // conversation/channel when IDs are present (flag-gated, off by default).
+        // Bail before JSON-parsing args for non-chat tools or when the flag is off.
+        const chatAppProvider = normalizeChatAppProvider(undefined, name)
+        const chatAppOpenTarget = createMemo(() => {
+          if (!chatAppProvider || !chatCardOpenInAppEnabled()) return null
+          const rawArgs = getToolCallArgsText(part)
+          let parsedArgs: Record<string, unknown> | undefined
+          if (rawArgs) {
+            try {
+              const decoded = JSON.parse(rawArgs)
+              parsedArgs = parseStructuredRecord(decoded) ?? undefined
+            } catch {
+              parsedArgs = undefined
+            }
+          }
+          const payload = absorbedPayload()
+          return resolveChatAppLink({
+            provider: chatAppProvider,
+            toolName: name,
+            arguments: parsedArgs,
+            result: payload.isString ? undefined : payload.value,
+          })
+        })
         const absorbedResultText = () => {
           const { isString, value } = absorbedPayload()
           if (isString) return typeof value === "string" ? value.trim() : ""
@@ -2184,10 +2421,125 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           getToolCallLabel(part)
         const statusSubtitle = () => {
           const error = resultError()
-          if (error) return error.code || error.message
+          if (error) return summarizeToolError(error)
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
         }
+        const renderToolCallTrigger = (triggerClass: string) => (
+          <CollapsibleTrigger asChild class={triggerClass}>
+            <div
+              class={cn(
+                "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
+                status() === "error"
+                  ? "hover:bg-red-100 dark:hover:bg-red-950/30"
+                  : "hover:bg-muted/50"
+              )}
+            >
+              <ToolIcon
+                size={16}
+                class={cn(
+                  "shrink-0",
+                  status() === "error"
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-muted-foreground"
+                )}
+              />
+              <div class="min-w-0 flex-1 text-left">
+                <span
+                  class={cn(
+                    "block truncate text-sm font-medium",
+                    status() === "error"
+                      ? "text-red-700 dark:text-red-300"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {rowLabel()}
+                </span>
+                <Show when={statusSubtitle()}>
+                  <div
+                    class={cn(
+                      "truncate text-xs",
+                      status() === "error"
+                        ? "text-red-700 dark:text-red-300"
+                        : "text-muted-foreground/70"
+                    )}
+                    data-tool-error-summary={
+                      status() === "error" ? "" : undefined
+                    }
+                  >
+                    {statusSubtitle()}
+                  </div>
+                </Show>
+              </div>
+              <Show when={status() === "running"}>
+                <Loader2
+                  size={14}
+                  class="shrink-0 animate-spin text-muted-foreground"
+                  label={t(msg("Running"))}
+                />
+              </Show>
+              <Show when={status() === "done"}>
+                <Check
+                  size={14}
+                  class="shrink-0 text-green-600 dark:text-green-400"
+                  label={t(msg("Completed"))}
+                />
+              </Show>
+              <Show when={status() === "error"}>
+                <AlertCircle
+                  size={14}
+                  class="shrink-0 text-red-600 dark:text-red-400"
+                  label={t(msg("Failed"))}
+                />
+              </Show>
+              <Show when={status() === "no_result"}>
+                <Minus
+                  size={14}
+                  class="shrink-0 text-muted-foreground/60"
+                  label={t(msg("No result"))}
+                />
+              </Show>
+              <Show
+                when={!preparing()}
+                fallback={
+                  <span
+                    class="h-4 w-4 shrink-0"
+                    role="status"
+                    aria-label={t(msg("Preparing script"))}
+                    data-testid="code-mode-prepare"
+                  >
+                    <Spinner size="sm" />
+                  </span>
+                }
+              >
+                <Show
+                  when={getToolCallOpen()}
+                  fallback={
+                    <ChevronRight
+                      size={16}
+                      class={cn(
+                        "shrink-0",
+                        status() === "error"
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                  }
+                >
+                  <ChevronDown
+                    size={16}
+                    class={cn(
+                      "shrink-0",
+                      status() === "error"
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-muted-foreground"
+                    )}
+                  />
+                </Show>
+              </Show>
+            </div>
+          </CollapsibleTrigger>
+        )
         // Use getter function to maintain reactivity when accessing signal
         return (
           <Collapsible
@@ -2198,104 +2550,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           >
             <div
               class={cn(
-                "rounded-md border",
+                "overflow-hidden rounded-md border",
                 status() === "error"
                   ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
                   : "bg-muted/30 border-border"
               )}
+              data-tool-status={status()}
             >
-              <CollapsibleTrigger asChild>
-                <div
-                  class={cn(
-                    "flex items-center gap-2 p-3 cursor-pointer transition-colors",
-                    status() === "error"
-                      ? "hover:bg-red-100 dark:hover:bg-red-950/30"
-                      : "hover:bg-muted/50"
-                  )}
-                >
-                  <ToolIcon size={16} class="shrink-0 text-muted-foreground" />
-                  <div class="min-w-0 flex-1">
-                    <span
-                      class={cn(
-                        "text-sm font-medium",
-                        status() === "error"
-                          ? "text-red-700 dark:text-red-300"
-                          : "text-muted-foreground"
-                      )}
-                    >
-                      {rowLabel()}
-                    </span>
-                    <Show when={statusSubtitle()}>
-                      <div
-                        class={cn(
-                          "truncate text-xs",
-                          status() === "error"
-                            ? "text-red-600/80 dark:text-red-400/80"
-                            : "text-muted-foreground/70"
-                        )}
-                      >
-                        {statusSubtitle()}
-                      </div>
-                    </Show>
+              <Show
+                when={chatAppOpenTarget()}
+                fallback={renderToolCallTrigger(
+                  "block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                )}
+              >
+                {(target) => (
+                  <div class="flex w-full min-w-0 items-center">
+                    {renderToolCallTrigger(
+                      "block min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                    )}
+                    <OpenInChatAppButton target={target} compact class="mr-2" />
                   </div>
-                  <Show when={status() === "running"}>
-                    <Loader2
-                      size={14}
-                      class="shrink-0 animate-spin text-muted-foreground"
-                      label={t(msg("Running"))}
-                    />
-                  </Show>
-                  <Show when={status() === "done"}>
-                    <Check
-                      size={14}
-                      class="shrink-0 text-green-600 dark:text-green-400"
-                      label={t(msg("Completed"))}
-                    />
-                  </Show>
-                  <Show when={status() === "error"}>
-                    <AlertCircle
-                      size={14}
-                      class="shrink-0 text-red-600 dark:text-red-400"
-                      label={t(msg("Failed"))}
-                    />
-                  </Show>
-                  <Show when={status() === "no_result"}>
-                    <Minus
-                      size={14}
-                      class="shrink-0 text-muted-foreground/60"
-                      label={t(msg("No result"))}
-                    />
-                  </Show>
-                  <Show
-                    when={!preparing()}
-                    fallback={
-                      <span
-                        class="h-4 w-4 shrink-0"
-                        role="status"
-                        aria-label={t(msg("Preparing script"))}
-                        data-testid="code-mode-prepare"
-                      >
-                        <Spinner size="sm" />
-                      </span>
-                    }
-                  >
-                    <Show
-                      when={getToolCallOpen()}
-                      fallback={
-                        <ChevronRight
-                          size={16}
-                          class="shrink-0 text-muted-foreground"
-                        />
-                      }
-                    >
-                      <ChevronDown
-                        size={16}
-                        class="shrink-0 text-muted-foreground"
-                      />
-                    </Show>
-                  </Show>
-                </div>
-              </CollapsibleTrigger>
+                )}
+              </Show>
               <Show
                 when={isVisible() && incompleteStream() && !getToolCallOpen()}
               >
@@ -2345,6 +2621,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <div class="text-xs font-medium text-red-600 dark:text-red-400">
                           <T>Error</T>
                         </div>
+                        <Show when={error().code}>
+                          <div class="font-mono text-xs text-red-700 dark:text-red-300">
+                            {error().code}
+                          </div>
+                        </Show>
                         <p class="whitespace-pre-wrap wrap-break-word">
                           {error().message}
                         </p>
@@ -2630,60 +2911,93 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
           return null
 
-        const resultError = getToolResultError(parsedOutput, t, originToolName)
+        const resolvedErrorToolName =
+          originToolName ?? part.toolCallResponse?.originToolName
+        const resultError = getToolResultError(
+          parsedOutput,
+          t,
+          resolvedErrorToolName
+        )
 
         if (resultError) {
           const errorResultKey = `${toolResultKey}-error`
-          const getErrorOpen = () => collapsedStates()[errorResultKey] ?? true
+          const getErrorOpen = () => collapsedStates()[errorResultKey] ?? false
+          const ErrorToolIcon = resolvedErrorToolName
+            ? getToolMeta(resolvedErrorToolName).icon
+            : Wrench
 
           return (
             <Collapsible
               open={getErrorOpen()}
               onOpenChange={(isOpen) => setOpenState(errorResultKey, isOpen)}
             >
-              <div class="rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20">
-                <CollapsibleTrigger asChild>
-                  <div class="flex cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
-                    <AlertCircle
+              <div
+                class="overflow-hidden rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
+                data-tool-status="error"
+              >
+                <CollapsibleTrigger
+                  asChild
+                  class="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
+                  <div class="flex w-full min-w-0 cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
+                    <ErrorToolIcon
                       size={16}
-                      class="text-red-600 dark:text-red-400"
+                      class="shrink-0 text-red-600 dark:text-red-400"
                     />
                     <div class="min-w-0 flex-1 text-left">
-                      <div class="text-sm font-medium text-red-700 dark:text-red-300">
+                      <div class="truncate text-sm font-medium text-red-700 dark:text-red-300">
                         {resultError.title}
                       </div>
-                      <div class="truncate text-xs text-muted-foreground">
-                        {resultError.code || resultError.message}
+                      <div
+                        class="truncate text-xs text-red-700 dark:text-red-300"
+                        data-tool-error-summary
+                      >
+                        {summarizeToolError(resultError)}
                       </div>
                     </div>
+                    <AlertCircle
+                      size={14}
+                      class="shrink-0 text-red-600 dark:text-red-400"
+                      label={t(msg("Failed"))}
+                    />
                     <Show
                       when={getErrorOpen()}
                       fallback={
                         <ChevronRight
                           size={16}
-                          class="text-red-600 dark:text-red-400"
+                          class="shrink-0 text-red-600 dark:text-red-400"
                         />
                       }
                     >
                       <ChevronDown
                         size={16}
-                        class="text-red-600 dark:text-red-400"
+                        class="shrink-0 text-red-600 dark:text-red-400"
                       />
                     </Show>
                   </div>
                 </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3">
-                  <div class="space-y-2 text-sm text-red-900 dark:text-red-100">
-                    <p class="whitespace-pre-wrap wrap-break-word">
-                      {resultError.message}
-                    </p>
-                    <Show when={resultError.hint}>
-                      <p class="rounded border border-red-200/70 bg-background/60 p-2 text-xs text-muted-foreground dark:border-red-800/70">
-                        {resultError.hint}
+                <Show when={getErrorOpen()}>
+                  <CollapsibleContent class="px-3 pb-3">
+                    <div class="space-y-2 text-sm text-red-900 dark:text-red-100">
+                      <div class="text-xs font-medium text-red-600 dark:text-red-400">
+                        <T>Error</T>
+                      </div>
+                      <Show when={resultError.code}>
+                        <div class="font-mono text-xs text-red-700 dark:text-red-300">
+                          {resultError.code}
+                        </div>
+                      </Show>
+                      <p class="whitespace-pre-wrap wrap-break-word">
+                        {resultError.message}
                       </p>
-                    </Show>
-                  </div>
-                </CollapsibleContent>
+                      <Show when={resultError.hint}>
+                        <p class="rounded border border-red-200/70 bg-background/60 p-2 text-xs text-muted-foreground dark:border-red-800/70">
+                          {resultError.hint}
+                        </p>
+                      </Show>
+                    </div>
+                  </CollapsibleContent>
+                </Show>
               </div>
             </Collapsible>
           )
@@ -2860,10 +3174,70 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (
+          interactiveOutput?.kind === "x_write_proposal" &&
+          xLocalAuthEnabled() &&
+          xWriteToolsEnabled()
+        ) {
+          const proposal = parseXWriteProposal(interactiveOutput)
+          if (proposal?.status === "awaiting_confirmation") {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "x_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <XWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
+        if (
+          interactiveOutput?.kind === "instagram_write_proposal" &&
+          instagramLocalAuthEnabled() &&
+          instagramWriteToolsEnabled()
+        ) {
+          const proposal = parseInstagramWriteProposal(interactiveOutput)
+          if (proposal?.status === "awaiting_confirmation") {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "instagram_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <InstagramWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
         if (interactiveOutput?.kind === "tool_approval_proposal") {
           const proposal = parseToolApprovalProposal(interactiveOutput)
           if (proposal) {
             return <ToolApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "tweet_draft_card") {
+          const draftProposal = parseTweetDraftCardProposal(interactiveOutput)
+          if (draftProposal) {
+            return <FlagGatedTweetDraftCard proposal={draftProposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "workflow_run_report") {
+          const report = parseWorkflowRunReport(interactiveOutput)
+          if (report) {
+            return <WorkflowRunReportCard report={report} />
           }
         }
 
@@ -3334,7 +3708,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // run_code result: distinguish the produced Output (return value) from
         // the Console log, and surface errors — rather than dumping the raw
         // {return, console, ...} envelope.
-        if (originToolName === "run_code" && !isStringFallback) {
+        if (resolvedErrorToolName === "run_code" && !isStringFallback) {
           const ret = parsedOutput?.return
           const hasReturn = ret !== undefined && ret !== null
           const retText =
@@ -3413,31 +3787,92 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 open={getRunOpen()}
                 onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
               >
-                <div class="bg-muted/30 rounded-md border border-border">
-                  <CollapsibleTrigger asChild>
-                    <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
-                      <Terminal size={16} class="text-muted-foreground" />
-                      <div class="flex-1">
-                        <span class="text-sm font-medium text-muted-foreground">
+                <div
+                  class={cn(
+                    "overflow-hidden rounded-md border",
+                    runErr
+                      ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
+                      : "bg-muted/30 border-border"
+                  )}
+                  data-tool-status={runErr ? "error" : "done"}
+                >
+                  <CollapsibleTrigger
+                    asChild
+                    class="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  >
+                    <div
+                      class={cn(
+                        "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
+                        runErr
+                          ? "hover:bg-red-100 dark:hover:bg-red-950/30"
+                          : "hover:bg-muted/50"
+                      )}
+                    >
+                      <Terminal
+                        size={16}
+                        class={cn(
+                          "shrink-0",
+                          runErr
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-muted-foreground"
+                        )}
+                      />
+                      <div class="min-w-0 flex-1 text-left">
+                        <span
+                          class={cn(
+                            "block truncate text-sm font-medium",
+                            runErr
+                              ? "text-red-700 dark:text-red-300"
+                              : "text-muted-foreground"
+                          )}
+                        >
                           <T>Output</T>
                         </span>
+                        <Show when={runErr}>
+                          <div
+                            class="truncate text-xs text-red-700 dark:text-red-300"
+                            data-tool-error-summary
+                          >
+                            {formatCollapsedErrorSummary(runErr)}
+                          </div>
+                        </Show>
                       </div>
+                      <Show when={runErr}>
+                        <AlertCircle
+                          size={14}
+                          class="shrink-0 text-red-600 dark:text-red-400"
+                          label={t(msg("Failed"))}
+                        />
+                      </Show>
                       <Show
                         when={getRunOpen()}
                         fallback={
                           <ChevronRight
                             size={16}
-                            class="text-muted-foreground"
+                            class={cn(
+                              "shrink-0",
+                              runErr
+                                ? "text-red-600 dark:text-red-400"
+                                : "text-muted-foreground"
+                            )}
                           />
                         }
                       >
-                        <ChevronDown size={16} class="text-muted-foreground" />
+                        <ChevronDown
+                          size={16}
+                          class={cn(
+                            "shrink-0",
+                            runErr
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-muted-foreground"
+                          )}
+                        />
                       </Show>
                     </div>
                   </CollapsibleTrigger>
                   <CollapsibleContent class="px-3 pb-3 space-y-2">
                     <Show when={runErr}>
-                      <div class="text-xs text-destructive">
+                      <div class="whitespace-pre-wrap wrap-break-word text-xs text-destructive">
                         <span class="font-medium">
                           <T>Error:</T>{" "}
                         </span>
@@ -3702,10 +4137,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? "document.csv"
             : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
-        // when the backend links it (part.artifactId), open it in the artifact
-        // editor rather than the download-only media viewer.
-        const editableArtifactId =
-          (isMarkdownDocument || isCsvDocument) && part.artifactId
+        // when artifact_link_refresh is enabled, materialized PDFs also open
+        // in the artifact previewer so previews and downloads use authenticated
+        // content instead of a presigned URL that can expire in chat history.
+        const resolveArtifactTargetId = () =>
+          part.artifactId &&
+          (isMarkdownDocument ||
+            isCsvDocument ||
+            (part.type === "application/pdf" && artifactLinkRefreshEnabled()))
             ? part.artifactId
             : null
         return (
@@ -3715,8 +4154,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              if (editableArtifactId) {
-                viewArtifact(editableArtifactId)
+              const targetId = resolveArtifactTargetId()
+              if (targetId) {
+                viewArtifact(targetId)
               } else {
                 handleImageClick(part.content, {
                   contentType: part.type,
@@ -3776,19 +4216,35 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       class={CHAT_ATTACHMENT_IMAGE_FRAME_CLASS}
       style={CHAT_ATTACHMENT_IMAGE_FRAME_STYLE}
     >
-      <img
-        src={image.content}
-        alt={
-          image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+      <Show
+        when={androidRenderingStability()}
+        fallback={
+          <img
+            src={image.content}
+            alt={
+              image.alt ||
+              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+            }
+            loading="lazy"
+            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+            draggable={false}
+            onClick={(e) => {
+              e.stopPropagation()
+              openImagePart(image)
+            }}
+          />
         }
-        loading="lazy"
-        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-        draggable={false}
-        onClick={(e) => {
-          e.stopPropagation()
-          openImagePart(image)
-        }}
-      />
+      >
+        <ChatImageSlot
+          image={image}
+          alt={
+            image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+          }
+          kgID={imageRecoveryKgID()}
+          agentId={imageRecoveryAgentId()}
+          onImageClick={openImagePart}
+        />
+      </Show>
     </div>
   )
 
@@ -4309,6 +4765,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts={parts}
       keyPrefix={`${props.keyPrefix}-feed-detail`}
       genUIEnabled={props.genUIEnabled}
+      kgID={imageRecoveryKgID()}
+      agentId={imageRecoveryAgentId()}
     />
   )
   const renderFeedEarlierParts = (parts: ContentV2[]) => (
@@ -4316,6 +4774,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts={parts}
       keyPrefix={`${props.keyPrefix}-earlier-${parts[0]?.index ?? 0}`}
       genUIEnabled={props.genUIEnabled}
+      kgID={imageRecoveryKgID()}
+      agentId={imageRecoveryAgentId()}
       compactAssistant={props.compactAssistant}
       // Earlier parts of a chat reply are still the reply: tool detail stays
       // hidden there too (FB-113).
@@ -4423,7 +4883,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </div>
         }
       >
-        <div class="chat-message-parts mb-2 space-y-2">
+        <div class="chat-message-parts min-w-0 max-w-full mb-2 space-y-2">
           {props.header}
           <Show when={feedMore()}>
             {(more) => (
@@ -4492,6 +4952,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <ImageCarousel
                 images={imageParts()}
                 keyPrefix={props.keyPrefix}
+                kgID={imageRecoveryKgID()}
+                agentId={imageRecoveryAgentId()}
                 onImageClick={openImagePart}
               />
             </Show>
@@ -4549,6 +5011,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
+                        linkPreviews={chatLinkPreviewsEnabled()}
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"

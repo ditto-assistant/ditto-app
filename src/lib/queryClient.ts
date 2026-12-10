@@ -12,6 +12,13 @@ import {
   deserializePersistedCache,
   serializePersistedCache,
 } from "@/lib/persistedCacheSerializer"
+import { isTerminalPollError } from "@/types/errors"
+import {
+  bindSubjectUnlockQueryClient,
+  clearSubjectUnlock,
+  isSubjectPrivacyQuery,
+  subjectUnlockSessionHeld,
+} from "@/lib/subjectUnlock"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -25,7 +32,10 @@ const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
 // v6 discards legacy snapshots that could include plaintext mutation variables.
 // v7 switches to the Date-preserving serializer (DITTO-3228); older snapshots
 // restored Dates as strings and are dropped once.
-const CACHE_BUSTER = "v7"
+// v8 scopes the agent-directory query with excludeConnectors=1 so synced
+// messaging connector rows cannot crowd out Ditto agents; older cached
+// directory pages carry unscoped cursors that the server rejects with 400.
+const CACHE_BUSTER = "v8"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -189,7 +199,8 @@ export const queryClient = new QueryClient({
       // that would be restored from disk must not be GC-able sooner in memory.
       gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: (failureCount, error) =>
+        !isTerminalPollError(error) && failureCount < 1,
       // TanStack's default index-based `replaceEqualDeep` aliases identical
       // empty arrays/objects (`[]`, `{}`) across different entities whenever an
       // array shifts (prepends, inserts, removals). `@tanstack/solid-query`
@@ -201,6 +212,7 @@ export const queryClient = new QueryClient({
     },
   },
 })
+bindSubjectUnlockQueryClient(queryClient)
 
 /**
  * Async storage persister using native IndexedDB.
@@ -230,6 +242,8 @@ export const persister = createAsyncStoragePersister({
  */
 const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "recipe-run",
+  // Names of hidden/locked subjects (Settings -> Security).
+  "subject-privacy",
   "recipe-runs",
   "automation-tools",
   // Large settings/catalog/memories/files caches not needed for first-paint
@@ -241,11 +255,28 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "memory-search",
   "memory-graph",
   "memory-facts",
+  // Composer drafts already have a synchronous localStorage mirror
+  // (composerDrafts.ts); keeping them out of IndexedDB stops draft updates
+  // from triggering full-cache re-serialization while typing.
+  "agentDraft",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
+  // Never write subject answers to disk while locked subjects are open: the
+  // persisted cache outlives the unlock session.
+  if (subjectUnlockSessionHeld() && isSubjectPrivacyQuery(query)) return false
   const root = query.queryKey[0]
   if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
+    if (root === "agentDraft") {
+      try {
+        if (typeof localStorage === "undefined") {
+          return defaultShouldDehydrateQuery(query)
+        }
+        void localStorage
+      } catch {
+        return defaultShouldDehydrateQuery(query)
+      }
+    }
     return false
   }
   return defaultShouldDehydrateQuery(query)
@@ -279,6 +310,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
  * entries (persister.removeClient) so the next login fetches fresh data.
  */
 export function clearQueryCaches() {
+  clearSubjectUnlock()
   queryClient.clear()
   persister.removeClient()
   clearAllMainFeedSnapshots()

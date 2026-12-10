@@ -106,6 +106,85 @@ const escapeMarkdownLabel = (text: string): string =>
     .replace(/[\\`*_{}[\]()<>#!|]/g, "\\$&")
     .replace(/\r?\n/g, " ")
 
+function formatDiscordTimestampToken(
+  unixSeconds: number,
+  style?: string
+): string {
+  const date = new Date(unixSeconds * 1000)
+  if (!Number.isFinite(date.getTime())) return ""
+  try {
+    switch (style) {
+      case "t":
+        return new Intl.DateTimeFormat(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+      case "T":
+        return new Intl.DateTimeFormat(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit",
+        }).format(date)
+      case "d":
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(date)
+      case "D":
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        }).format(date)
+      case "F":
+        return new Intl.DateTimeFormat(undefined, {
+          weekday: "long",
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+      case "R": {
+        const diffSec = Math.round((date.getTime() - Date.now()) / 1000)
+        const abs = Math.abs(diffSec)
+        if (typeof Intl.RelativeTimeFormat === "function") {
+          const rtf = new Intl.RelativeTimeFormat(undefined, {
+            numeric: "auto",
+          })
+          if (abs < 60) return rtf.format(diffSec, "second")
+          if (abs < 3600) return rtf.format(Math.round(diffSec / 60), "minute")
+          if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), "hour")
+          if (abs < 2592000)
+            return rtf.format(Math.round(diffSec / 86400), "day")
+          if (abs < 31536000)
+            return rtf.format(Math.round(diffSec / 2592000), "month")
+          return rtf.format(Math.round(diffSec / 31536000), "year")
+        }
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+      }
+      case "f":
+      default:
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+    }
+  } catch {
+    return date.toISOString()
+  }
+}
+
 function platformEntity(
   entity: string,
   platform: string,
@@ -158,13 +237,21 @@ function platformEntity(
   }
   if (platform === "discord") {
     const user = entity.match(/^<@!?(\d+)>$/)
-    if (user) return `@${user[1]}`
+    if (user) {
+      const resolved = mentionNames?.[user[1]]?.trim()
+      return `@${escapeMarkdownLabel(resolved || user[1])}`
+    }
     const role = entity.match(/^<@&(\d+)>$/)
     if (role) return `@role:${role[1]}`
     const channel = entity.match(/^<#(\d+)>$/)
     if (channel) return `#${channel[1]}`
     const emoji = entity.match(/^<a?:([A-Za-z0-9_]+):\d+>$/)
     if (emoji) return escapeMarkdownLabel(`:${emoji[1]}:`)
+    const ts = entity.match(/^<t:(-?\d{1,12})(?::([tTdDfFR]))?>$/)
+    if (ts) {
+      const formatted = formatDiscordTimestampToken(Number(ts[1]), ts[2])
+      if (formatted) return escapeMarkdownLabel(formatted)
+    }
   }
   return entity
 }
@@ -179,7 +266,7 @@ const connectorMarkdown = new Marked({
       start: (source) => source.indexOf("<"),
       tokenizer(source) {
         const match = source.match(
-          /^<(?:[@#!]|a?:|https?:\/\/|mailto:)[^<>\n]*>/i
+          /^<(?:t:-?\d{1,12}(?::[tTdDfFR])?|(?:[@#!]|a?:|https?:\/\/|mailto:)[^<>\n]*)>/i
         )
         if (match) return { type: "connectorEntity", raw: match[0] }
       },

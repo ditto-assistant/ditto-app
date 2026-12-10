@@ -2,6 +2,10 @@ import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
+import {
+  buildDictationWrapUpSteps,
+  computeWrapUpStepIntervalMs,
+} from "@/lib/dictation/wrapUpReveal"
 import { readTrajectoryControl } from "@/lib/trajectoryControl"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
 import {
@@ -86,7 +90,21 @@ import {
   sendControlFor,
   turnStateFor,
 } from "@/lib/chat/composerMachines"
-import { createComposerField } from "@/lib/chat/composerField"
+import {
+  type ComposerTextElement,
+  createComposerField,
+  isComposerTextElement,
+} from "@/lib/chat/composerField"
+import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
+import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichTextDoc"
+import {
+  detectComposerMentionTrigger,
+  mentionMatchesQuery,
+  mentionMatchScore,
+  mergeMentionableDittoAgents,
+  reconcileDismissedMentionAtPos,
+} from "@/lib/chat/mentionSearch"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import {
   actionDraftRecoveryRevision,
@@ -104,9 +122,12 @@ import {
   FLAG_AGENT_MENTIONS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
+  FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
+  FLAG_COMPOSER_SCROLL_FOLLOW,
+  FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
-  FLAG_GEN_UI,
+  FLAG_SPACE_MENTIONS,
 } from "@/api/features"
 import {
   type ConversationSurfaceContext,
@@ -160,7 +181,7 @@ import {
 } from "@/lib/composerAttachmentUploads"
 import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
-import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -191,7 +212,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
   TooltipContent,
@@ -260,7 +280,11 @@ import {
   type PendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
+import {
+  type ChatAgent,
+  createChatAgentThread,
+  ensureSpaceMain,
+} from "@/api/chatAgents"
 import {
   CONVERSATION_START_HOME,
   type ConversationStart,
@@ -375,6 +399,7 @@ import {
   startCodeTaskFromComposer,
 } from "@/components/code/codeComposer"
 import { codeStartViewActive } from "@/components/code/codeModeState"
+import { CodeComposerHarness } from "@/components/code/CodeComposerHarness"
 import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
 import { activeCodeThreadId, rememberCodeThread } from "@/lib/codeThreads"
 import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
@@ -402,18 +427,16 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { cn, isDocxFile, validateFileSizeCallback } from "@/lib/utils"
-import {
-  AttachmentUploadStatus,
-  AttachmentUploadSummaryLine,
-} from "@/components/composer/AttachmentUploadStatus"
-import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
+import { AttachmentUploadStatus } from "@/components/composer/AttachmentUploadStatus"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
   captureComposerMorph,
   composerAgentActionColors,
+  type ComposerFontMetrics,
   estimateCompactInlineSlotWidth,
   measureComposerTextWidth,
   playComposerMorph,
+  readComposerFontMetrics,
   resolveComposerExpanded,
 } from "@/components/composer/composerShape"
 import {
@@ -439,7 +462,14 @@ import {
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
+import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useMentionableParticipants } from "@/hooks/useMentionableParticipants"
+import {
+  buildSpaceMentionOptions,
+  rehydrateSpaceMentions,
+  removeSpaceMentionFromText,
+  resolveSpaceScopeChipInfo,
+} from "@/lib/spaceMentions"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
@@ -487,9 +517,11 @@ import {
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
+  hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
   isProviderKeyUndecryptableError,
+  isTerminalPollError,
   isUsageAccessError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
@@ -540,7 +572,7 @@ declare global {
       threadId: string | null
       kgID: string | undefined
       expiresAt: number | null
-      focusedTextarea?: HTMLTextAreaElement
+      focusedTextarea?: ComposerTextElement
       detached?: boolean
     }
     __dittoComposerFocusLeaseUntil?: number
@@ -665,10 +697,7 @@ function nextTextareaValueLength(
   pastedText: string,
   target: EventTarget | null
 ): number {
-  if (
-    typeof HTMLTextAreaElement === "undefined" ||
-    !(target instanceof HTMLTextAreaElement)
-  ) {
+  if (!isComposerTextElement(target)) {
     return currentValue.length + pastedText.length
   }
   const start = target.selectionStart ?? currentValue.length
@@ -951,13 +980,19 @@ export function resetComposerAttachmentModeForTests(): void {
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
+  const spaceMentionsEnabled = useFeature(FLAG_SPACE_MENTIONS)
+  const composerScrollFollowEnabled = useFeature(FLAG_COMPOSER_SCROLL_FOLLOW)
+  const finishedStreamDraftGuardEnabled = useFeature(
+    FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
+  )
+  const singleSendGuardEnabled = useFeature(FLAG_COMPOSER_SINGLE_SEND_GUARD)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
+  const cachedAccessibleSpaces = useCachedAccessibleKnowledgeGraphs()
   const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
@@ -1045,9 +1080,8 @@ export default function SendMessage(props: SendMessageProps) {
     writeChatAppRecallPreference(next)
   }
   createEffect(
-    () => [connections.isSuccess, queryData(connections), chatAppRecall()],
     () => {
-      if (!connections.isSuccess) return
+      if (!connections.isSuccess) return null
       const preference = chatAppRecall()
       const disconnectedProviders = new Set(
         (queryData(connections) ?? [])
@@ -1060,7 +1094,10 @@ export default function SendMessage(props: SendMessageProps) {
           (provider) => !disconnectedProviders.has(provider)
         )
       )
-      if (next !== preference) setChatAppRecallPreference(next)
+      return next !== preference ? next : null
+    },
+    (next) => {
+      if (next) setChatAppRecallPreference(next)
     }
   )
   const memorySourceProviders = (): string[] =>
@@ -1201,8 +1238,12 @@ export default function SendMessage(props: SendMessageProps) {
   const [voiceRecordingIntent, setVoiceRecordingIntent] = createSignal<
     "audio" | "dictation"
   >("audio")
+  const [dictationBaseText, setDictationBaseText] = createSignal("")
+  const [dictationScope, setDictationScope] = createSignal<string | null>(null)
+  const isLiveDictating = () =>
+    isVoiceRecording() && voiceRecordingIntent() === "dictation"
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let textAreaRef!: HTMLTextAreaElement
+  let textAreaRef!: ComposerTextElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let modelContextTriggerRef!: HTMLButtonElement
   const toggleModelDrawer = (): void => {
@@ -1244,6 +1285,22 @@ export default function SendMessage(props: SendMessageProps) {
   }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
+  let activeSubmitEntryCount = 0
+  let guardedSubmitEntryCount = 0
+  const [submitLocked, setSubmitLocked] = createSignal(false)
+  const [submitActive, setSubmitActive] = createSignal(false)
+  // Mirrors handleSubmit's latch so the Send button stays disabled exactly
+  // while a submission would be blocked, including across flag transitions:
+  // a guarded submission blocks regardless of the flag, and an unguarded one
+  // blocks once the flag turns on.
+  const sendLatchBlocks = () =>
+    submitLocked() || (singleSendGuardEnabled() && submitActive())
+  let unconfirmedResendKey: {
+    scope: string
+    revision: ComposerRevision
+    clientMessageID: string
+    disposeWatch?: () => void
+  } | null = null
   let submitCancelled = false
   let pendingGenUIAction: A2UIClientAction | undefined
   let pendingGenUIMeta: GenUIProvenance | undefined
@@ -1425,11 +1482,6 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage(text)
   }
 
-  // Submission is a DOM event boundary. Capture the value the user can see at
-  // that boundary instead of trusting a draft signal that may still reflect a
-  // prior graph while Solid finishes a graph/new-chat transition.
-  const currentComposerMessage = () =>
-    textAreaRef?.isConnected ? textAreaRef.value : composerText()
   // The draft machine's third state: an IME composition is open on the field
   // (Gboard keeps the word being typed open until it is committed).
   const [promptComposing, setPromptComposing] = createSignal(false)
@@ -1446,6 +1498,27 @@ export default function SendMessage(props: SendMessageProps) {
       }
     },
   })
+  // Submission is a DOM event boundary. Capture the value the user can see at
+  // that boundary instead of trusting a draft signal that may still reflect a
+  // prior graph while Solid finishes a graph/new-chat transition. When the
+  // single-send guard is enabled and a clear was held behind an open IME
+  // composition (Gboard), do not treat the stale DOM text as an unsent draft.
+  const currentComposerMessage = () => {
+    if (
+      (singleSendGuardEnabled() || guardedSubmitEntryCount > 0) &&
+      composerField.hasHeldClear()
+    ) {
+      return ""
+    }
+    return textAreaRef?.isConnected ? textAreaRef.value : composerText()
+  }
+  const composerScrollFollow = createComposerScrollFollow({
+    onScrollTopWritten: (scrollTop) => setComposerScrollTop(scrollTop),
+  })
+  createEffect(composerScrollFollowEnabled, (enabled) => {
+    if (!enabled) composerScrollFollow.reset()
+  })
+  onCleanup(() => composerScrollFollow.reset())
   // The uncontrolled field can still display the previous account's text
   // after auth changes and before the draft writer runs.
   let composerFieldAccountScope: string | null = null
@@ -1457,7 +1530,7 @@ export default function SendMessage(props: SendMessageProps) {
   let accountIsolation: {
     scope: string
     owners: number
-    field: HTMLTextAreaElement | undefined
+    field: ComposerTextElement | undefined
     value: string
     wasMasked: boolean
     previousSourceScope: string | null
@@ -1506,7 +1579,7 @@ export default function SendMessage(props: SendMessageProps) {
   // yet is brought back to the draft if anything (the Textarea wrapper's own
   // initial value) wrote over it after the ref ran.
   const [composerFieldElement, setComposerFieldElement] = createSignal<
-    HTMLTextAreaElement | undefined
+    ComposerTextElement | undefined
   >(undefined)
   // (The effect that writes the draft into the field runs after
   // useComposeContext below: its compute reads `message` immediately.)
@@ -1553,17 +1626,17 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastMissingModelFallback = ""
   createEffect(
-    () => [
-      currentModelName(),
-      currentModelQuery.isError,
-      preferences.isPending,
-    ],
-    () => {
-      const modelName = currentModelName()
+    () =>
+      [
+        currentModelName(),
+        currentModelQuery.isError,
+        preferences.isPending,
+      ] as const,
+    ([modelName, isModelError, isPrefsPending]) => {
       if (
         !modelName ||
-        !currentModelQuery.isError ||
-        preferences.isPending ||
+        !isModelError ||
+        isPrefsPending ||
         modelName === DEFAULT_PREFERENCES.mainModel ||
         // Auto is not a catalog model. A failure to load its details is the
         // base model's catalog failing, not a reason to take the user off Auto.
@@ -1573,10 +1646,12 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       lastMissingModelFallback = modelName
-      preferences.updatePreferences({
-        mainModel: DEFAULT_PREFERENCES.mainModel,
-        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
-      })
+      untrack(() =>
+        preferences.updatePreferences({
+          mainModel: DEFAULT_PREFERENCES.mainModel,
+          reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+        })
+      )
     }
   )
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
@@ -1715,10 +1790,10 @@ export default function SendMessage(props: SendMessageProps) {
   // Ask again while they are missing, so "Try again" can work even where the
   // attachment buttons are disabled. Each failed attempt re-arms the timer.
   createEffect(
-    () => [autoCapabilitiesUnknown(), currentModelQuery.errorUpdatedAt],
-    () => {
-      if (!autoCapabilitiesUnknown()) return
-      void currentModelQuery.errorUpdatedAt
+    () =>
+      [autoCapabilitiesUnknown(), currentModelQuery.errorUpdatedAt] as const,
+    ([capabilitiesUnknown]) => {
+      if (!capabilitiesUnknown) return
       const recheck = setTimeout(recheckAutoCapabilities, 30_000)
       return () => clearTimeout(recheck)
     }
@@ -1912,11 +1987,11 @@ export default function SendMessage(props: SendMessageProps) {
   // aside and leaving gives them back; leaving a temporary chat (New, another
   // chat) drops its unsent ones, which were never uploaded.
   const takeComposerAttachments = (): TemporaryChatAttachments => {
-    const taken = {
+    const taken = untrack(() => ({
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
-    }
+    }))
     setImages([])
     setDocuments([])
     setAudios([])
@@ -1963,8 +2038,8 @@ export default function SendMessage(props: SendMessageProps) {
   createEffect(temporaryChatAttachmentRestore, (restore) => {
     if (restore.seq <= seenAttachmentRestoreSeq) return
     seenAttachmentRestoreSeq = restore.seq
-    if (!temporaryComposerActive()) return
-    if (activeTemporaryChatID() !== restore.chatID) return
+    if (!untrack(temporaryComposerActive)) return
+    if (untrack(activeTemporaryChatID) !== restore.chatID) return
     setImages((current) => [...restore.attachments.images, ...current])
     setDocuments((current) => [...restore.attachments.documents, ...current])
     setAudios((current) => [...restore.attachments.audios, ...current])
@@ -2015,65 +2090,75 @@ export default function SendMessage(props: SendMessageProps) {
     composerFieldAccountScope === activeComposerAccountScope()
   onCleanup(() => {
     composerDisposed = true
-    const scope = activeComposerAccountScope()
-    for (const [restore, record] of accountDraftRestores) {
-      if (
-        isCurrentPrincipal() &&
-        record.scope === scope &&
-        record.identity === actionDraftIdentity() &&
-        appliedAccountScope() === scope
-      )
-        restore()
-      else {
-        record.orphan()
+    untrack(() => {
+      const scope = activeComposerAccountScope()
+      for (const [restore, record] of accountDraftRestores) {
+        if (
+          isCurrentPrincipal() &&
+          record.scope === scope &&
+          record.identity === actionDraftIdentity() &&
+          appliedAccountScope() === scope
+        )
+          restore()
+        else {
+          record.orphan()
+        }
       }
-    }
+    })
   })
   // A cross-tab Firebase change can return to this account while an IME was
   // still open, without publishing an intervening user. Restore only actions
   // that finished and explicitly deferred their draft in that window.
   createEffect(
-    () =>
-      [
-        authUser(),
-        accountScopedStateVersion(),
-        isCurrentPrincipal(),
-        appliedAccountScope(),
-        promptComposing(),
-        accountTransitionMasked(),
-        transitionInputScope(),
-        composerSurfaceBelongsToActiveAccount(),
-        deferredRestoreRevision(),
-        actionDraftRecoveryRevision(),
-      ] as const,
     () => {
+      void authUser()
+      void accountScopedStateVersion()
+      const currentPrincipal = isCurrentPrincipal()
+      const appliedScope = appliedAccountScope()
+      const composing = promptComposing()
+      const masked = accountTransitionMasked()
+      const inputScope = transitionInputScope()
+      const surfaceBelongs = composerSurfaceBelongsToActiveAccount()
+      void deferredRestoreRevision()
+      void actionDraftRecoveryRevision()
       const scope = activeComposerAccountScope()
-      if (
-        !isCurrentPrincipal() ||
-        promptComposing() ||
-        accountTransitionMasked() ||
-        !transitionInputScope().graphReady ||
-        !composerSurfaceBelongsToActiveAccount() ||
-        appliedAccountScope() !== scope
-      )
-        return
-      for (const [restore, record] of accountDraftRestores) {
-        if (record.deferred && record.identity === actionDraftIdentity())
-          restore()
+      const ready =
+        currentPrincipal &&
+        !composing &&
+        !masked &&
+        inputScope.graphReady &&
+        surfaceBelongs &&
+        appliedScope === scope
+      return {
+        ready,
+        identity: ready ? actionDraftIdentity() : "",
       }
-      for (const snapshot of takeActionDraftRecoveries(actionDraftIdentity())) {
-        setMessage(restoreAsideText(snapshot.draft, snapshot.placed, message()))
-        setComposerMentions(
-          restoreAsideList(snapshot.mentions, composerMentions())
-        )
-        setImages(restoreAsideList(snapshot.images, images()))
-        setDocuments(restoreAsideList(snapshot.documents, documents()))
-        setAudios(restoreAsideList(snapshot.audios, audios()))
+    },
+    ({ ready, identity }) => {
+      if (!ready) return
+      for (const [restore, record] of accountDraftRestores) {
+        if (record.deferred && record.identity === identity) untrack(restore)
+      }
+      for (const snapshot of takeActionDraftRecoveries(identity)) {
+        untrack(() => {
+          setMessage(
+            restoreAsideText(snapshot.draft, snapshot.placed, message())
+          )
+          setComposerMentions(
+            restoreAsideList(snapshot.mentions, composerMentions())
+          )
+          setImages(restoreAsideList(snapshot.images, images()))
+          setDocuments(restoreAsideList(snapshot.documents, documents()))
+          setAudios(restoreAsideList(snapshot.audios, audios()))
+        })
       }
     }
   )
   // Only assign ownership once the provider has applied that account and
   // its text has reached the field. Composition can postpone that write.
+  const transitionInputScopeKey = createMemo(() =>
+    JSON.stringify(transitionInputScope())
+  )
   createEffect(
     () =>
       [
@@ -2085,6 +2170,7 @@ export default function SendMessage(props: SendMessageProps) {
         composerSurfaceBelongsToActiveAccount(),
         accountTransitionMasked(),
         transitionInputScope(),
+        transitionInputScopeKey(),
         transitionInputRevision(),
       ] as const,
     ([
@@ -2096,6 +2182,7 @@ export default function SendMessage(props: SendMessageProps) {
       surfaceReady,
       masked,
       inputScope,
+      inputKey,
     ]) => {
       if (!element || !scope || scope !== activeScope || !surfaceReady) return
       if (masked && scope === transitionSourceScope) return
@@ -2104,15 +2191,34 @@ export default function SendMessage(props: SendMessageProps) {
         ? takeTransitionInput(inputScope)
         : undefined
       const nextText = pending ?? text
-      if (pending !== undefined) setComposerText(pending)
-      const inputKey = JSON.stringify(inputScope)
-      composerField.write(nextText, {
-        replace:
-          (composerFieldAccountScope !== null &&
-            composerFieldAccountScope !== scope) ||
-          (composerFieldInputKey !== null &&
-            composerFieldInputKey !== inputKey),
-      })
+      if (pending !== undefined) untrack(() => setComposerText(pending))
+      const isScopeSwitch =
+        (composerFieldAccountScope !== null &&
+          composerFieldAccountScope !== scope) ||
+        (composerFieldInputKey !== null && composerFieldInputKey !== inputKey)
+      if (isScopeSwitch || nextText === "") {
+        composerScrollFollow.reset()
+      }
+      const didChange = element.value !== nextText
+      const scrollFollowActive = untrack(composerScrollFollowEnabled)
+      if (scrollFollowActive && (didChange || isScopeSwitch)) {
+        composerScrollFollow.preserveScrollAcrossWrite(element, () => {
+          composerField.write(nextText, { replace: isScopeSwitch })
+        })
+      } else {
+        composerField.write(nextText, { replace: isScopeSwitch })
+      }
+      if (
+        scrollFollowActive &&
+        didChange &&
+        !composing &&
+        element.value === nextText &&
+        (untrack(isLiveDictating) || untrack(isDictationWrappingUp))
+      ) {
+        composerScrollFollow.onDictationText(element, {
+          allowSilenceResume: untrack(isLiveDictating),
+        })
+      }
       if (!composing && element.value === nextText) {
         composerFieldAccountScope = scope
         composerFieldInputKey = inputKey
@@ -2160,8 +2266,8 @@ export default function SendMessage(props: SendMessageProps) {
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
-    () => {
-      if (!isMobileModelPickerOpen()) return
+    (open) => {
+      if (!open) return
       // Measured against the visible viewport, so an open keyboard counts.
       // Read afresh on open so a keyboard transition or previous picker
       // cannot leave stale room.
@@ -2194,8 +2300,8 @@ export default function SendMessage(props: SendMessageProps) {
   )
   createEffect(
     () => isMobileModelPickerOpen(),
-    () => {
-      if (isMobileModelPickerOpen()) {
+    (open) => {
+      if (open) {
         setIsMobileModelPickerMounted(true)
         const frame = requestAnimationFrame(() =>
           mobileModelPickerRef?.focus({ preventScroll: true })
@@ -2224,12 +2330,6 @@ export default function SendMessage(props: SendMessageProps) {
     !aiDataConsentAccepted() &&
     !temporaryComposerActive() &&
     !codeComposerActive()
-  const attachmentUploadSummary = createMemo(() =>
-    summarizeAttachmentUploads(
-      [...images(), ...documents(), ...audios()].map(attachmentUploadState),
-      { deferred: attachmentUploadsDeferred() }
-    )
-  )
   const homePlacementPrefetch = createHomePlacementPrefetch()
   onCleanup(() => homePlacementPrefetch.clear())
   // Upload attachments while the user keeps composing (DITTO-835) instead of
@@ -2286,21 +2386,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
   )
   createEffect(
-    () => [
-      pendingAgentThread(),
-      composerText(),
-      activeKgID(),
-      activeThreadId(),
-      chatPlacementEnabled(),
-      foldThreadsEnabled(),
-      aiDataConsentAccepted(),
-      temporaryComposerActive(),
-      codeComposerActive(),
-    ],
     () => {
       const pending = pendingAgentThread()
-      const draft = composerText()
-      const kgID = activeKgID()
       if (
         !pending?.main ||
         pending.continueMain ||
@@ -2311,12 +2398,17 @@ export default function SendMessage(props: SendMessageProps) {
         temporaryComposerActive() ||
         codeComposerActive()
       ) {
-        return
+        return null
       }
+      return [pending.agentId, composerText(), activeKgID()] as const
+    },
+    (params) => {
+      if (!params) return
+      const [agentId, draft, kgID] = params
       const timer = setTimeout(
         () =>
           homePlacementPrefetch.warm({
-            agentId: pending.agentId,
+            agentId,
             message: draft,
             kgID,
           }),
@@ -2404,21 +2496,21 @@ export default function SendMessage(props: SendMessageProps) {
     user.isPending ? undefined : queryData(user)?.balance
   )
   createEffect(
-    () => [
-      paymentError(),
-      user.dataUpdatedAt,
-      paymentErrorDataUpdatedAt(),
-      userBalance(),
-    ],
-    () => {
-      if (!paymentError()) return
+    () =>
+      [
+        paymentError(),
+        user.dataUpdatedAt,
+        paymentErrorDataUpdatedAt(),
+        userBalance(),
+      ] as const,
+    ([hasPaymentError, rawDataUpdatedAt, paymentErrorAt, balance]) => {
+      if (!hasPaymentError) return
 
-      const dataUpdatedAt = user.dataUpdatedAt ?? 0
-      const paymentErrorAt = paymentErrorDataUpdatedAt()
+      const dataUpdatedAt = rawDataUpdatedAt ?? 0
       if (
         paymentErrorAt !== null &&
         dataUpdatedAt > paymentErrorAt &&
-        (userBalance() ?? 0) > 0
+        (balance ?? 0) > 0
       ) {
         setPaymentError(false)
         setPaymentErrorDataUpdatedAt(null)
@@ -2437,8 +2529,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   createEffect(
     () => showSalesPitch(),
-    () => {
-      if (!showSalesPitch()) setUsageLimitCardDismissed(false)
+    (visible) => {
+      if (!visible) setUsageLimitCardDismissed(false)
     }
   )
 
@@ -2519,6 +2611,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  const pendingFocusFrames = new Set<number>()
   let initialFocusFrame: number | null = null
   let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
@@ -2586,13 +2679,16 @@ export default function SendMessage(props: SendMessageProps) {
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
   const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
-  const agentMentionCatalogEnabled = () =>
-    agentMentionsEnabled() &&
-    !codeChromeActive() &&
-    !temporaryComposerActive() &&
-    (contextPickerActive() || hasMentionTriggerToken(composerText()))
+  const agentMentionCatalogEnabled = createMemo(
+    () =>
+      agentMentionsEnabled() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      (contextPickerActive() || hasMentionTriggerToken(composerText()))
+  )
   const mentionAgents = useChatAgents({
     enabled: agentMentionCatalogEnabled,
+    dittoAgentsOnly: true,
   })
   const mentionPeople = useMentionableParticipants(agentMentionCatalogEnabled)
   const skillTarget = () =>
@@ -2620,6 +2716,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [dismissedMentionAtPos, setDismissedMentionAtPos] = createSignal<
+    number | null
+  >(null)
   const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
   const [mentionAppsExpanded, setMentionAppsExpanded] = createSignal(false)
   createEffect(
@@ -2744,6 +2843,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (previous === undefined) return
       setMentionActive(false)
       setSkillPickerActive(false)
+      setDismissedMentionAtPos(null)
     }
   )
   // Proactively warm @ mention tools/sources in browser idle time when the
@@ -2884,6 +2984,9 @@ export default function SendMessage(props: SendMessageProps) {
             : undefined
         )
   )
+  const mentionCodeAgentIds = createMemo(() =>
+    dittoCodeAgentIds(threadSessions())
+  )
   const addressableMentionOptions = createMemo<MentionOption[]>(() => {
     if (
       !agentMentionsEnabled() ||
@@ -2895,64 +2998,86 @@ export default function SendMessage(props: SendMessageProps) {
     void mentionAgents.dataUpdatedAt
     const currentAgentThreadId =
       pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
-    const addressableAgents: MentionOption[] =
-      mentionAgents.status !== "success"
-        ? []
-        : (() => {
-            const allRows = untrackedQueryData(mentionAgents)?.agents ?? []
-            const hasMain = allRows.some(
-              (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
-            )
-            const activeRows = allRows.filter(
-              (agent) => agent.status === "active"
-            )
-            const list = hasMain
-              ? activeRows
-              : [
-                  {
-                    id: MAIN_SESSION_ID,
-                    name: t(msg("Main Agent")),
-                    kind: "main",
-                    mainThreadId: MAIN_SESSION_ID,
-                    status: "active",
-                  },
-                  ...activeRows,
-                ]
-            return list
-              .sort((a, b) => {
-                const aCurrent =
-                  a.id === currentAgentThreadId ||
-                  a.mainThreadId === currentAgentThreadId
-                const bCurrent =
-                  b.id === currentAgentThreadId ||
-                  b.mainThreadId === currentAgentThreadId
-                if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
-                return a.name.localeCompare(b.name)
-              })
-              .map((agent) => {
-                const token = agentMentionToken(agent.name, agent.id)
-                const isCurrent =
-                  agent.id === currentAgentThreadId ||
-                  agent.mainThreadId === currentAgentThreadId
-                return {
-                  key: `agent:${agent.id}`,
-                  kind: "agent" as const,
-                  label: agent.name,
-                  displayLabel: agent.name,
-                  detail:
-                    agent.kind === "main"
-                      ? t(msg("Main Ditto agent"))
-                      : t(msg("Ditto agent")),
-                  trailing: isCurrent ? t(msg("Current")) : undefined,
+    const primaryRows =
+      mentionAgents.status === "success"
+        ? (untrackedQueryData(mentionAgents)?.agents ?? [])
+        : []
+    const sidebarRows = sidebarAgents?.() ?? []
+    const scopeKg = activeKgID() ?? ""
+    const mergedRows = mergeMentionableDittoAgents(
+      primaryRows,
+      sidebarRows,
+      scopeKg,
+      mentionCodeAgentIds()
+    )
+    const hasCatalog =
+      mentionAgents.status === "success" || mergedRows.length > 0
+    const addressableAgents: MentionOption[] = !hasCatalog
+      ? []
+      : (() => {
+          const hasMain = mergedRows.some(
+            (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
+          )
+          const list: ChatAgent[] = hasMain
+            ? mergedRows
+            : [
+                {
+                  id: MAIN_SESSION_ID,
+                  name: t(msg("Main Agent")),
+                  kind: "main",
+                  mainThreadId: MAIN_SESSION_ID,
+                  kgId: scopeKg,
+                  status: "active",
+                  pinned: false,
+                  threadCount: 0,
+                  lastActivityAt: null,
+                  metadata: {},
+                  connections: [],
+                },
+                ...mergedRows,
+              ]
+          return list
+            .map((agent) => ({
+              agent,
+              displayName:
+                agent.name.trim() ||
+                (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
+            }))
+            .sort((a, b) => {
+              const aCurrent =
+                a.agent.id === currentAgentThreadId ||
+                a.agent.mainThreadId === currentAgentThreadId
+              const bCurrent =
+                b.agent.id === currentAgentThreadId ||
+                b.agent.mainThreadId === currentAgentThreadId
+              if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
+              return a.displayName.localeCompare(b.displayName)
+            })
+            .map(({ agent, displayName }) => {
+              const token = agentMentionToken(displayName, agent.id)
+              const isCurrent =
+                agent.id === currentAgentThreadId ||
+                agent.mainThreadId === currentAgentThreadId
+              return {
+                key: `agent:${agent.id}`,
+                kind: "agent" as const,
+                label: displayName,
+                displayLabel: displayName,
+                detail:
+                  agent.kind === "main"
+                    ? t(msg("Main Ditto agent"))
+                    : t(msg("Ditto agent")),
+                trailing: isCurrent ? t(msg("Current")) : undefined,
+                token,
+                agent,
+                contextMention: {
+                  type: "agent" as const,
+                  id: agent.id,
                   token,
-                  contextMention: {
-                    type: "agent" as const,
-                    id: agent.id,
-                    token,
-                  },
-                }
-              })
-          })()
+                },
+              }
+            })
+        })()
     const addressablePeople: MentionOption[] = mentionPeople().map((person) => {
       const token = userMentionToken(person.handle, person.uid)
       return {
@@ -2970,6 +3095,44 @@ export default function SendMessage(props: SendMessageProps) {
       }
     })
     return [...addressableAgents, ...addressablePeople]
+  })
+  const activeSpaceContext = createMemo(() => {
+    const kgID = activeKgID() ?? ""
+    const graphs = cachedAccessibleSpaces()
+    const current = kgID
+      ? graphs.find((g) => g.kgID === kgID)
+      : graphs.find((g) => g.isMain)
+    if (kgID && !current) {
+      return {
+        kgID,
+        unresolved: true,
+      }
+    }
+    return {
+      kgID,
+      mode: current?.mode,
+      companyID: current?.companyID,
+    }
+  })
+  const spaceMentionOptions = createMemo<MentionOption[]>(() => {
+    if (
+      !spaceMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive()
+    ) {
+      return []
+    }
+    return buildSpaceMentionOptions(
+      cachedAccessibleSpaces(),
+      activeSpaceContext(),
+      {
+        currentLabel: t(msg("Current")),
+        readOnlyLabel: t(msg("Read-only")),
+        personalDetail: t(msg("Personal space")),
+        companyDetail: t(msg("Company space")),
+        sharedDetail: t(msg("Shared space")),
+      }
+    )
   })
 
   // `enabled: mentionActive` keeps this query in status:"pending" /
@@ -3202,6 +3365,7 @@ export default function SendMessage(props: SendMessageProps) {
             })
     retainedMentionItems = [
       ...addressableMentionOptions(),
+      ...spaceMentionOptions(),
       ...workflows,
       ...files,
       ...apps,
@@ -3215,11 +3379,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const mentionFiltered = createMemo(() => {
     const q = mentionQuery().trim().toLowerCase()
-    const matches = (item: MentionOption) =>
-      !q ||
-      item.label.toLowerCase().includes(q) ||
-      item.detail.toLowerCase().includes(q) ||
-      item.token.slice(1).toLowerCase().includes(q)
+    const matches = (item: MentionOption) => mentionMatchesQuery(item, q)
     if (skillPickerActive()) {
       if (threadPolicyPending() || skillPolicyError()) return []
       const allowed = activeAllowedTools()
@@ -3265,6 +3425,7 @@ export default function SendMessage(props: SendMessageProps) {
     const kinds: MentionOption["kind"][] = [
       // Addressable agents and workspace people lead when @agent mentions are enabled.
       ...(agentMentionsEnabled() ? (["agent", "user"] as const) : []),
+      ...(spaceMentionsEnabled() ? (["space"] as const) : []),
       // Connected apps come first, including when files or workflows also match.
       "app",
       "workflow",
@@ -3287,7 +3448,9 @@ export default function SendMessage(props: SendMessageProps) {
           kind === "artifact"
             ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
               fuzzyFileScore(q, `${b.label} ${b.detail}`)
-            : 0
+            : q
+              ? mentionMatchScore(a, q) - mentionMatchScore(b, q)
+              : 0
         )
       if (kind !== "app") return matching.slice(0, maxPerGroup)
       const expanded = mentionAppsExpanded()
@@ -3374,13 +3537,25 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
+  const EMPTY_VISIBLE_MENTIONS: ComposerContextMention[] = []
   /** Mentions the composer shows as chips, including text-derived memory refs. */
-  const visibleComposerMentions = (value: string) => [
-    ...activeComposerContextMentions(value, composerMentions()),
-    ...(memoryReferencesEnabled() ? memoryComposerMentions(value) : []),
-  ]
+  const visibleComposerMentions = (value: string) => {
+    const committed = composerMentions()
+    const hasMemoryCandidate =
+      memoryReferencesEnabled() && value.includes("@memory:")
+    if (committed.length === 0 && !hasMemoryCandidate) {
+      return EMPTY_VISIBLE_MENTIONS
+    }
+    const active = activeComposerContextMentions(value, committed)
+    const memories = hasMemoryCandidate ? memoryComposerMentions(value) : []
+    if (active.length === 0 && memories.length === 0) {
+      return EMPTY_VISIBLE_MENTIONS
+    }
+    return [...active, ...memories]
+  }
   // The chips in the field right now. Read on every keystroke by the overlay,
-  // the textarea's styling and prompt suggestions, so it is parsed once.
+  // the textarea's styling and prompt suggestions, so it is parsed once and
+  // keeps a stable empty array reference when no mentions are present.
   const visibleMentions = createMemo(() =>
     visibleComposerMentions(composerText())
   )
@@ -3416,10 +3591,35 @@ export default function SendMessage(props: SendMessageProps) {
     const insertedToken = item.contextMention
       ? composerMentionDisplayToken(item.displayLabel ?? item.label)
       : item.token
-    const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
-    const nextMessage = before + insertedToken + trailingSpace + after
+    let adjustedBefore = before
+    let adjustedAfter = after
+    if (item.contextMention?.type === "space") {
+      const previousSpace = activeComposerContextMentions(
+        msg,
+        composerMentions()
+      ).find(
+        (m) =>
+          m.mention.type === "space" &&
+          m.displayToken &&
+          m.displayToken !== insertedToken
+      )
+      if (previousSpace) {
+        adjustedBefore = removeSpaceMentionFromText(
+          adjustedBefore,
+          previousSpace.displayToken
+        )
+        adjustedAfter = removeSpaceMentionFromText(
+          adjustedAfter,
+          previousSpace.displayToken
+        )
+      }
+    }
+    const trailingSpace =
+      item.contextMention && !/^\s/.test(adjustedAfter) ? " " : ""
+    const nextMessage =
+      adjustedBefore + insertedToken + trailingSpace + adjustedAfter
     const caretPosition =
-      before.length + insertedToken.length + trailingSpace.length
+      adjustedBefore.length + insertedToken.length + trailingSpace.length
     if (item.contextMention) {
       setComposerMentions((current) =>
         addComposerMention(current, {
@@ -3433,6 +3633,7 @@ export default function SendMessage(props: SendMessageProps) {
     setComposerText(nextMessage)
     // Apply the controlled value before placing the caret during a touch gesture.
     flush()
+    setDismissedMentionAtPos(null)
     setMentionActive(false)
     setSkillPickerActive(false)
     setMentionQuery("")
@@ -3452,6 +3653,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const openMobileMentionMenu = () => {
     setSkillPickerActive(false)
+    setDismissedMentionAtPos(null)
     const caretPosition = textAreaRef?.selectionStart ?? composerText().length
     clearComposerFocusLease()
     setMentionStartPos(caretPosition)
@@ -3462,7 +3664,14 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef?.blur()
   }
 
-  const closeMobileMentionMenu = () => {
+  const closeMobileMentionMenu = (options?: { dismissCurrentAt?: boolean }) => {
+    if (
+      options?.dismissCurrentAt &&
+      !mentionOpenedFromMenu() &&
+      !skillPickerActive()
+    ) {
+      setDismissedMentionAtPos(mentionStartPos())
+    }
     setMentionActive(false)
     setSkillPickerActive(false)
     setMentionQuery("")
@@ -3655,17 +3864,18 @@ export default function SendMessage(props: SendMessageProps) {
     revision: ComposerRevision,
     data: RollbackData,
     mentions: ComposerContextMention[]
-  ): void => {
+  ): number | null => {
     const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
     if (
       uid !== authUser()?.uid ||
       accountVersion !== accountScopedStateVersion()
     )
-      return
+      return null
+    const id = ++failedComposerSubmissionID
     setFailedComposerSubmissions((items) => [
       ...items,
       {
-        id: ++failedComposerSubmissionID,
+        id,
         uid,
         accountVersion,
         scope: revision.scope,
@@ -3673,11 +3883,19 @@ export default function SendMessage(props: SendMessageProps) {
         mentions,
       },
     ])
+    return id
+  }
+  const discardRetainedFailedSubmission = (id: number | null): void => {
+    if (id === null) return
+    setFailedComposerSubmissions((items) =>
+      items.filter((item) => item.id !== id)
+    )
   }
   const recoverSubmission = (
     revision: ComposerRevision,
     data: RollbackData,
-    mentions: ComposerContextMention[]
+    mentions: ComposerContextMention[],
+    onRetained?: (id: number | null) => void
   ): boolean => {
     if (composerRevisions.owns(revision, observeComposerRevision())) {
       {
@@ -3686,7 +3904,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       return true
     }
-    retainFailedSubmission(revision, data, mentions)
+    const retainedId = retainFailedSubmission(revision, data, mentions)
+    onRetained?.(retainedId)
     return false
   }
   type ActiveSubmission = {
@@ -3696,6 +3915,8 @@ export default function SendMessage(props: SendMessageProps) {
     dispatched: boolean
     /** The server accepted the prompt (its reply stream opened). */
     streamOpened?: boolean
+    /** The server persisted the conversation pair and finalized the row. */
+    pairFinalized?: boolean
     consumed: boolean
     cancelBeforeDispatch?: () => boolean
     pairID: string
@@ -3750,11 +3971,10 @@ export default function SendMessage(props: SendMessageProps) {
     isLocalStreamOnActiveAgent()
 
   createEffect(
-    () => [stopRequest(), isLegacyStopTargetBusy()],
-    () => {
-      const request = stopRequest()
+    () => [stopRequest(), isLegacyStopTargetBusy()] as const,
+    ([request, busy]) => {
       if (!request || request.state === "requesting") return
-      if (!isLegacyStopTargetBusy()) {
+      if (!busy) {
         setStopRequest(null)
         return
       }
@@ -3807,12 +4027,14 @@ export default function SendMessage(props: SendMessageProps) {
         isLocalStreamActive() ||
         isAnySessionStreaming())
   )
-  const composerHasText = () => composerText().trim().length > 0
-  const composerHasContent = () =>
-    composerHasText() ||
-    (!temporaryComposerActive() &&
-      !codeComposerActive() &&
-      (images().length > 0 || documents().length > 0 || audios().length > 0))
+  const composerHasText = createMemo(() => composerText().trim().length > 0)
+  const composerHasContent = createMemo(
+    () =>
+      composerHasText() ||
+      (!temporaryComposerActive() &&
+        !codeComposerActive() &&
+        (images().length > 0 || documents().length > 0 || audios().length > 0))
+  )
 
   // ---- The turn machine's Submitting state (DITTO-2108) ----
   //
@@ -4469,9 +4691,12 @@ export default function SendMessage(props: SendMessageProps) {
         if (rowEnded && !codeThreadComposerActive()) {
           const rowSessionID = streamSessionIDForEvent(event) || eventSessionID
           const rowGraphID = eventGraphID(event)
+          const matchesActiveTurn =
+            !!eventTurnID && activeCommandTurnID() === eventTurnID
           if (
             rowSessionID &&
-            !isSessionStreaming(rowSessionID, rowGraphID) &&
+            (!isSessionStreaming(rowSessionID, rowGraphID) ||
+              matchesActiveTurn) &&
             !isLocalStreamFor(rowSessionID, rowGraphID) &&
             !queueHasOtherRunningRow(rowSessionID, rowGraphID, event)
           ) {
@@ -4482,8 +4707,7 @@ export default function SendMessage(props: SendMessageProps) {
               rowGraphID
             )
             flush()
-            if (eventTurnID && activeCommandTurnID() === eventTurnID)
-              setActiveCommandTurnID("")
+            if (matchesActiveTurn) setActiveCommandTurnID("")
             clearGlobalWaitingIfIdle()
           }
           return
@@ -4630,7 +4854,11 @@ export default function SendMessage(props: SendMessageProps) {
       !isLocalStreamActive() &&
       !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
-    refetchInterval: 4000, // Poll for cross-device stream detection
+    refetchInterval: (query) =>
+      isTerminalPollError(query.state.error) &&
+      !hasErrorStatus(query.state.error, 404)
+        ? false
+        : 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
   }))
 
@@ -4655,7 +4883,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (status.isPlaceholderData) return
       if (isArtifactAssistantStreamActive()) return
       // Detect active stream (started on this or another device)
-      if (status.isStreaming && !isWaitingForResponse()) {
+      if (status.isStreaming && !untrack(isWaitingForResponse)) {
         setIsWaitingForResponse(true)
       }
       // Reset state when stream completes (for streams detected via polling)
@@ -4663,8 +4891,8 @@ export default function SendMessage(props: SendMessageProps) {
       // which is fine - idempotent state reset
       if (
         !status.isStreaming &&
-        isWaitingForResponse() &&
-        !isLocalStreamActive()
+        untrack(isWaitingForResponse) &&
+        !untrack(isLocalStreamActive)
       ) {
         setIsWaitingForResponse(false)
         // This branch is a NON-local completion (the stream ran on another
@@ -5144,18 +5372,33 @@ export default function SendMessage(props: SendMessageProps) {
       seen.add(audio.name)
     }
 
-    let settledCount = 0
-    setUploadProgressStore((store) => {
-      store.value = {
-        current: 0,
-        total: totalFiles,
-        currentFile: "",
-      }
-    })
-
-    setIsUploading(true)
+    const uploadScope = {
+      uid: fileArrays.user.uid,
+      sessionId: fileArrays.sessionId ?? "main",
+      user: fileArrays.user,
+    }
+    const readyBeforeSend = [
+      ...fileArrays.images,
+      ...fileArrays.documents,
+      ...fileArrays.audios,
+    ].filter((item) =>
+      composerAttachmentUploads.isReady(item, uploadScope)
+    ).length
+    const needsUpload = readyBeforeSend < totalFiles
+    let settledCount = readyBeforeSend
+    if (needsUpload) {
+      setUploadProgressStore((store) => {
+        store.value = {
+          current: settledCount,
+          total: totalFiles,
+          currentFile: "",
+        }
+      })
+      setIsUploading(true)
+    }
     try {
       const updateUploadProgress = (currentFile: string) => {
+        if (!needsUpload) return
         setUploadProgressStore((store) => {
           store.value = {
             current: settledCount,
@@ -5170,25 +5413,26 @@ export default function SendMessage(props: SendMessageProps) {
         label: string,
         upload: () => Promise<T | Error>
       ): Promise<T> => {
+        const alreadyReady = composerAttachmentUploads.isReady(
+          item,
+          uploadScope
+        )
         const currentFile = getUploadLabel(item, label)
-        updateUploadProgress(currentFile)
+        if (!alreadyReady) updateUploadProgress(currentFile)
         try {
           const result = await upload()
           if (result instanceof Error) throw result
           return result
         } finally {
-          settledCount += 1
-          updateUploadProgress(currentFile)
+          if (!alreadyReady) {
+            settledCount += 1
+            updateUploadProgress(currentFile)
+          }
         }
       }
 
       // Join or reuse each attachment's own upload. Most finished while the
       // user was composing; a failed one gets one more round here.
-      const uploadScope = {
-        uid: fileArrays.user.uid,
-        sessionId: fileArrays.sessionId ?? "main",
-        user: fileArrays.user,
-      }
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
           composerAttachmentUploads.resultFor(img, "image", uploadScope, {
@@ -5337,9 +5581,9 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(
-    () => [isContextMenuOpen(), isMobileModelPickerOpen()],
-    () => {
-      if (!isContextMenuOpen() && !isMobileModelPickerOpen()) return
+    () => [isContextMenuOpen(), isMobileModelPickerOpen()] as const,
+    ([contextOpen, mobilePickerOpen]) => {
+      if (!contextOpen && !mobilePickerOpen) return
 
       const closeFromOutside = (event: PointerEvent): void => {
         if (
@@ -5398,24 +5642,96 @@ export default function SendMessage(props: SendMessageProps) {
   const [promptSuggestionCardLatch, setPromptSuggestionCardLatch] =
     createSignal(false)
   let measuredCompactSlotWidth: number | null = null
+  let measuredComposerFont: ComposerFontMetrics | null = null
+  let expandedPrefix: { text: string; slotWidth: number } | null = null
   let measuredCompactFormHeight: number | null = null
+  const [composerFontRevision, setComposerFontRevision] = createSignal(0)
+  onSettled(() => {
+    if (typeof document === "undefined") return
+    const bump = () => setComposerFontRevision((value) => value + 1)
+    const observer =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(bump)
+        : undefined
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [
+        "style",
+        "class",
+        "data-theme",
+        "data-text-spacing",
+        "data-density",
+        "data-font-size",
+      ],
+    })
+    const fonts = document.fonts
+    fonts?.addEventListener?.("loadingdone", bump)
+    return () => {
+      observer?.disconnect()
+      fonts?.removeEventListener?.("loadingdone", bump)
+    }
+  })
   const hasComposerAttachments = () =>
     !accountTransitionMasked() &&
     (images().length > 0 || documents().length > 0 || audios().length > 0)
-  const visibleArtifactMentions = createMemo(() =>
-    accountTransitionMasked()
-      ? []
-      : activeComposerContextMentions(
-          composerText(),
-          composerMentions()
-        ).filter(({ mention }) => mention.type === "artifact")
-  )
+  const visibleArtifactMentions = createMemo(() => {
+    if (accountTransitionMasked()) return EMPTY_VISIBLE_MENTIONS
+    const committed = composerMentions()
+    if (committed.length === 0) return EMPTY_VISIBLE_MENTIONS
+    const artifacts = activeComposerContextMentions(
+      composerText(),
+      committed
+    ).filter(({ mention }) => mention.type === "artifact")
+    return artifacts.length > 0 ? artifacts : EMPTY_VISIBLE_MENTIONS
+  })
+  const visibleSpaceScope = createMemo(() => {
+    if (
+      accountTransitionMasked() ||
+      !spaceMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive() ||
+      !mentionAllowedByPolicy({ kind: "space", id: "" }, mentionPolicy())
+    ) {
+      return null
+    }
+    const committed = composerMentions()
+    if (committed.length === 0) return null
+    const activeSpaceMention = activeComposerContextMentions(
+      composerText(),
+      committed
+    ).find(({ mention }) => mention.type === "space")
+    if (!activeSpaceMention) return null
+    return resolveSpaceScopeChipInfo(
+      activeSpaceMention,
+      cachedAccessibleSpaces(),
+      activeSpaceContext()
+    )
+  })
+  const clearSpaceScopeMention = () => {
+    const scope = visibleSpaceScope()
+    if (!scope) return
+    setComposerMentions((current) =>
+      current.filter(({ mention }) => mention.type !== "space")
+    )
+    setComposerText(
+      removeSpaceMentionFromText(composerText(), scope.displayToken)
+    )
+  }
   const composerForceExpanded = createMemo(() => {
-    if (isVoiceRecording() || showUsageLimitCard()) return false
+    if (showUsageLimitCard()) return false
+    if (isLiveDictating()) return true
+    if (isVoiceRecording()) return false
     return (
+      (!accountTransitionMasked() && hasBlockMarkdownSyntax(composerText())) ||
       hasComposerAttachments() ||
       visibleArtifactMentions().length > 0 ||
+      !!visibleSpaceScope() ||
       (!accountTransitionMasked() && !!editingMessage()) ||
+      (!accountTransitionMasked() &&
+        !editingMessage() &&
+        !temporaryComposerActive() &&
+        !codeChromeActive() &&
+        !!replyingTo()) ||
       (!accountTransitionMasked() && !!uploadProgress()) ||
       !!stopRequestHere() ||
       (!accountTransitionMasked() && failedSubmissionsHere().length > 0) ||
@@ -5435,7 +5751,7 @@ export default function SendMessage(props: SendMessageProps) {
       (promptSuggestionNeedsCard() || promptSuggestionCardLatch())
   )
   const sampleCompactSlotWidth = (
-    textarea: HTMLTextAreaElement | undefined
+    textarea: ComposerTextElement | undefined
   ) => {
     if (!textarea || untrack(composerExpanded)) return
     const rect = textarea.getBoundingClientRect()
@@ -5448,10 +5764,18 @@ export default function SendMessage(props: SendMessageProps) {
     if (inner > 40) measuredCompactSlotWidth = inner
   }
   createEffect(
-    () => [composerWidth(), showDictationButton()] as const,
-    () => {
+    () =>
+      [
+        composerWidth(),
+        showDictationButton(),
+        composerFieldElement(),
+        composerFontRevision(),
+      ] as const,
+    ([, , textarea]) => {
       measuredCompactSlotWidth = null
-      sampleCompactSlotWidth(untrack(composerFieldElement))
+      expandedPrefix = null
+      measuredComposerFont = readComposerFontMetrics(textarea)
+      sampleCompactSlotWidth(textarea)
     }
   )
   createEffect(
@@ -5463,8 +5787,10 @@ export default function SendMessage(props: SendMessageProps) {
         showDictationButton(),
         composerForceExpanded(),
         isVoiceRecording(),
+        isLiveDictating(),
         promptGhostDraft(),
         promptSuggestionForcesCard(),
+        composerFontRevision(),
       ] as const,
     ([
       draft,
@@ -5473,29 +5799,64 @@ export default function SendMessage(props: SendMessageProps) {
       hasMic,
       forced,
       recording,
+      dictating,
       ghost,
       suggestionForced,
     ]) => {
       const text = ghost || draft
-      if (recording) {
+      if (recording && !dictating) {
+        expandedPrefix = null
         if (untrack(composerExpanded)) setComposerExpanded(false)
         return
       }
-      if (!untrack(composerExpanded)) {
+      const prev = untrack(composerExpanded)
+      if (!prev && measuredCompactSlotWidth === null) {
         sampleCompactSlotWidth(textarea)
       }
       const compactSlotWidth =
         measuredCompactSlotWidth ??
         estimateCompactInlineSlotWidth(width ?? 358, hasMic)
-      const measuredTextWidth = measureComposerTextWidth(text, textarea)
-      const prev = untrack(composerExpanded)
+      const isForced = forced || suggestionForced
+      const staysExpandedByPrefix =
+        prev &&
+        !isForced &&
+        !text.includes("\n") &&
+        expandedPrefix !== null &&
+        expandedPrefix.slotWidth === compactSlotWidth &&
+        text.length >= expandedPrefix.text.length &&
+        text.startsWith(expandedPrefix.text)
+      if (staysExpandedByPrefix) return
+      const needsWidthMeasure = (value: string, force: boolean) =>
+        !force && value.length > 0 && !value.includes("\n")
+      if (
+        measuredComposerFont === null &&
+        textarea &&
+        (needsWidthMeasure(text, isForced) ||
+          ((ghost || suggestionForced) && needsWidthMeasure(draft, forced)))
+      ) {
+        measuredComposerFont = readComposerFontMetrics(textarea)
+      }
+      const measuredTextWidth = needsWidthMeasure(text, isForced)
+        ? measureComposerTextWidth(text, textarea, measuredComposerFont)
+        : 0
       const next = resolveComposerExpanded({
         text,
         measuredTextWidth,
         compactSlotWidth,
         wasExpanded: prev,
-        forceExpanded: forced || suggestionForced,
+        forceExpanded: isForced,
       })
+      if (!next) {
+        expandedPrefix = null
+      } else if (
+        !isForced &&
+        !text.includes("\n") &&
+        (expandedPrefix === null ||
+          expandedPrefix.slotWidth !== compactSlotWidth ||
+          text.length < expandedPrefix.text.length)
+      ) {
+        expandedPrefix = { text, slotWidth: compactSlotWidth }
+      }
       // Latch only when the suggestion is what opened the card: the draft and
       // every other force alone would have left the pill compact.
       if (
@@ -5505,7 +5866,9 @@ export default function SendMessage(props: SendMessageProps) {
         !untrack(promptSuggestionCardLatch) &&
         !resolveComposerExpanded({
           text: draft,
-          measuredTextWidth: measureComposerTextWidth(draft, textarea),
+          measuredTextWidth: needsWidthMeasure(draft, forced)
+            ? measureComposerTextWidth(draft, textarea, measuredComposerFont)
+            : 0,
           compactSlotWidth,
           wasExpanded: prev,
           forceExpanded: forced,
@@ -5532,7 +5895,7 @@ export default function SendMessage(props: SendMessageProps) {
   // (DITTO-2180): the phone stylesheet lifts the command region by this much
   // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
   // its clientHeight and the latest row still ends above the composer.
-  const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
+  const publishComposerGrowth = (textarea: ComposerTextElement) => {
     const feed = textarea.closest<HTMLElement>(".chat-feed-container")
     if (!feed) return
     const form = composerBodyRef
@@ -5593,10 +5956,10 @@ export default function SendMessage(props: SendMessageProps) {
         showUsageLimitCard(),
         composerExpanded(),
         hasComposerAttachments(),
+        isDesktopViewport(),
       ] as const,
-    ([textarea, , blocked]) => {
-      if (textarea && !blocked && !isDesktopViewport())
-        publishComposerGrowth(textarea)
+    ([textarea, , blocked, , , desktop]) => {
+      if (textarea && !blocked && !desktop) publishComposerGrowth(textarea)
     }
   )
 
@@ -5683,6 +6046,13 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string; voiceAgent?: boolean } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    if (isLiveDictating()) {
+      return {
+        status: "blocked",
+        reason: "Finish live dictation before sending.",
+      }
+    }
+    flushDictationWrapUp()
     if (
       !isCurrentPrincipal() ||
       appliedAccountScope() !== activeComposerAccountScope() ||
@@ -5693,6 +6063,38 @@ export default function SendMessage(props: SendMessageProps) {
     // the card waits; this holds for every other composer too.
     const consentHeld = consentHold()
     if (consentHeld) return consentHeld
+    const flagOnAtEntry = singleSendGuardEnabled()
+    if (
+      guardedSubmitEntryCount > 0 ||
+      (flagOnAtEntry && (activeSubmitEntryCount > 0 || submitInFlight))
+    ) {
+      return { status: "blocked", reason: "A message is already being sent." }
+    }
+    const singleSendGuard = flagOnAtEntry
+    activeSubmitEntryCount += 1
+    setSubmitActive(true)
+    if (singleSendGuard) {
+      guardedSubmitEntryCount += 1
+      setSubmitLocked(true)
+    }
+    try {
+      return await runHandleSubmit(options, singleSendGuard)
+    } finally {
+      activeSubmitEntryCount = Math.max(0, activeSubmitEntryCount - 1)
+      if (activeSubmitEntryCount === 0) setSubmitActive(false)
+      if (singleSendGuard) {
+        guardedSubmitEntryCount = Math.max(0, guardedSubmitEntryCount - 1)
+        if (guardedSubmitEntryCount === 0) {
+          setSubmitLocked(false)
+        }
+      }
+    }
+  }
+
+  const runHandleSubmit = async (
+    options: { targetThreadID?: string; voiceAgent?: boolean },
+    singleSendGuard: boolean
+  ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
@@ -5929,6 +6331,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     let submissionRevision = observeComposerRevision()
+    const initialSubmissionRevision = submissionRevision
+    const initialDraftScope = actionDraftScope()
     const submittedReplyDraft =
       !messageEdit && !temporaryComposerActive() && !codeChromeActive()
         ? replyingTo()
@@ -6005,9 +6409,45 @@ export default function SendMessage(props: SendMessageProps) {
             )
           )
         : []
-      const effectiveSubmittedMentions = rehydratedDisplayMentions.reduce(
+      const spaceMentionsAllowed =
+        spaceMentionsEnabled() &&
+        mentionAllowedByPolicy({ kind: "space", id: "" }, mentionPolicy())
+      const flagFilteredSubmittedMentions = spaceMentionsAllowed
+        ? submittedMentions
+        : submittedMentions.filter((m) => m.mention.type !== "space")
+      const hasActiveSubmittedSpaceMention = activeComposerContextMentions(
+        submittedMessageText,
+        flagFilteredSubmittedMentions
+      ).some((m) => m.mention.type === "space")
+      const agentCatalogReady =
+        !agentMentionsEnabled() ||
+        (mentionAgents.status !== "pending" && mentionAgents.status !== "error")
+      const rehydratedSpaceMentions =
+        spaceMentionsAllowed &&
+        agentCatalogReady &&
+        !codeChromeActive() &&
+        !temporaryComposerActive() &&
+        !hasActiveSubmittedSpaceMention
+          ? rehydrateSpaceMentions(
+              submittedMessageText,
+              cachedAccessibleSpaces(),
+              activeSpaceContext(),
+              new Set(
+                liveAddressableCatalog.flatMap((item) => {
+                  const vals = [item.label, item.displayLabel ?? ""]
+                    .map((v) => v.trim().replace(/^@+/, "").toLowerCase())
+                    .filter(Boolean)
+                  return vals
+                })
+              )
+            )
+          : []
+      const effectiveSubmittedMentions = [
+        ...rehydratedDisplayMentions,
+        ...rehydratedSpaceMentions,
+      ].reduce(
         (acc, added) => addComposerMention(acc, added),
-        submittedMentions
+        flagFilteredSubmittedMentions
       )
       // Consent can stay open while the user edits another draft. Resolve this
       // turn's display tokens and trusted context from its original snapshot.
@@ -6060,10 +6500,27 @@ export default function SendMessage(props: SendMessageProps) {
       graphID: string
       clientMessageID: string
     } | null = null
+    // Client idempotency key for the active interactive submission; kept in
+    // outer scope so the unknown-outcome catch path can bind it for resend.
+    let submittedClientMessageID = ""
+    let reusedUnconfirmedResend = false
     // Frames the server sends about this turn, which prove it accepted the
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
     let turnAcceptance: TurnAcceptanceWatch | null = null
+    let unsubscribeQueueCache: (() => void) | null = null
+    const disposeAcceptanceWatch = () => {
+      unsubscribeQueueCache?.()
+      unsubscribeQueueCache = null
+      turnAcceptance?.dispose()
+    }
+    // Snapshot of the flag at submission start so SSE, grace, reconcile, and
+    // cleanup paths stay consistent for one submission even if features refetch
+    // mid-flight.
+    const guardEnabledAtDispatch = finishedStreamDraftGuardEnabled()
+    // Recovery card id if an unconfirmed send was retained instead of put
+    // directly back into the composer.
+    let retainedFailedSubmissionID: number | null = null
     // Kept past `finally` only while a held Stop waits for the turn's name.
     let keepAcceptanceWatch = false
     // Renames the row drawn at send into the server's turn: the same step the
@@ -6571,7 +7028,10 @@ export default function SendMessage(props: SendMessageProps) {
         return recoverSubmission(
           submissionRevision,
           submittedDraft,
-          submittedMentions
+          submittedMentions,
+          (id) => {
+            retainedFailedSubmissionID = id
+          }
         )
           ? "full"
           : "none"
@@ -6767,7 +7227,31 @@ export default function SendMessage(props: SendMessageProps) {
         // socket bridge suppresses only them. Without it, a rapidly-queued
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
-        const interactiveClientMessageID = newClientMessageID()
+        // When resending an unchanged draft restored after an unconfirmed send
+        // within TURN_RECONCILE_MS, reuse the original clientMessageID once so
+        // backend EnqueueAgentChatMessage deduplicates while the first row is
+        // still queued, and dispose the earlier late-acceptance watch so it
+        // cannot match the resend's frames or apply an earlier held Stop.
+        const matchingUnconfirmedResend =
+          singleSendGuard &&
+          !messageEdit &&
+          !submittedGenUIAction &&
+          unconfirmedResendKey !== null &&
+          unconfirmedResendKey.scope === initialDraftScope &&
+          composerRevisions.owns(
+            unconfirmedResendKey.revision,
+            initialSubmissionRevision
+          )
+            ? unconfirmedResendKey
+            : null
+        unconfirmedResendKey = null
+        if (matchingUnconfirmedResend) {
+          reusedUnconfirmedResend = true
+          matchingUnconfirmedResend.disposeWatch?.()
+        }
+        const interactiveClientMessageID =
+          matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
+        submittedClientMessageID = interactiveClientMessageID
         let optimisticPairID = ""
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
@@ -6912,7 +7396,6 @@ export default function SendMessage(props: SendMessageProps) {
         // by nature — the backend never saw the turn, so the card is not in
         // history after a reload.
         const providedCard =
-          genUIEnabled() &&
           !submittedGenUIAction &&
           !submittedReplyRef &&
           input.every((part) => part.type === "text")
@@ -6996,8 +7479,36 @@ export default function SendMessage(props: SendMessageProps) {
           ownedSubmission.dispatched = true
           turnAcceptance = watchTurnAcceptance(
             chatSocket.client(),
-            interactiveClientMessageID
+            interactiveClientMessageID,
+            guardEnabledAtDispatch ? { observeSnapshots: true } : undefined
           )
+          if (guardEnabledAtDispatch) {
+            const queueQueryKey = chatQueueKey(target.kgID, targetAgentID)
+            const inspectQueueCache = () => {
+              const cached =
+                queryClient.getQueryData<ChatQueueState>(queueQueryKey)
+              if (cached?.items?.length) {
+                turnAcceptance?.observeQueueItems(cached.items)
+              }
+            }
+            inspectQueueCache()
+            unsubscribeQueueCache = queryClient
+              .getQueryCache()
+              .subscribe((event) => {
+                if (event.type !== "updated" && event.type !== "added") return
+                const key = event.query?.queryKey
+                if (
+                  !Array.isArray(key) ||
+                  key.length !== queueQueryKey.length ||
+                  key[0] !== queueQueryKey[0] ||
+                  key[1] !== queueQueryKey[1] ||
+                  key[2] !== queueQueryKey[2]
+                ) {
+                  return
+                }
+                inspectQueueCache()
+              })
+          }
           adoptAcceptedTurn = (turnID: string) => {
             placementPairIds.add(
               addCommandMessage(
@@ -7195,6 +7706,7 @@ export default function SendMessage(props: SendMessageProps) {
             },
             onPairID: (id) => {
               if (!sameSubmissionAccount()) return
+              ownedSubmission.pairFinalized = true
               placementPairIds.add(id)
               finalizeOptimisticMessage(id)
               // Legacy sends have no queue receipt to name the turn; record
@@ -7402,6 +7914,38 @@ export default function SendMessage(props: SendMessageProps) {
           receipt = { status: "cancelled", reason: "The send was cancelled." }
         } else if (
           ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          guardEnabledAtDispatch &&
+          !ownedSubmission.acked &&
+          turnAcceptance?.accepted() == null &&
+          (ownedSubmission.pairFinalized || ownedSubmission.streamOpened)
+        ) {
+          // The server accepted the prompt (opened the reply stream or already
+          // finalized the persisted pair). Never fall through to
+          // restoreInputAfterError() and put already-sent text back into the
+          // composer. If the optimistic row is still pending, mark it
+          // interrupted for inline Retry; if it was already finalized or
+          // cleared by background completion, refetch history so the persisted
+          // server row replaces any partial local copy.
+          const interrupted = ownedSubmission.pairFinalized
+            ? false
+            : interruptOptimisticMessage({
+                uid: userID,
+                accountVersion: submissionAccountVersion,
+                sessionId: targetAgentID,
+                graphID: target.kgID,
+                pendingMessageID: ownedSubmission.pairID,
+              })
+          console.error("❌ [SendMessage] Reply interrupted:", error)
+          setRollbackData(null)
+          finishSubmissionWaiting()
+          if (!interrupted) {
+            void refetchConversationHistory()
+          }
+          receipt = { status: "failed", reason: "The reply was interrupted." }
+        } else if (
+          ownedSubmission.dispatched &&
           // Accepted by the server, or the composer it came from is gone (a
           // Home send that moved into its chat). A send with attachments keeps
           // the explicit Restore instead: Retry resends text only.
@@ -7455,20 +7999,22 @@ export default function SendMessage(props: SendMessageProps) {
             "❌ [SendMessage] Failed after the server accepted the turn:",
             error
           )
+          const accepted = turnAcceptance?.accepted() ?? null
+          const acceptedTerminal = Boolean(
+            guardEnabledAtDispatch && accepted?.terminal
+          )
           const acceptedTurnID =
-            ownedSubmission.ackedTurnID ??
-            turnAcceptance?.accepted()?.turnID ??
-            null
+            ownedSubmission.ackedTurnID ?? accepted?.turnID ?? null
           // A Stop pressed while the send was in flight is carried out on the
           // accepted turn below, which needs the turn to read as running here.
           // When no frame has named the turn yet, the Stop waits for one.
-          const holdStop = !!ownedSubmission.stopOnAck
+          const holdStop = !!ownedSubmission.stopOnAck && !acceptedTerminal
           if (!ownedSubmission.acked) {
-            // A named turn takes over the row drawn at send. Without a name the
-            // row cannot be renamed, so `finally` discards it by its
-            // clientMessageID and the refetch below shows the server's row:
-            // one row either way, never both.
-            if (acceptedTurnID && adoptAcceptedTurn)
+            // A named turn takes over the row drawn at send. Without a name
+            // (or when the background stream already finished), `finally`
+            // discards the sending row by clientMessageID and the refetch
+            // below shows the server's durable row: one row, never both.
+            if (acceptedTurnID && adoptAcceptedTurn && !acceptedTerminal)
               adoptAcceptedTurn(acceptedTurnID)
             // The server has the turn here too: a first message finishes
             // conversational onboarding, as on the ack and stream-open paths.
@@ -7477,11 +8023,16 @@ export default function SendMessage(props: SendMessageProps) {
               if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)
               setIsWaitingForResponse(true)
-            } else if (sameSubmissionScope()) {
+            } else if (acceptedTerminal || sameSubmissionScope()) {
               // Nothing this send set up is waiting on the turn; its frames
               // own the feed's state from here.
               finishSubmissionWaiting()
             }
+          } else if (acceptedTerminal) {
+            // The turn was already acked and observed as terminal (for example
+            // via snapshot or queue cache): release waiting state so the
+            // thread does not stay busy if no separate terminal frame arrives.
+            finishSubmissionWaiting()
           }
           setRollbackData(null)
           void refetchConversationHistory()
@@ -7499,11 +8050,15 @@ export default function SendMessage(props: SendMessageProps) {
                 acceptedTurnID ??
                 (await watch?.named(HELD_STOP_NAME_WAIT_MS)) ??
                 null
-              if (keepAcceptanceWatch) watch?.dispose()
+              const namedTerminal = Boolean(
+                guardEnabledAtDispatch && watch?.accepted()?.terminal
+              )
+              if (keepAcceptanceWatch) disposeAcceptanceWatch()
               if (!sameSubmissionAccount()) return
-              if (!turnID) {
+              if (!turnID || namedTerminal) {
                 // This send marked its own thread waiting for the Stop. With no
-                // turn to stop, release that thread, wherever the reader went,
+                // turn to stop (or when the turn already ended while waiting
+                // for its name), release that thread, wherever the reader went,
                 // unless a newer send now owns the same thread's waiting state.
                 const sameTargetOwner =
                   activeSubmission !== null &&
@@ -7514,15 +8069,37 @@ export default function SendMessage(props: SendMessageProps) {
                   flush()
                   setIsWaitingForResponse(isAnyThreadWaiting())
                 }
+                if (namedTerminal) return
               }
               // This thread's waiting state was released above; a newer
               // send's is its own.
               carryOutHeldStop(turnID, heldScope)
             })()
           }
-          receipt = {
-            status: "started",
-            ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+          if (acceptedTerminal) {
+            if (accepted?.terminalOutcome === "failed") {
+              receipt = {
+                status: "failed",
+                reason: "The reply failed.",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            } else if (accepted?.terminalOutcome === "canceled") {
+              receipt = {
+                status: "cancelled",
+                reason: "The send was cancelled.",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            } else {
+              receipt = {
+                status: "completed",
+                ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+              }
+            }
+          } else {
+            receipt = {
+              status: "started",
+              ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+            }
           }
         } else if (
           ownedSubmission.dispatched &&
@@ -7557,6 +8134,26 @@ export default function SendMessage(props: SendMessageProps) {
           const restored = restoreInputAfterError() === "full"
           flush()
           const restoredRevision = restored ? observeComposerRevision() : null
+          const resendClientMessageID = submittedClientMessageID
+          let createdResendKey: typeof unconfirmedResendKey = null
+          // Only arm one idempotent resend per original attempt (while the
+          // first row may still be queued); never re-arm on a resend that
+          // already reused the key so a non-queued backend conflict cannot trap
+          // the user in a repeated "Couldn't confirm" loop.
+          if (
+            singleSendGuard &&
+            !reusedUnconfirmedResend &&
+            restored &&
+            restoredRevision &&
+            resendClientMessageID
+          ) {
+            createdResendKey = {
+              scope: actionDraftScope(),
+              revision: restoredRevision,
+              clientMessageID: resendClientMessageID,
+            }
+            unconfirmedResendKey = createdResendKey
+          }
           finishSubmissionWaiting()
           // Only say where the text is when it really went back in the box.
           const unconfirmed = restored
@@ -7577,13 +8174,37 @@ export default function SendMessage(props: SendMessageProps) {
           const watch = turnAcceptance
           if (watch) {
             keepAcceptanceWatch = true
+            let watchSuperseded = false
+            if (createdResendKey) {
+              createdResendKey.disposeWatch = () => {
+                watchSuperseded = true
+                disposeAcceptanceWatch()
+              }
+            }
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
+              if (watchSuperseded) return
+              const lateTerminal = Boolean(
+                guardEnabledAtDispatch && late?.terminal
+              )
               const lateTurnID =
-                late && holdStop && !late.turnID
+                late && holdStop && !lateTerminal && !late.turnID
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
-              watch.dispose()
+              if (watchSuperseded) return
+              const lateNowTerminal = Boolean(
+                lateTerminal ||
+                (guardEnabledAtDispatch && watch.accepted()?.terminal)
+              )
+              disposeAcceptanceWatch()
+              // Expire this resend key once the reconcile window ends (whether
+              // confirmed late or timed out) so stale keys cannot loop.
+              if (
+                createdResendKey !== null &&
+                unconfirmedResendKey === createdResendKey
+              ) {
+                unconfirmedResendKey = null
+              }
               if (!sameSubmissionAccount()) return
               if (!late) {
                 // Never confirmed: a Stop held for it says it found nothing
@@ -7591,8 +8212,13 @@ export default function SendMessage(props: SendMessageProps) {
                 if (holdStop) carryOutHeldStop(null, heldScope)
                 return
               }
-              if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
-              if (holdStop)
+              if (guardEnabledAtDispatch) {
+                discardRetainedFailedSubmission(retainedFailedSubmissionID)
+                retainedFailedSubmissionID = null
+              }
+              if (lateTurnID && adoptAcceptedTurn && !lateNowTerminal)
+                adoptAcceptedTurn(lateTurnID)
+              if (holdStop && !lateNowTerminal)
                 carryOutHeldStop(lateTurnID, heldScope, () => {
                   // Waiting was released while the outcome was unknown. A
                   // turn still streaming shows as running while the Stop is
@@ -7698,7 +8324,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
-      if (!keepAcceptanceWatch) turnAcceptance?.dispose()
+      if (!keepAcceptanceWatch) disposeAcceptanceWatch()
       // A send that never reached the server (rejected, cancelled, failed or
       // moved to another account) takes the row it drew at send with it.
       if (sendingRow) {
@@ -7724,6 +8350,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Cleanup blob URLs when component unmounts
   onCleanup(() => {
+    unconfirmedResendKey?.disposeWatch?.()
+    unconfirmedResendKey = null
     blobUrlsRef.forEach((url) => {
       URL.revokeObjectURL(url)
     })
@@ -7958,6 +8586,7 @@ export default function SendMessage(props: SendMessageProps) {
   const enqueueAside = createAsideQueue({
     isBusy: () =>
       submitInFlight ||
+      guardedSubmitEntryCount > 0 ||
       !!editingMessage() ||
       (!canUseThreadQueue() && isWaitingForResponse()),
   })
@@ -8243,6 +8872,10 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (isLiveDictating()) {
+      if (e.key === "Enter") e.preventDefault()
+      return
+    }
     if (e.isComposing || promptComposing()) return
     if (
       !mentionActive() &&
@@ -8265,10 +8898,10 @@ export default function SendMessage(props: SendMessageProps) {
       promptSuggestions.dismiss()
       return
     }
-    // Escape also dismisses an empty or loading skill picker.
+    // Escape dismisses the @ search or skill picker and keeps that @ dismissed while typing.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
-      closeMobileMentionMenu()
+      closeMobileMentionMenu({ dismissCurrentAt: true })
       return
     }
     // Intercept keys when the composer picker is active
@@ -8303,12 +8936,12 @@ export default function SendMessage(props: SendMessageProps) {
 
     if (
       e.key === "Backspace" &&
-      e.currentTarget instanceof HTMLTextAreaElement &&
+      isComposerTextElement(e.currentTarget) &&
       e.currentTarget.selectionStart === e.currentTarget.selectionEnd
     ) {
       const removal = removeComposerMentionBeforeCaret(
         e.currentTarget.value,
-        e.currentTarget.selectionStart,
+        e.currentTarget.selectionStart ?? e.currentTarget.value.length,
         visibleComposerMentions(e.currentTarget.value)
       )
       if (removal) {
@@ -8387,8 +9020,9 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleTextareaChange = (
-    e: Event & { currentTarget: HTMLTextAreaElement }
+    e: Event & { currentTarget: ComposerTextElement }
   ) => {
+    cancelDictationWrapUp()
     if (!composerFieldBelongsToActiveAccount()) {
       const uid = authUser()?.uid
       if (
@@ -8404,15 +9038,21 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldAutoFocusTextarea()) {
       renewComposerFocusLease()
     }
+    const prevVal = composerText()
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onInput(e.currentTarget)
+    }
     // Keep the same list while every mention is still in the text: a new
     // array on each keystroke re-notifies everything that reads mentions.
-    setComposerMentions((current) => {
-      const active = activeComposerContextMentions(val, current)
-      return active.length === current.length ? current : active
-    })
+    if (composerMentions().length > 0) {
+      setComposerMentions((current) => {
+        const active = activeComposerContextMentions(val, current)
+        return active.length === current.length ? current : active
+      })
+    }
 
     // A temporary chat sends plain text. Typing "@" here must not open the
     // chat-only repository mention palette or mutate chat draft state.
@@ -8434,24 +9074,35 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     setSkillPickerActive(false)
-    // Detect @ mention
+    // Detect @ mention (supports spaces in the search query; Escape dismisses the active @).
     const cursorPos = e.currentTarget.selectionStart ?? val.length
-    const textBeforeCursor = val.slice(0, cursorPos)
-    const lastAtIndex = textBeforeCursor.lastIndexOf("@")
-    if (lastAtIndex >= 0) {
-      const charBefore =
-        lastAtIndex > 0 ? textBeforeCursor[lastAtIndex - 1] : " "
-      if (charBefore === " " || charBefore === "\n" || lastAtIndex === 0) {
-        const query = textBeforeCursor.slice(lastAtIndex + 1)
-        if (!query.includes(" ") && !query.includes("\n")) {
-          setMentionActive(true)
-          setMentionQuery(query)
-          setMentionStartPos(lastAtIndex)
-          setMentionIndex(0)
-          setMentionOpenedFromMenu(false)
-          return
-        }
+    const dismissedAt = dismissedMentionAtPos()
+    const effectiveDismissedAt = reconcileDismissedMentionAtPos(
+      prevVal,
+      val,
+      cursorPos,
+      dismissedAt
+    )
+    if (effectiveDismissedAt !== dismissedAt) {
+      setDismissedMentionAtPos(effectiveDismissedAt)
+    }
+    const mentionTrigger = detectComposerMentionTrigger(val, cursorPos, {
+      committedMentions: composerMentions(),
+      dismissedAtPos: effectiveDismissedAt,
+    })
+    if (mentionTrigger) {
+      if (
+        effectiveDismissedAt !== null &&
+        mentionTrigger.startPos !== effectiveDismissedAt
+      ) {
+        setDismissedMentionAtPos(null)
       }
+      setMentionActive(true)
+      setMentionQuery(mentionTrigger.query)
+      setMentionStartPos(mentionTrigger.startPos)
+      setMentionIndex(0)
+      setMentionOpenedFromMenu(false)
+      return
     }
     setMentionActive(false)
     setMentionOpenedFromMenu(false)
@@ -8463,7 +9114,7 @@ export default function SendMessage(props: SendMessageProps) {
    * into the turn's (owner-only) share; one that cannot be stays as text.
    */
   const pasteMemoryReferences = async (
-    textarea: HTMLTextAreaElement,
+    textarea: ComposerTextElement,
     pasted: string,
     links: PastedMemoryLink[]
   ) => {
@@ -8594,34 +9245,54 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     const items = event.clipboardData?.items
+    const pastedBlobs: File[] = []
     if (items) {
       for (let i = 0; i < items.length; i++) {
         if (items[i].type.indexOf("image") === -1) continue
         const blob = items[i].getAsFile()
-        if (blob) {
-          event.preventDefault()
-          if (rejectUnsupportedImageInput()) return
-          // Create a File object with a default name for validation
-          const file = new File([blob], "pasted-image.png", {
-            type: blob.type,
-          })
-          if (validateFileSizeCallback(file)) {
-            setImages((prev) => [...prev, file])
-          }
-          return
-        }
+        if (blob) pastedBlobs.push(blob)
       }
     }
+    if (pastedBlobs.length === 0 && event.clipboardData?.files?.length) {
+      for (const file of Array.from(event.clipboardData.files)) {
+        if (file.type.indexOf("image") !== -1) pastedBlobs.push(file)
+      }
+    }
+    if (pastedBlobs.length > 0) {
+      event.preventDefault()
+      if (rejectUnsupportedImageInput()) return
+      const validFiles: File[] = []
+      for (const blob of pastedBlobs) {
+        // Keep the pasted file's name when available so per-thumbnail status
+        // labels stay distinct; fall back to a default name for anonymous clips.
+        const name = blob.name?.trim() || "pasted-image.png"
+        const file = new File([blob], name, {
+          type: blob.type || "image/png",
+        })
+        if (validateFileSizeCallback(file)) {
+          validFiles.push(file)
+        }
+      }
+      if (validFiles.length > 0) {
+        setImages((prev) => [...prev, ...validFiles])
+      }
+      return
+    }
 
-    if (
-      memoryReferencesEnabled() &&
-      event.target instanceof HTMLTextAreaElement
-    ) {
+    const pasteComposerTarget = isComposerTextElement(event.target)
+      ? event.target
+      : event.target instanceof Element
+        ? event.target.closest<ComposerTextElement>(
+            '[data-composer-rich-text="true"]'
+          )
+        : null
+
+    if (memoryReferencesEnabled() && pasteComposerTarget) {
       const pasted = event.clipboardData?.getData("text/plain") ?? ""
       const links = findMemoryLinks(pasted)
       if (links.length > 0) {
         event.preventDefault()
-        void pasteMemoryReferences(event.target, pasted, links)
+        void pasteMemoryReferences(pasteComposerTarget, pasted, links)
         return
       }
     }
@@ -8632,7 +9303,7 @@ export default function SendMessage(props: SendMessageProps) {
     const nextLength = nextTextareaValueLength(
       composerText(),
       pastedText,
-      event.target
+      pasteComposerTarget ?? event.target
     )
     if (
       pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
@@ -8779,12 +9450,158 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(true)
   }
 
+  const [isDictationWrappingUp, setIsDictationWrappingUp] = createSignal(false)
+  let dictationWrapUpTimer: ReturnType<typeof setTimeout> | null = null
+  let dictationWrapUpTarget: string | null = null
+  let dictationWrapUpScope: string | null = null
+  let dictationWrapUpLastWritten: string | null = null
+
+  const cancelDictationWrapUp = () => {
+    if (dictationWrapUpTimer !== null) {
+      clearTimeout(dictationWrapUpTimer)
+      dictationWrapUpTimer = null
+    }
+    dictationWrapUpTarget = null
+    dictationWrapUpScope = null
+    dictationWrapUpLastWritten = null
+    setIsDictationWrappingUp(false)
+  }
+
+  const flushDictationWrapUp = () => {
+    const target = dictationWrapUpTarget
+    const scope = dictationWrapUpScope
+    const lastWritten = dictationWrapUpLastWritten
+    if (target === null) return
+    cancelDictationWrapUp()
+    if (
+      scope !== null &&
+      scope === actionDraftScope() &&
+      lastWritten !== null &&
+      composerText() === lastWritten
+    ) {
+      setComposerText(target)
+      flush()
+    }
+  }
+
+  const startDictationWrapUp = (
+    displayedText: string,
+    finalText: string,
+    scope: string
+  ) => {
+    cancelDictationWrapUp()
+    const steps = buildDictationWrapUpSteps(displayedText, finalText)
+    if (steps.length === 0) return
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    if (prefersReducedMotion || steps.length <= 1) {
+      setComposerText(finalText)
+      flush()
+      if (
+        composerScrollFollowEnabled() &&
+        !composerScrollFollow.isPausedByUser() &&
+        textAreaRef?.isConnected
+      ) {
+        composerScrollFollow.onDictationText(textAreaRef, {
+          allowSilenceResume: false,
+        })
+      }
+      return
+    }
+
+    const intervalMs = computeWrapUpStepIntervalMs(steps.length)
+    dictationWrapUpTarget = finalText
+    dictationWrapUpScope = scope
+    setIsDictationWrappingUp(true)
+
+    let stepIndex = 0
+    dictationWrapUpLastWritten = steps[stepIndex]!
+    setComposerText(steps[stepIndex]!)
+    flush()
+
+    const tick = () => {
+      if (
+        dictationWrapUpScope !== actionDraftScope() ||
+        composerText() !== dictationWrapUpLastWritten
+      ) {
+        cancelDictationWrapUp()
+        return
+      }
+      stepIndex += 1
+      if (stepIndex >= steps.length) {
+        cancelDictationWrapUp()
+        return
+      }
+      dictationWrapUpLastWritten = steps[stepIndex]!
+      setComposerText(steps[stepIndex]!)
+      flush()
+      if (stepIndex === steps.length - 1) {
+        cancelDictationWrapUp()
+        if (
+          composerScrollFollowEnabled() &&
+          !composerScrollFollow.isPausedByUser() &&
+          textAreaRef?.isConnected
+        ) {
+          if (document.activeElement === textAreaRef) {
+            const end = textAreaRef.value.length
+            if (end > 0) textAreaRef.setSelectionRange(end, end)
+          }
+          composerScrollFollow.followBottom(textAreaRef)
+        }
+        return
+      }
+      dictationWrapUpTimer = setTimeout(tick, intervalMs)
+    }
+
+    dictationWrapUpTimer = setTimeout(tick, intervalMs)
+  }
+
+  onCleanup(() => {
+    cancelDictationWrapUp()
+  })
+
   const startDictation = () => {
     if (isSimulator) return gate()
+    flushDictationWrapUp()
     track("media", { action: "view", context: "dictation" })
+    setDictationBaseText(composerText())
+    setDictationScope(actionDraftScope())
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onDictationStart(textAreaRef)
+    }
   }
+
+  // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
+  // thread, workspace, account, or composer surface changes so streaming
+  // callbacks never overwrite another draft.
+  createEffect(
+    () =>
+      [
+        isLiveDictating(),
+        isDictationWrappingUp(),
+        actionDraftScope(),
+        dictationScope(),
+      ] as const,
+    ([dictating, wrappingUp, currentScope, startedScope]) => {
+      if (dictating && startedScope !== null && currentScope !== startedScope) {
+        setDictationScope(null)
+        setIsVoiceRecording(false)
+      }
+      if (
+        wrappingUp &&
+        dictationWrapUpScope !== null &&
+        currentScope !== dictationWrapUpScope
+      ) {
+        cancelDictationWrapUp()
+      }
+    }
+  )
 
   const startMeetingMode = () => {
     if (isSimulator) return gate()
@@ -8792,6 +9609,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleVoiceAttachAudio = (audioFile: File) => {
+    cancelDictationWrapUp()
     setIsVoiceRecording(false)
     if (rejectUnsupportedAudioInput()) return
     if (!validateFileSizeCallback(audioFile)) return
@@ -8801,9 +9619,71 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleVoiceTranscribe = (text: string) => {
+    cancelDictationWrapUp()
     setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
     appendToComposerText(text)
+    if (composerScrollFollowEnabled()) {
+      queueMicrotask(() => {
+        if (textAreaRef?.isConnected) {
+          composerScrollFollow.onDictationText(textAreaRef, {
+            allowSilenceResume: false,
+          })
+        }
+      })
+    }
+  }
+
+  const handleLiveDictationText = (text: string) => {
+    if (dictationScope() !== actionDraftScope()) return
+    setComposerText(text)
+  }
+
+  const handleLiveDictationRestore = (text: string) => {
+    cancelDictationWrapUp()
+    const matchesScope = dictationScope() === actionDraftScope()
+    setDictationScope(null)
+    if (!matchesScope) return
+    setComposerText(text)
+  }
+
+  const handleLiveDictationComplete = (finalText: string) => {
+    const scope = dictationScope()
+    const matchesScope = scope !== null && scope === actionDraftScope()
+    const displayedBeforeComplete = composerText()
+    setDictationScope(null)
+    setIsVoiceRecording(false)
+    if (!matchesScope) return
+    track("compose", { action: "transcribe", context: "voice_dictation" })
+    startDictationWrapUp(displayedBeforeComplete, finalText, scope)
+    if (canFocusTextareaNode(textAreaRef)) {
+      textAreaRef.focus({ preventScroll: true })
+      if (
+        composerScrollFollowEnabled() &&
+        !composerScrollFollow.isPausedByUser()
+      ) {
+        const end = textAreaRef.value.length
+        if (end > 0) textAreaRef.setSelectionRange(end, end)
+        composerScrollFollow.followBottom(textAreaRef)
+      }
+    }
+  }
+
+  const handleLiveDictationSend = (finalText: string) => {
+    cancelDictationWrapUp()
+    const scope = dictationScope()
+    const matchesScope = scope !== null && scope === actionDraftScope()
+    setDictationScope(null)
+    setIsVoiceRecording(false)
+    if (!matchesScope) return
+    track("compose", { action: "transcribe", context: "voice_dictation_send" })
+    setComposerText(finalText)
+    flush()
+    if (finalText.trim() || hasComposerAttachments()) {
+      void handleSubmit()
+    } else if (canFocusTextareaNode(textAreaRef)) {
+      textAreaRef.focus({ preventScroll: true })
+    }
   }
 
   const handleImagePreviewClick = (imageUrl: string) => {
@@ -8829,7 +9709,7 @@ export default function SendMessage(props: SendMessageProps) {
     readonly [number, number]
   >([0, 0])
   const [promptGhostHeight, setPromptGhostHeight] = createSignal(0)
-  const updatePromptSelection = (textarea: HTMLTextAreaElement) => {
+  const updatePromptSelection = (textarea: ComposerTextElement) => {
     const start = textarea.selectionStart ?? 0
     const end = textarea.selectionEnd ?? start
     setPromptSelection((previous) =>
@@ -8904,9 +9784,9 @@ export default function SendMessage(props: SendMessageProps) {
         : promptSuggestions.suggestion()
       if (!suggestion) return { ghost: "", card: false }
       if (!hasFinePointer()) return { ghost: "", card: true }
-      // Em spaces and the key names stand in for the inline keycaps' width.
+      // Em spaces and the labeled key hints stand in for the inline chips' width.
       return {
-        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab\u2003Esc`,
+        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab ${t(msg("Accept"))}\u2003Esc ${t(msg("Dismiss"))}`,
         card: false,
       }
     },
@@ -9033,8 +9913,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const canFocusTextareaNode = (
-    textarea: HTMLTextAreaElement | undefined
-  ): textarea is HTMLTextAreaElement => {
+    textarea: ComposerTextElement | undefined
+  ): textarea is ComposerTextElement => {
     if (!textarea || !textarea.isConnected || textarea.disabled) return false
     if (textarea.closest("[inert], [hidden], [aria-hidden='true']"))
       return false
@@ -9043,7 +9923,7 @@ export default function SendMessage(props: SendMessageProps) {
     return true
   }
 
-  const focusTextarea = () => {
+  const focusTextarea = (options?: { allowStealFrom?: Element | null }) => {
     if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
     const textarea = textAreaRef
     if (!canFocusTextareaNode(textarea)) return
@@ -9057,16 +9937,22 @@ export default function SendMessage(props: SendMessageProps) {
     // still restore focus.
     if (activeElement === textarea) return
     if (activeElement && activeElement !== textarea) {
-      if (isInteractiveElement(activeElement)) {
+      const canStealFromActive =
+        options?.allowStealFrom !== undefined &&
+        activeElement === options.allowStealFrom
+      if (!canStealFromActive && isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
     }
     textarea.focus({ preventScroll: true })
+    if (options && document.activeElement === textarea) {
+      options.allowStealFrom = undefined
+    }
   }
 
   const focusNativeComposerOnPointerDown = (
-    event: PointerEvent & { currentTarget: HTMLTextAreaElement }
+    event: PointerEvent & { currentTarget: ComposerTextElement }
   ) => {
     const textarea = event.currentTarget
     if (
@@ -9095,16 +9981,26 @@ export default function SendMessage(props: SendMessageProps) {
       window.clearTimeout(timeoutId)
     }
     pendingFocusTimeouts.clear()
+    for (const frameId of pendingFocusFrames) {
+      cancelAnimationFrame(frameId)
+    }
+    pendingFocusFrames.clear()
   }
 
-  const scheduleTextareaFocusBurst = () => {
-    if (!shouldAutoFocusTextarea() || !textAreaRef) return
+  const scheduleTextareaFocusBurst = (options?: {
+    allowStealFrom?: Element | null
+  }) => {
+    if (!shouldAutoFocusTextarea()) return
 
-    requestAnimationFrame(focusTextarea)
+    const frameId = requestAnimationFrame(() => {
+      pendingFocusFrames.delete(frameId)
+      focusTextarea(options)
+    })
+    pendingFocusFrames.add(frameId)
     for (const delay of [0, 120, 320]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
-        focusTextarea()
+        focusTextarea(options)
       }, delay)
       pendingFocusTimeouts.add(timeoutId)
     }
@@ -9160,7 +10056,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    scheduleTextareaFocusBurst()
+    // Explicit desktop focus requests (such as clicking Reply or Edit on a
+    // message) intentionally move focus from the triggering control into the
+    // composer. Focus synchronously so typing can begin immediately, then
+    // retry briefly only until focus lands or the user interacts elsewhere.
+    const focusOptions: { allowStealFrom?: Element | null } = {
+      allowStealFrom: document.activeElement,
+    }
+    clearPendingFocusTimeouts()
+    focusTextarea(focusOptions)
+    scheduleTextareaFocusBurst(focusOptions)
   }
 
   createHotkey(
@@ -9220,18 +10125,18 @@ export default function SendMessage(props: SendMessageProps) {
     // composer starts an animation that a DOM move immediately interrupts.
     // Wait for a short run of stable geometry, then consume the request once.
     let stableSince = Date.now()
-    let stableTextarea: HTMLTextAreaElement | undefined
+    let stableTextarea: ComposerTextElement | undefined
     let stableRect: DOMRect | undefined
     // Keep the request across a startup remount, but never grant a fresh one
     // on later navigation. Pending-agent assignment is bootstrap state, not a
     // scope change; it can legitimately land after this composer mounts.
     const request: NonNullable<Window["__dittoInitialComposerFocusRequest"]> =
-      (window.__dittoInitialComposerFocusRequest ??= {
+      (window.__dittoInitialComposerFocusRequest ??= untrack(() => ({
         surface: mainSurface(),
         threadId: activeThreadId(),
         kgID: activeGraph().kgID,
         expiresAt: null,
-      })
+      })))
     const finish = () => {
       window.__dittoDesktopInitialComposerAutofocusDone = true
       delete request.focusedTextarea
@@ -9390,8 +10295,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Explicit return-focus requests and installed Android lifecycle restoration
   // keep their existing policy, independently of the once-only launch request.
+  // Register unconditionally when autofocus is enabled: ComposerRichEditor
+  // attaches textAreaRef in its own child onSettled after this effect runs.
   onSettled(() => {
-    if (!shouldAutoFocusTextarea() || !textAreaRef) return
+    if (!shouldAutoFocusTextarea()) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -9404,18 +10311,21 @@ export default function SendMessage(props: SendMessageProps) {
     })
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (!hasComposerFocusLease()) return
       if (!(event.target instanceof Element)) {
         clearComposerFocusLease()
+        clearPendingFocusTimeouts()
         return
       }
       if (
-        event.target === textAreaRef ||
+        textAreaRef?.contains(event.target) ||
         event.target.closest("[data-repo-mention-popover]")
       ) {
         return
       }
-      clearComposerFocusLease()
+      if (hasComposerFocusLease()) {
+        clearComposerFocusLease()
+      }
+      clearPendingFocusTimeouts()
     }
 
     if (hasComposerFocusLease()) {
@@ -9489,18 +10399,21 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const attachTextarea = (textarea: HTMLTextAreaElement) => {
+  const attachTextarea = (textarea: ComposerTextElement) => {
     textAreaRef = textarea
     composerFieldAccountScope = null
     composerFieldInputKey = null
     composerField.attach(textarea, untrack(composerText))
     setComposerFieldElement(textarea)
+    if (shouldAutoFocusTextarea() && hasComposerFocusLease()) {
+      scheduleTextareaFocusBurst()
+    }
     textarea.addEventListener(
       "pointerdown",
       (event) => {
-        if (event.currentTarget instanceof HTMLTextAreaElement) {
+        if (isComposerTextElement(event.currentTarget)) {
           focusNativeComposerOnPointerDown(
-            event as PointerEvent & { currentTarget: HTMLTextAreaElement }
+            event as PointerEvent & { currentTarget: ComposerTextElement }
           )
         }
       },
@@ -9599,8 +10512,14 @@ export default function SendMessage(props: SendMessageProps) {
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
-          data-composer-expanded={composerExpanded() ? "true" : "false"}
-          data-composer-shape={composerExpanded() ? "expanded" : "compact"}
+          data-composer-expanded={
+            composerExpanded() || composerForceExpanded() ? "true" : "false"
+          }
+          data-composer-shape={
+            composerExpanded() || composerForceExpanded()
+              ? "expanded"
+              : "compact"
+          }
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
@@ -9612,6 +10531,8 @@ export default function SendMessage(props: SendMessageProps) {
               : undefined
           }
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
+          data-voice-dictating={isLiveDictating() ? "true" : undefined}
+          data-voice-wrapping-up={isDictationWrappingUp() ? "true" : undefined}
           style={{
             "--app-picker-space":
               composerPickerSpace() !== undefined
@@ -9934,7 +10855,7 @@ export default function SendMessage(props: SendMessageProps) {
                     data-testid="composer-reply-banner"
                     role="status"
                     class={cn(
-                      "composer-reply-banner mb-2 flex items-start justify-between gap-2.5 rounded-lg border px-3 py-2",
+                      "composer-reply-banner mb-2 flex items-start justify-between gap-2.5 rounded-xl border px-3 py-2",
                       replyTargetError() || target().available === false
                         ? "border-destructive/50 bg-destructive/5"
                         : "border-primary/25 bg-muted/60"
@@ -9965,7 +10886,7 @@ export default function SendMessage(props: SendMessageProps) {
                       </div>
                       <Show when={target().available !== false}>
                         <p
-                          class="mt-0.5 truncate text-xs text-muted-foreground"
+                          class="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground"
                           data-testid="composer-reply-preview"
                         >
                           {target().preview || t(msg("Quoted message"))}
@@ -10141,14 +11062,40 @@ export default function SendMessage(props: SendMessageProps) {
                       </div>
                     )}
                   </For>
-
-                  <AttachmentUploadSummaryLine
-                    summary={attachmentUploadSummary()}
-                    onRetryFailed={() =>
-                      composerAttachmentUploads.retryAllFailed()
-                    }
-                  />
                 </div>
+              </Show>
+              <Show when={visibleSpaceScope()}>
+                {(scope) => (
+                  <div
+                    role="group"
+                    data-testid="composer-space-scope-chip"
+                    class="mb-2 flex items-center gap-1.5"
+                    aria-label={t(msg("Space in scope"))}
+                  >
+                    <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                      <Layers class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span class="truncate">
+                        <T>Space in scope:</T> {scope().label}
+                      </span>
+                      <span class="truncate text-[11px] text-primary/75">
+                        @{scope().alias}
+                      </span>
+                      <Show when={scope().canWrite === false}>
+                        <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium">
+                          <T>Read-only</T>
+                        </span>
+                      </Show>
+                      <button
+                        type="button"
+                        class="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-primary/80 transition-colors hover:bg-primary/20 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={t(msg("Remove space scope"))}
+                        onClick={clearSpaceScopeMention}
+                      >
+                        <X class="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  </div>
+                )}
               </Show>
               <Show when={visibleArtifactMentions().length > 0}>
                 <div
@@ -10236,24 +11183,16 @@ export default function SendMessage(props: SendMessageProps) {
                     onClose={closeMobileMentionMenu}
                   />
                 </Loading>
-                <ComposerMentionOverlay
-                  message={accountTransitionMasked() ? "" : composerText()}
-                  mentions={visibleMentions()}
-                  scrollTop={composerScrollTop()}
-                  textarea={composerFieldElement()}
-                />
-                <Textarea
+                <ComposerRichEditor
                   ref={attachTextarea}
                   // Stable handle for the simulator harnesses. The placeholder
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
-                  // One row at rest where field-sizing is missing (WebKit
-                  // before 26); the default two rows would rest taller.
-                  rows={1}
                   readonly={
-                    accountTransitionMasked() &&
-                    activeComposerAccountScope() === transitionSourceScope
+                    isLiveDictating() ||
+                    (accountTransitionMasked() &&
+                      activeComposerAccountScope() === transitionSourceScope)
                   }
                   aria-busy={accountTransitionMasked() ? "true" : undefined}
                   // The placeholder is state-dependent, so it cannot be the
@@ -10269,6 +11208,23 @@ export default function SendMessage(props: SendMessageProps) {
                     keyboardShortcut("focus-chat-input"),
                     isMac
                   )}
+                  mentions={accountTransitionMasked() ? [] : visibleMentions()}
+                  mentionActive={!accountTransitionMasked() && mentionActive()}
+                  enterKeyBehavior={enterKeyBehavior()}
+                  isMobile={isMobile && !isTablet}
+                  maxInlinePasteLength={
+                    !accountTransitionMasked() &&
+                    isCurrentPrincipal() &&
+                    !isUploading() &&
+                    !isWaitingForResponse()
+                      ? LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+                      : undefined
+                  }
+                  memoryReferencesEnabled={
+                    !accountTransitionMasked() &&
+                    isCurrentPrincipal() &&
+                    memoryReferencesEnabled()
+                  }
                   onKeyDown={handleKeyDown}
                   onKeyUp={(event) =>
                     updatePromptSelection(event.currentTarget)
@@ -10286,7 +11242,10 @@ export default function SendMessage(props: SendMessageProps) {
                       : "false"
                   }
                   data-has-prompt-suggestion={
-                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                    !accountTransitionMasked() &&
+                    !mentionActive() &&
+                    !hasBlockMarkdownSyntax(composerText()) &&
+                    promptSuggestions.suggestion()
                       ? "true"
                       : "false"
                   }
@@ -10314,9 +11273,12 @@ export default function SendMessage(props: SendMessageProps) {
                       : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
-                  onScroll={(event) =>
+                  onScroll={(event) => {
                     setComposerScrollTop(event.currentTarget.scrollTop)
-                  }
+                    if (composerScrollFollowEnabled()) {
+                      composerScrollFollow.onScroll(event.currentTarget)
+                    }
+                  }}
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
                     syncPromptFocus()
@@ -10353,18 +11315,17 @@ export default function SendMessage(props: SendMessageProps) {
                     scheduleMentionTextareaFocus({ force: true })
                   }}
                   placeholder={
-                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                    !accountTransitionMasked() &&
+                    !mentionActive() &&
+                    !hasBlockMarkdownSyntax(composerText()) &&
+                    promptSuggestions.suggestion()
                       ? ""
                       : isVisibleAgentStreaming() && !composerHasText()
                         ? typingPlaceholder()
                         : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
-                  class={cn(
-                    textareaClass(),
-                    visibleMentions().length > 0 &&
-                      "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
-                  )}
+                  class={textareaClass()}
                   style={{
                     "--prompt-suggestion-height": promptGhostHeight()
                       ? `${promptGhostHeight()}px`
@@ -10373,11 +11334,7 @@ export default function SendMessage(props: SendMessageProps) {
                       ? `${promptGhostHeight()}px`
                       : undefined,
                     "background-color":
-                      visibleMentions().length > 0
-                        ? "transparent"
-                        : effectiveTheme() === "light"
-                          ? "var(--card)"
-                          : undefined,
+                      effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isVisibleAgentStreaming() && !composerHasText()
@@ -10388,7 +11345,9 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <PromptSuggestionGhost
                   suggestion={
-                    accountTransitionMasked()
+                    accountTransitionMasked() ||
+                    mentionActive() ||
+                    hasBlockMarkdownSyntax(composerText())
                       ? null
                       : promptSuggestions.suggestion()
                   }
@@ -10453,6 +11412,10 @@ export default function SendMessage(props: SendMessageProps) {
                         fallback={
                           <Show when={codeComposerActive()}>
                             <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
+                            <CodeComposerHarness
+                              triggerClass="composer-context-chip code-harness-chip"
+                              disabled={!isContextPanelVisible()}
+                            />
                           </Show>
                         }
                       >
@@ -10774,10 +11737,44 @@ export default function SendMessage(props: SendMessageProps) {
                   fallback={
                     <InlineVoiceRecorder
                       dictation={voiceRecordingIntent() === "dictation"}
+                      initialText={
+                        isLiveDictating() ? dictationBaseText() : undefined
+                      }
                       audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
-                      onCancel={() => setIsVoiceRecording(false)}
+                      onLiveText={
+                        isLiveDictating() ? handleLiveDictationText : undefined
+                      }
+                      onDictationComplete={
+                        isLiveDictating()
+                          ? handleLiveDictationComplete
+                          : undefined
+                      }
+                      onDictationSend={
+                        isLiveDictating() ? handleLiveDictationSend : undefined
+                      }
+                      sendDisabled={
+                        isLiveDictating()
+                          ? showSalesPitch() ||
+                            isUploading() ||
+                            isAuthLoading() ||
+                            sendLatchBlocks() ||
+                            codeTaskStartPending() ||
+                            !!composerWriteBlockedReason() ||
+                            !!codeThreadReplyBlockedReason()
+                          : undefined
+                      }
+                      onRestoreText={
+                        isLiveDictating()
+                          ? handleLiveDictationRestore
+                          : undefined
+                      }
+                      onCancel={() => {
+                        cancelDictationWrapUp()
+                        setDictationScope(null)
+                        setIsVoiceRecording(false)
+                      }}
                     />
                   }
                 >
@@ -11307,6 +12304,7 @@ export default function SendMessage(props: SendMessageProps) {
                                       (showSalesPitch() ||
                                         isUploading() ||
                                         isAuthLoading() ||
+                                        sendLatchBlocks() ||
                                         codeTaskStartPending() ||
                                         !!composerWriteBlockedReason() ||
                                         !!codeThreadReplyBlockedReason()))

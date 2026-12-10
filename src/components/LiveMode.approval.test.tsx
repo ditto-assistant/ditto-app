@@ -5,6 +5,7 @@ import type {
   ApprovalResolution,
   PendingApproval,
 } from "@/contexts/LiveModeContext"
+import { matchesApprovalReadBack } from "@/lib/liveDelegatedApproval"
 
 const mocks = vi.hoisted(() => ({
   mode: "live" as "live" | "meeting",
@@ -22,11 +23,12 @@ const mocks = vi.hoisted(() => ({
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
   respondToApproval: vi.fn(),
+  reportShownApprovalCard: vi.fn(),
   stopLiveMode: vi.fn(),
 }))
 
-vi.mock("@/contexts/LiveModeContext", () => ({
-  useLiveMode: () => ({
+vi.mock("@/contexts/LiveModeContext", () => {
+  const ctx = () => ({
     isActive: () => true,
     mode: () => mocks.mode,
     state: () => "listening",
@@ -40,6 +42,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
     respondToApproval: mocks.respondToApproval,
+    reportShownApprovalCard: mocks.reportShownApprovalCard,
     stopLiveMode: mocks.stopLiveMode,
     isMuted: () => false,
     amplitude: () => 0,
@@ -50,8 +53,12 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     cameras: () => [],
     selectedCameraId: () => "",
     getVideoElement: () => null,
-  }),
-}))
+  })
+  return {
+    useLiveMode: ctx,
+    useOptionalLiveMode: ctx,
+  }
+})
 
 vi.mock("@/components/live/LiveModeDock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/live/LiveModeDock")>()),
@@ -75,6 +82,7 @@ describe("LiveMode feedback approval UI", () => {
     mocks.pendingApproval = null
     mocks.approvalResolution = null
     mocks.respondToApproval.mockReset()
+    mocks.reportShownApprovalCard.mockReset()
     mocks.stopLiveMode.mockReset()
   })
 
@@ -249,43 +257,111 @@ describe("LiveMode feedback approval UI", () => {
     expect(mocks.respondToApproval).toHaveBeenCalledWith(true)
   })
 
-  it("tells the user a delegated action can be confirmed by tap or a clear spoken send", () => {
+  it("tells the user a voice-approvable delegated action requires read-back plus explicit approve", () => {
     mocks.pendingApproval = {
       id: "delegated-1",
-      name: "GMAIL_SEND_EMAIL",
+      name: "CALENDAR_CREATE_EVENT",
       delegated: true,
+      tapOnly: false,
+      approvalAction: "Create calendar event",
+      approvalTarget: "Dentist on Tuesday",
       args: {
-        title: "Send an email — to bob@example.com: Running late",
-        agent: "Wife",
-        details: "Recipient email: bob@example.com\nBody: Running late",
+        title: "Create calendar event — Dentist on Tuesday",
+        agent: "Ditto",
+        details: "Title: Dentist on Tuesday",
       },
     }
     render(() => <LiveMode />)
 
-    expect(screen.getByText("Approve this action from Wife?")).toBeTruthy()
+    expect(screen.getByText("Approve this action from Ditto?")).toBeTruthy()
     expect(
-      screen.getByText("Send an email — to bob@example.com: Running late")
+      screen.getByText("Create calendar event — Dentist on Tuesday")
     ).toBeTruthy()
-    expect(screen.getByText(/clearly say “send”/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        /say “approve” after Ditto reads back the exact action and target/
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(/A bare “yes” won’t approve it/)).toBeTruthy()
     expect(screen.queryByText(/Voice commands cannot approve it/)).toBeNull()
-    expect(screen.queryByText(/GMAIL_SEND_EMAIL/)).toBeNull()
-    // The person approving can read who it goes to and what it says.
-    expect(screen.getByText(/Recipient email: bob@example.com/)).toBeTruthy()
+    expect(screen.queryByText(/CALENDAR_CREATE_EVENT/)).toBeNull()
+    expect(screen.getByText(/Title: Dentist on Tuesday/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
     expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
+    expect(mocks.reportShownApprovalCard).toHaveBeenCalledWith(
+      "delegated-1",
+      true
+    )
+  })
+
+  it("falls back to tap-only copy when server read-back labels are absent on a delegated card", () => {
+    mocks.pendingApproval = {
+      id: "delegated-no-labels",
+      name: "CALENDAR_CREATE_EVENT",
+      delegated: true,
+      tapOnly: false,
+      args: {
+        title: "Create calendar event",
+        agent: "Ditto",
+        action: "Model-controlled action",
+        target: "Model-controlled target",
+      },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
+    expect(screen.queryByText("Model-controlled action")).toBeNull()
+    expect(screen.queryByText("Model-controlled target")).toBeNull()
+  })
+
+  it("enforces tap-only copy on delegated sends, payments, deletions, and merges", () => {
+    mocks.pendingApproval = {
+      id: "delegated-send-1",
+      name: "GMAIL_SEND_EMAIL",
+      delegated: true,
+      tapOnly: true,
+      tapOnlyReason: "send",
+      approvalAction: "Send an email",
+      approvalTarget: "teammate@example.com",
+      args: {
+        title: "Send an email — to teammate@example.com: Running late",
+        agent: "Ditto",
+        details: "Recipient email: teammate@example.com\nBody: Running late",
+      },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText("Approve this action from Ditto?")).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Sends, payments, deletions, and merges are tap-only and cannot be approved by voice/
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
+    expect(
+      screen.getByText(/Recipient email: teammate@example.com/)
+    ).toBeTruthy()
   })
 
   it("keeps the button-only rule for a parked voice tool", () => {
     mocks.pendingApproval = {
       id: "feedback-2",
       name: "file_feedback_for_team",
-      // A model-supplied argument cannot mark the card delegated.
-      args: { title: "Voice feedback", delegated: true },
+      // A model-supplied argument cannot mark the card delegated or forge exact read-back labels.
+      args: {
+        title: "Voice feedback",
+        delegated: true,
+        action: "Spoofed action",
+        target: "Spoofed target",
+      },
     }
     render(() => <LiveMode />)
     expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
-    expect(screen.queryByText(/clearly say “send”/)).toBeNull()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
+    expect(screen.queryByText("Spoofed action")).toBeNull()
+    expect(screen.queryByText("Spoofed target")).toBeNull()
   })
 
   it("does not render a second inline success banner or approval controls", () => {
@@ -340,5 +416,58 @@ describe("LiveMode feedback approval UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "End meeting" }))
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("requires contiguous action and target phrases for verbal read-back", () => {
+    expect(
+      matchesApprovalReadBack(
+        "I won't email him; I'll send a text to Alice—Bob said the email was ready.",
+        "send email",
+        "Bob"
+      )
+    ).toBe(false)
+    expect(
+      matchesApprovalReadBack(
+        "I'm ready to send an email to Bob. Say approve to continue.",
+        "send email",
+        "Bob"
+      )
+    ).toBe(true)
+    expect(
+      matchesApprovalReadBack(
+        "Je vais créer un événement pour Réunion d'équipe. Dites approve pour continuer.",
+        "Créer un événement",
+        "Réunion d'équipe"
+      )
+    ).toBe(true)
+    expect(matchesApprovalReadBack("猫 を 開", "開", "猫")).toBe(true)
+    expect(
+      matchesApprovalReadBack(
+        "イベントを作成します。承認してください。",
+        "イベントを作成",
+        "イベント"
+      )
+    ).toBe(true)
+  })
+
+  it("reports shown approval card on mount and clears it on unmount", () => {
+    mocks.pendingApproval = {
+      id: "apr-mount-unmount",
+      name: "calendar_create_event",
+      delegated: true,
+      approvalAction: "Create calendar event",
+      approvalTarget: "Design Sync",
+      args: { agent: "Ditto" },
+    }
+    const { unmount } = render(() => <LiveMode />)
+    expect(mocks.reportShownApprovalCard).toHaveBeenCalledWith(
+      "apr-mount-unmount",
+      true
+    )
+    unmount()
+    expect(mocks.reportShownApprovalCard).toHaveBeenCalledWith(
+      "apr-mount-unmount",
+      false
+    )
   })
 })

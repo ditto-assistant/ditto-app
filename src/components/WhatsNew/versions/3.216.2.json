@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow agent mentions in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which agent replied",
+          "description": "Replies triggered by an agent mention now show the responding agent’s name and attribution in the conversation, including while the reply is streaming."
+        }
+      ]
+    }
+  ]
+}

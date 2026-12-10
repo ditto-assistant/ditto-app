@@ -26,6 +26,8 @@ import {
   type InputParam,
   type Recipe,
   type RecipeWriteSpec,
+  type WorkflowOutputRouting,
+  type WorkflowOwner,
   type WorkflowPlan,
 } from "@/api/recipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
@@ -64,6 +66,11 @@ import {
 } from "./workflowRunState"
 import { attentionFor } from "./workflowAttention"
 import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
+import {
+  completionSummaryText,
+  isCompletedByLimit,
+  runsLeftLabel,
+} from "./runBudget"
 import {
   buildWorkflowRows,
   dispatchRecipeRun,
@@ -414,6 +421,8 @@ const WorkflowsSurface: Component = () => {
     // Its description, which the simple editor does not show: saved back as
     // loaded (or as drafted) rather than cleared.
     description?: string
+    owner?: WorkflowOwner | null
+    outputRouting?: WorkflowOutputRouting | null
     // The plan a saved workflow's steps were assembled from, when it has one.
     plan?: WorkflowPlan
     // A branchy workflow (graph template / multi-step edit) opens the editor
@@ -514,6 +523,8 @@ const WorkflowsSurface: Component = () => {
         setEditorSeed({
           name: el.name,
           runsInChat: r.runsInChat === true,
+          owner: r.owner ?? undefined,
+          outputRouting: r.outputRouting ?? undefined,
           advancedSpec: recipeToWriteSpec(r),
           schedule,
           revisePrompt: el.revisePrompt,
@@ -534,6 +545,8 @@ const WorkflowsSurface: Component = () => {
         // A guide stays a guide: the editor saves this flag every time, so a
         // seed without it would turn the guide into an ordinary workflow.
         runsInChat: r.runsInChat === true,
+        owner: r.owner ?? undefined,
+        outputRouting: r.outputRouting ?? undefined,
         steps,
         description: r.description,
         plan: r.plan ?? undefined,
@@ -926,16 +939,29 @@ const WorkflowsSurface: Component = () => {
 
   // --- facet chips ---
   const scheduleLabel = (a: Automation) =>
-    a.triggerType === "once"
-      ? a.runAt
-        ? t(msg("Once at {{time}}"), {
-            time: new Date(a.runAt).toLocaleString(),
-          })
-        : t(msg("Once"))
-      : formatCron(a.cronExpr, a.timezone)
+    a.triggerType === "event"
+      ? t(msg("When an event arrives"))
+      : a.triggerType === "once"
+        ? a.runAt
+          ? t(msg("Once at {{time}}"), {
+              time: new Date(a.runAt).toLocaleString(),
+            })
+          : t(msg("Once"))
+        : formatCron(a.cronExpr, a.timezone)
 
   const automationUsage = (a: Automation): string => {
     const parts: string[] = []
+    const left = runsLeftLabel(a, t)
+    if (left) parts.push(left)
+    else if (a.runCount === 1) parts.push(t(msg("1 run")))
+    else if (a.runCount > 1)
+      parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
+    if (a.expiresAt && !isCompletedByLimit(a))
+      parts.push(
+        t(msg("ends {{date}}"), {
+          date: new Date(a.expiresAt).toLocaleDateString(),
+        })
+      )
     if (a.budgetMillicents > 0)
       parts.push(
         t(msg("{{spent}} / {{budget}} budget"), {
@@ -946,22 +972,6 @@ const WorkflowsSurface: Component = () => {
     else if (a.spentMillicents > 0)
       parts.push(
         t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents) })
-      )
-    if (a.maxRuns > 0)
-      parts.push(
-        t(msg("{{count}} / {{max}} runs"), {
-          count: a.runCount,
-          max: a.maxRuns,
-        })
-      )
-    else if (a.runCount === 1) parts.push(t(msg("1 run")))
-    else if (a.runCount > 1)
-      parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
-    if (a.expiresAt)
-      parts.push(
-        t(msg("expires {{date}}"), {
-          date: new Date(a.expiresAt).toLocaleDateString(),
-        })
       )
     return parts.join(" · ")
   }
@@ -1320,6 +1330,25 @@ const WorkflowsSurface: Component = () => {
                                               ).automation.id
                                             )
                                           }
+                                          onOpenFinalRun={() => {
+                                            const a = (
+                                              row as { automation: Automation }
+                                            ).automation
+                                            if (
+                                              a.finalRecipeRunId &&
+                                              a.recipeId
+                                            ) {
+                                              openRecipeRun(
+                                                a.recipeId,
+                                                a.finalRecipeRunId
+                                              )
+                                            } else if (a.finalRunId) {
+                                              openAutomationRun(
+                                                a.id,
+                                                a.finalRunId
+                                              )
+                                            }
+                                          }}
                                           onConfigure={() => editWorkflow(row)}
                                           onRun={() =>
                                             startAutomationRun(
@@ -1414,6 +1443,8 @@ const WorkflowsSurface: Component = () => {
                     )}
                     seedSchedule={editorSeed()?.schedule}
                     seedRunsInChat={editorSeed()?.runsInChat}
+                    seedOwner={editorSeed()?.owner}
+                    seedOutputRouting={editorSeed()?.outputRouting}
                     existing={editorSeed()?.existing}
                     source={editorSeed()?.source}
                     toolsNotInTrace={editorSeed()?.toolsNotInTrace}
@@ -1497,28 +1528,50 @@ function validRunDate(value: string | null): string {
 // "Last run found nothing", never "Completed". Stated plainly, with no
 // warning mark: the list can't tell a first run from a quiet week, and the
 // run's own page (and the first-run alert) say when something is wrong.
-const LastRunLine: Component<{ state: WorkflowRunState }> = (props) => (
-  <div class="workflow-directory-result">
+const LastRunLine: Component<{
+  state: WorkflowRunState
+  onOpenRun?: () => void
+}> = (props) => {
+  const inner = () => (
+    <>
+      <Show
+        when={lastRunFoundNothing(props.state)}
+        fallback={
+          <>
+            <span>
+              <T>Last run</T>
+            </span>
+            <StatusBadge status={props.state.status} />
+          </>
+        }
+      >
+        <span data-run-outcome="empty">
+          <T>Last run found nothing</T>
+        </span>
+      </Show>
+      <Show when={validRunDate(props.state.lastRunAt)}>
+        {(date) => <time datetime={props.state.lastRunAt!}>{date()}</time>}
+      </Show>
+    </>
+  )
+  return (
     <Show
-      when={lastRunFoundNothing(props.state)}
-      fallback={
-        <>
-          <span>
-            <T>Last run</T>
-          </span>
-          <StatusBadge status={props.state.status} />
-        </>
-      }
+      when={props.onOpenRun}
+      fallback={<div class="workflow-directory-result">{inner()}</div>}
     >
-      <span data-run-outcome="empty">
-        <T>Last run found nothing</T>
-      </span>
+      {(open) => (
+        <button
+          type="button"
+          data-testid="workflow-last-run-link"
+          class="workflow-directory-result cursor-pointer text-left hover:underline"
+          onClick={() => open()()}
+        >
+          {inner()}
+        </button>
+      )}
     </Show>
-    <Show when={validRunDate(props.state.lastRunAt)}>
-      {(date) => <time datetime={props.state.lastRunAt!}>{date()}</time>}
-    </Show>
-  </div>
-)
+  )
+}
 
 const AutomationRow: Component<{
   automation: Automation
@@ -1526,6 +1579,7 @@ const AutomationRow: Component<{
   scheduleLabel: (a: Automation) => string
   usage: (a: Automation) => string
   onOpen: () => void
+  onOpenFinalRun?: () => void
   onConfigure: () => void
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
@@ -1533,86 +1587,124 @@ const AutomationRow: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const completedByLimit = () => isCompletedByLimit(a())
+  const hasFinalRun = () =>
+    Boolean((a().finalRecipeRunId && a().recipeId) || a().finalRunId)
   const { showConfirmationDialog } = useConfirmationDialog()
   // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
   // the automation row is only the ~25ms dispatch and always reads "completed".
   const runState = () => runStateForAutomation(props.automation, props.recipe)
   return (
     <div class="workflow-directory-row">
-      <button
-        type="button"
-        class="workflow-directory-open min-w-0 flex-1 text-left"
-        // A draft has no page yet: opening it means continuing to edit it.
-        onClick={() =>
-          a().status === "draft" ? props.onConfigure() : props.onOpen()
-        }
-      >
-        <div class="workflow-directory-title flex items-center gap-2">
-          <CalendarClock size={15} class="text-muted-foreground" />
-          <span class="truncate font-medium">
-            {a().name || <T>Untitled draft</T>}
-          </span>
-          <Show when={a().status === "draft"}>
-            <DraftChip />
-          </Show>
-          <StructureChip
-            steps={
-              a().executionMode === "recipe"
-                ? props.recipe?.steps.length
-                : // A goal or a script on its own is one step.
-                  1
-            }
-          />
-          <Show when={needsApproval(runState())}>
-            <NeedsApprovalChip count={runState().pendingActions} />
-          </Show>
-          {/* A system pause names its reason; the plain chip is for a pause the
-              owner chose. Showing both would say "paused" twice. */}
-          <WorkflowAttentionChip automation={a()} />
-          <Show
-            when={a().status !== "draft" && !a().enabled && !attentionFor(a())}
-          >
-            <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-              <T>paused</T>
-            </span>
-          </Show>
-          <ChevronRight size={14} class="text-muted-foreground" />
-        </div>
-        <Show when={a().description || a().goal}>
-          <p class="workflow-directory-purpose text-sm text-muted-foreground">
-            {a().description || a().goal}
-          </p>
-        </Show>
-        <Show
-          when={a().status === "draft"}
-          fallback={
-            <>
-              <p class="mt-0.5 text-xs text-muted-foreground">
-                {props.scheduleLabel(a())}
-                <Show when={a().nextRunAt && a().enabled}>
-                  <T>
-                    {" "}
-                    · next <Var>{fmtShortDateTime(a().nextRunAt)}</Var>
-                  </T>
-                </Show>
-              </p>
-              <Show when={runState().status}>
-                <LastRunLine state={runState()} />
-              </Show>
-              <Show when={props.usage(a())}>
-                <p class="mt-0.5 text-xs text-muted-foreground">
-                  {props.usage(a())}
-                </p>
-              </Show>
-            </>
+      <div class="min-w-0 flex-1">
+        <button
+          type="button"
+          class="workflow-directory-open w-full text-left"
+          // A draft has no page yet: opening it means continuing to edit it.
+          onClick={() =>
+            a().status === "draft" ? props.onConfigure() : props.onOpen()
           }
         >
-          <p class="mt-0.5 text-xs text-muted-foreground">
-            <T>Continue editing</T>
-          </p>
+          <div class="workflow-directory-title flex items-center gap-2">
+            <CalendarClock size={15} class="text-muted-foreground" />
+            <span class="truncate font-medium">
+              {a().name || <T>Untitled draft</T>}
+            </span>
+            <Show when={a().status === "draft"}>
+              <DraftChip />
+            </Show>
+            <Show when={completedByLimit()}>
+              <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                <T>Completed</T>
+              </span>
+            </Show>
+            <StructureChip
+              steps={
+                a().executionMode === "recipe"
+                  ? props.recipe?.steps.length
+                  : // A goal or a script on its own is one step.
+                    1
+              }
+            />
+            <Show when={needsApproval(runState())}>
+              <NeedsApprovalChip count={runState().pendingActions} />
+            </Show>
+            {/* A system pause names its reason; the plain chip is for a pause the
+                owner chose. Showing both would say "paused" twice. */}
+            <WorkflowAttentionChip automation={a()} />
+            <Show
+              when={
+                a().status !== "draft" &&
+                !completedByLimit() &&
+                !a().enabled &&
+                !attentionFor(a())
+              }
+            >
+              <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                <T>paused</T>
+              </span>
+            </Show>
+            <ChevronRight size={14} class="text-muted-foreground" />
+          </div>
+          <Show when={a().description || a().goal}>
+            <p class="workflow-directory-purpose text-sm text-muted-foreground">
+              {a().description || a().goal}
+            </p>
+          </Show>
+          <Show
+            when={a().status === "draft"}
+            fallback={
+              <>
+                <p class="mt-0.5 text-xs text-muted-foreground">
+                  {props.scheduleLabel(a())}
+                  <Show when={a().nextRunAt && a().enabled}>
+                    <T>
+                      {" "}
+                      · next <Var>{fmtShortDateTime(a().nextRunAt)}</Var>
+                    </T>
+                  </Show>
+                </p>
+                <Show when={completedByLimit()}>
+                  <p class="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                    {completionSummaryText(a(), t)}
+                  </p>
+                </Show>
+                <Show when={props.usage(a())}>
+                  <p class="mt-0.5 text-xs text-muted-foreground">
+                    {props.usage(a())}
+                  </p>
+                </Show>
+              </>
+            }
+          >
+            <p class="mt-0.5 text-xs text-muted-foreground">
+              <T>Continue editing</T>
+            </p>
+          </Show>
+        </button>
+        <Show when={a().status !== "draft" && runState().status}>
+          <LastRunLine
+            state={runState()}
+            onOpenRun={() =>
+              hasFinalRun() && props.onOpenFinalRun
+                ? props.onOpenFinalRun()
+                : props.onOpen()
+            }
+          />
         </Show>
-      </button>
+      </div>
       <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
+        <Show
+          when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
+        >
+          <SecondaryAction
+            title={t(msg("View final run"))}
+            aria-label={t(msg("View final run"))}
+            onClick={() => props.onOpenFinalRun?.()}
+          >
+            <T>Final run</T>
+          </SecondaryAction>
+        </Show>
         <Show when={a().status !== "draft"}>
           <SecondaryAction
             title={t(msg("Run now"))}
@@ -1621,8 +1713,8 @@ const AutomationRow: Component<{
           >
             <T>Run now</T>
           </SecondaryAction>
-          {/* One-time workflows fire once — pause/resume is meaningless. */}
-          <Show when={a().triggerType !== "once"}>
+          {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
+          <Show when={a().triggerType !== "once" && !completedByLimit()}>
             <SecondaryAction
               title={
                 a().enabled
@@ -1686,46 +1778,48 @@ const RecipeRow: Component<{
   const recipeRunState = () => runStateForRecipe(props.recipe)
   return (
     <div class="workflow-directory-row">
-      <button
-        type="button"
-        class="workflow-directory-open min-w-0 flex-1 text-left"
-        // A draft has no page yet: opening it means continuing to edit it.
-        onClick={() =>
-          r().status === "draft" ? props.onConfigure() : props.onOpen()
-        }
-      >
-        <div class="workflow-directory-title flex items-center gap-2">
-          <CalendarClock size={15} class="text-muted-foreground" />
-          <span class="truncate font-medium">
-            {r().name || <T>Untitled draft</T>}
-          </span>
-          <Show when={r().status === "draft"}>
-            <DraftChip />
+      <div class="min-w-0 flex-1">
+        <button
+          type="button"
+          class="workflow-directory-open w-full text-left"
+          // A draft has no page yet: opening it means continuing to edit it.
+          onClick={() =>
+            r().status === "draft" ? props.onConfigure() : props.onOpen()
+          }
+        >
+          <div class="workflow-directory-title flex items-center gap-2">
+            <CalendarClock size={15} class="text-muted-foreground" />
+            <span class="truncate font-medium">
+              {r().name || <T>Untitled draft</T>}
+            </span>
+            <Show when={r().status === "draft"}>
+              <DraftChip />
+            </Show>
+            <StructureChip steps={r().steps.length} />
+            <Show when={needsApproval(recipeRunState())}>
+              <NeedsApprovalChip count={recipeRunState().pendingActions} />
+            </Show>
+            <ChevronRight size={14} class="text-muted-foreground" />
+          </div>
+          <Show when={r().description}>
+            <p class="workflow-directory-purpose text-sm text-muted-foreground">
+              {r().description}
+            </p>
           </Show>
-          <StructureChip steps={r().steps.length} />
-          <Show when={needsApproval(recipeRunState())}>
-            <NeedsApprovalChip count={recipeRunState().pendingActions} />
-          </Show>
-          <ChevronRight size={14} class="text-muted-foreground" />
-        </div>
-        <Show when={r().description}>
-          <p class="workflow-directory-purpose text-sm text-muted-foreground">
-            {r().description}
+          <p class="mt-0.5 text-xs text-muted-foreground">
+            {r().status === "draft" ? (
+              <T>Continue editing</T>
+            ) : (
+              <>
+                <T>Runs when you start it</T>
+              </>
+            )}
           </p>
+        </button>
+        <Show when={r().status !== "draft" && recipeRunState().status}>
+          <LastRunLine state={recipeRunState()} onOpenRun={props.onOpen} />
         </Show>
-        <p class="mt-0.5 text-xs text-muted-foreground">
-          {r().status === "draft" ? (
-            <T>Continue editing</T>
-          ) : (
-            <>
-              <T>Runs when you start it</T>
-            </>
-          )}
-        </p>
-        <Show when={recipeRunState().status}>
-          <LastRunLine state={recipeRunState()} />
-        </Show>
-      </button>
+      </div>
       <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
         <Show when={r().status !== "draft"}>
           <SecondaryAction

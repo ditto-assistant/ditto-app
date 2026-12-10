@@ -11,9 +11,11 @@ import { errorActionLabel } from "./notifyError"
 import {
   formatErrorDetails,
   handleRefusalMessage,
+  isRequestCancelledError,
   toUserFacingError,
   workflowInvalidReason,
 } from "./userFacingError"
+import { CancelledError } from "@tanstack/solid-query"
 
 const RAW =
   'pq: relation "billing_ledger" does not exist; POST "https://openrouter.ai/api/v1/chat/completions": 503 {"org":"org_9f2x"}'
@@ -876,5 +878,159 @@ describe("TEE-only mode errors", () => {
     expect(modelErr.action).toBe("update_settings")
     expect(modelErr.retryable).toBe(false)
     expect(modelErr.reportable).toBe(false)
+  })
+})
+
+describe("chat failure classification codes", () => {
+  it.each([
+    [
+      "response_not_saved",
+      "Ditto couldn't save the response",
+      "retry",
+      true,
+      true,
+    ],
+    ["turn_interrupted", "Ditto was interrupted", "retry", true, true],
+    [
+      "moderation_unavailable",
+      "Safety checks are temporarily unavailable",
+      "retry",
+      true,
+      true,
+    ],
+    [
+      "turn_setup_failed",
+      "Ditto couldn't start this response",
+      "retry",
+      true,
+      true,
+    ],
+    [
+      "provider_stream_incomplete",
+      "The response was cut off",
+      "retry",
+      true,
+      true,
+    ],
+    [
+      "inference_provider_unavailable",
+      "The AI provider is temporarily unavailable",
+      "retry",
+      true,
+      true,
+    ],
+    ["worker_timeout", "Ditto stopped before finishing", "retry", true, true],
+    [
+      "resource_access_denied",
+      "Organization license required",
+      "request_access",
+      false,
+      false,
+    ],
+    [
+      "resource_subscription_required",
+      "Organization funding requires a Pro plan",
+      "upgrade",
+      false,
+      false,
+    ],
+    [
+      "resource_subscription_expired",
+      "Subscription expired",
+      "upgrade",
+      false,
+      false,
+    ],
+    [
+      "resource_payment_hold",
+      "Billing needs attention",
+      "update_settings",
+      false,
+      false,
+    ],
+  ] as const)(
+    "maps %s to accurate copy without leaking raw backend detail",
+    (code, title, action, retryable, reportable) => {
+      const ue = toUserFacingError({
+        code,
+        ref: "ref-chat-code",
+        error: RAW,
+      })
+      expect(ue.title).toBe(title)
+      expect(ue.action).toBe(action)
+      expect(ue.retryable).toBe(retryable)
+      expect(ue.reportable).toBe(reportable)
+      expect(ue.referenceId).toBe("ref-chat-code")
+      expect(`${ue.title} ${ue.message}`).not.toContain("billing_ledger")
+      expect(`${ue.title} ${ue.message}`).not.toContain("openrouter")
+      expect(`${ue.title} ${ue.message}`).not.toContain("\u2014")
+    }
+  )
+})
+
+describe("chat history pagination errors and cancellations", () => {
+  it("recognizes TanStack CancelledError, AbortError, and wrapped causes as cancellations", () => {
+    expect(isRequestCancelledError(new CancelledError())).toBe(true)
+    expect(
+      isRequestCancelledError(
+        new DOMException("The user aborted a request.", "AbortError")
+      )
+    ).toBe(true)
+
+    const namedAbort = new Error("aborted")
+    namedAbort.name = "AbortError"
+    expect(isRequestCancelledError(namedAbort)).toBe(true)
+
+    const wrapped = new Error("fetch failed", { cause: new CancelledError() })
+    expect(isRequestCancelledError(wrapped)).toBe(true)
+
+    expect(isRequestCancelledError(new Error("Internal server error"))).toBe(
+      false
+    )
+    expect(isRequestCancelledError(null)).toBe(false)
+  })
+
+  it("pins conversation_feed_invalid to a retryable stale-cursor message even when backend sends fix_input", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(400, "HTTP 400", {
+        payload: {
+          code: "conversation_feed_invalid",
+          status: 400,
+          action: "fix_input",
+          retryable: false,
+          message: RAW,
+        },
+      }),
+      undefined,
+      { operation: "Couldn't load older messages" }
+    )
+    expect(verdict.title).toBe("Couldn't load older messages")
+    expect(verdict.message).toContain("out of date")
+    expect(verdict.action).toBe("retry")
+    expect(verdict.retryable).toBe(true)
+    expect(verdict.reportable).toBe(true)
+    expect(`${verdict.title} ${verdict.message}`).not.toContain("org_9f2x")
+  })
+
+  it("maps conversation_feed_unavailable to a retryable plain-language message", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(503, "HTTP 503", {
+        payload: {
+          code: "conversation_feed_unavailable",
+          status: 503,
+          message: RAW,
+        },
+      }),
+      undefined,
+      { operation: "Couldn't load older messages" }
+    )
+    expect(verdict.title).toBe("Couldn't load older messages")
+    expect(verdict.message).toContain("couldn't be reached")
+    expect(verdict.action).toBe("retry")
+    expect(verdict.retryable).toBe(true)
+    expect(verdict.reportable).toBe(true)
+    expect(`${verdict.title} ${verdict.message}`).not.toContain(
+      "billing_ledger"
+    )
   })
 })

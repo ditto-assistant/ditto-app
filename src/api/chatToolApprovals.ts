@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+import { StandingApprovalStatusSchema } from "./standingApprovals"
 
 export type { SendEdits, SendPresentation } from "./sendPresentation"
 
@@ -21,6 +22,18 @@ const ToolApprovalStatusSchema = z.enum([
   "expired",
   "failed",
 ])
+
+export const ChatAppReadInfoSchema = z.object({
+  app: z.string(),
+  appName: z.string(),
+  spaceId: z.string(),
+  spaceName: z.string(),
+  prompt: z.string(),
+  ownerUid: z.string().nullish().catch(undefined),
+  requesterName: z.string().nullish().catch(undefined),
+})
+
+export type ChatAppReadInfo = z.infer<typeof ChatAppReadInfoSchema>
 
 /**
  * The server's row. `toolName` and `arguments` are what approving executes, so
@@ -64,9 +77,25 @@ export const ToolApprovalSchema = z.object({
   presentation: SendPresentationSchema.nullish().catch(undefined),
   /** True when the server requires a verified passkey proof to approve this purchase. */
   requiresPasskey: z.boolean().nullish().catch(undefined),
+  /** Narrow standing approval eligibility or active grant metadata. */
+  standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
+  /** Per-space, per-app chat-app read approval metadata. */
+  chatAppRead: ChatAppReadInfoSchema.nullish().catch(undefined),
+  /** Actor UID who triggered this approval when distinct from the owner. */
+  calledByUid: z.string().nullish().catch(undefined),
+  /** Local computer approval metadata (DITTO-3258). */
+  surface: z.string().nullish().catch(undefined),
+  computerId: z.string().nullish().catch(undefined),
+  computerName: z.string().nullish().catch(undefined),
+  computerActionClass: z.string().nullish().catch(undefined),
+  computerTargetApp: z.string().nullish().catch(undefined),
+  computerTargetOrigin: z.string().nullish().catch(undefined),
+  screenshotUrl: z.string().nullish().catch(undefined),
+  canGrantScoped: z.boolean().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
+export type ToolApprovalDelivery = NonNullable<ToolApproval["delivery"]>
 
 export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
@@ -89,6 +118,7 @@ export function approveToolApproval(
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    grantDurationMinutes?: number
   } = {}
 ): Promise<Result<ToolApproval>> {
   const body: {
@@ -96,12 +126,19 @@ export function approveToolApproval(
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    grantDurationMinutes?: number
   } = {}
   if (options.always && !options.passkeyProof) body.always = true
   if (options.edits && Object.keys(options.edits).length > 0)
     body.edits = options.edits
   if (options.expectedSender) body.expectedSender = options.expectedSender
   if (options.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (
+    typeof options.grantDurationMinutes === "number" &&
+    options.grantDurationMinutes > 0
+  ) {
+    body.grantDurationMinutes = options.grantDurationMinutes
+  }
   return fetchDittoAPI(
     `${toolApprovalPath(approvalId)}/approve`,
     ToolApprovalSchema,

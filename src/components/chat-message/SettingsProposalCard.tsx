@@ -47,7 +47,7 @@ export type SettingsProposal = z.infer<typeof SettingsProposalSchema>
  * state on reload (and right after a successful apply, once the user cache
  * updates) without persisting any extra state server-side.
  */
-function patchSatisfiedBy(
+export function patchSatisfiedBy(
   patch: UserPreferencesUpdate,
   prefs: User["preferences"] | undefined
 ): boolean {
@@ -63,23 +63,94 @@ function patchSatisfiedBy(
     patch.enterKeyBehavior !== prefs.enterKeyBehavior
   )
     return false
-  if (
-    patch.preferredModels?.mainModel !== undefined &&
-    patch.preferredModels.mainModel !== prefs.preferredModels.mainModel
-  )
-    return false
+  if (patch.preferredModels) {
+    const pmKeys = [
+      "mainModel",
+      "programmerModel",
+      "imageModel",
+      "imageModelSize",
+    ] as const
+    for (const k of pmKeys) {
+      if (
+        patch.preferredModels[k] !== undefined &&
+        patch.preferredModels[k] !== prefs.preferredModels[k]
+      )
+        return false
+    }
+  }
   if (
     patch.voice?.readAloudVoice !== undefined &&
     patch.voice.readAloudVoice !== prefs.voice?.readAloudVoice
   )
     return false
+  if (
+    patch.voice?.realtimeModel !== undefined &&
+    patch.voice.realtimeModel !== prefs.voice?.realtimeModel
+  )
+    return false
   if (patch.tools) {
-    const keys = ["imageGeneration", "googleSearch", "readLinks"] as const
+    const effectiveTools = {
+      ...prefs.tools,
+      githubTools: prefs.tools.githubTools ?? true,
+      githubReadOnly: prefs.tools.githubReadOnly ?? false,
+    }
+    const keys = [
+      "imageGeneration",
+      "googleSearch",
+      "readLinks",
+      "githubTools",
+      "githubReadOnly",
+      "codeMode",
+    ] as const
     for (const k of keys) {
-      if (patch.tools[k] !== undefined && patch.tools[k] !== prefs.tools[k])
+      if (patch.tools[k] !== undefined && patch.tools[k] !== effectiveTools[k])
         return false
     }
   }
+  if (patch.dittoCode) {
+    const cur = prefs.dittoCode
+    if (
+      patch.dittoCode.model !== undefined &&
+      patch.dittoCode.model !== (cur?.model ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.customInstructions !== undefined &&
+      patch.dittoCode.customInstructions !== (cur?.customInstructions ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.harness !== undefined &&
+      patch.dittoCode.harness !== (cur?.harness ?? "")
+    )
+      return false
+  }
+  if (
+    patch.remoteControlDeliveryMode !== undefined &&
+    patch.remoteControlDeliveryMode !== prefs.remoteControlDeliveryMode
+  )
+    return false
+  if (
+    patch.promptAutocomplete !== undefined &&
+    patch.promptAutocomplete !== (prefs.promptAutocomplete ?? true)
+  )
+    return false
+  if (patch.teeOnly !== undefined && patch.teeOnly !== prefs.teeOnly)
+    return false
+  if (patch.sidebar) {
+    if (
+      patch.sidebar.organize !== undefined &&
+      patch.sidebar.organize !== prefs.sidebar?.organize
+    )
+      return false
+    if (
+      patch.sidebar.sort !== undefined &&
+      patch.sidebar.sort !== prefs.sidebar?.sort
+    )
+      return false
+  }
+  if (patch.timezone !== undefined && patch.timezone !== prefs.timezone)
+    return false
   if (patch.appearance) {
     // Appearance fields include nested objects (accent, customPalette), so
     // compare structurally and key-order-independently — the backend marshals

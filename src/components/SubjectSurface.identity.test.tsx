@@ -41,6 +41,10 @@ vi.mock("@/hooks/useAtlasStatus", () => ({
   }),
 }))
 
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <p>{props.children}</p>,
+}))
+
 afterEach(cleanup)
 
 const subject = (name: string, pairCount: number): Subject => ({
@@ -170,6 +174,18 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
+// No hidden or locked subjects: the privacy bar renders nothing.
+vi.mock("@/hooks/useSubjectPrivacy", () => ({
+  useSubjectPrivacy: () => ({
+    state: () => undefined,
+    lockedCount: () => 0,
+    hiddenCount: () => 0,
+    hasUnlockMethod: () => false,
+    acceptGrant: vi.fn(),
+    lockNow: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}))
 it.each([true, false])(
   "returns the selected full subject to the graph directory on V2 desktop=%s",
   async (desktop) => {
@@ -203,3 +219,60 @@ it.each([true, false])(
     client.clear()
   }
 )
+
+// Subjects still waiting on backend refinement can carry thousands of
+// characters of raw " | "-joined notes (DITTO-3724). The detail clamps them
+// behind Show more, and a newly selected subject starts clamped again.
+it("clamps a long subject description behind Show more", async () => {
+  browserHost.desktop = true
+  const raw = Array.from(
+    { length: 40 },
+    (_, i) => `Ditto app: web app checked for sign-in status ${i}`
+  ).join(" | ")
+  setActiveSubject({ id: "long-a", name: "Long subject", description: raw })
+  flush()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Show when={activeSubjectData()}>
+        <SubjectBrowser onBack={() => setActiveSubject(null)} />
+      </Show>
+    </QueryClientProvider>
+  ))
+  const body = screen.getByTestId("subject-description")
+  expect(body).toHaveClass("line-clamp-6")
+  const toggle = screen.getByRole("button", { name: "Show more" })
+  expect(toggle).toHaveAttribute("aria-expanded", "false")
+  expect(toggle).toHaveAttribute("aria-controls", body.id)
+
+  await fireEvent.click(toggle)
+  flush()
+  expect(screen.getByTestId("subject-description")).not.toHaveClass(
+    "line-clamp-6"
+  )
+  expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+    "aria-expanded",
+    "true"
+  )
+
+  setActiveSubject({ id: "long-b", name: "Other subject", description: raw })
+  flush()
+  expect(screen.getByTestId("subject-description")).toHaveClass("line-clamp-6")
+
+  setActiveSubject({
+    id: "short",
+    name: "Short subject",
+    description: "Brief.",
+  })
+  flush()
+  expect(screen.getByTestId("subject-description")).not.toHaveClass(
+    "line-clamp-6"
+  )
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+  view.unmount()
+  client.clear()
+  setActiveSubject(null)
+  flush()
+})

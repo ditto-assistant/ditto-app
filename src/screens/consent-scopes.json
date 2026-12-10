@@ -13,7 +13,8 @@
     "offline_access",
     "credits:spend",
     "partner:crm:read",
-    "partner:crm:write"
+    "partner:crm:write",
+    "chats:read"
   ],
   "grantable": [
     "openid",
@@ -30,6 +31,7 @@
     "credits:spend",
     "partner:crm:read",
     "partner:crm:write",
+    "chats:read",
     "operator"
   ]
 }

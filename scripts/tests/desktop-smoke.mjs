@@ -23,13 +23,12 @@ const packagedExecutable = process.env.DITTO_DESKTOP_EXECUTABLE
 const metricsPath = process.env.DITTO_DESKTOP_METRICS_PATH
 const smokeMode = process.argv.includes("--simulator")
   ? "simulator"
-  : process.argv.includes("--hosted")
-    ? "hosted"
+  : process.argv.includes("--bundled")
+    ? "bundled"
     : (process.argv.find((arg) => arg.startsWith("--mode="))?.slice(7) ??
       process.env.DITTO_DESKTOP_SMOKE_MODE ??
       "local")
-const hostedSmokeURL =
-  process.env.DITTO_DESKTOP_SMOKE_URL ?? "https://assistant.heyditto.ai"
+const bundledSmokeURL = "ditto-desktop://app/"
 const simulatorSmokeURL = process.env.DITTO_DESKTOP_SMOKE_URL
 const extraLaunchArgs = (process.env.DITTO_DESKTOP_EXTRA_ARGS ?? "")
   .split(/\s+/)
@@ -47,9 +46,9 @@ let browser
 let electronProcess
 let page
 
-if (!["hosted", "local", "simulator"].includes(smokeMode)) {
+if (!["bundled", "local", "simulator"].includes(smokeMode)) {
   console.error(
-    `Invalid DITTO_DESKTOP_SMOKE_MODE: ${smokeMode}. Expected local, hosted, or simulator.`
+    `Invalid DITTO_DESKTOP_SMOKE_MODE: ${smokeMode}. Expected local, bundled, or simulator.`
   )
   process.exit(1)
 }
@@ -165,27 +164,56 @@ if (smokeMode === "local") {
     await waitForURL(desktopURL)
   }
 } else {
-  desktopURL = new URL(hostedSmokeURL).toString()
+  desktopURL = bundledSmokeURL
 }
 
-const expectedDesktopOrigin = new URL(desktopURL).origin
+function getURLOrigin(rawURL) {
+  const parsed = new URL(rawURL)
+  if (
+    parsed.protocol === "ditto-desktop:" &&
+    parsed.hostname === "app" &&
+    !parsed.port &&
+    !parsed.username &&
+    !parsed.password
+  ) {
+    return "ditto-desktop://app"
+  }
+  return parsed.origin
+}
+
+const expectedDesktopOrigin = getURLOrigin(desktopURL)
 const userDataDir = mkdtempSync(join(tmpdir(), "ditto-desktop-smoke-"))
 const externalOpenLogPath = join(userDataDir, "external-open.jsonl")
 const channelFixtureDir = join(userDataDir, "channel-fixtures")
 mkdirSync(channelFixtureDir)
 const quoteFixture = (value) => `'${value.replaceAll("'", "'\\''")}'`
+const channelFixtureScript = resolve(
+  "desktop/runtime/tests/fixtures/channel-sidecar.cjs"
+)
 for (const service of ["discord", "telegram"]) {
-  writeFileSync(
-    join(channelFixtureDir, `ditto-${service}-sidecar`),
-    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(resolve("desktop/runtime/tests/fixtures/channel-sidecar.cjs"))} "$@"\n`,
-    { mode: 0o700 }
-  )
+  if (process.platform === "win32") {
+    writeFileSync(
+      join(channelFixtureDir, `ditto-${service}-sidecar.cmd`),
+      `@echo off\r\nsetlocal\r\nset "DITTO_CHANNEL_FIXTURE_SERVICE=${service}"\r\n"${process.execPath}" "${channelFixtureScript}" %*\r\n`
+    )
+  } else {
+    writeFileSync(
+      join(channelFixtureDir, `ditto-${service}-sidecar`),
+      `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(channelFixtureScript)} "$@"\n`,
+      { mode: 0o700 }
+    )
+  }
 }
 const env = {
   ...process.env,
   DITTO_DESKTOP_ENABLE_SMOKE_HOOKS: "true",
   DITTO_DESKTOP_EXTERNAL_OPEN_LOG_PATH: externalOpenLogPath,
-  DITTO_DESKTOP_URL: desktopURL,
+  // In packaged bundled mode, explicitly try passing a remote URL to prove
+  // packaged builds refuse it and load the local bundled UI instead.
+  DITTO_DESKTOP_URL:
+    smokeMode === "bundled" && packagedExecutable
+      ? "https://assistant.heyditto.ai/"
+      : desktopURL,
   DITTO_DESKTOP_USER_DATA_DIR: userDataDir,
   DITTO_DESKTOP_CHANNEL_FIXTURE_DIR: channelFixtureDir,
   ELECTRON_DISABLE_SECURITY_WARNINGS: "true",
@@ -414,22 +442,27 @@ async function closeServer(server) {
   })
 }
 
-async function closeChildProcess(process) {
-  if (!process || process.exitCode !== null || process.signalCode !== null) {
+async function closeChildProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
     return
   }
 
   await new Promise((resolve) => {
     const forceKillTimer = setTimeout(() => {
-      process.kill("SIGKILL")
+      if (process.platform === "win32" && child.pid) {
+        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+          stdio: "ignore",
+        })
+      }
+      child.kill("SIGKILL")
     }, 5_000)
 
-    process.once("exit", () => {
+    child.once("exit", () => {
       clearTimeout(forceKillTimer)
       resolve()
     })
 
-    process.kill()
+    child.kill()
   })
 }
 
@@ -491,7 +524,7 @@ async function waitForSmokePage(browser) {
     for (const context of browser.contexts()) {
       const page = context.pages().find((page) => {
         try {
-          return new URL(page.url()).origin === expectedDesktopOrigin
+          return getURLOrigin(page.url()) === expectedDesktopOrigin
         } catch {
           return false
         }
@@ -770,8 +803,9 @@ async function assertSimulatorAppSmoke(page) {
     { timeout: 15000 }
   )
   await page.evaluate(() =>
-    window.__dittoSimulator.openSettingsTab("ditto-code")
+    window.__dittoSimulator.openSettingsTab("local-computer")
   )
+  await page.getByTestId("local-computer-open-engines").click()
   const group = page.getByRole("region", { name: "On this computer" })
   // V2SettingsGroup is a labelled section, exposed as a region to assistive tech.
   await group.getByRole("button", { name: "Choose project" }).waitFor()
@@ -785,8 +819,9 @@ async function assertSimulatorAppSmoke(page) {
     { timeout: 15000 }
   )
   await page.evaluate(() =>
-    window.__dittoSimulator.openSettingsTab("ditto-code")
+    window.__dittoSimulator.openSettingsTab("local-computer")
   )
+  await page.getByTestId("local-computer-open-engines").click()
   await task.waitFor()
   assert.equal(await task.inputValue(), draft)
   assert.equal(
@@ -1161,7 +1196,7 @@ try {
   if (smokeMode === "local") {
     assert.equal(result.title, "Ditto Desktop Smoke")
   } else {
-    assert.equal(new URL(result.url).origin, expectedDesktopOrigin)
+    assert.equal(getURLOrigin(result.url), expectedDesktopOrigin)
     assert.ok(result.title.trim().length > 0)
     assert.equal(result.hasRoot, true)
   }
@@ -1338,8 +1373,55 @@ try {
     console.log(`Desktop smoke metrics written to ${metricsPath}`)
   }
 
-  if (smokeMode === "hosted") {
-    console.log(`Desktop hosted smoke loaded ${result.url} (${result.title})`)
+  if (smokeMode === "bundled") {
+    const bundledChecks = await page.evaluate(async () => {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode("ditto-bundled-ui")
+      )
+      localStorage.setItem("ditto-bundled-smoke", "ok")
+      const stored = localStorage.getItem("ditto-bundled-smoke")
+      localStorage.removeItem("ditto-bundled-smoke")
+      const missingAsset = await fetch("/assets/does-not-exist-smoke.js")
+      return {
+        digestBytes: digest.byteLength,
+        isSecureContext: window.isSecureContext,
+        missingAssetStatus: missingAsset.status,
+        origin: window.location.origin,
+        stored,
+      }
+    })
+    assert.equal(bundledChecks.origin, "ditto-desktop://app")
+    assert.equal(bundledChecks.isSecureContext, true)
+    assert.equal(bundledChecks.digestBytes, 32)
+    assert.equal(bundledChecks.stored, "ok")
+    assert.equal(bundledChecks.missingAssetStatus, 404)
+
+    // SPA deep route reload must serve index.html inside ditto-desktop://app.
+    await page.goto("ditto-desktop://app/login", {
+      waitUntil: "domcontentloaded",
+    })
+    await page.waitForFunction(() => !!document.querySelector("#root"), null, {
+      timeout: 15_000,
+    })
+    assert.equal(getURLOrigin(page.url()), "ditto-desktop://app")
+    assert.equal(new URL(page.url()).pathname, "/login")
+
+    // Navigating the main window to a remote Ditto origin must stay in
+    // ditto-desktop://app and hand off externally instead of loading remote UI.
+    const urlBeforeRemoteNav = page.url()
+    await page.evaluate(() => {
+      location.href = "https://assistant.heyditto.ai/chat"
+    })
+    await wait(500)
+    assert.equal(page.url(), urlBeforeRemoteNav)
+    assert.ok(
+      readExternalOpenRecords(externalOpenLogPath).some(
+        (record) => record.url === "https://assistant.heyditto.ai/chat"
+      ),
+      "Remote assistant.heyditto.ai navigation must hand off externally"
+    )
+    console.log(`Desktop bundled smoke loaded ${result.url} (${result.title})`)
   } else if (smokeMode === "simulator") {
     console.log(`Desktop simulator smoke loaded ${result.url}`)
   }

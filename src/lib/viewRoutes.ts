@@ -1,6 +1,14 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
+  type AppDetailRouteState,
+  canonicalAppDetailSlug,
+  type MessagingRouteState,
+  normalizeMessagingRouteProvider,
+  RESERVED_APP_SUBPATHS,
+  type SidebarUrlState,
+} from "@/lib/appPageRoutes"
+import {
   type FilesMemoryView,
   type MainSurface,
   type MemoriesTab,
@@ -65,6 +73,14 @@ export interface ParsedView {
   /** Settings or memories subtab parsed from the path, when present. */
   settingsTab: SettingsSurfaceTab | null
   memoriesTab: MemoriesTab | null
+  /** App-detail page (`/settings/apps/:appId` or `/apps/:appId`), when present. */
+  appDetail?: AppDetailRouteState | null
+  /** Messaging-app page (`/messages/:provider[/:conversationId]`), when present. */
+  messagingApp?: MessagingRouteState | null
+  /** True when `/messages/...` named an unknown or missing provider. */
+  messagingAppInvalid?: boolean
+  /** Explicit `?sidebar=open|closed` state from the URL, when present. */
+  sidebarState?: SidebarUrlState | null
 }
 
 /** The app root and the bare Main chat path open on the mobile agents home. */
@@ -104,6 +120,7 @@ export function isDefaultHomeLaunch(location: {
  */
 export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "",
+  "apps",
   "chat",
   // Legacy home alias (see onboardingGateDecision HOME_PATHS); falls home.
   "chats",
@@ -119,6 +136,7 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "customize",
   "settings",
   "memories",
+  "messages",
   "code",
   "tasks",
   "agents",
@@ -126,22 +144,140 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Path heads owned exclusively by `FLAG_APP_PAGE_URLS`. Kept in
+ * `VIEW_PATH_HEADS` so analytics redaction always recognizes them, while
+ * `isKnownViewPath` and `parsePathToView` gate them behind `{ appPageUrls }`.
+ */
+export const APP_PAGE_URL_PATH_HEADS: ReadonlySet<string> = new Set([
+  "apps",
+  "messages",
+])
+
+/**
+ * Whether a URL carries an app-detail, messaging-app, or explicit sidebar
+ * state that belongs to `FLAG_APP_PAGE_URLS`.
+ */
+export function isAppOrMessagingUrl(pathname: string, search = ""): boolean {
+  const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
+  const head = segments[0] ?? ""
+  const sub = segments[1] ?? ""
+  const third = segments[2] ?? ""
+  if (head === "messages" || head === "apps") return true
+  if (head === "settings" && sub === "apps" && third !== "") return true
+  if (search) {
+    const params = new URLSearchParams(search)
+    const sidebar = params.get("sidebar")
+    if (sidebar === "open" || sidebar === "closed") return true
+  }
+  return false
+}
+
+/**
  * Whether the shell has a surface for this path. Anything else is a broken or
  * mistyped link and shows a not-found page instead of quietly opening home.
  * Unknown subtabs of a known surface still normalize to its default tab.
  */
-export function isKnownViewPath(pathname: string): boolean {
+export function isKnownViewPath(
+  pathname: string,
+  options?: { appPageUrls?: boolean }
+): boolean {
   const head = pathname.replace(/^\/+|\/+$/g, "").split("/")[0] ?? ""
+  if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
+    return false
+  }
   return VIEW_PATH_HEADS.has(head)
 }
 
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
-export function parsePathToView(pathname: string, search = ""): ParsedView {
+export function parsePathToView(
+  pathname: string,
+  search = "",
+  options?: { appPageUrls?: boolean }
+): ParsedView {
   const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
   const head = segments[0] ?? ""
   const sub = segments[1] ?? ""
+  const third = segments[2] ?? ""
+  const appPageUrls = Boolean(options?.appPageUrls)
+  const params = search ? new URLSearchParams(search) : null
+  const rawSidebar = appPageUrls ? params?.get("sidebar") : null
+  const sidebarState: SidebarUrlState | null =
+    rawSidebar === "open" || rawSidebar === "closed" ? rawSidebar : null
+  const sidebarExtra = sidebarState ? { sidebarState } : {}
+  const connectionId = appPageUrls
+    ? params?.get("connection")?.trim() ||
+      params?.get("account")?.trim() ||
+      null
+    : null
+  const rawSource = appPageUrls ? params?.get("source") : null
+  const source: "local" | "cloud" | null =
+    rawSource === "local" || rawSource === "cloud" ? rawSource : null
 
   switch (head) {
+    case "messages": {
+      if (!appPageUrls) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      }
+      const rawProvider = sub ? safeDecodeRouteSegment(sub) : null
+      const provider = normalizeMessagingRouteProvider(rawProvider)
+      if (!provider) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+          messagingAppInvalid: true,
+          ...sidebarExtra,
+        }
+      }
+      const rawConversation = third ? safeDecodeRouteSegment(third) : null
+      const conversationId =
+        rawConversation && rawConversation.trim()
+          ? rawConversation.trim()
+          : null
+      return {
+        surface: "chat",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+        messagingApp: {
+          provider,
+          conversationId,
+          connectionId,
+          source,
+        },
+        ...sidebarExtra,
+      }
+    }
+    case "apps": {
+      if (!appPageUrls) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      }
+      const rawApp = sub ? safeDecodeRouteSegment(sub) : null
+      const trimmedApp = rawApp?.trim() ?? ""
+      const appId =
+        trimmedApp && !RESERVED_APP_SUBPATHS.has(trimmedApp.toLowerCase())
+          ? canonicalAppDetailSlug(trimmedApp)
+          : ""
+      return {
+        surface: "settings",
+        threadId: null,
+        settingsTab: "apps",
+        memoriesTab: null,
+        ...(appId ? { appDetail: { appId, connectionId } } : {}),
+        ...sidebarExtra,
+      }
+    }
     case "chat":
       if (sub === "archive")
         return {
@@ -279,6 +415,7 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           threadId: null,
           settingsTab: null,
           memoriesTab: null,
+          ...sidebarExtra,
         }
       if (tab === "archived")
         return {
@@ -286,12 +423,24 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           threadId: null,
           settingsTab: null,
           memoriesTab: null,
+          ...sidebarExtra,
         }
+      const rawApp =
+        appPageUrls && tab === "apps" && third
+          ? safeDecodeRouteSegment(third)
+          : null
+      const trimmedApp = rawApp?.trim() ?? ""
+      const appId =
+        trimmedApp && !RESERVED_APP_SUBPATHS.has(trimmedApp.toLowerCase())
+          ? canonicalAppDetailSlug(trimmedApp)
+          : ""
       return {
         surface: "settings",
         threadId: null,
         settingsTab: tab,
         memoriesTab: null,
+        ...(appId ? { appDetail: { appId, connectionId } } : {}),
+        ...sidebarExtra,
       }
     }
     case "memories":
@@ -359,7 +508,20 @@ export function buildViewPath(args: {
   filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   agentTasksView?: "tasks" | "code"
+  appDetail?: AppDetailRouteState | null
+  messagingApp?: MessagingRouteState | null
 }): string {
+  if (
+    args.messagingApp &&
+    (args.surface === "chat" || args.surface === "new-chat")
+  ) {
+    const provider = normalizeMessagingRouteProvider(args.messagingApp.provider)
+    if (provider) {
+      return args.messagingApp.conversationId
+        ? `/messages/${encodeURIComponent(provider)}/${encodeURIComponent(args.messagingApp.conversationId)}`
+        : `/messages/${encodeURIComponent(provider)}`
+    }
+  }
   switch (args.surface) {
     case "chat":
       return args.threadId
@@ -380,6 +542,10 @@ export function buildViewPath(args: {
     case "temporary":
       return "/temporary"
     case "settings":
+      if (args.settingsTab === "apps" && args.appDetail?.appId) {
+        const slug = canonicalAppDetailSlug(args.appDetail.appId)
+        if (slug) return `/settings/apps/${encodeURIComponent(slug)}`
+      }
       // Friends and Archive are pages of their own; every other tab, including
       // the former Customize pages, is /settings/<tab>.
       return navigationPathForTab(args.settingsTab)
@@ -403,6 +569,70 @@ export function buildViewPath(args: {
     default:
       return "/"
   }
+}
+
+/**
+ * Build the full pathname + search for a view, preserving existing query
+ * parameters (like `?graph=`) while syncing route-owned parameters
+ * (`connection`, `source`, `sidebar`).
+ */
+export function buildViewUrl(args: {
+  surface: MainSurface
+  threadId: string | null
+  settingsTab: SettingsSurfaceTab
+  memoriesTab: MemoriesTab
+  filesCategory?: FileCategory
+  filesMemoryView?: FilesMemoryView
+  agentTasksView?: "tasks" | "code"
+  appDetail?: AppDetailRouteState | null
+  messagingApp?: MessagingRouteState | null
+  sidebarState?: SidebarUrlState | null
+  existingSearch?: string
+}): string {
+  const path = buildViewPath(args)
+  const query = new URLSearchParams(args.existingSearch ?? "")
+  const isMessaging = path.startsWith("/messages/")
+  const isAppsPage = args.surface === "settings" && args.settingsTab === "apps"
+
+  if (isMessaging && args.messagingApp) {
+    if (args.messagingApp.connectionId) {
+      query.set("connection", args.messagingApp.connectionId)
+    } else {
+      query.delete("connection")
+    }
+    query.delete("account")
+    if (args.messagingApp.source) {
+      query.set("source", args.messagingApp.source)
+    } else {
+      query.delete("source")
+    }
+    if (args.sidebarState) {
+      query.set("sidebar", args.sidebarState)
+    } else {
+      query.delete("sidebar")
+    }
+  } else if (isAppsPage) {
+    if (args.appDetail?.connectionId) {
+      query.set("connection", args.appDetail.connectionId)
+    } else {
+      query.delete("connection")
+    }
+    query.delete("account")
+    query.delete("source")
+    if (args.sidebarState) {
+      query.set("sidebar", args.sidebarState)
+    } else {
+      query.delete("sidebar")
+    }
+  } else {
+    query.delete("connection")
+    query.delete("account")
+    query.delete("source")
+    query.delete("sidebar")
+  }
+
+  const search = query.toString()
+  return search ? `${path}?${search}` : path
 }
 
 function safeDecodeRouteSegment(value: string): string | null {

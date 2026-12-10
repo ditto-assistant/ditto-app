@@ -11,6 +11,9 @@ interface EgressTunnelStatus {
   enabled: boolean
   state: "off" | "disconnected" | "connecting" | "connected"
   connected: boolean
+  replaced?: boolean
+  deviceKind?: string
+  leaseExpiresAt?: string
   activeStreams: number
   totalStreams: number
   bytesSent: number
@@ -50,6 +53,7 @@ export const egressTunnelPreload = Object.freeze({
   link: (uid: string, token: string, apiBase: string) =>
     invoke("link", String(uid), String(token), String(apiBase)),
   unlink: () => invoke("unlink"),
+  refreshEnv: () => invoke("refresh-env"),
   onStatus(callback: (status: EgressTunnelStatus) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       if (isStatus(value)) callback(value)

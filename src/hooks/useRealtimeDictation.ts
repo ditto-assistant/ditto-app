@@ -1,0 +1,683 @@
+import { Accessor, createSignal, onCleanup } from "solid-js"
+import {
+  requestRealtimeTranscriptionToken,
+  transcribeAudio,
+} from "@/api/transcription"
+import {
+  ElevenLabsRealtimeClient,
+  type RealtimeSocketFactory,
+} from "@/lib/dictation/elevenLabsRealtimeClient"
+import {
+  computeRmsLevel,
+  DICTATION_SAMPLE_RATE,
+  encodePcm16ChunksToWavFile,
+  float32ToInt16Pcm,
+  int16ToBase64,
+  resampleFloat32,
+} from "@/lib/dictation/pcmAudio"
+import {
+  applyCommittedTranscript,
+  applyPartialTranscript,
+  clearPartialTranscript,
+  createDictationTranscript,
+  type DictationTranscriptState,
+  finalizeDictationTranscript,
+  renderDictationTranscript,
+} from "@/lib/dictation/transcriptMerge"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  classifyMicrophoneError,
+  type MicrophoneErrorInfo,
+} from "@/lib/microphoneErrors"
+import { isNativePlatform } from "@/lib/platform"
+import { getErrorMessage } from "@/types/errors"
+
+export type RealtimeDictationStatus =
+  | "idle"
+  | "requesting-mic"
+  | "connecting"
+  | "streaming"
+  | "fallback-recording"
+  | "finalizing"
+  | "post-recording"
+  | "error"
+
+export interface UseRealtimeDictationOptions {
+  onLiveText?: (text: string) => void
+  createSocket?: RealtimeSocketFactory
+  connectTimeoutMs?: number
+  commitTimeoutMs?: number
+  maxFallbackSamples?: number
+  maxPreSessionChunks?: number
+}
+
+export interface UseRealtimeDictationReturn {
+  status: Accessor<RealtimeDictationStatus>
+  transcript: Accessor<DictationTranscriptState>
+  liveText: Accessor<string>
+  partialText: Accessor<string>
+  recordingTime: Accessor<number>
+  levelBars: Accessor<number[]>
+  waveformSamples: Accessor<number[]>
+  fallbackNotice: Accessor<string | null>
+  truncationWarning: Accessor<string | null>
+  error: Accessor<string | null>
+  permissionError: Accessor<MicrophoneErrorInfo | null>
+  fallbackAudioFile: Accessor<File | null>
+  start: (baseText?: string) => Promise<void>
+  stop: () => Promise<string | null>
+  cancel: () => string
+  retryBatchTranscribe: () => Promise<string | null>
+  getFallbackAudioFile: () => File | null
+}
+
+const MINI_BAR_COUNT = 5
+const EMPTY_BARS = [12, 12, 12, 12, 12]
+const WAVEFORM_MAX_BARS = 56
+const WAVEFORM_TICK_MS = 85
+const DEFAULT_COMMIT_TIMEOUT_MS = 1500
+const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 300 // 5 minutes at 16 kHz mono
+const DEFAULT_MAX_PRE_SESSION_CHUNKS = 64
+const FALLBACK_TRUNCATION_WARNING =
+  "Fallback recording exceeded its buffer; transcript covers only the beginning of the recording."
+
+export function useRealtimeDictation(
+  options: UseRealtimeDictationOptions = {}
+): UseRealtimeDictationReturn {
+  const maxFallbackSamples = options.maxFallbackSamples ?? MAX_FALLBACK_SAMPLES
+  const maxPreSessionChunks =
+    options.maxPreSessionChunks ?? DEFAULT_MAX_PRE_SESSION_CHUNKS
+
+  const [status, setStatus] = createSignal<RealtimeDictationStatus>("idle")
+  const [transcript, setTranscript] = createSignal<DictationTranscriptState>(
+    createDictationTranscript("")
+  )
+  const [recordingTime, setRecordingTime] = createSignal(0)
+  const [levelBars, setLevelBars] = createSignal<number[]>(EMPTY_BARS)
+  const [waveformSamples, setWaveformSamples] = createSignal<number[]>([])
+  const [fallbackNotice, setFallbackNotice] = createSignal<string | null>(null)
+  const [truncationWarning, setTruncationWarning] = createSignal<string | null>(
+    null
+  )
+  const [error, setError] = createSignal<string | null>(null)
+  const [permissionError, setPermissionError] =
+    createSignal<MicrophoneErrorInfo | null>(null)
+  const [fallbackAudioFile, setFallbackAudioFile] = createSignal<File | null>(
+    null
+  )
+
+  const liveText = () => renderDictationTranscript(transcript()).fullText
+  const partialText = () => transcript().partialText
+
+  let sessionSeq = 0
+  let baseTextRef = ""
+  let statusRef: RealtimeDictationStatus = "idle"
+  let transcriptRef: DictationTranscriptState = createDictationTranscript("")
+  let streamRef: MediaStream | null = null
+  let audioContextRef: AudioContext | null = null
+  let sourceNodeRef: MediaStreamAudioSourceNode | null = null
+  let processorNodeRef: ScriptProcessorNode | null = null
+  let muteGainRef: GainNode | null = null
+  let timerIntervalRef: ReturnType<typeof setInterval> | null = null
+  let waveformIntervalRef: ReturnType<typeof setInterval> | null = null
+  let peakLevelSinceLastTick = 0
+  let waveformBuffer: number[] = []
+  let tokenAbortRef: AbortController | null = null
+  let realtimeClientRef: ElevenLabsRealtimeClient | null = null
+  let allPcmChunks: Int16Array[] = []
+  let allPcmSamples = 0
+  let allPcmTruncated = false
+  let uncommittedPcmChunks: Int16Array[] = []
+  let uncommittedPcmSamples = 0
+  let uncommittedPcmTruncated = false
+  let commitTransportFailed = false
+
+  const updateStatus = (nextStatus: RealtimeDictationStatus) => {
+    statusRef = nextStatus
+    setStatus(nextStatus)
+  }
+
+  const updateTranscript = (nextState: DictationTranscriptState) => {
+    transcriptRef = nextState
+    setTranscript(nextState)
+  }
+
+  const emitLiveText = (nextState: DictationTranscriptState) => {
+    updateTranscript(nextState)
+    options.onLiveText?.(renderDictationTranscript(nextState).fullText)
+  }
+
+  const pushPcmBuffer = (
+    target: Int16Array[],
+    currentSamples: number,
+    chunk: Int16Array
+  ): { samples: number; truncated: boolean } => {
+    if (currentSamples + chunk.length > maxFallbackSamples) {
+      return { samples: currentSamples, truncated: true }
+    }
+    target.push(chunk)
+    return { samples: currentSamples + chunk.length, truncated: false }
+  }
+
+  const shapeWaveformAmplitude = (level: number): number => {
+    if (level <= 0.04) return 0
+    return Math.min(1, Math.pow(level, 0.72))
+  }
+
+  const pushWaveformSample = (level: number) => {
+    const amplitude = shapeWaveformAmplitude(level)
+    const next =
+      waveformBuffer.length >= WAVEFORM_MAX_BARS
+        ? [...waveformBuffer.slice(1), amplitude]
+        : [...waveformBuffer, amplitude]
+    waveformBuffer = next
+    setWaveformSamples(next)
+  }
+
+  const updateMiniBars = (level: number) => {
+    const weights = [0.65, 0.9, 1.0, 0.85, 0.6]
+    const bars = weights.map((weight, index) => {
+      const wave = 0.88 + 0.12 * Math.sin(Date.now() / 120 + index * 1.1)
+      const scaled = Math.min(1, level * weight * wave)
+      return Math.max(14, Math.round(scaled * 100))
+    })
+    setLevelBars(bars)
+  }
+
+  const stopAudioCapture = () => {
+    if (timerIntervalRef !== null) {
+      clearInterval(timerIntervalRef)
+      timerIntervalRef = null
+    }
+    if (waveformIntervalRef !== null) {
+      clearInterval(waveformIntervalRef)
+      waveformIntervalRef = null
+    }
+    peakLevelSinceLastTick = 0
+    if (processorNodeRef) {
+      processorNodeRef.onaudioprocess = null
+      try {
+        processorNodeRef.disconnect()
+      } catch {
+        // Ignore disconnect errors during teardown.
+      }
+      processorNodeRef = null
+    }
+    if (sourceNodeRef) {
+      try {
+        sourceNodeRef.disconnect()
+      } catch {
+        // Ignore disconnect errors during teardown.
+      }
+      sourceNodeRef = null
+    }
+    if (muteGainRef) {
+      try {
+        muteGainRef.disconnect()
+      } catch {
+        // Ignore disconnect errors during teardown.
+      }
+      muteGainRef = null
+    }
+    if (streamRef) {
+      streamRef.getTracks().forEach((track) => track.stop())
+      streamRef = null
+    }
+    if (audioContextRef) {
+      void audioContextRef.close()
+      audioContextRef = null
+    }
+    setLevelBars(EMPTY_BARS)
+  }
+
+  const stopRealtimeTransport = () => {
+    if (tokenAbortRef) {
+      tokenAbortRef.abort()
+      tokenAbortRef = null
+    }
+    if (realtimeClientRef) {
+      realtimeClientRef.close()
+      realtimeClientRef = null
+    }
+  }
+
+  const switchToFallbackRecording = (notice: string) => {
+    stopRealtimeTransport()
+    const currentStatus = statusRef
+    if (
+      currentStatus !== "connecting" &&
+      currentStatus !== "streaming" &&
+      currentStatus !== "fallback-recording"
+    ) {
+      return
+    }
+    // Discard unverified partial text when live stream drops so we do not
+    // duplicate or freeze stale words before batch transcription runs.
+    const cleaned = clearPartialTranscript(transcriptRef)
+    if (cleaned !== transcriptRef) {
+      emitLiveText(cleaned)
+    }
+    setFallbackNotice(notice)
+    updateStatus("fallback-recording")
+  }
+
+  const start = async (baseText = ""): Promise<void> => {
+    const seq = ++sessionSeq
+    stopRealtimeTransport()
+    stopAudioCapture()
+
+    baseTextRef = baseText
+    allPcmChunks = []
+    allPcmSamples = 0
+    allPcmTruncated = false
+    uncommittedPcmChunks = []
+    uncommittedPcmSamples = 0
+    uncommittedPcmTruncated = false
+    commitTransportFailed = false
+    setError(null)
+    setPermissionError(null)
+    setFallbackNotice(null)
+    setTruncationWarning(null)
+    setFallbackAudioFile(null)
+    setRecordingTime(0)
+    waveformBuffer = []
+    peakLevelSinceLastTick = 0
+    setWaveformSamples([])
+    updateTranscript(createDictationTranscript(baseText))
+    updateStatus("requesting-mic")
+
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
+    } catch (err) {
+      if (seq !== sessionSeq) return
+      console.error("Failed to start dictation microphone:", err)
+      const microphoneError = classifyMicrophoneError(err, {
+        isNative: isNativePlatform(),
+      })
+      setError(microphoneError.message)
+      setPermissionError(
+        microphoneError.reason === "denied" ? microphoneError : null
+      )
+      updateStatus("error")
+      return
+    }
+
+    if (seq !== sessionSeq) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
+
+    streamRef = stream
+
+    try {
+      // Use the device's native sample rate so Gecko/Firefox never throws
+      // NotSupportedError on createMediaStreamSource; resampleFloat32 converts
+      // from audioContext.sampleRate to DICTATION_SAMPLE_RATE (16 kHz).
+      const audioContext = new AudioContext()
+      audioContextRef = audioContext
+      if (
+        audioContext.state === "suspended" &&
+        typeof audioContext.resume === "function"
+      ) {
+        await audioContext.resume().catch(() => {})
+      }
+
+      const source = audioContext.createMediaStreamSource(stream)
+      sourceNodeRef = source
+
+      const processor = audioContext.createScriptProcessor(2048, 1, 1)
+      processorNodeRef = processor
+
+      // Route through a zero-gain node so audio callbacks fire without echoing mic audio.
+      const muteGain =
+        typeof audioContext.createGain === "function"
+          ? audioContext.createGain()
+          : null
+      if (muteGain) {
+        muteGain.gain.value = 0
+        muteGainRef = muteGain
+        source.connect(processor)
+        processor.connect(muteGain)
+        muteGain.connect(audioContext.destination)
+      } else {
+        source.connect(processor)
+        processor.connect(audioContext.destination)
+      }
+
+      const inputSampleRate = audioContext.sampleRate || DICTATION_SAMPLE_RATE
+      processor.onaudioprocess = (event: AudioProcessingEvent) => {
+        if (seq !== sessionSeq) return
+        const channel = event.inputBuffer.getChannelData(0)
+        if (!channel || channel.length === 0) return
+
+        const rmsLevel = computeRmsLevel(channel)
+        updateMiniBars(rmsLevel)
+        peakLevelSinceLastTick = Math.max(peakLevelSinceLastTick, rmsLevel)
+        if (waveformBuffer.length === 0) {
+          pushWaveformSample(peakLevelSinceLastTick)
+          peakLevelSinceLastTick = 0
+        }
+
+        const resampled = resampleFloat32(
+          channel,
+          inputSampleRate,
+          DICTATION_SAMPLE_RATE
+        )
+        const pcm16 = float32ToInt16Pcm(resampled)
+
+        const allPush = pushPcmBuffer(allPcmChunks, allPcmSamples, pcm16)
+        allPcmSamples = allPush.samples
+        if (allPush.truncated) allPcmTruncated = true
+
+        const uncommittedPush = pushPcmBuffer(
+          uncommittedPcmChunks,
+          uncommittedPcmSamples,
+          pcm16
+        )
+        uncommittedPcmSamples = uncommittedPush.samples
+        if (uncommittedPush.truncated) uncommittedPcmTruncated = true
+
+        if (realtimeClientRef) {
+          realtimeClientRef.sendAudioChunk(int16ToBase64(pcm16))
+        }
+      }
+    } catch (err) {
+      if (seq !== sessionSeq) return
+      console.error("Failed to initialize dictation audio pipeline:", err)
+      stopAudioCapture()
+      setError("Could not initialize microphone audio capture.")
+      updateStatus("error")
+      return
+    }
+
+    updateStatus("connecting")
+    triggerHaptic(HapticPattern.Medium)
+
+    timerIntervalRef = setInterval(() => {
+      setRecordingTime((prev) => prev + 1)
+    }, 1000)
+
+    waveformIntervalRef = setInterval(() => {
+      if (seq !== sessionSeq) return
+      pushWaveformSample(peakLevelSinceLastTick)
+      peakLevelSinceLastTick = 0
+    }, WAVEFORM_TICK_MS)
+
+    const abortController = new AbortController()
+    tokenAbortRef = abortController
+
+    const tokenResult = await requestRealtimeTranscriptionToken(
+      abortController.signal
+    )
+    if (seq !== sessionSeq) return
+    tokenAbortRef = null
+
+    if (tokenResult.err || !tokenResult.ok) {
+      switchToFallbackRecording(
+        "Live dictation unavailable. Recording will transcribe when you stop."
+      )
+      return
+    }
+
+    // If token minting took long enough to fill or exceed the pre-session
+    // socket buffer, fall back to batch instead of overflowing before
+    // session_started or dropping opening speech.
+    if (uncommittedPcmChunks.length >= maxPreSessionChunks) {
+      switchToFallbackRecording(
+        "Live dictation took too long to connect. Recording will transcribe when you stop."
+      )
+      return
+    }
+
+    const tokenInfo = tokenResult.ok
+    const client = new ElevenLabsRealtimeClient(
+      {
+        wsUrl: tokenInfo.wsUrl,
+        token: tokenInfo.token,
+        modelId: tokenInfo.modelId,
+        sampleRate: tokenInfo.sampleRate,
+        audioFormat: tokenInfo.audioFormat,
+        commitStrategy: tokenInfo.commitStrategy,
+        connectTimeoutMs: options.connectTimeoutMs,
+        maxBufferedChunks: maxPreSessionChunks,
+        createSocket: options.createSocket,
+      },
+      {
+        onSessionStarted: () => {
+          if (seq !== sessionSeq) return
+          updateStatus("streaming")
+        },
+        onPartialTranscript: (text) => {
+          if (seq !== sessionSeq) return
+          emitLiveText(applyPartialTranscript(transcriptRef, text))
+        },
+        onCommittedTranscript: (text) => {
+          if (seq !== sessionSeq) return
+          const next = applyCommittedTranscript(transcriptRef, text)
+          if (text.trim()) {
+            uncommittedPcmChunks = []
+            uncommittedPcmSamples = 0
+            uncommittedPcmTruncated = false
+          }
+          emitLiveText(next)
+        },
+        onError: () => {
+          if (seq !== sessionSeq) return
+          if (statusRef === "finalizing") {
+            commitTransportFailed = true
+            return
+          }
+          const hadCommitted = transcriptRef.committedSegments.length > 0
+          switchToFallbackRecording(
+            hadCommitted
+              ? "Live connection interrupted. Remaining audio will transcribe when you stop."
+              : "Live dictation unavailable. Recording will transcribe when you stop."
+          )
+        },
+        onClose: ({ expected }) => {
+          if (seq !== sessionSeq || expected) return
+          if (statusRef === "finalizing") {
+            commitTransportFailed = true
+            return
+          }
+          const hadCommitted = transcriptRef.committedSegments.length > 0
+          switchToFallbackRecording(
+            hadCommitted
+              ? "Live connection interrupted. Remaining audio will transcribe when you stop."
+              : "Live dictation unavailable. Recording will transcribe when you stop."
+          )
+        },
+      }
+    )
+
+    // Queue all pre-token PCM before attaching the live handler so each chunk
+    // is sent exactly once in chronological order.
+    for (const chunk of uncommittedPcmChunks) {
+      client.sendAudioChunk(int16ToBase64(chunk))
+    }
+
+    realtimeClientRef = client
+    client.connect()
+  }
+
+  const runBatchTranscription = async (
+    audioFile: File,
+    seq: number,
+    wasTruncated: boolean
+  ): Promise<string | null> => {
+    setError(null)
+    updateStatus("finalizing")
+
+    const result = await transcribeAudio(audioFile)
+    if (seq !== sessionSeq) return null
+
+    if (result.err) {
+      setFallbackAudioFile(audioFile)
+      setError(
+        `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
+      )
+      updateStatus("post-recording")
+      return null
+    }
+
+    const batchText = result.ok?.text?.trim() ?? ""
+    const merged = applyCommittedTranscript(transcriptRef, batchText)
+    const rendered = renderDictationTranscript(merged)
+    emitLiveText(merged)
+    setFallbackAudioFile(null)
+    setFallbackNotice(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
+    setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
+    setError(null)
+    updateStatus("idle")
+    return rendered.fullText
+  }
+
+  const stop = async (): Promise<string | null> => {
+    const currentStatus = statusRef
+    if (
+      currentStatus !== "connecting" &&
+      currentStatus !== "streaming" &&
+      currentStatus !== "fallback-recording"
+    ) {
+      return null
+    }
+
+    const seq = sessionSeq
+    triggerHaptic(HapticPattern.Medium)
+    stopAudioCapture()
+
+    if (currentStatus === "streaming" && realtimeClientRef) {
+      const client = realtimeClientRef
+      realtimeClientRef = null
+      commitTransportFailed = false
+      updateStatus("finalizing")
+      const commitAcknowledged = await client.commitAndClose(
+        options.commitTimeoutMs ?? DEFAULT_COMMIT_TIMEOUT_MS
+      )
+      if (seq !== sessionSeq) return null
+
+      if (
+        !commitTransportFailed &&
+        (commitAcknowledged || uncommittedPcmChunks.length === 0)
+      ) {
+        const finalized = finalizeDictationTranscript(transcriptRef)
+        emitLiveText(finalized.state)
+        setFallbackNotice(null)
+        setTruncationWarning(null)
+        setError(null)
+        updateStatus("idle")
+        return finalized.text
+      }
+
+      // Transport failed or commit timed out with buffered audio remaining:
+      // fall back to batch transcribing uncommitted audio so the final segment
+      // is not lost.
+      const cleaned = clearPartialTranscript(transcriptRef)
+      if (cleaned !== transcriptRef) {
+        emitLiveText(cleaned)
+      }
+      setFallbackNotice(
+        "Live connection interrupted while finishing. Transcribing remaining audio..."
+      )
+    }
+
+    // Fallback or stopped while still connecting: transcribe captured audio via batch endpoint.
+    stopRealtimeTransport()
+    const hasCommitted = transcriptRef.committedSegments.length > 0
+    const chunksToTranscribe = hasCommitted
+      ? uncommittedPcmChunks
+      : allPcmChunks
+    const bufferTruncated = hasCommitted
+      ? uncommittedPcmTruncated
+      : allPcmTruncated
+
+    if (chunksToTranscribe.length === 0) {
+      const finalized = finalizeDictationTranscript(transcriptRef)
+      emitLiveText(finalized.state)
+      setFallbackNotice(null)
+      setTruncationWarning(null)
+      setError(null)
+      updateStatus("idle")
+      return finalized.text
+    }
+
+    const wavFile = encodePcm16ChunksToWavFile(
+      chunksToTranscribe,
+      DICTATION_SAMPLE_RATE
+    )
+    setFallbackAudioFile(wavFile)
+    return runBatchTranscription(wavFile, seq, bufferTruncated)
+  }
+
+  const retryBatchTranscribe = async (): Promise<string | null> => {
+    const file = fallbackAudioFile()
+    if (!file || statusRef !== "post-recording") return null
+    const hasCommitted = transcriptRef.committedSegments.length > 0
+    const bufferTruncated = hasCommitted
+      ? uncommittedPcmTruncated
+      : allPcmTruncated
+    return runBatchTranscription(file, sessionSeq, bufferTruncated)
+  }
+
+  const cancel = (): string => {
+    sessionSeq += 1
+    stopRealtimeTransport()
+    stopAudioCapture()
+    const original = baseTextRef
+    allPcmChunks = []
+    allPcmSamples = 0
+    allPcmTruncated = false
+    uncommittedPcmChunks = []
+    uncommittedPcmSamples = 0
+    uncommittedPcmTruncated = false
+    commitTransportFailed = false
+    setRecordingTime(0)
+    waveformBuffer = []
+    peakLevelSinceLastTick = 0
+    setWaveformSamples([])
+    setFallbackNotice(null)
+    setTruncationWarning(null)
+    setError(null)
+    setPermissionError(null)
+    setFallbackAudioFile(null)
+    updateTranscript(createDictationTranscript(original))
+    updateStatus("idle")
+    return original
+  }
+
+  onCleanup(() => {
+    sessionSeq += 1
+    stopRealtimeTransport()
+    stopAudioCapture()
+  })
+
+  return {
+    status,
+    transcript,
+    liveText,
+    partialText,
+    recordingTime,
+    levelBars,
+    waveformSamples,
+    fallbackNotice,
+    truncationWarning,
+    error,
+    permissionError,
+    fallbackAudioFile,
+    start,
+    stop,
+    cancel,
+    retryBatchTranscribe,
+    getFallbackAudioFile: fallbackAudioFile,
+  }
+}
+
+export { MINI_BAR_COUNT }

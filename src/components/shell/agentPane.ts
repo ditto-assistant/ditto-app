@@ -84,6 +84,71 @@ export function useActiveAppProvider(): () => string {
   )
 }
 
+/**
+ * The first-party AI app container whose thread is currently open, so its
+ * sidebar/rail app row receives the same selected treatment as Telegram/Slack.
+ */
+export function useActiveAIAppId(): () => string {
+  const threads = useThreads()
+  return createMemo(() => {
+    if (mainSurface() !== "chat") return ""
+    const threadId = threads.activeThreadId()
+    if (!threadId) return ""
+    const session = threads.sessions().find((row) => row.id === threadId)
+    return session ? sessionAgentId(session) : threadId
+  })
+}
+
+export interface SidebarAppMeta {
+  placement: "apps"
+  category: "ai" | "messaging"
+  slug: string
+  displayName?: string
+  logoKey?: string
+}
+
+/**
+ * Backend-driven first-party sidebar app metadata (`agent.metadata.sidebarApp`).
+ * When `placement === "apps"`, the shell lists the container directly in the
+ * sidebar's Apps section alongside Telegram/Slack/Discord with drill-in
+ * threads rather than tucking it into the launcher menu. The generic
+ * `mcpInbox` ("Other apps") bucket is never promoted to the sidebar Apps list.
+ */
+export function sidebarAppMeta(agent: ChatAgent): SidebarAppMeta | undefined {
+  const raw = agent.metadata.sidebarApp
+  if (!raw || typeof raw !== "object") return undefined
+  const obj = raw as Record<string, unknown>
+  if (obj.placement !== "apps") return undefined
+  if (obj.inbox === true || agent.metadata.mcpInbox === true) return undefined
+  const logoKey =
+    typeof obj.logoKey === "string" && obj.logoKey.trim() !== ""
+      ? obj.logoKey.trim()
+      : typeof agent.metadata.logoKey === "string" &&
+          agent.metadata.logoKey.trim() !== ""
+        ? agent.metadata.logoKey.trim()
+        : undefined
+  const displayName =
+    typeof obj.displayName === "string" && obj.displayName.trim() !== ""
+      ? obj.displayName.trim()
+      : undefined
+  return {
+    placement: "apps",
+    category: obj.category === "messaging" ? "messaging" : "ai",
+    slug: typeof obj.slug === "string" ? obj.slug : "",
+    displayName,
+    logoKey,
+  }
+}
+
+export function sidebarAppDisplayName(agent: ChatAgent): string {
+  const meta = sidebarAppMeta(agent)
+  return meta?.displayName || agent.name || meta?.slug || ""
+}
+
+export function isFirstPartySidebarApp(agent: ChatAgent): boolean {
+  return sidebarAppMeta(agent) !== undefined
+}
+
 /** How long a thread stays in the pane after its last activity. */
 export const RECENT_THREAD_WINDOW_MS = 24 * 60 * 60 * 1000
 
@@ -252,9 +317,14 @@ export function useAgentPaneDirectory() {
     () => ""
   )
   const active = createMemo(() => directory.agents().filter(isPaneAgent))
-  // Router endpoints (DITTO-2489) are dev work, listed under Code with Ditto
-  // Code, never with the person's agents. The Ditto Code endpoint itself is
-  // the launcher's Ditto Code cell, so it is not repeated among them.
+  const firstPartyActive = createMemo(() =>
+    (directory.firstPartyApps?.() ?? []).filter(isPaneAgent)
+  )
+  // Router endpoints (DITTO-2489) are dev work, listed under Code, never with
+  // the person's agents or Apps. The Ditto Code endpoint itself is Ditto Code,
+  // so it is not repeated among them. Collect from both the agent directory
+  // and firstPartyApps so legacy `inference:` rows arriving on the first-party
+  // apps lane move into Code instead of disappearing.
   // A legacy Ditto Code endpoint has no system-kind marker and is known only
   // by owning a Ditto Code session, so the loaded sessions vouch for it.
   const codeAgents = createMemo(() => dittoCodeAgentIds(threads.sessions()))
@@ -264,16 +334,30 @@ export function useAgentPaneDirectory() {
         !isDittoCodeAgent(agent, codeAgents()) && !isRouterEndpointAgent(agent)
     )
   )
-  const routers = createMemo(() =>
-    active().filter(
-      (agent) =>
-        isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, codeAgents())
-    )
-  )
+  const routers = createMemo(() => {
+    const seen = new Set<string>()
+    const merged: ChatAgent[] = []
+    for (const agent of [...active(), ...firstPartyActive()]) {
+      if (seen.has(agent.id)) continue
+      if (
+        !isRouterEndpointAgent(agent) ||
+        isDittoCodeAgent(agent, codeAgents())
+      )
+        continue
+      seen.add(agent.id)
+      merged.push(agent)
+    }
+    return merged
+  })
   const agents = createMemo(() => {
     const kgID = activeGraph().kgID
     return listed()
-      .filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
+      .filter(
+        (agent) =>
+          !isCodingClient(agent) &&
+          !isMCPContainer(agent) &&
+          !isFirstPartySidebarApp(agent)
+      )
       .map((agent) =>
         agent.kind !== "main" && isSpaceMainAgent(agent, kgID)
           ? { ...agent, kind: "main" }
@@ -293,7 +377,29 @@ export function useAgentPaneDirectory() {
   const others = createMemo(() =>
     agents().filter((agent) => agent.kind !== "main")
   )
-  const clients = createMemo(() => listed().filter(isCodingClient))
+  // Backend-driven first-party AI apps (Claude, ChatGPT/Codex, Grok, Cursor…):
+  // surfaced alongside Telegram/Slack/Discord in the Apps list, never hidden
+  // in the launcher grid. Combines the page-1 `firstPartyApps` lane with any
+  // loaded directory agents carrying `metadata.sidebarApp.placement === "apps"`.
+  const aiApps = createMemo(() => {
+    const seen = new Set<string>()
+    const merged: ChatAgent[] = []
+    const candidates = [...firstPartyActive(), ...listed()]
+    for (const agent of candidates) {
+      if (seen.has(agent.id)) continue
+      if (isDittoCodeAgent(agent, codeAgents()) || isRouterEndpointAgent(agent))
+        continue
+      if (!isFirstPartySidebarApp(agent)) continue
+      seen.add(agent.id)
+      merged.push(agent)
+    }
+    return merged
+  })
+  const clients = createMemo(() =>
+    listed().filter(
+      (agent) => isCodingClient(agent) && !isFirstPartySidebarApp(agent)
+    )
+  )
   const apps = createMemo(() => {
     const rows = (threads.sidebarCounts?.()?.providers ?? [])
       .map((row) => ({
@@ -301,15 +407,16 @@ export function useAgentPaneDirectory() {
         provider: normalizeChatSidebarProvider(row.provider),
       }))
       .filter((row) => MESSAGING_APPS.has(row.provider) && row.total > 0)
-    // On Ditto Desktop, Discord combines local user accounts and the cloud
-    // Ditto Bot under one unified Discord entry instead of a separate
-    // "Discord on this Mac" tile.
-    if (
-      typeof window !== "undefined" &&
-      window.dittoDesktop?.channels &&
-      !rows.some((row) => row.provider === "discord")
-    ) {
-      return [...rows, { provider: "discord", total: 0, pinned: 0, unread: 0 }]
+    // On Ditto Desktop, Discord and Google Messages combine local and cloud
+    // views under one unified entry instead of separate "on this Mac" tiles.
+    if (typeof window !== "undefined" && window.dittoDesktop?.channels) {
+      const unified = [...rows]
+      for (const provider of ["discord", "googlemessages"] as const) {
+        if (!unified.some((row) => row.provider === provider)) {
+          unified.push({ provider, total: 0, pinned: 0, unread: 0 })
+        }
+      }
+      return unified
     }
     return rows
   })
@@ -321,6 +428,7 @@ export function useAgentPaneDirectory() {
     agents,
     primary,
     others,
+    aiApps,
     clients,
     routers,
     apps,

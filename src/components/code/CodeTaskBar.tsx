@@ -1,6 +1,7 @@
 import "./Code.css"
 import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
+import { FLAG_UNIFIED_SITE_PUBLISHING } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
   useActiveGraphState,
@@ -11,10 +12,13 @@ import {
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { requestCode } from "@/hooks/useHomeScreen"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { harnessOption } from "@/lib/harness"
+import { effectiveTaskStatusLabel, JobPublishStatus } from "./JobPublishStatus"
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import { clearCodeTask } from "./codeModeState"
 import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
@@ -61,6 +65,7 @@ export function TaskBarFrame(props: {
   children?: JSX.Element
 }): JSX.Element {
   const t = useT()
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
   const projects = useProjects()
   const project = createMemo(() => {
     const id = props.job?.projectId
@@ -95,7 +100,13 @@ export function TaskBarFrame(props: {
                   class="code-task-bar-status"
                   data-testid="code-task-status"
                 >
-                  <span>{t(TASK_STATUS_LABEL[job().status])}</span>
+                  <span>
+                    {t(
+                      unifiedSitePublishingEnabled()
+                        ? effectiveTaskStatusLabel(job(), TASK_STATUS_LABEL)
+                        : TASK_STATUS_LABEL[job().status]
+                    )}
+                  </span>
                   {props.meta}
                 </span>
                 <Show
@@ -147,6 +158,15 @@ export function TaskBarFrame(props: {
   )
 }
 
+function shortTaskModel(raw: string | undefined): string {
+  const value = (raw ?? "").trim()
+  if (!value) return ""
+  const sep = value.indexOf("::")
+  const stripped = sep >= 0 ? value.slice(sep + 2) : value
+  const slash = stripped.lastIndexOf("/")
+  return slash >= 0 ? stripped.slice(slash + 1) : stripped
+}
+
 /**
  * The strip above a Router code task's conversation: its run status, where it
  * works, and Stop while it runs. The conversation itself — the harness's
@@ -154,6 +174,7 @@ export function TaskBarFrame(props: {
  */
 export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   const t = useT()
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
   const { user } = useAuth()
   const graph = useActiveGraphState()
   const list = useCodeTaskList()
@@ -167,8 +188,27 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
     const uid = user()?.uid
     if (uid) invalidateAgentJobScope(uid, graph().kgID)
   }
-  const refresher = setInterval(refreshList, 8_000)
-  onCleanup(() => clearInterval(refresher))
+  const refreshIfVisible = () => {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    )
+      return
+    refreshList()
+  }
+  const refresher = setInterval(refreshIfVisible, 8_000)
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "visible") refreshList()
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange)
+  }
+  onCleanup(() => {
+    clearInterval(refresher)
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  })
   createEffect(
     () => job()?.status,
     (status, previous) => {
@@ -191,18 +231,46 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
     }
   }
 
+  const runtimeMeta = createMemo(() => {
+    const current = job()
+    if (!current) return ""
+    const parts: string[] = []
+    if (current.harness) parts.push(harnessOption(current.harness).label)
+    const model = shortTaskModel(current.model)
+    if (model) parts.push(model)
+    return parts.join(" · ")
+  })
+
   return (
     <TaskBarFrame
       job={job()}
       backLabel={t(msg("Back to Code"))}
       onBack={back}
+      meta={
+        <Show when={runtimeMeta()}>
+          {(label) => (
+            <span
+              class="code-task-bar-runtime"
+              data-testid="code-task-runtime-meta"
+            >
+              {" · "}
+              {label()}
+            </span>
+          )}
+        </Show>
+      }
       below={
         <Show when={job()}>
           {(current) => (
-            <TaskRecoveryStatus
-              job={current()}
-              canMutate={!!writableActiveGraphTarget(graph())}
-            />
+            <>
+              <Show when={unifiedSitePublishingEnabled()}>
+                <JobPublishStatus job={current()} />
+              </Show>
+              <TaskRecoveryStatus
+                job={current()}
+                canMutate={!!writableActiveGraphTarget(graph())}
+              />
+            </>
           )}
         </Show>
       }

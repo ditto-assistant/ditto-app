@@ -209,7 +209,6 @@ describe("useSidebarContextMenus", () => {
       ],
     })
     const onOpenApp = vi.fn()
-    const onOpenAgent = vi.fn()
     const onNavigateAgent = vi.fn()
     const onMovedAgent = vi.fn()
     const otherSpaceAgent: ChatAgent = {
@@ -253,9 +252,7 @@ describe("useSidebarContextMenus", () => {
             type="button"
             data-testid="main-agent-btn"
             onContextMenu={(e) =>
-              menus.openAgentContextMenu(e, sampleMainAgent, {
-                onOpen: onOpenAgent,
-              })
+              menus.openAgentContextMenu(e, sampleMainAgent)
             }
           >
             Main Agent
@@ -265,7 +262,6 @@ describe("useSidebarContextMenus", () => {
             data-testid="agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, sampleAgent, {
-                onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
               })
             }
@@ -277,7 +273,6 @@ describe("useSidebarContextMenus", () => {
             data-testid="other-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, otherSpaceAgent, {
-                onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
                 onMoved: onMovedAgent,
               })
@@ -290,7 +285,6 @@ describe("useSidebarContextMenus", () => {
             data-testid="readonly-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, readOnlySpaceAgent, {
-                onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
               })
             }
@@ -323,7 +317,6 @@ describe("useSidebarContextMenus", () => {
 
     return {
       onOpenApp,
-      onOpenAgent,
       onNavigateAgent,
       onMovedAgent,
       otherSpaceAgent,
@@ -449,35 +442,93 @@ describe("useSidebarContextMenus", () => {
     )
   })
 
-  it("offers Customize appearance and Rename in the right-click menu for both Main Ditto and custom agents", () => {
+  it("consolidates Main Ditto and agent menus: single Customize for pixel agents, Rename for logoKey agents, no dead Mark all read or redundant entries", () => {
     closeCustomizeAgentModal()
     renderHarness()
 
+    // Main Ditto with 0 unread hides disabled Mark all read, Open chat, duplicate Rename, Projects/Skills, and global Memory.
     fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
       clientX: 40,
       clientY: 120,
     })
     flush()
     expect(screen.getByText("Charles")).toBeTruthy()
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Customize appearance" })
-    )
+    expect(screen.queryByRole("menuitem", { name: "Mark all read" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Projects…" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Skills…" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+    expect(
+      screen.getByRole("menuitem", { name: "Edit Ditto" })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Customize" }))
     flush()
     expect(customizeAgentTarget()).toEqual({
       agent: sampleMainAgent,
       focusField: "avatar",
     })
 
+    // Custom pixel agent also shows Customize (single entry) and Edit agent.
     closeCustomizeAgentModal()
     fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
       clientX: 40,
       clientY: 260,
     })
     flush()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    expect(
+      screen.getByRole("menuitem", { name: "Edit agent" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Customize" }))
     flush()
     expect(customizeAgentTarget()).toEqual({
       agent: sampleAgent,
+      focusField: "avatar",
+    })
+    closeCustomizeAgentModal()
+  })
+
+  it("shows Rename instead of Customize for non-pixel logoKey agents", () => {
+    closeCustomizeAgentModal()
+    const queryClient = new QueryClient()
+    const logoAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-logo",
+      metadata: { logoKey: "slack" },
+    }
+    function LogoHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <button
+          type="button"
+          data-testid="logo-agent-btn"
+          onContextMenu={(e) => menus.openAgentContextMenu(e, logoAgent)}
+        >
+          Logo Agent
+        </button>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <LogoHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+    fireEvent.contextMenu(screen.getByTestId("logo-agent-btn"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(screen.queryByRole("menuitem", { name: "Customize" })).toBeNull()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    flush()
+    expect(customizeAgentTarget()).toEqual({
+      agent: logoAgent,
       focusField: "name",
     })
     closeCustomizeAgentModal()
@@ -632,9 +683,81 @@ describe("useSidebarContextMenus", () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it("opens from point coordinates (touch long-press) and wires projects, skills, and section moves", () => {
-    const onOpenProjects = vi.fn()
-    const onOpenSkills = vi.fn()
+  // Regression: Main showed "Needs you · 8" from old approval cards left
+  // pending in its chat, with no unread replies, and its menu had no Mark all
+  // read. Right-click and long-press must both offer it, and it goes through
+  // the same mark-as-read path as every other agent.
+  it("offers Mark all read on Main Ditto when only approval cards are waiting, from right-click and long-press", () => {
+    const queryClient = new QueryClient()
+    const waitingMain: ChatAgent = {
+      ...sampleMainAgent,
+      unreadChats: 0,
+      unreadMessages: 0,
+      pendingApprovals: 8,
+    }
+
+    function MainHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="main-right-click"
+            onContextMenu={(event) =>
+              menus.openAgentContextMenu(event, waitingMain)
+            }
+          >
+            Main
+          </button>
+          <button
+            type="button"
+            data-testid="main-long-press"
+            onClick={(event) =>
+              menus.openAgentContextMenu(
+                { x: 40, y: 120, returnFocusTo: event.currentTarget },
+                waitingMain
+              )
+            }
+          >
+            Main (long press)
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ContextMenuProvider>
+          <MainHarness />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+
+    fireEvent.contextMenu(screen.getByTestId("main-right-click"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(screen.getByText("8 approvals waiting")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }))
+    flush()
+    expect(markAllSidebarRead).toHaveBeenCalledWith({
+      scope: "agent",
+      agentId: "main",
+    })
+
+    fireEvent.click(screen.getByTestId("main-long-press"))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }))
+    flush()
+    expect(markAllSidebarRead).toHaveBeenCalledTimes(2)
+    expect(markAllSidebarRead).toHaveBeenLastCalledWith({
+      scope: "agent",
+      agentId: "main",
+    })
+  })
+
+  it("opens from point coordinates (touch long-press) and consolidates section moves into a Move to submenu", () => {
     const onNewSection = vi.fn()
     const onMoveSection = vi.fn()
     const queryClient = new QueryClient()
@@ -654,8 +777,6 @@ describe("useSidebarContextMenus", () => {
               },
               sampleAgent,
               {
-                onOpenProjects,
-                onOpenSkills,
                 sections: [
                   { id: "sec-1", name: "Work" },
                   { id: "sec-2", name: "Home" },
@@ -684,39 +805,31 @@ describe("useSidebarContextMenus", () => {
     fireEvent.click(trigger)
     flush()
     expect(screen.getByTestId("ditto-context-menu")).toBeVisible()
-    expect(screen.queryByRole("menuitem", { name: "Move to Work" })).toBeNull()
-    expect(
-      screen.getByRole("menuitem", { name: "Move to Home" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("menuitem", { name: "Move to unassigned" })
-    ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Projects…" }))
-    expect(onOpenProjects).toHaveBeenCalledOnce()
-
-    fireEvent.click(trigger)
+    // Section targets stay collapsed inside Move to… until expanded.
+    expect(screen.queryByRole("menuitem", { name: "Home" })).toBeNull()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
     flush()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Skills…" }))
-    expect(onOpenSkills).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Home" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Unassigned" })
+    ).toBeInTheDocument()
 
-    fireEvent.click(trigger)
-    flush()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Move to Home" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }))
     expect(onMoveSection).toHaveBeenCalledWith("sec-2")
 
     fireEvent.click(trigger)
     flush()
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Move to unassigned" })
-    )
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unassigned" }))
     expect(onMoveSection).toHaveBeenCalledWith(null)
 
     fireEvent.click(trigger)
     flush()
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Move to new section" })
-    )
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "New section" }))
     expect(onNewSection).toHaveBeenCalledOnce()
   })
 })

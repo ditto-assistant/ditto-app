@@ -3,6 +3,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
 import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+import { StandingApprovalStatusSchema } from "./standingApprovals"
 
 const resolveComposioAssetURL = (url: string): string =>
   url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url
@@ -146,6 +147,8 @@ export const ComposioActionProposalResponseSchema = z.object({
   createdAt: z.string(),
   /** A held Gmail, Outlook or Slack send, described in words (DITTO-2469). */
   presentation: SendPresentationSchema.nullish().catch(undefined),
+  /** Narrow standing approval eligibility or active grant metadata. */
+  standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
 })
 
 export type ComposioActionProposalResponse = z.infer<
@@ -294,14 +297,37 @@ export function getComposioActionProposal(
 export function approveComposioActionProposal(
   userId: string,
   proposalId: string,
-  edits?: SendEdits
+  edits?: SendEdits,
+  draftVersion?: string
 ): Promise<Result<ComposioActionProposalResponse>> {
+  const body: { edits?: SendEdits; draftVersion?: string } = {}
+  if (edits && Object.keys(edits).length > 0) body.edits = edits
+  // A Gmail send-draft card names the draft version it showed, so the server
+  // sends only that reviewed content.
+  if (draftVersion) body.draftVersion = draftVersion
   return fetchDittoAPI(
     `${actionBase(userId, proposalId)}/approve`,
     ComposioActionProposalResponseSchema,
+    { method: "POST", body }
+  )
+}
+
+/**
+ * Updates a held GMAIL_SEND_DRAFT proposal's underlying Gmail draft in place
+ * without sending it. The proposal remains pending and still requires a
+ * separate approve call to send.
+ */
+export function editComposioActionDraft(
+  userId: string,
+  proposalId: string,
+  edits: SendEdits
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/edit-draft`,
+    ComposioActionProposalResponseSchema,
     {
       method: "POST",
-      body: edits && Object.keys(edits).length > 0 ? { edits } : {},
+      body: { edits },
     }
   )
 }
@@ -322,6 +348,23 @@ export const ComposioConnectionCompletionSchema = z.object({
   status: z.enum(["pending", "active", "finished"]),
   reused: z.boolean(),
 })
+
+export const ComposioConnectionCancelSchema = z.object({
+  connectedAccountId: z.string(),
+  status: z.enum(["cancelled", "active", "finished"]),
+})
+
+export function cancelPendingComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/cancel`,
+    ComposioConnectionCancelSchema,
+    { method: "POST" }
+  )
+}
 
 export function completeComposioConnection(
   userId: string,

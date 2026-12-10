@@ -1,11 +1,4 @@
-import {
-  LogOut,
-  Megaphone,
-  Moon,
-  ScreenShare,
-  Sun,
-  UserRound,
-} from "lucide-solid"
+import { LogOut, Megaphone, Moon, ScreenShare, Sun } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
@@ -128,8 +121,8 @@ export default function StudioSidebar(props: {
   return (
     <div class="studio-sidebar is-mobile is-mobile-home">
       {/* Phones have no drawer: this is the home screen (option A inbox).
-          The space you are in heads it, with the launcher and your account
-          beside it; search sits at the bottom, within thumb reach. */}
+          The space you are in heads it, with the launcher, Settings and your
+          account beside it; search sits at the bottom, within thumb reach. */}
       <header class="mobile-home__bar">
         <Show
           when={chrome.shows("workspace")}
@@ -149,7 +142,22 @@ export default function StudioSidebar(props: {
           </div>
         </Show>
         <div class="mobile-home__actions">
-          <Launcher onNavigate={props.onNavigate} placement="bottom-end" />
+          <Launcher
+            mobileHome
+            onNavigate={props.onNavigate}
+            placement="bottom-end"
+          />
+          <Show when={chrome.shows("settings")}>
+            <button
+              type="button"
+              class="studio-icon-button mobile-home__settings"
+              aria-label={t(msg("Settings"))}
+              title={t(msg("Settings"))}
+              onClick={() => navigate(() => surfaces.openSettings())}
+            >
+              <BrandIcon name="sliders" />
+            </button>
+          </Show>
           <Loading
             fallback={
               <div class="studio-account-placeholder" aria-hidden="true" />
@@ -482,11 +490,13 @@ function StudioDesktopSidebar(props: {
           settings={
             <>
               <DesktopUpdateButton rail />
-              <SettingsButton
-                active={settingsActive()}
-                rail
-                onNavigate={props.onNavigate}
-              />
+              <Show when={chrome.shows("settings")}>
+                <SettingsButton
+                  active={settingsActive()}
+                  rail
+                  onNavigate={props.onNavigate}
+                />
+              </Show>
             </>
           }
           settingsNav={() => (
@@ -745,7 +755,11 @@ function StudioAccount(props: {
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        class="floating-menu portal-scope studio-account-menu"
+        class={
+          props.compact
+            ? "floating-menu portal-scope studio-account-menu is-mobile-home-menu"
+            : "floating-menu portal-scope studio-account-menu"
+        }
         onCloseAutoFocus={(event: Event) => {
           if (!focusingComposer) return
           focusingComposer = false
@@ -775,8 +789,8 @@ function StudioAccount(props: {
           <DropdownMenuItem
             onSelect={() => go(() => surfaces.openSettings("general"))}
           >
-            <UserRound size={16} aria-hidden="true" />
-            <T>Account</T>
+            <BrandIcon name="sliders" size={16} aria-hidden="true" />
+            <T>Settings</T>
           </DropdownMenuItem>
         </Show>
         <DropdownMenuItem

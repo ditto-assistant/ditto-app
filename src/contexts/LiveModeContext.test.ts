@@ -257,6 +257,7 @@ beforeEach(() => {
   mocks.camera.cameraOn.mockReturnValue(false)
   mocks.camera.cameraBusy.mockReturnValue(false)
   mocks.camera.startCamera.mockResolvedValue(undefined)
+  mocks.camera.stopCamera.mockReset()
   mocks.camera.selectCamera.mockResolvedValue(undefined)
   mocks.camera.flipCamera.mockResolvedValue(undefined)
   mocks.getToken.mockReset()
@@ -4025,6 +4026,51 @@ describe("LiveModeProvider websocket setup", () => {
     ])
   })
 
+  it("surfaces voice_main_task handoff updates and replies in place", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "voice_main_task",
+      id: "vmt-1",
+      status: "queued",
+      name: "Main Agent",
+      text: "Check open PR status",
+    })
+    receiveMessage(socket, {
+      type: "voice_main_task",
+      id: "vmt-1",
+      status: "running",
+      name: "Main Agent",
+    })
+    receiveMessage(socket, {
+      type: "voice_main_task",
+      id: "vmt-1",
+      status: "completed",
+      name: "Main Agent",
+      text: "All 3 PRs are green.",
+    })
+
+    expect(toast.loading).toHaveBeenCalledTimes(2)
+    expect(toast.success).toHaveBeenCalledOnce()
+    expect(toast.success).toHaveBeenCalledWith(
+      "Main Agent finished",
+      expect.objectContaining({
+        id: "live-task:vmt-1",
+        description: "All 3 PRs are green.",
+      })
+    )
+    expect(live().delegatedTasks()).toEqual([
+      {
+        id: "vmt-1",
+        status: "completed",
+        agent: "Main Agent",
+        text: "All 3 PRs are green.",
+      },
+    ])
+  })
+
   it("dismisses a running delegated task's notification when the call ends", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
@@ -4487,6 +4533,129 @@ describe("Live camera connection safety", () => {
     flush()
     expect(socket.send).toHaveBeenCalledOnce()
   })
+
+  it("keeps the live session connected when camera mode is toggled on and off", async () => {
+    let cameraActive = false
+    let capturedCameraOptions:
+      | {
+          onFrame: (data: string, mime: string) => void
+          canSendFrame: () => boolean
+        }
+      | undefined
+    mocks.camera.cameraOn.mockImplementation(() => cameraActive)
+    mocks.camera.startCamera.mockImplementation(async (opts: unknown) => {
+      cameraActive = true
+      capturedCameraOptions = opts as typeof capturedCameraOptions
+    })
+    mocks.camera.stopCamera.mockImplementation(() => {
+      cameraActive = false
+      capturedCameraOptions = undefined
+    })
+
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+
+    const audioHandlers = mocks.audio.startCapture.mock.calls[0][0] as {
+      onAudioChunk: (base64: string) => void
+    }
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    flush()
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "session_started",
+        sessionId: "live-video-toggle-1",
+        resumeToken: "resume-token-video-toggle",
+        resumed: false,
+      }),
+    } as MessageEvent)
+    flush()
+
+    socket.send.mockClear()
+
+    // Toggle video on and emit a camera frame on the active socket.
+    await live.toggleCamera()
+    flush()
+    expect(live.cameraOn()).toBe(true)
+    expect(capturedCameraOptions?.canSendFrame()).toBe(true)
+    capturedCameraOptions?.onFrame("frame-1", "image/jpeg")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "image",
+        data: "frame-1",
+        mimeType: "image/jpeg",
+      })
+    )
+
+    // Toggle video off: only camera capture stops; socket and audio stay active.
+    await live.toggleCamera()
+    flush()
+    expect(live.cameraOn()).toBe(false)
+    expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(1)
+    expect(live.isActive()).toBe(true)
+    expect(live.state()).toBe("listening")
+
+    // Continue audio and transcript traffic after video is turned off.
+    audioHandlers.onAudioChunk("cGNt")
+    live.sendText("still here")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "audio", data: "cGNt" })
+    )
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "text", text: "still here" })
+    )
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "Still connected.",
+      }),
+    } as MessageEvent)
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "audio", data: "YXVkaW8=" }),
+    } as MessageEvent)
+    flush()
+
+    expect(live.transcripts()).toEqual([
+      expect.objectContaining({ role: "assistant", text: "Still connected." }),
+    ])
+    expect(mocks.audio.playPCM).toHaveBeenCalledWith("YXVkaW8=")
+    expect(live.state()).toBe("speaking")
+
+    // Toggle video on and off a second time while speaking on the same connection.
+    await live.toggleCamera()
+    flush()
+    expect(live.cameraOn()).toBe(true)
+    expect(capturedCameraOptions?.canSendFrame()).toBe(true)
+    capturedCameraOptions?.onFrame("frame-2", "image/jpeg")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "image",
+        data: "frame-2",
+        mimeType: "image/jpeg",
+      })
+    )
+    await live.toggleCamera()
+    flush()
+
+    expect(live.cameraOn()).toBe(false)
+    expect(mocks.camera.stopCamera).toHaveBeenCalledTimes(2)
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(1)
+    expect(live.isActive()).toBe(true)
+    expect(live.state()).toBe("speaking")
+
+    mocks.playbackHandlers?.onPlaybackEnd?.()
+    flush()
+    expect(live.state()).toBe("listening")
+  })
 })
 
 describe("live session lifecycle", () => {
@@ -4832,5 +5001,157 @@ describe("live session lifecycle", () => {
       window.dittoDesktop = prevDesktop
       flush()
     }
+  })
+
+  it("tracks call context snapshots, refresh requests, shown approval cards, and read-back acks", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSession()
+
+    const snapshot = {
+      generatedAt: "2026-12-02T10:00:00Z",
+      activeT3Threads: [
+        {
+          id: "t3-1",
+          title: "Voice coherence",
+          status: "running",
+          hostConnected: true,
+          updatedAt: "2026-12-02T09:59:00Z",
+        },
+      ],
+      pendingApprovals: [
+        {
+          id: "appr-1",
+          toolName: "CALENDAR_CREATE_EVENT",
+          action: "Create calendar event",
+          target: "Dentist",
+          status: "pending",
+          tapOnly: false,
+          createdAt: "2026-12-02T09:58:00Z",
+        },
+      ],
+      lastReceipts: [],
+    }
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "call_context_snapshot", snapshot }),
+    } as MessageEvent)
+    flush()
+    expect(live().callContextSnapshot()).toEqual(snapshot)
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "user_approval_request",
+        id: "appr-send-1",
+        name: "GMAIL_SEND_EMAIL",
+        delegated: true,
+        tapOnly: true,
+        tapOnlyReason: "send",
+        approvalAction: "Send an email",
+        approvalTarget: "teammate@example.com",
+        args: { title: "Send an email" },
+      }),
+    } as MessageEvent)
+    flush()
+    expect(live().pendingApproval()).toMatchObject({
+      id: "appr-send-1",
+      delegated: true,
+      tapOnly: true,
+      tapOnlyReason: "send",
+      approvalAction: "Send an email",
+      approvalTarget: "teammate@example.com",
+    })
+
+    socket.send.mockClear()
+    live().refreshCallContext()
+    live().reportShownApprovalCard("appr-1", true)
+    live().reportApprovalReadBack("appr-1", "Create calendar event", "Dentist")
+    live().reportShownApprovalCard("appr-1", false)
+
+    const sent = socket.send.mock.calls.map(([raw]) =>
+      JSON.parse(raw as string)
+    )
+    expect(sent).toEqual([
+      { type: "refresh_context" },
+      { type: "shown_approval_cards", cardIds: ["appr-1"] },
+      {
+        type: "approval_read_back",
+        id: "appr-1",
+        action: "Create calendar event",
+        target: "Dentist",
+      },
+      { type: "shown_approval_cards", cardIds: [] },
+    ])
+
+    live().stopLiveMode()
+    flush()
+    expect(live().callContextSnapshot()).toBeNull()
+  })
+
+  it("emits approval_read_back once assistant transcript reads back exact action and target", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSession()
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "user_approval_request",
+        id: "appr-cal-9",
+        name: "CALENDAR_CREATE_EVENT",
+        delegated: true,
+        tapOnly: false,
+        approvalAction: "Create calendar event",
+        approvalTarget: "Dentist on Tuesday",
+        args: { title: "Create calendar event — Dentist on Tuesday" },
+      }),
+    } as MessageEvent)
+    flush()
+    socket.send.mockClear()
+
+    // Partial assistant transcript missing target must NOT emit approval_read_back.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "I am ready to Create calendar event.",
+      }),
+    } as MessageEvent)
+    flush()
+    expect(socket.send).not.toHaveBeenCalled()
+
+    // Completing the exact action and target emits approval_read_back exactly once.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "It is for Dentist on Tuesday. Say approve to continue.",
+      }),
+    } as MessageEvent)
+    flush()
+    const sent = socket.send.mock.calls.map(([raw]) =>
+      JSON.parse(raw as string)
+    )
+    expect(sent).toEqual([
+      {
+        type: "approval_read_back",
+        id: "appr-cal-9",
+        action: "Create calendar event",
+        target: "Dentist on Tuesday",
+      },
+    ])
+
+    // Subsequent assistant speech does not duplicate approval_read_back.
+    socket.send.mockClear()
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "Create calendar event for Dentist on Tuesday.",
+      }),
+    } as MessageEvent)
+    flush()
+    expect(socket.send).not.toHaveBeenCalled()
+
+    live().stopLiveMode()
+    flush()
   })
 })

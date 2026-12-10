@@ -2,16 +2,19 @@ export type LocalService =
   | "discord"
   | "telegram"
   | "imessage"
+  | "slack"
   | "googlemessages"
-// Messages on this Mac (iMessage) exists only on macOS; the main process also
-// refuses it elsewhere.
+// Messages and local Slack Desktop cache exist only on macOS; the main process
+// also refuses them elsewhere.
 export const localServices: LocalService[] =
   typeof window !== "undefined" && window.dittoDesktop?.channels
     ? [
         "discord",
         "telegram",
         "googlemessages",
-        ...(/Mac/i.test(navigator.userAgent) ? (["imessage"] as const) : []),
+        ...(/Mac/i.test(navigator.userAgent)
+          ? (["imessage", "slack"] as const)
+          : []),
       ]
     : []
 export const localServiceName = (service: LocalService) =>
@@ -19,6 +22,7 @@ export const localServiceName = (service: LocalService) =>
     discord: "Discord",
     telegram: "Telegram",
     imessage: "iMessage",
+    slack: "Slack",
     googlemessages: "Google Messages",
   })[service]
 
@@ -78,6 +82,8 @@ export interface LocalAttachment {
   size?: number
   url?: string
   proxyUrl?: string
+  localPath?: string
+  downloadedOnDisk?: boolean
   width?: number
   height?: number
   description?: string
@@ -120,6 +126,7 @@ export interface LocalConversation {
   hasUnread?: boolean
   nsfw?: boolean
   archived?: boolean
+  cachedMessageCount?: number
   rateLimitPerUser?: number
   participants?: LocalParticipant[]
 }
@@ -145,6 +152,7 @@ export interface DiscordServerGroup {
   unreadCount: number
   mentionCount: number
   channelCount: number
+  pinnedChannels: DiscordChannelNode[]
   categories: DiscordCategoryGroup[]
 }
 
@@ -153,6 +161,16 @@ export interface DiscordDirectory {
   servers: DiscordServerGroup[]
   totalCount: number
 }
+
+export type DiscordPinnedChannelResolver = (
+  guildId: string,
+  accountId?: string
+) => readonly string[]
+
+export type DiscordServerOrderResolver = (
+  guildId: string,
+  accountId?: string
+) => number
 
 export function discordConversationURLs(conversation: LocalConversation) {
   if (!/^\d{5,25}$/.test(conversation.id)) return undefined
@@ -176,10 +194,17 @@ export interface LocalAccountStatus {
 }
 export interface LocalStatus {
   connected: boolean
+  readOnly?: boolean
+  permissionDenied?: boolean
+  reason?: string
+  installKind?: string
+  permissionRequired?: string
   configured?: boolean
   restoring?: boolean
   downloading?: boolean
   loginPending?: boolean
+  reconnectRequired?: boolean
+  reconnectReason?: string
   addAccountPending?: boolean
   multiAccountSupported?: boolean
   multiAccountEnabled?: boolean
@@ -187,9 +212,18 @@ export interface LocalStatus {
   pairingMethod?: "google" | "qr"
   qrDataUrl?: string
   qrExpiresAt?: string
+  captchaExpiresAt?: string
+  rateLimitWarning?: string
   detail?: string
   user?: LocalAccountUser
   accounts?: LocalAccountStatus[]
+  stats?: {
+    workspaces: number
+    channels: number
+    messages: number
+    files: number
+    downloadedFiles: number
+  }
 }
 export function connectedLocalAccounts(
   status?: LocalStatus
@@ -259,6 +293,7 @@ export interface LocalMessage {
   threadName?: string
   pinned?: boolean
   nonce?: string
+  hasMoreOlder?: boolean
   author?: LocalParticipant
   attachments?: LocalAttachment[]
   stickers?: LocalSticker[]
@@ -308,12 +343,24 @@ export const localError = (error: unknown) =>
   )
 export const canSendLocally = (selection: LocalSelection) =>
   !!selection.conversation &&
+  selection.service !== "slack" &&
   (selection.service !== "imessage" ||
     (selection.conversation.kind === "direct" &&
       !!selection.conversation.handle))
 
 const safeRemoteURL = (url?: string) =>
   /^https:\/\//i.test(url ?? "") ? url! : ""
+const safeLocalAttachmentURL = (url?: string, service?: LocalService) => {
+  const raw = (url ?? "").trim()
+  if (/^https:\/\//i.test(raw)) return raw
+  if (
+    service === "googlemessages" &&
+    raw.startsWith("local-media://googlemessages/")
+  ) {
+    return raw
+  }
+  return ""
+}
 const timestamp = (value: string) => {
   // SQLite's iMessage timestamps are UTC without an explicit offset.
   const normalized = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value)
@@ -359,7 +406,9 @@ function compareActivityDesc(
  */
 export function organizeDiscordDirectory(
   rows: readonly LocalConversation[],
-  search = ""
+  search = "",
+  resolvePinnedIds?: DiscordPinnedChannelResolver,
+  resolveServerOrderIndex?: DiscordServerOrderResolver
 ): DiscordDirectory {
   const needle = search.trim().toLowerCase()
   const matchesQuery = (conv: LocalConversation) => {
@@ -425,13 +474,27 @@ export function organizeDiscordDirectory(
 
   const servers: DiscordServerGroup[] = []
   for (const guild of byGuild.values()) {
+    const pinnedOrder = resolvePinnedIds
+      ? resolvePinnedIds(guild.guildId, guild.accountId)
+      : []
+    const pinnedIndexById = new Map<string, number>()
+    for (let i = 0; i < pinnedOrder.length; i += 1) {
+      const id = pinnedOrder[i]
+      if (id && !pinnedIndexById.has(id)) pinnedIndexById.set(id, i)
+    }
+
     const threadsByParent = new Map<string, LocalConversation[]>()
     const orphanThreads: LocalConversation[] = []
+    const pinnedThreads: LocalConversation[] = []
     const channelIds = new Set(guild.channels.map((c) => c.id))
 
     for (const thread of guild.threads) {
       const keep = !needle || matchesQuery(thread)
       if (!keep) continue
+      if (pinnedIndexById.has(thread.id)) {
+        pinnedThreads.push(thread)
+        continue
+      }
       if (thread.parentId && channelIds.has(thread.parentId)) {
         const list = threadsByParent.get(thread.parentId) ?? []
         list.push(thread)
@@ -444,6 +507,7 @@ export function organizeDiscordDirectory(
     orphanThreads.sort(compareActivityDesc)
 
     const catMap = new Map<string, DiscordCategoryGroup>()
+    const pinnedNodes: DiscordChannelNode[] = []
     const ensureCategory = (
       categoryId: string,
       categoryName: string,
@@ -475,12 +539,17 @@ export function organizeDiscordDirectory(
       const childThreads = threadsByParent.get(channel.id) ?? []
       if (needle && !matchesQuery(channel) && childThreads.length === 0)
         continue
-      const cat = ensureCategory(
-        channel.categoryId ?? "",
-        channel.categoryName ?? "",
-        channel.categoryId ? (channel.categoryPosition ?? 0) : -1
-      )
-      cat.channels.push({ channel, threads: childThreads })
+      const node: DiscordChannelNode = { channel, threads: childThreads }
+      if (pinnedIndexById.has(channel.id)) {
+        pinnedNodes.push(node)
+      } else {
+        const cat = ensureCategory(
+          channel.categoryId ?? "",
+          channel.categoryName ?? "",
+          channel.categoryId ? (channel.categoryPosition ?? 0) : -1
+        )
+        cat.channels.push(node)
+      }
       channelCount += 1 + childThreads.length
       if (channel.hasUnread) unreadCount += 1
       mentionCount += channel.mentionCount ?? 0
@@ -488,6 +557,13 @@ export function organizeDiscordDirectory(
         if (th.hasUnread) unreadCount += 1
         mentionCount += th.mentionCount ?? 0
       }
+    }
+
+    for (const thread of pinnedThreads) {
+      pinnedNodes.push({ channel: thread, threads: [] })
+      channelCount += 1
+      if (thread.hasUnread) unreadCount += 1
+      mentionCount += thread.mentionCount ?? 0
     }
 
     for (const thread of orphanThreads) {
@@ -503,6 +579,12 @@ export function organizeDiscordDirectory(
     }
 
     if (channelCount === 0) continue
+
+    pinnedNodes.sort(
+      (a, b) =>
+        (pinnedIndexById.get(a.channel.id) ?? Number.MAX_SAFE_INTEGER) -
+        (pinnedIndexById.get(b.channel.id) ?? Number.MAX_SAFE_INTEGER)
+    )
 
     const categories = [...catMap.values()].sort((a, b) => {
       const aTop = !a.categoryId && !a.categoryName
@@ -536,11 +618,21 @@ export function organizeDiscordDirectory(
       unreadCount,
       mentionCount,
       channelCount,
+      pinnedChannels: pinnedNodes,
       categories,
     })
   }
 
   servers.sort((a, b) => {
+    if (resolveServerOrderIndex) {
+      const orderA = resolveServerOrderIndex(a.guildId, a.accountId)
+      const orderB = resolveServerOrderIndex(b.guildId, b.accountId)
+      if (orderA >= 0 && orderB >= 0 && orderA !== orderB) {
+        return orderA - orderB
+      }
+      if (orderA >= 0 && orderB < 0) return -1
+      if (orderA < 0 && orderB >= 0) return 1
+    }
     if (
       a.guildPosition !== b.guildPosition &&
       (a.guildPosition > 0 || b.guildPosition > 0)
@@ -790,7 +882,7 @@ export function localConnectorMessage(
     height?: number
     durationSecs?: number
   }[] = (message.attachments ?? []).map((attachment) => {
-    const primaryUrl = safeRemoteURL(attachment.url)
+    const primaryUrl = safeLocalAttachmentURL(attachment.url, service)
     const fallbackProxy = safeRemoteURL(attachment.proxyUrl)
     return {
       type: inferLocalAttachmentType(
@@ -912,8 +1004,35 @@ export function localConnectorMessage(
 export const MAX_DISCORD_ATTACHMENTS = 10
 export const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
 export const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
+export const MAX_GOOGLE_MESSAGES_ATTACHMENTS = 5
+export const MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES = 10 * 1024 * 1024
+export const MAX_GOOGLE_MESSAGES_TOTAL_BYTES = 25 * 1024 * 1024
 
 /** Captures the destination before awaiting IPC; a later chat switch cannot retarget a send. */
+const GOOGLE_MESSAGES_MIME_BY_EXT: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".pdf": "application/pdf",
+}
+
+function inferGoogleMessagesAttachmentMime(name: string): string {
+  const dot = name.lastIndexOf(".")
+  if (dot < 0) return ""
+  return GOOGLE_MESSAGES_MIME_BY_EXT[name.slice(dot).toLowerCase()] || ""
+}
+
 export async function sendLocalMessage(
   bridge: {
     channelSend: (
@@ -953,9 +1072,64 @@ export async function sendLocalMessage(
   }
 ) {
   if (!canSendLocally(selection))
-    throw new Error("This conversation is read-only on this Mac.")
+    throw new Error(
+      selection.service === "googlemessages"
+        ? "This conversation is read-only on this computer."
+        : "This conversation is read-only on this Mac."
+    )
   const { service, conversation } = selection
   const files = options?.files ?? []
+  if (service === "googlemessages") {
+    if (options?.replyToMessageId || options?.mentions?.length)
+      throw new Error(
+        "Google Messages currently supports text and attachments. Remove replies or mentions before sending."
+      )
+    const content = text.trim()
+    if (!content && files.length === 0)
+      throw new Error("Enter a message or attach a file.")
+    if (content.length > 8000)
+      throw new Error("Enter a message under 8,000 characters.")
+    if (files.length > MAX_GOOGLE_MESSAGES_ATTACHMENTS)
+      throw new Error(
+        `Google Messages supports at most ${MAX_GOOGLE_MESSAGES_ATTACHMENTS} attachments.`
+      )
+    let attachments:
+      | { name: string; bytes: Uint8Array; contentType?: string }[]
+      | undefined
+    if (files.length > 0) {
+      let total = 0
+      attachments = []
+      for (const file of files) {
+        const filename = file.name || "attachment"
+        if (file.size === 0)
+          throw new Error(`"${filename}" is empty and cannot be sent.`)
+        if (file.size > MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES)
+          throw new Error(`"${filename}" exceeds the 10 MB upload limit.`)
+        total += file.size
+        if (total > MAX_GOOGLE_MESSAGES_TOTAL_BYTES)
+          throw new Error("Attachments exceed the 25 MB total upload limit.")
+        const buffer = await file.arrayBuffer()
+        if (buffer.byteLength === 0)
+          throw new Error(`"${filename}" is empty and cannot be sent.`)
+        const contentType =
+          file.type || inferGoogleMessagesAttachmentMime(filename)
+        attachments.push({
+          name: filename,
+          bytes: new Uint8Array(buffer),
+          ...(contentType ? { contentType } : {}),
+        })
+      }
+    }
+    return bridge.channelSend(
+      service,
+      conversation!.id,
+      content,
+      conversation!.handle,
+      options?.retryActionId || crypto.randomUUID(),
+      conversation!.accountId || options?.localAccountId,
+      attachments?.length ? { attachments } : undefined
+    )
+  }
   if (service !== "discord") {
     if (files.length || options?.replyToMessageId || options?.mentions?.length)
       throw new Error(

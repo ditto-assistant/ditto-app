@@ -1,5 +1,11 @@
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LocalConversation } from "./local-chat-model"
 import { setTestFlags } from "@/test/featureFlags"
@@ -181,18 +187,26 @@ import {
   localSelection,
   markLocalConversationRead,
   refreshChannel,
+  setChannels,
   setDiscordAccountFilter,
   setLocalSelection,
   touchLocalConversationActivity,
   upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
+import { DesktopChatSync } from "./chat-sync"
+import { resetDiscordPinnedChannelsForTests } from "./discord-channel-pins"
+import { resetDiscordServerOrderForTests } from "./discord-server-order"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
 import type { Session } from "@/api/sessions"
+import { toast } from "@/lib/toast"
 
 describe("Local Discord organized directory UI", () => {
   afterEach(() => {
     cleanup()
     localStorage.clear()
+    resetDiscordPinnedChannelsForTests(null)
+    resetDiscordServerOrderForTests(null)
     setTestFlags({})
     clearLocalSelection()
     setDiscordAccountFilter("all")
@@ -1305,6 +1319,15 @@ describe("Local Discord organized directory UI", () => {
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
       expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+      expect(
+        surface.getByText("On-demand only (default; stays on this device)")
+      ).toBeTruthy()
+      expect(
+        surface.getByText("Vault-encrypted cloud memory (opt-in)")
+      ).toBeTruthy()
+      expect(
+        surface.getByTestId("local-channel-data-flow-contract")
+      ).toBeTruthy()
     })
 
     // Primary flow: Sign in with Google -> emoji pairing card.
@@ -1479,7 +1502,7 @@ describe("Local Discord organized directory UI", () => {
 
     await waitFor(() => {
       expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
-      expect(surface.getByText("Disconnect this Mac")).toBeTruthy()
+      expect(surface.getByText("Disconnect this computer")).toBeTruthy()
     })
     // A subsequent healthy refresh clears the transient directory error;
     // if pollLogin had latched a login error, it would remain stuck here.
@@ -1672,13 +1695,13 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(
         surface.getByText(
-          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again."
+          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
         )
       ).toBeTruthy()
     })
 
     const richRateLimit =
-      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~23h)). Wait or switch to a different network (for example, turn off shared Wi-Fi on your phone) and try again."
+      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~23h)). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
     channelStatus.mockResolvedValueOnce({
       connected: false,
       configured: true,
@@ -1703,5 +1726,1392 @@ describe("Local Discord organized directory UI", () => {
         )
       ).toBeTruthy()
     })
+  })
+
+  it("shows an active Cloudflare 1015 rate-limit warning inside the Discord QR card", async () => {
+    const warning =
+      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~19h)). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,RATEWARNQR",
+      rateLimitWarning: warning,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,RATEWARNQR",
+      expiresInSeconds: 120,
+      rateLimitWarning: warning,
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    await waitFor(() => {
+      const alert = surface.getByTestId("local-qr-rate-limit-warning")
+      expect(alert.textContent).toContain("Network rate-limited by Discord")
+      expect(alert.textContent).toContain("retry after ~19h")
+    })
+  })
+
+  it("surfaces a prominent error banner when first-account Discord QR login ends without connecting", async () => {
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,FIRSTQR",
+      expiresInSeconds: 120,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: false,
+      detail:
+        'exchange remote-auth ticket: {"captcha_key":["captcha-required"]}',
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    await waitFor(() => {
+      expect(
+        surface.getByText(
+          "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
+        )
+      ).toBeTruthy()
+      expect(
+        surface.queryByAltText("Scan with Discord on your phone")
+      ).toBeNull()
+    })
+  })
+
+  it("formats and toasts status-poll errors when pending Discord login fails mid-poll", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error")
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,POLLERRQR",
+      expiresInSeconds: 120,
+    })
+    channelStatus.mockRejectedValueOnce(
+      new Error("exchange remote-auth ticket: HTTP 429 error code: 1015")
+    )
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    const expectedFriendly =
+      "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    await waitFor(() => {
+      expect(surface.getByText(expectedFriendly)).toBeTruthy()
+      expect(toastErrorSpy).toHaveBeenCalledWith(expectedFriendly)
+      expect(
+        surface.queryByAltText("Scan with Discord on your phone")
+      ).toBeNull()
+    })
+    toastErrorSpy.mockRestore()
+  })
+
+  it("shows both error banner and toast when pending Discord QR login expires", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error")
+    const pastExpiry = new Date(Date.now() - 5000).toISOString()
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,EXPQR",
+      qrExpiresAt: pastExpiry,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      qrExpiresAt: pastExpiry,
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    await waitFor(() => {
+      expect(
+        surface.getByText("Sign-in expired. Connect again to retry.")
+      ).toBeTruthy()
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "Sign-in expired. Connect again to retry."
+      )
+    })
+    toastErrorSpy.mockRestore()
+  })
+
+  it("pins, reorders, unpins, and persists Discord server channels via context menu, action menu, and channel header", async () => {
+    const serverChannels: LocalConversation[] = [
+      {
+        id: "dm-1",
+        title: "Maya Chen",
+        kind: "direct",
+        lastMessageId: "900",
+        hasUnread: true,
+      },
+      {
+        id: "ch-general",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-hq",
+        guildName: "Ditto HQ",
+        guildPosition: 1,
+        categoryId: "cat-core",
+        categoryName: "Core",
+        categoryPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-alerts",
+        title: "alerts",
+        kind: "channel",
+        guildId: "guild-hq",
+        guildName: "Ditto HQ",
+        guildPosition: 1,
+        categoryId: "cat-ops",
+        categoryName: "Ops",
+        categoryPosition: 2,
+        position: 1,
+        hasUnread: true,
+        mentionCount: 3,
+      },
+      {
+        id: "ch-releases",
+        title: "releases",
+        kind: "announcement",
+        guildId: "guild-hq",
+        guildName: "Ditto HQ",
+        guildPosition: 1,
+        categoryId: "cat-ops",
+        categoryName: "Ops",
+        categoryPosition: 2,
+        position: 2,
+      },
+    ]
+    channelConversations.mockResolvedValue(serverChannels)
+    await refreshChannel("discord")
+
+    const view = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Ditto HQ")).toBeTruthy()
+      expect(view.getByText("alerts")).toBeTruthy()
+    })
+
+    // 1. Right-click #alerts to open its context menu and pin it.
+    const alertsRow = view.getByText("alerts").closest(".studio-recent-row")!
+    await fireEvent.contextMenu(alertsRow, { clientX: 80, clientY: 120 })
+    const pinMenuItem = await screen.findByRole("menuitem", {
+      name: "Pin channel",
+    })
+    await fireEvent.click(pinMenuItem)
+
+    await waitFor(() => {
+      const pinnedGroup = view.getByTestId("discord-pinned-channels")
+      expect(pinnedGroup).toBeTruthy()
+      const pinnedIds = Array.from(
+        pinnedGroup.querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(pinnedIds).toEqual(["ch-alerts"])
+      // Unread mention badge stays intact inside the pinned group.
+      expect(pinnedGroup.textContent).toContain("3")
+    })
+
+    // 2. Pin #releases via the row's channel actions (⋯) button.
+    const releasesActionsBtn = view.getByLabelText(
+      "Channel actions for releases"
+    )
+    await fireEvent.click(releasesActionsBtn)
+    const pinReleasesItem = await screen.findByRole("menuitem", {
+      name: "Pin channel",
+    })
+    await fireEvent.click(pinReleasesItem)
+
+    const getPinnedOrder = () =>
+      Array.from(
+        view
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+
+    await waitFor(() => {
+      expect(getPinnedOrder()).toEqual(["ch-alerts", "ch-releases"])
+    })
+
+    // 3. Reorder #releases above #alerts via context menu "Move up".
+    const pinnedReleasesRow = view
+      .getByTestId("discord-pinned-channels")
+      .querySelector(
+        '[data-pinned-channel-id="ch-releases"] .studio-recent-row'
+      )!
+    await fireEvent.contextMenu(pinnedReleasesRow, {
+      clientX: 90,
+      clientY: 140,
+    })
+    const moveUpItem = await screen.findByRole("menuitem", { name: "Move up" })
+    await fireEvent.click(moveUpItem)
+
+    await waitFor(() => {
+      expect(getPinnedOrder()).toEqual(["ch-releases", "ch-alerts"])
+    })
+
+    // 4. Reorder via drag-and-drop: drag #alerts back before #releases.
+    const dragData: Record<string, string> = {}
+    const dataTransfer = {
+      effectAllowed: "move",
+      dropEffect: "move",
+      setData: (type: string, val: string) => {
+        dragData[type] = val
+      },
+      getData: (type: string) => dragData[type] ?? "",
+    }
+    const pinnedAlertsItem = view
+      .getByTestId("discord-pinned-channels")
+      .querySelector('[data-pinned-channel-id="ch-alerts"]')!
+    const pinnedReleasesItem = view
+      .getByTestId("discord-pinned-channels")
+      .querySelector('[data-pinned-channel-id="ch-releases"]')!
+    vi.spyOn(pinnedReleasesItem, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 130,
+      left: 0,
+      right: 200,
+      width: 200,
+      height: 30,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    })
+    await fireEvent.dragStart(pinnedAlertsItem, { dataTransfer })
+    await fireEvent.dragOver(pinnedReleasesItem, {
+      clientY: 105,
+      dataTransfer,
+    })
+    await fireEvent.drop(pinnedReleasesItem, {
+      clientY: 105,
+      dataTransfer,
+    })
+
+    await waitFor(() => {
+      expect(getPinnedOrder()).toEqual(["ch-alerts", "ch-releases"])
+    })
+
+    // 5. Simulate restart: unmount, reset in-memory store from localStorage, remount.
+    view.unmount()
+    resetDiscordPinnedChannelsForTests(null)
+
+    const remounted = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+    await waitFor(() => {
+      const ids = Array.from(
+        remounted
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(ids).toEqual(["ch-alerts", "ch-releases"])
+    })
+
+    // 6. Unpin #alerts via quick unpin button on the pinned row.
+    const quickUnpinBtn = remounted.getByLabelText("Unpin alerts")
+    await fireEvent.click(quickUnpinBtn)
+    await waitFor(() => {
+      const ids = Array.from(
+        remounted
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(ids).toEqual(["ch-releases"])
+    })
+
+    // 7. Pin & unpin from the open channel header bar (LocalChatSurface).
+    setLocalSelection({ service: "discord", conversation: serverChannels[1] })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const headerPinBtn = await surface.findByTestId("discord-channel-pin-btn")
+    expect(headerPinBtn.getAttribute("aria-pressed")).toBe("false")
+    await fireEvent.click(headerPinBtn)
+    await waitFor(() => {
+      expect(headerPinBtn.getAttribute("aria-pressed")).toBe("true")
+      const ids = Array.from(
+        remounted
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(ids).toEqual(["ch-releases", "ch-general"])
+    })
+  })
+
+  it("reorders Discord servers via drag-and-drop and context menu, persists across restarts, and handles new, renamed, and removed servers", async () => {
+    const initialServers: LocalConversation[] = [
+      {
+        id: "ch-a",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-alpha",
+        guildName: "Alpha Guild",
+        guildPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-b",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-beta",
+        guildName: "Beta Guild",
+        guildPosition: 2,
+        position: 0,
+      },
+      {
+        id: "ch-c",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-gamma",
+        guildName: "Gamma Guild",
+        guildPosition: 3,
+        position: 0,
+      },
+    ]
+    channelConversations.mockResolvedValue(initialServers)
+    await refreshChannel("discord")
+
+    const view = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+
+    const getServerIds = (root: ReturnType<typeof render>) =>
+      Array.from(
+        root
+          .getByTestId("discord-servers-section")
+          .querySelectorAll(".ditto-discord-server[data-discord-guild-id]")
+      ).map((el) => el.getAttribute("data-discord-guild-id"))
+
+    await waitFor(() => {
+      expect(getServerIds(view)).toEqual([
+        "guild-alpha",
+        "guild-beta",
+        "guild-gamma",
+      ])
+    })
+
+    // 1. Drag Gamma Guild above Alpha Guild.
+    const dragData: Record<string, string> = {}
+    const dataTransfer = {
+      effectAllowed: "move",
+      dropEffect: "move",
+      types: [] as string[],
+      setData: (type: string, val: string) => {
+        dragData[type] = val
+        if (!dataTransfer.types.includes(type)) dataTransfer.types.push(type)
+      },
+      getData: (type: string) => dragData[type] ?? "",
+    }
+    const gammaHeader = view
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-gamma"] .ditto-discord-server-header'
+      )!
+    const alphaServer = view
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-alpha"]'
+      )!
+    vi.spyOn(alphaServer, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 140,
+      left: 0,
+      right: 200,
+      width: 200,
+      height: 40,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    })
+
+    await fireEvent.dragStart(gammaHeader, { dataTransfer })
+    await fireEvent.dragOver(alphaServer, { clientY: 105, dataTransfer })
+    await fireEvent.drop(alphaServer, { clientY: 105, dataTransfer })
+
+    await waitFor(() => {
+      expect(getServerIds(view)).toEqual([
+        "guild-gamma",
+        "guild-alpha",
+        "guild-beta",
+      ])
+    })
+
+    // 2. Context-menu "Move up" on Beta Guild moves it above Alpha Guild.
+    const betaHeader = view
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-beta"] .ditto-discord-server-header'
+      )!
+    await fireEvent.contextMenu(betaHeader, { clientX: 80, clientY: 140 })
+    const moveUp = await screen.findByRole("menuitem", { name: "Move up" })
+    await fireEvent.click(moveUp)
+
+    await waitFor(() => {
+      expect(getServerIds(view)).toEqual([
+        "guild-gamma",
+        "guild-beta",
+        "guild-alpha",
+      ])
+    })
+
+    // 3. Simulate restart: unmount, reset in-memory store from localStorage, remount.
+    view.unmount()
+    resetDiscordServerOrderForTests(null)
+
+    // 4. On restart: Beta is removed, Gamma is renamed, and Delta is a brand-new server.
+    channelConversations.mockResolvedValue([
+      {
+        id: "ch-a",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-alpha",
+        guildName: "Alpha Guild",
+        guildPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-c",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-gamma",
+        guildName: "Renamed Gamma",
+        guildPosition: 3,
+        position: 0,
+      },
+      {
+        id: "ch-d",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-delta",
+        guildName: "Delta New Guild",
+        guildPosition: 4,
+        position: 0,
+      },
+    ])
+    await refreshChannel("discord")
+
+    const remounted = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+
+    await waitFor(() => {
+      // Saved order persists: renamed Gamma stays first, Alpha second (Beta gone cleanly),
+      // and new Delta appends at the end.
+      expect(getServerIds(remounted)).toEqual([
+        "guild-gamma",
+        "guild-alpha",
+        "guild-delta",
+      ])
+      expect(remounted.getByText("Renamed Gamma")).toBeTruthy()
+    })
+
+    // 5. While search filtering is active, drag-and-drop and context-menu server
+    // reordering are disabled so a filtered subset cannot corrupt the global order.
+    const searchInput = remounted.getByRole("searchbox")
+    await fireEvent.input(searchInput, { target: { value: "Guild" } })
+    await waitFor(() => {
+      // Matches Alpha Guild and Delta New Guild (hides Renamed Gamma).
+      expect(getServerIds(remounted)).toEqual(["guild-alpha", "guild-delta"])
+    })
+
+    const filteredDeltaHeader = remounted
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-delta"] .ditto-discord-server-header'
+      )!
+    expect(filteredDeltaHeader.getAttribute("draggable")).toBe("false")
+    await fireEvent.contextMenu(filteredDeltaHeader, {
+      clientX: 80,
+      clientY: 140,
+    })
+    expect(screen.queryByRole("menuitem", { name: "Move up" })).toBeNull()
+
+    // Even if a drop event fires while search is active, it must not mutate the order.
+    const filteredAlphaServer = remounted
+      .getByTestId("discord-servers-section")
+      .querySelector(
+        '.ditto-discord-server[data-discord-guild-id="guild-alpha"]'
+      )!
+    const staleDragData: Record<string, string> = {
+      "application/x-ditto-discord-server": JSON.stringify({
+        serverKey: "99999999::guild-delta",
+      }),
+    }
+    await fireEvent.drop(filteredAlphaServer, {
+      clientY: 105,
+      dataTransfer: {
+        types: ["application/x-ditto-discord-server"],
+        getData: (type: string) => staleDragData[type] ?? "",
+      },
+    })
+
+    // Clear search and confirm global saved order is untouched.
+    await fireEvent.input(searchInput, { target: { value: "" } })
+    await waitFor(() => {
+      expect(getServerIds(remounted)).toEqual([
+        "guild-gamma",
+        "guild-alpha",
+        "guild-delta",
+      ])
+    })
+  })
+
+  it("caps Direct Messages by default, supports collapsing/expanding DMs and Servers, and keeps active DMs and search results visible", async () => {
+    const manyConversations: LocalConversation[] = [
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        id: `10000001${String(idx).padStart(2, "0")}`,
+        title: `DM Contact ${idx + 1}`,
+        kind: "direct",
+        lastMessageId: String(9000 - idx),
+        hasUnread: idx === 0 || idx === 1,
+        mentionCount: idx === 0 ? 3 : 0,
+      })),
+      {
+        id: "2000000101",
+        title: "announcements",
+        kind: "announcement",
+        guildId: "3000000101",
+        guildName: "Guild Alpha",
+        guildPosition: 1,
+        categoryId: "4000000101",
+        categoryName: "Information",
+        categoryPosition: 1,
+        position: 0,
+        hasUnread: true,
+      },
+      {
+        id: "2000000102",
+        title: "general",
+        kind: "channel",
+        guildId: "3000000101",
+        guildName: "Guild Alpha",
+        guildPosition: 1,
+        categoryId: "4000000101",
+        categoryName: "Information",
+        categoryPosition: 1,
+        position: 1,
+      },
+    ]
+    channelConversations.mockResolvedValue(manyConversations)
+    await refreshChannel("discord")
+
+    const view = render(() => <LocalChatRows provider="discord" />)
+
+    await waitFor(() => {
+      expect(view.getByText("DM Contact 1")).toBeTruthy()
+      expect(view.getByText("Guild Alpha")).toBeTruthy()
+    })
+
+    // Direct Messages is capped at 6 items by default so Servers stay visible.
+    expect(view.getByText("DM Contact 6")).toBeTruthy()
+    expect(view.queryByText("DM Contact 7")).toBeNull()
+    expect(view.getByTestId("discord-dm-show-more").textContent).toContain(
+      "6 more"
+    )
+
+    // Expanding shows the remaining DMs and offers a Show fewer control.
+    await fireEvent.click(view.getByTestId("discord-dm-show-more"))
+    expect(view.getByText("DM Contact 12")).toBeTruthy()
+    expect(view.getByTestId("discord-dm-show-less")).toBeTruthy()
+    await fireEvent.click(view.getByTestId("discord-dm-show-less"))
+    expect(view.queryByText("DM Contact 7")).toBeNull()
+
+    // Selecting a DM beyond the cap keeps it visible even when capped.
+    setLocalSelection({
+      service: "discord",
+      conversation: manyConversations[10],
+    })
+    await waitFor(() => {
+      expect(view.getByText("DM Contact 11")).toBeTruthy()
+    })
+    clearLocalSelection()
+
+    // Collapsing Direct Messages hides DM rows and surfaces the collapsed unread mention badge.
+    const dmToggle = view.getByTestId("discord-dm-section-toggle")
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("true")
+    expect(dmToggle.getAttribute("aria-controls")).toBe("ditto-discord-dm-body")
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("false")
+    expect(dmToggle.getAttribute("aria-controls")).toBeNull()
+    expect(view.queryByText("DM Contact 1")).toBeNull()
+    expect(view.getByLabelText("3 unread DM mentions")).toBeTruthy()
+    // Guild Alpha remains immediately visible.
+    expect(view.getByText("Guild Alpha")).toBeTruthy()
+
+    // Search temporarily expands DMs and finds items beyond the initial cap; Clear resets.
+    const search = view.getByLabelText(
+      "Search Discord servers, channels, and DMs"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "Contact 12" } })
+    expect(view.getByText("DM Contact 12")).toBeTruthy()
+    expect(view.queryByText("Guild Alpha")).toBeNull()
+
+    await fireEvent.click(view.getByLabelText("Clear Discord search"))
+    expect(search.value).toBe("")
+    // After clearing search, DM section returns to its collapsed state.
+    expect(view.queryByText("DM Contact 1")).toBeNull()
+
+    // Re-expanding Direct Messages restores capped rows.
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("true")
+    expect(view.getByText("DM Contact 1")).toBeTruthy()
+
+    // Clicking the DM section toggle while the New DM picker is open closes the picker and collapses immediately.
+    await fireEvent.click(view.getByLabelText("Start a Discord direct message"))
+    await waitFor(() => {
+      expect(view.getByLabelText("Find a Discord contact")).toBeTruthy()
+    })
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("false")
+    expect(view.queryByLabelText("Find a Discord contact")).toBeNull()
+    expect(view.queryByText("DM Contact 1")).toBeNull()
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("true")
+    expect(view.getByText("DM Contact 1")).toBeTruthy()
+
+    // Collapsing a category hides read channels while keeping unread channels visible (Discord native).
+    const categoryToggle = view.getByRole("button", { name: "Information" })
+    expect(view.getByText("general")).toBeTruthy()
+    await fireEvent.click(categoryToggle)
+    expect(view.queryByText("general")).toBeNull()
+    expect(view.getByText("announcements")).toBeTruthy()
+
+    // Collapsing Servers section hides servers and shows unread dot on the header.
+    const serversToggle = view.getByTestId("discord-servers-section-toggle")
+    expect(serversToggle.getAttribute("aria-controls")).toBe(
+      "ditto-discord-servers-body"
+    )
+    await fireEvent.click(serversToggle)
+    expect(serversToggle.getAttribute("aria-expanded")).toBe("false")
+    expect(serversToggle.getAttribute("aria-controls")).toBeNull()
+    expect(view.queryByText("Guild Alpha")).toBeNull()
+    expect(view.getByLabelText("Unread server channels")).toBeTruthy()
+
+    // Zero-match search shows a Clear search action that resets the query.
+    await fireEvent.input(search, { target: { value: "no-such-channel-xyz" } })
+    expect(
+      view.getByText('No Discord channels or DMs match "no-such-channel-xyz".')
+    ).toBeTruthy()
+    await fireEvent.click(view.getByRole("button", { name: "Clear search" }))
+    expect(search.value).toBe("")
+  })
+
+  it("renders a Discord loading skeleton while fetching and a helpful empty state when connected with zero conversations", async () => {
+    // Clear any cached rows from prior tests so the cold loading state is exercised.
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("discord")
+
+    let resolveRows!: (rows: LocalConversation[]) => void
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveRows = resolve
+        })
+    )
+
+    const flight = refreshChannel("discord")
+    const view = render(() => <LocalChatRows provider="discord" />)
+
+    await waitFor(() => {
+      expect(view.getByTestId("discord-sidebar-loading")).toBeTruthy()
+    })
+
+    resolveRows([])
+    await flight
+
+    await waitFor(() => {
+      expect(view.queryByTestId("discord-sidebar-loading")).toBeNull()
+      expect(view.getByTestId("discord-sidebar-empty")).toBeTruthy()
+      expect(view.getByText("No servers or DMs yet")).toBeTruthy()
+    })
+
+    // Clicking New DM from the empty state opens the DM picker.
+    await fireEvent.click(view.getByLabelText("Start a Discord direct message"))
+    await waitFor(() => {
+      expect(view.getByLabelText("Find a Discord contact")).toBeTruthy()
+    })
+  })
+
+  it("keeps the directory visible while cloud Ditto Bot sessions are still loading with empty local rows", async () => {
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("discord")
+
+    const view = render(() => (
+      <LocalChatRows
+        provider="discord"
+        hasCloudBot
+        botLoading
+        botSessions={[]}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Loading Ditto Bot chats…")).toBeTruthy()
+    })
+    expect(view.queryByTestId("discord-sidebar-empty")).toBeNull()
+  })
+
+  it("expands DM search results beyond 50 when clicking Show more DMs during search", async () => {
+    const manyDms: LocalConversation[] = Array.from({ length: 55 }, (_, i) => ({
+      id: `10000002${String(i).padStart(2, "0")}`,
+      title: `Searchable DM ${String(i + 1).padStart(2, "0")}`,
+      kind: "direct",
+      lastMessageId: String(9900 - i),
+    }))
+    channelConversations.mockResolvedValue(manyDms)
+    await refreshChannel("discord")
+
+    const view = render(() => <LocalChatRows provider="discord" />)
+    const search = (await view.findByLabelText(
+      "Search Discord servers, channels, and DMs"
+    )) as HTMLInputElement
+
+    // Keep a selected DM beyond the 50-item search cap visible while capped.
+    setLocalSelection({
+      service: "discord",
+      conversation: manyDms[53],
+    })
+
+    await fireEvent.input(search, { target: { value: "Searchable DM" } })
+    expect(view.getByText("Searchable DM 50")).toBeTruthy()
+    expect(view.getByText("Searchable DM 54")).toBeTruthy()
+    expect(view.queryByText("Searchable DM 55")).toBeNull()
+    expect(view.getByTestId("discord-dm-show-more").textContent).toContain(
+      "4 more"
+    )
+
+    await fireEvent.click(view.getByTestId("discord-dm-show-more"))
+    expect(view.getByText("Searchable DM 55")).toBeTruthy()
+    expect(view.queryByTestId("discord-dm-show-more")).toBeNull()
+
+    clearLocalSelection()
+    // Clearing search returns to the normal 6-DM cap without carrying over the search expansion.
+    await fireEvent.click(view.getByLabelText("Clear Discord search"))
+    expect(view.getByText("Searchable DM 06")).toBeTruthy()
+    expect(view.queryByText("Searchable DM 07")).toBeNull()
+  })
+})
+
+describe("Google Messages unified sidebar list", () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    setTestFlags({})
+    clearLocalSelection()
+    vi.clearAllMocks()
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "99999999", displayName: "Me", handle: "me" },
+    })
+    channelConversations.mockResolvedValue(mockConversations)
+  })
+
+  it("folds cloud Google Messages chats into the main conversation list without a Cloud history section", async () => {
+    const localRows: LocalConversation[] = [
+      {
+        id: "gm-local-new",
+        title: "Alex Rivera",
+        kind: "direct",
+        latestMessageAt: "2026-12-03T12:00:00Z",
+      },
+      {
+        id: "gm-local-old",
+        title: "Sam Taylor",
+        kind: "direct",
+        latestMessageAt: "2026-12-01T08:00:00Z",
+      },
+      {
+        id: "gm-archived-1",
+        title: "Promo Shortcode",
+        kind: "direct",
+        archived: true,
+        latestMessageAt: "2026-12-03T13:00:00Z",
+      },
+    ]
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-user", displayName: "Me" },
+    })
+    channelConversations.mockResolvedValue(localRows)
+    await refreshChannel("googlemessages")
+
+    const cloudSessions: Session[] = [
+      {
+        id: "cloud-thread-mid",
+        type: "external",
+        title: "(555) 010-2020",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-02T10:00:00Z",
+        updatedAt: "2026-12-02T10:00:00Z",
+        lastActivityAt: "2026-12-02T10:00:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-cloud-only" },
+      },
+      {
+        id: "cloud-thread-dup-active",
+        type: "external",
+        title: "Alex Rivera Duplicate",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-03T11:00:00Z",
+        updatedAt: "2026-12-03T11:00:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-local-new" },
+      },
+      {
+        id: "cloud-thread-dup-archived",
+        type: "external",
+        title: "Promo Duplicate",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-03T11:30:00Z",
+        updatedAt: "2026-12-03T11:30:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-archived-1" },
+      },
+    ]
+
+    const onOpenBotSession = vi.fn()
+    const onLoadMoreBotSessions = vi.fn()
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={cloudSessions}
+        botHasMore
+        onLoadMoreBotSessions={onLoadMoreBotSessions}
+        activeBotThreadId="cloud-thread-mid"
+        onOpenBotSession={onOpenBotSession}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Alex Rivera")).toBeTruthy()
+      expect(view.getByText("(555) 010-2020")).toBeTruthy()
+      expect(view.getByText("Sam Taylor")).toBeTruthy()
+    })
+
+    // No separate Cloud history section or "Show more cloud chats" button.
+    expect(view.queryByText(/Cloud history/i)).toBeNull()
+    expect(view.queryByText(/Show more cloud chats/i)).toBeNull()
+
+    // Duplicate cloud sessions matching active or archived local rows are excluded.
+    expect(view.queryByText("Alex Rivera Duplicate")).toBeNull()
+    expect(view.queryByText("Promo Duplicate")).toBeNull()
+
+    // Main list is chronologically ordered in a single list before Archived (1).
+    const rowTitles = Array.from(
+      view.container.querySelectorAll(".ditto-discord-row-title")
+    ).map((el) => el.textContent)
+    expect(rowTitles).toEqual(["Alex Rivera", "(555) 010-2020", "Sam Taylor"])
+
+    const archivedToggle = view.getByRole("button", { name: "Archived (1)" })
+    const cloudBtn = view
+      .getByText("(555) 010-2020")
+      .closest("button") as HTMLButtonElement
+    expect(
+      cloudBtn.compareDocumentPosition(archivedToggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // Selected cloud chat reflects active selection and opens via onOpenBotSession.
+    expect(cloudBtn.getAttribute("aria-current")).toBe("page")
+    expect(cloudBtn.closest(".studio-recent-row")?.className).toContain(
+      "is-selected"
+    )
+    await fireEvent.click(cloudBtn)
+    expect(onOpenBotSession).toHaveBeenCalledWith(cloudSessions[0])
+
+    // Single "Show more chats" button loads additional cloud pages when botHasMore is true.
+    const showMoreBtn = view.getByRole("button", { name: "Show more chats" })
+    expect(
+      showMoreBtn.compareDocumentPosition(archivedToggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await fireEvent.click(showMoreBtn)
+    expect(onLoadMoreBotSessions).toHaveBeenCalledTimes(1)
+
+    // Unified search filters both local and cloud chats in the single list while preserving DOM identity for unchanged rows.
+    const cloudBtnBeforeSearch = cloudBtn
+    const search = view.getByLabelText(
+      "Search Google Messages chats"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "010-2020" } })
+    expect(view.getByText("(555) 010-2020")).toBeTruthy()
+    expect(view.getByText("(555) 010-2020").closest("button")).toBe(
+      cloudBtnBeforeSearch
+    )
+    expect(view.queryByText("Alex Rivera")).toBeNull()
+    expect(view.queryByText("Sam Taylor")).toBeNull()
+  })
+
+  it("suppresses cloud chats and Show more chats while initial local Google Messages rows are still loading", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-user", displayName: "Me" },
+    })
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("googlemessages")
+
+    let resolveRows!: (rows: LocalConversation[]) => void
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveRows = resolve
+        })
+    )
+
+    const flight = refreshChannel("googlemessages")
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={[
+          {
+            id: "cloud-thread-1",
+            type: "external",
+            title: "(555) 010-9999",
+            status: "active",
+            pinned: false,
+            createdAt: "2026-12-02T10:00:00Z",
+            updatedAt: "2026-12-02T10:00:00Z",
+            metadata: { provider: "googlemessages", threadId: "gm-cloud-1" },
+          },
+        ]}
+        botHasMore
+        onLoadMoreBotSessions={vi.fn()}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Checking local chats…")).toBeTruthy()
+    })
+    expect(view.queryByText("(555) 010-9999")).toBeNull()
+    expect(view.queryByRole("button", { name: "Show more chats" })).toBeNull()
+
+    resolveRows([])
+    await flight
+
+    await waitFor(() => {
+      expect(view.getByText("(555) 010-9999")).toBeTruthy()
+      expect(view.getByRole("button", { name: "Show more chats" })).toBeTruthy()
+    })
+  })
+
+  it("derives disconnected setup privacy mode from sync status and hides setup privacy claims when connected with no selection", async () => {
+    const channelsBridge = (
+      window as { dittoDesktop?: { channels?: Record<string, unknown> } }
+    ).dittoDesktop?.channels
+    const prevChatSyncStatus = channelsBridge?.chatSyncStatus
+    const prevChatSyncPrepare = channelsBridge?.chatSyncPrepare
+    const prevChatSyncSelect = channelsBridge?.chatSyncSelect
+    const prevChatSyncRegistered = channelsBridge?.chatSyncRegistered
+    const prevChatSyncAck = channelsBridge?.chatSyncAck
+    const prevChatSyncPaused = channelsBridge?.chatSyncPaused
+    const prevChatSyncFailed = channelsBridge?.chatSyncFailed
+    const chatSyncStatus = vi.fn().mockResolvedValue([
+      {
+        key: "k-gm-enrolled",
+        provider: "googlemessages",
+        accountId: "gm-1",
+        syncMode: "account",
+        accountEnabled: true,
+        excludedChatIds: [],
+        catalogCount: 4,
+        chats: [],
+        error: "",
+        lastSynced: "2026-12-04T20:00:00Z",
+        queued: false,
+      },
+    ])
+    if (channelsBridge) {
+      channelsBridge.chatSyncStatus = chatSyncStatus
+      channelsBridge.chatSyncPrepare = vi.fn().mockResolvedValue(null)
+      channelsBridge.chatSyncSelect = vi.fn().mockResolvedValue([])
+      channelsBridge.chatSyncRegistered = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncAck = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncPaused = vi.fn().mockResolvedValue(undefined)
+      channelsBridge.chatSyncFailed = vi.fn().mockResolvedValue(undefined)
+    }
+    try {
+      channelStatus.mockResolvedValue({
+        connected: false,
+        configured: true,
+        loginPending: false,
+        detail: "Sign in with Google to connect Google Messages locally.",
+      })
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const fakeUser = { uid: "u-gm-enrolled", getIdToken: async () => "tok" }
+
+      // 1) Enrolled account while disconnected must show cloud-vault, not on-demand.
+      const enrolled = render(() => (
+        <>
+          <DesktopChatSync user={() => fakeUser as never} />
+          <LocalChatSurface surface={DummySurface} />
+        </>
+      ))
+      await waitFor(() => {
+        expect(
+          enrolled
+            .getByTestId("local-channel-data-flow-contract")
+            .getAttribute("data-mode")
+        ).toBe("cloud-vault")
+        expect(
+          enrolled
+            .getByTestId("privacy-mode-cloud-vault")
+            .getAttribute("data-active")
+        ).toBe("true")
+      })
+      cleanup()
+
+      // 2) Non-enrolled account while disconnected shows on-demand.
+      chatSyncStatus.mockResolvedValue([
+        {
+          key: "k-gm-off",
+          provider: "googlemessages",
+          accountId: "gm-1",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ])
+      const offUser = { uid: "u-gm-off", getIdToken: async () => "tok" }
+      const notEnrolled = render(() => (
+        <>
+          <DesktopChatSync user={() => offUser as never} />
+          <LocalChatSurface surface={DummySurface} />
+        </>
+      ))
+      await waitFor(() => {
+        expect(
+          notEnrolled
+            .getByTestId("local-channel-data-flow-contract")
+            .getAttribute("data-mode")
+        ).toBe("on-demand")
+        expect(
+          notEnrolled
+            .getByTestId("privacy-mode-on-demand")
+            .getAttribute("data-active")
+        ).toBe("true")
+      })
+      cleanup()
+
+      // 3) Connected account with no selected conversation hides the disconnected setup privacy block.
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        user: { id: "gm-1", displayName: "Me" },
+      })
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const connectedEmpty = render(() => (
+        <LocalChatSurface surface={DummySurface} />
+      ))
+      await waitFor(() => {
+        expect(
+          connectedEmpty.container.querySelector(".ditto-local-privacy-section")
+        ).toBeNull()
+        const contracts = connectedEmpty.getAllByTestId(
+          "local-channel-data-flow-contract"
+        )
+        expect(contracts).toHaveLength(1)
+        expect(contracts[0].className).toContain(
+          "ditto-local-data-flow--compact"
+        )
+      })
+    } finally {
+      if (channelsBridge) {
+        channelsBridge.chatSyncStatus = prevChatSyncStatus
+        channelsBridge.chatSyncPrepare = prevChatSyncPrepare
+        channelsBridge.chatSyncSelect = prevChatSyncSelect
+        channelsBridge.chatSyncRegistered = prevChatSyncRegistered
+        channelsBridge.chatSyncAck = prevChatSyncAck
+        channelsBridge.chatSyncPaused = prevChatSyncPaused
+        channelsBridge.chatSyncFailed = prevChatSyncFailed
+      }
+    }
+  })
+
+  it("renders pre-hydrated Google Messages chats immediately through lazy-local-chats after preloadLocalChats", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-acct-1", displayName: "user@example.com" },
+    })
+    channelConversations.mockResolvedValue([
+      {
+        id: "conv-omar",
+        accountId: "gm-acct-1",
+        title: "Omar",
+        kind: "direct",
+        latestMessageAt: "2026-12-05T01:30:00.000Z",
+      },
+    ])
+    const { LocalChatRows: LazyLocalChatRows, preloadLocalChats } =
+      await import("./lazy-local-chats")
+    await Promise.all([refreshChannel("googlemessages"), preloadLocalChats()])
+
+    const view = render(() => (
+      <LazyLocalChatRows provider="googlemessages" showSetup />
+    ))
+    expect(view.getByText("Omar")).toBeTruthy()
+    expect(view.queryByText("Checking local chats…")).toBeNull()
+  })
+
+  it("clears loading and runs queued refreshes on the replacement bridge when the bridge swaps mid-flight", async () => {
+    const prevDesktop = window.dittoDesktop
+    try {
+      let resolveOldStatus!: (value: unknown) => void
+      const oldBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveOldStatus = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: oldBridge as never,
+      }
+
+      // Case 1: queued refresh on bridge swap must run against the new bridge.
+      const firstFlight = refreshChannel("googlemessages")
+      const queuedFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      const newBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn().mockResolvedValue({
+          connected: true,
+          configured: true,
+          user: { id: "gm-new", displayName: "new@example.com" },
+        }),
+        channelConversations: vi.fn().mockResolvedValue([
+          {
+            id: "conv-new",
+            accountId: "gm-new",
+            title: "Swapped Chat",
+            kind: "direct",
+          },
+        ]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: newBridge as never,
+      }
+
+      resolveOldStatus({ connected: false })
+      await Promise.all([firstFlight, queuedFlight])
+
+      await waitFor(() => {
+        expect(newBridge.channelStatus).toHaveBeenCalledWith("googlemessages")
+        expect(newBridge.channelConversations).toHaveBeenCalledWith(
+          "googlemessages"
+        )
+        expect(channels().googlemessages?.loading).toBe(false)
+        expect(channels().googlemessages?.rows.map((r) => r.title)).toEqual([
+          "Swapped Chat",
+        ])
+      })
+
+      // Case 2: bridge swap without a queued or replacement refresh still clears loading,
+      // and a stale flight never clears a newer bridge flight's loading flag.
+      let resolveStale!: (value: unknown) => void
+      const staleBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveStale = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: staleBridge as never,
+      }
+      const staleFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      let resolveReplacement!: (value: unknown) => void
+      const replacementBridge = {
+        ...prevDesktop!.channels,
+        channelStatus: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveReplacement = resolve
+            })
+        ),
+        channelConversations: vi.fn().mockResolvedValue([]),
+      }
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: replacementBridge as never,
+      }
+      const replacementFlight = refreshChannel("googlemessages")
+      flush()
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      resolveStale({ connected: false })
+      await staleFlight
+      flush()
+      // Stale flight must not clear the newer bridge's loading state.
+      expect(channels().googlemessages?.loading).toBe(true)
+
+      // Swapping bridge away with no newer flight clears loading once replacement finishes.
+      window.dittoDesktop = {
+        ...prevDesktop!,
+        channels: {
+          ...prevDesktop!.channels,
+          channelStatus: vi.fn().mockResolvedValue({ connected: false }),
+          channelConversations: vi.fn().mockResolvedValue([]),
+        } as never,
+      }
+      resolveReplacement({ connected: false })
+      await replacementFlight
+      flush()
+      expect(channels().googlemessages?.loading).toBe(false)
+    } finally {
+      window.dittoDesktop = prevDesktop
+    }
+  })
+
+  it("shows reconnect state only for an invalidated Google Messages session while keeping Discord connected", async () => {
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: false,
+          configured: true,
+          loginPending: false,
+          reconnectRequired: true,
+          reconnectReason: "decryption_failed",
+          detail:
+            "Your saved Google Messages session could not be unlocked after this update. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected.",
+        },
+        rows: [],
+      },
+      discord: {
+        status: {
+          connected: true,
+          configured: true,
+          user: { id: "d-1", displayName: "Discord User", handle: "duser" },
+        },
+        rows: mockConversations,
+      },
+    })
+    setLocalSelection({ service: "googlemessages" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const view = render(() => (
+      <div>
+        <LocalChatRows provider="googlemessages" />
+        <LocalChatRows provider="discord" />
+        <LocalChatSurface surface={DummySurface} />
+      </div>
+    ))
+    flush()
+
+    // Google Messages sidebar & setup surface explicit reconnect state.
+    const gmDisconnected = view.getByTestId(
+      "googlemessages-sidebar-disconnected"
+    )
+    expect(gmDisconnected.getAttribute("data-reconnect-required")).toBe("true")
+    expect(gmDisconnected.textContent).toContain("Reconnect Google Messages")
+
+    const reconnectNotice = view.getByTestId("local-session-reconnect-notice")
+    expect(reconnectNotice.textContent).toContain("Reconnect Google Messages")
+    expect(reconnectNotice.textContent).toContain(
+      "Other connected chat apps are unaffected."
+    )
+    expect(
+      view.getByRole("button", { name: "Reconnect with Google" })
+    ).toBeTruthy()
+    expect(view.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+
+    // Sibling Discord stays connected and unaffected.
+    const discordHeader = view.getByTestId("discord-sidebar-header")
+    expect(discordHeader.textContent).toContain("Discord User · Connected")
+    expect(discordHeader.textContent).not.toContain("Reconnect Discord")
   })
 })

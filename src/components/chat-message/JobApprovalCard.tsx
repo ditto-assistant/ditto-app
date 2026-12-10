@@ -30,9 +30,12 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  hydratedCardState,
+  isCardHydrated,
+  jobApprovalCardKey,
+} from "@/lib/chatCardState"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
-import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -52,6 +55,10 @@ import {
   selectedHarnessForJob,
 } from "@/lib/harnessSetupFlow"
 import { useCardOutcome } from "./cardOutcome"
+import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -137,13 +144,20 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   }
   const canMutateScope = () => scopeReady() && activeGraph().canWrite === true
 
-  // Self-heal from live status when this card was left actionable: if the job
-  // was approved/cancelled elsewhere (jobs pane, another device) since this
-  // history loaded, reflect that instead of showing a stale Approve button.
-  const live = useAgentJobDetail(() =>
-    props.proposal.status === "awaiting_approval" && scopeReady()
-      ? props.proposal.jobId
-      : undefined
+  // Hydrate status from history/WS `cardStates` with zero GET polling. Keep the
+  // one-shot non-polling detail fetch enabled for unhydrated cards and for
+  // hydrated cards still `awaiting_approval` so `isStale` detects prompt edits.
+  const hydrated = () =>
+    hydratedCardState(user()?.uid, jobApprovalCardKey(props.proposal.jobId))
+  const live = useAgentJobDetail(
+    () =>
+      props.proposal.status === "awaiting_approval" &&
+      scopeReady() &&
+      (!isCardHydrated(user()?.uid, jobApprovalCardKey(props.proposal.jobId)) ||
+        hydrated()?.status === "awaiting_approval")
+        ? props.proposal.jobId
+        : undefined,
+    { poll: false }
   )
   // Optimistic override for the in-flight click; null = derive from server.
   const [override, setOverride] = createSignal<CardState | null>(null)
@@ -162,14 +176,11 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       harnessOption(props.proposal.harness).id
     )
   )
-  // BYO harnesses are gated behind multi_harness (#1962). When off, the backend
-  // forces every job to Ditto Code, so the picker is hidden and the card never
-  // offers a harness choice — the job simply runs on the free default.
-  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
   // All configured+enabled key providers, to gate BYO harness options.
   const keys = useUserKeyStorage()
   const enabledProviders = createMemo(() => {
-    if (keys.isPending) return new Set<string>()
+    if (keys.isPending || (keys.isError && !keys.isRefetchError))
+      return new Set<string>()
     const set = new Set<string>()
     for (const k of keys.data?.keys ?? []) {
       if (k.configured && k.enabled) set.add(k.provider)
@@ -180,13 +191,25 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
+  const liveJobData = () =>
+    live.isPending || (live.isError && !live.isRefetchError)
+      ? undefined
+      : live.data
+  // Shared status-selection rule so `isDispatched` and `local` stay consistent:
+  // a fresher decided live status supersedes a stale hydrated `awaiting_approval`.
+  const resolvedJobStatus = () => {
+    const liveStatus = liveJobData()?.status
+    const hydratedStatus = hydrated()?.status
+    if (liveStatus && liveStatus !== "awaiting_approval") return liveStatus
+    return hydratedStatus ?? liveStatus
+  }
   // Whether this job has been dispatched (approved), so the live row is
-  // authoritative. Reads the optimistic override + live status directly (not the
-  // `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
+  // authoritative. Reads the optimistic override + resolved status directly
+  // (not the `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
   const isDispatched = createMemo(() => {
     const o = override()
     if (o === "applied" || o === "applying") return true
-    const s = live.isPending ? undefined : live.data?.status
+    const s = resolvedJobStatus()
     return !!s && s !== "awaiting_approval"
   })
   // The harness the job will actually run with.
@@ -197,7 +220,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   //     an approve-time override, incl. one made on another device).
   const effectiveHarness = createMemo(() => {
     if (!isDispatched()) return harness()
-    return (live.isPending ? undefined : live.data?.harness) || harness()
+    return liveJobData()?.harness || harness()
   })
   // The "billing:" line: a BYO harness bills the user's own connected account,
   // so the platform billingMode (e.g. ditto_tokens) is misleading — show the
@@ -230,7 +253,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
     // back to the envelope status (what an awaiting card yields anyway) until
     // the live fetch lands avoids that.
-    const liveStatus = live.isPending ? undefined : live.data?.status
+    const liveStatus = resolvedJobStatus()
     const serverState = statusToCardState(liveStatus ?? props.proposal.status)
     const o = override()
     // Optimistic post-click states win for instant feedback; but a sticky
@@ -250,15 +273,14 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   // the card is still actionable (a decided card can't be mis-approved).
   const isStale = createMemo(() => {
     if (local() !== "pending") return false
-    if (live.isPending) return false
-    const liveJob = live.data
+    const liveJob = liveJobData()
     if (!liveJob || liveJob.status !== "awaiting_approval") return false
     return liveJob.prompt.trim() !== props.proposal.prompt.trim()
   })
   // Prefer the live (latest) prompt when the card is stale so what the user reads
   // and approves matches what will actually run (approve targets the job by id).
   const latestPrompt = createMemo(() =>
-    isStale() && !live.isPending ? (live.data?.prompt ?? "") : ""
+    isStale() ? (liveJobData()?.prompt ?? "") : ""
   )
 
   const promptPreview = createMemo(() => {
@@ -390,129 +412,27 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     }
   }
 
-  return (
-    <div class="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
-      <div class="flex items-start gap-2 p-3">
-        <Show
-          when={isDocx()}
-          fallback={
-            <Terminal
-              size={16}
-              class="mt-0.5 text-amber-600 dark:text-amber-400"
-            />
-          }
-        >
-          <FileText
-            size={16}
-            class="mt-0.5 text-amber-600 dark:text-amber-400"
-          />
-        </Show>
-        <div class="min-w-0 flex-1 text-left">
-          <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
-            <Show
-              when={local() === "applied"}
-              fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
-            >
-              <Show when={isDocx()} fallback={<T>Agent dispatched</T>}>
-                <Switch fallback={<T>Document queued</T>}>
-                  <Match when={docxStatus() === "completed"}>
-                    <T>Document ready</T>
-                  </Match>
-                  <Match when={docxStatus() === "failed"}>
-                    <T>Document failed</T>
-                  </Match>
-                  <Match when={docxStatus() === "cancelled"}>
-                    <T>Document cancelled</T>
-                  </Match>
-                </Switch>
-              </Show>
-            </Show>
-          </div>
-          <div class="text-xs text-muted-foreground">
-            <Show
-              when={local() === "applied"}
-              fallback={
-                isDocx() ? (
-                  <T>
-                    Design, compile, render, and visually inspect a real DOCX
-                  </T>
-                ) : (
-                  t(
-                    msg("{{label}} coding harness — review and approve to run"),
-                    {
-                      label: harnessOption(harness()).label,
-                    }
-                  )
-                )
-              }
-            >
-              {isDocx() ? (
-                <Switch
-                  fallback={
-                    <T>DOCX Studio is building and checking this document</T>
-                  }
-                >
-                  <Match when={docxStatus() === "completed"}>
-                    <T>DOCX Studio built and checked this document</T>
-                  </Match>
-                  <Match when={docxStatus() === "failed"}>
-                    <T>Open the task to see what went wrong</T>
-                  </Match>
-                  <Match when={docxStatus() === "cancelled"}>
-                    <T>This document was stopped before it finished</T>
-                  </Match>
-                </Switch>
-              ) : (
-                t(msg("{{label}} is working on this task"), {
-                  label: harnessOption(effectiveHarness()).label,
-                })
-              )}
-            </Show>
-          </div>
-        </div>
-        <Show when={isStale()}>
-          <span
-            class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
-            title={t(
-              msg(
-                "These instructions were updated after this card. The task below shows the latest version."
-              )
-            )}
-          >
-            <AlertTriangle size={11} />
-            <T>Updated</T>
-          </span>
-        </Show>
-        <Show when={local() === "applied" && !docxEnded()}>
-          <Check size={16} class="text-green-600 dark:text-green-400" />
-        </Show>
-      </div>
+  const canCollapse = createMemo(() => local() === "cancelled")
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => props.proposal.jobId
+  )
 
-      <div class="border-t border-amber-100 px-3 py-2 dark:border-amber-900">
-        <div class="flex items-center gap-1.5">
-          <div class="text-xs font-medium text-muted-foreground">
-            <T>Task</T>
-          </div>
-          <Show when={isStale()}>
-            <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
-              · <T>latest</T>
-            </span>
-          </Show>
-        </div>
-        <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground">
-          {promptPreview()}
-        </p>
-        <Show when={isStale()}>
-          <p class="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-            <T>
-              The instructions for this task were updated after this card was
-              posted. You&apos;re approving the latest version shown above.
-            </T>
-          </p>
-        </Show>
+  const decidedView = () => (
+    <DecidedApprovalShell
+      expanded={collapse.expanded}
+      onToggle={collapse.toggle}
+      icon={<X size={16} class="text-muted-foreground" aria-hidden="true" />}
+      title={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
+      outcome={<T>Dismissed</T>}
+    >
+      <div class="text-xs font-medium text-muted-foreground">
+        <T>Task</T>
       </div>
-
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-100 px-3 py-2 text-[11px] text-muted-foreground dark:border-amber-900">
+      <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground">
+        {promptPreview()}
+      </p>
+      <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
         <Show when={props.proposal.repoUrl}>
           <span>
             <T>repo:</T>{" "}
@@ -521,12 +441,188 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </span>
           </span>
         </Show>
-        {/* DOCX Studio jobs show a fixed pipeline; agent (code) jobs show the
-            execution-harness dropdown so the user can switch before approving. */}
+        <Show when={!isDocx()}>
+          <span>
+            <T>harness:</T>{" "}
+            <span class="font-mono text-foreground">
+              {harnessOption(effectiveHarness()).label}
+            </span>
+          </span>
+        </Show>
+        <Show when={isDocx()}>
+          <span>
+            <T>pipeline:</T>{" "}
+            <span class="font-mono text-foreground">{agentLabel()}</span>
+          </span>
+        </Show>
         <Show
-          when={isDocx()}
-          fallback={
-            <Show when={multiHarness()}>
+          when={
+            props.proposal.model &&
+            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
+          }
+        >
+          <span>
+            <T>model:</T>{" "}
+            <span class="font-mono text-foreground">
+              {props.proposal.model}
+            </span>
+          </span>
+        </Show>
+        <span>
+          <T>timeout:</T>{" "}
+          <span class="font-mono text-foreground">
+            {formatTimeout(props.proposal.timeoutSeconds)}
+          </span>
+        </span>
+        <Show when={billingText()}>
+          <span>
+            <T>billing:</T>{" "}
+            <span class="font-mono text-foreground">{billingText()}</span>
+          </span>
+        </Show>
+      </div>
+    </DecidedApprovalShell>
+  )
+
+  return (
+    <Show when={!collapse.collapsible()} fallback={decidedView()}>
+      <div class="not-prose w-full min-w-0 max-w-full overflow-hidden rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
+        <div class="flex min-w-0 items-start gap-2 p-3">
+          <Show
+            when={isDocx()}
+            fallback={
+              <Terminal
+                size={16}
+                class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+              />
+            }
+          >
+            <FileText
+              size={16}
+              class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+            />
+          </Show>
+          <div class="min-w-0 flex-1 text-left">
+            <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
+              <Show
+                when={local() === "applied"}
+                fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
+              >
+                <Show when={isDocx()} fallback={<T>Agent dispatched</T>}>
+                  <Switch fallback={<T>Document queued</T>}>
+                    <Match when={docxStatus() === "completed"}>
+                      <T>Document ready</T>
+                    </Match>
+                    <Match when={docxStatus() === "failed"}>
+                      <T>Document failed</T>
+                    </Match>
+                    <Match when={docxStatus() === "cancelled"}>
+                      <T>Document cancelled</T>
+                    </Match>
+                  </Switch>
+                </Show>
+              </Show>
+            </div>
+            <div class="text-xs text-muted-foreground">
+              <Show
+                when={local() === "applied"}
+                fallback={
+                  isDocx() ? (
+                    <T>
+                      Design, compile, render, and visually inspect a real DOCX
+                    </T>
+                  ) : (
+                    t(
+                      msg(
+                        "{{label}} coding harness — review and approve to run"
+                      ),
+                      {
+                        label: harnessOption(harness()).label,
+                      }
+                    )
+                  )
+                }
+              >
+                {isDocx() ? (
+                  <Switch
+                    fallback={
+                      <T>DOCX Studio is building and checking this document</T>
+                    }
+                  >
+                    <Match when={docxStatus() === "completed"}>
+                      <T>DOCX Studio built and checked this document</T>
+                    </Match>
+                    <Match when={docxStatus() === "failed"}>
+                      <T>Open the task to see what went wrong</T>
+                    </Match>
+                    <Match when={docxStatus() === "cancelled"}>
+                      <T>This document was stopped before it finished</T>
+                    </Match>
+                  </Switch>
+                ) : (
+                  t(msg("{{label}} is working on this task"), {
+                    label: harnessOption(effectiveHarness()).label,
+                  })
+                )}
+              </Show>
+            </div>
+          </div>
+          <Show when={isStale()}>
+            <span
+              class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
+              title={t(
+                msg(
+                  "These instructions were updated after this card. The task below shows the latest version."
+                )
+              )}
+            >
+              <AlertTriangle size={11} />
+              <T>Updated</T>
+            </span>
+          </Show>
+          <Show when={local() === "applied" && !docxEnded()}>
+            <Check size={16} class="text-green-600 dark:text-green-400" />
+          </Show>
+        </div>
+
+        <div class="border-t border-amber-100 px-3 py-2 dark:border-amber-900">
+          <div class="flex items-center gap-1.5">
+            <div class="text-xs font-medium text-muted-foreground">
+              <T>Task</T>
+            </div>
+            <Show when={isStale()}>
+              <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                · <T>latest</T>
+              </span>
+            </Show>
+          </div>
+          <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground [overflow-wrap:anywhere]">
+            {promptPreview()}
+          </p>
+          <Show when={isStale()}>
+            <p class="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+              <T>
+                The instructions for this task were updated after this card was
+                posted. You&apos;re approving the latest version shown above.
+              </T>
+            </p>
+          </Show>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-100 px-3 py-2 text-[11px] text-muted-foreground dark:border-amber-900">
+          <Show when={props.proposal.repoUrl}>
+            <span>
+              <T>repo:</T>{" "}
+              <span class="font-mono text-foreground">
+                {props.proposal.repoUrl}
+              </span>
+            </span>
+          </Show>
+          {/* DOCX Studio jobs show a fixed pipeline; agent (code) jobs show the
+            execution-harness dropdown so the user can switch before approving. */}
+          <Show
+            when={isDocx()}
+            fallback={
               <Show
                 when={local() === "pending"}
                 fallback={
@@ -573,230 +669,230 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                   </select>
                 </label>
               </Show>
-            </Show>
-          }
-        >
-          <span>
-            <T>pipeline:</T>{" "}
-            <span class="font-mono text-foreground">{agentLabel()}</span>
-          </span>
-        </Show>
-        {/* The model field only applies to Ditto Code (or DOCX Studio) — BYO
+            }
+          >
+            <span>
+              <T>pipeline:</T>{" "}
+              <span class="font-mono text-foreground">{agentLabel()}</span>
+            </span>
+          </Show>
+          {/* The model field only applies to Ditto Code (or DOCX Studio) — BYO
             harnesses use their own account's model, so showing the Ditto Code
             default is misleading; hide it for a non-ditto-code harness. */}
-        <Show
-          when={
-            props.proposal.model &&
-            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
-          }
-        >
+          <Show
+            when={
+              props.proposal.model &&
+              (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
+            }
+          >
+            <span>
+              <T>model:</T>{" "}
+              <span class="font-mono text-foreground">
+                {props.proposal.model}
+              </span>
+            </span>
+          </Show>
           <span>
-            <T>model:</T>{" "}
+            <T>timeout:</T>{" "}
             <span class="font-mono text-foreground">
-              {props.proposal.model}
+              {formatTimeout(props.proposal.timeoutSeconds)}
             </span>
           </span>
-        </Show>
-        <span>
-          <T>timeout:</T>{" "}
-          <span class="font-mono text-foreground">
-            {formatTimeout(props.proposal.timeoutSeconds)}
-          </span>
-        </span>
-        <Show when={billingText()}>
-          <span>
-            <T>billing:</T>{" "}
-            <span class="font-mono text-foreground">{billingText()}</span>
-          </span>
-        </Show>
-      </div>
-
-      {/* Selected a BYO harness that isn't connected yet: point the user to
-          configure it (deep-link to API Keys) + a docs link, instead of a dead
-          Approve button. */}
-      <Show when={local() === "pending" && needsConfig()}>
-        <div class="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-100/50 px-2.5 py-2 text-[12px] text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
-          <KeyRound size={14} class="shrink-0" />
-          <span class="min-w-0 flex-1">
-            <T>
-              Connect your <Var>{harnessOption(harness()).label}</Var> account
-              to run this harness.
-            </T>
-          </span>
-          <Show when={harnessOption(harness()).keyDocsUrl}>
-            <a
-              href={harnessOption(harness()).keyDocsUrl!}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 underline hover:decoration-2"
-            >
-              <T>Get a key</T>
-              <ExternalLink size={12} />
-            </a>
+          <Show when={billingText()}>
+            <span>
+              <T>billing:</T>{" "}
+              <span class="font-mono text-foreground">{billingText()}</span>
+            </span>
           </Show>
         </div>
-      </Show>
 
-      <div class="flex items-center gap-2 px-3 pb-3">
-        <Show when={local() === "pending"}>
-          <Show
-            when={needsConfig()}
-            fallback={
-              <Button
-                size="sm"
-                onClick={onApply}
-                disabled={!canMutateScope()}
-                title={
-                  !scopeReady()
-                    ? t(msg("Open this task's workspace to approve"))
-                    : !canMutateScope()
-                      ? t(msg("Write permission required to approve"))
-                      : undefined
-                }
-              >
-                <T>Approve &amp; run</T>
-              </Button>
-            }
-          >
-            <Button size="sm" onClick={openHarnessConfig}>
-              <KeyRound size={14} class="mr-1.5" />
+        {/* Selected a BYO harness that isn't connected yet: point the user to
+          configure it (deep-link to API Keys) + a docs link, instead of a dead
+          Approve button. */}
+        <Show when={local() === "pending" && needsConfig()}>
+          <div class="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-100/50 px-2.5 py-2 text-[12px] text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+            <KeyRound size={14} class="shrink-0" />
+            <span class="min-w-0 flex-1">
               <T>
-                Configure <Var>{harnessOption(harness()).label}</Var>
+                Connect your <Var>{harnessOption(harness()).label}</Var> account
+                to run this harness.
               </T>
-            </Button>
-          </Show>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onCancel}
-            disabled={!canMutateScope()}
-            title={
-              !scopeReady()
-                ? t(msg("Open this task's workspace to cancel"))
-                : !canMutateScope()
-                  ? t(msg("Write permission required to cancel"))
-                  : undefined
-            }
-          >
-            <T>Cancel</T>
-          </Button>
-        </Show>
-        <Show when={local() === "applying"}>
-          <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} class="animate-spin" />
-            <T>Dispatching...</T>
-          </span>
-        </Show>
-        <Show
-          when={
-            local() === "applied" &&
-            isDocx() &&
-            docxRun.isError &&
-            docxStatus() !== "completed"
-          }
-        >
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void docxRun.refetch()}
-            class="min-h-11 gap-1.5"
-          >
-            <AlertTriangle size={14} />
-            <T>Retry status</T>
-          </Button>
-        </Show>
-        <Show when={local() === "applied" && docxStatus() === "completed"}>
-          <Show
-            when={!docxArtifacts.isError}
-            fallback={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void docxArtifacts.refetch()}
-                class="min-h-11 gap-1.5"
-              >
-                <AlertTriangle size={14} />
-                <T>Retry finding document</T>
-              </Button>
-            }
-          >
-            <Button
-              size="sm"
-              onClick={openCompletedDocx}
-              disabled={docxArtifacts.isPending || !completedDocx()}
-              aria-busy={docxArtifacts.isPending ? "true" : "false"}
-              class="min-h-11 gap-1.5"
-            >
-              <FileText size={14} />
-              <Show
-                when={!docxArtifacts.isPending}
-                fallback={<T>Finding document…</T>}
-              >
-                <Show
-                  when={completedDocx()}
-                  fallback={<T>Document unavailable</T>}
-                >
-                  <T>Open document</T>
-                </Show>
-              </Show>
-            </Button>
-          </Show>
-        </Show>
-        <Show when={local() === "applied"}>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={openExactTask}
-            disabled={!scopeReady()}
-            title={
-              !scopeReady()
-                ? t(msg("Open this task's workspace to track it"))
-                : undefined
-            }
-            class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
-            aria-label={
-              isDocx()
-                ? t(msg("Open task {{jobId}} in Tasks"), {
-                    jobId: props.proposal.jobId,
-                  })
-                : t(msg("Track task {{jobId}} in Tasks"), {
-                    jobId: props.proposal.jobId,
-                  })
-            }
-          >
-            <Check size={14} />
-            <Show when={isDocx()} fallback={<T>Track progress in Tasks</T>}>
-              <T>Open task</T>
-            </Show>
-          </Button>
-        </Show>
-        <Show when={local() === "cancelled"}>
-          <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <X size={14} />
-            <T>Dismissed</T>
-          </span>
-        </Show>
-        <Show when={local() === "error"}>
-          <div class="flex items-center gap-2">
-            <span class="text-sm text-red-600 dark:text-red-400">
-              {errorMsg()}
             </span>
+            <Show when={harnessOption(harness()).keyDocsUrl}>
+              <a
+                href={harnessOption(harness()).keyDocsUrl!}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 underline hover:decoration-2"
+              >
+                <T>Get a key</T>
+                <ExternalLink size={12} />
+              </a>
+            </Show>
+          </div>
+        </Show>
+
+        <div class="flex items-center gap-2 px-3 pb-3">
+          <Show when={local() === "pending"}>
+            <Show
+              when={needsConfig()}
+              fallback={
+                <Button
+                  size="sm"
+                  onClick={onApply}
+                  disabled={!canMutateScope()}
+                  title={
+                    !scopeReady()
+                      ? t(msg("Open this task's workspace to approve"))
+                      : !canMutateScope()
+                        ? t(msg("Write permission required to approve"))
+                        : undefined
+                  }
+                >
+                  <T>Approve &amp; run</T>
+                </Button>
+              }
+            >
+              <Button size="sm" onClick={openHarnessConfig}>
+                <KeyRound size={14} class="mr-1.5" />
+                <T>
+                  Configure <Var>{harnessOption(harness()).label}</Var>
+                </T>
+              </Button>
+            </Show>
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
-                // Re-offer both Approve and Cancel rather than blindly retrying
-                // the failed action — retrying a failed *cancel* with onApply
-                // would dispatch the job the user was trying to dismiss.
-                setErrorMsg("")
-                setOverride(null)
-              }}
+              onClick={onCancel}
+              disabled={!canMutateScope()}
+              title={
+                !scopeReady()
+                  ? t(msg("Open this task's workspace to cancel"))
+                  : !canMutateScope()
+                    ? t(msg("Write permission required to cancel"))
+                    : undefined
+              }
             >
-              <T>Try again</T>
+              <T>Cancel</T>
             </Button>
-          </div>
-        </Show>
+          </Show>
+          <Show when={local() === "applying"}>
+            <span class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 size={14} class="animate-spin" />
+              <T>Dispatching...</T>
+            </span>
+          </Show>
+          <Show
+            when={
+              local() === "applied" &&
+              isDocx() &&
+              docxRun.isError &&
+              docxStatus() !== "completed"
+            }
+          >
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void docxRun.refetch()}
+              class="min-h-11 gap-1.5"
+            >
+              <AlertTriangle size={14} />
+              <T>Retry status</T>
+            </Button>
+          </Show>
+          <Show when={local() === "applied" && docxStatus() === "completed"}>
+            <Show
+              when={!docxArtifacts.isError}
+              fallback={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void docxArtifacts.refetch()}
+                  class="min-h-11 gap-1.5"
+                >
+                  <AlertTriangle size={14} />
+                  <T>Retry finding document</T>
+                </Button>
+              }
+            >
+              <Button
+                size="sm"
+                onClick={openCompletedDocx}
+                disabled={docxArtifacts.isPending || !completedDocx()}
+                aria-busy={docxArtifacts.isPending ? "true" : "false"}
+                class="min-h-11 gap-1.5"
+              >
+                <FileText size={14} />
+                <Show
+                  when={!docxArtifacts.isPending}
+                  fallback={<T>Finding document…</T>}
+                >
+                  <Show
+                    when={completedDocx()}
+                    fallback={<T>Document unavailable</T>}
+                  >
+                    <T>Open document</T>
+                  </Show>
+                </Show>
+              </Button>
+            </Show>
+          </Show>
+          <Show when={local() === "applied"}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={openExactTask}
+              disabled={!scopeReady()}
+              title={
+                !scopeReady()
+                  ? t(msg("Open this task's workspace to track it"))
+                  : undefined
+              }
+              class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
+              aria-label={
+                isDocx()
+                  ? t(msg("Open task {{jobId}} in Tasks"), {
+                      jobId: props.proposal.jobId,
+                    })
+                  : t(msg("Track task {{jobId}} in Tasks"), {
+                      jobId: props.proposal.jobId,
+                    })
+              }
+            >
+              <Check size={14} />
+              <Show when={isDocx()} fallback={<T>Track progress in Tasks</T>}>
+                <T>Open task</T>
+              </Show>
+            </Button>
+          </Show>
+          <Show when={local() === "cancelled"}>
+            <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <X size={14} />
+              <T>Dismissed</T>
+            </span>
+          </Show>
+          <Show when={local() === "error"}>
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-red-600 dark:text-red-400">
+                {errorMsg()}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  // Re-offer both Approve and Cancel rather than blindly retrying
+                  // the failed action — retrying a failed *cancel* with onApply
+                  // would dispatch the job the user was trying to dismiss.
+                  setErrorMsg("")
+                  setOverride(null)
+                }}
+              >
+                <T>Try again</T>
+              </Button>
+            </div>
+          </Show>
+        </div>
       </div>
-    </div>
+    </Show>
   )
 }

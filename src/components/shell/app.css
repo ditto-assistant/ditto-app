@@ -7687,6 +7687,12 @@ button.search-result {
   }
 }
 
+@container file-preview (width < 760px) {
+  .preview-app-actions > span {
+    display: none;
+  }
+}
+
 @container file-preview (max-width: 1100px) {
   .preview-ribbon .preview-secondary,
   .preview-ribbon .preview-download > span {
@@ -13054,11 +13060,11 @@ html:not(.dark) .portal-scope .message-dialog button {
   margin: 0 !important;
 }
 
-/* The edit banner is a direct child of the composer grid. Unplaced, it
-   auto-flows into the next free cell — the narrow Add-button column — and
-   collapses to a pencil with "Cancel" spilling out of it. Give it the whole
-   row under the field, above the ::before surface like the field itself. */
-.product-shell .composer-form-body > .message-edit-status {
+/* Edit and reply banners are direct children of the composer grid. Unplaced,
+   they auto-flow into the narrow Add-button column and crop their preview text.
+   Give them the whole row, above the ::before surface like the field itself. */
+.product-shell .composer-form-body > .message-edit-status,
+.product-shell .composer-form-body > .composer-reply-banner {
   position: relative;
   z-index: 2;
   grid-column: 1 / -1;
@@ -13080,6 +13086,30 @@ html:not(.dark) .portal-scope .message-dialog button {
   box-shadow: none !important;
   font-size: 16px !important;
   line-height: 22px !important;
+}
+
+.product-shell .composer-message-box-row .composer-tiptap {
+  width: 100%;
+  min-height: var(--app-composer-control);
+  max-height: 220px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 11px 2px !important;
+  background: transparent !important;
+  color: var(--app-ink) !important;
+  box-shadow: none !important;
+  font-size: 16px !important;
+  line-height: 22px !important;
+}
+
+.product-shell .composer-message-box-row .composer-rich-editor-placeholder {
+  padding: 11px 2px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.product-shell .composer-message-box-row:has([data-repo-mention-popover]) {
+  z-index: 40;
 }
 
 .product-shell .composer-message-box-row textarea:focus-visible {
@@ -13196,15 +13226,26 @@ html:not(.dark)
    the text field and both were squeezed. Span every column and hide the field
    (not unmount it) so the draft is still there when recording ends. */
 .product-shell
-  .composer-form-body[data-voice-recording="true"]
+  .composer-form-body[data-voice-recording="true"]:not(
+    [data-voice-dictating="true"]
+  )
   .composer-message-box-row {
   display: none !important;
+}
+
+.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
 }
 
 .product-shell .composer-form-body [data-testid="inline-voice-recorder"] {
   z-index: 2;
   grid-column: 1 / -1;
-  grid-row: 1;
+  grid-row: auto;
+  order: 1;
   min-height: var(--app-composer-control);
   border: 0;
   border-radius: calc(var(--app-composer-control) / 2);
@@ -13230,6 +13271,122 @@ html:not(.dark)
     var(--app-danger) 88%,
     var(--app-ink)
   ) !important;
+}
+
+/* Live dictation controls: subtle circular Cancel & Stop, crisp primary Send Now,
+   and right-to-left scrolling voice-memo dot/bar waveform. */
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  :is(button.inline-dictation-cancel, button.inline-dictation-stop) {
+  background: var(--app-raised) !important;
+  color: var(--app-ink) !important;
+  transition:
+    background-color 140ms ease,
+    opacity 160ms ease,
+    transform 120ms ease;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  :is(button.inline-dictation-cancel, button.inline-dictation-stop):hover:not(
+    :disabled
+  ) {
+  background: color-mix(
+    in oklch,
+    var(--app-raised) 82%,
+    var(--app-ink)
+  ) !important;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-send {
+  display: inline-flex !important;
+  visibility: visible !important;
+  background: var(--app-ink) !important;
+  color: var(--app-surface) !important;
+  transition:
+    opacity 160ms ease,
+    transform 120ms ease;
+}
+
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-send:disabled,
+.product-shell
+  [data-testid="inline-voice-recorder"][data-dictation="true"]
+  button.inline-dictation-stop:disabled {
+  opacity: 0.45 !important;
+}
+
+.dictation-waveform-track {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 14%,
+    black 100%
+  );
+  mask-image: linear-gradient(to right, transparent 0%, black 14%, black 100%);
+}
+
+.dictation-waveform-bar {
+  width: 2.5px;
+  background: color-mix(
+    in oklch,
+    var(--app-ink, currentColor) 82%,
+    transparent
+  );
+}
+
+.audio-playback-waveform-bar {
+  min-width: 2px;
+  transform-origin: center;
+}
+
+.audio-playback-waveform-bar--idle {
+  background: color-mix(
+    in oklch,
+    var(--app-ink, currentColor) 28%,
+    transparent
+  );
+}
+
+.audio-playback-waveform-bar--played {
+  background: var(--app-ink, var(--primary));
+}
+
+.audio-playback-waveform--playing .audio-playback-waveform-bar {
+  animation: audio-playback-wave 780ms ease-in-out infinite alternate;
+}
+
+@keyframes audio-playback-wave {
+  0% {
+    transform: scaleY(0.45);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-playback-waveform--playing .audio-playback-waveform-bar {
+    animation: none;
+  }
+}
+
+.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  color: color-mix(in oklch, var(--app-ink) 84%, var(--app-muted)) !important;
+  transition: color 180ms ease;
+}
+
+.product-shell
+  .composer-form-body[data-voice-wrapping-up="true"]
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  transition: color 180ms ease;
 }
 
 .product-shell .composer-plus-slot button > .brand-icon .chat-plus-mark {
@@ -13697,7 +13854,9 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
 .composer-action-menu {
   min-width: min(300px, calc(100vw - 32px)) !important;
-  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
   border-radius: 17px !important;
   padding: 0 !important;
   color: var(--app-ink, var(--popover-foreground)) !important;
@@ -14494,12 +14653,12 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
       visibility 0s linear 0ms;
   }
 
-  /* The edit banner comes before the field in the DOM, so it takes the
-     card's first line, above the draft it is editing. */
+  /* The edit and reply banners come before the field in the DOM, so they take
+     the card's first line, above the draft. */
   .product-shell
     .mobile-command-region
     .composer-form-body
-    > .message-edit-status {
+    > :is(.message-edit-status, .composer-reply-banner) {
     margin: 4px 0 2px !important;
   }
 
@@ -14511,6 +14670,26 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     [data-testid="inline-voice-recorder"] {
     min-height: var(--app-composer-control);
     background: var(--app-raised);
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"][data-dictation="true"]
+    :is(button.inline-dictation-cancel, button.inline-dictation-stop) {
+    background: var(--app-surface) !important;
+    color: var(--app-ink) !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"][data-dictation="true"]
+    button.inline-dictation-send {
+    display: inline-flex !important;
+    visibility: visible !important;
+    background: var(--app-ink) !important;
+    color: var(--app-surface) !important;
   }
 
   .product-shell
@@ -14553,6 +14732,29 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     background: transparent !important;
     font-size: 16px !important;
     line-height: 22px !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-message-box-row
+    .composer-tiptap {
+    min-height: var(--app-composer-control);
+    max-height: 33dvh !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 11px 10px 9px !important;
+    background: transparent !important;
+    font-size: 16px !important;
+    line-height: 22px !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-message-box-row
+    .composer-rich-editor-placeholder {
+    padding: 11px 10px 9px;
+    font-size: 16px;
+    line-height: 22px;
   }
 
   .product-shell
@@ -17792,6 +17994,212 @@ html.dark
   margin: 0 0 10px;
   color: var(--app-danger, oklch(63% 0.2 25));
   font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   Talk to an agent (/talk/@username/<address>, FB-120). The page is its own
+   route, so it opens its own product shell; the feed is the shared
+   ChatScroller with ChatMessage rows and the composer is the connected-chat
+   composer frame (ConnectorChat.css).
+   --------------------------------------------------------------------------- */
+
+.product-shell.peer-talk-shell {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
+.peer-talk-surface {
+  width: 100%;
+  max-width: none;
+}
+
+.peer-talk-header {
+  display: grid;
+  width: min(100%, var(--app-thread-max-width, 52rem));
+  align-items: center;
+  margin-inline: auto;
+  padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+  gap: 10px 12px;
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+
+.peer-talk-back {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+  place-items: center;
+}
+
+.peer-talk-back:hover,
+.peer-talk-back:focus-visible {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.peer-talk-back:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring);
+}
+
+.peer-talk-back .brand-icon,
+.peer-talk-badge .brand-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.peer-talk-badge {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--app-raised);
+  color: var(--app-accent, var(--app-ink));
+  place-items: center;
+}
+
+.peer-talk-heading {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.peer-talk-heading h1 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peer-talk-meta {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.peer-talk-feed {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  flex: 1;
+}
+
+.peer-talk-scroll {
+  scrollbar-width: none;
+}
+
+.peer-talk-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.peer-talk-scroll > .chat-scroll-content {
+  padding: 8px 16px 16px;
+}
+
+.peer-talk-messages {
+  display: flex;
+  width: 100%;
+  max-width: var(--app-thread-max-width, 52rem);
+  flex-direction: column;
+  align-self: center;
+  gap: 4px;
+}
+
+.peer-talk-intro {
+  display: grid;
+  padding: 4px 0 16px;
+  gap: 10px;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.peer-talk-description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.peer-talk-shared {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--app-raised);
+}
+
+.peer-talk-shared h2 {
+  margin: 0 0 2px;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.peer-talk-shared p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.peer-talk-empty {
+  margin: 0;
+  padding: 32px 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.peer-talk-note {
+  margin: 0 0 10px;
+  color: var(--app-muted);
+  font-size: 13px;
+  text-align: end;
+}
+
+.peer-talk-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: start;
+}
+
+.peer-talk-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--app-danger) 12%, transparent);
+  color: var(--app-ink);
+  font-size: 13px;
+  gap: 8px 12px;
+}
+
+.peer-talk-problem-text {
+  margin: 0;
+  padding: 0 6px;
+  color: var(--app-danger);
+  font-size: 13px;
+}
+
+.peer-talk-answering {
+  padding: 4px 0 8px;
+}
+
+.peer-talk-composer {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
 }
 
 /* Left rail */

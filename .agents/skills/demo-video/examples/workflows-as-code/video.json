@@ -1,0 +1,87 @@
+{
+  "slug": "workflows-as-code",
+  "output": "Ditto-Workflows-as-Code.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "voice": "af_heart",
+  "bpm": 96,
+  "musicGain": 1.4,
+  "vo": {
+    "s1_toml": "Your Ditto workflows can live in your repo. Each one is a TOML file: a schedule, then steps, each with its own tools and limits.",
+    "s2_script": "Script steps are TypeScript. They call Ditto's tools directly, with no model call.",
+    "s3_tsc": "Generate types for the tools you use, and tsc catches a wrong argument before anything runs.",
+    "s4_apply": "Fix it, and tsc passes. Then apply it with the Ditto CLI, and the workflow is created.",
+    "s5_again": "Apply the same file again, and nothing is written.",
+    "s6_app": "It's already in the Ditto app. Run it, and watch each step: a script gathers, the model summarizes, and a last script saves the brief and notifies you. Every step's output is right there.",
+    "s7_edit": "To change it, edit one line, check the plan with a dry run, and apply. Ditto updates the same workflow in place.",
+    "s8_after": "New schedule, same workflow, and its run history is still there.",
+    "s9_outro": "Ditto workflows, as code."
+  },
+  "outroVo": "s9_outro",
+  "outroVoOffset": 1.6,
+  "chrome": {
+    "editor": {
+      "app": "ops"
+    },
+    "ditto": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/workflows"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_toml",
+      "vo": "s1_toml",
+      "voOffset": 0.4,
+      "chrome": "editor"
+    },
+    {
+      "name": "s2_script",
+      "vo": "s2_script",
+      "voOffset": 0.3,
+      "chrome": "editor"
+    },
+    {
+      "name": "s3_tsc",
+      "vo": "s3_tsc",
+      "voOffset": 1.5,
+      "chrome": "editor"
+    },
+    {
+      "name": "s4_apply",
+      "vo": "s4_apply",
+      "voOffset": 3.0,
+      "chrome": "editor"
+    },
+    {
+      "name": "s5_again",
+      "vo": "s5_again",
+      "voOffset": 0.6,
+      "chrome": "editor"
+    },
+    {
+      "name": "s6_app",
+      "vo": "s6_app",
+      "voOffset": 2.0,
+      "chrome": "ditto"
+    },
+    {
+      "name": "s7_edit",
+      "vo": "s7_edit",
+      "voOffset": 1.5,
+      "chrome": "editor"
+    },
+    {
+      "name": "s8_after",
+      "vo": "s8_after",
+      "voOffset": 0.4,
+      "chrome": "ditto"
+    }
+  ]
+}

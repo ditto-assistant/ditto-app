@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   kgID: vi.fn((): string | undefined => ""),
   isSessionStreaming: vi.fn((_session: string, _graph?: string) => false),
   navigate: vi.fn(),
+  applyView: vi.fn(),
   activeThreadId: vi.fn((): string | null => null),
   uid: vi.fn(() => "user-1"),
   accountVersion: vi.fn(() => 0),
@@ -43,6 +44,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     surface: () => "chat",
     settingsTab: () => "general",
     memoriesTab: () => "map",
+    applyView: mocks.applyView,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -115,6 +117,7 @@ const pair = (prompt: string, reply: string): Memory => ({
 beforeEach(() => {
   queryClient = new QueryClient()
   mocks.navigate.mockReset()
+  mocks.applyView.mockReset()
   mocks.activeThreadId.mockReturnValue(null)
   mocks.kgID.mockReturnValue("")
   mocks.isSessionStreaming.mockReset()
@@ -359,4 +362,46 @@ describe("LiveActionBridge navigation announcements (DITTO-3169)", () => {
       }
     }
   )
+
+  it("does not parse app-detail or messaging-app routes when FLAG_APP_PAGE_URLS is off", async () => {
+    history.replaceState({ _depth: 0 }, "", "/chat")
+    const driver = mountBridge()
+    await driver.navigate({
+      key: "apps-detail",
+      label: "Apps",
+      description: "",
+      aliases: [],
+      target: {
+        kind: "view",
+        path: "/settings/apps/slack?sidebar=closed",
+      },
+    })
+    expect(mocks.applyView).toHaveBeenCalledWith(
+      {
+        surface: "settings",
+        threadId: null,
+        settingsTab: "apps",
+        memoriesTab: null,
+      },
+      { announce: true }
+    )
+
+    mocks.applyView.mockReset()
+    await driver.navigate({
+      key: "apps-alias",
+      label: "Apps",
+      description: "",
+      aliases: [],
+      target: { kind: "view", path: "/apps/slack" },
+    })
+    expect(mocks.applyView).toHaveBeenCalledWith(
+      {
+        surface: "chat",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      },
+      { announce: true }
+    )
+  })
 })

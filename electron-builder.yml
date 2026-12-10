@@ -4,10 +4,15 @@ executableName: Ditto
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 asar: true
 npmRebuild: false
+protocols:
+  - name: Ditto
+    schemes:
+      - ditto
 directories:
   output: release/desktop
 files:
   - dist-electron/**
+  - dist-renderer/**
   - desktop/runtime/**
   - "!desktop/runtime/tests/**"
   - "!desktop/runtime/vendor/**"
@@ -20,18 +25,28 @@ extraResources:
     to: channel-sidecars
     filter:
       - ditto-discord-sidecar
+      - ditto-discord-sidecar.exe
       - ditto-telegram-sidecar
+      - ditto-telegram-sidecar.exe
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
       - ditto-harness.node
       - grok
-      # Computer Use (DITTO-1001). Unsigned: Developer ID signing, notarization
-      # and TCC entitlements are owner-gated and not configured here.
+      - grok.exe
+      # Computer Use (DITTO-1001, DITTO-3255). Local dev packs stay unsigned
+      # (`mac.identity: null`); release builds (`scripts/stage-desktop-package.mjs
+      # --release`) Developer ID sign, harden, notarize and staple the helper and
+      # every sidecar with `desktop/entitlements.sidecar.plist`.
       - ditto-computer-launcher
       - ditto-computer-use
       - "Ditto Computer Use.app/**"
+      # Local browser macOS launcher shim (DITTO-3617). Signed, hardened,
+      # notarized and stapled with `desktop/entitlements.sidecar.plist`.
+      - "Ditto Browser.app/**"
       # Hardware security key passthrough helper (macOS IOKit CTAP2 / Windows webauthn.dll).
       - ditto-security-key
       - ditto-security-key.exe
+      # macOS Secure Enclave P-256 device-key helper (DITTO-3254 / DITTO-3256).
+      - ditto-device-key
   - from: desktop/runtime/native-src
     to: channel-sidecars/licenses
     filter:
@@ -42,7 +57,13 @@ extraResources:
 mac:
   category: public.app-category.productivity
   extendInfo:
+    CFBundleURLTypes:
+      - CFBundleURLName: ai.omniaura.ditto.desktop.url
+        CFBundleURLSchemes:
+          - ditto
+        CFBundleTypeRole: Viewer
     NSMicrophoneUsageDescription: Ditto uses the microphone for live voice conversations when you choose live mode.
+    NSScreenCaptureUsageDescription: Ditto uses Screen Recording when you share or view your Mac with Ditto.
   icon: public/icons/desktop/icon.icns
   identity: null
   target:
@@ -54,12 +75,42 @@ mac:
       arch:
         - arm64
         - x64
+dmg:
+  title: Ditto
+  format: ULFO
+  iconSize: 128
+  iconTextSize: 13
+  badgeIcon: public/icons/desktop/icon.icns
+  background: desktop/installer/dmg-background.png
+  window:
+    width: 660
+    height: 400
+  contents:
+    - x: 180
+      y: 216
+      type: file
+    - x: 480
+      y: 216
+      type: link
+      path: /Applications
 win:
   icon: public/icons/desktop/icon.ico
+  verifyUpdateCodeSignature: true
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
   target:
     - target: nsis
       arch:
         - x64
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ditto
+  uninstallDisplayName: Ditto
 linux:
   category: Utility
   icon: public/icons/desktop/icon.png

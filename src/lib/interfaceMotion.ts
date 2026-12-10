@@ -40,10 +40,14 @@ export function useInterfaceMotionPolicy(): void {
   onSettled(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)")
     const pointer = () => {
-      document.documentElement.dataset.interfaceInput = "pointer"
+      if (document.documentElement.dataset.interfaceInput !== "pointer") {
+        document.documentElement.dataset.interfaceInput = "pointer"
+      }
     }
     const keyboard = () => {
-      document.documentElement.dataset.interfaceInput = "keyboard"
+      if (document.documentElement.dataset.interfaceInput !== "keyboard") {
+        document.documentElement.dataset.interfaceInput = "keyboard"
+      }
     }
     const storage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY) return

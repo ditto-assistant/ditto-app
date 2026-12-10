@@ -78,6 +78,7 @@ import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import {
@@ -276,6 +277,8 @@ export const RecipeDetail: Component<{
                 seedAdvancedSpec={seed.advancedSpec}
                 seedSchedule={seed.schedule}
                 seedRunsInChat={seed.runsInChat}
+                seedOwner={seed.owner}
+                seedOutputRouting={seed.outputRouting}
                 existing={seed.existing}
                 onDone={stopEdit}
               />
@@ -454,6 +457,14 @@ export const RecipeDetail: Component<{
             })
           }
         />
+
+        {/* Single aggregated status view: owner, delivery/wake, schedule, last run & waiting approvals */}
+        <Show when={!isGuide()}>
+          <WorkflowStatusCard
+            recipeId={props.recipe.id}
+            onSelectRun={props.onSelectRun}
+          />
+        </Show>
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
         <Show when={showInputs()}>

@@ -107,6 +107,8 @@ describe("refreshAgentDirectoryHeads", () => {
     await refreshAgentDirectoryHeads(client)
     expect(mocks.fetch).toHaveBeenCalledTimes(1)
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.calls[0][0]).not.toContain("provider=")
     expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
     expect(mocks.fetch.mock.calls[0][0]).not.toContain("agentCursor")

@@ -66,7 +66,27 @@ import {
   listObsidianConnections,
   type ObsidianConnection,
 } from "@/api/obsidian"
-import { FLAG_OBSIDIAN } from "@/api/features"
+import {
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
+  FLAG_OBSIDIAN,
+  FLAG_PLAID_LOCAL_FIRST,
+  FLAG_X_LOCAL_AUTH,
+} from "@/api/features"
+import { PlaidLocalPanel } from "./PlaidLocalPanel"
+import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
+import { SiInstagram, SiTwitter } from "@/lib/brand-icons"
+import {
+  instagramLocalAuthClient,
+  type InstagramLocalStatus,
+} from "@/lib/instagramLocalAuth"
+import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
+import {
+  xLocalAuthClient,
+  type XLocalStatus,
+  xPlaceholderAccountId,
+} from "@/lib/xLocalAuth"
+import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -90,7 +110,7 @@ import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
-import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_APP_PAGE_URLS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
@@ -101,6 +121,16 @@ import {
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
+import { showChat } from "@/components/files/cardSurfaceState"
+import { setSidebarDrill } from "@/components/shell/agentPane"
+import { setLocalSelection } from "@/desktop/local-chat-state"
+import { requestNewChat } from "@/hooks/useHomeScreen"
+import {
+  appDetailRouteState,
+  canonicalAppDetailSlug,
+  internalNativeAppIdFromSlug,
+  setAppDetailRouteState,
+} from "@/lib/appPageRoutes"
 import { track } from "@/lib/analytics"
 import {
   clearSettingsAppRequest,
@@ -120,7 +150,7 @@ import type { JSX } from "@solidjs/web"
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
-  const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
+  const appPageUrlsEnabled = useFeature(FLAG_APP_PAGE_URLS)
   const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
@@ -128,7 +158,22 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
   // first-party integrations get reserved ids that no connector can collide
   // with (the catalog never advertises a bare "github"/"google" connector).
-  const [openAppId, setOpenAppId] = createSignal<string | null>(null)
+  const [openAppId, setOpenAppIdRaw] = createSignal<string | null>(null)
+  let syncedRouteWhileEnabled = false
+  const setOpenAppId = (
+    next: string | null | ((current: string | null) => string | null)
+  ) => {
+    const resolved = typeof next === "function" ? next(openAppId()) : next
+    setOpenAppIdRaw(resolved)
+    if (appPageUrlsEnabled()) {
+      if (resolved) syncedRouteWhileEnabled = true
+      setAppDetailRouteState(
+        resolved
+          ? { appId: canonicalAppDetailSlug(resolved), connectionId: null }
+          : null
+      )
+    }
+  }
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
@@ -187,6 +232,153 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
+  const [plaidLocalStatus, setPlaidLocalStatus] =
+    createSignal<PlaidLocalStatus | null>(null)
+  const [plaidLocalLoadError, setPlaidLocalLoadError] = createSignal(false)
+  const [plaidHasOrphanLocalData, setPlaidHasOrphanLocalData] =
+    createSignal(false)
+  const [plaidOrphanChecked, setPlaidOrphanChecked] = createSignal(false)
+  let plaidFetchGeneration = 0
+  const refreshPlaidLocalStatus = async () => {
+    const gen = ++plaidFetchGeneration
+    if (!plaidLocalEnabled()) {
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      return
+    }
+    try {
+      const res = await plaidLocalClient.status({ flagEnabled: true })
+      if (gen !== plaidFetchGeneration || !plaidLocalEnabled()) return
+      if (res.ok) {
+        setPlaidLocalStatus(res.value)
+        setPlaidLocalLoadError(false)
+      } else {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    } catch {
+      if (gen === plaidFetchGeneration && plaidLocalEnabled()) {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    }
+  }
+  createEffect(plaidLocalEnabled, (enabled) => {
+    if (enabled) {
+      setPlaidHasOrphanLocalData(false)
+      setPlaidOrphanChecked(true)
+      void refreshPlaidLocalStatus()
+    } else {
+      const gen = ++plaidFetchGeneration
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      setPlaidOrphanChecked(false)
+      void plaidLocalClient.hasLocalData().then((hasData) => {
+        if (gen !== plaidFetchGeneration || plaidLocalEnabled()) return
+        setPlaidHasOrphanLocalData(hasData)
+        setPlaidOrphanChecked(true)
+        if (!hasData) {
+          setOpenAppId((current) =>
+            current === PLAID_LOCAL_APP_ID ? null : current
+          )
+        }
+      })
+    }
+  })
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<XLocalStatus | null>(
+    null
+  )
+  createEffect(xLocalAuthEnabled, (enabled) => {
+    if (!enabled) {
+      setXLocalStatus(null)
+      return
+    }
+    let active = true
+    void xLocalAuthClient.status().then((res) => {
+      if (active && res.ok) setXLocalStatus(res.value)
+    })
+    return () => {
+      active = false
+    }
+  })
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramSchedulerEnabled = createMemo(
+    () => instagramLocalAuthEnabled() && instagramWriteToolsEnabled()
+  )
+  const [instagramLocalStatus, setInstagramLocalStatus] =
+    createSignal<InstagramLocalStatus | null>(null)
+  const [instagramLocalLoadError, setInstagramLocalLoadError] =
+    createSignal(false)
+  const [instagramHasOrphanScheduled, setInstagramHasOrphanScheduled] =
+    createSignal(false)
+  createEffect(
+    () => ({
+      authEnabled: instagramLocalAuthEnabled(),
+      schedulerEnabled: instagramSchedulerEnabled(),
+    }),
+    ({ authEnabled, schedulerEnabled }) => {
+      let active = true
+      if (!schedulerEnabled) {
+        const listScheduled = window.dittoDesktop?.instagramWrite?.listScheduled
+        if (listScheduled) {
+          void listScheduled()
+            .then((res) => {
+              if (!active) return
+              const activePosts = res.ok
+                ? res.posts.filter(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                : []
+              setInstagramHasOrphanScheduled(activePosts.length > 0)
+            })
+            .catch(() => {
+              if (active) setInstagramHasOrphanScheduled(false)
+            })
+        } else {
+          setInstagramHasOrphanScheduled(false)
+        }
+      } else {
+        setInstagramHasOrphanScheduled(false)
+      }
+
+      if (!authEnabled) {
+        setInstagramLocalStatus(null)
+        setInstagramLocalLoadError(false)
+        return () => {
+          active = false
+        }
+      }
+      setInstagramLocalLoadError(false)
+      void instagramLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!active) return
+          if (res.ok) {
+            setInstagramLocalStatus(res.value)
+            setInstagramLocalLoadError(false)
+          } else {
+            setInstagramLocalStatus(null)
+            setInstagramLocalLoadError(true)
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setInstagramLocalStatus(null)
+          setInstagramLocalLoadError(true)
+        })
+      return () => {
+        active = false
+      }
+    }
+  )
   const [obsidianConnections, setObsidianConnections] = createSignal<
     ObsidianConnection[]
   >([])
@@ -370,18 +562,31 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
   )
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
-    const apps: NativeCatalogApp[] = chatAppsEnabled()
-      ? chat.apps().map((app) => ({
-          slug: app.id,
-          name: app.name,
-          description: chatAppSummary(app, t),
-          categories: ["Communication"],
-          logoKey: app.logoKey,
-          connected: app.connected,
-          status: chatAppStatus(app),
-          onManage: () => setOpenAppId(app.id),
-        }))
-      : []
+    const apps: NativeCatalogApp[] = chat.apps().map((app) => ({
+      slug: app.id,
+      name: app.name,
+      description: chatAppSummary(app, t),
+      categories: ["Communication"],
+      logoKey: app.logoKey,
+      connected: app.connected,
+      status: chatAppStatus(app),
+      onManage: () => {
+        if (
+          app.id === "googlemessages" &&
+          (!app.connected || app.connection?.desktopOnly) &&
+          typeof window !== "undefined" &&
+          window.dittoDesktop?.channels
+        ) {
+          setAppDetailRouteState(null)
+          setSidebarDrill({ kind: "app", provider: "googlemessages" })
+          showChat()
+          requestNewChat()
+          setLocalSelection({ service: "googlemessages" })
+          return
+        }
+        setOpenAppId(app.id)
+      },
+    }))
     // Unknown initial status is not evidence of a disconnected account.
     if (githubStatusData() !== undefined)
       apps.push({
@@ -453,9 +658,223 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManage: () => setOpenAppId("obsidian"),
       })
     }
+    if (plaidLocalEnabled() || plaidHasOrphanLocalData()) {
+      const plaid = plaidLocalStatus()
+      const loadFailed = plaidLocalLoadError()
+      const orphanTeardown = !plaidLocalEnabled() && plaidHasOrphanLocalData()
+      apps.push({
+        slug: PLAID_LOCAL_APP_ID,
+        name: "Plaid (Local)",
+        description: orphanTeardown
+          ? t(
+              msg(
+                "Local bank data is still stored on this device. Open to disconnect and delete."
+              )
+            )
+          : loadFailed
+            ? t(msg("Could not check local Plaid connection. Open to retry."))
+            : plaid?.connected
+              ? t(
+                  msg(
+                    "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
+                  ),
+                  {
+                    accounts: String(plaid.cachedAccountCount),
+                    tx: String(plaid.cachedTransactionCount),
+                  }
+                )
+              : t(
+                  msg(
+                    "Read-only bank accounts and transactions. Data stays on this device."
+                  )
+                ),
+        categories: ["Finance"],
+        icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
+        connected: Boolean(plaid?.connected) || orphanTeardown,
+        status:
+          orphanTeardown || loadFailed || plaid?.lastSyncErrorCode
+            ? "attention"
+            : plaid?.connected
+              ? "connected"
+              : "available",
+        onManage: () => setOpenAppId(PLAID_LOCAL_APP_ID),
+      })
+    }
+    if (xLocalAuthEnabled()) {
+      const xState = xLocalStatus()
+      const xPlaceholderId = xState?.account
+        ? xPlaceholderAccountId(xState.account.username)
+        : null
+      apps.push({
+        slug: X_LOCAL_APP_ID,
+        name: "X",
+        description:
+          xState?.connected && xState.account
+            ? xPlaceholderId !== null
+              ? t(msg("Connected locally as X account ID {{id}}"), {
+                  id: xPlaceholderId,
+                })
+              : t(msg("Connected locally as @{{username}}"), {
+                  username: xState.account.username,
+                })
+            : t(
+                msg(
+                  "Connect your X account locally in device Keychain (never stored on Ditto servers)."
+                )
+              ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />,
+        connected: Boolean(xState?.connected),
+        status: xState?.connected ? "connected" : "available",
+        onManage: () => setOpenAppId(X_LOCAL_APP_ID),
+      })
+    }
+    if (instagramLocalAuthEnabled() || instagramHasOrphanScheduled()) {
+      const igState = instagramLocalStatus()
+      const loadFailed = instagramLocalLoadError()
+      const pausedScheduled =
+        !instagramSchedulerEnabled() && instagramHasOrphanScheduled()
+      apps.push({
+        slug: INSTAGRAM_LOCAL_APP_ID,
+        name: "Instagram",
+        description: pausedScheduled
+          ? t(
+              msg(
+                "Scheduled Instagram posts are paused while disabled. Open to view or cancel."
+              )
+            )
+          : loadFailed
+            ? t(
+                msg(
+                  "Could not check local Instagram connection. Open to retry."
+                )
+              )
+            : igState?.connected && igState.account
+              ? t(msg("Connected locally as @{{username}}"), {
+                  username: igState.account.username,
+                })
+              : t(
+                  msg(
+                    "Connect Instagram inside Ditto Desktop's local Chrome profile to post and schedule (credentials stay in browser)."
+                  )
+                ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
+        connected: Boolean(igState?.connected),
+        status:
+          pausedScheduled || loadFailed
+            ? "attention"
+            : igState?.connected
+              ? "connected"
+              : "available",
+        onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
+      })
+    }
     apps.push(...officialMcp.apps())
     return apps
   })
+
+  // Hydrate native/chat/branded app dialogs from `/settings/apps/:appId`
+  // (or `/apps/:appId`) when FLAG_APP_PAGE_URLS is enabled.
+  createEffect(
+    () => ({
+      enabled: appPageUrlsEnabled(),
+      route: appDetailRouteState(),
+      featuresPending: features.isPending,
+      chatApps: chat.apps(),
+      githubReady: githubStatusData() !== undefined || githubStatus.isError,
+      workspacePending: workspace.isPending(),
+      googleReady: googleAccounts().length > 0 || googleStatus.isError,
+      googleSettled:
+        !googleStatus.isPending && googleStatusData() !== undefined,
+      obsidianOn: obsidianEnabled(),
+      plaidAvailable: plaidLocalEnabled() || plaidHasOrphanLocalData(),
+      plaidSettled: plaidLocalEnabled() || plaidOrphanChecked(),
+      branded: officialMcp.catalog(),
+    }),
+    ({
+      enabled,
+      route,
+      featuresPending,
+      chatApps,
+      githubReady,
+      workspacePending,
+      googleReady,
+      googleSettled,
+      obsidianOn,
+      plaidAvailable,
+      plaidSettled,
+      branded,
+    }) => {
+      if (!enabled) {
+        syncedRouteWhileEnabled = false
+        return
+      }
+      if (!route) {
+        if (syncedRouteWhileEnabled) {
+          setOpenAppIdRaw(null)
+        }
+        return
+      }
+      syncedRouteWhileEnabled = true
+      const slug = route.appId.trim().toLowerCase()
+      if (!slug) {
+        setOpenAppIdRaw(null)
+        return
+      }
+      const builtIn = internalNativeAppIdFromSlug(slug)
+      if (builtIn === GITHUB_APP_ID) {
+        if (githubReady) setOpenAppIdRaw(GITHUB_APP_ID)
+        return
+      }
+      if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
+        if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
+        return
+      }
+      if (builtIn === GOOGLE_APP_ID) {
+        if (googleReady) {
+          setOpenAppIdRaw(GOOGLE_APP_ID)
+        } else if (googleSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === "obsidian") {
+        if (obsidianOn) {
+          setOpenAppIdRaw("obsidian")
+        } else if (!featuresPending) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === PLAID_LOCAL_APP_ID) {
+        if (plaidAvailable) {
+          setOpenAppIdRaw(PLAID_LOCAL_APP_ID)
+        } else if (!featuresPending && plaidSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      const matchedChat = chatApps.find((app) => app.id.toLowerCase() === slug)
+      if (matchedChat) {
+        setOpenAppIdRaw(matchedChat.id)
+        return
+      }
+      const matchedBranded = branded.find(
+        (app) =>
+          brandedAppId(app.id).toLowerCase() === slug ||
+          app.id.toLowerCase() === slug
+      )
+      if (matchedBranded) {
+        setOpenAppIdRaw(brandedAppId(matchedBranded.id))
+        return
+      }
+      setOpenAppIdRaw(null)
+    }
+  )
 
   return (
     <SettingsPage class="settings-apps-content">
@@ -467,7 +886,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 
       <Show
         when={
-          (chatAppsEnabled() && chat.error()) ||
+          chat.error() ||
           githubStatus.isError ||
           googleStatus.isError ||
           workspace.isError() ||
@@ -489,7 +908,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             variant="outline"
             class="min-h-11"
             onClick={() => {
-              if (chatAppsEnabled()) chat.retryLists()
+              chat.retryLists()
               void githubStatus.refetch()
               void googleStatus.refetch()
               workspace.refetch()
@@ -507,9 +926,29 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManageChatApp={setOpenAppId}
         openNativeAppId={openAppId() ?? undefined}
         onCloseNativeApp={() => setOpenAppId(null)}
+        routeAppId={
+          appPageUrlsEnabled()
+            ? (appDetailRouteState()?.appId ?? undefined)
+            : undefined
+        }
+        onOpenRouteApp={
+          appPageUrlsEnabled()
+            ? (appId) =>
+                setAppDetailRouteState({
+                  appId: canonicalAppDetailSlug(appId),
+                  connectionId: null,
+                })
+            : undefined
+        }
+        onCloseRouteApp={
+          appPageUrlsEnabled() ? () => setAppDetailRouteState(null) : undefined
+        }
+        onInvalidRouteApp={
+          appPageUrlsEnabled() ? () => setAppDetailRouteState(null) : undefined
+        }
         onRetryNative={() => {
           void features.refetch()
-          if (chatAppsEnabled()) chat.retryLists()
+          chat.retryLists()
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()
@@ -518,13 +957,13 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         nativePending={
           features.isPending ||
           officialMcp.isPending() ||
-          (chatAppsEnabled() && chat.loading()) ||
+          chat.loading() ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||
           workspace.isPending()
         }
         nativeError={
-          (chatAppsEnabled() && !!chat.error()) ||
+          !!chat.error() ||
           githubStatus.isError ||
           googleStatus.isError ||
           workspace.isError() ||
@@ -650,6 +1089,136 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         />
       </Show>
 
+      <Show when={plaidLocalEnabled() || plaidHasOrphanLocalData()}>
+        <SettingsAppDialog
+          open={openAppId() === PLAID_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<Lock class="h-4 w-4" />} />}
+          name="Plaid (Local)"
+          description={
+            <T>
+              Read-only bank accounts and transactions stored strictly on this
+              device.
+            </T>
+          }
+          status={
+            plaidHasOrphanLocalData() ||
+            plaidLocalLoadError() ||
+            plaidLocalStatus()?.lastSyncErrorCode
+              ? "attention"
+              : plaidLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <PlaidLocalPanel
+            onStatusChange={(next) => {
+              setPlaidLocalStatus(next)
+              if (next === null && !plaidLocalEnabled()) {
+                const gen = ++plaidFetchGeneration
+                void plaidLocalClient.hasLocalData().then((hasData) => {
+                  if (gen !== plaidFetchGeneration || plaidLocalEnabled())
+                    return
+                  setPlaidHasOrphanLocalData(hasData)
+                })
+              }
+            }}
+            onLoadErrorChange={setPlaidLocalLoadError}
+          />
+        </SettingsAppDialog>
+      </Show>
+
+      <Show when={xLocalAuthEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === X_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />}
+          name="X"
+          description={
+            <T>
+              Sign in directly to x.com inside an isolated local browser window.
+              Session cookies stay in your device Keychain and never reach Ditto
+              servers.
+            </T>
+          }
+          status={xLocalStatus()?.connected ? "connected" : "available"}
+        >
+          <SettingsAppSection
+            title={<T>Device-only X connection</T>}
+            description={
+              <T>
+                All posting, media upload, and DM actions run locally from this
+                computer. Approval cards are on by default and can be configured
+                for autonomous agent accounts below.
+              </T>
+            }
+          >
+            <XLocalAuthPanel onStatusChange={setXLocalStatus} />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
+      <Show when={instagramLocalAuthEnabled() || instagramHasOrphanScheduled()}>
+        <SettingsAppDialog
+          open={openAppId() === INSTAGRAM_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />}
+          name="Instagram"
+          description={
+            <T>
+              Sign in to instagram.com inside Ditto Desktop&apos;s dedicated
+              local Chrome profile. Credentials and cookies never leave the
+              local profile.
+            </T>
+          }
+          status={
+            instagramLocalLoadError() ||
+            (!instagramSchedulerEnabled() && instagramHasOrphanScheduled())
+              ? "attention"
+              : instagramLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <SettingsAppSection
+            title={<T>Local Chrome Instagram session</T>}
+            description={
+              <T>
+                Create single-image or carousel posts and schedule them from
+                chat. Approval cards are on by default and can be configured
+                below.
+              </T>
+            }
+          >
+            <InstagramLocalAuthPanel
+              onStatusChange={(next) => {
+                setInstagramLocalStatus(next)
+                if (next !== null) setInstagramLocalLoadError(false)
+              }}
+              onScheduledPostsChange={(posts) => {
+                if (!instagramSchedulerEnabled()) {
+                  const hasActive = posts.some(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                  setInstagramHasOrphanScheduled(hasActive)
+                }
+              }}
+            />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -682,6 +1251,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
+const PLAID_LOCAL_APP_ID = "__plaid_local"
+const X_LOCAL_APP_ID = "__x_local"
+const INSTAGRAM_LOCAL_APP_ID = "__instagram_local"
 const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
@@ -2087,6 +2659,14 @@ export const DiscordBotPanel: Component<{
                               <span class="ml-1 font-mono text-xs">{id()}</span>
                             )}
                           </Show>
+                          {/* The command it answers to (DITTO-3532); older
+                              backends omit it, and then it is /ditto. */}
+                          <code
+                            class="ml-1 font-mono text-xs"
+                            data-testid="discord-install-command"
+                          >
+                            /{install.commandName || "ditto"}
+                          </code>
                         </span>
                       </Show>
                     </div>

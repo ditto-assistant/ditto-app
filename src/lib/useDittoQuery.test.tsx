@@ -468,3 +468,226 @@ it.each(["orgSpendControls", "companyCredits"])(
     ).toBe(true)
   }
 )
+
+describe("useDittoQuery polling and retry guards", () => {
+  const StatusSchema = z.object({ status: z.string() })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([400, 402, 403, 404, 410, 422])(
+    "stops polling immediately on terminal HTTP %i responses",
+    async (status) => {
+      vi.useFakeTimers()
+      mocks.authHookUser = {
+        uid: "poll-user",
+        email: "poll@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-poll"),
+      }
+      mocks.auth.currentUser = mocks.authHookUser
+      mocks.mockFetch.mockResolvedValue(
+        new Response(JSON.stringify({ status, message: "terminal" }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+
+      const query = renderQueryHook(() =>
+        useDittoQuery({
+          queryKey: ["poll-terminal", status],
+          url: "/api/v5/items/missing",
+          schema: StatusSchema,
+          refetchInterval: 2_000,
+          retry: 1,
+        })
+      )
+
+      await vi.advanceTimersByTimeAsync(0)
+      expect(query.isError).toBe(true)
+      expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("keeps polling after a recoverable 401 so credential revalidation can recover", async () => {
+    vi.useFakeTimers()
+    mocks.authHookUser = {
+      uid: "poll-user",
+      email: "poll@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-poll"),
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 401, message: "expired" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "completed" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+
+    const query = renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-401-recovery"],
+        url: "/api/v5/items/auth-refresh",
+        schema: StatusSchema,
+        refetchInterval: (q) =>
+          q.state.data?.status === "completed" ? false : 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(query.isError).toBe(true)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(query.isSuccess).toBe(true)
+    expect(queryData(query)?.status).toBe("completed")
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops polling when a previously running resource becomes 404", async () => {
+    vi.useFakeTimers()
+    mocks.authHookUser = {
+      uid: "poll-user",
+      email: "poll@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-poll"),
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "running" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValue(
+        new Response(JSON.stringify({ status: 404, message: "not found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+
+    renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-deleted-midflight"],
+        url: "/api/v5/items/live",
+        schema: StatusSchema,
+        refetchInterval: (q) =>
+          q.state.data?.status === "completed" ? false : 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+
+    // Retained data still says "running", but the 404 error must halt polling.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("continues polling after transient 503 errors and recovers on 200", async () => {
+    vi.useFakeTimers()
+    mocks.authHookUser = {
+      uid: "poll-user",
+      email: "poll@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-poll"),
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 503, message: "unavailable" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "completed" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+
+    const query = renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-transient"],
+        url: "/api/v5/items/flaky",
+        schema: StatusSchema,
+        refetchInterval: (q) =>
+          q.state.data?.status === "completed" ? false : 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(query.isError).toBe(true)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(query.isSuccess).toBe(true)
+    expect(queryData(query)?.status).toBe("completed")
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops polling fallback queries after terminal 404 errors and rejects retry: true on 404", async () => {
+    vi.useFakeTimers()
+    mocks.authHookUser = {
+      uid: "poll-user",
+      email: "poll@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-poll"),
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ status: 404, message: "not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+
+    renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-fallback-404"],
+        url: "/api/v5/items/fallback-missing",
+        schema: StatusSchema,
+        fallback: { status: "idle" },
+        refetchInterval: 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+    cleanup()
+    mocks.mockFetch.mockClear()
+
+    renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-retry-true-404"],
+        url: "/api/v5/items/retry-true-missing",
+        schema: StatusSchema,
+        retry: true,
+        refetchInterval: 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+  })
+})

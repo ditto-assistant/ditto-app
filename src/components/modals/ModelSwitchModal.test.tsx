@@ -9,7 +9,11 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
+import {
+  DEFAULT_MANUAL_MODEL,
+  DEFAULT_MANUAL_REASONING,
+  DEFAULT_PREFERENCES,
+} from "@/constants"
 import type { LLMModel } from "@/api/services"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
@@ -708,6 +712,28 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         mainModel: "openrouter/model-alpha",
         reasoningEffort: "medium",
       })
+    })
+
+    it("shows Auto and balanced on a fresh account and preserves an explicit quick choice", () => {
+      Object.assign(mocks.preferences, {
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      })
+      const fresh = open()
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "balanced"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+      fresh.unmount()
+
+      Object.assign(mocks.preferences, { mainModel: "ditto/auto" })
+      open()
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "quick"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
     })
 
     it("stays reachable for someone already on Auto, and turning it off selects the manual defaults", () => {

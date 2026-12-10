@@ -13,8 +13,6 @@ import {
   listDecidableToolApprovals,
   type ToolApproval,
 } from "@/api/toolApprovals"
-import { FLAG_NOTIFICATIONS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -54,7 +52,28 @@ export const notificationInboxKey = ["notifications", "inbox"] as const
 export const decidableApprovalsKey = ["toolApprovals", "decidable"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
-export const PREF_APP_UPDATES = "app_updates" as const
+/**
+ * Retired preference keys that may still exist in stored backend rows from
+ * older clients. Ignored on read and never treated as enabled.
+ */
+export const RETIRED_NOTIFICATION_PREFERENCE_KINDS: ReadonlySet<string> =
+  new Set(["app_updates"])
+
+/**
+ * Strip retired preference keys so stored rows from older releases never leak
+ * into client state or break settings rendering.
+ */
+export function normalizeNotificationPreferences(
+  preferences: Record<string, boolean> | undefined
+): Record<string, boolean> {
+  if (!preferences) return {}
+  const cleaned: Record<string, boolean> = {}
+  for (const [kind, value] of Object.entries(preferences)) {
+    if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) continue
+    cleaned[kind] = value
+  }
+  return cleaned
+}
 
 /** The kinds the settings UI exposes, in the order it lists them. */
 export const NOTIFICATION_KINDS = [
@@ -148,16 +167,6 @@ export const NOTIFICATION_KINDS = [
     hint: "Someone offered you ownership of an agent.",
   },
   {
-    // An OPT-IN preference rather than a server kind: UpdateNotification reads
-    // it with an absent-row default of OFF, so routine What's New update
-    // notices only appear once turned on. Required stale-chunk recovery updates
-    // still appear regardless of this setting.
-    kind: PREF_APP_UPDATES,
-    label: "App updates",
-    hint: "When Ditto updates with new release notes. Off unless you turn it on.",
-    defaultEnabled: false,
-  },
-  {
     kind: "error",
     label: "Errors",
     hint: "Problems Ditto ran into, kept so you can look at them later.",
@@ -237,6 +246,27 @@ function toStoreEntry(
       decidableById?.get(row.resourceId)?.requiresPasskey
         ? true
         : undefined,
+    approvalCanGrantScoped:
+      isDecidableApproval(row, decidable) &&
+      decidableById?.get(row.resourceId)?.canGrantScoped
+        ? true
+        : undefined,
+    approvalComputerName:
+      decidableById?.get(row.resourceId)?.computerName ||
+      (row.metadata?.computerName as string | undefined) ||
+      undefined,
+    approvalActionClass:
+      decidableById?.get(row.resourceId)?.computerActionClass ||
+      (row.metadata?.actionClass as string | undefined) ||
+      undefined,
+    approvalTargetApp:
+      decidableById?.get(row.resourceId)?.computerTargetApp ||
+      (row.metadata?.targetApp as string | undefined) ||
+      undefined,
+    approvalTargetOrigin:
+      decidableById?.get(row.resourceId)?.computerTargetOrigin ||
+      (row.metadata?.targetOrigin as string | undefined) ||
+      undefined,
     threadKey:
       row.agentId || row.kgId
         ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`
@@ -275,14 +305,12 @@ function toStoreEntry(
  * boundary — which is the documented hazard for an always-mounted reader.
  */
 export function useNotificationInbox() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
     queryFn: () => listNotifications(50),
-    // Off entirely when the flag is off: no request, no cache entry, nothing.
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     // The socket delivers new rows instantly; this poll is the backstop for a
     // dropped frame and the rehydrate after a reload, so it can be lazy.
     staleTime: 60_000,
@@ -298,7 +326,7 @@ export function useNotificationInbox() {
   const decidable = useQuery(() => ({
     queryKey: [...decidableApprovalsKey, authUser()?.uid ?? ""],
     queryFn: () => listDecidableToolApprovals(),
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
@@ -351,23 +379,29 @@ export function useNotificationInbox() {
   let appliedRows: typeof query.data | undefined
   let appliedDecidable: typeof decidable.data | undefined
   let appliedUid = ""
-  createEffect(enabled, (isEnabled) => {
-    if (!isEnabled) {
-      setNotificationReadSync(null)
-      return
-    }
-    setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
-    return () => {
-      setNotificationReadSync(null)
-    }
-  })
-
-  // Errors the app toasts are filed into the durable inbox only while the
-  // rollout is on for this account. Off, they stay in this session's drawer.
+  // Installed by an effect (not during setup) so the store write lands outside
+  // an owned scope, and only while signed in: a signed-out session must not
+  // send read requests for rows still in the store.
   createEffect(
-    () => ({ uid: authUser()?.uid ?? "", isEnabled: enabled() }),
-    ({ uid, isEnabled }) => {
-      if (!isEnabled || !uid) {
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
+        setNotificationReadSync(null)
+        return
+      }
+      setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
+      return () => {
+        setNotificationReadSync(null)
+      }
+    }
+  )
+
+  // Errors the app toasts are filed into the durable inbox for the signed-in
+  // account.
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
         setErrorInboxSink(null)
         return
       }
@@ -387,7 +421,6 @@ export function useNotificationInbox() {
       const uid = authUser()?.uid ?? ""
       const inboxKey = [...notificationInboxKey, uid]
       return {
-        isEnabled: enabled(),
         success: queryClient.getQueryState(inboxKey)?.status === "success",
         uid,
         inboxData: queryClient.getQueryData<typeof query.data>(inboxKey),
@@ -397,13 +430,7 @@ export function useNotificationInbox() {
         ]),
       }
     },
-    ({ isEnabled, success, uid, inboxData, decidableData }) => {
-      if (!isEnabled) {
-        appliedRows = undefined
-        appliedDecidable = undefined
-        appliedUid = ""
-        return
-      }
+    ({ success, uid, inboxData, decidableData }) => {
       if (!success) return
       // Invalidating either query can re-run this effect with the same settled
       // snapshot. Reapplying that old list would erase a socket row and its peek
@@ -500,6 +527,7 @@ export function resolveNotificationPreference(
   preferences: Record<string, boolean>,
   kind: string
 ): boolean {
+  if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) return false
   const explicit = preferences[kind]
   if (explicit !== undefined) return explicit
   const entry = NOTIFICATION_KINDS.find((item) => item.kind === kind)
@@ -512,21 +540,20 @@ export function resolveNotificationPreference(
  * here rather than expecting the server to enumerate every kind.
  */
 export function useNotificationPreferences() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationPreferencesKey, authUser()?.uid ?? ""],
     queryFn: () => getNotificationPreferences(),
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
   }))
 
   // Guarded at the source: a derived accessor reading `.data` suspends at the
   // CONSUMER's call site, inheriting whatever boundary it sits under. Guarding
   // here means every consumer is safe without knowing to be.
-  const preferences = createMemo<Record<string, boolean>>(
-    () => queryData(query)?.preferences ?? {}
+  const preferences = createMemo<Record<string, boolean>>(() =>
+    normalizeNotificationPreferences(queryData(query)?.preferences)
   )
 
   const isEnabled = (kind: string): boolean =>

@@ -59,6 +59,13 @@ import type {
   DittoDesktopGammaBalance,
   DittoDesktopGammaKeyStatus,
 } from "@/types/desktop"
+import type { DesktopChannelBridge } from "@/types/desktopChannels"
+import type {
+  LocalConversation,
+  LocalMessage,
+  LocalStatus,
+} from "./local-chat-model"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
 import {
   GAMMA_ENGINE_ID,
@@ -200,18 +207,38 @@ export default function DesktopLocalShell() {
   const [gammaPublisher, setGammaPublisher] = createSignal<string | null>(null)
   const [gammaNeedsFunding, setGammaNeedsFunding] = createSignal(false)
   const [gammaBusy, setGammaBusy] = createSignal(false)
+  // Direct macOS local Slack Desktop cache (read-only, zero Ditto sign-in).
+  const [slackStatus, setSlackStatus] = createSignal<LocalStatus | null>(null)
+  const [slackLoadError, setSlackLoadError] = createSignal<string | null>(null)
+  const [slackChannels, setSlackChannels] = createSignal<LocalConversation[]>(
+    []
+  )
+  const [activeSlackChannel, setActiveSlackChannel] =
+    createSignal<LocalConversation | null>(null)
+  const [slackMessages, setSlackMessages] = createSignal<LocalMessage[]>([])
+  const [slackLoadingMessages, setSlackLoadingMessages] = createSignal(false)
+  const [slackQuery, setSlackQuery] = createSignal("")
+  const [slackSearchHits, setSlackSearchHits] = createSignal<
+    (LocalMessage & {
+      channelTitle?: string
+      channelKind?: string
+      workspaceName?: string
+    })[]
+  >([])
 
   useAutoResizeTextarea(textareaEl, { value: prompt })
 
   let cachedTrialSession: DesktopFreeInferenceSession | null = null
   let unsubscribeCapabilities: (() => void) | undefined
   let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
+  let slackSearchTimer: ReturnType<typeof setTimeout> | undefined
   let signInRunId = 0
 
   onCleanup(() => {
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = undefined
     if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
+    if (slackSearchTimer !== undefined) clearTimeout(slackSearchTimer)
     if (signingIn()) cancelDesktopDittoSignIn()
   })
 
@@ -441,11 +468,219 @@ export default function DesktopLocalShell() {
   let activeSendRunId: string | null = null
   let activeSendAccumulated = ""
 
+  let slackReqSeq = 0
+  let slackMsgReqSeq = 0
+  let slackSearchReqSeq = 0
+  const channelBridge = (): DesktopChannelBridge | undefined =>
+    window.dittoDesktop?.channels as DesktopChannelBridge | undefined
+
+  const clearLocalSlackViewer = () => {
+    slackMsgReqSeq += 1
+    slackSearchReqSeq += 1
+    if (slackSearchTimer !== undefined) {
+      clearTimeout(slackSearchTimer)
+      slackSearchTimer = undefined
+    }
+    setActiveSlackChannel(null)
+    setSlackMessages([])
+    setSlackLoadingMessages(false)
+    setSlackQuery("")
+    setSlackSearchHits([])
+  }
+
+  const refreshLocalSlack = async () => {
+    const channels = channelBridge()
+    if (!channels?.channelStatus) return
+    const req = ++slackReqSeq
+    try {
+      const status = await channels.channelStatus("slack")
+      if (req !== slackReqSeq) return
+      setSlackLoadError(null)
+      setSlackStatus(status)
+      if (!status?.connected) {
+        setSlackChannels([])
+        clearLocalSlackViewer()
+        return
+      }
+      const connectedAccts = (status.accounts ?? []).filter(
+        (a) => a && a.connected && a.accountId
+      )
+      let rows: LocalConversation[] = []
+      let failedAccounts = 0
+      let totalAttempts = 0
+      let firstError = ""
+      if (connectedAccts.length > 1) {
+        totalAttempts = connectedAccts.length
+        const lists = await Promise.all(
+          connectedAccts.map((acct) =>
+            channels
+              .channelConversations("slack", acct.accountId)
+              .then((items) =>
+                (Array.isArray(items) ? items : []).map((row) =>
+                  row.accountId ? row : { ...row, accountId: acct.accountId }
+                )
+              )
+              .catch((err) => {
+                failedAccounts += 1
+                if (!firstError) {
+                  firstError =
+                    err instanceof Error ? err.message : String(err ?? "")
+                }
+                return [] as LocalConversation[]
+              })
+          )
+        )
+        rows = lists.flat()
+      } else {
+        totalAttempts = 1
+        const singleAcctId = connectedAccts[0]?.accountId
+        try {
+          const items = await channels.channelConversations("slack")
+          rows = (Array.isArray(items) ? items : []).map((row) =>
+            row.accountId || !singleAcctId
+              ? row
+              : { ...row, accountId: singleAcctId }
+          )
+        } catch (err) {
+          failedAccounts = 1
+          firstError = err instanceof Error ? err.message : String(err ?? "")
+        }
+      }
+      if (req !== slackReqSeq) return
+      // Invalidate stale search results whenever the channel snapshot refreshes.
+      slackSearchReqSeq += 1
+      if (slackSearchTimer !== undefined) {
+        clearTimeout(slackSearchTimer)
+        slackSearchTimer = undefined
+      }
+      setSlackSearchHits([])
+      if (failedAccounts > 0 && failedAccounts === totalAttempts) {
+        setSlackChannels([])
+        clearLocalSlackViewer()
+        setSlackLoadError(
+          firstError || t(msg("Could not load cached Slack channels."))
+        )
+        return
+      }
+      if (failedAccounts > 0) {
+        toast.error(
+          firstError ||
+            t(msg("Some local Slack workspaces could not be loaded."))
+        )
+      }
+      setSlackChannels(rows)
+      const activeQuery = slackQuery().trim()
+      if (activeQuery) {
+        const searchReq = ++slackSearchReqSeq
+        void runLocalSlackSearch(activeQuery, searchReq)
+      }
+    } catch (err) {
+      if (req !== slackReqSeq) return
+      const message = err instanceof Error ? err.message : String(err ?? "")
+      // Non-macOS runtimes reject unsupported services with "Choose a local chat service."
+      if (/Choose a local chat service/i.test(message)) {
+        setSlackLoadError(null)
+        return
+      }
+      setSlackChannels([])
+      clearLocalSlackViewer()
+      setSlackLoadError(
+        message || t(msg("Could not check local Slack Desktop cache."))
+      )
+    }
+  }
+
+  const openLocalSlackChannel = async (conv: LocalConversation) => {
+    const channels = channelBridge()
+    if (!channels?.channelMessages) return
+    setActiveCloudPrompt(null)
+    setActiveSlackChannel(conv)
+    setSlackLoadingMessages(true)
+    const req = ++slackMsgReqSeq
+    try {
+      const list = await channels.channelMessages(
+        "slack",
+        conv.id,
+        80,
+        undefined,
+        conv.accountId
+      )
+      if (req !== slackMsgReqSeq) return
+      setSlackMessages(Array.isArray(list) ? list : [])
+    } catch {
+      if (req !== slackMsgReqSeq) return
+      setSlackMessages([])
+      toast.error(t(msg("Could not read cached Slack messages.")))
+    } finally {
+      if (req === slackMsgReqSeq) setSlackLoadingMessages(false)
+    }
+  }
+
+  const runLocalSlackSearch = async (query: string, req: number) => {
+    const channels = channelBridge()
+    if (!channels?.channelSearch) return
+    try {
+      const hits = await channels.channelSearch("slack", query, { limit: 15 })
+      if (req !== slackSearchReqSeq) return
+      setSlackSearchHits(Array.isArray(hits) ? hits : [])
+    } catch {
+      if (req !== slackSearchReqSeq) return
+      setSlackSearchHits([])
+      toast.error(t(msg("Could not search local Slack messages.")))
+    }
+  }
+
+  const handleSearchLocalSlack = (value: string) => {
+    setSlackQuery(value)
+    if (slackSearchTimer !== undefined) {
+      clearTimeout(slackSearchTimer)
+      slackSearchTimer = undefined
+    }
+    const q = value.trim()
+    const req = ++slackSearchReqSeq
+    if (!q) {
+      setSlackSearchHits([])
+      return
+    }
+    slackSearchTimer = setTimeout(() => {
+      slackSearchTimer = undefined
+      void runLocalSlackSearch(q, req)
+    }, 220)
+  }
+
+  const handleOpenSlackPrivacySettings = async () => {
+    const channels = channelBridge()
+    const openSettings = channels?.slackSettings
+    if (!openSettings) {
+      toast.error(
+        t(
+          msg(
+            "Open macOS System Settings → Privacy & Security → Full Disk Access."
+          )
+        )
+      )
+      return
+    }
+    try {
+      await openSettings()
+    } catch {
+      toast.error(t(msg("Could not open macOS Privacy & Security settings.")))
+    }
+  }
+
+  const showLocalSlackPanel = () => {
+    const st = slackStatus()
+    return Boolean(
+      (st && (st.connected || st.permissionDenied)) || slackLoadError()
+    )
+  }
+
   onSettled(() => {
     void refreshEnvironment()
     void refreshHistory()
     void refreshMemories()
     void refreshGamma()
+    void refreshLocalSlack()
 
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = window.dittoDesktop?.capabilities?.onEvent?.(
@@ -783,6 +1018,7 @@ export default function DesktopLocalShell() {
     setStreamingText("")
     setErrorText(null)
     setActiveCloudPrompt(null)
+    setActiveSlackChannel(null)
     textareaEl()?.focus({ preventScroll: true })
   }
 
@@ -791,6 +1027,12 @@ export default function DesktopLocalShell() {
   )
 
   const headerTitle = createMemo(() => {
+    const slackConv = activeSlackChannel()
+    if (slackConv) {
+      return slackConv.kind === "direct"
+        ? slackConv.title
+        : `#${slackConv.title}`
+    }
     const cloud = activeCloudFeature()
     if (cloud) return cloud.label
     const session = activeSession()
@@ -883,6 +1125,7 @@ export default function DesktopLocalShell() {
                       {(session) => {
                         const selected = () =>
                           !activeCloudPrompt() &&
+                          !activeSlackChannel() &&
                           activeSessionId() === session.session_id
                         return (
                           <div
@@ -897,6 +1140,7 @@ export default function DesktopLocalShell() {
                               aria-current={selected() ? "page" : undefined}
                               onClick={() => {
                                 setActiveCloudPrompt(null)
+                                setActiveSlackChannel(null)
                                 setStreamingText(
                                   isSending() &&
                                     session.session_id === sendingSessionId()
@@ -991,6 +1235,177 @@ export default function DesktopLocalShell() {
                   </div>
                 </Show>
               </section>
+
+              {/* Local Slack Desktop cache (macOS, zero Ditto sign-in) */}
+              <Show when={showLocalSlackPanel()}>
+                <section
+                  class="studio-section desktop-local-section-divider"
+                  data-testid="desktop-local-slack-panel"
+                  aria-label={t(msg("Local Slack"))}
+                >
+                  <div class="studio-section-head">
+                    <span class="studio-section-toggle">
+                      <span>
+                        <T>Local Slack</T>
+                      </span>
+                    </span>
+                    <div class="studio-section-actions">
+                      <button
+                        type="button"
+                        class="studio-icon-button studio-section-action"
+                        title={t(msg("Refresh local Slack cache"))}
+                        aria-label={t(msg("Refresh local Slack cache"))}
+                        onClick={() => void refreshLocalSlack()}
+                      >
+                        <BrandIcon name="reset" size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <Show
+                    when={
+                      Boolean(slackStatus()?.connected) && !slackLoadError()
+                    }
+                    fallback={
+                      <div
+                        class="desktop-local-slack-permission"
+                        data-testid="local-slack-permission-prompt"
+                      >
+                        <p class="desktop-local-meta-note">
+                          {slackLoadError() ||
+                            slackStatus()?.detail ||
+                            t(
+                              msg(
+                                "Allow Ditto Desktop to access Slack data in macOS Privacy & Security settings."
+                              )
+                            )}
+                        </p>
+                        <Show
+                          when={Boolean(slackLoadError())}
+                          fallback={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid="local-slack-open-privacy"
+                              class="w-full text-xs"
+                              onClick={() =>
+                                void handleOpenSlackPrivacySettings()
+                              }
+                            >
+                              <T>Open Privacy Settings</T>
+                            </Button>
+                          }
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-testid="local-slack-retry"
+                            class="w-full text-xs"
+                            onClick={() => void refreshLocalSlack()}
+                          >
+                            <T>Retry local Slack</T>
+                          </Button>
+                        </Show>
+                      </div>
+                    }
+                  >
+                    <label class="directory-search desktop-local-search">
+                      <BrandIcon name="search" size={15} />
+                      <input
+                        type="search"
+                        data-testid="local-slack-search-input"
+                        class="directory-search-input"
+                        value={slackQuery()}
+                        onInput={(e) =>
+                          handleSearchLocalSlack(e.currentTarget.value)
+                        }
+                        placeholder={t(msg("Search local Slack…"))}
+                        aria-label={t(msg("Search local Slack"))}
+                      />
+                    </label>
+                    <Show when={slackSearchHits().length > 0}>
+                      <div
+                        class="desktop-local-memory-results"
+                        data-testid="local-slack-search-results"
+                      >
+                        <For each={slackSearchHits().slice(0, 6)}>
+                          {(hit) => (
+                            <button
+                              type="button"
+                              class="desktop-local-memory-card desktop-local-slack-hit"
+                              onClick={() => {
+                                const conv = slackChannels().find(
+                                  (c) =>
+                                    c.id === hit.channelId &&
+                                    (!hit.accountId ||
+                                      !c.accountId ||
+                                      c.accountId === hit.accountId)
+                                ) ?? {
+                                  id: hit.channelId || "",
+                                  accountId: hit.accountId,
+                                  title:
+                                    hit.channelTitle ||
+                                    hit.channelId ||
+                                    "Slack",
+                                  kind: hit.channelKind || "channel",
+                                  guildName: hit.workspaceName,
+                                }
+                                if (conv.id) void openLocalSlackChannel(conv)
+                              }}
+                            >
+                              <div class="desktop-local-memory-title">
+                                {hit.channelKind === "direct" ? "@" : "#"}
+                                {hit.channelTitle || hit.channelId} ·{" "}
+                                {hit.author?.displayName || "Unknown"}
+                              </div>
+                              <div class="desktop-local-memory-excerpt">
+                                {(hit.content || "").slice(0, 140)}
+                              </div>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                    <div class="studio-section-body">
+                      <For each={slackChannels().slice(0, 14)}>
+                        {(conv) => {
+                          const selected = () =>
+                            activeSlackChannel()?.id === conv.id &&
+                            activeSlackChannel()?.accountId === conv.accountId
+                          return (
+                            <div
+                              class={[
+                                "studio-recent-row",
+                                { "is-selected": selected() },
+                              ]}
+                            >
+                              <button
+                                type="button"
+                                data-testid={`local-slack-channel-${conv.id}`}
+                                class="studio-recent desktop-local-slack-row"
+                                aria-current={selected() ? "page" : undefined}
+                                onClick={() => void openLocalSlackChannel(conv)}
+                              >
+                                <ConnectorLogo provider="slack" size={14} />
+                                <span class="desktop-local-slack-title">
+                                  {conv.kind === "direct" ? "" : "#"}
+                                  {conv.title}
+                                </span>
+                                <Show when={(conv.cachedMessageCount ?? 0) > 0}>
+                                  <span class="desktop-local-slack-count">
+                                    {conv.cachedMessageCount}
+                                  </span>
+                                </Show>
+                              </button>
+                            </div>
+                          )
+                        }}
+                      </For>
+                    </div>
+                  </Show>
+                </section>
+              </Show>
 
               {/* Native T3 Code CLI dispatch (when t3 is detected locally) */}
               <Show when={env()?.t3Detected}>
@@ -1119,7 +1534,10 @@ export default function DesktopLocalShell() {
                             data-testid={`cloud-gate-${feature.id}`}
                             class="studio-recent desktop-local-cloud-row"
                             aria-current={selected() ? "page" : undefined}
-                            onClick={() => setActiveCloudPrompt(feature.id)}
+                            onClick={() => {
+                              setActiveSlackChannel(null)
+                              setActiveCloudPrompt(feature.id)
+                            }}
                           >
                             <CloudFeatureGlyph icon={feature.icon} size={15} />
                             <span>{feature.label}</span>
@@ -1265,13 +1683,16 @@ export default function DesktopLocalShell() {
           data-header-drawer-layout="idle"
         >
           <div class="studio-header-leading">
-            <Show when={activeCloudFeature()}>
+            <Show when={activeCloudFeature() || activeSlackChannel()}>
               <button
                 type="button"
                 class="studio-icon-button studio-back"
                 aria-label={t(msg("Back to local chat"))}
                 title={t(msg("Back to local chat"))}
-                onClick={() => setActiveCloudPrompt(null)}
+                onClick={() => {
+                  setActiveCloudPrompt(null)
+                  setActiveSlackChannel(null)
+                }}
               >
                 <BrandIcon name="back" />
               </button>
@@ -1280,19 +1701,33 @@ export default function DesktopLocalShell() {
               <h1 data-header-page-title>
                 <span class="studio-chat-logo" aria-hidden="true">
                   <Show
-                    when={activeCloudFeature()}
-                    fallback={<AppMark size={24} />}
+                    when={activeSlackChannel()}
+                    fallback={
+                      <Show
+                        when={activeCloudFeature()}
+                        fallback={<AppMark size={24} />}
+                      >
+                        {(feature) => (
+                          <CloudFeatureGlyph icon={feature().icon} size={18} />
+                        )}
+                      </Show>
+                    }
                   >
-                    {(feature) => (
-                      <CloudFeatureGlyph icon={feature().icon} size={18} />
-                    )}
+                    <ConnectorLogo provider="slack" size={20} />
                   </Show>
                 </span>
                 <span class="studio-header-title">{headerTitle()}</span>
-                <Show when={!activeCloudFeature()}>
+                <Show when={!activeCloudFeature() && !activeSlackChannel()}>
                   <span class="desktop-local-badge desktop-local-header-badge">
                     {localBadgeText()}
                   </span>
+                </Show>
+                <Show when={activeSlackChannel()}>
+                  {(conv) => (
+                    <span class="desktop-local-badge desktop-local-header-badge">
+                      {conv().guildName || "Local Slack"} · Read-only
+                    </span>
+                  )}
                 </Show>
               </h1>
             </div>
@@ -1323,487 +1758,595 @@ export default function DesktopLocalShell() {
         <main id="main-content" class="main-content">
           <div class="shell-main-layer">
             <Show
-              when={!activeCloudFeature()}
+              when={!activeSlackChannel()}
               fallback={
-                <div class="desktop-local-cloud-stage">
-                  <Card
-                    class="desktop-local-cloud-card py-0"
-                    data-testid="cloud-feature-inline-prompt"
-                  >
-                    <CardContent class="desktop-local-cloud-card-body">
-                      <div class="desktop-local-cloud-icon">
-                        <CloudFeatureGlyph
-                          icon={activeCloudFeature()!.icon}
-                          size={22}
-                        />
-                      </div>
-                      <h2>{activeCloudFeature()!.label}</h2>
-                      <p class="desktop-local-cloud-desc">
-                        {activeCloudFeature()!.description}
-                      </p>
-                      <p class="desktop-local-cloud-note">
-                        <T>
-                          Sign in once on auth.heyditto.ai in your browser to
-                          unlock Ditto Cloud features. Your local chats and
-                          memories stay on this computer.
-                        </T>
-                      </p>
-                      <div class="desktop-local-cloud-actions">
-                        <Button
-                          type="button"
-                          class="w-full font-semibold"
-                          disabled={signingIn()}
-                          onClick={() => void handleSignInWithDitto()}
-                        >
-                          <T>Sign in with Ditto</T>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          class="w-full"
-                          onClick={() => setActiveCloudPrompt(null)}
-                        >
-                          <T>Back to local chat</T>
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-              }
-            >
-              <div class="chat-feed-container desktop-local-feed">
-                <div class="messages-container">
-                  <div class="messages-scroll-view">
-                    <div
-                      class={[
-                        "chat-scroll-content",
-                        { "is-empty": !hasConversationContent() },
-                      ]}
-                    >
-                      <div class="messages-list">
-                        <Show
-                          when={hasConversationContent()}
-                          fallback={
-                            <div class="desktop-local-welcome">
-                              <div class="desktop-local-welcome-mark">
-                                <AppMark size={34} />
-                              </div>
-                              <h2>
-                                <T>Local-first Ditto</T>
-                              </h2>
-                              <p>
-                                <T>
-                                  Chat immediately with your local CLIs,
-                                  environment API keys, or $1 free Bittensor
-                                  inference. Memories stay privately on your
-                                  computer in Turso.
-                                </T>
-                              </p>
-                              <Show when={env()?.btcliDetected}>
-                                <span class="desktop-local-badge desktop-local-btcli-pill">
-                                  <T>
-                                    Bittensor CLI (btcli) detected on this Mac
-                                  </T>
-                                </span>
-                              </Show>
-                            </div>
-                          }
-                        >
-                          <For each={messages()}>
-                            {(message) => {
-                              const isUser = () => message.role === "user"
-                              return (
-                                <div
-                                  class={[
-                                    "chat-message-row flex flex-col w-full",
-                                    isUser()
-                                      ? "is-user items-end"
-                                      : "is-assistant is-assistant-bubble has-response-layout items-start",
-                                  ]}
-                                >
-                                  <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
-                                    <Card class="chat-message-card py-0">
-                                      <CardContent class="p-3 sm:p-4 relative">
-                                        <Show
-                                          when={isUser()}
-                                          fallback={
-                                            <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
-                                              <div class="chat-assistant-who not-prose">
-                                                <T>Ditto</T>
-                                              </div>
-                                              <MarkdownRenderer
-                                                math
-                                                disableDittoLinks
-                                                class="chat-answer-bubble"
-                                              >
-                                                {message.content}
-                                              </MarkdownRenderer>
-                                            </div>
-                                          }
-                                        >
-                                          <div class="prose dark:prose-invert max-w-none text-base chat-text-user whitespace-pre-wrap break-words">
-                                            {message.content}
-                                          </div>
-                                        </Show>
-                                      </CardContent>
-                                    </Card>
-                                  </div>
-                                  <Show
-                                    when={!isUser() && message.content.trim()}
-                                  >
-                                    <div class="chat-message-meta desktop-local-message-actions">
-                                      <button
-                                        type="button"
-                                        class="desktop-local-copy-btn"
-                                        aria-label={
-                                          copiedMessageId() === message.id
-                                            ? t(msg("Copied"))
-                                            : t(msg("Copy message"))
-                                        }
-                                        title={
-                                          copiedMessageId() === message.id
-                                            ? t(msg("Copied"))
-                                            : t(msg("Copy message"))
-                                        }
-                                        onClick={() =>
-                                          void handleCopyMessage(
-                                            message.id,
-                                            message.content
-                                          )
-                                        }
-                                      >
-                                        <BrandIcon
-                                          name={
-                                            copiedMessageId() === message.id
-                                              ? "check"
-                                              : "copy"
-                                          }
-                                          size={15}
-                                        />
-                                      </button>
-                                    </div>
-                                  </Show>
-                                </div>
-                              )
-                            }}
-                          </For>
-
-                          <Show when={streamingText()}>
-                            <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
-                              <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
-                                <Card class="chat-message-card py-0">
-                                  <CardContent class="p-3 sm:p-4 relative">
-                                    <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
-                                      <div class="chat-assistant-who not-prose">
-                                        <T>Ditto</T>
-                                      </div>
-                                      <MarkdownRenderer
-                                        math
-                                        streaming
-                                        disableDittoLinks
-                                        class="chat-answer-bubble"
-                                      >
-                                        {streamingText()}
-                                      </MarkdownRenderer>
-                                    </div>
-                                  </CardContent>
-                                </Card>
-                              </div>
-                            </div>
-                          </Show>
-
+                <div
+                  class="chat-feed-container desktop-local-feed desktop-local-slack-stage"
+                  data-testid="desktop-local-slack-viewer"
+                >
+                  <div class="messages-container">
+                    <div class="messages-scroll-view">
+                      <div class="chat-scroll-content">
+                        <div class="messages-list">
                           <Show
-                            when={
-                              isSending() &&
-                              !streamingText() &&
-                              sendingSessionId() === activeSessionId()
+                            when={!slackLoadingMessages()}
+                            fallback={
+                              <p class="desktop-local-meta-note">
+                                <T>Loading cached Slack messages…</T>
+                              </p>
                             }
                           >
-                            <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
-                              <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
-                                <Card class="chat-message-card py-0">
-                                  <CardContent class="p-3 sm:p-4 relative">
-                                    <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
-                                      <div class="chat-assistant-who not-prose">
-                                        <T>Ditto</T>
-                                      </div>
-                                      <div
-                                        class="chat-typing-dots"
-                                        role="status"
-                                        aria-label={t(msg("Ditto is thinking"))}
-                                      >
-                                        <span />
-                                        <span />
-                                        <span />
-                                      </div>
+                            <Show
+                              when={slackMessages().length > 0}
+                              fallback={
+                                <div class="desktop-local-welcome">
+                                  <h2>
+                                    {activeSlackChannel()?.kind === "direct"
+                                      ? activeSlackChannel()?.title
+                                      : `#${activeSlackChannel()?.title}`}
+                                  </h2>
+                                  <p>
+                                    <T>
+                                      No cached messages found locally for this
+                                      conversation. Open it in Slack Desktop to
+                                      populate local cache.
+                                    </T>
+                                  </p>
+                                </div>
+                              }
+                            >
+                              <For each={slackMessages()}>
+                                {(msgItem) => (
+                                  <div class="chat-message-row is-assistant flex flex-col w-full items-start">
+                                    <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                      <Card class="chat-message-card py-0">
+                                        <CardContent class="p-3 sm:p-4 relative">
+                                          <div class="desktop-local-slack-msg-head">
+                                            <strong>
+                                              {msgItem.author?.displayName ||
+                                                "Unknown"}
+                                            </strong>
+                                            <span class="desktop-local-slack-msg-time">
+                                              {msgItem.timestamp}
+                                            </span>
+                                          </div>
+                                          <div class="prose dark:prose-invert max-w-none text-base whitespace-pre-wrap break-words">
+                                            {msgItem.content}
+                                          </div>
+                                          <Show
+                                            when={
+                                              (msgItem.attachments?.length ??
+                                                0) > 0
+                                            }
+                                          >
+                                            <div class="desktop-local-slack-files">
+                                              <For each={msgItem.attachments}>
+                                                {(att) => (
+                                                  <span class="desktop-local-badge">
+                                                    {att.filename || "File"}
+                                                    {att.downloadedOnDisk
+                                                      ? " (on disk)"
+                                                      : ""}
+                                                  </span>
+                                                )}
+                                              </For>
+                                            </div>
+                                          </Show>
+                                        </CardContent>
+                                      </Card>
                                     </div>
-                                  </CardContent>
-                                </Card>
-                              </div>
-                            </div>
+                                  </div>
+                                )}
+                              </For>
+                            </Show>
                           </Show>
-                        </Show>
-
-                        <Show when={errorText()}>
-                          {(err) => (
-                            <div role="alert" class="desktop-local-error">
-                              {err()}
-                            </div>
-                          )}
-                        </Show>
-
-                        <Show when={gammaActive() && gammaNeedsFunding()}>
-                          <Card
-                            class="desktop-local-cloud-card desktop-gamma-funding-card py-0"
-                            data-testid="desktop-gamma-funding-card"
-                          >
-                            <CardContent class="p-3 sm:p-4">
-                              <DesktopGammaPanel
-                                status={gammaStatus()}
-                                balance={gammaBalance()}
-                                publisher={gammaPublisher()}
-                                showFunding
-                                busy={gammaBusy()}
-                                balanceError={gammaBalanceError()}
-                                onRefresh={() => void handleRefreshGamma()}
-                                onImportBtcli={() => void handleImportBtcli()}
-                              />
-                            </CardContent>
-                          </Card>
-                        </Show>
+                        </div>
                       </div>
                     </div>
                   </div>
+                  <div class="desktop-local-slack-readonly-bar">
+                    <T>
+                      Read-only local Slack Desktop cache on this Mac — no Ditto
+                      sign-in required.
+                    </T>
+                  </div>
                 </div>
-
-                {/* Universal floating ComposerFrame + attached context deck */}
-                <div class="primary-compose-shell">
-                  <div class="composer-shell-root relative w-full">
-                    <form
-                      onSubmit={handleSend}
-                      class="desktop-local-composer-form"
+              }
+            >
+              <Show
+                when={!activeCloudFeature()}
+                fallback={
+                  <div class="desktop-local-cloud-stage">
+                    <Card
+                      class="desktop-local-cloud-card py-0"
+                      data-testid="cloud-feature-inline-prompt"
                     >
-                      <ComposerFrame
-                        class="composer-form-body desktop-local-composer px-3 py-2 relative w-full"
-                        data-composer-mode={composerMode()}
-                        data-v2-composer-layout="context"
-                      >
-                        <div
-                          class="composer-context-deck"
-                          data-layout="context"
-                        >
-                          <div
-                            class="composer-deck-panel composer-context-panel"
-                            data-active="true"
+                      <CardContent class="desktop-local-cloud-card-body">
+                        <div class="desktop-local-cloud-icon">
+                          <CloudFeatureGlyph
+                            icon={activeCloudFeature()!.icon}
+                            size={22}
+                          />
+                        </div>
+                        <h2>{activeCloudFeature()!.label}</h2>
+                        <p class="desktop-local-cloud-desc">
+                          {activeCloudFeature()!.description}
+                        </p>
+                        <p class="desktop-local-cloud-note">
+                          <T>
+                            Sign in once on auth.heyditto.ai in your browser to
+                            unlock Ditto Cloud features. Your local chats and
+                            memories stay on this computer.
+                          </T>
+                        </p>
+                        <div class="desktop-local-cloud-actions">
+                          <Button
+                            type="button"
+                            class="w-full font-semibold"
+                            disabled={signingIn()}
+                            onClick={() => void handleSignInWithDitto()}
                           >
-                            <Show
-                              when={env()}
-                              fallback={
-                                <button
-                                  type="button"
-                                  data-testid="local-engine-badge"
-                                  class="composer-context-chip desktop-local-engine-chip"
-                                  onClick={() => {
-                                    if (envLoadFailed()) {
-                                      void refreshEnvironment()
-                                    }
-                                  }}
-                                >
-                                  <BrandIcon name="bot" size={16} />
-                                  <span>
-                                    {envLoadFailed()
-                                      ? t(
-                                          msg("Engine detection failed · Retry")
-                                        )
-                                      : t(msg("Detecting local engines…"))}
+                            <T>Sign in with Ditto</T>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            class="w-full"
+                            onClick={() => setActiveCloudPrompt(null)}
+                          >
+                            <T>Back to local chat</T>
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                }
+              >
+                <div class="chat-feed-container desktop-local-feed">
+                  <div class="messages-container">
+                    <div class="messages-scroll-view">
+                      <div
+                        class={[
+                          "chat-scroll-content",
+                          { "is-empty": !hasConversationContent() },
+                        ]}
+                      >
+                        <div class="messages-list">
+                          <Show
+                            when={hasConversationContent()}
+                            fallback={
+                              <div class="desktop-local-welcome">
+                                <div class="desktop-local-welcome-mark">
+                                  <AppMark size={34} />
+                                </div>
+                                <h2>
+                                  <T>Local-first Ditto</T>
+                                </h2>
+                                <p>
+                                  <T>
+                                    Chat immediately with your local CLIs,
+                                    environment API keys, or $1 free Bittensor
+                                    inference. Memories stay privately on your
+                                    computer in Turso.
+                                  </T>
+                                </p>
+                                <Show when={env()?.btcliDetected}>
+                                  <span class="desktop-local-badge desktop-local-btcli-pill">
+                                    <T>
+                                      Bittensor CLI (btcli) detected on this Mac
+                                    </T>
                                   </span>
-                                </button>
+                                </Show>
+                              </div>
+                            }
+                          >
+                            <For each={messages()}>
+                              {(message) => {
+                                const isUser = () => message.role === "user"
+                                return (
+                                  <div
+                                    class={[
+                                      "chat-message-row flex flex-col w-full",
+                                      isUser()
+                                        ? "is-user items-end"
+                                        : "is-assistant is-assistant-bubble has-response-layout items-start",
+                                    ]}
+                                  >
+                                    <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                      <Card class="chat-message-card py-0">
+                                        <CardContent class="p-3 sm:p-4 relative">
+                                          <Show
+                                            when={isUser()}
+                                            fallback={
+                                              <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
+                                                <div class="chat-assistant-who not-prose">
+                                                  <T>Ditto</T>
+                                                </div>
+                                                <MarkdownRenderer
+                                                  math
+                                                  disableDittoLinks
+                                                  class="chat-answer-bubble"
+                                                >
+                                                  {message.content}
+                                                </MarkdownRenderer>
+                                              </div>
+                                            }
+                                          >
+                                            <div class="prose dark:prose-invert max-w-none text-base chat-text-user whitespace-pre-wrap break-words">
+                                              {message.content}
+                                            </div>
+                                          </Show>
+                                        </CardContent>
+                                      </Card>
+                                    </div>
+                                    <Show
+                                      when={!isUser() && message.content.trim()}
+                                    >
+                                      <div class="chat-message-meta desktop-local-message-actions">
+                                        <button
+                                          type="button"
+                                          class="desktop-local-copy-btn"
+                                          aria-label={
+                                            copiedMessageId() === message.id
+                                              ? t(msg("Copied"))
+                                              : t(msg("Copy message"))
+                                          }
+                                          title={
+                                            copiedMessageId() === message.id
+                                              ? t(msg("Copied"))
+                                              : t(msg("Copy message"))
+                                          }
+                                          onClick={() =>
+                                            void handleCopyMessage(
+                                              message.id,
+                                              message.content
+                                            )
+                                          }
+                                        >
+                                          <BrandIcon
+                                            name={
+                                              copiedMessageId() === message.id
+                                                ? "check"
+                                                : "copy"
+                                            }
+                                            size={15}
+                                          />
+                                        </button>
+                                      </div>
+                                    </Show>
+                                  </div>
+                                )
+                              }}
+                            </For>
+
+                            <Show when={streamingText()}>
+                              <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
+                                <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                  <Card class="chat-message-card py-0">
+                                    <CardContent class="p-3 sm:p-4 relative">
+                                      <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
+                                        <div class="chat-assistant-who not-prose">
+                                          <T>Ditto</T>
+                                        </div>
+                                        <MarkdownRenderer
+                                          math
+                                          streaming
+                                          disableDittoLinks
+                                          class="chat-answer-bubble"
+                                        >
+                                          {streamingText()}
+                                        </MarkdownRenderer>
+                                      </div>
+                                    </CardContent>
+                                  </Card>
+                                </div>
+                              </div>
+                            </Show>
+
+                            <Show
+                              when={
+                                isSending() &&
+                                !streamingText() &&
+                                sendingSessionId() === activeSessionId()
                               }
                             >
-                              {(loadedEnv) => (
-                                <DropdownMenu
-                                  open={enginePickerOpen()}
-                                  onOpenChange={setEnginePickerOpen}
-                                  placement="top-start"
-                                >
-                                  <DropdownMenuTrigger
+                              <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
+                                <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                  <Card class="chat-message-card py-0">
+                                    <CardContent class="p-3 sm:p-4 relative">
+                                      <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
+                                        <div class="chat-assistant-who not-prose">
+                                          <T>Ditto</T>
+                                        </div>
+                                        <div
+                                          class="chat-typing-dots"
+                                          role="status"
+                                          aria-label={t(
+                                            msg("Ditto is thinking")
+                                          )}
+                                        >
+                                          <span />
+                                          <span />
+                                          <span />
+                                        </div>
+                                      </div>
+                                    </CardContent>
+                                  </Card>
+                                </div>
+                              </div>
+                            </Show>
+                          </Show>
+
+                          <Show when={errorText()}>
+                            {(err) => (
+                              <div role="alert" class="desktop-local-error">
+                                {err()}
+                              </div>
+                            )}
+                          </Show>
+
+                          <Show when={gammaActive() && gammaNeedsFunding()}>
+                            <Card
+                              class="desktop-local-cloud-card desktop-gamma-funding-card py-0"
+                              data-testid="desktop-gamma-funding-card"
+                            >
+                              <CardContent class="p-3 sm:p-4">
+                                <DesktopGammaPanel
+                                  status={gammaStatus()}
+                                  balance={gammaBalance()}
+                                  publisher={gammaPublisher()}
+                                  showFunding
+                                  busy={gammaBusy()}
+                                  balanceError={gammaBalanceError()}
+                                  onRefresh={() => void handleRefreshGamma()}
+                                  onImportBtcli={() => void handleImportBtcli()}
+                                />
+                              </CardContent>
+                            </Card>
+                          </Show>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Universal floating ComposerFrame + attached context deck */}
+                  <div class="primary-compose-shell">
+                    <div class="composer-shell-root relative w-full">
+                      <form
+                        onSubmit={handleSend}
+                        class="desktop-local-composer-form"
+                      >
+                        <ComposerFrame
+                          class="composer-form-body desktop-local-composer px-3 py-2 relative w-full"
+                          data-composer-mode={composerMode()}
+                          data-v2-composer-layout="context"
+                        >
+                          <div
+                            class="composer-context-deck"
+                            data-layout="context"
+                          >
+                            <div
+                              class="composer-deck-panel composer-context-panel"
+                              data-active="true"
+                            >
+                              <Show
+                                when={env()}
+                                fallback={
+                                  <button
                                     type="button"
                                     data-testid="local-engine-badge"
                                     class="composer-context-chip desktop-local-engine-chip"
+                                    onClick={() => {
+                                      if (envLoadFailed()) {
+                                        void refreshEnvironment()
+                                      }
+                                    }}
                                   >
                                     <BrandIcon name="bot" size={16} />
                                     <span>
-                                      {activeEngine()
-                                        ? `Using ${activeEngine()!.badge} · Switch`
-                                        : t(msg("Select local engine"))}
+                                      {envLoadFailed()
+                                        ? t(
+                                            msg(
+                                              "Engine detection failed · Retry"
+                                            )
+                                          )
+                                        : t(msg("Detecting local engines…"))}
                                     </span>
-                                    <BrandIcon name="down" size={14} />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent
-                                    data-testid="local-engine-picker"
-                                    class="composer-context-menu floating-menu portal-scope desktop-local-engine-menu"
+                                  </button>
+                                }
+                              >
+                                {(loadedEnv) => (
+                                  <DropdownMenu
+                                    open={enginePickerOpen()}
+                                    onOpenChange={setEnginePickerOpen}
+                                    placement="top-start"
                                   >
-                                    <DropdownMenuGroup>
-                                      <DropdownMenuLabel class="composer-context-menu-label">
-                                        <T>Local inference engine</T>
-                                      </DropdownMenuLabel>
-                                      <For
-                                        each={
-                                          engineChoices()?.engines ??
-                                          loadedEnv().engines
-                                        }
-                                      >
-                                        {(engine) => (
-                                          <DropdownMenuItem
-                                            data-testid={`local-engine-option-${engine.id}`}
-                                            class="composer-context-menu-item desktop-local-engine-option"
-                                            onSelect={() => {
-                                              setSelectedEngineId(engine.id)
-                                              setEnginePickerOpen(false)
-                                              if (engine.id === GAMMA_ENGINE_ID)
-                                                void ensureGammaKey()
-                                            }}
-                                          >
-                                            <div class="desktop-local-engine-option-copy">
-                                              <span class="desktop-local-engine-option-label">
-                                                {engine.label}
-                                              </span>
-                                              <span class="desktop-local-engine-option-detail">
-                                                {engine.detail}
-                                              </span>
-                                            </div>
-                                            <Show
-                                              when={
-                                                activeEngine()?.id === engine.id
-                                              }
+                                    <DropdownMenuTrigger
+                                      type="button"
+                                      data-testid="local-engine-badge"
+                                      class="composer-context-chip desktop-local-engine-chip"
+                                    >
+                                      <BrandIcon name="bot" size={16} />
+                                      <span>
+                                        {activeEngine()
+                                          ? `Using ${activeEngine()!.badge} · Switch`
+                                          : t(msg("Select local engine"))}
+                                      </span>
+                                      <BrandIcon name="down" size={14} />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                      data-testid="local-engine-picker"
+                                      class="composer-context-menu floating-menu portal-scope desktop-local-engine-menu"
+                                    >
+                                      <DropdownMenuGroup>
+                                        <DropdownMenuLabel class="composer-context-menu-label">
+                                          <T>Local inference engine</T>
+                                        </DropdownMenuLabel>
+                                        <For
+                                          each={
+                                            engineChoices()?.engines ??
+                                            loadedEnv().engines
+                                          }
+                                        >
+                                          {(engine) => (
+                                            <DropdownMenuItem
+                                              data-testid={`local-engine-option-${engine.id}`}
+                                              class="composer-context-menu-item desktop-local-engine-option"
+                                              onSelect={() => {
+                                                setSelectedEngineId(engine.id)
+                                                setEnginePickerOpen(false)
+                                                if (
+                                                  engine.id === GAMMA_ENGINE_ID
+                                                )
+                                                  void ensureGammaKey()
+                                              }}
                                             >
-                                              <BrandIcon
-                                                name="check"
-                                                size={16}
-                                              />
-                                            </Show>
-                                          </DropdownMenuItem>
-                                        )}
-                                      </For>
-                                    </DropdownMenuGroup>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              )}
-                            </Show>
+                                              <div class="desktop-local-engine-option-copy">
+                                                <span class="desktop-local-engine-option-label">
+                                                  {engine.label}
+                                                </span>
+                                                <span class="desktop-local-engine-option-detail">
+                                                  {engine.detail}
+                                                </span>
+                                              </div>
+                                              <Show
+                                                when={
+                                                  activeEngine()?.id ===
+                                                  engine.id
+                                                }
+                                              >
+                                                <BrandIcon
+                                                  name="check"
+                                                  size={16}
+                                                />
+                                              </Show>
+                                            </DropdownMenuItem>
+                                          )}
+                                        </For>
+                                      </DropdownMenuGroup>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                )}
+                              </Show>
 
-                            <Show when={env()?.t3Detected}>
-                              <span class="desktop-local-badge desktop-local-t3-ready">
-                                t3 CLI ready
-                              </span>
-                            </Show>
+                              <Show when={env()?.t3Detected}>
+                                <span class="desktop-local-badge desktop-local-t3-ready">
+                                  t3 CLI ready
+                                </span>
+                              </Show>
+                            </div>
                           </div>
-                        </div>
 
-                        {/* Leading + action menu matching web composer silhouette */}
-                        <div class="composer-plus-slot">
-                          <DropdownMenu placement="top-start">
-                            <DropdownMenuTrigger
-                              type="button"
-                              aria-label={t(msg("Local actions"))}
-                              title={t(msg("Local actions"))}
-                              class="inline-flex h-10 w-10 items-center justify-center rounded-full"
-                            >
-                              <BrandIcon name="chat-plus" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent class="composer-action-menu floating-menu portal-scope">
-                              <DropdownMenuItem
-                                class="composer-context-menu-item"
-                                onSelect={startNewChat}
-                              >
-                                <BrandIcon name="chat-plus" size={16} />
-                                <span>
-                                  <T>New local chat</T>
-                                </span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                class="composer-context-menu-item"
-                                onSelect={() => void handleAddMemoryFolder()}
-                              >
-                                <BrandIcon name="folder" size={16} />
-                                <span>
-                                  <T>Index a folder for memories</T>
-                                </span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                class="composer-context-menu-item"
-                                onSelect={handleRescanMemories}
-                              >
-                                <BrandIcon name="reset" size={16} />
-                                <span>
-                                  <T>Rescan local index</T>
-                                </span>
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-
-                        {/* Universal Textarea inside composer-message-box-row */}
-                        <div class="composer-message-box-row relative w-full">
-                          <Textarea
-                            ref={setTextareaEl}
-                            data-testid="chat-composer-textarea"
-                            rows={1}
-                            value={prompt()}
-                            onInput={(e) => setPrompt(e.currentTarget.value)}
-                            onKeyDown={(e) => {
-                              if (
-                                e.key === "Enter" &&
-                                !e.shiftKey &&
-                                !e.isComposing
-                              ) {
-                                e.preventDefault()
-                                void handleSend()
-                              }
-                            }}
-                            placeholder={t(msg("Ask Ditto anything locally…"))}
-                            aria-label={t(msg("Message Ditto"))}
-                            disabled={isSending()}
-                            class="w-full resize-none"
-                          />
-                        </div>
-
-                        {/* Trailing Send / Stop circular action matching web composer */}
-                        <div
-                          class="composer-send-slot"
-                          data-composer-mode={composerMode()}
-                        >
-                          <div class="composer-submit-actions">
-                            <Show
-                              when={isSending()}
-                              fallback={
-                                <button
-                                  type="submit"
-                                  class="composer-submit-button inline-flex items-center justify-center"
-                                  disabled={!prompt().trim() || !activeEngine()}
-                                  aria-label={t(msg("Send message"))}
-                                  title={t(msg("Send message"))}
-                                >
-                                  <BrandIcon name="send" />
-                                </button>
-                              }
-                            >
-                              <button
+                          {/* Leading + action menu matching web composer silhouette */}
+                          <div class="composer-plus-slot">
+                            <DropdownMenu placement="top-start">
+                              <DropdownMenuTrigger
                                 type="button"
-                                class="composer-stop-button composer-submit-button inline-flex items-center justify-center"
-                                onClick={handleStop}
-                                aria-label={t(msg("Stop generating"))}
-                                title={t(msg("Stop generating"))}
+                                aria-label={t(msg("Local actions"))}
+                                title={t(msg("Local actions"))}
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-full"
                               >
-                                <BrandIcon name="stop" />
-                              </button>
-                            </Show>
+                                <BrandIcon name="chat-plus" />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent class="composer-action-menu floating-menu portal-scope">
+                                <DropdownMenuItem
+                                  class="composer-context-menu-item"
+                                  onSelect={startNewChat}
+                                >
+                                  <BrandIcon name="chat-plus" size={16} />
+                                  <span>
+                                    <T>New local chat</T>
+                                  </span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  class="composer-context-menu-item"
+                                  onSelect={() => void handleAddMemoryFolder()}
+                                >
+                                  <BrandIcon name="folder" size={16} />
+                                  <span>
+                                    <T>Index a folder for memories</T>
+                                  </span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  class="composer-context-menu-item"
+                                  onSelect={handleRescanMemories}
+                                >
+                                  <BrandIcon name="reset" size={16} />
+                                  <span>
+                                    <T>Rescan local index</T>
+                                  </span>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
-                        </div>
-                      </ComposerFrame>
-                    </form>
+
+                          {/* Universal Textarea inside composer-message-box-row */}
+                          <div class="composer-message-box-row relative w-full">
+                            <Textarea
+                              ref={setTextareaEl}
+                              data-testid="chat-composer-textarea"
+                              rows={1}
+                              value={prompt()}
+                              onInput={(e) => setPrompt(e.currentTarget.value)}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === "Enter" &&
+                                  !e.shiftKey &&
+                                  !e.isComposing
+                                ) {
+                                  e.preventDefault()
+                                  void handleSend()
+                                }
+                              }}
+                              placeholder={t(
+                                msg("Ask Ditto anything locally…")
+                              )}
+                              aria-label={t(msg("Message Ditto"))}
+                              disabled={isSending()}
+                              class="w-full resize-none"
+                            />
+                          </div>
+
+                          {/* Trailing Send / Stop circular action matching web composer */}
+                          <div
+                            class="composer-send-slot"
+                            data-composer-mode={composerMode()}
+                          >
+                            <div class="composer-submit-actions">
+                              <Show
+                                when={isSending()}
+                                fallback={
+                                  <button
+                                    type="submit"
+                                    class="composer-submit-button inline-flex items-center justify-center"
+                                    disabled={
+                                      !prompt().trim() || !activeEngine()
+                                    }
+                                    aria-label={t(msg("Send message"))}
+                                    title={t(msg("Send message"))}
+                                  >
+                                    <BrandIcon name="send" />
+                                  </button>
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  class="composer-stop-button composer-submit-button inline-flex items-center justify-center"
+                                  onClick={handleStop}
+                                  aria-label={t(msg("Stop generating"))}
+                                  title={t(msg("Stop generating"))}
+                                >
+                                  <BrandIcon name="stop" />
+                                </button>
+                              </Show>
+                            </div>
+                          </div>
+                        </ComposerFrame>
+                      </form>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </Show>
             </Show>
           </div>
         </main>

@@ -26,6 +26,10 @@ import {
   setChatCardStatus,
   updateRecipe,
   type WorkflowAuthoringDecisionRequest,
+  WorkflowRunsResponseSchema,
+  workflowRunsUrl,
+  WorkflowStatusSchema,
+  workflowStatusUrl,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import {
@@ -37,7 +41,7 @@ import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -79,7 +83,8 @@ export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
       queryFn: async () => unwrap(await listRecipes(userId as string, kgID)),
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       staleTime: 15_000,
-      refetchInterval: 30_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
       refetchOnWindowFocus: false,
     }
   })
@@ -168,7 +173,8 @@ export function usePendingRecipeActions() {
       staleTime: 15_000,
       // Polled rather than pushed: an action can be parked by a scheduled run the
       // user is not watching, so the badge has to appear on its own.
-      refetchInterval: 30_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
       refetchOnWindowFocus: true,
       // No `fallback`: it would mask isError, making a failed fetch indistinguish-
       // able from "nothing to approve" — the worst possible lie for this surface.
@@ -417,6 +423,10 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
         // The detail query is keyed ["recipe", id, userId] — not a prefix of
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+        queryClient.invalidateQueries({
+          queryKey: ["workflow-status", vars.id],
+        })
+        queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         track("recipes", { action: "update" })
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
@@ -468,6 +478,8 @@ export function useDeleteRecipe() {
     mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       track("recipes", { action: "delete" })
       toast.success(t(msg("Workflow deleted")))
     },
@@ -509,6 +521,8 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       track("recipes", { action: "run_now" })
       if (!opts.quiet) toast.success(t(msg("Run started")))
     },
@@ -649,8 +663,52 @@ export function useResolveRecipeAction() {
         queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
       }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       // Drop it from the approvals inbox badge as well as the run view.
       queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
     },
   }))
+}
+
+/** Single aggregated status view for one workflow (GET /api/v5/workflows/{id}/status). */
+export function useWorkflowStatus(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["workflow-status", recipeId() ?? ""],
+    url: () => workflowStatusUrl(recipeId() ?? ""),
+    schema: WorkflowStatusSchema,
+    enabled: () => !!recipeId(),
+    retry: retryUnlessGone,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Cross-workflow run feed (GET /api/v5/workflow-runs). */
+export function useWorkflowRuns(
+  params: () => {
+    ownerAgent?: string
+    status?: string
+    kgId?: string
+    limit?: number
+    enabled?: boolean
+  }
+) {
+  return useDittoQuery({
+    queryKey: () => {
+      const p = params()
+      return [
+        "workflow-runs",
+        p.ownerAgent ?? "",
+        p.status ?? "",
+        p.kgId ?? "",
+        p.limit ?? 25,
+      ]
+    },
+    url: () => workflowRunsUrl(params()),
+    schema: WorkflowRunsResponseSchema,
+    enabled: () => params().enabled ?? true,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
 }

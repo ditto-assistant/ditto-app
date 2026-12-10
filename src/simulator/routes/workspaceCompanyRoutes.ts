@@ -555,7 +555,7 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
       .replace(/^@/, "")
       .replace(/^https?:\/\//, "")
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain))
-      return failure(422, "Enter a domain like northstarlabs.ai")
+      return failure(422, "Enter a domain like northstar.example")
     const domains = (workspace.domains[company.id] ??= [])
     if (domains.some((d) => d.domain === domain))
       return failure(409, `${domain} is already added`)

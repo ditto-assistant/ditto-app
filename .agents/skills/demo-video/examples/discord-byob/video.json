@@ -1,0 +1,195 @@
+{
+  "slug": "discord-byob",
+  "output": "Ditto-Bring-Your-Own-Discord-Bot.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "voice": "af_heart",
+  "bpm": 96,
+  "musicGain": 1.4,
+  "vo": {
+    "s1_ask": "Want Ditto in your Discord server, under your own bot's name? Just ask.",
+    "s2_portal": "Ditto walks you through it. Create an app in Discord's Developer Portal, then reset and copy its bot token.",
+    "s3_paste": "Paste the token into the card. Discord checks it, and it's saved straight to your encrypted Secrets. It never touches the chat.",
+    "s4_invite": "Next, invite your bot to your server.",
+    "s5_connect": "Connect the server to Ditto, and copy your interactions URL.",
+    "s6_endpoint": "Paste it into your app's settings, save, and you're live.",
+    "s7_discord": "Now anyone in your server can type slash ditto, and get answers from your Ditto, with its memory, under your bot's own name and avatar.",
+    "s8_outro": "Bring your own Discord bot. Just ask Ditto."
+  },
+  "captions": {
+    "s7_discord": "Now anyone in your server can type /ditto and get answers from your Ditto, with its memory, under your bot's own name and avatar."
+  },
+  "outroVo": "s8_outro",
+  "outroVoOffset": 1.6,
+  "chrome": {
+    "ditto": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord Developer Portal \u2014 My Applications"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "ditto-after-portal": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord Developer Portal \u2014 Northstar Helper"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "ditto-after-invite": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord | Authorize access to your account"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "portal-apps": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord Developer Portal \u2014 My Applications"
+        }
+      ],
+      "active": 1,
+      "url": "discord.com/developers/applications"
+    },
+    "portal-info": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord Developer Portal \u2014 Northstar Helper"
+        }
+      ],
+      "active": 1,
+      "url": "discord.com/developers/applications/1314587260913746021/information"
+    },
+    "portal-bot": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord Developer Portal \u2014 Northstar Helper"
+        }
+      ],
+      "active": 1,
+      "url": "discord.com/developers/applications/1314587260913746021/bot"
+    },
+    "oauth": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "Discord | Authorize access to your account"
+        }
+      ],
+      "active": 1,
+      "url": "discord.com/oauth2/authorize?client_id=1314587260913746021&permissions=274878286848&scope=bot+applications.commands"
+    },
+    "client": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "discord",
+          "title": "#general | Northstar Builders - Discord"
+        }
+      ],
+      "active": 1,
+      "url": "discord.com/channels/1184420000000000077/1184420000000000080"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_ask",
+      "vo": "s1_ask",
+      "voOffset": 0.3,
+      "chrome": "ditto"
+    },
+    {
+      "name": "s2_portal",
+      "vo": "s2_portal",
+      "chrome": [
+        {
+          "match": "/information",
+          "variant": "portal-info"
+        },
+        {
+          "match": "/bot",
+          "variant": "portal-bot"
+        },
+        {
+          "match": "/applications",
+          "variant": "portal-apps"
+        }
+      ]
+    },
+    {
+      "name": "s3_paste",
+      "vo": "s3_paste",
+      "voOffset": 0.4,
+      "chrome": "ditto-after-portal"
+    },
+    {
+      "name": "s4_invite",
+      "vo": "s4_invite",
+      "chrome": "oauth"
+    },
+    {
+      "name": "s5_connect",
+      "vo": "s5_connect",
+      "voOffset": 0.4,
+      "chrome": "ditto-after-invite"
+    },
+    {
+      "name": "s6_endpoint",
+      "vo": "s6_endpoint",
+      "chrome": "portal-info"
+    },
+    {
+      "name": "s6b_ready",
+      "chrome": "ditto-after-portal"
+    },
+    {
+      "name": "s7_discord",
+      "vo": "s7_discord",
+      "chrome": "client"
+    }
+  ]
+}

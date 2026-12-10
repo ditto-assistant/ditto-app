@@ -1,6 +1,6 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
@@ -17,6 +17,7 @@ const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
 let mockEditingSession: Session | null = null
 let mockKgID: string | undefined = ""
+const [mockKgVersion, setMockKgVersion] = createSignal(0)
 let mockOpeningContext: "agent" | undefined
 
 vi.mock("@/lib/fetch", () => ({
@@ -139,7 +140,18 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => mockKgID,
+  useActiveGraphKgID: () => () => {
+    mockKgVersion()
+    return mockKgID
+  },
+}))
+
+vi.mock("@/components/agents/AgentProjectsDialog", () => ({
+  AgentProjectsDialog: (props: { agentId: string; agentName: string }) => (
+    <div data-testid="agent-projects-dialog">
+      {props.agentId}|{props.agentName}
+    </div>
+  ),
 }))
 
 vi.mock("@/components/threads/AgentModelField", () => ({
@@ -509,11 +521,15 @@ describe("NewThreadModal", () => {
       expect(
         screen.getByPlaceholderText("Search subjects or memories...")
       ).toBeInTheDocument()
+      fireEvent.input(screen.getByRole("textbox", { name: "Ditto name" }), {
+        target: { value: "Coding agent v2" },
+      })
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
       flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
-        title: "Coding agent",
+        title: "Coding agent v2",
         allowedTools: ["search_web"],
       })
     }
@@ -546,6 +562,99 @@ describe("NewThreadModal", () => {
     metadata,
     createdAt: "2026-09-16T12:00:00Z",
     updatedAt: "2026-09-16T12:00:00Z",
+  })
+
+  it("enables Save Changes only for a real edit and requires a name the agent already had (DITTO-3726)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ description: "Finds papers" })
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    expect(save).toBeDisabled()
+
+    fireEvent.input(name, { target: { value: "Research team" } })
+    flush()
+    expect(save).not.toBeDisabled()
+
+    // Typing the saved value back, or only padding it, is not an edit.
+    fireEvent.input(name, { target: { value: " Research " } })
+    flush()
+    expect(save).toBeDisabled()
+
+    // Clearing the name is caught inline instead of saving the old name.
+    fireEvent.input(name, { target: { value: "   " } })
+    flush()
+    expect(save).toBeDisabled()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Give this agent a name."
+    )
+    fireEvent.click(save)
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    fireEvent.input(name, { target: { value: "Research" } })
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(name).not.toHaveAttribute("aria-invalid")
+
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Finds and summarizes papers" },
+    })
+    flush()
+    expect(save).not.toBeDisabled()
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith(
+        "research-main",
+        expect.objectContaining({
+          title: "Research",
+          metadata: expect.objectContaining({
+            description: "Finds and summarizes papers",
+          }),
+        })
+      )
+    )
+  })
+
+  it("does not count picking an avatar and then the original back as an edit", () => {
+    mockEditingSession = { ...editableAgent(), agentId: "main" }
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const colors = within(
+      screen.getByRole("radiogroup", { name: "Avatar color" })
+    ).getAllByRole("radio")
+    const original = colors.find(
+      (radio) => radio.getAttribute("aria-checked") === "true"
+    )!
+    const other = colors.find((radio) => radio !== original)!
+    fireEvent.click(other)
+    flush()
+    expect(save).not.toBeDisabled()
+    fireEvent.click(original)
+    flush()
+    expect(save).toBeDisabled()
+  })
+
+  it("lets a still-unnamed chat stay unnamed until the person types one", () => {
+    mockEditingSession = {
+      ...editableAgent(),
+      id: "child-chat",
+      threadKind: "normal",
+      title: "New Thread",
+    }
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const name = screen.getByRole("textbox", { name: "Chat name" })
+    expect(name).toHaveValue("")
+    expect(save).toBeDisabled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    fireEvent.input(name, { target: { value: "Latency" } })
+    flush()
+    expect(save).not.toBeDisabled()
   })
 
   it("shows the agent's model and space only when editing an existing agent", () => {
@@ -663,11 +772,17 @@ describe("NewThreadModal", () => {
     )
     flush()
     await vi.waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    )
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited after retry" },
+    })
+    flush()
+    await vi.waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Save Changes" })
       ).not.toBeDisabled()
     )
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("does not replace a missing existing train with a new empty configuration", async () => {
@@ -746,6 +861,10 @@ describe("NewThreadModal", () => {
       })
     )
     render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited before save" },
+    })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
     flush()
     expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
@@ -1174,5 +1293,104 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByRole("button", { name: "Enable Delete Issue" })
     ).toBeInTheDocument()
+  })
+
+  it("exposes Projects and Skills controls when editing an agent or Main Ditto, but not when creating or renaming a child chat", () => {
+    // Creating a new agent: no Projects/Skills buttons yet.
+    mockEditingSession = null
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Editing Main Ditto: Projects and Skills are available inside the editor.
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.getByTestId("edit-agent-skills-button")).toBeInTheDocument()
+    unmount()
+
+    // Renaming a child chat: no agent capability controls.
+    mockEditingSession = {
+      id: "child-1",
+      type: "chat",
+      title: "Quick question",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "normal",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("opens Projects in personal space and closes/hides capability dialogs if the active space changes or mismatches", async () => {
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    fireEvent.click(screen.getByTestId("edit-agent-projects-button"))
+    flush()
+    await vi.waitFor(() => {
+      flush()
+      expect(screen.getByTestId("agent-projects-dialog")).toBeInTheDocument()
+    })
+
+    // Switching active space while open unmounts the dialog and hides capability buttons for the stale session.
+    mockKgID = "kg-other"
+    setMockKgVersion((v) => v + 1)
+    flush()
+    expect(screen.queryByTestId("agent-projects-dialog")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Switching back to the session's original space restores the buttons without reviving the closed dialog.
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.queryByTestId("agent-projects-dialog")).toBeNull()
+    unmount()
+
+    // A session explicitly scoped to a different graph never exposes capability controls.
+    mockKgID = "kg-current"
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      ...mockEditingSession,
+      id: "agent-other",
+      agentId: "agent-other",
+      kgID: "kg-stale",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
   })
 })

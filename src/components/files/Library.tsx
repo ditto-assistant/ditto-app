@@ -47,6 +47,8 @@ import {
   libraryTypeIcon,
 } from "@/components/files/libraryModel"
 import type { LibraryItem } from "@/api/library"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { useSafePreviewURL } from "@/components/files/useSafePreviewURL"
 import { createListMotion } from "@/components/shell/listMotion"
 import {
   FILE_CATEGORIES,
@@ -898,7 +900,11 @@ function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
 function LibraryRow(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const previewURL = () => entryPreviewURL(props.entry)
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   const hidden = () =>
     props.entry.source === "google_drive" && props.entry.item.hidden
   return (
@@ -915,11 +921,17 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
       >
         <Show
           when={previewURL()}
+          keyed
           fallback={<LibraryGlyph entry={props.entry} />}
         >
           {(url) => (
             <span class="library-thumb" aria-hidden="true">
-              <img src={url()} alt="" loading="lazy" />
+              <img
+                src={url}
+                alt=""
+                loading="lazy"
+                onError={() => markFailed(url)}
+              />
             </span>
           )}
         </Show>
@@ -971,7 +983,11 @@ export function LibraryCompactActivity(props: {
 function LibraryCard(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const previewURL = () => entryPreviewURL(props.entry)
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   return (
     <li
       class="library-card"
@@ -991,9 +1007,17 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
         <span class="library-card-art" aria-hidden="true">
           <Show
             when={previewURL()}
+            keyed
             fallback={<LibraryGlyph entry={props.entry} large />}
           >
-            {(url) => <img src={url()} alt="" loading="lazy" />}
+            {(url) => (
+              <img
+                src={url}
+                alt=""
+                loading="lazy"
+                onError={() => markFailed(url)}
+              />
+            )}
           </Show>
         </span>
         <span class="library-card-footer">

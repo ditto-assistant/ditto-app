@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   draftData: undefined as unknown,
   draftSuccess: false,
   draftError: false,
+  draftErrorValue: null as unknown,
   refetch: vi.fn(),
 }))
 
@@ -51,6 +53,9 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     },
     get isError() {
       return mocks.draftError
+    },
+    get error() {
+      return mocks.draftErrorValue
     },
     get isPending() {
       return !mocks.draftSuccess && !mocks.draftError
@@ -134,6 +139,7 @@ describe("FeedbackApprovalCard", () => {
     mocks.draftData = undefined
     mocks.draftSuccess = false
     mocks.draftError = false
+    mocks.draftErrorValue = null
     mocks.refetch.mockReset()
   })
 
@@ -172,6 +178,26 @@ describe("FeedbackApprovalCard", () => {
       sourceToolCallId: "call-1",
     })
     expect(mocks.submitAsync).not.toHaveBeenCalled()
+  })
+
+  it("legacy Send without sourceToolCallId preserves the created report id for standing approval", async () => {
+    mocks.mutate.mockResolvedValue({ id: "r-legacy-99" })
+    const noSourceProposal = {
+      ...legacyProposal,
+      spec: { ...legacyProposal.spec, sourceToolCallId: undefined },
+    }
+    render(
+      withQuery(() => (
+        <FeedbackApprovalCard
+          proposal={noSourceProposal}
+          idempotencyKey="call-legacy-99"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /send to team/i }))
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/sent to the ditto team/i)).toBeTruthy()
   })
 
   it("draft Send submits the server-side draft instead of creating a report", async () => {
@@ -244,6 +270,14 @@ describe("FeedbackApprovalCard", () => {
     expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
     expect(mocks.submitAsync).not.toHaveBeenCalled()
     expect(mocks.mutate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
+    expect(
+      screen.getByRole("button", {
+        name: "Review feedback draft: Settings crash",
+      })
+    ).toBeTruthy()
   })
 
   it("tells the agent about a dismissal even when the draft cannot be deleted", async () => {
@@ -269,5 +303,35 @@ describe("FeedbackApprovalCard", () => {
     flush()
     expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
     expect(mocks.report).toHaveBeenCalledWith("dismissed", "Settings crash")
+  })
+
+  it("marks a draft card dismissed on 404 or null result, but keeps it pending on transient server errors", () => {
+    mocks.draftError = true
+    mocks.draftErrorValue = new DittoHTTPError(500, "internal error")
+    const transient = render(
+      withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />)
+    )
+    expect(screen.getByRole("button", { name: /send to team/i })).toBeTruthy()
+    expect(screen.queryByText(/dismissed — nothing was sent/i)).toBeNull()
+    transient.unmount()
+
+    mocks.draftError = false
+    mocks.draftErrorValue = null
+    mocks.draftSuccess = true
+    mocks.draftData = null
+    const notFoundNull = render(
+      withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />)
+    )
+    expect(screen.getByText(/dismissed — nothing was sent/i)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /send to team/i })).toBeNull()
+    notFoundNull.unmount()
+
+    mocks.draftSuccess = false
+    mocks.draftData = undefined
+    mocks.draftError = true
+    mocks.draftErrorValue = new DittoHTTPError(404, "feedback report not found")
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+    expect(screen.getByText(/dismissed — nothing was sent/i)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /send to team/i })).toBeNull()
   })
 })

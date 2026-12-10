@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 export const AutoTopUpSchema = z.object({
   enabled: z.boolean(),
@@ -63,7 +64,7 @@ export function setupAutoTopUp(companyId?: string) {
     z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
-      body: { returnUrl: `${window.location.origin}/settings/usage` },
+      body: { returnUrl: `${shareableAppOrigin()}/settings/usage` },
     }
   )
 }

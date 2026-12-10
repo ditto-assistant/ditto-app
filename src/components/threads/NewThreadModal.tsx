@@ -9,7 +9,10 @@ import {
 import {
   createEffect,
   createSignal,
+  Errored,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -18,12 +21,21 @@ import {
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -64,6 +76,17 @@ import {
   useAgentTools,
   useRequestCompanyMCPConnectionAccess,
 } from "@/hooks/useAgentTools"
+
+const LazyAgentProjectsDialog = lazy(() =>
+  import("@/components/agents/AgentProjectsDialog").then((module) => ({
+    default: module.AgentProjectsDialog,
+  }))
+)
+const LazyAgentSkillsDialog = lazy(() =>
+  import("@/components/agents/AgentSkillsDialog").then((module) => ({
+    default: module.AgentSkillsDialog,
+  }))
+)
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -127,6 +150,16 @@ export function NewThreadModal() {
   const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
   const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
   const [avatarCustomized, setAvatarCustomized] = createSignal(false)
+  // The look the editor loaded, so picking a different avatar and then
+  // picking the original back is not an edit.
+  const [loadedAvatar, setLoadedAvatar] = createSignal<{
+    color: PixelColor
+    shape: PixelShape
+  }>({ color: "sky", shape: "round" })
+  const avatarChanged = () =>
+    avatarCustomized() &&
+    (avatarColor() !== loadedAvatar().color ||
+      avatarShape() !== loadedAvatar().shape)
   const [matchedAgentId, setMatchedAgentId] = createSignal<string | null>(null)
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -142,6 +175,12 @@ export function NewThreadModal() {
   const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
   const [selectedTools, setSelectedTools] = createSignal<string[]>([])
   const [toolPermissionsOpen, setToolPermissionsOpen] = createSignal(false)
+  const [capabilityDialog, setCapabilityDialog] = createSignal<
+    "projects" | "skills" | null
+  >(null)
+  const [editorKgID, setEditorKgID] = createSignal<string | undefined>(
+    undefined
+  )
   // Track the thought_train_id for editing (to add/remove items via v4 API)
   const [thoughtTrainId, setThoughtTrainId] = createSignal<number | null>(null)
   // Track original item IDs for deletion
@@ -150,6 +189,39 @@ export function NewThreadModal() {
   >(new Map())
 
   const isEditing = () => !!editingSession()
+  // What the editor opened with, so Save Changes is enabled only once the
+  // person has changed something, and clearing a saved name is caught rather
+  // than silently keeping the old one (DITTO-3726).
+  const [savedFields, setSavedFields] = createSignal<{
+    title: string
+    details: string
+    tools: string[]
+  }>({ title: "", details: "", tools: [] })
+  const currentTools = () => (toolMode() === "all" ? [] : selectedTools())
+  const sameSet = (a: readonly string[], b: readonly string[]) => {
+    if (a.length !== b.length) return false
+    const set = new Set(a)
+    return b.every((value) => set.has(value))
+  }
+  const nameMissing = () =>
+    isEditing() && savedFields().title !== "" && title().trim() === ""
+  const hasUnsavedEdits = () => {
+    if (!isEditing()) return true
+    const saved = savedFields()
+    if (title().trim() !== saved.title) return true
+    if (isEditingChat()) return false
+    if (details() !== saved.details) return true
+    if (!sameSet(currentTools(), saved.tools)) return true
+    if (avatarChanged()) return true
+    const session = editingSession()
+    if (thoughtTrainId() !== (session?.metadata?.thought_train_id ?? null))
+      return true
+    if (hasSharedContext()) return false
+    return !sameSet(
+      allItems().map((item) => item.referenceId),
+      [...originalItemIds().keys()]
+    )
+  }
   const hasSharedContext = () => {
     const metadata = editingSession()?.metadata
     return (
@@ -173,6 +245,7 @@ export function NewThreadModal() {
       contextGeneration++
       const session = editingSession()
       editorScope = { uid: user()?.uid, kgID: activeKgID() }
+      setEditorKgID(session?.kgID !== undefined ? session.kgID : activeKgID())
       setSubjects([])
       setMemories([])
       setNotes([])
@@ -189,8 +262,10 @@ export function NewThreadModal() {
       // main-agent pick never leaks into a subsequent child-chat rename.
       setAvatarColor("sky")
       setAvatarShape("round")
+      setLoadedAvatar({ color: "sky", shape: "round" })
       setAvatarCustomized(false)
       setMatchedAgentId(null)
+      setCapabilityDialog(null)
       if (!session) {
         // Reset for new agent
         setTitle("")
@@ -208,7 +283,20 @@ export function NewThreadModal() {
       // A thread still carrying a writer default ("New Thread") has no name
       // yet, so the rename field opens EMPTY rather than pre-filled with
       // internal text the user would have to select and delete first.
-      setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
+      const seededTitle = isPlaceholderThreadTitle(session.title)
+        ? ""
+        : session.title
+      setTitle(seededTitle)
+      setSavedFields({
+        title: seededTitle.trim(),
+        details:
+          typeof session.metadata?.description === "string"
+            ? session.metadata.description
+            : "",
+        tools: isMainThread(session)
+          ? (session.metadata?.allowed_tools ?? [])
+          : [],
+      })
       // Child chats share their agent's configuration. Renaming one must
       // neither load nor rewrite the agent's context or tool allowlist.
       if (!isMainThread(session)) return
@@ -257,6 +345,7 @@ export function NewThreadModal() {
         pixelLook: storedPixelLook(existingAvatarMeta),
       })
       setAvatarColor(initialLook.color)
+      setLoadedAvatar({ color: initialLook.color, shape: initialLook.shape })
       setAvatarShape(initialLook.shape)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
@@ -339,12 +428,35 @@ export function NewThreadModal() {
   const handleClose = () => {
     setAvatarCustomized(false)
     setMatchedAgentId(null)
+    setCapabilityDialog(null)
+    setEditorKgID(undefined)
     modal.createCloseHandler(ModalId.newThread)()
     setEditingSession(null)
   }
 
+  createEffect(
+    () => activeKgID(),
+    (kg, previous) => {
+      if (
+        previous === undefined &&
+        kg !== undefined &&
+        editorKgID() === undefined
+      ) {
+        const session = editingSession()
+        if (session && session.kgID === undefined) {
+          setEditorKgID(kg)
+        }
+        return
+      }
+      if (previous !== undefined && kg !== previous) {
+        setCapabilityDialog(null)
+      }
+    }
+  )
+
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
+    if (nameMissing() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
       toolMode() === "custom" &&
@@ -364,7 +476,7 @@ export function NewThreadModal() {
         throw new Error("Agent configuration scope changed")
       if (editingChat) {
         await updateThread(editingSession()!.id, {
-          title: title() || undefined,
+          title: title().trim() || undefined,
         })
         track("threads", { action: "update", context: "title_only" })
         toast.success(t(msg("Chat updated")))
@@ -395,7 +507,7 @@ export function NewThreadModal() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              name: title() || session.title || t(msg("Ditto")),
+              name: title().trim() || session.title || t(msg("Ditto")),
             }),
           })
           if (!res.ok) throw new Error("Could not create agent context")
@@ -451,7 +563,7 @@ export function NewThreadModal() {
         const contextChanged =
           ttId !== (session.metadata?.thought_train_id ?? null)
         await updateThread(session.id, {
-          title: title() || undefined,
+          title: title().trim() || undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
           ...(detailsChanged || contextChanged
             ? {
@@ -465,7 +577,7 @@ export function NewThreadModal() {
         })
         let avatarSaveFailed = false
         const targetAgentId = matchedAgentId()
-        if (avatarCustomized() && targetAgentId) {
+        if (avatarChanged() && targetAgentId) {
           try {
             // Backend PATCH /api/v5/chat-agents/{id} materializes virtual Main
             // (personal and owned Spaces) idempotently, and updateThread above
@@ -512,7 +624,7 @@ export function NewThreadModal() {
           ? { color: avatarColor(), shape: avatarShape() }
           : undefined
         const newSession = await createThread({
-          title: title() || undefined,
+          title: title().trim() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
           ...(details() || pickedAvatar
@@ -613,6 +725,41 @@ export function NewThreadModal() {
     setNoteText("")
   }
 
+  const capabilitiesTarget = () => {
+    const currentKg = activeKgID()
+    const sessionKg = editorKgID()
+    if (
+      !isEditing() ||
+      isEditingChat() ||
+      currentKg === undefined ||
+      sessionKg === undefined ||
+      currentKg !== sessionKg
+    ) {
+      return null
+    }
+    const session = editingSession()
+    if (!session) return null
+    if (session.kgID !== undefined && session.kgID !== currentKg) {
+      return null
+    }
+    const rawAgentId = sessionAgentId(session) || session.id
+    if (
+      rawAgentId === "other-apps" ||
+      rawAgentId.startsWith("external:inference-") ||
+      session.type === "external"
+    ) {
+      return null
+    }
+    const isMainAlias = rawAgentId === "main" || rawAgentId.startsWith("main:")
+    return {
+      agentId: isMainAlias ? "main" : rawAgentId,
+      agentName:
+        title().trim() || (isMainAlias ? t(msg("Ditto")) : t(msg("Agent"))),
+      isMain: isMainAlias,
+      kgId: currentKg,
+    }
+  }
+
   return (
     <Modal
       id={ModalId.newThread}
@@ -673,8 +820,30 @@ export function NewThreadModal() {
               }
               value={title()}
               onInput={(e) => setTitle(e.currentTarget.value)}
-              class="min-h-12 w-full rounded-xl border border-input bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ring"
+              aria-invalid={nameMissing() ? "true" : undefined}
+              aria-describedby={
+                nameMissing() ? "thread-editor-name-error" : undefined
+              }
+              class={cn(
+                "min-h-12 w-full rounded-xl border border-input bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ring",
+                nameMissing() && "border-destructive focus:ring-destructive"
+              )}
             />
+            <Show when={nameMissing()}>
+              <p
+                id="thread-editor-name-error"
+                role="alert"
+                class="text-sm text-destructive"
+              >
+                {isEditingChat() ? (
+                  <T>Give this chat a name.</T>
+                ) : isAgentEditor() ? (
+                  <T>Give this agent a name.</T>
+                ) : (
+                  <T>Give this Ditto a name.</T>
+                )}
+              </p>
+            </Show>
           </div>
 
           <Show when={!isEditingChat()}>
@@ -1250,6 +1419,63 @@ export function NewThreadModal() {
             </section>
           </Show>
 
+          <Show when={capabilitiesTarget()}>
+            {(target) => (
+              <div class="grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  data-testid="edit-agent-projects-button"
+                  onClick={() => setCapabilityDialog("projects")}
+                  class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <BrandIcon name="projects-folder" size={20} />
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-semibold">
+                      <T>Projects</T>
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {target().isMain ? (
+                        <T>Repositories &amp; files in context</T>
+                      ) : (
+                        <T>Attach projects to this agent</T>
+                      )}
+                    </span>
+                  </span>
+                  <BrandIcon
+                    name="forward"
+                    size={16}
+                    class="shrink-0 text-muted-foreground"
+                  />
+                </button>
+                <button
+                  type="button"
+                  data-testid="edit-agent-skills-button"
+                  onClick={() => setCapabilityDialog("skills")}
+                  class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <BrandIcon name="bolt" size={20} />
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-semibold">
+                      <T>Skills</T>
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {target().isMain ? (
+                        <T>Reusable instructions for Ditto</T>
+                      ) : (
+                        <T>Reusable instructions for this agent</T>
+                      )}
+                    </span>
+                  </span>
+                  <BrandIcon
+                    name="forward"
+                    size={16}
+                    class="shrink-0 text-muted-foreground"
+                  />
+                </button>
+              </div>
+            )}
+          </Show>
+
           <Show when={!isEditingChat()}>
             <details
               class="group rounded-2xl border border-border"
@@ -1323,6 +1549,8 @@ export function NewThreadModal() {
               isSaving() ||
               isLoadingItems() ||
               contextError() ||
+              nameMissing() ||
+              !hasUnsavedEdits() ||
               (!isEditingChat() &&
                 toolMode() === "custom" &&
                 selectedTools().length === 0)
@@ -1344,6 +1572,104 @@ export function NewThreadModal() {
           </Button>
         </div>
       </fieldset>
+      <Show when={capabilityDialog() === "projects" && capabilitiesTarget()}>
+        {(target) => (
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Projects</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s projects.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
+            <Loading fallback={null}>
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentProjectsDialog
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
+            </Loading>
+          </Errored>
+        )}
+      </Show>
+      <Show when={capabilityDialog() === "skills" && capabilitiesTarget()}>
+        {(target) => (
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Skills</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s skills.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
+            <Loading fallback={null}>
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentSkillsDialog
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
+            </Loading>
+          </Errored>
+        )}
+      </Show>
     </Modal>
   )
 }

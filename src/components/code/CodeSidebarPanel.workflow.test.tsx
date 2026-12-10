@@ -7,6 +7,26 @@ import type { AgentJob } from "@/api/agentJobs"
 const mocks = vi.hoisted(() => ({
   jobs: () => [] as AgentJob[],
   open: vi.fn(),
+  onRemoteStatus: null as
+    | ((
+        status: "pending" | "empty" | "has-sessions" | "stale" | "error"
+      ) => void)
+    | null,
+  emitRemoteStatus(
+    status: "pending" | "empty" | "has-sessions" | "stale" | "error"
+  ) {
+    mocks.onRemoteStatus?.(status)
+  },
+  onRoutersStatus: null as
+    | ((
+        status: "pending" | "empty" | "has-routers" | "stale" | "error"
+      ) => void)
+    | null,
+  emitRoutersStatus(
+    status: "pending" | "empty" | "has-routers" | "stale" | "error"
+  ) {
+    mocks.onRoutersStatus?.(status)
+  },
 }))
 vi.mock("./useCodeTasks", () => ({
   useCodeTaskList: () => ({
@@ -35,6 +55,26 @@ vi.mock("@/hooks/useProjects", () => ({
   useProjects: () => ({ byId: () => new Map(), available: () => true }),
 }))
 vi.mock("./CodeProjectEditor", () => ({ CodeProjectEditor: () => null }))
+vi.mock("./CodeRemotePanel", () => ({
+  CodeRemoteSessionsSection: (props: {
+    onStatusChange?: (
+      status: "pending" | "empty" | "has-sessions" | "stale" | "error"
+    ) => void
+  }) => {
+    mocks.onRemoteStatus = props.onStatusChange ?? null
+    return null
+  },
+}))
+vi.mock("./CodeRoutersSection", () => ({
+  CodeRoutersSection: (props: {
+    onStatusChange?: (
+      status: "pending" | "empty" | "has-routers" | "stale" | "error"
+    ) => void
+  }) => {
+    mocks.onRoutersStatus = props.onStatusChange ?? null
+    return null
+  },
+}))
 vi.mock("./codeModeState", () => ({
   codeTaskPrefs: () => ({
     view: "repo",
@@ -153,5 +193,54 @@ describe("workflow-created Code tasks", () => {
     expect(
       screen.getByRole("button", { name: /Audit Backend\s*Workflow run/ })
     ).toBeVisible()
+  })
+
+  it("waits for remote sessions to settle empty before showing the empty-state message", () => {
+    mocks.jobs = () => []
+    mocks.onRemoteStatus = null
+    render(() => (
+      <TestRouter
+        routes={[{ path: "/", component: CodeSidebarPanel }]}
+        url="/"
+      />
+    ))
+    // Pending by default: do not flash "No code tasks yet".
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Error: do not report an empty directory.
+    mocks.emitRemoteStatus("error")
+    flush()
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Settled empty: show empty state.
+    mocks.emitRemoteStatus("empty")
+    flush()
+    expect(screen.getByText(/No code tasks yet/)).toBeVisible()
+
+    // Settled with remote sessions: suppress empty state.
+    mocks.emitRemoteStatus("has-sessions")
+    flush()
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Empty remote sessions + routers present: suppress empty state.
+    mocks.emitRemoteStatus("empty")
+    mocks.emitRoutersStatus("has-routers")
+    flush()
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Empty remote sessions + router directory error: suppress empty state.
+    mocks.emitRoutersStatus("error")
+    flush()
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Empty remote sessions + router directory pending: suppress empty state.
+    mocks.emitRoutersStatus("pending")
+    flush()
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Both empty: show empty state again.
+    mocks.emitRoutersStatus("empty")
+    flush()
+    expect(screen.getByText(/No code tasks yet/)).toBeVisible()
   })
 })

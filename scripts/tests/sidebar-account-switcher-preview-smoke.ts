@@ -38,6 +38,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import {
   previewQAPassword,
   parseRoster,
@@ -320,11 +321,7 @@ async function typeDraft(page: Page, text: string): Promise<boolean> {
 }
 const draftValue = async (page: Page) => {
   await openChat(page)
-  return (
-    (await composer(page)
-      .inputValue()
-      .catch(() => null)) ?? null
-  )
+  return (await readComposerValue(composer(page)).catch(() => null)) ?? null
 }
 
 /**

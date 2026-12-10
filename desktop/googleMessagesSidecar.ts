@@ -44,6 +44,21 @@ import {
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
 
+export function parseRetryAfterHeaderSeconds(
+  value: string | null,
+  nowMs: number = Date.now()
+): number {
+  if (!value) return Number.NaN
+  const trimmed = value.trim()
+  if (!trimmed) return Number.NaN
+  const numeric = Number(trimmed)
+  if (Number.isFinite(numeric)) return numeric
+  const parsedMs = Date.parse(trimmed)
+  if (!Number.isFinite(parsedMs)) return Number.NaN
+  const remaining = (parsedMs - nowMs) / 1000
+  return remaining > 0 ? remaining : 0
+}
+
 export type SidecarPlatformKey =
   | "darwin-arm64"
   | "darwin-x64"
@@ -66,32 +81,32 @@ export interface GoogleMessagesSidecarManifest {
 /**
  * Pinned release manifest for `ditto-assistant/google-messages-bridge`.
  *
- * The SHA-256 digests below were verified against the public `v0.1.0` release,
+ * The SHA-256 digests below were verified against the public `v0.3.1` release,
  * which includes Developer ID-signed and notarized macOS binaries.
  */
 export const GOOGLE_MESSAGES_BRIDGE_MANIFEST: GoogleMessagesSidecarManifest = {
-  version: "v0.1.0",
+  version: "v0.3.1",
   repo: "ditto-assistant/google-messages-bridge",
   assets: {
     "darwin-arm64": {
       filename: "google-messages-bridge-darwin-arm64",
       sha256:
-        "ab287febd33c9b0da1465e87d1a890d7ebc6c7da141d24533005df4a1399fbc7",
+        "b3abc5855583fda30100dc0a1442e8c38228239574b28f17184a743d2a443205",
     },
     "darwin-x64": {
       filename: "google-messages-bridge-darwin-x64",
       sha256:
-        "d49b9fbc01938bfc3f4da395cbb861827221ba2230574844ab14c7e27d59010d",
+        "5cbc2756f67d0a0f38b359c745631b2e749bfb740d44394e88fbf7f058c94dd4",
     },
     "linux-x64": {
       filename: "google-messages-bridge-linux-x64",
       sha256:
-        "3593997df53de0417b8fcc7700a34710c3cdae67ce88c68c4a1b79e79f2e119f",
+        "adddcd0e9f7196661a77544788001b3c8c0ebdb3ab924e235b47c95499caa0df",
     },
     "win32-x64": {
       filename: "google-messages-bridge-win-x64.exe",
       sha256:
-        "b7700842998c166f7765784c2bbe1ac7f0a70b4deb2578b0996ba76b401ec849",
+        "08de853c5d4f6b128b7e9f046ea40105a8e630ca11551845ee7b4f59c4019f45",
     },
   },
 }
@@ -120,7 +135,7 @@ export const MAX_SIDECAR_DOWNLOAD_BYTES = 64 * 1024 * 1024
 const MAX_REDIRECT_HOPS = 5
 const DOWNLOAD_TIMEOUT_MS = 60_000
 const HEALTH_TIMEOUT_MS = 15_000
-const HEALTH_POLL_INTERVAL_MS = 100
+const HEALTH_POLL_INTERVAL_MS = 25
 const STOP_GRACE_MS = 4_000
 const REQUEST_TIMEOUT_MS = 60_000
 
@@ -1057,7 +1072,11 @@ export class GoogleMessagesSidecarManager {
    * Sends an authenticated POST request strictly to the loopback bridge.
    */
   async request<T>(
-    endpointPath: "/v1/connect" | "/v1/sync" | "/v1/send",
+    endpointPath:
+      | "/v1/connect"
+      | "/v1/sync"
+      | "/v1/thread-messages"
+      | "/v1/send",
     body: unknown,
     options: SidecarRequestOptions = {}
   ): Promise<T> {
@@ -1096,17 +1115,37 @@ export class GoogleMessagesSidecarManager {
         }
       )
       const parsed = (await response.json().catch(() => null)) as
-        | (T & { error?: string })
+        | (T & { error?: string; retryAfterSeconds?: number })
         | null
       if (!response.ok) {
         const message =
           parsed && typeof parsed.error === "string" && parsed.error.trim()
             ? parsed.error.trim().slice(0, 280)
             : `Local Google Messages bridge returned HTTP ${response.status}.`
-        const err = new GoogleMessagesSidecarError("request_failed", message)
-        ;(
-          err as GoogleMessagesSidecarError & { httpStatus?: number }
-        ).httpStatus = response.status
+        const err = new GoogleMessagesSidecarError(
+          "request_failed",
+          message
+        ) as GoogleMessagesSidecarError & {
+          httpStatus?: number
+          retryAfterSeconds?: number
+        }
+        err.httpStatus = response.status
+        const headerRetry = parseRetryAfterHeaderSeconds(
+          response.headers.get("retry-after")
+        )
+        const bodyRetry =
+          parsed && typeof parsed.retryAfterSeconds === "number"
+            ? parsed.retryAfterSeconds
+            : Number.NaN
+        const retrySecs =
+          Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? bodyRetry
+            : Number.isFinite(headerRetry) && headerRetry > 0
+              ? headerRetry
+              : 0
+        if (retrySecs > 0) {
+          err.retryAfterSeconds = Math.ceil(retrySecs)
+        }
         throw err
       }
       if (!parsed || typeof parsed !== "object") {
@@ -1116,6 +1155,145 @@ export class GoogleMessagesSidecarManager {
         )
       }
       return parsed
+    } catch (error) {
+      if (error instanceof GoogleMessagesSidecarError) throw error
+      const cancelled = options.signal?.aborted === true
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        cancelled
+          ? "Local Google Messages bridge request was cancelled."
+          : error instanceof Error && error.name === "AbortError"
+            ? "Local Google Messages bridge request timed out."
+            : "Could not reach the local Google Messages bridge."
+      )
+    } finally {
+      clearTimeout(timer)
+      options.signal?.removeEventListener("abort", onAbort)
+    }
+  }
+
+  /**
+   * Sends an authenticated binary-response POST request to the loopback bridge
+   * (used for `/v1/media/download`), bounded to 25 MiB.
+   */
+  async requestBinary(
+    endpointPath: "/v1/media/download",
+    body: unknown,
+    options: SidecarRequestOptions = {}
+  ): Promise<{ bytes: Buffer; contentType: string }> {
+    if (options.signal?.aborted) {
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        "Local Google Messages bridge request was cancelled."
+      )
+    }
+    const { port, token } = await this.ensureRunning()
+    if (options.signal?.aborted) {
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        "Local Google Messages bridge request was cancelled."
+      )
+    }
+    const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    const onAbort = () => controller.abort()
+    if (options.signal?.aborted) onAbort()
+    else options.signal?.addEventListener("abort", onAbort, { once: true })
+
+    try {
+      const response = await this.fetchImpl(
+        `http://127.0.0.1:${port}${endpointPath}`,
+        {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        }
+      )
+      if (!response.ok) {
+        const parsed = (await response.json().catch(() => null)) as {
+          error?: string
+          retryAfterSeconds?: number
+        } | null
+        const message =
+          parsed && typeof parsed.error === "string" && parsed.error.trim()
+            ? parsed.error.trim().slice(0, 280)
+            : `Local Google Messages bridge returned HTTP ${response.status}.`
+        const err = new GoogleMessagesSidecarError(
+          "request_failed",
+          message
+        ) as GoogleMessagesSidecarError & {
+          httpStatus?: number
+          retryAfterSeconds?: number
+        }
+        err.httpStatus = response.status
+        const headerRetry = parseRetryAfterHeaderSeconds(
+          response.headers.get("retry-after")
+        )
+        const bodyRetry =
+          parsed && typeof parsed.retryAfterSeconds === "number"
+            ? parsed.retryAfterSeconds
+            : Number.NaN
+        const retrySecs =
+          Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? bodyRetry
+            : Number.isFinite(headerRetry) && headerRetry > 0
+              ? headerRetry
+              : 0
+        if (retrySecs > 0) err.retryAfterSeconds = Math.ceil(retrySecs)
+        throw err
+      }
+      const maxMediaBytes = 25 * 1024 * 1024
+      const chunks: Buffer[] = []
+      let total = 0
+      const reader = response.body?.getReader()
+      if (reader) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (!value || value.byteLength === 0) continue
+            total += value.byteLength
+            if (total > maxMediaBytes) {
+              await reader.cancel().catch(() => {})
+              throw new GoogleMessagesSidecarError(
+                "request_failed",
+                "Attachment exceeds the 25 MB download limit."
+              )
+            }
+            chunks.push(Buffer.from(value))
+          }
+        } finally {
+          reader.releaseLock()
+        }
+      } else {
+        const contentLength = Number(response.headers.get("content-length"))
+        if (Number.isFinite(contentLength) && contentLength > maxMediaBytes) {
+          throw new GoogleMessagesSidecarError(
+            "request_failed",
+            "Attachment exceeds the 25 MB download limit."
+          )
+        }
+        const arrayBuf = await response.arrayBuffer()
+        if (arrayBuf.byteLength > maxMediaBytes) {
+          throw new GoogleMessagesSidecarError(
+            "request_failed",
+            "Attachment exceeds the 25 MB download limit."
+          )
+        }
+        total = arrayBuf.byteLength
+        chunks.push(Buffer.from(arrayBuf))
+      }
+      const bytes = Buffer.concat(chunks, total)
+      const contentType =
+        response.headers.get("content-type")?.split(";")[0]?.trim() ||
+        "application/octet-stream"
+      return { bytes, contentType }
     } catch (error) {
       if (error instanceof GoogleMessagesSidecarError) throw error
       const cancelled = options.signal?.aborted === true

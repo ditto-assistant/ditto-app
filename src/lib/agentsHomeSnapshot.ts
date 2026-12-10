@@ -12,6 +12,7 @@ export interface AgentsHomeSnapshot {
   agentsSavedAt?: number
   countsSavedAt?: number
   agents?: ChatAgent[]
+  firstPartyApps?: ChatAgent[]
   agentsTotal?: number
   agentNextCursor?: string
   counts?: ChatSidebarCounts
@@ -19,10 +20,12 @@ export interface AgentsHomeSnapshot {
 
 interface StoredAgentsHomeSnapshot {
   version: 1
+  directoryExcludeConnectors?: boolean
   savedAt: number
   agentsSavedAt?: number
   countsSavedAt?: number
   agents?: unknown[]
+  firstPartyApps?: unknown[]
   agentsTotal?: number
   agentNextCursor?: string
   counts?: unknown
@@ -170,11 +173,12 @@ function countsSignature(counts: ChatSidebarCounts | undefined): string {
 
 function snapshotSignature(snapshot: {
   agents?: readonly ChatAgent[]
+  firstPartyApps?: readonly ChatAgent[]
   agentsTotal?: number
   agentNextCursor?: string
   counts?: ChatSidebarCounts
 }): string {
-  return `${agentsSignature(snapshot.agents, snapshot.agentsTotal, snapshot.agentNextCursor)}##${countsSignature(snapshot.counts)}`
+  return `${agentsSignature(snapshot.agents, snapshot.agentsTotal, snapshot.agentNextCursor)}##${agentsSignature(snapshot.firstPartyApps, undefined, undefined)}##${countsSignature(snapshot.counts)}`
 }
 
 /**
@@ -250,8 +254,15 @@ export function readAgentsHomeSnapshot(
       return null
     }
 
+    // Legacy v1 snapshots written before the agent directory scoped with
+    // `excludeConnectors=1` can hold connector-only pages and an unscoped
+    // cursor that the backend rejects with 400. Drop stale directory fields
+    // (agents, firstPartyApps, total, cursor) together while preserving
+    // chat-app counts if present.
+    const compatibleDirectory = parsed.directoryExcludeConnectors === true
+
     let agents: ChatAgent[] | undefined
-    if (Array.isArray(parsed.agents)) {
+    if (compatibleDirectory && Array.isArray(parsed.agents)) {
       const valid: ChatAgent[] = []
       for (const candidate of parsed.agents.slice(0, MAX_SNAPSHOT_AGENTS)) {
         const result = ChatSidebarAgentSchema.safeParse(candidate)
@@ -261,6 +272,21 @@ export function readAgentsHomeSnapshot(
       // zero valid rows (corrupted schema).
       if (parsed.agents.length === 0 || valid.length > 0) {
         agents = valid
+      }
+    }
+
+    let firstPartyApps: ChatAgent[] | undefined
+    if (compatibleDirectory && Array.isArray(parsed.firstPartyApps)) {
+      const valid: ChatAgent[] = []
+      for (const candidate of parsed.firstPartyApps.slice(
+        0,
+        MAX_SNAPSHOT_AGENTS
+      )) {
+        const result = ChatSidebarAgentSchema.safeParse(candidate)
+        if (result.success) valid.push(result.data)
+      }
+      if (parsed.firstPartyApps.length === 0 || valid.length > 0) {
+        firstPartyApps = valid
       }
     }
 
@@ -284,14 +310,15 @@ export function readAgentsHomeSnapshot(
 
     const snapshot: AgentsHomeSnapshot = {
       savedAt: parsed.savedAt,
-      ...(typeof parsed.agentsSavedAt === "number"
+      ...(compatibleDirectory && typeof parsed.agentsSavedAt === "number"
         ? { agentsSavedAt: parsed.agentsSavedAt }
         : {}),
       ...(typeof parsed.countsSavedAt === "number"
         ? { countsSavedAt: parsed.countsSavedAt }
         : {}),
       ...(agents !== undefined ? { agents } : {}),
-      ...(typeof parsed.agentsTotal === "number"
+      ...(firstPartyApps !== undefined ? { firstPartyApps } : {}),
+      ...(compatibleDirectory && typeof parsed.agentsTotal === "number"
         ? { agentsTotal: parsed.agentsTotal }
         : {}),
       ...(completeAgents && typeof parsed.agentNextCursor === "string"
@@ -320,6 +347,7 @@ function writeSnapshotRecord(
     agentsSavedAt?: number
     countsSavedAt?: number
     agents?: ChatAgent[]
+    firstPartyApps?: ChatAgent[]
     agentsTotal?: number
     agentNextCursor?: string
     counts?: ChatSidebarCounts
@@ -345,6 +373,8 @@ function writeSnapshotRecord(
           }
           if (
             stored?.version === 1 &&
+            (next.agents === undefined ||
+              stored.directoryExcludeConnectors === true) &&
             typeof stored.savedAt === "number" &&
             Number.isFinite(stored.savedAt)
           ) {
@@ -412,6 +442,7 @@ function writeSnapshotRecord(
     const effectiveCursor = candidate.truncated ? "" : next.agentNextCursor
     const candidateSignature = snapshotSignature({
       agents: candidate.agents,
+      firstPartyApps: next.firstPartyApps,
       agentsTotal: next.agentsTotal,
       agentNextCursor: effectiveCursor,
       counts: next.counts,
@@ -426,6 +457,9 @@ function writeSnapshotRecord(
     }
     const payload: StoredAgentsHomeSnapshot = {
       version: 1,
+      ...(candidate.agents !== undefined
+        ? { directoryExcludeConnectors: true }
+        : {}),
       savedAt: next.savedAt,
       ...(next.agentsSavedAt !== undefined
         ? { agentsSavedAt: next.agentsSavedAt }
@@ -434,6 +468,9 @@ function writeSnapshotRecord(
         ? { countsSavedAt: next.countsSavedAt }
         : {}),
       ...(candidate.agents !== undefined ? { agents: candidate.agents } : {}),
+      ...(next.firstPartyApps !== undefined
+        ? { firstPartyApps: next.firstPartyApps }
+        : {}),
       ...(next.agentsTotal !== undefined
         ? { agentsTotal: next.agentsTotal }
         : {}),
@@ -478,13 +515,19 @@ function writeSnapshotRecord(
 export function writeAgentsHomeDirectorySnapshot(
   uid: string,
   kgID: string,
-  page: Pick<ChatSidebarList, "agents" | "agentsTotal" | "agentNextCursor">,
+  page: Pick<
+    ChatSidebarList,
+    "agents" | "firstPartyApps" | "agentsTotal" | "agentNextCursor"
+  >,
   savedAt = Date.now()
 ): void {
   if (!uid || typeof localStorage === "undefined") return
   if (!Array.isArray(page.agents)) return
   const existing = readAgentsHomeSnapshot(uid, kgID, savedAt)
   const agents = dedupeAgentsPreserveMain(page.agents, kgID)
+  const firstPartyApps = Array.isArray(page.firstPartyApps)
+    ? dedupeAgentsPreserveMain(page.firstPartyApps, kgID)
+    : existing?.firstPartyApps
   const uniqueIds = new Set<string>()
   for (const agent of page.agents) {
     if (agent && typeof agent.id === "string" && agent.id) {
@@ -497,6 +540,7 @@ export function writeAgentsHomeDirectorySnapshot(
     agentsSavedAt: savedAt,
     countsSavedAt: existing?.countsSavedAt,
     agents,
+    ...(firstPartyApps !== undefined ? { firstPartyApps } : {}),
     agentsTotal: page.agentsTotal,
     agentNextCursor: truncatedByCap ? "" : (page.agentNextCursor ?? ""),
     counts: existing?.counts,
@@ -520,6 +564,7 @@ export function writeAgentsHomeCountsSnapshot(
     agentsSavedAt: existing?.agentsSavedAt,
     countsSavedAt: savedAt,
     agents: existing?.agents,
+    firstPartyApps: existing?.firstPartyApps,
     agentsTotal: existing?.agentsTotal,
     agentNextCursor: existing?.agentNextCursor,
     counts,
@@ -546,7 +591,7 @@ export function patchAgentInHomeSnapshot(
   const existingAgents = existing?.agents ?? []
 
   let found = false
-  const nextAgents = existingAgents.map((candidate) => {
+  const applyPatch = (candidate: ChatAgent): ChatAgent => {
     const matches =
       candidate.id === normalized.id ||
       (isMain && isMainAgentRow(candidate, kgID))
@@ -562,7 +607,9 @@ export function patchAgentInHomeSnapshot(
       metadata: normalized.metadata,
       updatedAt: normalized.updatedAt ?? candidate.updatedAt,
     }
-  })
+  }
+  const nextAgents = existingAgents.map(applyPatch)
+  const nextFirstPartyApps = existing?.firstPartyApps?.map(applyPatch)
 
   bumpAgentsHomeAgentPatchEpoch(uid, kgID)
   if (!found) {
@@ -584,6 +631,9 @@ export function patchAgentInHomeSnapshot(
     agentsSavedAt: existing?.agentsSavedAt ?? savedAt,
     countsSavedAt: existing?.countsSavedAt,
     agents: dedupeAgentsPreserveMain(nextAgents, kgID),
+    ...(nextFirstPartyApps !== undefined
+      ? { firstPartyApps: dedupeAgentsPreserveMain(nextFirstPartyApps, kgID) }
+      : {}),
     agentsTotal: existing?.agentsTotal,
     agentNextCursor: existing?.agentNextCursor,
     counts: existing?.counts,
@@ -603,9 +653,9 @@ export function patchAgentReadInHomeSnapshot(
 ): void {
   if (!uid || !agentId || unreadMessages <= 0) return
   const existing = readAgentsHomeSnapshot(uid, kgID, savedAt)
-  if (!existing?.agents?.length) return
+  if (!existing?.agents?.length && !existing?.firstPartyApps?.length) return
   let changed = false
-  const nextAgents = existing.agents.map((agent) => {
+  const applyRead = (agent: ChatAgent): ChatAgent => {
     if (agent.id !== agentId) return agent
     if ((agent.unreadChats ?? 0) <= 0 && (agent.unreadMessages ?? 0) <= 0)
       return agent
@@ -615,7 +665,9 @@ export function patchAgentReadInHomeSnapshot(
       unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
       unreadMessages: Math.max(0, (agent.unreadMessages ?? 0) - unreadMessages),
     }
-  })
+  }
+  const nextAgents = existing.agents?.map(applyRead)
+  const nextFirstPartyApps = existing.firstPartyApps?.map(applyRead)
   if (!changed) return
   bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
@@ -623,6 +675,9 @@ export function patchAgentReadInHomeSnapshot(
     agentsSavedAt: existing.agentsSavedAt ?? savedAt,
     countsSavedAt: existing.countsSavedAt,
     agents: nextAgents,
+    ...(nextFirstPartyApps !== undefined
+      ? { firstPartyApps: nextFirstPartyApps }
+      : {}),
     agentsTotal: existing.agentsTotal,
     agentNextCursor: existing.agentNextCursor,
     counts: existing.counts,
@@ -640,16 +695,32 @@ export function clearAgentUnreadInHomeSnapshot(
 ): void {
   if (!uid) return
   const existing = readAgentsHomeSnapshot(uid, kgID, savedAt)
-  if (!existing?.agents?.length) return
+  if (!existing?.agents?.length && !existing?.firstPartyApps?.length) return
   const targetAgentId = options?.agentId?.trim() || ""
   let changed = false
-  const nextAgents = existing.agents.map((agent) => {
-    if (targetAgentId && agent.id !== targetAgentId) return agent
-    if ((agent.unreadChats ?? 0) <= 0 && (agent.unreadMessages ?? 0) <= 0)
+  const applyClear = (agent: ChatAgent): ChatAgent => {
+    if (
+      targetAgentId &&
+      agent.id !== targetAgentId &&
+      !(targetAgentId === "main" && isMainAgentRow(agent, kgID))
+    )
+      return agent
+    if (
+      (agent.unreadChats ?? 0) <= 0 &&
+      (agent.unreadMessages ?? 0) <= 0 &&
+      (agent.pendingApprovals ?? 0) <= 0
+    )
       return agent
     changed = true
-    return { ...agent, unreadChats: 0, unreadMessages: 0 }
-  })
+    return {
+      ...agent,
+      unreadChats: 0,
+      unreadMessages: 0,
+      ...(agent.pendingApprovals !== undefined ? { pendingApprovals: 0 } : {}),
+    }
+  }
+  const nextAgents = existing.agents?.map(applyClear)
+  const nextFirstPartyApps = existing.firstPartyApps?.map(applyClear)
   if (!changed) return
   bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
@@ -657,6 +728,9 @@ export function clearAgentUnreadInHomeSnapshot(
     agentsSavedAt: existing.agentsSavedAt ?? savedAt,
     countsSavedAt: existing.countsSavedAt,
     agents: nextAgents,
+    ...(nextFirstPartyApps !== undefined
+      ? { firstPartyApps: nextFirstPartyApps }
+      : {}),
     agentsTotal: existing.agentsTotal,
     agentNextCursor: existing.agentNextCursor,
     counts: existing.counts,
@@ -787,6 +861,9 @@ export function snapshotToAgentDirectoryData(snapshot: AgentsHomeSnapshot): {
         items: [],
         nextCursor: "",
         agents: snapshot.agents,
+        ...(snapshot.firstPartyApps !== undefined
+          ? { firstPartyApps: snapshot.firstPartyApps }
+          : {}),
         ...(snapshot.agentsTotal !== undefined
           ? { agentsTotal: snapshot.agentsTotal }
           : {}),

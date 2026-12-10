@@ -14,6 +14,7 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { fileFolder, fileIdentity } from "@/lib/filePreferences"
 import type { FileCategory } from "@/components/files/filesState"
 import FileRowMenu from "@/components/files/FileRowMenu"
+import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { msg, useT } from "@/i18n"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { artifactIcon } from "@/components/files/fileIcons"
@@ -411,7 +412,17 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
                 addedAt={project.createdAt}
                 onLocation={() => void openProject(project)}
                 actions={
-                  isSidebar() ? undefined : <span class="file-project-spacer" />
+                  isSidebar() ? undefined : (
+                    <Show
+                      when={
+                        project.projectType === "app" &&
+                        directory.canPublishProjects()
+                      }
+                      fallback={<span class="file-project-spacer" />}
+                    >
+                      <AppProjectMenu project={project} />
+                    </Show>
+                  )
                 }
                 onClick={() => void openProject(project)}
               />

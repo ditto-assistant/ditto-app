@@ -9,11 +9,14 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 
-import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const passportMocks = vi.hoisted(() => ({
   listVendors: vi.fn(),
+  uploadPassportImport: vi.fn(),
+  getPassportJob: vi.fn(),
 }))
 
 const [activeGraph] = createSignal({
@@ -39,6 +42,8 @@ vi.mock("@/api/passport", async (importOriginal) => {
   return {
     ...actual,
     listPassportVendors: passportMocks.listVendors,
+    uploadPassportImport: passportMocks.uploadPassportImport,
+    getPassportJob: passportMocks.getPassportJob,
   }
 })
 
@@ -159,6 +164,71 @@ describe("ImportTabContent layout", () => {
     expect(
       screen.getByRole("button", { name: "Upload & preview" })
     ).toBeInTheDocument()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+  })
+
+  it("stops passport job polling on 404 and skips ticks while hidden", async () => {
+    vi.useFakeTimers()
+    passportMocks.uploadPassportImport.mockResolvedValue({
+      ok: {
+        id: "job-404",
+        vendor: "paste",
+        status: "parsing",
+        counts: { memories: 0, sessions: 0, subjects: 0, flagged: 0 },
+        sample: [],
+        imported: 0,
+        skipped: 0,
+      },
+    })
+    passportMocks.getPassportJob.mockResolvedValue({
+      err: new DittoHTTPError(404, "HTTP 404: Passport job expired"),
+    })
+
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await vi.advanceTimersByTimeAsync(0)
+
+    const textarea = screen.getByLabelText("Paste JSON")
+    fireEvent.input(textarea, {
+      target: { value: JSON.stringify({ vendor: "paste", memories: [] }) },
+    })
+    flush()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await vi.advanceTimersByTimeAsync(3_600)
+    // While hidden, no polling requests should fire.
+    expect(passportMocks.uploadPassportImport).toHaveBeenCalledTimes(1)
+    expect(passportMocks.getPassportJob).not.toHaveBeenCalled()
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    await vi.advanceTimersByTimeAsync(0)
+    flush()
+    expect(passportMocks.getPassportJob).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Import failed")).toBeInTheDocument()
+    expect(screen.queryByText(/HTTP 404:/)).toBeNull()
+
+    // Terminal 404 must stop the polling interval permanently.
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(passportMocks.getPassportJob).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -64,7 +64,6 @@ const mocks = vi.hoisted(() => ({
   messagesPending: false,
   messagesError: false,
   threadSending: false,
-  sendFlag: true,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
@@ -310,9 +309,10 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => () => false,
 }))
 
+// chat_connectors / chat_connectors_send are retired; the surface reads no
+// flag itself, and children keep their other flags on.
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "chat_connectors_send" ? mocks.sendFlag : true,
+  useFeature: () => () => true,
 }))
 
 // The surface opens media in the app's viewer (a modal over the thread) rather
@@ -437,7 +437,6 @@ beforeEach(() => {
     ok: new Blob(["photo"], { type: "image/jpeg" }),
   })
   mocks.connection.provider = "telegram"
-  mocks.sendFlag = true
   mocks.threadOnSendError = undefined
 })
 
@@ -2851,19 +2850,6 @@ describe("ConnectorChatSurface thread attachments", () => {
     ).not.toContain("first.png")
   })
 
-  it("keeps Slack Thread sending gated when the send flag is off", () => {
-    mocks.sendFlag = false
-    mocks.connection = { ...mocks.connection, provider: "slack" }
-    render(() => <ConnectorChatSurface session={session()} />)
-    expect(
-      (screen.getByTestId("composer-mode-thread") as HTMLButtonElement).disabled
-    ).toBe(true)
-    pasteFiles([png("flag.png")])
-    type("private question")
-    submitViaEnter()
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
-
   it("gives the files back when the platform send fails", async () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)
@@ -4019,6 +4005,96 @@ describe("ConnectorChatSurface typing", () => {
     expect(screen.getByTestId("connector-typing").textContent).toContain(
       "Maya Chen is typing…"
     )
+  })
+
+  // FB-116: the main feed's pending row never reached this view, so a reply
+  // being worked on showed nothing until it landed.
+  it("shows Ditto replying while a Ditto turn is in flight in the thread", () => {
+    const active = session()
+    const [replying, setReplying] = createSignal(true)
+    const [pendingId, setPendingId] = createSignal<string | null>(null)
+    render(() => (
+      <ConnectorChatSurface
+        session={active}
+        dittoReplying={replying()}
+        privatePendingMessageId={pendingId()}
+      />
+    ))
+    expect(screen.getByTestId("connector-typing")).toHaveAttribute(
+      "data-progress-kind",
+      "ditto"
+    )
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "Ditto is replying…"
+    )
+    // Once the private turn draws its own pending row, do not add a second.
+    setPendingId("pending-1")
+    flush()
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+    setPendingId(null)
+    setReplying(false)
+    flush()
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+  })
+
+  it("waits on a bot the user just wrote to, and only on a bot", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(new Date("2026-08-29T09:01:00Z"))
+    mocks.participants = [{ id: "U1", name: "OpenClaw", isBot: true }]
+    mocks.messages = [
+      { ...platformMessage, senderName: "OpenClaw" },
+      {
+        ...platformMessage,
+        id: "m2",
+        messageId: "p2",
+        senderId: "me",
+        senderName: "Me",
+        text: "summarise my inbox",
+        sentAt: "2026-08-29T09:00:30Z",
+        isFromSelf: true,
+      },
+    ]
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    expect(mocks.participantsEnabled?.()).toBe(true)
+    expect(screen.getByTestId("connector-typing")).toHaveAttribute(
+      "data-progress-kind",
+      "bot"
+    )
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "Waiting for OpenClaw to reply…"
+    )
+    // A bot that never answers does not keep the line up forever.
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    flush()
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+  })
+
+  it("does not claim a person is working on a reply", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(new Date("2026-08-29T09:01:00Z"))
+    mocks.participants = [{ id: "U1", name: "Maya Chen", isBot: false }]
+    mocks.messages = [
+      platformMessage,
+      {
+        ...platformMessage,
+        id: "m2",
+        messageId: "p2",
+        senderId: "me",
+        senderName: "Me",
+        sentAt: "2026-08-29T09:00:30Z",
+        isFromSelf: true,
+      },
+    ]
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
   })
 
   it("says what they are actually doing", () => {

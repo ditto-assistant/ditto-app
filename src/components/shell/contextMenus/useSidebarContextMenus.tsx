@@ -1,9 +1,16 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { ArrowRightLeft } from "lucide-solid"
-import { getOwner, runWithOwner } from "solid-js"
+import { ArrowRightLeft, BellOff, EyeOff, Volume2 } from "lucide-solid"
+import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import { FLAG_FOLD_THREADS, FLAG_THREAD_MUTE } from "@/api/features"
+import {
+  listMutedThreads,
+  type MutedThread,
+  muteThread,
+  unmuteThread,
+} from "@/api/threadMutes"
+import { mutedThreadsQueryKey } from "@/hooks/useThreadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
   canMoveChatAgent,
@@ -18,6 +25,7 @@ import { isMainThread } from "@/components/threads/agentFolders"
 import {
   type ContextMenuEntry,
   type ContextMenuOpenOptions,
+  type ContextMenuSubmenuChildEntry,
   useContextMenu,
 } from "@/components/ui/context-menu"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -39,12 +47,17 @@ import {
 } from "@/lib/mainAgentIdentity"
 import { shareableAppOrigin } from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
+import { setLocalSelection } from "@/desktop/local-chat-state"
 
 export type SidebarContextMenuTrigger =
   | MouseEvent
   | {
       readonly x: number
       readonly y: number
+      readonly returnFocusTo?: HTMLElement | null
+    }
+  | {
+      readonly anchor: HTMLElement
       readonly returnFocusTo?: HTMLElement | null
     }
 
@@ -79,28 +92,50 @@ export function useSidebarContextMenus() {
     modal: ReturnType<typeof useModal>
     confirm: ReturnType<typeof useConfirmationDialog>
     threadsFolded: ReturnType<typeof useFeature>
+    threadMuteEnabled: ReturnType<typeof useFeature>
     auth: ReturnType<typeof useAuth>
     activeKgID: ReturnType<typeof useActiveGraphKgID>
     canWriteSpace: () => boolean
     queryClient: ReturnType<typeof useQueryClient>
   }
 
+  let editRequest: AbortController | undefined
+  let disposed = false
+
+  const cancelEditAgent = () => {
+    editRequest?.abort()
+    editRequest = undefined
+  }
+  onCleanup(() => {
+    disposed = true
+    cancelEditAgent()
+  })
+
   let cachedDeps: ResolvedDeps | undefined
   const getDeps = (): ResolvedDeps => {
     if (cachedDeps) return cachedDeps
     cachedDeps = runWithOwner(owner, () => {
+      const auth = useAuth()
+      const activeKgID = useActiveGraphKgID()
       const graphState =
         typeof useActiveGraphState === "function"
           ? useActiveGraphState()
           : undefined
+      createEffect(
+        () => [auth.user()?.uid, activeKgID()],
+        (_, previous) => {
+          if (previous !== undefined) cancelEditAgent()
+        }
+      )
       return {
         threads: useThreads(),
         surfaces: useSurfaceCoordinator(),
         modal: useModal(),
         confirm: useConfirmationDialog(),
         threadsFolded: useFeature(FLAG_FOLD_THREADS),
-        auth: useAuth(),
-        activeKgID: useActiveGraphKgID(),
+        threadMuteEnabled: useFeature(FLAG_THREAD_MUTE),
+        auth,
+        activeKgID,
         canWriteSpace: () => (graphState ? graphState().canWrite : true),
         queryClient: useQueryClient(),
       }
@@ -139,12 +174,16 @@ export function useSidebarContextMenus() {
   }
 
   const editAgent = async (agent: ChatAgent, displayName: string) => {
+    if (disposed) return
     const deps = getDeps()
     const principal = deps.auth.user()
     const graph = deps.activeKgID()
     const agentId = agent.kind === "main" ? "main" : agent.id
     const threadId = agent.mainThreadId || agentId
     if (!principal || graph === undefined || !threadId) return
+    cancelEditAgent()
+    const controller = new AbortController()
+    editRequest = controller
     try {
       const params = new URLSearchParams()
       if (graph) params.set("kg", graph)
@@ -152,8 +191,17 @@ export function useSidebarContextMenus() {
       const session = await fetchDittoAPIOrThrow(
         `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${qs ? `?${qs}` : ""}`,
         SessionSchema,
-        { user: principal }
+        { signal: controller.signal, user: principal }
       )
+      if (
+        disposed ||
+        controller.signal.aborted ||
+        editRequest !== controller ||
+        deps.auth.user()?.uid !== principal.uid ||
+        deps.activeKgID() !== graph
+      ) {
+        return
+      }
       const resolvedMainAlias =
         threadId === "main" &&
         agentId === "main" &&
@@ -175,9 +223,19 @@ export function useSidebarContextMenus() {
       )
       deps.modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
     } catch {
-      toast.error(
-        t(msg("Could not load this agent’s configuration. Please try again."))
-      )
+      if (
+        !disposed &&
+        !controller.signal.aborted &&
+        editRequest === controller
+      ) {
+        toast.error(
+          t(msg("Could not load this agent’s configuration. Please try again."))
+        )
+      }
+    } finally {
+      if (editRequest === controller) {
+        editRequest = undefined
+      }
     }
   }
 
@@ -224,6 +282,53 @@ export function useSidebarContextMenus() {
     }
   }
 
+  const invalidateMuteQueries = (
+    queryClient: ResolvedDeps["queryClient"],
+    uid: string,
+    scope?: { kgID: string; uid: string } | null
+  ) => {
+    void queryClient.invalidateQueries({ queryKey: mutedThreadsQueryKey(uid) })
+    void queryClient.invalidateQueries({
+      queryKey: ["muted-threads-audit", uid],
+    })
+    if (scope) {
+      void queryClient.invalidateQueries({
+        queryKey: ["sessions", scope.kgID, scope.uid],
+      })
+    }
+  }
+
+  const getSessionMuteState = (
+    deps: ResolvedDeps,
+    sessionId: string
+  ): "unknown" | "muted" | "unmuted" => {
+    const principal = deps.auth.user()
+    if (!principal) return "unknown"
+    const key = mutedThreadsQueryKey(principal.uid)
+    const cached = deps.queryClient.getQueryData<MutedThread[]>(key)
+    if (cached === undefined) {
+      // Warm the muted-threads cache in the background when cold so subsequent
+      // menu opens reflect server mute state accurately instead of assuming unmuted.
+      void deps.queryClient.prefetchQuery({
+        queryKey: key,
+        staleTime: 30_000,
+        queryFn: async () => {
+          const res = await listMutedThreads({}, principal)
+          if (res.err) throw res.err
+          return res.ok
+        },
+      })
+      return "unknown"
+    }
+    const muted = cached.some((entry) => {
+      if (entry.sessionId !== sessionId || !entry.active) return false
+      if (!entry.mutedUntil) return true
+      const ms = Date.parse(entry.mutedUntil)
+      return !Number.isNaN(ms) && ms > Date.now()
+    })
+    return muted ? "muted" : "unmuted"
+  }
+
   const openEntries = (
     trigger: SidebarContextMenuTrigger,
     entries: readonly ContextMenuEntry[],
@@ -231,6 +336,16 @@ export function useSidebarContextMenus() {
   ): void => {
     if ("preventDefault" in trigger) {
       contextMenu.openFromEvent(trigger, entries, options)
+      return
+    }
+    if ("anchor" in trigger) {
+      contextMenu.openFromAnchor(trigger.anchor, entries, {
+        ...options,
+        returnFocusTo:
+          options?.returnFocusTo !== undefined
+            ? options.returnFocusTo
+            : trigger.returnFocusTo,
+      })
       return
     }
     contextMenu.openAt({ x: trigger.x, y: trigger.y }, entries, {
@@ -328,6 +443,7 @@ export function useSidebarContextMenus() {
     app: { provider: string; unread?: number },
     options?: {
       onOpen?: () => void
+      onHide?: () => void
       onNavigate?: () => void
     }
   ) => {
@@ -368,6 +484,17 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
+      ...(options?.onHide
+        ? [
+            {
+              kind: "item" as const,
+              id: "hide-app",
+              label: t(msg("Hide from sidebar")),
+              icon: () => <EyeOff size={15} aria-hidden="true" />,
+              onSelect: () => options.onHide?.(),
+            },
+          ]
+        : []),
       { kind: "separator" },
       {
         kind: "item",
@@ -375,6 +502,34 @@ export function useSidebarContextMenus() {
         label: t(msg("Manage connection")),
         icon: () => <BrandIcon name="connections-settings" />,
         onSelect: () => {
+          if (
+            app.provider === "googlemessages" &&
+            typeof window !== "undefined" &&
+            window.dittoDesktop?.channels
+          ) {
+            const uid = deps.auth.user()?.uid ?? ""
+            const attention = deps.queryClient.getQueryData<{
+              connections?: {
+                provider?: string
+                status?: string
+                desktopOnly?: boolean
+              }[]
+            }>(["connector-attention", uid])
+            const hasActiveLegacyCloud =
+              attention == null ||
+              (attention.connections ?? []).some(
+                (conn) =>
+                  conn.provider?.toLowerCase() === "googlemessages" &&
+                  conn.status !== "disconnected" &&
+                  !conn.desktopOnly
+              )
+            if (!hasActiveLegacyCloud) {
+              deps.surfaces.openChatDirectory()
+              setLocalSelection({ service: "googlemessages" })
+              options?.onNavigate?.()
+              return
+            }
+          }
           deps.surfaces.openSettings("apps")
           options?.onNavigate?.()
         },
@@ -390,13 +545,13 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
-      onOpen?: () => void
       onShowHistory?: () => void
+      onHide?: () => void
       onArchive?: () => void
       onNavigate?: () => void
       onMoved?: () => void
-      onOpenProjects?: () => void
-      onOpenSkills?: () => void
+      newThread?: boolean
+      canCustomize?: boolean
       sections?: { id: string; name: string }[]
       sectionId?: string
       onNewSection?: () => void
@@ -404,6 +559,7 @@ export function useSidebarContextMenus() {
     }
   ) => {
     const deps = getDeps()
+    const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
         agent.kgId,
@@ -422,7 +578,10 @@ export function useSidebarContextMenus() {
     )
     const unread = agent.unreadMessages ?? 0
     const unreadChats = agent.unreadChats ?? 0
-    const hasUnread = unread > 0 || unreadChats > 0
+    // Approval cards waiting on the person count as unread here too: "Mark all
+    // read" acknowledges them so they stop counting, without deciding them.
+    const pendingApprovals = agent.pendingApprovals ?? 0
+    const hasUnread = unread > 0 || unreadChats > 0 || pendingApprovals > 0
     const mainThreadId = isMain
       ? agent.mainThreadId || "main"
       : agent.mainThreadId || agent.id
@@ -437,7 +596,98 @@ export function useSidebarContextMenus() {
           ? unreadChats === 1
             ? t(msg("1 unread chat"))
             : t(msg("{{count}} unread chats"), { count: unreadChats })
-          : undefined
+          : pendingApprovals > 0
+            ? pendingApprovals === 1
+              ? t(msg("1 approval waiting"))
+              : t(msg("{{count}} approvals waiting"), {
+                  count: pendingApprovals,
+                })
+            : undefined
+
+    const canMoveSpace =
+      canCustomize && canMoveChatAgent(agent) && canWriteAgentSpace()
+    const openMoveSpace = () => {
+      if (!canWriteAgentSpace()) {
+        toast.error(t(msg("You no longer have permission to move this agent.")))
+        return
+      }
+      openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
+        onMoved: options?.onMoved ?? options?.onNavigate,
+      })
+    }
+
+    const sectionItems: ContextMenuSubmenuChildEntry[] = [
+      ...(options?.onMoveSection
+        ? (options.sections ?? [])
+            .filter((section) => section.id !== options.sectionId)
+            .map((section) => ({
+              kind: "item" as const,
+              id: `move-section-${section.id}`,
+              label: section.name,
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onMoveSection?.(section.id),
+            }))
+        : []),
+      ...(options?.sectionId && options?.onMoveSection
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-section-unassigned",
+              label: t(msg("Unassigned")),
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onMoveSection?.(null),
+            },
+          ]
+        : []),
+      ...(options?.onNewSection
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-new-section",
+              label: t(msg("New section")),
+              icon: () => <BrandIcon name="plus" />,
+              onSelect: () => options.onNewSection?.(),
+            },
+          ]
+        : []),
+    ]
+
+    const moveEntries: ContextMenuEntry[] =
+      sectionItems.length > 0
+        ? [
+            {
+              kind: "submenu",
+              id: "move-agent",
+              label: t(msg("Move to…")),
+              icon: () => <BrandIcon name="folder" />,
+              items: [
+                ...sectionItems,
+                ...(canMoveSpace
+                  ? [
+                      { kind: "separator" as const },
+                      {
+                        kind: "item" as const,
+                        id: "move-agent-space",
+                        label: t(msg("Another Space…")),
+                        icon: () => <ArrowRightLeft class="h-4 w-4" />,
+                        onSelect: openMoveSpace,
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ]
+        : canMoveSpace
+          ? [
+              {
+                kind: "item",
+                id: "move-agent-space",
+                label: t(msg("Move to another Space…")),
+                icon: () => <ArrowRightLeft class="h-4 w-4" />,
+                onSelect: openMoveSpace,
+              },
+            ]
+          : []
 
     const entries: ContextMenuEntry[] = [
       {
@@ -445,30 +695,22 @@ export function useSidebarContextMenus() {
         label: name,
         subtitle,
       },
-      {
-        kind: "item",
-        id: "mark-all-read",
-        label: t(msg("Mark all read")),
-        icon: () => <BrandIcon name="check" />,
-        disabled: !hasUnread,
-        onSelect: () =>
-          runMarkAllRead(
-            { scope: "agent", agentId },
-            t(msg("Marked {{name}} as read"), { name })
-          ),
-      },
-      ...(options?.onOpen
+      ...(hasUnread
         ? [
             {
               kind: "item" as const,
-              id: "open-chat",
-              label: t(msg("Open chat")),
-              icon: () => <BrandIcon name="chat" />,
-              onSelect: () => options.onOpen?.(),
+              id: "mark-all-read",
+              label: t(msg("Mark all read")),
+              icon: () => <BrandIcon name="check" />,
+              onSelect: () =>
+                runMarkAllRead(
+                  { scope: "agent", agentId },
+                  t(msg("Marked {{name}} as read"), { name })
+                ),
             },
           ]
         : []),
-      ...(!deps.threadsFolded()
+      ...(options?.newThread !== false && !deps.threadsFolded()
         ? [
             {
               kind: "item" as const,
@@ -493,126 +735,88 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
-      ...(options?.onNewSection
+      ...(options?.onHide
         ? [
             {
               kind: "item" as const,
-              id: "move-new-section",
-              label: t(msg("Move to new section")),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onNewSection?.(),
-            },
-          ]
-        : []),
-      ...(options?.onMoveSection
-        ? (options.sections ?? [])
-            .filter((section) => section.id !== options.sectionId)
-            .map((section) => ({
-              kind: "item" as const,
-              id: `move-section-${section.id}`,
-              label: t(msg("Move to {{name}}"), { name: section.name }),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onMoveSection?.(section.id),
-            }))
-        : []),
-      ...(options?.sectionId && options?.onMoveSection
-        ? [
-            {
-              kind: "item" as const,
-              id: "move-section-unassigned",
-              label: t(msg("Move to unassigned")),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onMoveSection?.(null),
+              id: "hide-app",
+              label: t(msg("Hide from sidebar")),
+              icon: () => <EyeOff size={15} aria-hidden="true" />,
+              onSelect: () => options.onHide?.(),
             },
           ]
         : []),
       { kind: "separator" },
-      ...(isPixelAgent
+      ...(canCustomize && isPixelAgent
         ? [
             {
               kind: "item" as const,
               id: "customize-agent",
-              label: t(msg("Customize appearance")),
+              label: t(msg("Customize")),
               icon: () => <BrandIcon name="customize" />,
               onSelect: () =>
                 openCustomizeAgentModal(agent, { focusField: "avatar" }),
             },
           ]
-        : []),
-      ...(agent.kind === "main" || agent.kind === "chat"
-        ? [
-            {
-              kind: "item" as const,
-              id: "rename-agent",
-              label: t(msg("Rename")),
-              icon: () => <BrandIcon name="edit" />,
-              onSelect: () =>
-                openCustomizeAgentModal(agent, { focusField: "name" }),
-            },
-          ]
-        : []),
+        : canCustomize && (agent.kind === "main" || agent.kind === "chat")
+          ? [
+              {
+                kind: "item" as const,
+                id: "rename-agent",
+                label: t(msg("Rename")),
+                icon: () => <BrandIcon name="edit" />,
+                onSelect: () =>
+                  openCustomizeAgentModal(agent, { focusField: "name" }),
+              },
+            ]
+          : []),
       {
         kind: "item",
         id: "edit-agent",
-        label: t(msg("Edit agent")),
+        label: isMain ? t(msg("Edit Ditto")) : t(msg("Edit agent")),
         icon: () => <BrandIcon name="sliders" />,
         onSelect: () => editAgent(agent, name),
       },
-      ...(options?.onOpenProjects
+      ...moveEntries,
+      ...(!isMain && deps.threadMuteEnabled()
         ? [
             {
               kind: "item" as const,
-              id: "agent-projects",
-              label: t(msg("Projects…")),
-              icon: () => <BrandIcon name="folder" />,
-              onSelect: () => options.onOpenProjects?.(),
-            },
-          ]
-        : []),
-      ...(options?.onOpenSkills
-        ? [
-            {
-              kind: "item" as const,
-              id: "agent-skills",
-              label: t(msg("Skills…")),
-              icon: () => <BrandIcon name="sliders" />,
-              onSelect: () => options.onOpenSkills?.(),
-            },
-          ]
-        : []),
-      ...(canMoveChatAgent(agent) && canWriteAgentSpace()
-        ? [
-            {
-              kind: "item" as const,
-              id: "move-agent-space",
-              label: t(msg("Move to another Space…")),
-              icon: () => <ArrowRightLeft class="h-4 w-4" />,
-              onSelect: () => {
-                if (!canWriteAgentSpace()) {
-                  toast.error(
-                    t(msg("You no longer have permission to move this agent."))
+              id: "mute-agent",
+              label: t(msg("Mute agent")),
+              icon: () => <BellOff size={15} />,
+              onSelect: async () => {
+                const principal = deps.auth.user()
+                if (!principal) return
+                try {
+                  const res = await muteThread(
+                    {
+                      source: "ditto",
+                      sourceThreadId: agentId,
+                      label: name,
+                      scope: "until_revoked",
+                    },
+                    principal
                   )
-                  return
+                  if (res.err) throw res.err
+                  toast.success(
+                    t(
+                      msg(
+                        "Agent muted. Excluded from memory, summaries, and notifications until unmuted."
+                      )
+                    )
+                  )
+                  invalidateMuteQueries(deps.queryClient, principal.uid)
+                } catch (error) {
+                  notifyError(error, t, {
+                    operation: t(msg("Could not mute this agent")),
+                  })
                 }
-                openMoveAgentModal(
-                  agent,
-                  agent.kgId ?? deps.activeKgID() ?? "",
-                  { onMoved: options?.onMoved ?? options?.onNavigate }
-                )
               },
             },
           ]
         : []),
-      {
-        kind: "item",
-        id: "open-memory",
-        label: t(msg("Memory")),
-        icon: () => <BrandIcon name="memory-settings" />,
-        onSelect: () => {
-          deps.surfaces.openMemories()
-          options?.onNavigate?.()
-        },
-      },
+      { kind: "separator" },
       {
         kind: "item",
         id: "copy-link",
@@ -799,6 +1003,106 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
+      ...((connected ||
+        (session.type === "chat" &&
+          session.id !== "main" &&
+          !session.id.startsWith("main:"))) &&
+      deps.threadMuteEnabled()
+        ? (() => {
+            const muteState = getSessionMuteState(deps, session.id)
+            if (muteState === "unknown") return []
+            const activelyMuted = muteState === "muted"
+            return [
+              {
+                kind: "item" as const,
+                id: "toggle-thread-mute",
+                label: activelyMuted
+                  ? t(msg("Unmute thread"))
+                  : t(msg("Mute thread")),
+                icon: () =>
+                  activelyMuted ? <Volume2 size={15} /> : <BellOff size={15} />,
+                onSelect: async () => {
+                  const principal = deps.auth.user()
+                  const scope = deps.threads.captureThreadWriteScope()
+                  if (!principal || !scope) return
+                  try {
+                    if (activelyMuted) {
+                      const res = await unmuteThread(
+                        session.id,
+                        undefined,
+                        principal
+                      )
+                      if (res.err) throw res.err
+                      if (res.ok.unmuted) {
+                        scope.patch(session.id, { mutedUntil: null })
+                        deps.queryClient.setQueryData<MutedThread[]>(
+                          mutedThreadsQueryKey(principal.uid),
+                          (prev) =>
+                            (prev ?? []).filter(
+                              (row) => row.sessionId !== session.id
+                            )
+                        )
+                        toast.success(
+                          t(
+                            msg(
+                              "Thread unmuted. Future messages and notifications will resume immediately."
+                            )
+                          )
+                        )
+                      }
+                    } else {
+                      const provider =
+                        typeof session.metadata?.provider === "string"
+                          ? session.metadata.provider
+                          : "ditto"
+                      const res = await muteThread(
+                        {
+                          sessionId: session.id,
+                          source: provider,
+                          label: session.title?.trim() || undefined,
+                          scope: "until_revoked",
+                        },
+                        principal
+                      )
+                      if (res.err) throw res.err
+                      scope.patch(session.id, {
+                        mutedUntil: res.ok.mutedThread.mutedUntil ?? null,
+                      })
+                      deps.queryClient.setQueryData<MutedThread[]>(
+                        mutedThreadsQueryKey(principal.uid),
+                        (prev) => [
+                          res.ok.mutedThread,
+                          ...(prev ?? []).filter(
+                            (row) =>
+                              row.sessionId !== res.ok.mutedThread.sessionId
+                          ),
+                        ]
+                      )
+                      toast.success(
+                        t(
+                          msg(
+                            "Thread muted. Excluded from memory, summaries, and notifications until unmuted."
+                          )
+                        )
+                      )
+                    }
+                    invalidateMuteQueries(
+                      deps.queryClient,
+                      principal.uid,
+                      scope
+                    )
+                  } catch (error) {
+                    notifyError(error, t, {
+                      operation: activelyMuted
+                        ? t(msg("Could not unmute this thread"))
+                        : t(msg("Could not mute this thread")),
+                    })
+                  }
+                },
+              },
+            ]
+          })()
+        : []),
       {
         kind: "item",
         id: "copy-link",
@@ -871,3 +1175,5 @@ export function useSidebarContextMenus() {
     openUnloadedThreadContextMenu,
   }
 }
+
+export type SidebarContextMenus = ReturnType<typeof useSidebarContextMenus>

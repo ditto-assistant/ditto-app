@@ -27,7 +27,12 @@ import {
   type SimulatorRunFailure,
 } from "./routes/agentsRecipes"
 import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
-import { setSimulatorFlags } from "./simulatorFlags"
+import { setSimulatorFlags, simulatorFlagStore } from "./simulatorFlags"
+import {
+  applySimulatorWorkflow,
+  type SimulatorWorkflowApplied,
+  type SimulatorWorkflowDefinition,
+} from "./workflowApply"
 import { bumpSimulatorPairRevision } from "./conversationFeed"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import { patchOnboardingProfile } from "@/api/onboardingProfile"
@@ -77,6 +82,8 @@ import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "./scenarios/workflowFromChat"
+// Seeds the x-repost-demo connected chats when that scenario is open.
+import "./scenarios/xRepostDemo"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -84,7 +91,13 @@ import {
   setSimulatorOverride,
   type SimulatorOverride,
   type SimulatorOverrideMatcher,
+  simulatorOverrides,
 } from "./simulatorOverrides"
+import {
+  installSimControl,
+  waitForSimulatorIdle,
+} from "@heyditto/sim-runtime/control"
+import { simulatorInFlightRequests } from "@heyditto/sim-runtime/latency"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
@@ -507,6 +520,10 @@ declare global {
        * with a technical error alone. null clears it.
        */
       failNextRun: (kind?: SimulatorRunFailure | null) => void
+      /** apply_workflow (workflows as code), matched by slug; see workflowApply.ts. */
+      applyWorkflow: (
+        definition: SimulatorWorkflowDefinition
+      ) => Promise<SimulatorWorkflowApplied>
       /** What the app sent, for assertions: tries, draft entries, seen chips. */
       workflowRequestLog: () => {
         tries: readonly Record<string, unknown>[]
@@ -561,7 +578,7 @@ export function installSimulatorControls(
 ) {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
 
-  window.__dittoSimulator = {
+  const dittoControls: NonNullable<Window["__dittoSimulator"]> = {
     hasStoredExchange: hasSimulatorStoredExchange,
     openThread: navigationCommand((threadId: string | null) => {
       clearPendingAgentThread()
@@ -1646,8 +1663,12 @@ export function installSimulatorControls(
       // A refetch, not a reset: the app's flags change as a rollout would
       // change them, with nothing torn down.
       await queryClient.refetchQueries({ queryKey: ["features"] })
+      // The simulated backend answers other endpoints from the flags too
+      // (discord off drops its seeded chat-app threads from the sidebar),
+      // so refresh everything else as well; a recorder replays setFlags
+      // after the app has already loaded.
       await queryClient.invalidateQueries({
-        queryKey: ["workflow-recommendations"],
+        predicate: (query) => query.queryKey[0] !== "features",
       })
     },
     setDisconnectedApps: async (apps) => {
@@ -1659,6 +1680,14 @@ export function installSimulatorControls(
     termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
     failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
+    applyWorkflow: async (definition) => {
+      const applied = applySimulatorWorkflow(definition)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["recipes"] }),
+        queryClient.invalidateQueries({ queryKey: ["automations"] }),
+      ])
+      return applied
+    },
     workflowRequestLog: () => ({
       tries: simulatorRehearsalRequests(),
       draftEntries: simulatorDraftEntries(),
@@ -1693,6 +1722,22 @@ export function installSimulatorControls(
           dataUpdatedAt: query.state.dataUpdatedAt,
         })),
   }
+
+  // `window.__dittoSim` is the shared control API (version 1) every Ditto
+  // simulator exposes; `window.__dittoSimulator` stays as an alias of the same
+  // object, carrying this app's own controls alongside the standard ones.
+  installSimControl({
+    aliases: ["__dittoSimulator"],
+    extensions: dittoControls,
+    flags: simulatorFlagStore,
+    setFlags: dittoControls.setFlags,
+    overrides: simulatorOverrides,
+    ready: () =>
+      waitForSimulatorIdle(
+        10_000,
+        () => simulatorInFlightRequests().length + queryClient.isFetching()
+      ),
+  })
 
   // ?scenario=workflow-from-chat lands on its seeded thread. Boot resets the
   // active thread once the active graph resolves, so re-open it until it has

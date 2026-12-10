@@ -19,6 +19,8 @@ const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
 const { LocalObsidian } = require("./src/obsidian-cli.cjs")
 const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
+const { LocalHarness } = require("./src/local-harness.cjs")
+const { LocalHarnessRelay } = require("./src/local-harness-relay.cjs")
 const { detectLocalEnvironment } = require("./src/local-env.cjs")
 const {
   LocalChatController,
@@ -163,6 +165,7 @@ class CapabilityRuntime {
     approveChannelAction,
     externalBusy = () => false,
     gammaTransport = null,
+    localHarnessOptions = null,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
   }) {
@@ -182,6 +185,7 @@ class CapabilityRuntime {
       getChannelRuntime,
       approveChannelAction,
       externalBusy,
+      localHarnessOptions,
       resolveBinary,
       writeCommand,
     })
@@ -251,8 +255,11 @@ class CapabilityRuntime {
       }
       this.accounts.set(key, context)
     }
-    if (this.active && this.active !== context) this.deactivate(this.active)
-    this.active = context
+    if (this.active !== context) {
+      if (this.active) this.deactivate(this.active)
+      this.active = context
+      this.syncChannelRelayLocalHarness()
+    }
     return context
   }
   // Switching accounts stops the previous account's live surfaces; its stored
@@ -260,6 +267,11 @@ class CapabilityRuntime {
   deactivate(context) {
     context.omnisynthRelay?.stop()
     context.obsidianRelay?.stop()
+    context.localHarnessRelay?.stop()
+    if (this.active === context) {
+      this.active = null
+      if (!this.closing) this.syncChannelRelayLocalHarness()
+    }
     if (this.task?.context === context) {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
@@ -270,14 +282,75 @@ class CapabilityRuntime {
         this.terminal.close(key)
     context.browser?.hide()
   }
-  harness(context) {
-    context.harness ||= this.openHarness(
-      this.harnessBinding,
-      context.dir
-    ).catch(() => {
-      context.harness = null
-      return null
+  syncChannelRelayLocalHarness() {
+    const channelRuntime =
+      typeof this.getChannelRuntime === "function"
+        ? this.getChannelRuntime()
+        : null
+    if (
+      !channelRuntime ||
+      typeof channelRuntime.setLocalHarnessBridge !== "function"
+    ) {
+      return
+    }
+    channelRuntime.setLocalHarnessBridge({
+      localHarness: (uid) =>
+        uid && this.active?.uid === uid ? this.localHarness(this.active) : null,
+      localHarnessPolicy: (uid) => {
+        if (!uid || this.active?.uid !== uid) {
+          return { enabled: false, memorySearch: false, modelRun: false }
+        }
+        const remoteAccess =
+          this.setting(this.active, "localHarnessRemoteAccess", false) === true
+        const modelAccess =
+          this.setting(this.active, "localHarnessModelAccess", false) === true
+        return {
+          enabled: remoteAccess,
+          memorySearch: remoteAccess,
+          modelRun: remoteAccess && modelAccess,
+        }
+      },
     })
+  }
+  localHarness(context) {
+    if (!context.localHarnessAdapter) {
+      const cfg = this.setting(context, "localHarnessConfig", {})
+      const safeCfg =
+        cfg && typeof cfg === "object" && !Array.isArray(cfg) ? cfg : {}
+      context.localHarnessAdapter = new LocalHarness({
+        dbPath: path.join(context.dir, "ditto-harness.sqlite"),
+        bindingPath: this.harnessBinding,
+        embedder: safeCfg.embedder || "auto",
+        ollamaBaseUrl: safeCfg.ollamaBaseUrl || undefined,
+        openaiCompatBaseUrl: safeCfg.openaiCompatBaseUrl || "",
+        embedModel: safeCfg.embedModel || undefined,
+        defaultModel: safeCfg.defaultModel || "",
+        fallbackStore: () => (context.exists ? context.store : null),
+        ...(this.localHarnessOptions &&
+        typeof this.localHarnessOptions === "object"
+          ? this.localHarnessOptions
+          : {}),
+      })
+    }
+    return context.localHarnessAdapter
+  }
+  harness(context) {
+    if (this.openHarness !== openRustHarness) {
+      context.harness ||= this.openHarness(
+        this.harnessBinding,
+        context.dir
+      ).catch(() => {
+        context.harness = null
+        return null
+      })
+      return context.harness
+    }
+    context.harness ||= this.localHarness(context)
+      .ensureOpen()
+      .catch(() => {
+        context.harness = null
+        return null
+      })
     return context.harness
   }
   browser(context) {
@@ -314,6 +387,11 @@ class CapabilityRuntime {
       if (method === "obsidian.unlink") {
         if (this.active?.key === accountKey(uid))
           this.active.obsidianRelay?.stop()
+        return true
+      }
+      if (method === "localHarness.unlink") {
+        if (this.active?.key === accountKey(uid))
+          this.active.localHarnessRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -437,6 +515,24 @@ class CapabilityRuntime {
         if (!this.piScript || !fs.existsSync(this.piScript))
           throw new Error("Ditto Code is not included in this build.")
         fs.mkdirSync(context.agentDir, { recursive: true, mode: 0o700 })
+        if (process.platform === "win32") {
+          const escapeCmd = (v) => String(v).replaceAll("%", "%%")
+          const file = path.join(context.dir, "Set up Ditto Code model.cmd")
+          await this.writeCommand(
+            file,
+            [
+              "@echo off",
+              "setlocal",
+              `cd /d "${escapeCmd(os.homedir())}"`,
+              `set "PI_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
+              `set "DITTO_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
+              "set ELECTRON_RUN_AS_NODE=1",
+              `"${escapeCmd(this.execPath)}" "${escapeCmd(this.piScript)}"`,
+              "",
+            ].join("\r\n")
+          )
+          return { command: file }
+        }
         const file = path.join(context.dir, "Set up Ditto Code model.command")
         await this.writeCommand(
           file,
@@ -458,6 +554,23 @@ class CapabilityRuntime {
         if (!binary) throw new Error("This coding engine is not installed.")
         // The engine's own sign-in runs in Terminal under its own credential
         // store; Ditto never sees or stores the provider credential.
+        if (process.platform === "win32") {
+          const escapeCmd = (v) => String(v).replaceAll("%", "%%")
+          const file = path.join(context.dir, `Sign in to ${provider}.cmd`)
+          await this.writeCommand(
+            file,
+            [
+              "@echo off",
+              "setlocal",
+              `cd /d "${escapeCmd(os.homedir())}"`,
+              [binary, ...LOGIN_ARGS[provider]]
+                .map((part) => `"${escapeCmd(part)}"`)
+                .join(" "),
+              "",
+            ].join("\r\n")
+          )
+          return { command: file }
+        }
         const file = path.join(context.dir, `Sign in to ${provider}.command`)
         await this.writeCommand(
           file,
@@ -641,6 +754,111 @@ class CapabilityRuntime {
           },
         })
         return context.obsidianRelay.link(context.uid, args[0], args[1])
+      }
+      case "localHarness.status": {
+        const adapter = this.localHarness(context)
+        const probeEndpoints = args[0]?.probeEndpoints !== false
+        const status = await adapter.status({ probeEndpoints })
+        return {
+          ...status,
+          remoteAccess:
+            this.setting(context, "localHarnessRemoteAccess", false) === true,
+          modelAccess:
+            this.setting(context, "localHarnessModelAccess", false) === true,
+          cloudConnected: Boolean(
+            context.localHarnessRelay?.status().connected
+          ),
+        }
+      }
+      case "localHarness.set-enabled": {
+        const patch = args[0] && typeof args[0] === "object" ? args[0] : {}
+        if (
+          patch.remoteAccess !== undefined &&
+          typeof patch.remoteAccess !== "boolean"
+        ) {
+          throw new Error(
+            "Choose whether remote agents may query the local harness."
+          )
+        }
+        if (
+          patch.modelAccess !== undefined &&
+          typeof patch.modelAccess !== "boolean"
+        ) {
+          throw new Error("Choose whether remote agents may run local models.")
+        }
+        const adapter = this.localHarness(context)
+        const configPatch = {}
+        for (const key of [
+          "embedder",
+          "ollamaBaseUrl",
+          "openaiCompatBaseUrl",
+          "embedModel",
+          "defaultModel",
+        ]) {
+          if (patch[key] !== undefined) configPatch[key] = patch[key]
+        }
+        if (Object.keys(configPatch).length > 0) {
+          adapter.configure(configPatch)
+          const existing = this.setting(context, "localHarnessConfig", {})
+          const merged = {
+            ...(existing && typeof existing === "object" ? existing : {}),
+            ...configPatch,
+          }
+          store.get().setSetting("localHarnessConfig", merged)
+          context.harness = null
+        }
+        if (patch.remoteAccess !== undefined) {
+          store.get().setSetting("localHarnessRemoteAccess", patch.remoteAccess)
+          if (!patch.remoteAccess) {
+            context.localHarnessRelay?.stop()
+          }
+        }
+        if (patch.modelAccess !== undefined) {
+          store.get().setSetting("localHarnessModelAccess", patch.modelAccess)
+        }
+        this.syncChannelRelayLocalHarness()
+        const remoteAccess =
+          this.setting(context, "localHarnessRemoteAccess", false) === true
+        const modelAccess =
+          this.setting(context, "localHarnessModelAccess", false) === true
+        this.emit({
+          scope: "localHarness",
+          type: "access",
+          remoteAccess,
+          modelAccess,
+        })
+        return { remoteAccess, modelAccess }
+      }
+      case "localHarness.search": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.localHarness(context).searchMemories(req)
+      }
+      case "localHarness.run": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.localHarness(context).runModel(req)
+      }
+      case "localHarness.link": {
+        const adapter = this.localHarness(context)
+        context.localHarnessRelay ||= new LocalHarnessRelay({
+          localHarness: adapter,
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "localHarnessRemoteAccess", false) === true,
+          getPolicy: () => ({
+            memorySearch:
+              this.setting(context, "localHarnessRemoteAccess", false) === true,
+            modelRun:
+              this.setting(context, "localHarnessRemoteAccess", false) ===
+                true &&
+              this.setting(context, "localHarnessModelAccess", false) === true,
+          }),
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "localHarness", type: "relay", ...status })
+          },
+        })
+        return context.localHarnessRelay.link(context.uid, args[0], args[1])
       }
       case "localChat.env":
         return detectLocalEnvironment({
@@ -844,6 +1062,7 @@ class CapabilityRuntime {
     for (const context of this.accounts.values()) {
       context.omnisynthRelay?.stop()
       context.obsidianRelay?.stop()
+      context.localHarnessRelay?.stop()
     }
     if (this.task?.child) cancelLocalTask(this.task.child)
     this.terminal.closeAll()
@@ -853,6 +1072,7 @@ class CapabilityRuntime {
     ]).then(async () => {
       for (const context of this.accounts.values()) {
         context.browser?.close?.()
+        await context.localHarnessAdapter?.close?.()
         const harness = await context.harness
         await harness?.close?.()
         context.opened?.close()

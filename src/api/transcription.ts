@@ -8,6 +8,62 @@ const TranscriptionResponseSchema = z.object({
 
 type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
 
+const RealtimeTranscriptionTokenSchema = z.object({
+  token: z.string().min(1),
+  modelId: z.string().min(1),
+  wsUrl: z.string().min(1),
+  sampleRate: z.number().int().positive(),
+  audioFormat: z.string().min(1),
+  commitStrategy: z.enum(["manual", "vad", "turn_prediction"]).default("vad"),
+})
+
+export type RealtimeTranscriptionToken = z.infer<
+  typeof RealtimeTranscriptionTokenSchema
+>
+
+export async function requestRealtimeTranscriptionToken(
+  signal?: AbortSignal
+): Promise<Result<RealtimeTranscriptionToken>> {
+  try {
+    const response = await fetchWithDittoHeaders(
+      (userID) => `/api/v4/users/${userID}/transcribe/realtime-token`,
+      { method: "POST", signal }
+    )
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      return {
+        err: new Error(
+          errorText.trim() ||
+            `Realtime transcription unavailable (HTTP ${response.status})`
+        ),
+      }
+    }
+
+    const contentType = response.headers.get("content-type") || ""
+    if (!contentType.includes("application/json")) {
+      return {
+        err: new Error("Realtime transcription endpoint not available"),
+      }
+    }
+
+    const data = await response.json()
+    const parsed = RealtimeTranscriptionTokenSchema.safeParse(data)
+    if (!parsed.success) {
+      return { err: new Error("Invalid realtime transcription token response") }
+    }
+    return { ok: parsed.data }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return { err: error }
+    }
+    console.error("[requestRealtimeTranscriptionToken] Error:", error)
+    return {
+      err: error instanceof Error ? error : new Error("Unknown error occurred"),
+    }
+  }
+}
+
 function getTranscriptionErrorMessage(
   response: Response,
   errorText: string

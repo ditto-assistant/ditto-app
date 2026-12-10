@@ -29,6 +29,24 @@ describe("agentActivityNoteKind", () => {
     ).toBeNull()
   })
 
+  it("keeps server-projected agent-to-agent mention follow-ups inline even if historical messageOrigin was mcp", () => {
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          respondingAgent: { id: "main", name: "Main Agent" },
+          mentionChain: {
+            triggeredByAgentID: "search-1",
+            triggeredByAgentName: "Search",
+            hop: 1,
+            maxHops: 3,
+          },
+        }),
+        saved
+      )
+    ).toBeNull()
+  })
+
   it("never infers the origin from text, source or caller metadata", () => {
     expect(
       agentActivityNoteKind(

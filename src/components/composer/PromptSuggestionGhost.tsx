@@ -2,7 +2,13 @@ import { CornerDownLeft, X } from "lucide-solid"
 import { createEffect, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
+import type { ComposerTextElement } from "@/lib/chat/composerField"
 import "./promptSuggestionGhost.css"
+
+function parsePx(value: string | null | undefined): number {
+  const parsed = Number.parseFloat(value ?? "")
+  return Number.isFinite(parsed) ? parsed : 0
+}
 
 // Writes only when the value differs: an identical inline-style write still
 // marks the element for a style recalc, and update() runs once per streamed
@@ -22,16 +28,117 @@ const KEEP = "\u200b"
 export const PROMPT_SUGGESTION_ACTIONS_SELECTOR =
   "[data-prompt-suggestion-actions]"
 
+// Copy explicit longhands rather than CSS shorthands ("font", "padding"),
+// because WebKit and Firefox can serialize shorthands as "" when longhands
+// differ, dropping typography or padding sync and letting the overlay drift.
 const COPIED_PROPERTIES = [
-  "font",
+  "direction",
+  "font-family",
+  "font-feature-settings",
+  "font-kerning",
   "font-size",
-  "line-height",
+  "font-stretch",
+  "font-style",
+  "font-variant",
+  "font-variant-ligatures",
+  "font-variation-settings",
+  "font-weight",
+  "hyphens",
   "letter-spacing",
-  "padding",
-  "text-indent",
-  "word-spacing",
+  "line-height",
+  "overflow-wrap",
+  "padding-top",
+  "padding-right",
+  "padding-left",
   "tab-size",
+  "text-indent",
+  "text-rendering",
+  "text-transform",
+  "white-space",
+  "word-break",
+  "word-spacing",
 ] as const
+
+/**
+ * Measures the rendered end of the draft inside a TipTap rich-text composer
+ * relative to the editor's scrolled content box. Measuring the live DOM keeps
+ * inline markdown (code spans, bold, italic) and line-height shifts aligned so
+ * ghost text starts right after the caret instead of overlapping typed text.
+ */
+export function measureRichPrefixEnd(
+  editor: HTMLElement,
+  contentLeft: number,
+  contentTop: number,
+  contentWidth: number,
+  lineHeight: number
+): { x: number; top: number } | null {
+  if (editor.getAttribute("data-composer-rich-text") !== "true") return null
+  const lastBlock = editor.lastElementChild
+  if (!lastBlock) return null
+  const blockRect = lastBlock.getBoundingClientRect()
+  if (blockRect.width === 0 && blockRect.height === 0) return null
+
+  const walker = document.createTreeWalker(lastBlock, NodeFilter.SHOW_TEXT)
+  let lastRect: DOMRect | null = null
+  let lastParent: HTMLElement | null = null
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    const text = node.textContent ?? ""
+    if (!text.replace(/\u200b/g, "")) continue
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const rects = range.getClientRects()
+    for (let i = rects.length - 1; i >= 0; i--) {
+      const rect = rects[i]
+      if (rect && rect.width > 0) {
+        lastRect = rect
+        lastParent = node.parentElement
+        break
+      }
+    }
+  }
+
+  if (!lastRect) {
+    return {
+      x: 0,
+      top: Math.max(0, blockRect.top - contentTop),
+    }
+  }
+
+  if (blockRect.bottom - lastRect.bottom >= lineHeight * 0.75) {
+    return {
+      x: 0,
+      top: Math.max(0, blockRect.bottom - lineHeight - contentTop),
+    }
+  }
+
+  // Include horizontal padding/borders on inline styled ancestors (e.g. <code>)
+  // so the ghost starts after the pill rather than inside its right padding.
+  let right = lastRect.right
+  let ancestor = lastParent
+  while (ancestor && ancestor !== lastBlock && lastBlock.contains(ancestor)) {
+    const parentRects = ancestor.getClientRects()
+    for (let i = parentRects.length - 1; i >= 0; i--) {
+      const parentRect = parentRects[i]
+      if (
+        parentRect &&
+        (parentRect.width > 0 || parentRect.height > 0) &&
+        Math.abs(parentRect.bottom - lastRect.bottom) <= lineHeight
+      ) {
+        if (parentRect.right > right) right = parentRect.right
+        break
+      }
+    }
+    ancestor = ancestor.parentElement
+  }
+
+  const lineTop = Math.max(blockRect.top, blockRect.bottom - lineHeight)
+  const clampedWidth = Math.max(0, contentWidth)
+  return {
+    x: Math.min(clampedWidth, Math.max(0, right - contentLeft)),
+    top: Math.max(0, lineTop - contentTop),
+  }
+}
 
 /**
  * Ghost text for the composer's autocomplete/follow-up suggestion.
@@ -55,21 +162,26 @@ export function PromptSuggestionGhost(props: {
   onActionsFocusChange?: () => void
   /** Return focus to the draft, under the composer's own focus policy. */
   onRestoreFocus?: () => void
-  textarea: HTMLTextAreaElement | undefined
+  textarea: ComposerTextElement | undefined
   onHeight: (height: number) => void
 }) {
   const t = useT()
   const current = () => props.suggestion
   const complete = () => !!props.suggestion?.complete
   let mirror: HTMLDivElement | undefined
+  let mirrorContent: HTMLDivElement | undefined
+  let mirrorSpacer: HTMLSpanElement | undefined
+  let mirrorPrefix: HTMLSpanElement | undefined
   let prefixMirror: HTMLDivElement | undefined
   let overlay: HTMLDivElement | undefined
   let content: HTMLDivElement | undefined
+  let overlaySpacer: HTMLSpanElement | undefined
+  let overlayPrefix: HTMLSpanElement | undefined
   // Padding this component adds under the draft so the capped textarea can
   // scroll to the end of a suggestion that does not fit (a textarea's scroll
   // range is its own text, so the ghost would otherwise sit below it, unreachable).
   let appliedTail = 0
-  let tailTarget: HTMLTextAreaElement | undefined
+  let tailTarget: ComposerTextElement | undefined
   // Where this component last scrolled the field to reveal the suggestion.
   let revealedScrollTop: number | undefined
   const clearTail = () => {
@@ -83,11 +195,32 @@ export function PromptSuggestionGhost(props: {
   const update = () => {
     const suggestion = props.suggestion
     const textarea = props.textarea
-    if (!suggestion || !textarea || !mirror || !prefixMirror || !overlay) return
-    if (!content) return
+    if (
+      !suggestion ||
+      !textarea ||
+      !mirror ||
+      !mirrorContent ||
+      !mirrorSpacer ||
+      !mirrorPrefix ||
+      !prefixMirror ||
+      !overlay ||
+      !content ||
+      !overlaySpacer ||
+      !overlayPrefix
+    )
+      return
     const style = getComputedStyle(textarea)
-    const basePaddingBottom =
-      parseFloat(style.paddingBottom || "0") - appliedTail
+    const basePaddingBottom = Math.max(
+      0,
+      parsePx(style.paddingBottom) - appliedTail
+    )
+    const borderLeft = parsePx(style.borderLeftWidth)
+    const borderRight = parsePx(style.borderRightWidth)
+    const borderTop = parsePx(style.borderTopWidth)
+    const borderBottom = parsePx(style.borderBottomWidth)
+    const paddingTop = parsePx(style.paddingTop)
+    const paddingLeft = parsePx(style.paddingLeft)
+    const paddingRight = parsePx(style.paddingRight)
     const targets = [mirror, prefixMirror, overlay]
     // A scrollbar introduced while a delta is wrapping would narrow only the
     // painted ghost, leaving a full-width mirror permanently one line short.
@@ -98,16 +231,31 @@ export function PromptSuggestionGhost(props: {
     }
     // Wrap at the textarea's own text width: once the draft overflows, its
     // scrollbar narrows the field and the ghost has to wrap with it.
-    const width =
-      textarea.clientWidth +
-      parseFloat(style.borderLeftWidth || "0") +
-      parseFloat(style.borderRightWidth || "0")
-    // The overlay paints over the textarea's own box, wherever the composer
-    // layout puts it: a fixed inset assumed an action bar under the field and
-    // clipped every line past the first once the row became a flex row.
-    setStyle(overlay, "top", `${textarea.offsetTop}px`)
-    setStyle(overlay, "left", `${textarea.offsetLeft}px`)
-    setStyle(overlay, "height", `${textarea.offsetHeight}px`)
+    const width = textarea.clientWidth + borderLeft + borderRight
+    // The overlay paints over the field's own box, measured in the overlay's
+    // containing block so nested positioned wrappers (like the rich-text
+    // editor shell) never displace the ghost.
+    const fieldRect = textarea.getBoundingClientRect()
+    const overlayParent = overlay.offsetParent
+    const useMeasuredBox = Boolean(
+      overlayParent && (fieldRect.width > 0 || fieldRect.height > 0)
+    )
+    if (useMeasuredBox && overlayParent) {
+      const parentRect = overlayParent.getBoundingClientRect()
+      setStyle(
+        overlay,
+        "top",
+        `${fieldRect.top - parentRect.top - overlayParent.clientTop + overlayParent.scrollTop}px`
+      )
+      setStyle(
+        overlay,
+        "left",
+        `${fieldRect.left - parentRect.left - overlayParent.clientLeft + overlayParent.scrollLeft}px`
+      )
+    } else {
+      setStyle(overlay, "top", `${textarea.offsetTop}px`)
+      setStyle(overlay, "left", `${textarea.offsetLeft}px`)
+    }
     for (const target of targets) {
       setStyle(target, "border-style", "solid")
       setStyle(target, "border-color", "transparent")
@@ -117,10 +265,49 @@ export function PromptSuggestionGhost(props: {
       setStyle(target, "right", "auto")
       setStyle(target, "width", `${width}px`)
     }
-    const borders =
-      parseFloat(style.borderTopWidth || "0") +
-      parseFloat(style.borderBottomWidth || "0")
-    const padding = parseFloat(style.paddingTop || "0") + basePaddingBottom
+    const parsedLineHeight = parseFloat(style.lineHeight)
+    const lineHeight =
+      Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+        ? parsedLineHeight
+        : (parseFloat(style.fontSize) || 16) * 1.375
+    const contentWidth = Math.max(
+      0,
+      textarea.clientWidth - paddingLeft - paddingRight
+    )
+    const richEnd =
+      suggestion.prefix.length > 0 &&
+      (fieldRect.width > 0 || fieldRect.height > 0)
+        ? measureRichPrefixEnd(
+            textarea,
+            fieldRect.left + borderLeft + paddingLeft,
+            fieldRect.top + borderTop + paddingTop - textarea.scrollTop,
+            contentWidth,
+            lineHeight
+          )
+        : null
+    if (richEnd) {
+      const topPx = `${richEnd.top}px`
+      const widthPx = `${richEnd.x}px`
+      setStyle(mirrorContent, "padding-top", topPx)
+      setStyle(content, "padding-top", topPx)
+      setStyle(mirrorSpacer, "display", "inline-block")
+      setStyle(mirrorSpacer, "width", widthPx)
+      setStyle(overlaySpacer, "display", "inline-block")
+      setStyle(overlaySpacer, "width", widthPx)
+      setStyle(mirrorPrefix, "display", "none")
+      setStyle(overlayPrefix, "display", "none")
+    } else {
+      setStyle(mirrorContent, "padding-top", "")
+      setStyle(content, "padding-top", "")
+      setStyle(mirrorSpacer, "display", "")
+      setStyle(mirrorSpacer, "width", "")
+      setStyle(overlaySpacer, "display", "")
+      setStyle(overlaySpacer, "width", "")
+      setStyle(mirrorPrefix, "display", "")
+      setStyle(overlayPrefix, "display", "")
+    }
+    const borders = borderTop + borderBottom
+    const padding = paddingTop + basePaddingBottom
     const desired = Math.ceil(
       Math.max(
         mirror.scrollHeight + borders,
@@ -129,12 +316,17 @@ export function PromptSuggestionGhost(props: {
     )
     const maxHeight = parseFloat(style.maxHeight)
     const cap = Math.min(200, Number.isFinite(maxHeight) ? maxHeight : 200)
+    const nextHeight = Math.min(cap, desired)
+    const overlayHeight = useMeasuredBox
+      ? Math.max(fieldRect.height, nextHeight)
+      : Math.max(textarea.offsetHeight, nextHeight)
+    setStyle(overlay, "height", `${overlayHeight}px`)
+    const prefixHeight = richEnd
+      ? Math.max(0, textarea.scrollHeight - appliedTail)
+      : prefixMirror.scrollHeight
     const tail =
       desired > cap
-        ? Math.max(
-            0,
-            Math.ceil(mirror.scrollHeight - prefixMirror.scrollHeight)
-          )
+        ? Math.max(0, Math.ceil(mirror.scrollHeight - prefixHeight))
         : 0
     // Reveal a suggestion typed at the end of the draft, and keep following
     // it as it streams until the reader scrolls back up to reread. Keeping
@@ -157,11 +349,12 @@ export function PromptSuggestionGhost(props: {
       appliedTail = tail
       tailTarget = textarea
     }
-    props.onHeight(Math.min(cap, desired))
+    props.onHeight(nextHeight)
     if (tail > 0 && follow) {
       textarea.scrollTop = textarea.scrollHeight
       revealedScrollTop = textarea.scrollTop
     }
+    setStyle(content, "transform", `translateY(-${textarea.scrollTop}px)`)
   }
 
   // Deltas arrive faster than layout matters; measure at most once per task.
@@ -226,14 +419,42 @@ export function PromptSuggestionGhost(props: {
         aria-hidden="true"
         data-prompt-suggestion-idle={current() ? undefined : ""}
       >
-        {/* One expression keeps one text node, updated in place. */}
-        {(current()?.prefix ?? "") + (current()?.text ?? "") || KEEP}
-        {/* Static twins of the overlay's keycaps, so the measured height
-            wraps exactly where the painted ghost does. */}
-        <span class="prompt-suggestion-keys">
-          <kbd class="prompt-suggestion-key">Tab</kbd>
-          <kbd class="prompt-suggestion-key">Esc</kbd>
-        </span>
+        <div
+          ref={(node) => {
+            mirrorContent = node
+          }}
+        >
+          <span
+            ref={(node) => {
+              mirrorSpacer = node
+            }}
+            class="prompt-suggestion-caret-spacer"
+          />
+          <span
+            ref={(node) => {
+              mirrorPrefix = node
+            }}
+          >
+            {current()?.prefix || KEEP}
+          </span>
+          <span>{current()?.text || KEEP}</span>
+          {/* Static twins of the overlay's keycaps, so the measured height
+              wraps exactly where the painted ghost does. */}
+          <span class="prompt-suggestion-keys">
+            <kbd class="prompt-suggestion-key prompt-suggestion-key--accept">
+              <span class="prompt-suggestion-key-cap">Tab</span>
+              <span class="prompt-suggestion-key-label">
+                {t(msg("Accept"))}
+              </span>
+            </kbd>
+            <kbd class="prompt-suggestion-key prompt-suggestion-key--dismiss">
+              <span class="prompt-suggestion-key-cap">Esc</span>
+              <span class="prompt-suggestion-key-label">
+                {t(msg("Dismiss"))}
+              </span>
+            </kbd>
+          </span>
+        </div>
       </div>
       <div
         ref={(node) => {
@@ -266,7 +487,20 @@ export function PromptSuggestionGhost(props: {
           }}
           style={{ transform: `translateY(-${props.scrollTop}px)` }}
         >
-          <span class="invisible">{current()?.prefix || KEEP}</span>
+          <span
+            ref={(node) => {
+              overlaySpacer = node
+            }}
+            class="prompt-suggestion-caret-spacer"
+          />
+          <span
+            ref={(node) => {
+              overlayPrefix = node
+            }}
+            class="invisible"
+          >
+            {current()?.prefix || KEEP}
+          </span>
           <span
             role="button"
             tabindex={-1}
@@ -282,26 +516,36 @@ export function PromptSuggestionGhost(props: {
               aria-hidden; assistive technology gets the native buttons below. */}
           <span class="prompt-suggestion-keys">
             <kbd
-              class="prompt-suggestion-key"
+              class="prompt-suggestion-key prompt-suggestion-key--accept"
+              data-action="accept"
               data-ready={complete() ? "true" : "false"}
               data-testid="prompt-suggestion-key"
-              title={complete() ? `${t(msg("Insert suggestion"))} (Tab)` : ""}
+              title={
+                complete() ? `${t(msg("Accept"))} (Tab)` : t(msg("Suggesting…"))
+              }
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
                 if (complete()) props.onAccept()
               }}
             >
-              Tab
+              <span class="prompt-suggestion-key-cap">Tab</span>
+              <span class="prompt-suggestion-key-label">
+                {t(msg("Accept"))}
+              </span>
             </kbd>
             <kbd
-              class="prompt-suggestion-key"
+              class="prompt-suggestion-key prompt-suggestion-key--dismiss"
+              data-action="dismiss"
               data-ready="true"
               data-testid="prompt-suggestion-dismiss-key"
               title={`${t(msg("Dismiss"))} (Esc)`}
               onPointerDown={(event) => event.preventDefault()}
               onClick={props.onDismiss}
             >
-              Esc
+              <span class="prompt-suggestion-key-cap">Esc</span>
+              <span class="prompt-suggestion-key-label">
+                {t(msg("Dismiss"))}
+              </span>
             </kbd>
           </span>
         </div>

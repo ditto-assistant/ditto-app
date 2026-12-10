@@ -45,45 +45,28 @@ function GroupChatsSectionContent(props: {
   }
 
   return (
-    <section
-      class="group-chats-section"
-      aria-label="Group chats"
-      data-testid="group-chats-section"
-    >
-      <div class="group-chats-section__head">
-        <h3 class="bot-heading" style={{ margin: 0, padding: 0 }}>
-          <span>Group chats</span>
-        </h3>
-        <button
-          type="button"
-          class="group-chats-section__add"
-          aria-label="New group chat"
-          title="New group chat"
-          data-testid="new-group-chat-button"
-          onClick={() => setCreateOpen(true)}
-        >
-          <Plus size={15} />
-        </button>
-      </div>
-
-      <Show when={groupChatsQuery.isError}>
-        <div
-          class="group-chat-row__meta"
-          style={{ padding: "4px 8px", "justify-content": "space-between" }}
-        >
-          <span>Could not load group chats.</span>
+    <Show when={items().length > 0}>
+      <section
+        class="group-chats-section"
+        aria-label="Group chats"
+        data-testid="group-chats-section"
+      >
+        <div class="group-chats-section__head">
+          <h3 class="bot-heading" style={{ margin: 0, padding: 0 }}>
+            <span>Group chats</span>
+          </h3>
           <button
             type="button"
             class="group-chats-section__add"
-            style={{ width: "auto", padding: "0 6px", "font-size": "12px" }}
-            onClick={() => void groupChatsQuery.refetch()}
+            aria-label="New group chat"
+            title="New group chat"
+            data-testid="new-group-chat-button"
+            onClick={() => setCreateOpen(true)}
           >
-            Retry
+            <Plus size={15} />
           </button>
         </div>
-      </Show>
 
-      <Show when={items().length > 0}>
         <ul class="bot-list" aria-label="Group chats">
           <For each={items()} keyed={(gc) => gc.id}>
             {(gc) => {
@@ -116,19 +99,19 @@ function GroupChatsSectionContent(props: {
             }}
           </For>
         </ul>
-      </Show>
 
-      <Show when={createOpen()}>
-        <CreateGroupChatDialog
-          open={createOpen()}
-          onOpenChange={setCreateOpen}
-          onCreated={(threadId) => {
-            setCreateOpen(false)
-            openGroup(threadId)
-          }}
-        />
-      </Show>
-    </section>
+        <Show when={createOpen()}>
+          <CreateGroupChatDialog
+            open={createOpen()}
+            onOpenChange={setCreateOpen}
+            onCreated={(threadId) => {
+              setCreateOpen(false)
+              openGroup(threadId)
+            }}
+          />
+        </Show>
+      </section>
+    </Show>
   )
 }
 

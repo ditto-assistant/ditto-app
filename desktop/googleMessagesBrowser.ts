@@ -18,16 +18,21 @@
  * - Every exit path (success, close, cancel, supersede, timeout, launch error)
  *   closes the temporary browser and deletes the temp profile directory.
  */
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
-import { existsSync } from "node:fs"
 import { chmod, mkdtemp, readFile, rm } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  type FindBrowsersDeps,
+  findInstalledChromiumBrowsers,
+} from "./chromiumDiscovery"
 import {
   type BrowserCookie,
   selectGoogleMessagesCookies,
 } from "./googleMessagesCookies"
+
+export { type FindBrowsersDeps, findInstalledChromiumBrowsers }
 
 export type IsolatedBrowserSignInOutcome =
   | {
@@ -61,6 +66,13 @@ export interface IsolatedBrowserSignInOptions {
   readonly pollIntervalMs?: number
   readonly startupTimeoutMs?: number
   readonly zeroPagePollThreshold?: number
+  /** Optional cookie selector override (defaults to Google Messages auth cookies). */
+  readonly selectCookies?: (cookies: Iterable<BrowserCookie>) => {
+    readonly ready: boolean
+    readonly cookies: Readonly<Record<string, string>>
+  }
+  /** Optional prefix for the 0700 temporary profile directory. */
+  readonly profilePrefix?: string
   readonly onRegisterCancel?: (
     cancel: (code: "closed" | "superseded") => void
   ) => void
@@ -142,100 +154,6 @@ export function buildIsolatedBrowserArgs(
   ]
 }
 
-export interface FindBrowsersDeps {
-  readonly platform?: NodeJS.Platform
-  readonly env?: NodeJS.ProcessEnv
-  readonly homeDir?: string
-  readonly fileExists?: (path: string) => boolean
-}
-
-/**
- * Returns installed Chromium-family browser binaries in priority order.
- * Prefers official Google Chrome / Edge / Brave builds that pass Google
- * Account browser-security checks and support passkeys / Touch ID.
- */
-export function findInstalledChromiumBrowsers(
-  deps: FindBrowsersDeps = {}
-): string[] {
-  const platform = deps.platform ?? process.platform
-  const env = deps.env ?? process.env
-  const home = deps.homeDir ?? homedir()
-  const fileExists = deps.fileExists ?? existsSync
-  const candidates: string[] = []
-
-  if (platform === "darwin") {
-    candidates.push(
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-      join(
-        home,
-        "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
-      ),
-      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-      join(home, "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
-      "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
-      join(home, "Applications/Vivaldi.app/Contents/MacOS/Vivaldi"),
-      "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-      join(
-        home,
-        "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
-      ),
-      "/Applications/Chromium.app/Contents/MacOS/Chromium",
-      join(home, "Applications/Chromium.app/Contents/MacOS/Chromium")
-    )
-  } else if (platform === "win32") {
-    const roots = [
-      env.LOCALAPPDATA,
-      env.PROGRAMFILES,
-      env["PROGRAMFILES(X86)"],
-    ].filter((value): value is string => Boolean(value))
-    const relativePaths = [
-      join("Google", "Chrome", "Application", "chrome.exe"),
-      join("Microsoft", "Edge", "Application", "msedge.exe"),
-      join("BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
-      join("Vivaldi", "Application", "vivaldi.exe"),
-      join("Chromium", "Application", "chrome.exe"),
-    ]
-    for (const rel of relativePaths) {
-      for (const root of roots) {
-        candidates.push(join(root, rel))
-      }
-    }
-  } else {
-    const searchDirs = [
-      ...(env.PATH ? env.PATH.split(delimiter).filter(Boolean) : []),
-      "/usr/bin",
-      "/usr/local/bin",
-      "/snap/bin",
-    ]
-    const binaryNames = [
-      "google-chrome",
-      "google-chrome-stable",
-      "microsoft-edge",
-      "microsoft-edge-stable",
-      "brave-browser",
-      "vivaldi",
-      "chromium",
-      "chromium-browser",
-    ]
-    for (const name of binaryNames) {
-      for (const dir of searchDirs) {
-        candidates.push(join(dir, name))
-      }
-    }
-  }
-
-  const seen = new Set<string>()
-  const installed: string[] = []
-  for (const candidate of candidates) {
-    if (seen.has(candidate)) continue
-    seen.add(candidate)
-    if (fileExists(candidate)) installed.push(candidate)
-  }
-  return installed
-}
-
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -278,6 +196,16 @@ async function shutdownBrowserProcess(
     return
   }
   if (await waitForChildExit(child, CHILD_KILL_GRACE_MS)) return
+  if (process.platform === "win32" && typeof child.pid === "number") {
+    await new Promise<void>((done) => {
+      execFile(
+        "taskkill",
+        ["/PID", String(child.pid), "/T", "/F"],
+        { windowsHide: true, timeout: 3_000 },
+        () => done()
+      )
+    })
+  }
   try {
     child.kill("SIGKILL")
   } catch {
@@ -528,8 +456,8 @@ export async function signInWithIsolatedBrowser(
       rm(dir, {
         recursive: true,
         force: true,
-        maxRetries: 5,
-        retryDelay: 150,
+        maxRetries: process.platform === "win32" ? 10 : 5,
+        retryDelay: process.platform === "win32" ? 250 : 150,
       }))
   const cleanupProfile = (dir: string) =>
     removeProfileDir(dir, logError, removeDir)
@@ -543,7 +471,9 @@ export async function signInWithIsolatedBrowser(
 
   let profileDir: string
   try {
-    profileDir = await mkdtemp(join(tmpdir(), "ditto-google-messages-"))
+    profileDir = await mkdtemp(
+      join(tmpdir(), options.profilePrefix ?? "ditto-google-messages-")
+    )
     await chmod(profileDir, 0o700).catch(() => {
       // POSIX mode bits are not enforced on Windows.
     })
@@ -697,9 +627,9 @@ export async function signInWithIsolatedBrowser(
           cookies?: readonly BrowserCookie[]
         }>("Storage.getCookies")
         if (settled) return true
-        const selection = selectGoogleMessagesCookies(
-          cookieResult?.cookies ?? []
-        )
+        const selectCookies =
+          options.selectCookies ?? selectGoogleMessagesCookies
+        const selection = selectCookies(cookieResult?.cookies ?? [])
         if (selection.ready) {
           finish({ ok: true, cookies: { ...selection.cookies } })
           return true

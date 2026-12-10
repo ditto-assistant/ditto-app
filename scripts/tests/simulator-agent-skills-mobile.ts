@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /** Touch-device skill picker QA; run simulator-agent-skills.ts first for its exported skill fixture. */
 import { chromium, devices } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { mkdir, rename, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 const output = resolve(process.env.QA_OUTPUT ?? ".tmp/skills-qa")
@@ -79,14 +80,14 @@ try {
     name: "Message Ditto",
     exact: true,
   })
-  if ((await composer.inputValue()) !== "/release-review ")
+  if ((await readComposerValue(composer)) !== "/release-review ")
     throw new Error("Touch selection did not insert the skill command")
   await composer.fill(
     "/release-review Review version 1.0. Do not post anything."
   )
   await page.waitForTimeout(1000)
   if (
-    (await composer.inputValue()) !==
+    (await readComposerValue(composer)) !==
     "/release-review Review version 1.0. Do not post anything."
   )
     throw new Error("Composer dropped the user's constraint text")

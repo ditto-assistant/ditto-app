@@ -37,6 +37,7 @@
  * list answered. Exit code 1 when any run fails.
  */
 import { type BrowserContext, chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { writeFileSync } from "node:fs"
 
 const BASE = process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173"
@@ -63,7 +64,7 @@ const SIZES: Record<string, { width: number; height: number }> = {
 // The chat composer, or Home's own input when the app opens on Home (the
 // default surface since DITTO-2332).
 const COMPOSER =
-  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+  "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 const DRAFT = "typed before the chat list arrived"
 
 // Chrome DevTools "Slow 4G": 562.5 ms RTT, 1.44 Mbps down, 675 kbps up.
@@ -115,8 +116,8 @@ function installSampler() {
   const sample = () => {
     mark("shell", !!document.querySelector("[data-app-shell='v2']"))
     const composer = document.querySelector(
-      "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
-    ) as HTMLTextAreaElement | null
+      "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+    ) as (HTMLElement & { disabled?: boolean; readOnly?: boolean }) | null
     mark(
       "composerUsable",
       visible(composer) && !composer.disabled && !composer.readOnly
@@ -229,7 +230,9 @@ async function oneRun(
     try {
       await textarea.first().click({ timeout: 2_000 })
       await textarea.first().pressSequentially(DRAFT, { delay: 5 })
-      composerTyped = (await textarea.first().inputValue()).includes(DRAFT)
+      composerTyped = (await readComposerValue(textarea.first())).includes(
+        DRAFT
+      )
       composerTypedAt = await page.evaluate(() => performance.now())
     } catch {
       composerTyped = false
@@ -300,7 +303,9 @@ async function oneRun(
   )
   await page.waitForTimeout(1_500)
   const draftAfterChats =
-    (await textarea.count()) > 0 ? await textarea.first().inputValue() : null
+    (await textarea.count()) > 0
+      ? await readComposerValue(textarea.first())
+      : null
 
   const firstPaint = await page.evaluate(
     () =>

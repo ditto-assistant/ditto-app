@@ -49,6 +49,7 @@ const ChatSidebarItemRawSchema = z.object({
   unreadMessages: z.number().int().optional(),
   readToken: z.string().optional(),
   memorySaving: z.boolean().optional(),
+  mutedUntil: z.string().nullable().optional(),
 })
 
 export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
@@ -69,6 +70,7 @@ export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
       agentId: item.agentId || undefined,
       threadKind: item.threadKind,
       memorySaving: item.memorySaving,
+      mutedUntil: item.mutedUntil,
     })
 )
 
@@ -147,6 +149,7 @@ export const ChatSidebarListSchema = z.object({
   items: z.array(ChatSidebarItemSchema).default([]),
   nextCursor: z.string().optional().default(""),
   agents: z.array(ChatSidebarAgentSchema).default([]),
+  firstPartyApps: z.array(ChatSidebarAgentSchema).optional(),
   agentsTotal: z.number().int().optional(),
   agentNextCursor: z.string().optional().default(""),
   pinned: ChatSidebarPinnedPageSchema.default({
@@ -236,6 +239,20 @@ export const ChatSidebarReadAllSchema = z.object({
   readAt: z.string().optional().default(""),
 })
 
+export const ChatSidebarDiscordAccountSchema = z.object({
+  accountId: z.string(),
+  displayName: z.string().optional().default(""),
+  handle: z.string().optional().default(""),
+  connected: z.boolean().optional().default(false),
+})
+
+export const ChatSidebarDiscordDirectorySchema = z.object({
+  items: z.array(ChatSidebarItemSchema).default([]),
+  accounts: z.array(ChatSidebarDiscordAccountSchema).default([]),
+  desktopOnline: z.boolean().optional(),
+  truncated: z.boolean().optional().default(false),
+})
+
 export type ChatSidebarList = z.infer<typeof ChatSidebarListSchema>
 export type ChatSidebarSelectedItem = z.infer<
   typeof ChatSidebarSelectedItemSchema
@@ -244,9 +261,22 @@ export type ChatSidebarCounts = z.infer<typeof ChatSidebarCountsSchema>
 export type ChatSidebarUnread = z.infer<typeof ChatSidebarUnreadSchema>
 export type ChatSidebarMarkRead = z.infer<typeof ChatSidebarMarkReadSchema>
 export type ChatSidebarReadAll = z.infer<typeof ChatSidebarReadAllSchema>
+export type ChatSidebarDiscordAccount = z.infer<
+  typeof ChatSidebarDiscordAccountSchema
+>
+export type ChatSidebarDiscordDirectory = z.infer<
+  typeof ChatSidebarDiscordDirectorySchema
+>
 
 export function chatSidebarBaseUrl(userId: string) {
   return `/api/v3/users/${encodeURIComponent(userId)}/chat-sidebar`
+}
+
+export function chatSidebarDiscordDirectoryUrl(userId: string, kgID: string) {
+  const params = new URLSearchParams()
+  if (kgID) params.set("kg", kgID)
+  const qs = params.toString()
+  return `${chatSidebarBaseUrl(userId)}/discord-directory${qs ? `?${qs}` : ""}`
 }
 
 export function chatSidebarListUrl(
@@ -266,6 +296,12 @@ export function chatSidebarListUrl(
     agentId?: string
     /** Directory-only response, independent of the recent chat lane. */
     view?: "agents"
+    /**
+     * Exclude synced messaging-app connector rows before LIMIT in `view=agents`
+     * while preserving Ditto agents, Router (`inference_endpoint`) rows, and
+     * the page-1 `firstPartyApps` lane.
+     */
+    excludeConnectors?: boolean
     agentLimit?: number
     limit?: number
     cursor?: string
@@ -282,6 +318,7 @@ export function chatSidebarListUrl(
   if (options.router) params.set("router", options.router)
   if (options.agentId) params.set("agentId", options.agentId)
   if (options.view) params.set("view", options.view)
+  if (options.excludeConnectors) params.set("excludeConnectors", "1")
   if (options.agentLimit) params.set("agentLimit", String(options.agentLimit))
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)

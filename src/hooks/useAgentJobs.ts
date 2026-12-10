@@ -22,6 +22,7 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { isTerminalPollError } from "@/types/errors"
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
@@ -65,8 +66,12 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
   return query
 }
 
-/** Get a single agent job by ID, polling until it reaches a terminal state. */
-export function useAgentJobDetail(jobId: () => string | undefined) {
+/** Get a single agent job by ID, polling until terminal unless disabled. */
+export function useAgentJobDetail(
+  jobId: () => string | undefined,
+  options: { poll?: boolean } = {}
+) {
+  const poll = options.poll ?? true
   const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
     // Reactive key: jobId() flips from "" to the real id when an approval card
@@ -78,15 +83,27 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     schema: AgentJobSchema,
     enabled: () => !!jobId() && activeKgID() !== undefined,
     // Poll while the job can still change, then stop — a
-    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
-    // one poller per stale approval card in an open chat) is wasted refetches.
-    refetchInterval: (q) => {
-      const status = q.state.data?.status
-      const terminal =
-        status === "completed" || status === "failed" || status === "cancelled"
-      return terminal ? false : 5_000
-    },
+    // completed/failed/cancelled job is immutable. Chat approval cards pass
+    // `poll: false` and receive live updates over WebSocket.
+    refetchInterval: poll
+      ? (q) => {
+          if (isTerminalPollError(q.state.error)) return false
+          const status = q.state.data?.status
+          const terminal =
+            status === "completed" ||
+            status === "failed" ||
+            status === "cancelled"
+          return terminal ? false : 5_000
+        }
+      : false,
     staleTime: 0,
+    refetchOnWindowFocus: (q) => {
+      if (isTerminalPollError(q.state.error)) return false
+      const status = q.state.data?.status
+      return (
+        status !== "completed" && status !== "failed" && status !== "cancelled"
+      )
+    },
   })
 }
 
@@ -288,7 +305,8 @@ export function useAgentJobEvents(
         return next > lastPageParam ? next : undefined
       },
       enabled: !!userID && !!id && kgID !== undefined,
-      refetchInterval: isRunning() ? 3_000 : false,
+      refetchInterval: (q) =>
+        isRunning() && !isTerminalPollError(q.state.error) ? 3_000 : false,
       // A completed history is cheap and authoritative. Always reconcile it on
       // remount after persisted-cache restoration instead of trusting a partial
       // page set left by an interrupted live poll.
@@ -301,7 +319,11 @@ export function useAgentJobEvents(
   // final short page remains part of the same persisted InfiniteData value and
   // grows on polling while the job is live.
   createEffect(
-    () => !!query.hasNextPage && !query.isFetchingNextPage,
+    () =>
+      !!query.hasNextPage &&
+      !query.isFetchingNextPage &&
+      !query.isFetchNextPageError &&
+      !isTerminalPollError(query.error),
     (hasNext) => {
       if (hasNext) {
         void query.fetchNextPage()

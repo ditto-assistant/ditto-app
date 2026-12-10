@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
 import { join, relative, resolve } from "node:path"
 import { chromium } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { preview } from "vite"
 import { cacheSnapshot, init, instrument } from "./mobile-sidebar-performance"
 const buildDir = resolve(process.env.BUILD_DIR ?? "build")
@@ -169,7 +170,7 @@ try {
   )
   await page.waitForTimeout(500)
 
-  const typed = await composer.inputValue()
+  const typed = await readComposerValue(composer)
   assert(typed.includes("mobile latency sample"))
   if (baseline) {
     const probe = await page.evaluate(() => (window as any).__mobileProbe)

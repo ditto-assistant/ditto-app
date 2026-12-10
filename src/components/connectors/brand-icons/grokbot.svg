@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <rect x="1" y="1" width="22" height="22" rx="5.2" fill="#0B0B0D" />
+  <path
+    d="M1 8.9 C5.6 4.1, 13.7 4.0, 18.6 9.3 C21.2 12.1, 22.7 15.6, 23 18.2 A5.2 5.2 0 0 1 17.8 23 L6.2 23 A5.2 5.2 0 0 1 1 17.8 Z"
+    fill="#FFFFFF"
+  />
+  <rect
+    x="8.2"
+    y="11.2"
+    width="2.55"
+    height="5.6"
+    rx="1.275"
+    transform="rotate(-38 9.475 14)"
+    fill="#0B0B0D"
+  />
+  <rect
+    x="13.55"
+    y="8.3"
+    width="2.55"
+    height="5.6"
+    rx="1.275"
+    transform="rotate(-38 14.825 11.1)"
+    fill="#0B0B0D"
+  />
+</svg>

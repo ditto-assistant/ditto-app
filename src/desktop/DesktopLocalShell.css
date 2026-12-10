@@ -696,3 +696,64 @@
   width: min(100%, var(--app-message-rail-max));
   margin: 8px auto 0;
 }
+
+/* Direct local macOS Slack Desktop cache viewer (zero Ditto sign-in). */
+.desktop-local-slack-permission {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 8px;
+}
+
+.desktop-local-slack-row {
+  justify-content: space-between;
+}
+
+.desktop-local-slack-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-local-slack-count {
+  flex-shrink: 0;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-local-slack-hit {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-local-slack-msg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.desktop-local-slack-msg-time {
+  color: var(--app-muted);
+  font-size: 11px;
+}
+
+.desktop-local-slack-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.desktop-local-slack-readonly-bar {
+  padding: 10px 16px;
+  border-top: 1px solid var(--app-line);
+  color: var(--app-muted);
+  font-size: 12px;
+  text-align: center;
+}

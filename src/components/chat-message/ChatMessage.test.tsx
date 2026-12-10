@@ -21,6 +21,7 @@ interface AvatarMockProps {
 
 interface MessageActionsMockProps {
   canEdit?: boolean
+  canReply?: boolean
   canDelete?: boolean
   canCopyUnformatted?: boolean
   canCopy?: boolean
@@ -31,6 +32,7 @@ interface MessageActionsMockProps {
   modelLabel?: string
   timestampLabel?: string
   onEdit?: () => void
+  onReply?: () => void
   onDelete?: () => void
   copyUnformattedSource?: string
 }
@@ -60,11 +62,13 @@ vi.mock("@/hooks/useMemoryDeletion", () => ({
 }))
 
 const beginMessageEditMock = vi.fn()
+const beginMessageReplyMock = vi.fn()
 const focusMainInputMock = vi.fn()
 
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     beginMessageEdit: beginMessageEditMock,
+    beginMessageReply: beginMessageReplyMock,
     focusMainInput: focusMainInputMock,
   }),
 }))
@@ -101,6 +105,11 @@ vi.mock("./MessageActions", () => ({
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
       data-copy-source={props.copyUnformattedSource}
     >
+      {props.canReply && (
+        <button data-testid="reply-button" onClick={() => props.onReply?.()}>
+          Reply
+        </button>
+      )}
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
@@ -124,10 +133,12 @@ vi.mock("./MessagePartsRenderer", () => ({
     isMessageStreaming?: boolean
     hideToolDetails?: boolean
     answerBubble?: boolean
+    agentId?: string
     liveProgress?: { summary: string; step?: number; total?: number }
   }) => (
     <div
       data-testid="message-parts"
+      data-agent-id={props.agentId ?? ""}
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
       data-answer-bubble={String(!!props.answerBubble)}
@@ -904,6 +915,29 @@ describe("ChatMessage", () => {
     expect(focusMainInputMock).toHaveBeenCalled()
   })
 
+  it("starts a reply to a Ditto message and focuses the composer input", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Here is your answer" }]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        canReplyToMessage
+        menuProps={{ id: "pair-reply-1" }}
+      />
+    ))
+
+    screen.getByTestId("reply-button").click()
+
+    expect(beginMessageReplyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pairID: "pair-reply-1",
+        role: "assistant",
+        preview: "Here is your answer",
+      })
+    )
+    expect(focusMainInputMock).toHaveBeenCalledTimes(1)
+  })
+
   it("extracts text from inputParts for Edit when v2 parts are used", () => {
     render(() => (
       <ChatMessage
@@ -1096,6 +1130,66 @@ describe("assistant outcome and action presentation", () => {
     expect(screen.getByTestId("message-actions")).toHaveAttribute(
       "data-can-evaluate",
       "true"
+    )
+  })
+
+  // A steered turn (backend agent_steer.go) ends after its tool round with
+  // no prose. The bounded feed sends none of those tool parts, only the
+  // activity summary, and the row adds its seed memories and usage. That
+  // turn did save its work: it must not read as "No reply was saved."
+  const steeredFeed = (activity?: { toolResultCount: number }) => ({
+    revision: "1",
+    graph: "",
+    session: "main",
+    inputStats: { total: 1, hidden: 0 },
+    outputStats: { total: 10, hidden: 10 },
+    activity: activity && {
+      revision: "1",
+      total: 10,
+      toolCallCount: 5,
+      answerStart: 10,
+      toolResultCount: activity.toolResultCount,
+      reasoningCount: 0,
+      failedToolCount: 0,
+      pendingToolCallCount: 0,
+      toolNames: ["run_code"],
+    },
+  })
+  const steeredParts = [
+    { type: "seed_memories" as const, content: '{"memories":[]}' },
+    { type: "token_usage" as const, content: '{"inputTokens":100}' },
+  ]
+
+  it("does not say no reply was saved for a feed turn that only ran tools", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={steeredParts}
+        feed={steeredFeed({ toolResultCount: 5 })}
+        timestamp={new Date("2026-12-04T15:10:53Z")}
+        isUser={false}
+        menuProps={{ id: "steered-feed-turn" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+  })
+
+  it("still says no reply was saved when the feed held back no tool results", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={steeredParts}
+        feed={{
+          ...steeredFeed({ toolResultCount: 0 }),
+          outputStats: { total: 1, hidden: 1 },
+        }}
+        timestamp={new Date("2026-12-04T15:10:53Z")}
+        isUser={false}
+        menuProps={{ id: "reasoning-only-feed-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("response-outcome-unknown")).toHaveTextContent(
+      "No reply was saved."
     )
   })
 })
@@ -1411,5 +1505,38 @@ describe("MCP message delivery provenance", () => {
     flush()
     expect(parts).toHaveAttribute("data-live-progress", "")
     resetChatProgress()
+  })
+
+  it("forwards sessionId as artifact owner agentId on normal turns and falls back to respondingAgent", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        sessionId="agent-research"
+        kgID="kg-1"
+        outputParts={[{ type: "text", content: "Done" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "normal-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-agent-id",
+      "agent-research"
+    )
+    cleanup()
+
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        respondingAgent={{ id: "agent-mention", name: "Mention" }}
+        kgID="kg-1"
+        outputParts={[{ type: "text", content: "Mention reply" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "mention-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-agent-id",
+      "agent-mention"
+    )
   })
 })

@@ -96,6 +96,9 @@ export type FeedTurn = {
   tokenUsage?: unknown
   activity?: FeedActivitySummary
   inference?: { supersedesOutputOf?: string; hidePrompt?: boolean }
+  respondingAgent?: Memory["respondingAgent"]
+  mentionChain?: Memory["mentionChain"]
+  mentions?: Memory["mentions"]
   messageOrigin?: string
   authorUID?: string
   sessionID?: string
@@ -944,6 +947,9 @@ export function feedTurn(memory: Memory): FeedTurn {
   }
   for (const [name, value] of [
     ["metadata", memory.metadata],
+    ["mentions", memory.mentions],
+    ["respondingAgent", memory.respondingAgent],
+    ["mentionChain", memory.mentionChain],
     ["tokenUsage", memory.tokenUsage],
     ["messageContext", memory.messageContext],
   ] as const) {

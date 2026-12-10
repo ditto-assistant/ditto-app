@@ -52,6 +52,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
+        // DittoMobileEgressPlugin is intentionally not registered: the Android
+        // mobile cloud-browser relay and its dataSync foreground service are
+        // deferred and undeclared in the manifest (DITTO-3595).
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
         getBridge().addWebViewListener(new WebViewListener() {

@@ -12,6 +12,7 @@ import {
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import AutoUpdateResumeGuard from "@/components/AutoUpdateResumeGuard"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
@@ -89,11 +90,23 @@ const DesktopObsidianController = lazy(
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
+const MobileEgressController = lazy(
+  () => import("@/mobile/MobileEgressController")
+)
+const DesktopComputerRelayController = lazy(
+  () => import("@/desktop/DesktopComputerRelayController")
+)
 const DesktopChannelRelayController = lazy(
   () => import("@/desktop/DesktopChannelRelayController")
 )
 const DesktopSecurityKeyController = lazy(
   () => import("@/desktop/DesktopSecurityKeyController")
+)
+const DesktopInstagramSchedulerController = lazy(
+  () => import("@/desktop/DesktopInstagramSchedulerController")
+)
+const DesktopSessionPersistenceController = lazy(
+  () => import("@/desktop/DesktopSessionPersistenceController")
 )
 
 const Login = lazy(() => import("@/components/Login"))
@@ -575,11 +588,9 @@ const FullAppRouter = createRouter({
           path: "/companies/join/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <Layout class="device-auth-layout">
-                  <CompanyInviteAccept />
-                </Layout>
-              </AuthenticatedRoute>
+              <Layout class="device-auth-layout">
+                <CompanyInviteAccept />
+              </Layout>
             </Loading>
           ),
         },
@@ -809,6 +820,16 @@ const FullApp = () => {
                                   <DesktopEgressController />
                                 </Loading>
                               </Show>
+                              <Loading fallback={null}>
+                                <MobileEgressController />
+                              </Loading>
+                              <Show
+                                when={window.dittoDesktop?.computerRelay?.link}
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopComputerRelayController />
+                                </Loading>
+                              </Show>
                               <Show
                                 when={
                                   window.dittoDesktop?.channels
@@ -828,7 +849,28 @@ const FullApp = () => {
                                   <DesktopSecurityKeyController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.instagramWrite
+                                    ?.setFeatureEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopInstagramSchedulerController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.identity
+                                    ?.setSessionPersistenceEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSessionPersistenceController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
+                              <AutoUpdateResumeGuard />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />

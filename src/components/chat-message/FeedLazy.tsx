@@ -356,19 +356,28 @@ function ActivityRow(props: {
       : props.entry.type === "reasoning"
         ? t(msg("Thought process"))
         : props.entry.label
-  const status = () =>
-    props.entry.type !== "tool_call"
-      ? props.entry.preview
-      : props.entry.failed
-        ? t(msg("Failed"))
-        : props.entry.resultCount > 0
-          ? t(msg("Done"))
-          : t(msg("No result recorded"))
+  const toolStatus = () => {
+    if (props.entry.type !== "tool_call") return undefined
+    if (props.entry.failed) return "error"
+    return props.entry.resultCount > 0 ? "done" : "no_result"
+  }
+  // The v5 /activity contract intentionally omits tool result bodies while a
+  // row is collapsed (DITTO-2802) and only sends `failed: true`, so failed tool
+  // rows show distinct `Failed` styling until expanded to fetch `/parts/{i}`.
+  const status = () => {
+    const state = toolStatus()
+    if (!state) return props.entry.preview
+    if (state === "error") return t(msg("Failed"))
+    return state === "done" ? t(msg("Done")) : t(msg("No result recorded"))
+  }
   return (
-    <div data-testid="feed-activity-row">
+    <div data-testid="feed-activity-row" data-tool-status={toolStatus()}>
       <button
         type="button"
-        class="flex min-h-10 w-full items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-muted/40 focus-visible:outline focus-visible:outline-2"
+        class={cn(
+          "flex min-h-10 w-full items-center gap-2 rounded-md px-1 text-left text-xs focus-visible:outline focus-visible:outline-2",
+          props.entry.failed ? "hover:bg-red-500/10" : "hover:bg-muted/40"
+        )}
         aria-expanded={props.open ? "true" : "false"}
         onClick={() => props.onToggle()}
       >
@@ -379,8 +388,24 @@ function ActivityRow(props: {
           )}
           aria-hidden="true"
         />
-        <span class="shrink-0 font-medium text-foreground">{label()}</span>
-        <span class="min-w-0 flex-1 truncate text-muted-foreground">
+        <span
+          class={cn(
+            "shrink-0 font-medium",
+            props.entry.failed
+              ? "text-red-700 dark:text-red-300"
+              : "text-foreground"
+          )}
+        >
+          {label()}
+        </span>
+        <span
+          class={cn(
+            "min-w-0 flex-1 truncate",
+            props.entry.failed
+              ? "text-red-700 dark:text-red-300"
+              : "text-muted-foreground"
+          )}
+        >
           {status()}
         </span>
         <Show

@@ -3,6 +3,7 @@
  * COMPOSER_BEFORE_URL optionally captures the unchanged app for comparison.
  */
 import { chromium } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
 
@@ -132,7 +133,7 @@ try {
         .locator('#v2-composer-model-picker[data-active="true"]')
         .waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
-      if ((await field.inputValue()) !== "Help me plan today")
+      if ((await readComposerValue(field)) !== "Help me plan today")
         throw Error("Model picker lost the draft")
       await plus.tap()
       await recall.waitFor({ state: "visible" })
@@ -144,15 +145,13 @@ try {
       await page.waitForFunction(
         () =>
           document.activeElement ===
-          document.querySelector(
-            'textarea[data-testid="chat-composer-textarea"]'
-          )
+          document.querySelector('[data-testid="chat-composer-textarea"]')
       )
       await field.fill("First line\nSecond line\nThird line")
       await page.waitForFunction(
         (initial) =>
           document
-            .querySelector('textarea[data-testid="chat-composer-textarea"]')!
+            .querySelector('[data-testid="chat-composer-textarea"]')!
             .getBoundingClientRect().height > initial,
         textareaHeight
       )

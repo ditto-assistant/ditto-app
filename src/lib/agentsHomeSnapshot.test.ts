@@ -236,6 +236,48 @@ describe("agentsHomeSnapshot", () => {
     expect(loaded?.agents?.find((a) => a.id === "main")?.unreadMessages).toBe(0)
   })
 
+  // Mark all read on Main also acknowledges its waiting approval cards, so a
+  // cold launch from the snapshot must not bring the approvals badge back.
+  // A Space's Main row carries the id `main:<kgID>` while the menu asks for
+  // "main".
+  it("clears approval counts for an approvals-only Space Main row", () => {
+    const kg = "app_1_alice"
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      kg,
+      {
+        agents: [
+          makeMainAgent({
+            id: `main:${kg}`,
+            kgId: kg,
+            unreadMessages: 0,
+            unreadChats: 0,
+            pendingApprovals: 8,
+          }),
+          makeAgent({
+            kgId: kg,
+            unreadMessages: 0,
+            unreadChats: 0,
+            pendingApprovals: 2,
+          }),
+        ],
+        agentsTotal: 2,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+
+    clearAgentUnreadInHomeSnapshot("alice", kg, { agentId: "main" }, NOW + 10)
+
+    const loaded = readAgentsHomeSnapshot("alice", kg, NOW + 20)
+    expect(
+      loaded?.agents?.find((a) => a.id === `main:${kg}`)?.pendingApprovals
+    ).toBe(0)
+    expect(
+      loaded?.agents?.find((a) => a.id === "agent-1")?.pendingApprovals
+    ).toBe(2)
+  })
+
   it("adopts authoritative empty directories instead of resurrecting deleted agents", () => {
     writeAgentsHomeDirectorySnapshot(
       "alice",
@@ -478,5 +520,108 @@ describe("agentsHomeSnapshot", () => {
     )
     expect(agentsHomeAgentPatchEpoch("alice", "")).toBe(before + 1)
     expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+  })
+
+  it("preserves cached firstPartyApps when omitted and clears them on an authoritative empty array", () => {
+    const claude = makeAgent({
+      id: "ai-claude",
+      name: "Claude",
+      metadata: {
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "claude",
+          logoKey: "claude",
+        },
+        logoKey: "claude",
+      },
+    })
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent()],
+        firstPartyApps: [claude],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW)?.firstPartyApps?.map((a) => a.id)
+    ).toEqual(["ai-claude"])
+
+    // Omitting firstPartyApps keeps previously cached apps intact.
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Jarvis" })],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW + 1000
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW + 1000)?.firstPartyApps?.map(
+        (a) => a.id
+      )
+    ).toEqual(["ai-claude"])
+
+    // An authoritative empty array clears cached firstPartyApps.
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Jarvis" })],
+        firstPartyApps: [],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW + 2000
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW + 2000)?.firstPartyApps
+    ).toEqual([])
+  })
+
+  it("drops legacy unscoped directory entries, firstPartyApps, and cursors while preserving counts", () => {
+    const aliceKey = `ditto:agents-home:v1:${encodeURIComponent("https://api.heyditto.ai")}:alice:`
+    localStorage.setItem(
+      aliceKey,
+      JSON.stringify({
+        version: 1,
+        savedAt: NOW,
+        agentsSavedAt: NOW,
+        countsSavedAt: NOW,
+        agents: [makeAgent({ id: "connector-1", kind: "connector" })],
+        firstPartyApps: [makeAgent({ id: "ai-claude", name: "Claude" })],
+        agentsTotal: 600,
+        agentNextCursor: "unscoped-cursor",
+        counts: makeCounts(),
+      })
+    )
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW)
+    expect(loaded).not.toBeNull()
+    expect(loaded?.agents).toBeUndefined()
+    expect(loaded?.firstPartyApps).toBeUndefined()
+    expect(loaded?.agentsTotal).toBeUndefined()
+    expect(loaded?.agentNextCursor).toBeUndefined()
+    expect(loaded?.counts?.providers).toHaveLength(4)
+
+    // Without counts, a legacy directory-only snapshot is discarded completely.
+    localStorage.setItem(
+      aliceKey,
+      JSON.stringify({
+        version: 1,
+        savedAt: NOW,
+        agents: [makeAgent({ id: "connector-1", kind: "connector" })],
+        firstPartyApps: [makeAgent({ id: "ai-claude", name: "Claude" })],
+        agentNextCursor: "unscoped-cursor",
+      })
+    )
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+    expect(localStorage.getItem(aliceKey)).toBeNull()
   })
 })

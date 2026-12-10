@@ -4,7 +4,6 @@ export const ENCRYPTED_AGENT_SCENARIO = "encrypted-agents-v1" as const
 export const ENCRYPTED_PREVIEW_FEATURES = [
   "memory_encryption",
   "memory_private_search_index",
-  "mcp_agent_chat",
 ]
 
 export const PREVIEW_SPECIALISTS = [

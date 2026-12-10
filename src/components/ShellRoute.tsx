@@ -4,7 +4,12 @@ import HomeScreen from "@/components/HomeScreen"
 import Layout from "@/components/ui/Layout"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import { WebPushLaunchTap } from "@/components/WebPushNotificationsController"
+import { useFeatures } from "@/hooks/useFeatures"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
+import {
+  useAppPageUrlsEnabled,
+  useAppPageUrlsPending,
+} from "@/lib/appPageRoutes"
 import { isKnownViewPath } from "@/lib/viewRoutes"
 import NotFound from "@/screens/NotFound"
 
@@ -17,12 +22,21 @@ import NotFound from "@/screens/NotFound"
  */
 export default function ShellRoute() {
   const location = useLocation()
+  const features = useFeatures()
+  const appPageUrlsEnabled = useAppPageUrlsEnabled()
+  const appPageUrlsPending = useAppPageUrlsPending()
   return (
     <>
       {/* Outside the branch: an error toast still on screen keeps its
           action button working while a not-found page is shown. */}
       <ErrorActionHost />
-      <Show when={isKnownViewPath(location.pathname)} fallback={<NotFound />}>
+      <Show
+        when={isKnownViewPath(location.pathname, {
+          appPageUrls:
+            appPageUrlsEnabled() || appPageUrlsPending() || features.isPending,
+        })}
+        fallback={<NotFound />}
+      >
         <Layout class="main-layout">
           <ViewUrlSync />
           <WebPushLaunchTap />

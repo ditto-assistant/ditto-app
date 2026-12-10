@@ -39,6 +39,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { applyChatCardRealtimeEvent } from "@/lib/chatCardState"
 import {
   applyGroupChatRealtimeEvent,
   clearGroupChatStreams,
@@ -65,6 +66,7 @@ import {
   invalidateAfterAccountMerge,
   isPostMoveMergeState,
 } from "@/hooks/useAccountMerge"
+import { COMPUTERS_QUERY_KEY } from "@/hooks/useComputers"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
   errorPrimaryAction,
@@ -76,8 +78,10 @@ import {
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
+import { FLAG_COMPOSER_SINGLE_SEND_GUARD } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -385,6 +389,37 @@ export function applyAccountMergeRealtimeEvent(
   return true
 }
 
+/**
+ * Refresh the unified computers list and enrolled hosts whenever a Mac's
+ * presence or enrollment changes on the user's own topic (DITTO-3256).
+ */
+export function applyHostPresenceRealtimeEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  queryClient: Pick<QueryClient, "invalidateQueries">
+): boolean {
+  if (
+    event.type !== "host.presence" &&
+    event.type !== "host.enrollment.updated"
+  ) {
+    return false
+  }
+  if (event.topic !== userTopic(uid)) return false
+  void queryClient.invalidateQueries({
+    queryKey: [COMPUTERS_QUERY_KEY],
+    refetchType: "active",
+  })
+  void queryClient.invalidateQueries({
+    queryKey: ["localComputersHosts"],
+    refetchType: "active",
+  })
+  void queryClient.invalidateQueries({
+    queryKey: ["hosts"],
+    refetchType: "active",
+  })
+  return true
+}
+
 export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const t = useT()
   const auth = useAuth()
@@ -393,10 +428,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const activeKgID = () => activeGraph().kgID
   const { activeThreadId, refreshSelectedThreadMetadata } = useThreads()
   const conversation = useConversationHistory()
+  const singleSendGuardEnabled = useCachedFeature(
+    FLAG_COMPOSER_SINGLE_SEND_GUARD
+  )
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
+  const [needsReconnectCatchup, setNeedsReconnectCatchup] = createSignal(false)
   const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
     queryKey[0] === SESSIONS_HEAD_REFRESH[0]
       ? refreshSessionsKeepingDirectoryPages(queryClient)
@@ -596,6 +635,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities = null
     setCapabilities([])
     publishChatSocketCapabilities([])
+    setNeedsReconnectCatchup(false)
     failedMessageToasts.clear()
     clearGroupChatStreams()
     currentThreadTopic = ""
@@ -608,6 +648,21 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     setStatus("idle")
     publishChatSocketConnected(false)
   }
+
+  // Flush deferred reconnect history catch-up as soon as the in-flight local
+  // pending turn finishes while the socket is open.
+  createEffect(
+    () => ({
+      pending: needsReconnectCatchup(),
+      open: status() === "open",
+      hasLocalPending: conversation.hasActivePendingMessage(),
+    }),
+    ({ pending, open, hasLocalPending }) => {
+      if (!pending || !open || hasLocalPending) return
+      setNeedsReconnectCatchup(false)
+      conversation.invalidateAllConversations()
+    }
+  )
 
   // ONE socket per authed app session: create on sign-in, close on sign-out.
   // Keyed on the uid VALUE (not the user object identity) so auth-token
@@ -624,27 +679,45 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         userID: uid,
         replayActiveStreams: true,
       })
+      let hasOpenedOnce = false
       disposeStatus = next.onStatus((nextStatus) => {
         setStatus(nextStatus)
         if (nextStatus !== "open") {
           connectorUserTopicHydrated = false
           groupChatsHydratedOnOpen = false
-        } else if (!groupChatsHydratedOnOpen) {
-          groupChatsHydratedOnOpen = true
-          // Catch up any group-chat activity that landed while disconnected,
-          // independently of the user-topic subscription acknowledgement.
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHATS_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
-            refetchType: "active",
-          })
+        } else {
+          const isReconnect = hasOpenedOnce
+          hasOpenedOnce = true
+          if (!groupChatsHydratedOnOpen) {
+            groupChatsHydratedOnOpen = true
+            // Catch up any group-chat activity that landed while disconnected,
+            // independently of the user-topic subscription acknowledgement.
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHATS_QUERY_KEY],
+              refetchType: "active",
+            })
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHAT_QUERY_KEY],
+              refetchType: "active",
+            })
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
+              refetchType: "active",
+            })
+          }
+          // On WebSocket reconnect, catch up card states and missed turns across
+          // active and background cached threads using the conversation history
+          // endpoint (which carries authoritative cardStates), rather than
+          // per-card GET polling. If a local pending turn is active during
+          // reconnect, defer catch-up until that turn finishes so it is never lost.
+          if (isReconnect) {
+            if (conversation.hasActivePendingMessage()) {
+              setNeedsReconnectCatchup(true)
+            } else {
+              setNeedsReconnectCatchup(false)
+              conversation.invalidateAllConversations()
+            }
+          }
         }
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
@@ -699,6 +772,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
 
+        if (applyHostPresenceRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
+        if (applyChatCardRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
         if (applyGroupChatRealtimeEvent(event, queryClient)) {
           return
         }
@@ -718,6 +799,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Catch up any merge request activity that landed while disconnected.
           void queryClient.invalidateQueries({
             queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({
+            queryKey: [COMPUTERS_QUERY_KEY],
             refetchType: "active",
           })
         }
@@ -842,6 +927,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           const sessionID = event.agentID || event.threadID
           const progressSessionID = streamSessionIDForEvent(event) || sessionID
           const completedTurnKeys = progressTurnKeys(event)
+          const completedTurnID =
+            event.turnID || event.messageID || event.id || undefined
+          const resultPairID =
+            typeof (event.metadata as { resultPairID?: unknown } | null)
+              ?.resultPairID === "string"
+              ? (event.metadata as { resultPairID: string }).resultPairID
+              : ""
           if (progressSessionID) {
             clearChatProgress(progressSessionID, event.graphID, {
               suppressUntilStart: true,
@@ -849,13 +941,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             })
           }
           if (sessionID) {
+            if (completedTurnID && resultPairID) {
+              conversation.adoptQueuedTurnPair(
+                sessionID,
+                event.graphID,
+                completedTurnID,
+                resultPairID
+              )
+            }
             conversation.confirmRemoteStreamCompletion(
               sessionID,
               event.graphID,
               {
                 streamID: event.streamID || undefined,
-                turnID:
-                  event.turnID || event.messageID || event.id || undefined,
+                turnID: completedTurnID,
               }
             )
           }
@@ -928,12 +1027,23 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.graphId,
               turnKey
             )
+            const adoptedTurnID = streamPlan.identity?.turnID
+            const adoptedLocal =
+              singleSendGuardEnabled() && event.clientMessageID && adoptedTurnID
+                ? (conversation.adoptSendingCommandMessage?.(
+                    streamPlan.sessionId,
+                    streamPlan.graphId,
+                    event.clientMessageID,
+                    adoptedTurnID
+                  ) ?? false)
+                : false
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
               streamPlan.graphId,
               streamPlan.identity,
-              streamPlan.input
+              streamPlan.input,
+              adoptedLocal
             )
           } else if (streamPlan.phase === "content") {
             if (streamPlan.content.trim().length > 0) {

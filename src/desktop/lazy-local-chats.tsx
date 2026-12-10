@@ -1,17 +1,40 @@
 import { lazy, Loading, Show } from "solid-js"
 import type * as Local from "./local-chats"
 
+let localChatsModulePromise: Promise<typeof import("./local-chats")> | null =
+  null
+
+function loadLocalChats(): Promise<typeof import("./local-chats")> {
+  if (!localChatsModulePromise) {
+    localChatsModulePromise = import("./local-chats").catch((error) => {
+      localChatsModulePromise = null
+      throw error
+    })
+  }
+  return localChatsModulePromise
+}
+
 const Rows = lazy(() =>
-  import("./local-chats").then((module) => ({ default: module.LocalChatRows }))
+  loadLocalChats().then((module) => ({ default: module.LocalChatRows }))
 )
 const Row = lazy(() =>
-  import("./local-chats").then((module) => ({ default: module.LocalChatRow }))
+  loadLocalChats().then((module) => ({ default: module.LocalChatRow }))
 )
 const Surface = lazy(() =>
-  import("./local-chats").then((module) => ({
+  loadLocalChats().then((module) => ({
     default: module.LocalChatSurface,
   }))
 )
+
+export function preloadLocalChats(): Promise<void> {
+  if (typeof window === "undefined" || !window.dittoDesktop?.channels) {
+    return Promise.resolve()
+  }
+  return Promise.all([Rows.preload(), Row.preload(), Surface.preload()]).then(
+    () => undefined,
+    () => undefined
+  )
+}
 
 // Web navigation imports only this guard and native state, never native UI hooks.
 // Each first-load boundary stays inside the native feature instead of suspending

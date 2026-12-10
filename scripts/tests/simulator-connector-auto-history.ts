@@ -1,4 +1,5 @@
 import { chromium } from "playwright"
+import { readComposerValue } from "./composerLocator"
 
 const address =
   process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/?scenario=large-account"
@@ -141,7 +142,7 @@ try {
     .evaluate((row) => row.getBoundingClientRect().top)
   if (Math.abs(after - before.top) > 2)
     throw new Error(`Reading anchor moved ${after - before.top}px`)
-  if ((await composer.inputValue()) !== "synthetic draft survives")
+  if ((await readComposerValue(composer)) !== "synthetic draft survives")
     throw new Error("Composer draft changed")
   if (await page.getByRole("button", { name: "Load older messages" }).count())
     throw new Error("Obsolete history button is present")

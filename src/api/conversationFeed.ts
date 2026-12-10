@@ -23,6 +23,7 @@ import {
 } from "@/api/agentShares"
 import { MemorySchema } from "@/api/memories"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { type ChatCardState, ChatCardStateSchema } from "@/lib/chatCardState"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -41,10 +42,13 @@ export type {
 
 // --- Schemas ------------------------------------------------------------------
 
+const CardStatesMapSchema = z.record(z.string(), ChatCardStateSchema).optional()
+
 const FeedPageSchema = z.object({
   items: z.array(z.unknown()).nullable().default([]),
   nextCursor: z.string().optional().default(""),
   pageLimitedByBytes: z.boolean().optional(),
+  cardStates: CardStatesMapSchema,
 })
 
 const nullToEmpty = (value: unknown) =>
@@ -69,11 +73,16 @@ export function feedItemToMemory(
 
 // --- History page --------------------------------------------------------------
 
-export type ConversationHistoryPage = { items: Memory[]; nextCursor: string }
+export type ConversationHistoryPage = {
+  items: Memory[]
+  nextCursor: string
+  cardStates?: Record<string, ChatCardState>
+}
 
 const V2ResponseSchema = z.object({
   items: z.array(MemorySchema),
   nextCursor: z.string().optional().default(""),
+  cardStates: CardStatesMapSchema,
 })
 
 // Backends (API base URLs) that answered the v5 route with the router's own
@@ -140,6 +149,7 @@ export async function fetchConversationHistoryPage(options: {
       return {
         items: (page.items ?? []).map((item) => feedItemToMemory(item, scope)),
         nextCursor: page.nextCursor,
+        cardStates: page.cardStates,
       }
     } catch (error) {
       if (!isMissingRoute(error)) throw error

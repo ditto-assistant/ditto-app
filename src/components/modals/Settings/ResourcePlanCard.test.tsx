@@ -2380,6 +2380,7 @@ describe("resource plans and voluntary migrations", () => {
         billingModel: "flexible_credits",
         includedSeats: 1,
         legacy: false,
+        nativeStore: "apple",
         paidSeats: 1,
         planKey: "solo",
         planVersion: "2026_10_actual_usage_v5",
@@ -2429,6 +2430,7 @@ describe("resource plans and voluntary migrations", () => {
         fundingOwnerUID: "me",
         includedSeats: 4,
         legacy: false,
+        nativeStore: "apple",
         paidSeats: 4,
         planKey: "pro",
         planVersion: "2026_10_actual_usage_v5",
@@ -2448,5 +2450,64 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() =>
       expect(mocks.assign).toHaveBeenCalledWith("co-1", "teammate-1", true)
     )
+  })
+
+  it("shows Managed through Google Play for native Google Play v5 subscriptions without Stripe purchase actions", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        nativeStore: "google_play",
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through Google Play/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through Google Play\. Open Ditto on Android or Google Play Subscriptions to make changes to this plan\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+  })
+
+  it("shows neutral mobile app store copy when nativeStore is omitted", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through mobile app store/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through your mobile app store\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(screen.queryByText(/Managed through Google Play/)).toBeNull()
   })
 })

@@ -9,10 +9,13 @@ import {
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { TextSelect } from "lucide-solid"
-import { Check, Copy, Reply } from "@/components/shell/AppIcons"
+import { Check, Copy, Flag, Reply } from "@/components/shell/AppIcons"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
 import { useOptionalQueryClient } from "@/lib/autoDecision"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { EnclosingDialogContext } from "@/lib/overlayMount"
 import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import MarkdownRenderer from "../MarkdownRenderer"
 import "./MessageActionSheet.css"
@@ -30,6 +33,12 @@ export interface MessageActionSheetProps {
   /** Starts a reply to this message and focuses the composer. */
   canReply?: boolean
   onReply?: () => void
+  /**
+   * Reports this AI response. Required on assistant replies so offensive
+   * generated content can be flagged without leaving the app (DITTO-3674).
+   */
+  canReport?: boolean
+  onReport?: () => void
   /** The message as Markdown, shown selectable in "Select text". */
   text: string
   /** The message's own action row (feedback, ⋯ menu), unchanged. */
@@ -39,9 +48,10 @@ export interface MessageActionSheetProps {
 /**
  * The phone's action sheet for one Ditto reply (DITTO-2635). On a narrow touch
  * screen the reply bubble holds only its content; a long press opens this
- * sheet, flush to the bottom edge, with Copy, Select text, and the reply's own
- * action row. "Select text" swaps the list for the reply rendered in a
- * selectable view, because the long press no longer starts native selection.
+ * sheet, flush to the bottom edge, with Reply (when replyable), Copy, Select
+ * text, and the reply's own action row. "Select text" swaps the list for the
+ * reply rendered in a selectable view, because the long press no longer starts
+ * native selection.
  *
  * Kobalte's modal dialog supplies the focus trap, Escape, aria-modal, inert
  * background and focus return to the bubble.
@@ -59,6 +69,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   // should still close the sheet, so velocity is not the whole-drag average.
   let dragLast: { y: number; t: number; v: number } | null = null
   let content: HTMLElement | undefined
+  let replyAction: HTMLButtonElement | undefined
   let firstAction: HTMLButtonElement | undefined
   let doneButton: HTMLButtonElement | undefined
   let copyClose: number | undefined
@@ -67,12 +78,12 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   // A touch user did not ask for a keyboard focus ring; focusVisible: false
   // keeps it off where the browser supports the option.
   const focusFirstAction = () => {
-    // Select text has its own first control; an empty reply has no Copy, so
-    // fall back to the first control the reply's own row offers.
+    // Select text has its own first control; an empty reply has no Reply/Copy,
+    // so fall back to the first control the reply's own row offers.
+    const candidates =
+      mode() === "select" ? [doneButton] : [replyAction, firstAction]
     const target =
-      [mode() === "select" ? doneButton : firstAction].find(
-        (element) => element?.isConnected
-      ) ??
+      candidates.find((element) => element?.isConnected) ??
       content?.querySelector<HTMLElement>("button:not([disabled])") ??
       content
     target?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
@@ -167,13 +178,19 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
           onFocusOut={(event: FocusEvent) => {
             // The lift after a touch hold can blur the sheet to nothing
             // (focus on <body>), which the dialog's trap does not catch.
+            // Do not steal focus from a nested menu or dialog opened from
+            // inside this sheet (e.g. More actions).
             if (!props.open || event.relatedTarget) return
             queueMicrotask(() => {
+              const active = document.activeElement
               if (
-                props.open &&
-                content &&
-                !content.contains(document.activeElement)
+                active instanceof Element &&
+                active.closest(
+                  '[data-slot="dropdown-menu-content"], [role="menu"], [role="dialog"]'
+                )
               )
+                return
+              if (props.open && content && !content.contains(active))
                 focusFirstAction()
             })
           }}
@@ -186,125 +203,159 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
             drag() > 0 ? { transform: `translateY(${drag()}px)` } : undefined
           }
         >
-          <div
-            class="message-action-sheet-grip"
-            data-testid="message-action-sheet-grip"
-            onPointerDown={startDrag}
-            onPointerMove={moveDrag}
-            onPointerUp={endDrag}
-            onPointerCancel={cancelDrag}
+          <EnclosingDialogContext
+            value={{
+              mount: getTopDrawerPortalRoot,
+              close,
+            }}
           >
-            <span class="message-action-sheet-handle" aria-hidden="true" />
-          </div>
-          <Show
-            when={mode() === "select"}
-            fallback={
-              <>
-                <DialogTitlePrimitive class="sr-only">
-                  <T>Message actions</T>
-                </DialogTitlePrimitive>
-                <DialogDescriptionPrimitive class="sr-only">
-                  <T>Actions for this reply from Ditto.</T>
-                </DialogDescriptionPrimitive>
-                {/* An empty reply (or one hidden by content safety) has
-                    nothing to copy or select. */}
-                <Show when={hasText()}>
-                  <div class="message-action-sheet-list" role="group">
-                    <Show
-                      when={props.canReply && props.onReply && isWritable()}
-                    >
-                      <button
-                        type="button"
-                        class="message-action-sheet-item"
-                        data-testid="message-action-sheet-reply"
-                        onClick={() => {
-                          close()
-                          requestAnimationFrame(() => props.onReply?.())
-                        }}
-                      >
-                        <Reply size={20} aria-hidden="true" />
-                        <span>
-                          <T>Reply</T>
-                        </span>
-                      </button>
-                    </Show>
-                    <button
-                      type="button"
-                      class="message-action-sheet-item"
-                      ref={(element: HTMLButtonElement) => {
-                        firstAction = element
-                      }}
-                      data-testid="message-action-sheet-copy"
-                      onClick={() => void copy()}
-                    >
-                      <Show
-                        when={copied()}
-                        fallback={<Copy size={20} aria-hidden="true" />}
-                      >
-                        <Check size={20} aria-hidden="true" />
-                      </Show>
-                      <span>
-                        <Show when={copied()} fallback={<T>Copy</T>}>
-                          <T>Copied</T>
-                        </Show>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      class="message-action-sheet-item"
-                      data-testid="message-action-sheet-select"
-                      onClick={() => {
-                        setMode("select")
-                        // The button that held focus is gone with the list.
-                        queueMicrotask(() => doneButton?.focus())
-                      }}
-                    >
-                      <TextSelect size={20} aria-hidden="true" />
-                      <span>
-                        <T>Select text</T>
-                      </span>
-                    </button>
-                  </div>
-                </Show>
-                <Show when={props.children}>
-                  <div
-                    class="message-action-sheet-actions"
-                    data-testid="message-action-sheet-actions"
-                  >
-                    {props.children}
-                  </div>
-                </Show>
-              </>
-            }
-          >
-            <div class="message-action-sheet-select-header">
-              <DialogTitlePrimitive class="message-action-sheet-select-title">
-                <T>Select text</T>
-              </DialogTitlePrimitive>
-              <button
-                type="button"
-                ref={(element: HTMLButtonElement) => {
-                  doneButton = element
-                }}
-                class="message-action-sheet-done"
-                data-testid="message-action-sheet-done"
-                onClick={close}
-              >
-                <T>Done</T>
-              </button>
-            </div>
-            <DialogDescriptionPrimitive class="sr-only">
-              <T>Touch and hold to select part of the reply.</T>
-            </DialogDescriptionPrimitive>
             <div
-              class="message-action-sheet-select-body prose dark:prose-invert max-w-none"
-              data-testid="message-action-sheet-select-body"
-              tabindex="0"
-              aria-label={t(msg("Reply text"))}
+              class="message-action-sheet-grip"
+              data-testid="message-action-sheet-grip"
+              onPointerDown={startDrag}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={cancelDrag}
             >
-              <MarkdownRenderer>{props.text}</MarkdownRenderer>
+              <span class="message-action-sheet-handle" aria-hidden="true" />
             </div>
-          </Show>
+            <Show
+              when={mode() === "select"}
+              fallback={
+                <>
+                  <DialogTitlePrimitive class="sr-only">
+                    <T>Message actions</T>
+                  </DialogTitlePrimitive>
+                  <DialogDescriptionPrimitive class="sr-only">
+                    <T>Actions for this reply from Ditto.</T>
+                  </DialogDescriptionPrimitive>
+                  {/* An empty reply (or one hidden by content safety) has
+                      nothing to copy or select. Report stays: hidden output
+                      can still be the thing someone needs to flag. */}
+                  <Show when={hasText() || (props.canReport && props.onReport)}>
+                    <div class="message-action-sheet-list" role="group">
+                      <Show when={hasText()}>
+                        <Show
+                          when={props.canReply && props.onReply && isWritable()}
+                        >
+                          <button
+                            type="button"
+                            class="message-action-sheet-item"
+                            ref={(element: HTMLButtonElement) => {
+                              replyAction = element
+                            }}
+                            data-testid="message-action-sheet-reply"
+                            onClick={() => {
+                              triggerHaptic(HapticPattern.Light)
+                              track("conversation", {
+                                action: "reply",
+                                entry: "action_sheet",
+                              })
+                              close()
+                              requestAnimationFrame(() => props.onReply?.())
+                            }}
+                          >
+                            <Reply size={20} aria-hidden="true" />
+                            <span>
+                              <T>Reply</T>
+                            </span>
+                          </button>
+                        </Show>
+                        <button
+                          type="button"
+                          class="message-action-sheet-item"
+                          ref={(element: HTMLButtonElement) => {
+                            firstAction = element
+                          }}
+                          data-testid="message-action-sheet-copy"
+                          onClick={() => void copy()}
+                        >
+                          <Show
+                            when={copied()}
+                            fallback={<Copy size={20} aria-hidden="true" />}
+                          >
+                            <Check size={20} aria-hidden="true" />
+                          </Show>
+                          <span>
+                            <Show when={copied()} fallback={<T>Copy</T>}>
+                              <T>Copied</T>
+                            </Show>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          class="message-action-sheet-item"
+                          data-testid="message-action-sheet-select"
+                          onClick={() => {
+                            setMode("select")
+                            // The button that held focus is gone with the list.
+                            queueMicrotask(() => doneButton?.focus())
+                          }}
+                        >
+                          <TextSelect size={20} aria-hidden="true" />
+                          <span>
+                            <T>Select text</T>
+                          </span>
+                        </button>
+                      </Show>
+                      <Show when={props.canReport && props.onReport}>
+                        <button
+                          type="button"
+                          class="message-action-sheet-item"
+                          data-testid="message-action-sheet-report"
+                          onClick={() => {
+                            triggerHaptic(HapticPattern.Light)
+                            props.onReport?.()
+                          }}
+                        >
+                          <Flag size={20} aria-hidden="true" />
+                          <span>
+                            <T>Report response</T>
+                          </span>
+                        </button>
+                      </Show>
+                    </div>
+                  </Show>
+                  <Show when={props.children}>
+                    <div
+                      class="message-action-sheet-actions"
+                      data-testid="message-action-sheet-actions"
+                    >
+                      {props.children}
+                    </div>
+                  </Show>
+                </>
+              }
+            >
+              <div class="message-action-sheet-select-header">
+                <DialogTitlePrimitive class="message-action-sheet-select-title">
+                  <T>Select text</T>
+                </DialogTitlePrimitive>
+                <button
+                  type="button"
+                  ref={(element: HTMLButtonElement) => {
+                    doneButton = element
+                  }}
+                  class="message-action-sheet-done"
+                  data-testid="message-action-sheet-done"
+                  onClick={close}
+                >
+                  <T>Done</T>
+                </button>
+              </div>
+              <DialogDescriptionPrimitive class="sr-only">
+                <T>Touch and hold to select part of the reply.</T>
+              </DialogDescriptionPrimitive>
+              <div
+                class="message-action-sheet-select-body prose dark:prose-invert max-w-none"
+                data-testid="message-action-sheet-select-body"
+                tabindex="0"
+                aria-label={t(msg("Reply text"))}
+              >
+                <MarkdownRenderer>{props.text}</MarkdownRenderer>
+              </div>
+            </Show>
+          </EnclosingDialogContext>
         </DialogContentPrimitive>
       </DialogPortalPrimitive>
     </DialogRoot>

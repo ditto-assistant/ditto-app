@@ -33,6 +33,26 @@ import { handleMockAgentSkills } from "./mockAgentSkills"
 import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
+import {
+  createSimulatorComputerGrant,
+  dispatchSimulatorComputerLiveInput,
+  getSimulatorAllHosts,
+  getSimulatorComputerControl,
+  getSimulatorComputersList,
+  handBackSimulatorComputer,
+  listSimulatorAllComputerActions,
+  listSimulatorComputerActions,
+  listSimulatorComputerGrants,
+  mintSimulatorComputerLiveViewToken,
+  resumeSimulatorComputerControl,
+  revokeSimulatorComputerGrant,
+  revokeSimulatorLocalHost,
+  selectSimulatorComputer,
+  setSimulatorPrimaryComputer,
+  stopAllSimulatorComputers,
+  takeOverSimulatorComputer,
+  updateSimulatorLocalHost,
+} from "./mockComputersState"
 import { handleMockRecipes } from "./mockRecipes"
 import {
   simulatorReferralClaim,
@@ -46,15 +66,19 @@ import {
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
-import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+  markSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
+  awaitSimulatorLatency,
   beginSimulatorRequest,
   decodeSimulatorBody,
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
-  awaitSimulatorLatency,
   parseSimulatorResponseText,
   simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
@@ -80,6 +104,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { answeredByMockFetchLegacy, fetchWithDittoHeaders } from "./mockFetch"
+import { applySimulatorUploadFault } from "./simulatorUploadFaults"
 import {
   clearSimulatorProfileAvatar,
   getSimulatorProfileAvatarURL,
@@ -99,7 +124,11 @@ import {
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   setSimulatorCardFields,
+  listSimulatorMutedThreads,
+  listSimulatorThreadMuteAudit,
+  muteSimulatorThread,
   setSimulatorSessionMemorySaving,
+  unmuteSimulatorThread,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -121,6 +150,13 @@ import {
   simulatorTermsState,
 } from "./simulatorScenario"
 import { createSimulatorTerms, SIMULATOR_TERMS } from "./termsState"
+import {
+  isShareMemoryFriendScenario,
+  isShareMemoryScenario,
+  SHARE_MEMORY_FRIEND,
+  SHARE_MEMORY_OWNER,
+  shareMemorySharesToMe,
+} from "./scenarios/shareMemory"
 import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
@@ -146,6 +182,11 @@ import {
 } from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaGraph,
+  isDemoPersonaPair,
+} from "./demoMemoryPersona"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -738,13 +779,8 @@ type SimulatorFeatureFlag = {
 }
 
 const simulatorFeatureFlagSeedKeys = [
-  "apps",
   "memory_facts",
-  "companies",
-  "dedicated_graphs",
-  "graph_sharing",
   "space_shared_mcp",
-  "company_group_chat",
   "automation_recipes",
   "code_mode",
   "native_billing",
@@ -758,22 +794,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
-  "multi_harness",
-  "gen_ui",
-  // The durable notification inbox: the bell's server-backed feed, the
-  // dismiss/read endpoints, and the Settings → Notifications tab.
-  "notifications",
-  // Settings → Apps and the chat-app bots it lists. Seeded so the Apps tab
-  // renders its real content in the simulator instead of the
-  // "not enabled for this account" empty state.
-  "chat_connectors",
-  // Sending from the native connector chat view (composer). On here so the
-  // Telegram/Discord sim threads exercise the live composer; Slack still shows
-  // the read-only bar via its connection's capabilities.canSend=false.
-  "chat_connectors_send",
-  "slack",
   "discord",
-  "whatsapp",
   "google_messages",
   // Demo visitors are on Strong, below the company-creating plan; the
   // temporary creation allowlist lets them reach "Create company" anyway.
@@ -789,10 +810,13 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Desktop Video Studio (Settings → On this computer). Only Desktop builds
+  // render it; the simulator answers the flag so a fake Desktop bridge can.
+  "video_studio",
 ]
 
-let simulatorFeatureFlags: SimulatorFeatureFlag[] =
-  simulatorFeatureFlagSeedKeys.map((key, index) => ({
+let simulatorFeatureFlags: SimulatorFeatureFlag[] = [
+  ...simulatorFeatureFlagSeedKeys.map((key, index) => ({
     key,
     description: `Simulator rollout flag ${index + 1}`,
     enabled: true,
@@ -810,7 +834,17 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] =
             },
           ]
         : [],
-  }))
+  })),
+  {
+    key: "collapse_cross_agent_messages",
+    description:
+      "Collapse cross-agent mention handoff replies into a preview with an inline expand control",
+    enabled: false,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
+]
 
 // A populated notification inbox so the bell, the popover, the full surface
 // and the per-kind settings all render real content in the simulator rather
@@ -877,19 +911,13 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
 ]
 
 const resolvedSimulatorFeatures = () => ({
-  ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
-  ...(typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).has("groupmeQA")
-    ? {
-        groupme_integration: true,
-        groupme_history_sync: !new URLSearchParams(window.location.search).has(
-          "groupmeSyncPaused"
-        ),
-      }
-    : {}),
+  ...Object.fromEntries(
+    simulatorFeatureFlags.map((flag) => [flag.key, flag.enabled])
+  ),
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
+  mobile_egress_tunnel: false,
   ...simulatorFlagOverrides(),
 })
 
@@ -990,10 +1018,10 @@ export const simulatorUser = {
   lastName: "Rivera",
   username: "mayarivera",
   profileDescription:
-    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+    "Product designer using Ditto to keep research, decisions and design work connected.",
   profileLinks: [
     { title: "Website", url: "https://heyditto.ai" },
-    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+    { title: "Portfolio", url: "https://example.com/portfolio" },
   ],
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
@@ -1059,6 +1087,14 @@ const simulatorUsageBlocked = (): boolean =>
   new URLSearchParams(window.location.search).get("simUsage") === "blocked"
 
 let simulatorHandleClaimed = false
+
+// ?scenario=share-memory-friend plays Maya's friend Sam on the same mocks.
+if (isShareMemoryFriendScenario()) {
+  Object.assign(simulatorUser, SHARE_MEMORY_FRIEND, {
+    profileDescription: "",
+    profileLinks: [],
+  })
+}
 
 export const simulatorUserResponse = () => {
   const base = {
@@ -1245,6 +1281,13 @@ type SimulatorFriendship = {
 }
 
 let simulatorFriendshipIdCounter = 2
+// Friendship 2's other person: Sam, or Maya when the friend scenario plays
+// Sam (the current user is then Sam, so he can't be his own friend).
+const simulatorSecondFriend = toSimulatorFriendUser(
+  isShareMemoryFriendScenario()
+    ? SHARE_MEMORY_OWNER
+    : simulatorFriendDirectory[1]
+)
 let simulatorFriendships: SimulatorFriendship[] = [
   {
     id: 1,
@@ -1259,11 +1302,13 @@ let simulatorFriendships: SimulatorFriendship[] = [
   },
   {
     id: 2,
-    status: "pending",
+    // Accepted for the share-memory demo: the backend shares only with
+    // accepted friends.
+    status: isShareMemoryScenario() ? "accepted" : "pending",
     direction: "incoming",
-    requester: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    requester: simulatorSecondFriend,
     recipient: simulatorSelfFriendUser,
-    friend: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    friend: simulatorSecondFriend,
     friendEmail: null,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
@@ -1539,7 +1584,7 @@ const simulatorOpenRouterModels = [
   ...Array.from({ length: 32 }, (_, index) => ({
     id: `simulator/catalog-${index + 1}`,
     canonicalSlug: `simulator/catalog-${index + 1}`,
-    name: `Simulator Catalog ${index + 1}`,
+    name: `Open Model ${index + 1}`,
     created: 1760000000 - index,
     description: "Catalog-sized simulator entry for scroll stability coverage.",
     contextLength: 128000,
@@ -1929,21 +1974,37 @@ export const simulatorExternalMemories = [
 
 // Graphs Maya subscribes to (Settings > Knowledge graphs). routes/memory.ts
 // appends on subscribe and removes on unsubscribe.
-export const simulatorKGSubscriptions = [
-  {
-    id: 81,
-    subscriberUserId: SIMULATOR_USER_ID,
-    graphUserId: "sim-graph-owner",
-    graphUsername: "minos",
-    graphFirstName: "Minos",
-    graphLastName: "Tester",
-    graphTitle: "Research workspace",
-    graphDescription: "Simulator subscription",
-    graphEnabled: true,
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+export const simulatorKGSubscriptions = (
+  isShareMemoryScenario()
+    ? []
+    : [
+        {
+          id: 81,
+          subscriberUserId: SIMULATOR_USER_ID,
+          graphUserId: "sim-graph-owner",
+          graphUsername: "minos",
+          graphFirstName: "Minos",
+          graphLastName: "Tester",
+          graphTitle: "Research workspace",
+          graphDescription: "Simulator subscription",
+          graphEnabled: true,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ]
+) as Array<{
+  id: number
+  subscriberUserId: string
+  graphUserId: string
+  graphUsername: string
+  graphFirstName: string
+  graphLastName: string
+  graphTitle: string
+  graphDescription: string
+  graphEnabled: boolean
+  createdAt: string
+  updatedAt: string
+}>
 
 // Whole-graph insight report served by GET /insights/latest and an unscoped
 // POST /insights/generate.
@@ -2040,20 +2101,26 @@ export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
   },
 ]
 
-const simulatorSharesToMe = [
-  {
-    id: 91,
-    graphUserId: "sim-sharer",
-    kgId: "shared_graph",
-    graphUsername: "ariadne",
-    graphFirstName: "Ariadne",
-    graphLastName: "Tester",
-    graphTitle: "Shared research",
-    graphDescription: "Simulator invitation",
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+// The share-memory demo starts with only Sam's invitation from Maya (or, on
+// Maya's side, none).
+const simulatorSharesToMe = isShareMemoryScenario()
+  ? isShareMemoryFriendScenario()
+    ? shareMemorySharesToMe()
+    : []
+  : [
+      {
+        id: 91,
+        graphUserId: "sim-sharer",
+        kgId: "shared_graph",
+        graphUsername: "ariadne",
+        graphFirstName: "Ariadne",
+        graphLastName: "Tester",
+        graphTitle: "Shared research",
+        graphDescription: "Simulator invitation",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    ]
 const simulatorDismissedSharesToMe = new Set<string>()
 
 export const simulatorInsightReport = {
@@ -2301,8 +2368,8 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
       {
         id: "sim-connection-slack",
         provider: "slack",
-        name: "omniaura",
-        displayName: "Omni Aura",
+        name: "riverastudio",
+        displayName: "Rivera Studio",
         // Seeded in the NEEDS-ATTENTION state so the notification path has
         // something to render; Settings -> Apps shows the matching label.
         status: "error",
@@ -2357,6 +2424,14 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
         },
       },
     ]
+// workflow-questions (the demo video account): every app is healthy, so the
+// bell holds only what the video is about.
+if (largeSpaceAccountScenario() === "workflow-questions")
+  simulatorConnections = simulatorConnections.map((connection) => ({
+    ...connection,
+    status: connection.status === "error" ? "active" : connection.status,
+    lastError: "",
+  }))
 
 if (
   typeof window !== "undefined" &&
@@ -2523,9 +2598,19 @@ const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
 const SIMULATOR_BACKFILL_STEP = 500
 
 const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
+const simulatorDiscordPinnedChannels = new Map<
+  string,
+  { servers: Record<string, string[]>; updatedAt: string | null }
+>()
+const simulatorDiscordServerOrder = new Map<
+  string,
+  { serverOrder: string[]; updatedAt: string | null }
+>()
 
 export function resetSimulatorGraphEncryption() {
   simulatorGraphEncryption.clear()
+  simulatorDiscordPinnedChannels.clear()
+  simulatorDiscordServerOrder.clear()
 }
 
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
@@ -2612,6 +2697,119 @@ const simulatorEncryptionProblem = (
     code,
   },
 })
+
+// "Talk to this agent" conversations, one per agent, kept for the page's life.
+type SimulatorPeerParty = {
+  handle: string
+  address: string
+  name: string
+  kind: string
+}
+type SimulatorPeerTalkParties = {
+  key: string
+  me: SimulatorPeerParty
+  agent: SimulatorPeerParty
+}
+type SimulatorPeerTalkMessage = {
+  message_id: string
+  thread_id: string
+  direction: "sent" | "received"
+  status: string
+  body: string
+  sent_at: string
+  from: SimulatorPeerParty
+  to: SimulatorPeerParty
+  fee_credits: number
+}
+const simulatorPeerTalkThreads = new Map<string, SimulatorPeerTalkMessage[]>()
+
+function simulatorPeerTalkParties(
+  username: string,
+  address: string
+): SimulatorPeerTalkParties {
+  return {
+    key: `${username}/${address}`,
+    me: {
+      handle: `@${simulatorUser.username}`,
+      address: "app",
+      name: `${simulatorUser.firstName} ${simulatorUser.lastName}`,
+      kind: "person",
+    },
+    agent: {
+      handle: `@${username}`,
+      address,
+      name: "Trip planner",
+      kind: "agent",
+    },
+  }
+}
+
+function simulatorPeerTalkMessages(
+  party: SimulatorPeerTalkParties
+): SimulatorPeerTalkMessage[] {
+  let thread = simulatorPeerTalkThreads.get(party.key)
+  if (!thread) {
+    const started = Date.now() - 10 * 60 * 1000
+    const row = (
+      index: number,
+      direction: "sent" | "received",
+      body: string
+    ): SimulatorPeerTalkMessage => ({
+      message_id: `peer-${party.key}-${index}`,
+      thread_id: `peer-thread-${party.key}`,
+      direction,
+      status: direction === "sent" ? "answered" : "delivered",
+      body,
+      sent_at: new Date(started + index * 60 * 1000).toISOString(),
+      from: direction === "sent" ? party.me : party.agent,
+      to: direction === "sent" ? party.agent : party.me,
+      fee_credits: 0,
+    })
+    thread = [
+      row(0, "sent", "Any ideas for a rainy weekend in Lisbon?"),
+      row(
+        1,
+        "received",
+        "Rain on Saturday, clearing Sunday. Try this:\n\n- **Saturday:** the tile museum, then a long lunch in Alfama\n- **Sunday:** the tram to Belém once it dries out\n\nWant train times to Sintra too?"
+      ),
+    ]
+    simulatorPeerTalkThreads.set(party.key, thread)
+  }
+  return thread
+}
+
+function simulatorPeerTalkSend(
+  party: SimulatorPeerTalkParties,
+  body: string
+): SimulatorPeerTalkMessage {
+  const thread = simulatorPeerTalkMessages(party)
+  const sent: SimulatorPeerTalkMessage = {
+    message_id: `peer-${party.key}-${thread.length}`,
+    thread_id: `peer-thread-${party.key}`,
+    direction: "sent",
+    status: "agent_answering",
+    body,
+    sent_at: new Date().toISOString(),
+    from: party.me,
+    to: party.agent,
+    fee_credits: 0,
+  }
+  thread.push(sent)
+  setTimeout(() => {
+    sent.status = "answered"
+    thread.push({
+      ...sent,
+      message_id: `peer-${party.key}-${thread.length}`,
+      direction: "received",
+      status: "delivered",
+      body: "Got it. I'll keep that in mind for the plan.",
+      sent_at: new Date().toISOString(),
+      from: party.agent,
+      to: party.me,
+    })
+  }, 4000)
+  return sent
+}
 
 const handleSimulatorRequest = (
   path: string,
@@ -3250,11 +3448,116 @@ const handleSimulatorRequest = (
       body: { deleted: true },
     }
   }
+  // Every app boot reports its browser environment. Answered here so the
+  // simulator never sends it to the real API, and so a recorder that blocks
+  // external hosts does not leave it in flight (sim ready() would time out).
+  if (method === "PUT" && path === "/api/v5/desktop/egress/environment") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
   if (method === "GET" && path === "/api/v5/desktop/security-keys/status") {
     return {
       handled: true,
       status: 200,
       body: { connected: false, supported: false },
+    }
+  }
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/tool-approvals/sim-long-t3-")
+  ) {
+    const approvalId = decodeURIComponent(
+      path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
+    )
+    const longMessage =
+      "Fix a layout bug in the chat approval cards when a T3 thread launch card contains a very long message or a large JSON arguments block. Reproduce the issue at desktop, tablet, and mobile viewports with a realistic long prompt and unbroken identifiers such as https://github.com/ditto-assistant/ditto-app/blob/main/src/components/chat-message/ToolApprovalCard.tsx?ref=68491e9b6103abcdef0123456789abcdef0123456789abcdef0123456789 and ensure the card stays bounded inside the chat column.\n\n" +
+      "Detailed checklist: ".repeat(35) +
+      "verify_no_single_character_column_collapse_and_keep_composer_and_jump_to_latest_anchored_in_place."
+    const longArgs = {
+      message: longMessage,
+      workspaceStrategy: {
+        mode: "worktree",
+        baseBranch: "origin/main",
+        startFromOrigin: true,
+        branchName:
+          "task/fix-chat-approval-card-layout-overflow-very-long-branch-name-20261202",
+        worktreePath:
+          "/Users/peyton/.t3/worktrees/heyditto-stack/t3-504641c5-62ab98ec3b9d0e26/workspaces/approval-card-layout",
+      },
+      projectId: "proj_t3_0123456789abcdef0123456789abcdef0123456789abcdef",
+      target: {
+        environmentId: "env_macbook_pro_m4_max_primary",
+        model: "gemini-4-neon",
+        options: {
+          reasoningEffort: "high",
+          tools: [
+            "read_file",
+            "edit_file",
+            "run_command",
+            "delegate_task",
+            "pull_request_create",
+          ],
+        },
+      },
+    }
+    if (approvalId === "sim-long-t3-launch-pending") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: approvalId,
+          status: "pending",
+          toolName: "mcp__t3-code__t3_thread_launch",
+          toolTitle:
+            "Launch T3 Code thread. https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_unbroken_identifier_for_layout_check",
+          arguments: longArgs,
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        },
+      }
+    }
+    if (approvalId === "sim-long-t3-launch-standing") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: approvalId,
+          status: "failed",
+          toolName: "mcp__t3-code__t3_thread_launch",
+          toolTitle: "Launch T3 Code thread (with standing bar)",
+          arguments: longArgs,
+          error:
+            "Upstream MCP timeout while calling https://t3.omniaura.internal/api/v1/threads/launch/0123456789abcdef0123456789abcdef",
+          standingApproval: {
+            eligible: true,
+            active: false,
+            actionLabel: "Launch T3 Code thread",
+            targetLabel: "heyditto-stack",
+            destructive: false,
+            outbound: false,
+          },
+        },
+      }
+    }
+    if (approvalId === "sim-long-t3-launch-decided") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: approvalId,
+          status: "applied",
+          toolName: "mcp__t3-code__t3_thread_launch",
+          toolTitle:
+            "Launch T3 Code thread. https://assistant.heyditto.ai/threads/decided_long_unbroken_identifier_for_layout_check",
+          arguments: longArgs,
+          standingApproval: {
+            eligible: true,
+            active: false,
+            actionLabel: "Launch T3 Code thread",
+            targetLabel: "heyditto-stack",
+            destructive: false,
+            outbound: false,
+          },
+        },
+      }
     }
   }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
@@ -3814,6 +4117,8 @@ const handleSimulatorRequest = (
   // Friend shares (owner side) live in routes/memory.ts so a share or revoke
   // shows up in the next list read.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/subscribers/.test(path)) {
+    // Nobody follows either Space yet in the share-memory demo.
+    if (isShareMemoryScenario()) return { handled: true, status: 200, body: [] }
     return {
       handled: true,
       status: 200,
@@ -4652,6 +4957,61 @@ const handleSimulatorRequest = (
       body: createSimulatorWalletChallenge({ address, cryptoType, purpose }),
     }
   }
+  // "Talk to this agent" (/talk/@username/<address>): one published agent
+  // with a short conversation. A send is answered a few seconds later, so the
+  // answering state and the poll that ends it are both visible.
+  {
+    const peerMatch = path.match(
+      /^\/api\/v5\/peer\/agents\/([^/?]+)\/([^/?]+)(\/messages)?(?:\?|$)/
+    )
+    if (peerMatch) {
+      const username = decodeURIComponent(peerMatch[1])
+      const address = decodeURIComponent(peerMatch[2])
+      const party = simulatorPeerTalkParties(username, address)
+      if (method === "GET" && !peerMatch[3]) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            agent: {
+              handle: party.agent.handle,
+              username,
+              address,
+              name: party.agent.name,
+              description:
+                "Plans weekend trips around the weather, trains and your budget.",
+              own: false,
+              price: {
+                fee_credits: 0,
+                fee_usd: "",
+                fee_label: "Free",
+                via: "public",
+              },
+              turn_deposit: {
+                fee_credits: 50_000_000,
+                fee_usd: "0.05",
+                fee_label: "50,000,000 credits (≈ $0.05)",
+              },
+              shared_note: "Only public travel plans and saved itineraries.",
+            },
+          },
+        }
+      }
+      if (method === "GET" && peerMatch[3]) {
+        return {
+          handled: true,
+          status: 200,
+          body: { messages: simulatorPeerTalkMessages(party) },
+        }
+      }
+      if (method === "POST" && peerMatch[3]) {
+        const body = (options.body ?? {}) as { body?: string }
+        const sent = simulatorPeerTalkSend(party, body.body ?? "")
+        return { handled: true, status: 200, body: { message: sent } }
+      }
+    }
+  }
+
   // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
   // and the public code lookup.
   if (method === "GET" && path === "/api/v5/referrals/me") {
@@ -4972,11 +5332,119 @@ const handleSimulatorRequest = (
         body: { error: "Connected chat not found" },
       }
     }
+    if (saved.mutedConflict) {
+      return {
+        handled: true,
+        status: 409,
+        body: { error: "Unmute this thread before enabling memory saving" },
+      }
+    }
     return {
       handled: true,
       status: 200,
-      body: { sessionId, ...saved },
+      body: {
+        sessionId,
+        memorySaving: saved.memorySaving,
+        catchUpQueued: saved.catchUpQueued,
+      },
       delayMs: 250,
+    }
+  }
+  const mutedThreadsAuditMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads\/audit(?:\?|$)/
+  )
+  if (method === "GET" && mutedThreadsAuditMatch) {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const entries = listSimulatorThreadMuteAudit({
+      sessionId: query.get("session_id") ?? undefined,
+      limit: Number(query.get("limit") ?? "50") || 50,
+    })
+    return {
+      handled: true,
+      status: 200,
+      body: { entries },
+    }
+  }
+  const mutedThreadsDeleteMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "DELETE" && mutedThreadsDeleteMatch) {
+    const sessionId = decodeURIComponent(mutedThreadsDeleteMatch[1])
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const result = unmuteSimulatorThread(
+      sessionId,
+      query.get("reason") ?? undefined
+    )
+    if (!result) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Muted thread not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: result,
+    }
+  }
+  const mutedThreadsListMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/muted-threads(?:\?|$)/
+  )
+  if (mutedThreadsListMatch && method === "GET") {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const mutedThreads = listSimulatorMutedThreads({
+      source: query.get("source") ?? undefined,
+      includeExpired: query.get("include_expired") === "true",
+    })
+    return {
+      handled: true,
+      status: 200,
+      body: { mutedThreads },
+    }
+  }
+  if (mutedThreadsListMatch && method === "POST") {
+    let body: Record<string, unknown> = {}
+    try {
+      const rawBody: unknown =
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body
+      if (rawBody !== null && typeof rawBody === "object") {
+        body = rawBody as Record<string, unknown>
+      }
+    } catch {
+      // handled below
+    }
+    const result = muteSimulatorThread({
+      sessionId:
+        typeof body.sessionId === "string" ? body.sessionId : undefined,
+      source: typeof body.source === "string" ? body.source : undefined,
+      sourceThreadId:
+        typeof body.sourceThreadId === "string"
+          ? body.sourceThreadId
+          : undefined,
+      scope: body.scope === "until_time" ? "until_time" : "until_revoked",
+      mutedUntil:
+        typeof body.mutedUntil === "string" ? body.mutedUntil : undefined,
+      durationMinutes:
+        typeof body.durationMinutes === "number"
+          ? body.durationMinutes
+          : undefined,
+      label: typeof body.label === "string" ? body.label : undefined,
+      reason: typeof body.reason === "string" ? body.reason : undefined,
+    })
+    if (!result) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "invalid mute scope or expiry" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: result,
     }
   }
   // --- Per-message operations: react, edit, delete, and the mention roster ---
@@ -5467,6 +5935,64 @@ const handleSimulatorRequest = (
   }
 
   if (path.startsWith("/api/v5/key-storage")) {
+    // Saving, updating and deleting keys change the stored list for the rest
+    // of the page, so provider cards read what the UI just did. The key itself
+    // is never kept, only a hint, as the backend does.
+    const indexOf = (provider: string, label?: string) =>
+      simulatorKeyStorage.findIndex(
+        (stored) =>
+          stored.provider === provider &&
+          ("label" in stored ? stored.label : "") === (label ?? "")
+      )
+    const body = (options.body ?? {}) as {
+      keys?: Array<{
+        provider: string
+        label?: string
+        key?: string
+        enabled?: boolean
+        keyType?: string
+      }>
+      providers?: string[]
+    }
+    if (method === "PUT") {
+      for (const key of body.keys ?? []) {
+        // An empty key is not a key: the backend rejects it, so never report
+        // it as configured.
+        if (!key.key?.trim()) continue
+        const at = indexOf(key.provider, key.label)
+        const previous = at >= 0 ? simulatorKeyStorage[at] : undefined
+        const entry = {
+          configured: true,
+          provider: key.provider,
+          label: key.label ?? "",
+          enabled: key.enabled ?? true,
+          keyHint:
+            key.key.length > 10
+              ? `${key.key.slice(0, 6)}...${key.key.slice(-4)}`
+              : "...",
+          keyType: key.keyType ?? previous?.keyType ?? "bearer",
+        }
+        if (at >= 0) simulatorKeyStorage.splice(at, 1, entry)
+        else simulatorKeyStorage.push(entry)
+      }
+    } else if (method === "PATCH") {
+      for (const key of body.keys ?? []) {
+        const at = indexOf(key.provider, key.label)
+        if (at < 0) continue
+        const stored = simulatorKeyStorage[at]
+        if (key.enabled !== undefined) stored.enabled = key.enabled
+        if (key.keyType !== undefined) stored.keyType = key.keyType
+      }
+    } else if (method === "DELETE") {
+      const refs = [
+        ...(body.providers ?? []).map((provider) => ({ provider })),
+        ...(body.keys ?? []),
+      ] as Array<{ provider: string; label?: string }>
+      for (const ref of refs) {
+        const at = indexOf(ref.provider, ref.label)
+        if (at >= 0) simulatorKeyStorage.splice(at, 1)
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -5813,39 +6339,310 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/hosts/enrollments" && method === "GET") {
+    return {
+      handled: true,
+      status: 200,
+      body: { enrollments: [] },
+    }
+  }
+
+  if (path === "/api/v5/hosts/enrollments/approve-code" && method === "POST") {
+    return {
+      handled: true,
+      status: 404,
+      body: {
+        code: "enrollment_not_found",
+        message: "No matching code in simulator.",
+      },
+    }
+  }
+
+  if (
+    /^\/api\/v5\/hosts\/enrollments\/[^/]+\/(?:approve|deny)$/.test(path) &&
+    method === "POST"
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        enrollment: {
+          id: path.split("/")[5] || "sim-enrollment-1",
+          status: path.endsWith("/deny") ? "denied" : "approved",
+          deviceName: "Peyton's MacBook Pro",
+          platform: "darwin",
+          keyAlg: "p256",
+          keyFingerprint:
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          requestedAt: simulatorTimestamp,
+          expiresAt: simulatorTimestamp,
+          decidedAt: simulatorTimestamp,
+        },
+      },
+    }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/computers(?:\?|$)/.test(path)) {
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const threadId = parsedUrl.searchParams.get("threadId") || "main"
+    const kgId = parsedUrl.searchParams.get("kgId") || ""
+    return {
+      handled: true,
+      status: 200,
+      body: getSimulatorComputersList(threadId, kgId),
+    }
+  }
+
+  if (path === "/api/v5/computers/selection" && method === "PUT") {
+    const body = (options.body ?? {}) as {
+      threadId?: string
+      kgId?: string
+      computerId?: string
+    }
+    const res = selectSimulatorComputer(
+      body.threadId || "main",
+      body.kgId || "",
+      body.computerId || ""
+    )
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (path === "/api/v5/computers/primary" && method === "PUT") {
+    const body = (options.body ?? {}) as { computerId?: string }
+    const res = setSimulatorPrimaryComputer(body.computerId || "")
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/computers\/actions(?:\?|$)/.test(path)) {
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const limitParam = parsedUrl.searchParams.get("limit")
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : undefined
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorAllComputerActions({
+        threadId: parsedUrl.searchParams.get("threadId") || undefined,
+        computerId: parsedUrl.searchParams.get("computerId") || undefined,
+        before: parsedUrl.searchParams.get("before") || undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      }),
+    }
+  }
+
+  if (path === "/api/v5/computers/stop-all" && method === "POST") {
+    return {
+      handled: true,
+      status: 200,
+      body: stopAllSimulatorComputers(),
+    }
+  }
+
+  const computerGrantsMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/grants$/
+  )
+  if (computerGrantsMatch) {
+    const computerId = decodeURIComponent(computerGrantsMatch[1] || "")
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: listSimulatorComputerGrants(computerId),
+      }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        maxActionClass?: "observe" | "act"
+        appName?: string
+        appBundleId?: string
+        origin?: string
+        durationMinutes?: number
+      }
+      return {
+        handled: true,
+        status: 201,
+        body: createSimulatorComputerGrant(computerId, body),
+      }
+    }
+  }
+
+  const revokeGrantMatch = path.match(/^\/api\/v5\/computers\/grants\/([^/]+)$/)
+  if (revokeGrantMatch && method === "DELETE") {
+    const grantId = decodeURIComponent(revokeGrantMatch[1] || "")
+    const res = revokeSimulatorComputerGrant(grantId)
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_grant_not_found", message: "Grant not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerActionsMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/actions(?:\?|$)/
+  )
+  if (computerActionsMatch && method === "GET") {
+    const computerId = decodeURIComponent(computerActionsMatch[1] || "")
+    const parsedUrl = new URL(path, "http://simulator.local")
+    const limitParam = parsedUrl.searchParams.get("limit")
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : undefined
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorComputerActions(computerId, {
+        before: parsedUrl.searchParams.get("before") || undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      }),
+    }
+  }
+
+  const computerLiveTokenMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/token$/
+  )
+  if (computerLiveTokenMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerLiveTokenMatch[1] || "")
+    const body = (options.body ?? {}) as { viewerSessionId?: string }
+    const res = mintSimulatorComputerLiveViewToken(
+      computerId,
+      body.viewerSessionId || "sim-viewer"
+    )
+    if (!res) {
+      return {
+        handled: true,
+        status: 404,
+        body: { code: "computer_not_found", message: "Computer not found." },
+      }
+    }
+    return { handled: true, status: 200, body: res }
+  }
+
+  const computerControlMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/control(?:\/(take-over|hand-back|resume))?$/
+  )
+  if (computerControlMatch) {
+    const computerId = decodeURIComponent(computerControlMatch[1] || "")
+    const action = computerControlMatch[2] || ""
+    if (!action && method === "GET") {
+      const res = getSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "take-over" && method === "POST") {
+      const res = takeOverSimulatorComputer(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "hand-back" && method === "POST") {
+      const body = (options.body ?? {}) as { note?: string }
+      const res = handBackSimulatorComputer(computerId, body.note)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+    if (action === "resume" && method === "POST") {
+      const res = resumeSimulatorComputerControl(computerId)
+      if (!res) {
+        return {
+          handled: true,
+          status: 404,
+          body: { code: "computer_not_found", message: "Computer not found." },
+        }
+      }
+      return { handled: true, status: 200, body: res }
+    }
+  }
+
+  const computerInputMatch = path.match(
+    /^\/api\/v5\/computers\/([^/]+)\/live-view\/input$/
+  )
+  if (computerInputMatch && method === "POST") {
+    const computerId = decodeURIComponent(computerInputMatch[1] || "")
+    const res = dispatchSimulatorComputerLiveInput(computerId)
+    return {
+      handled: true,
+      status: res.status,
+      body: res.body,
+    }
+  }
+
+  if (/^\/api\/v5\/hosts\/[^/]+$/.test(path) && method === "PATCH") {
+    const id = path.split("/").pop() || ""
+    const body = (options.body ?? {}) as {
+      displayName?: string
+      computerEnabled?: boolean
+      strictApprovalMode?: boolean
+      auditScreenshotsEnabled?: boolean
+    }
+    const updated = updateSimulatorLocalHost(id, body)
+    if (!updated) {
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "computer_not_found",
+          message: "That computer is not available on your account.",
+        },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { host: updated },
+    }
+  }
+
+  if (/^\/api\/v5\/hosts\/[^/]+\/revoke$/.test(path) && method === "POST") {
+    const id = path.split("/")[4] || ""
+    const revoked = revokeSimulatorLocalHost(id)
+    if (!revoked) {
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "computer_not_found",
+          message: "That computer is not available on your account.",
+        },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { host: revoked },
+    }
+  }
+
   if (path === "/api/v5/hosts") {
     return {
       handled: true,
       status: 200,
       body: {
-        hosts: [
-          {
-            id: "sim-host-laptop",
-            name: "Peyton's MacBook Pro",
-            kind: "cli",
-            platform: "darwin",
-            online: true,
-            lastSeenAt: simulatorTimestamp,
-            sessions: [
-              {
-                threadId: "external:inference-sim-named",
-                harness: "claude-code",
-                cwd: "~/code/ditto/ditto-app",
-                mode: "tui",
-                status: "idle",
-              },
-            ],
-          },
-          {
-            id: "sim-host-mini",
-            name: "Mac mini",
-            kind: "desktop",
-            platform: "darwin",
-            online: false,
-            lastSeenAt: "2026-04-29T21:10:00.000Z",
-            sessions: [],
-          },
-        ],
+        hosts: getSimulatorAllHosts(),
       },
     }
   }
@@ -6481,9 +7278,9 @@ const handleSimulatorRequest = (
           {
             id: "sim-gmail",
             status: "ACTIVE",
-            alias: "peyton@example.com",
+            alias: "maya@example.com",
             label: "Personal",
-            identity: { email: "peyton@example.com", name: "Peyton" },
+            identity: { email: "maya@example.com", name: "Maya Rivera" },
           },
         ],
         connectionStatus: "connected",
@@ -7007,6 +7804,12 @@ const handleSimulatorRequest = (
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
+    if (demoMemoryPersonaActive() && !largeGraph)
+      return {
+        handled: true,
+        status: 200,
+        body: demoPersonaGraph(params, isSimulatorPairDeleted),
+      }
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
@@ -7174,6 +7977,67 @@ const handleSimulatorRequest = (
     }
   }
 
+  const discordPinnedMatch = path.match(
+    /^\/api\/v3\/users\/([^/]+)\/app-preferences\/discord-pinned-channels/
+  )
+  if (discordPinnedMatch) {
+    const uid =
+      String(options.headers?.["x-simulator-uid"] ?? "").trim() ||
+      decodeURIComponent(discordPinnedMatch[1] ?? "simulator")
+    if (method === "PUT") {
+      const body = (options.body ?? {}) as {
+        servers?: Record<string, string[]>
+      }
+      const next = {
+        servers:
+          body.servers && typeof body.servers === "object" ? body.servers : {},
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorDiscordPinnedChannels.set(uid, next)
+      return { handled: true, status: 200, body: next }
+    }
+    const existing = simulatorDiscordPinnedChannels.get(uid) ?? {
+      servers: {},
+      updatedAt: null,
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: existing,
+    }
+  }
+
+  const discordServerOrderMatch = path.match(
+    /^\/api\/v3\/users\/([^/]+)\/app-preferences\/discord-server-order/
+  )
+  if (discordServerOrderMatch) {
+    const uid =
+      String(options.headers?.["x-simulator-uid"] ?? "").trim() ||
+      decodeURIComponent(discordServerOrderMatch[1] ?? "simulator")
+    if (method === "PUT") {
+      const body = (options.body ?? {}) as {
+        serverOrder?: string[]
+      }
+      const next = {
+        serverOrder: Array.isArray(body.serverOrder)
+          ? body.serverOrder.filter((v): v is string => typeof v === "string")
+          : [],
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorDiscordServerOrder.set(uid, next)
+      return { handled: true, status: 200, body: next }
+    }
+    const existing = simulatorDiscordServerOrder.get(uid) ?? {
+      serverOrder: [],
+      updatedAt: null,
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: existing,
+    }
+  }
+
   const sessionMutationMatch = path.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/?]+))?(?:\?|$)/
   )
@@ -7269,7 +8133,11 @@ const handleSimulatorRequest = (
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
-    const deleted = deleteSimulatorConversation(pairID)
+    // The `?demo` persona's memories live outside the chat sessions.
+    const personaPair =
+      isDemoPersonaPair(pairID) && !isSimulatorPairDeleted(pairID)
+    if (personaPair) markSimulatorPairDeleted(pairID)
+    const deleted = deleteSimulatorConversation(pairID) || personaPair
     return {
       handled: true,
       status: 200,
@@ -8625,6 +9493,17 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     // Under the benchmark transport the answer is built after the request's
     // latency, as a server's is (DITTO-3065); a no-op without simWire.
     await awaitSimulatorLatency(record, options.signal)
+    const uploadFault = await applySimulatorUploadFault(
+      new URL(requestPath, "https://simulator.local").pathname,
+      options.method ?? "GET",
+      options.body,
+      options.signal
+    )
+    if (uploadFault) {
+      await finishSimulatorRequest(record, options.signal)
+      const bodyText = await uploadFault.text()
+      return { err: parseDittoErrorResponse(uploadFault, bodyText) }
+    }
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).

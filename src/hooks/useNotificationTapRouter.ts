@@ -4,21 +4,25 @@ import {
   openWorkflowTarget,
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
   ingestSocketNotification,
   markNotificationSeen,
+  toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   type RequestedThread,
   requestFileSuggestionReview,
   requestFriends,
+  requestLocalComputerLiveView,
   requestThread,
 } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
@@ -89,6 +93,7 @@ export function parseNotification(
 export function useNotificationTapRouter() {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const [pendingJobTarget, setPendingJobTarget] = createSignal<{
     jobId: string
@@ -252,6 +257,62 @@ export function useNotificationTapRouter() {
 
     const data = notificationData(dataValue)
     const kind = dataString(data, "kind", "type", "notificationType")
+    const resourceType = dataString(data, "resourceType", "resource_type")
+    if (
+      kind === "tool_approval_requested" ||
+      resourceType === "tool_approval"
+    ) {
+      const computerId = dataString(data, "computerId", "computer_id")
+      if (localComputersEnabled() && computerId.startsWith("host:")) {
+        const parseCoord = (value: unknown): number | undefined => {
+          if (value === null || value === undefined) return undefined
+          if (typeof value === "string" && value.trim() === "") return undefined
+          const n = Number(value)
+          return Number.isFinite(n) ? n : undefined
+        }
+        const parsedX = parseCoord(data.targetX ?? data.target_x)
+        const parsedY = parseCoord(data.targetY ?? data.target_y)
+        const parsedW = parseCoord(
+          data.targetFrameWidth ?? data.target_frame_width
+        )
+        const parsedH = parseCoord(
+          data.targetFrameHeight ?? data.target_frame_height
+        )
+        const targetLabel = dataString(
+          data,
+          "targetLabel",
+          "target_label",
+          "targetApp",
+          "target_app"
+        )
+        const approvalId = dataString(
+          data,
+          "approvalId",
+          "approval_id",
+          "resourceId",
+          "resource_id"
+        )
+        const hasCoords = parsedX !== undefined && parsedY !== undefined
+        requestLocalComputerLiveView({
+          computerId,
+          computerName:
+            dataString(data, "computerName", "computer_name") || undefined,
+          focusTarget:
+            hasCoords || targetLabel || approvalId
+              ? {
+                  x: hasCoords ? parsedX : undefined,
+                  y: hasCoords ? parsedY : undefined,
+                  frameWidth: parsedW,
+                  frameHeight: parsedH,
+                  label: targetLabel || undefined,
+                  approvalId: approvalId || undefined,
+                }
+              : undefined,
+        })
+      }
+      toggleNotificationsPopover(true)
+      return true
+    }
     const agentID = dataString(data, "agentId", "agent_id")
     if (kind === "turn_completed" && agentID) {
       routeToThread({

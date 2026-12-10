@@ -25,7 +25,9 @@ import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
 import {
   cancelPrompt,
+  type MentionChain,
   type PromptV2Content,
+  type RespondingAgent,
   TokenUsage,
   ToolCallInfo,
 } from "@/api/LLM"
@@ -52,6 +54,8 @@ import {
 } from "@/lib/spaceTools"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
+import { isRequestCancelledError } from "@/lib/errors"
+import { hydrateChatCardStates } from "@/lib/chatCardState"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
@@ -337,6 +341,8 @@ interface SessionStreamState {
     | "system_notification"
     | "background_task"
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingGraphID: string
@@ -412,6 +418,10 @@ export interface StreamingAssistant {
   streamingArgs: Accessor<Map<string, string>>
   /** Provenance of a remote turn (a Router-recorded turn's inference context). */
   sourceContext?: string
+  /** Server-resolved agent answering this turn when an @mention stepped in. */
+  respondingAgent?: RespondingAgent
+  /** Server-resolved agent-to-agent mention hop metadata. */
+  mentionChain?: MentionChain
   /** A `remote-*` slot this device's own command send started. */
   localSend?: boolean
   /** The server finished this turn; the slot only bridges until its durable
@@ -430,6 +440,8 @@ export interface RemoteStreamIdentity {
   streamID?: string
   turnID?: string
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
 }
 
 export interface ConversationFeedScope {
@@ -532,6 +544,17 @@ interface ConversationContextType {
     graphID: string,
     clientMessageID: string
   ) => void
+  /**
+   * Rename an unacknowledged `sending-<clientMessageID>` row to `remote-<turnID>`
+   * in place when a `stream.start` frame arrives before the command ack, so the
+   * first-send reply renders immediately on the first streaming token.
+   */
+  adoptSendingCommandMessage: (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string,
+    turnID: string
+  ) => boolean
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
   approvePendingModerationResponse: (responseChunk: string) => void
@@ -751,6 +774,19 @@ interface ConversationContextType {
     sessionId: string | null,
     graphID: string,
     turnID: string
+  ) => void
+  /**
+   * The durable queue row says turn `turnID` saved pair `pairID`
+   * (`metadata.resultPairID`). Rename that turn's `remote-<turnID>` row to the
+   * pair, as `pair.created`/`stream.done` would have, so a device that missed
+   * those frames (backgrounded through an approval pause, reconnect with
+   * `resume.miss`) does not keep the sent message pinned as the newest row.
+   */
+  adoptQueuedTurnPair: (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string,
+    pairID: string
   ) => void
   /**
    * Forget a command turn's `remote-<turnID>` row, e.g. when its failed turn
@@ -1218,7 +1254,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     setStreamingStore((state) => {
       const slot = state.bySession[key]
-      if (slot) fn(slot)
+      if (!slot) return
+      if (identity?.respondingAgent) {
+        slot.respondingAgent = identity.respondingAgent
+      }
+      if (identity?.mentionChain) {
+        slot.mentionChain = identity.mentionChain
+      }
+      fn(slot)
     })
   }
 
@@ -1394,8 +1437,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    const ownerGraphID = ownerKey[2] ?? ""
+    const ownerSessionID = ownerKey[3] ?? "main"
+    const queueTurnID = current.queueTurnID
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    if (pendingMessageID?.startsWith("remote-")) {
+      discardCommandRow(
+        ownerSessionID,
+        ownerGraphID,
+        pendingMessageID,
+        ownerKey
+      )
+    }
+    if (queueTurnID) {
+      discardCommandMessage(ownerSessionID, ownerGraphID, queueTurnID, ownerKey)
+    }
     refreshOtherConversationViews(ownerKey)
   }
 
@@ -1416,6 +1473,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       sourceContext: slot.sourceContext,
       messageOrigin: slot.messageOrigin,
       messageContext: slot.messageContext,
+      respondingAgent: slot.respondingAgent,
+      mentionChain: slot.mentionChain,
       localSend: slot.localSend,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
@@ -1774,6 +1833,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         signal,
       })
       signal?.throwIfAborted()
+      hydrateChatCardStates(queryClient, uid, page.cardStates)
       for (const item of page.items) {
         if (!seen.has(item.id)) {
           result.items.push(item)
@@ -2457,6 +2517,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       sourceContext: slot.sourceContext,
       messageOrigin: slot.messageOrigin,
       messageContext: slot.messageContext,
+      respondingAgent: slot.respondingAgent,
+      mentionChain: slot.mentionChain,
       input: slot.pendingInput,
       output: [],
       timestamp: new Date(slot.startedAt),
@@ -2576,18 +2638,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let olderPageInFlight: { cancelled: boolean } | undefined
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = async (throwOnError = false): Promise<boolean> => {
+    const scopeKey = currentConversationScopeKey()
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
     if (checkHasUnrevealedPages()) {
       // Revealing a cached older page prepends rows at the visual top; in
       // the column-reverse feed they land beyond the scroll origin, so the
       // reader's position needs no restore.
       const pages =
-        queryClient.getQueryData<InfiniteData<ConversationResponse>>(
-          conversationKeys.list(
-            user()?.uid ?? "",
-            activeConversationGraphID(),
-            currentConversationSessionId()
-          )
-        )?.pages ?? []
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+          ?.pages ?? []
       if (pages.length === 0) return false
       let next = visiblePageCount()
       while (next < pages.length && pages[next].items.length === 0) next += 1
@@ -2612,13 +2675,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (allEmpty) {
       setVisiblePageCount(1)
       await queryClient.resetQueries({
-        queryKey: conversationKeys.list(
-          user()?.uid ?? "",
-          activeConversationGraphID(),
-          activeThreadId() ?? "main"
-        ),
+        queryKey,
       })
       return true
+    }
+
+    const pagesBefore =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+        ?.pages.length ?? 0
+    const restoreVisiblePageCount = () => {
+      if (currentConversationScopeKey() !== scopeKey) return
+      const held =
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+          ?.pages.length ?? 1
+      setVisiblePageCount((prev) => Math.min(prev, Math.max(1, held)))
     }
 
     // Fetch from server AND increment visiblePageCount so new page is shown
@@ -2628,21 +2698,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     olderPageInFlight = attempt
     try {
       await query.fetchNextPage({ cancelRefetch: false, throwOnError })
+    } catch (error) {
+      restoreVisiblePageCount()
+      // Overlapping invalidations (e.g. away-digest + socket pair.created) or
+      // cancelQueries can reject fetchNextPage with TanStack's CancelledError
+      // (or AbortError). A cancelled read is not a failure; callers treat false
+      // as "no page added" and resume once the superseding refresh settles.
+      // Only swallow recognized cancellation errors so a real failure racing
+      // with cancelOlderPageFetch still propagates to throwOnError callers.
+      if (isRequestCancelledError(error)) return false
+      if (throwOnError) throw error
+      return false
     } finally {
       if (olderPageInFlight === attempt) olderPageInFlight = undefined
     }
-    if (!attempt.cancelled) return true
-    // The cancel put back the pages the cache held; reveal exactly those.
-    const held =
-      queryClient.getQueryData<InfiniteData<ConversationResponse>>(
-        conversationKeys.list(
-          user()?.uid ?? "",
-          activeConversationGraphID(),
-          currentConversationSessionId()
-        )
-      )?.pages.length ?? 1
-    setVisiblePageCount((prev) => Math.min(prev, Math.max(1, held)))
-    return false
+    const pagesAfter =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+        ?.pages.length ?? 0
+    if (attempt.cancelled || pagesAfter <= pagesBefore) {
+      // Either cancelOlderPageFetch aborted this page, or a head refetch
+      // silently superseded it without appending an older page. Keep the held
+      // page count accurate and tell callers no older page landed.
+      restoreVisiblePageCount()
+      return false
+    }
+    return true
   }
 
   const loadMoreIfIdle = async (): Promise<boolean> => {
@@ -2862,7 +2942,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
    */
   const writeCommandMessage = (
     pendingMessageId: string,
-    input: PromptV2Content[],
+    input: ContentV2[],
     sessionId: string | null,
     options: OptimisticMessageOptions,
     renameFrom?: string,
@@ -3016,6 +3096,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // removal must reach that same row even if the active graph has changed
   // since, or the caller names the send's target graph.
   const sendingRowGraphs = new Map<string, string>()
+  const adoptedSendingClientMessageIDs = new Set<string>()
+  const adoptedRowToClientMessageID = new Map<string, string>()
+
+  const releaseAdoptedSendingRow = (pendingMessageId: string): void => {
+    const adoptedClientMessageID =
+      adoptedRowToClientMessageID.get(pendingMessageId)
+    if (!adoptedClientMessageID) return
+    adoptedRowToClientMessageID.delete(pendingMessageId)
+    adoptedSendingClientMessageIDs.delete(adoptedClientMessageID)
+    sendingRowGraphs.delete(adoptedClientMessageID)
+  }
 
   const addSendingCommandMessage = (
     input: PromptV2Content[],
@@ -3026,6 +3117,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!clientMessageID) return ""
     rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
+    adoptedSendingClientMessageIDs.delete(clientMessageID)
+    // A resend may reuse this id while its earlier adopted row still awaits
+    // finalization. Drop that row's mapping so its later release cannot
+    // delete the graph pin this new send just set.
+    for (const [
+      adoptedRowID,
+      adoptedClientMessageID,
+    ] of adoptedRowToClientMessageID)
+      if (adoptedClientMessageID === clientMessageID)
+        adoptedRowToClientMessageID.delete(adoptedRowID)
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
       input,
@@ -3041,12 +3142,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     options: OptimisticMessageOptions = {},
     sendingClientMessageID = ""
   ): string => {
+    const remoteID = `remote-${turnID}`
     const sendingGraph = sendingClientMessageID
       ? sendingRowGraphs.get(sendingClientMessageID)
       : undefined
-    if (sendingClientMessageID) sendingRowGraphs.delete(sendingClientMessageID)
+    if (sendingClientMessageID) {
+      sendingRowGraphs.delete(sendingClientMessageID)
+      adoptedSendingClientMessageIDs.delete(sendingClientMessageID)
+      if (
+        adoptedRowToClientMessageID.get(remoteID) === sendingClientMessageID
+      ) {
+        adoptedRowToClientMessageID.delete(remoteID)
+      }
+    }
     return writeCommandMessage(
-      `remote-${turnID}`,
+      remoteID,
       input,
       sessionId,
       options,
@@ -3063,6 +3173,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clientMessageID: string
   ): void => {
     if (!clientMessageID) return
+    // Once stream.start has adopted this sending row into remote-<turnID>,
+    // the server accepted the turn. Preserve both the adopted row and its
+    // sendingRowGraphs pin so send-finally cleanup on an unknown command
+    // outcome cannot delete a live accepted turn.
+    if (adoptedSendingClientMessageIDs.has(clientMessageID)) return
     const drawnIn = sendingRowGraphs.get(clientMessageID)
     sendingRowGraphs.delete(clientMessageID)
     discardCommandRow(
@@ -3070,6 +3185,47 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       drawnIn ?? graphID,
       sendingCommandMessageID(clientMessageID)
     )
+  }
+
+  const adoptSendingCommandMessage = (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string,
+    turnID: string
+  ): boolean => {
+    if (!clientMessageID || !turnID) return false
+    const sendingID = sendingCommandMessageID(clientMessageID)
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const drawnGraph = sendingRowGraphs.get(clientMessageID) ?? graphID
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      drawnGraph,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages
+      .get(commandScopeKey)
+      ?.find((message) => message.id === sendingID)
+    if (!existing) return false
+    const adoptedID = `remote-${turnID}`
+    // Keep sendingRowGraphs[clientMessageID] intact until the delayed
+    // addCommandMessage ack (or row finalization/discard) releases it so a
+    // graph switch between stream.start and command.ack still targets drawnGraph.
+    adoptedSendingClientMessageIDs.add(clientMessageID)
+    adoptedRowToClientMessageID.set(adoptedID, clientMessageID)
+    writeCommandMessage(
+      adoptedID,
+      existing.input ?? [],
+      sessionId,
+      {
+        conversationStart: conversationStartOf(existing),
+        codeTask: existing.isCodeTask,
+        voiceAgent: isVoiceAgentMessage(existing) || undefined,
+        replyTo: parseReplyMetadata(existing.metadata) ?? undefined,
+      },
+      sendingID,
+      drawnGraph
+    )
+    return true
   }
 
   const finalizeCommandMessage = (
@@ -3087,6 +3243,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
     if (!existing?.some((message) => message.id === pendingMessageId)) return
+    releaseAdoptedSendingRow(pendingMessageId)
     if (finalizedPairID && finalizedPairID !== pendingMessageId) {
       commandMessageAliases.set(finalizedPairID, pendingMessageId)
       // The rename below lands in this same flush; the feed row must keep the
@@ -3130,6 +3287,37 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           })),
         }
     )
+  }
+
+  const adoptQueuedTurnPair = (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string,
+    pairID: string
+  ): void => {
+    if (!turnID || !pairID || /^(remote|sending|pending)-/.test(pairID)) return
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (!existing?.some((message) => message.id === pendingMessageId)) return
+    // A slot still streaming this turn finishes the way stream.done would,
+    // so its buffered output and render key go with the rename.
+    const slot = latestStoreSnapshot(
+      () =>
+        streamingStore.bySession[
+          getConversationStreamKey(cacheSessionId, graphID)
+        ]
+    )
+    if (slot?.remoteTurnID === turnID) {
+      finishRemoteStream(cacheSessionId, pairID, graphID, { turnID })
+      return
+    }
+    finalizeCommandMessage(cacheSessionId, graphID, pendingMessageId, pairID)
   }
 
   const restartCommandMessage = (
@@ -3182,22 +3370,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const discardCommandMessage = (
     sessionId: string | null,
     graphID: string,
-    turnID: string
+    turnID: string,
+    ownerKey?: readonly string[]
   ): void => {
     if (!turnID) return
-    discardCommandRow(sessionId, graphID, `remote-${turnID}`)
+    discardCommandRow(sessionId, graphID, `remote-${turnID}`, ownerKey)
   }
 
   function discardCommandRow(
     sessionId: string | null,
     graphID: string,
-    pendingMessageId: string
+    pendingMessageId: string,
+    ownerKey?: readonly string[]
   ): void {
     sendingRowDrawnAt.delete(pendingMessageId)
-    const cacheSessionId = getConversationSessionId(sessionId)
+    releaseAdoptedSendingRow(pendingMessageId)
+    const uid = ownerKey?.[1] ?? user()?.uid ?? ""
+    const cacheSessionId = ownerKey?.[3] ?? getConversationSessionId(sessionId)
+    const cacheGraphID = ownerKey?.[2] ?? graphID
     const commandScopeKey = pendingCommandScopeKey(
-      user()?.uid ?? "",
-      graphID,
+      uid,
+      cacheGraphID,
       cacheSessionId
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
@@ -3209,8 +3402,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       else pendingCommandMessages.set(commandScopeKey, remaining)
       setPendingCommandRevision((revision) => revision + 1)
     }
+    const queryKey =
+      ownerKey ?? conversationKeys.list(uid, cacheGraphID, cacheSessionId)
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         removeMemoryFromAllPages(oldData, pendingMessageId)
     )
@@ -4157,6 +4352,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
         messageContext: slot.messageContext,
+        respondingAgent: slot.respondingAgent,
+        mentionChain: slot.mentionChain,
         input: slot.pendingInput,
         output: slot.output,
         timestamp: new Date(slot.startedAt),
@@ -4479,6 +4676,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext:
           identity.sourceContext ||
           (existingRemote ? existing.sourceContext : undefined),
+        respondingAgent:
+          identity.respondingAgent ||
+          (existingRemote ? existing.respondingAgent : undefined),
+        mentionChain:
+          identity.mentionChain ||
+          (existingRemote ? existing.mentionChain : undefined),
         pendingSessionId: cacheSessionId,
         pendingGraphID: graphID,
         pendingConversationKey: existingRemote
@@ -4598,7 +4801,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ...part,
       }))
       appendTextOutput(output, delta)
-      retired.snapshot = { ...retired.snapshot, output }
+      retired.snapshot = {
+        ...retired.snapshot,
+        ...(identity.respondingAgent
+          ? { respondingAgent: identity.respondingAgent }
+          : {}),
+        ...(identity.mentionChain
+          ? { mentionChain: identity.mentionChain }
+          : {}),
+        output,
+      }
       retired.contentSequence = ++conversationReadSequence
       setPendingCommandRevision((revision) => revision + 1)
       return
@@ -5331,6 +5543,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
         messageContext: slot.messageContext,
+        respondingAgent: slot.respondingAgent,
+        mentionChain: slot.mentionChain,
         input: slot.pendingInput,
         output: terminalOutput,
         timestamp: new Date(slot.startedAt),
@@ -5397,6 +5611,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             sourceContext: slot.sourceContext,
             messageOrigin: slot.messageOrigin,
             messageContext: slot.messageContext,
+            respondingAgent: slot.respondingAgent,
+            mentionChain: slot.mentionChain,
             input: slot.pendingInput,
             output: [],
             timestamp: new Date(slot.startedAt),
@@ -5664,6 +5880,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addCommandMessage,
     addSendingCommandMessage,
     discardSendingCommandMessage,
+    adoptSendingCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,
@@ -5707,6 +5924,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     presentRemoteArtifact,
     setRemotePairID,
     restartCommandMessage,
+    adoptQueuedTurnPair,
     discardCommandMessage,
     finishRemoteStream,
     confirmRemoteStreamCompletion,

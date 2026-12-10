@@ -1,0 +1,289 @@
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
+import type { ComposerTextElement } from "@/lib/chat/composerField"
+import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
+import type { ComposerContextMention } from "@/lib/contextMentions"
+
+afterEach(() => cleanup())
+
+describe("ComposerRichEditor", () => {
+  it("mounts a TipTap contenteditable textbox with textarea-compatible value/selection bridge and placeholder", async () => {
+    let field: ComposerTextElement | undefined
+    const onInput = vi.fn()
+
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+        placeholder="Message Ditto"
+        aria-label="Message Ditto"
+        onInput={onInput}
+      />
+    ))
+
+    const textbox = screen.getByTestId("chat-composer-textarea")
+    expect(textbox).toBe(field)
+    expect(textbox).toHaveAttribute("role", "textbox")
+    expect(textbox).toHaveAttribute("aria-multiline", "true")
+    expect(textbox).toHaveAttribute("data-composer-rich-text", "true")
+    expect(
+      screen.getByTestId("composer-rich-editor-placeholder")
+    ).toHaveTextContent("Message Ditto")
+
+    // Programmatic write parses Markdown into rich DOM nodes and hides placeholder
+    field!.value = "# Heading\n- **Bold** item\n- [ ] Task item"
+    expect(field!.value).toBe("# Heading\n- **Bold** item\n- [ ] Task item")
+    expect(textbox.querySelector("h1")?.textContent).toBe("Heading")
+    expect(textbox.querySelector("strong")?.textContent).toBe("Bold")
+    expect(textbox.querySelectorAll("li[data-checked]").length).toBe(1)
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("composer-rich-editor-placeholder")
+      ).toBeNull()
+    )
+
+    // Selection mapping works in Markdown offsets
+    field!.setSelectionRange(2, 9)
+    expect(field!.selectionStart).toBe(2)
+    expect(field!.selectionEnd).toBe(9)
+
+    // Clearing restores placeholder
+    field!.value = ""
+    expect(field!.value).toBe("")
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("composer-rich-editor-placeholder")
+      ).toBeInTheDocument()
+    )
+  })
+
+  it("decorates committed @ mentions inline inside the rich editor", () => {
+    let field: ComposerTextElement | undefined
+    const mentions: ComposerContextMention[] = [
+      {
+        displayToken: "@GitHub",
+        mention: { type: "app", id: "github", token: "@app:github" },
+      },
+    ]
+
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+        mentions={mentions}
+      />
+    ))
+
+    field!.value = "Check @GitHub issues"
+    const chip = field!.querySelector("[data-composer-mention]")
+    expect(chip).not.toBeNull()
+    expect(chip).toHaveAttribute("data-mention-kind", "app")
+    expect(chip).toHaveAttribute("data-mention-token", "@GitHub")
+    expect(chip?.textContent).toBe("@GitHub")
+  })
+
+  it("delegates memory-link and oversized pastes only when the form will consume them", () => {
+    const dispatchPaste = (target: ComposerTextElement, text: string) => {
+      const event = new Event("paste", {
+        bubbles: true,
+        cancelable: true,
+      }) as ClipboardEvent
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          files: [],
+          getData: (type: string) => (type === "text/plain" ? text : ""),
+        },
+      })
+      target.dispatchEvent(event)
+      return event
+    }
+
+    // 1. Enabled memory references + active long-paste threshold: both delegate
+    //    to the form without inserting into ProseMirror.
+    let field: ComposerTextElement | undefined
+    const formPaste = vi.fn()
+
+    const { unmount } = render(() => (
+      <form onPaste={formPaste}>
+        <ComposerRichEditor
+          ref={(el) => {
+            field = el
+          }}
+          maxInlinePasteLength={10}
+          memoryReferencesEnabled
+        />
+      </form>
+    ))
+
+    const memoryPaste = dispatchPaste(field!, "ditto://memory/abc123")
+    expect(memoryPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(1)
+    expect(field!.value).toBe("")
+
+    const longPaste = dispatchPaste(field!, "0123456789abcdef")
+    expect(longPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(2)
+    expect(field!.value).toBe("")
+
+    // Replacing a selection that keeps total length below maxInlinePasteLength
+    // inserts inline instead of delegating (matching SendMessage's nextTextareaValueLength).
+    field!.value = "123456789"
+    field!.setSelectionRange(0, 6)
+    const replacingPaste = dispatchPaste(field!, "abcd")
+    expect(replacingPaste.defaultPrevented).toBe(true)
+    expect(field!.value).toBe("abcd789")
+    unmount()
+
+    // 2. Disabled memory references & no long-paste threshold (e.g. temporary
+    //    chat or response in progress): pastes insert inline instead of dropping.
+    let unlockedField: ComposerTextElement | undefined
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          unlockedField = el
+        }}
+        memoryReferencesEnabled={false}
+      />
+    ))
+
+    dispatchPaste(unlockedField!, "ditto://memory/abc123")
+    expect(unlockedField!.value).toBe("ditto://memory/abc123")
+
+    unlockedField!.value = ""
+    dispatchPaste(unlockedField!, "0123456789abcdef")
+    expect(unlockedField!.value).toBe("0123456789abcdef")
+  })
+
+  it("inserts plain text when clipboard carries a string-kind image flavor, and delegates file items", () => {
+    let field: ComposerTextElement | undefined
+    const formPaste = vi.fn()
+
+    render(() => (
+      <form onPaste={formPaste}>
+        <ComposerRichEditor
+          ref={(el) => {
+            field = el
+          }}
+        />
+      </form>
+    ))
+
+    const stringImagePaste = new Event("paste", {
+      bubbles: true,
+      cancelable: true,
+    }) as ClipboardEvent
+    Object.defineProperty(stringImagePaste, "clipboardData", {
+      value: {
+        files: [],
+        items: [
+          { kind: "string", type: "text/plain" },
+          { kind: "string", type: "image/svg+xml" },
+        ],
+        getData: (type: string) =>
+          type === "text/plain" ? "copied label" : "",
+      },
+    })
+    field!.dispatchEvent(stringImagePaste)
+    expect(field!.value).toBe("copied label")
+
+    const fileItemPaste = new Event("paste", {
+      bubbles: true,
+      cancelable: true,
+    }) as ClipboardEvent
+    Object.defineProperty(fileItemPaste, "clipboardData", {
+      value: {
+        files: [],
+        items: [{ kind: "file", type: "image/png" }],
+        getData: () => "",
+      },
+    })
+    field!.dispatchEvent(fileItemPaste)
+    expect(fileItemPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(2)
+    expect(field!.value).toBe("copied label")
+  })
+
+  it("scrolls to newest dictated and end-typed text, pauses on user scroll-up, and leaves short prompts untouched", () => {
+    let field: ComposerTextElement | undefined
+    const scrollFollow = createComposerScrollFollow()
+
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+        onInput={(event) => scrollFollow.onInput(event.currentTarget)}
+        onScroll={(event) => scrollFollow.onScroll(event.currentTarget)}
+      />
+    ))
+
+    let clientHeight = 44
+    let scrollHeight = 44
+    let scrollTop = 0
+    let scrollTopWrites = 0
+
+    Object.defineProperty(field!, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    })
+    Object.defineProperty(field!, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    })
+    Object.defineProperty(field!, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (next: number) => {
+        scrollTopWrites += 1
+        const maxScroll = Math.max(0, scrollHeight - clientHeight)
+        scrollTop = Math.max(0, Math.min(maxScroll, next))
+      },
+    })
+
+    // 1. Short prompt does not write scrollTop or change layout
+    field!.value = "Short prompt"
+    scrollFollow.onDictationText(field!)
+    expect(scrollTop).toBe(0)
+    expect(scrollTopWrites).toBe(0)
+
+    // 2. Long dictated text overflows max-height and follows the last word
+    clientHeight = 200
+    scrollHeight = 420
+    scrollFollow.preserveScrollAcrossWrite(field!, () => {
+      field!.value = Array.from(
+        { length: 24 },
+        (_, i) => `Dictated sentence ${i + 1}.`
+      ).join("\n")
+    })
+    scrollFollow.onDictationText(field!, { allowSilenceResume: true })
+    expect(scrollTop).toBe(220)
+
+    // 3. Deliberate user scroll-up pauses follow across subsequent setContent writes
+    scrollTop = 24
+    field!.dispatchEvent(new Event("scroll"))
+    expect(scrollFollow.isPausedByUser()).toBe(true)
+
+    scrollHeight = 520
+    scrollFollow.preserveScrollAcrossWrite(field!, () => {
+      field!.value = `${field!.value}\nDictated sentence 25.`
+    })
+    scrollFollow.onDictationText(field!, { allowSilenceResume: true })
+    expect(scrollTop).toBe(24)
+
+    // 4. Returning to the bottom resumes follow when typing at the end
+    scrollTop = 320
+    field!.dispatchEvent(new Event("scroll"))
+    expect(scrollFollow.isPausedByUser()).toBe(false)
+
+    scrollHeight = 560
+    field!.setSelectionRange(field!.value.length, field!.value.length)
+    scrollFollow.onInput(field!)
+    expect(scrollTop).toBe(360)
+
+    scrollFollow.reset()
+  })
+})

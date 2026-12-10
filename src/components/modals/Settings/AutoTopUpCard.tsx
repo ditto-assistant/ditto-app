@@ -33,6 +33,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { isNativePlatform } from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
 import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
+import { isTerminalPollError } from "@/types/errors"
 import {
   markAutoTopUpSetupHandoff,
   peekAutoTopUpSetupHandoff,
@@ -90,7 +91,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     enabled: !!user()?.uid,
     staleTime: 15_000,
     retry: false,
-    refetchInterval: 20_000,
+    refetchInterval: (q) =>
+      isTerminalPollError(q.state.error) ? false : 20_000,
   }))
   const [config, setConfig] = createSignal<AutoTopUp>()
   const [amount, setAmount] = createSignal(DEFAULT_AMOUNT_DOLLARS)

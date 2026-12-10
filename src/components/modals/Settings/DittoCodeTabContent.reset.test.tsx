@@ -75,11 +75,6 @@ vi.mock("@/hooks/useAllServices", () => ({
 }))
 vi.mock("@/api/userPreferences", () => ({ updateUserPreferences: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/components/modals/Settings/TeleportTabContent", () => ({
-  default: (props: { embedded?: boolean }) => (
-    <div>Teleport content embedded={String(props.embedded)}</div>
-  ),
-}))
 vi.mock("@/lib/settingsDeepLinks", async (original) => ({
   ...(await original<object>()),
   openInstructionScope: state.openInstructionScope,
@@ -94,7 +89,6 @@ const profile = {
   },
 }
 const keys = { keys: [{ provider: "openai", configured: true, enabled: true }] }
-const flags = { features: { multi_harness: true } }
 let client: QueryClient
 let setRevision: (n: number) => number
 beforeEach(() => {
@@ -108,7 +102,6 @@ beforeEach(() => {
   state.fetch.mockImplementation(() => new Promise(() => {}))
   client.setQueryData(["user", "a"], structuredClone(profile))
   client.setQueryData(["keyStorage", "a"], structuredClone(keys))
-  client.setQueryData(["features", "a"], structuredClone(flags))
 })
 afterEach(() => {
   cleanup()
@@ -142,7 +135,7 @@ describe("Ditto Code settings query resets", () => {
     expect(model.parentElement).toHaveClass("flex-col", "overflow-auto")
   })
 
-  it.each(["user", "keyStorage", "features"])(
+  it.each(["user", "keyStorage"])(
     "preserves the search draft and harness controls through %s reset",
     async (key) => {
       const input = mountWithSearchDraft()
@@ -187,9 +180,7 @@ describe("Ditto Code settings query resets", () => {
                   },
                 },
               }
-            : key === "keyStorage"
-              ? keys
-              : flags
+            : keys
         )
       )
       await waitFor(() =>
@@ -208,8 +199,8 @@ describe("Ditto Code settings query resets", () => {
     }
   )
   // Ditto Code's instructions are edited in Instructions & style now
-  // (DITTO-2124); the page shows the saved text and links there.
-  it("links its instructions to Instructions & style and holds Teleport", () => {
+  // (DITTO-2124), and Teleport now has its own tab under Data controls.
+  it("links its instructions to Instructions & style without embedding Teleport", () => {
     mount()
     expect(screen.queryByPlaceholderText(/Always write tests/)).toBeNull()
     expect(screen.getByText("Saved instructions")).toBeInTheDocument()
@@ -217,18 +208,15 @@ describe("Ditto Code settings query resets", () => {
       screen.getByRole("button", { name: "Edit in Instructions & style" })
     )
     expect(state.openInstructionScope).toHaveBeenCalledWith("scope:ditto-code")
-    const teleport = screen.getByRole("region", { name: "Teleport" })
-    expect(teleport).toHaveAttribute("id", "teleport")
-    expect(teleport).toHaveTextContent("Teleport content embedded=true")
+    expect(screen.queryByRole("region", { name: "Teleport" })).toBeNull()
   })
 
-  it("shows the next account's saved instructions and applies disabled keys/flags", async () => {
+  it("shows the next account's saved instructions and applies disabled keys", async () => {
     mount()
     client.setQueryData(["user", "b"], {
       preferences: { dittoCode: { customInstructions: "Other user" } },
     })
     client.setQueryData(["keyStorage", "b"], structuredClone(keys))
-    client.setQueryData(["features", "b"], structuredClone(flags))
     state.uid = "b"
     setRevision(1)
     flush()
@@ -249,15 +237,9 @@ describe("Ditto Code settings query resets", () => {
         })
       ).toBeDisabled()
     )
-    client.setQueryData(
-      ["features", "b"],
-      { features: {} },
-      { updatedAt: Date.now() + 2 }
-    )
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("heading", { name: "Default coding agent" })
-      ).toBeNull()
-    )
+    // multi_harness is retired: the picker shows with no feature flags.
+    expect(
+      screen.getByRole("heading", { name: "Default coding agent" })
+    ).toBeInTheDocument()
   })
 })

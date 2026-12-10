@@ -21,6 +21,59 @@ export const AgentJobStatusSchema = z.enum([
 ])
 export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
 
+export const JobPublishLiveItemSchema = z.object({
+  targetKind: z.string(),
+  hostname: z.string().optional(),
+  url: z.string(),
+  bundleId: z.string().optional(),
+  artifactId: z.string().optional(),
+  shareId: z.string().optional(),
+  fileCount: z.number().optional(),
+})
+export type JobPublishLiveItem = z.infer<typeof JobPublishLiveItemSchema>
+
+export const JobPublishStagedItemSchema = z.object({
+  bundleId: z.string(),
+  projectDir: z.string(),
+  title: z.string().optional(),
+  entrypoint: z.string(),
+  fileCount: z.number(),
+  totalBytes: z.number(),
+  status: z.string(),
+})
+export type JobPublishStagedItem = z.infer<typeof JobPublishStagedItemSchema>
+
+export const JobPublishPendingItemSchema = z.object({
+  approvalId: z.string(),
+  toolName: z.string(),
+  status: z.string(),
+  summary: z.string().optional(),
+  hostname: z.string().optional(),
+  subdomain: z.string().optional(),
+  createdAt: z.string(),
+})
+export type JobPublishPendingItem = z.infer<typeof JobPublishPendingItemSchema>
+
+export const JobPublishSummarySchema = z.object({
+  state: z.enum(["live", "pending_approval", "staged", "partial", "none"]),
+  summary: z.string(),
+  live: z
+    .array(JobPublishLiveItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  staged: z
+    .array(JobPublishStagedItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  pendingApprovals: z
+    .array(JobPublishPendingItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  rejectedCount: z.number().optional(),
+  failedCount: z.number().optional(),
+})
+export type JobPublishSummary = z.infer<typeof JobPublishSummarySchema>
+
 export const AgentJobSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -123,6 +176,7 @@ export const AgentJobSchema = z.object({
   firstEventAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   updatedAt: z.string(),
+  publishSummary: JobPublishSummarySchema.nullish(),
 })
 export type AgentJob = z.infer<typeof AgentJobSchema>
 
@@ -453,6 +507,69 @@ export async function approveAgentJob(
   )
 }
 
+export interface FollowUpAgentJobPayload {
+  prompt: string
+  model?: string
+  billingMode?: string
+  harness?: string
+  repoUrls?: string[]
+  timeout?: number
+  publish?: boolean
+  deploy?: boolean
+}
+
+export const FollowUpApprovalProposalSchema = z.object({
+  kind: z.literal("job_approval_proposal"),
+  status: z.string(),
+  requiresApproval: z.boolean().default(true),
+  approvalReason: z.string().optional(),
+  requiresPublishApproval: z.boolean().optional(),
+  jobId: z.string(),
+  parentJobId: z.string().optional(),
+  workspaceId: z.string().optional(),
+  projectFolder: z.string().optional(),
+  threadId: z.string().optional(),
+  prompt: z.string(),
+  model: z.string().optional(),
+  billingMode: z.string().optional(),
+  harness: z.string().optional(),
+  timeoutSeconds: z.number().optional(),
+  kgID: z.string().optional(),
+  createdAt: z.string().optional(),
+})
+export type FollowUpApprovalProposal = z.infer<
+  typeof FollowUpApprovalProposalSchema
+>
+
+export type FollowUpAgentJobResult =
+  | { kind: "approval_required"; proposal: FollowUpApprovalProposal }
+  | { kind: "dispatched"; job: AgentJob }
+
+/**
+ * followUpAgentJob continues an existing Ditto Code job in its preserved
+ * workspace. Returns an approval proposal (HTTP 202) when explicit approval is
+ * required (publish/deploy or collaborator follow-up) or the dispatched child
+ * job (HTTP 201). Rejects with HTTP 409 (agent_job_running) if a job is still
+ * active in the workspace or thread.
+ */
+export async function followUpAgentJob(
+  userId: string,
+  jobId: string,
+  payload: FollowUpAgentJobPayload,
+  kg?: string
+): Promise<FollowUpAgentJobResult> {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
+  const raw = await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/followup${qs}`,
+    z.union([FollowUpApprovalProposalSchema, AgentJobSchema]),
+    { method: "POST", body: payload }
+  )
+  if ("kind" in raw) {
+    return { kind: "approval_required", proposal: raw }
+  }
+  return { kind: "dispatched", job: raw }
+}
+
 /** Hard-routed DOCX edit proposal. This endpoint can only plan DOCX Studio. */
 export async function createDocxEditProposal(
   userId: string,
@@ -550,33 +667,23 @@ export async function deleteAgentSnapshot(
   }
 }
 
-export interface RedeployResult {
-  status: string
-  serviceName: string
-  serviceUrl: string
-}
+const RedeployResultSchema = z.object({
+  status: z.string(),
+  serviceName: z.string(),
+  serviceUrl: z.string(),
+})
+export type RedeployResult = z.infer<typeof RedeployResultSchema>
 
 export async function redeployAgentApp(
   userId: string,
   projectDir: string,
   kgID: string
 ): Promise<RedeployResult> {
-  const { getAuth } = await import("firebase/auth")
-  const user = getAuth().currentUser
-  if (!user) throw new Error("Not authenticated")
-  const resp = await fetchWithDittoHeadersForUser(
-    user,
-    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    }
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
+    RedeployResultSchema,
+    { method: "POST", expectedUserID: userId }
   )
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "")
-    throw new Error(`Redeploy failed (${resp.status}): ${body}`)
-  }
-  return resp.json()
 }
 
 /** Legacy pause control remains compatible with pre-Router runners. */

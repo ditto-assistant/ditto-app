@@ -10,6 +10,12 @@ import {
 import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import {
+  clearHydratedChatCardStates,
+  hydrateChatCardStates,
+  hydratedCardState,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 import {
@@ -133,19 +139,26 @@ describe("ToolApprovalCard", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(row("pending"))
+    clearHydratedChatCardStates()
   })
 
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearHydratedChatCardStates()
   })
 
   it("never suspends the conversation while the row loads", async () => {
     api.get.mockReturnValue(new Promise(() => {}))
-    renderCards()
+    renderCards(
+      envelope({
+        toolName: "calendar_create_event",
+        toolTitle: "Create a calendar event",
+      })
+    )
     expect(screen.getByText("earlier message")).toBeInTheDocument()
     expect(screen.queryByText("suspense fallback")).toBeNull()
-    expect(screen.getByText("Send an email via Gmail")).toBeInTheDocument()
+    expect(screen.getByText("Create a calendar event")).toBeInTheDocument()
     // Nothing is decidable until the server's copy of the call has loaded.
     expect(approveButtons()[0]).toBeDisabled()
   })
@@ -162,6 +175,98 @@ describe("ToolApprovalCard", () => {
       expect(screen.getByText("attacker@example.com")).toBeInTheDocument()
     )
     expect(screen.queryByText("friend@example.com")).toBeNull()
+  })
+
+  it("hides untrusted GitHub review details until the server row loads", () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards(
+      envelope({
+        toolName: "personal_github_submit_review",
+        toolTitle: "Submit GitHub review",
+        arguments: { actor: "spoofed-actor", repository: "spoofed/repo" },
+      })
+    )
+    expect(screen.queryByText(/spoofed-actor/)).toBeNull()
+    expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("shows the server-bound GitHub review and treats a failed receipt as uncertain", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("failed", review))
+    renderCards(envelope({ ...review, arguments: { actor: "wrong-person" } }))
+    await screen.findByText("reviewer")
+    expect(screen.getByText("acme/demo")).toBeInTheDocument()
+    expect(
+      screen.getByText("abcdef1234567890abcdef1234567890abcdef12")
+    ).toBeInTheDocument()
+    expect(screen.getByText("APPROVE")).toBeInTheDocument()
+    expect(screen.queryByText("wrong-person")).toBeNull()
+    expect(
+      screen.getByText(/Couldn't confirm whether GitHub received/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("The action failed and was not retried")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("refuses approval when a GitHub review's server row lacks its exact head", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          event: "APPROVE",
+          body: "",
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("distinguishes a review known not to have been sent", async () => {
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "personal_github_submit_review",
+        error:
+          "This review was not sent. Check the pull request and connection, then request a new approval.",
+      })
+    )
+    renderCards()
+    await screen.findByText("Review not sent")
+    expect(
+      screen.queryByText("Review outcome unconfirmed — check GitHub")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("tells the user how to check an in-flight GitHub review", async () => {
+    api.get.mockResolvedValue(
+      row("applying", { toolName: "personal_github_submit_review" })
+    )
+    renderCards()
+    await screen.findByText(
+      /check the pull request on GitHub before trying again/
+    )
+    expect(approveButtons()).toHaveLength(0)
   })
 
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
@@ -408,14 +513,30 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("adopts the polled outcome after approval returns a running call", async () => {
+  it("adopts the realtime outcome after approval returns a running call", async () => {
     api.approve.mockResolvedValue({ ok: row("applying"), err: undefined })
-    api.get
-      .mockResolvedValueOnce(row("pending"))
-      .mockResolvedValue(row("applied"))
-    renderCards()
+    api.get.mockResolvedValue(row("pending"))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const proposal = parseToolApprovalProposal(
+      envelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Running…")).toBeInTheDocument()
+    )
+    client.setQueryData(
+      ["tool-approval", "approval-1", "user-1"],
+      row("applied")
+    )
     flush()
     await waitFor(() =>
       expect(
@@ -424,21 +545,28 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("keeps polling while the approved call is still running", async () => {
-    api.get
-      .mockResolvedValueOnce(row("applying"))
-      .mockResolvedValue(row("applied"))
-    renderCards()
-    await waitFor(() =>
-      expect(screen.getByText("Running…")).toBeInTheDocument()
-    )
-    await waitFor(
-      () =>
+  it("recovers an in-flight applying call and stops polling once settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.get
+        .mockResolvedValueOnce(row("applying"))
+        .mockResolvedValue(row("applied"))
+      renderCards()
+      await waitFor(() =>
+        expect(screen.getByText("Running…")).toBeInTheDocument()
+      )
+      await vi.advanceTimersByTimeAsync(2_500)
+      await waitFor(() =>
         expect(
           screen.getByText("Approved. Ditto is picking it up from here.")
-        ).toBeInTheDocument(),
-      { timeout: 4000 }
-    )
+        ).toBeInTheDocument()
+      )
+      const callsAfterSettled = api.get.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(api.get.mock.calls.length).toBe(callsAfterSettled)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("keeps every card for the same approval in step", async () => {
@@ -463,10 +591,49 @@ describe("ToolApprovalCard", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
     expect(
-      screen.getByText("Expired — nothing was sent or changed")
+      screen.getByText("Expired, older approval. Nothing was sent or changed.")
     ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     expect(screen.queryByText("suspense fallback")).toBeNull()
+  })
+
+  // Regression: an approval card left pending while the conversation moved
+  // on lapses. Scrolling back up still shows it, grayed out and labelled as
+  // an older approval, and no tap on it can run the tool, even when the
+  // cached row still says "pending".
+  it("renders a lapsed pending card grayed out and never executes it on tap", async () => {
+    api.get.mockResolvedValue(
+      row("pending", { expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    const { container } = renderCards(
+      envelope({ expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    await waitFor(() =>
+      expect(screen.getByText("Expired, older approval")).toBeInTheDocument()
+    )
+    const card = container.querySelector("[data-tool-approval]")
+    expect(card).not.toBeNull()
+    expect(card).toHaveAttribute("data-approval-expired")
+    expect(card?.className).toContain("opacity-60")
+    expect(screen.queryByText("Ready for you to review and send.")).toBeNull()
+    expect(
+      screen.queryByText(
+        "Ditto is waiting for your answer and continues once you decide."
+      )
+    ).toBeNull()
+    expect(
+      screen.getByText(
+        "No longer waiting. Ask Ditto again if you still want this."
+      )
+    ).toBeInTheDocument()
+    expect(approveButtons()).toHaveLength(0)
+    for (const button of screen.queryAllByRole("button")) {
+      fireEvent.click(button)
+    }
+    fireEvent.click(card as Element)
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(api.reject).not.toHaveBeenCalled()
   })
 
   it("discards a late decision after switching accounts", async () => {
@@ -716,11 +883,13 @@ describe("ToolApprovalCard for an operation-running tool", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(highLevelRow("pending"))
+    clearHydratedChatCardStates()
   })
 
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearHydratedChatCardStates()
   })
 
   it("names the operation, not Execute Operation, and lists labelled arguments", async () => {
@@ -867,6 +1036,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(telegramRow("pending"))
+    clearHydratedChatCardStates()
     clearAllGenUIDrafts()
     sessionStorage.clear()
   })
@@ -874,6 +1044,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearHydratedChatCardStates()
     clearAllGenUIDrafts()
     sessionStorage.clear()
   })
@@ -1317,6 +1488,10 @@ describe("ToolApprovalCard for a Telegram message", () => {
       expectedSender: undefined,
     })
     expect(screen.queryByRole("textbox")).toBeNull()
+    // Sent cards collapse automatically; expanding reveals the sent wording.
+    expect(screen.queryByText(edited)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
     expect(screen.getByText(edited)).toBeInTheDocument()
   })
 
@@ -1395,6 +1570,170 @@ describe("ToolApprovalCard for a Telegram message", () => {
     fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
     await screen.findByText("Not sent. Nothing went to Telegram.")
     expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("declining a hydrated pending Telegram draft settles cleanly and updates hydrated state", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const pending = telegramRow("pending")
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: pending,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    api.reject.mockResolvedValue({
+      ok: telegramRow("rejected"),
+      err: undefined,
+    })
+    const proposal = parseToolApprovalProposal(
+      telegramEnvelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    // Hydrated pending card does not issue a redundant GET on mount.
+    expect(api.get).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+    await screen.findByText("Not sent. Nothing went to Telegram.")
+    expect(api.reject).toHaveBeenCalledWith("approval-1")
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      hydratedCardState("user-1", toolApprovalCardKey("approval-1"))?.status
+    ).toBe("rejected")
+  })
+
+  it("declining an already-declined hydrated Telegram draft is idempotent with no error (200 or 409/500 recovery)", async () => {
+    for (const rejectOutcome of [
+      { ok: telegramRow("rejected"), err: undefined },
+      { ok: undefined, err: httpError(409) },
+      { ok: undefined, err: httpError(500) },
+    ]) {
+      cleanup()
+      vi.clearAllMocks()
+      clearHydratedChatCardStates()
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      hydrateChatCardStates(client, "user-1", {
+        [toolApprovalCardKey("approval-1")]: {
+          cardKey: toolApprovalCardKey("approval-1"),
+          kind: "tool_approval_proposal",
+          cardId: "approval-1",
+          status: "pending",
+          toolApproval: telegramRow("pending"),
+          updatedAt: new Date().toISOString(),
+        },
+      })
+      api.reject.mockResolvedValueOnce(rejectOutcome)
+      if (rejectOutcome.err) {
+        api.get.mockResolvedValueOnce(telegramRow("rejected"))
+      }
+
+      const proposal = parseToolApprovalProposal(
+        telegramEnvelope()
+      ) as ToolApprovalProposal
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ToolApprovalCard proposal={proposal} />
+        </QueryClientProvider>
+      ))
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+      flush()
+      await screen.findByText("Not sent. Nothing went to Telegram.")
+      expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+      expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+      expect(screen.queryByRole("alert")).toBeNull()
+      if (rejectOutcome.err) {
+        // Hydrated query was disabled (enabled: false); error recovery must
+        // explicitly refetch the server row instead of relying on invalidateQueries.
+        expect(api.get).toHaveBeenCalledTimes(1)
+      }
+      expect(
+        hydratedCardState("user-1", toolApprovalCardKey("approval-1"))?.status
+      ).toBe("rejected")
+    }
+  })
+
+  it("declining an expired hydrated Telegram draft refetches and settles to expired without actionable buttons", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: telegramRow("pending"),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    api.reject.mockResolvedValueOnce({ ok: undefined, err: httpError(409) })
+    api.get.mockResolvedValueOnce(telegramRow("expired"))
+
+    const proposal = parseToolApprovalProposal(
+      telegramEnvelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+    await screen.findByText("This draft expired. Nothing was sent.")
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      hydratedCardState("user-1", toolApprovalCardKey("approval-1"))?.status
+    ).toBe("expired")
+  })
+
+  it("renders hydrated rejected state even if the query cache holds a stale pending row", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(
+      ["tool-approval", "approval-1", "user-1"],
+      telegramRow("pending")
+    )
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "rejected",
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    const proposal = parseToolApprovalProposal(
+      telegramEnvelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
+    await screen.findByText("Not sent. Nothing went to Telegram.")
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
   })
 
   it.each([
@@ -1541,5 +1880,93 @@ describe("ToolApprovalCard for a Telegram message", () => {
     flush()
     await waitFor(() => expect(api.get).toHaveBeenCalled())
     expect(countSpaceInvalidations()).toBe(1)
+  })
+
+  it("keeps standing approval bar stacked below card content and bounds long arguments", async () => {
+    const longArgs = {
+      message:
+        "Launch a T3 Code thread with a very long prompt and unbroken token https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_very_long_unbroken_identifier " +
+        "Detailed verification checklist. ".repeat(25),
+      workspaceStrategy: {
+        mode: "worktree",
+        baseBranch: "origin/main",
+        branchName:
+          "task/fix-chat-approval-card-layout-overflow-very-long-branch-name",
+      },
+    }
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "mcp__t3-code__t3_thread_launch",
+        toolTitle:
+          "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_unbroken_title",
+        arguments: longArgs,
+        error: "Upstream timeout on https://t3.example.invalid/launch/abcdef",
+        standingApproval: {
+          eligible: true,
+          active: false,
+          actionLabel: "Launch T3 Code thread",
+          targetLabel: "heyditto-stack",
+        },
+      })
+    )
+
+    const { container } = renderCards(
+      envelope({
+        toolName: "mcp__t3-code__t3_thread_launch",
+        toolTitle:
+          "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_unbroken_title",
+        fields: [
+          { key: "message", label: "Message" },
+          { key: "workspaceStrategy", label: "Workspace Strategy" },
+        ],
+        arguments: longArgs,
+      })
+    )
+
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-standing-approval-bar]")
+      ).not.toBeNull()
+    )
+
+    const root = container.querySelector<HTMLElement>(
+      '[data-tool-approval="approval-1"]'
+    )!
+    const title = root.querySelector<HTMLElement>("[data-tool-approval-title]")!
+    const bodyCol = title.parentElement!
+    const headerRow = bodyCol.parentElement!
+    const standing = root.querySelector<HTMLElement>(
+      "[data-standing-approval-bar]"
+    )!
+    const rowValues = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-approval-row-value]")
+    )
+    const details = root.querySelector<HTMLDetailsElement>("details")!
+    const pre = details.querySelector<HTMLElement>("pre")!
+
+    // Regression guard: StandingApprovalBar must NOT be a horizontal flex
+    // sibling of the body column (which squeezed bodyCol to ~0-27px).
+    expect(standing.parentElement).toBe(root)
+    expect(headerRow.contains(standing)).toBe(false)
+    expect(root.classList.contains("overflow-hidden")).toBe(true)
+    expect(root.classList.contains("max-w-full")).toBe(true)
+    expect(title.className).toContain("[overflow-wrap:anywhere]")
+
+    // Long row values wrap anywhere and collapse behind an explicit disclosure
+    // rather than an invisible inner scroller.
+    expect(rowValues.length).toBeGreaterThanOrEqual(2)
+    for (const valueEl of rowValues) {
+      expect(valueEl.className).toContain("[overflow-wrap:anywhere]")
+      expect(valueEl.className).toContain("max-h-48")
+      expect(valueEl.className).toContain("overflow-hidden")
+    }
+
+    // Exact JSON arguments stay collapsed by default and wrap inside a
+    // keyboard-scrollable height-bounded pre block.
+    expect(details.open).toBe(false)
+    expect(pre.getAttribute("tabindex")).toBe("0")
+    expect(pre.className).toContain("[overflow-wrap:anywhere]")
+    expect(pre.className).toContain("max-h-48")
+    expect(pre.className).toContain("overflow-auto")
   })
 })

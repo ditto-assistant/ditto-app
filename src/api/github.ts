@@ -173,3 +173,112 @@ export async function getDittoCodeInstallation(
   }
   return DittoCodeInstallationSchema.parse(await res.json())
 }
+
+const PersonalPullRequestSchema = z.object({
+  id: z.number(),
+  number: z.number(),
+  title: z.string(),
+  repository: z.string(),
+  url: z.string(),
+  updatedAt: z.string(),
+  state: z.enum(["open", "closed", "merged"]).optional(),
+})
+
+const PersonalPullRequestPageSchema = z.object({
+  items: z.array(PersonalPullRequestSchema),
+  totalCount: z.number(),
+  incomplete: z.boolean(),
+  hasMore: z.boolean(),
+})
+
+export type PersonalPullRequest = Omit<
+  z.infer<typeof PersonalPullRequestSchema>,
+  "id"
+> & { id: number | string }
+export type PersonalPullRequestKind = "review-requested" | "authored"
+
+export class GitHubPRConversationDeletedError extends Error {
+  constructor() {
+    super("This conversation was deleted")
+    this.name = "GitHubPRConversationDeletedError"
+  }
+}
+
+export async function listPersonalPullRequests(
+  userId: string,
+  kind: PersonalPullRequestKind,
+  page: number
+) {
+  const params = new URLSearchParams({ kind, page: String(page) })
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/pull-requests?${params}`
+  )
+  if (!res.ok) throw new Error("Couldn't load pull requests")
+  return PersonalPullRequestPageSchema.parse(await res.json())
+}
+
+export async function listPersonalPRConversations(
+  userId: string,
+  page: number,
+  archived = false
+) {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/pull-request-conversations?page=${page}&status=${archived ? "archived" : "active"}`
+  )
+  if (!res.ok) throw new Error("Couldn't load pull request conversations")
+  const data = z
+    .object({
+      items: z.array(
+        z.object({
+          threadId: z.string(),
+          repository: z.string(),
+          repositoryId: z.number(),
+          number: z.number(),
+          title: z.string(),
+          state: z.enum(["open", "closed"]),
+          mergedAt: z.string().nullable(),
+        })
+      ),
+      unavailable: z.number(),
+      hasMore: z.boolean(),
+    })
+    .parse(await res.json())
+  return {
+    items: data.items.map((item) => ({
+      id: item.threadId,
+      number: item.number,
+      title: item.title,
+      repository: item.repository,
+      url: "",
+      updatedAt: "",
+      state: item.mergedAt ? ("merged" as const) : item.state,
+    })),
+    incomplete: data.unavailable > 0,
+    hasMore: data.hasMore,
+  }
+}
+
+export async function openPersonalPullRequest(
+  userId: string,
+  pullRequest: PersonalPullRequest,
+  startNew = false
+) {
+  const segments = pullRequest.repository.split("/")
+  if (segments.length !== 2 || segments.some((segment) => !segment)) {
+    throw new Error("Invalid repository")
+  }
+  const [owner, repo] = segments.map(encodeURIComponent)
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/repos/${owner}/${repo}/pulls/${pullRequest.number}/conversation${startNew ? "/start-new" : ""}`,
+    { method: "POST" }
+  )
+  if (res.status === 410 && !startNew)
+    throw new GitHubPRConversationDeletedError()
+  if (!res.ok) throw new Error("Couldn't open pull request")
+  return z
+    .object({
+      threadId: z.string().min(1),
+      actor: z.object({ id: z.number(), login: z.string() }),
+    })
+    .parse(await res.json())
+}

@@ -1,9 +1,10 @@
 @import "../styles/variables.css";
 @import "../styles/animations.css";
 
-/* Both destinations reserve the same dock, so switching composers never
-   moves the shared destination control or swaps its buttons under a pointer.
-   Keep unused dock height outside the visible native composer. */
+/* Both destinations reserve the same dock unconditionally, so switching
+   composers or clicking away never hides the destination controls, moves them
+   under a pointer, or shifts the transcript. Keep unused dock height outside
+   the visible native composer and transparent to pointer events. */
 .product-shell .has-inline-connector .connector-composer-dock,
 .product-shell
   .has-inline-connector
@@ -11,7 +12,8 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: var(--connector-composer-space, 86px);
+  flex-shrink: 0;
+  min-height: max(var(--connector-composer-space, 86px), 188px);
   padding-bottom: calc(
     var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
@@ -20,16 +22,24 @@
 
 .product-shell .has-inline-connector .connector-composer-dock {
   padding-bottom: 0;
+  pointer-events: none;
 }
 
 .product-shell .has-inline-connector .connector-composer {
   padding-bottom: calc(
     var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
+  pointer-events: auto;
 }
 
 .product-shell .has-inline-connector {
-  --connector-dock-overlap: 0px;
+  --connector-dock-overlap: max(
+    0px,
+    calc(
+      max(var(--connector-composer-space, 86px), 188px) -
+        var(--connector-native-natural-space, 121px)
+    )
+  );
 }
 
 .product-shell .has-inline-connector .connector-composer-dock,
@@ -60,127 +70,6 @@
   right: 20px;
   bottom: calc(8px + env(safe-area-inset-bottom));
   pointer-events: none;
-  transition:
-    opacity 120ms ease,
-    visibility 0s linear 120ms;
-}
-
-@supports selector(:has(*)) {
-  .connector-destination-shelf {
-    pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-
-.chat-feed-container:has(
-    .connector-composer:focus-within,
-    .primary-compose-shell:focus-within,
-    .connector-destination-shelf:focus-within,
-    .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed,
-    .connector-send-recovery
-  )
-  .connector-destination-shelf {
-  opacity: 1;
-  visibility: visible;
-  /* Reveal is immediate so Tab can land on a choice; hiding waits for the fade. */
-  transition-delay: 0s;
-}
-
-.chat-feed-container.has-inline-connector:not(
-    :has(
-      .connector-composer:focus-within,
-      .primary-compose-shell:focus-within,
-      .connector-destination-shelf:focus-within,
-      .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed,
-      .connector-send-recovery
-    )
-  )
-  .connector-composer-dock,
-.chat-feed-container.has-inline-connector:not(
-    :has(
-      .connector-composer:focus-within,
-      .primary-compose-shell:focus-within,
-      .connector-destination-shelf:focus-within,
-      .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed,
-      .connector-send-recovery
-    )
-  )
-  > .mobile-command-region:not(.is-composer-hidden) {
-  min-height: 0;
-  padding-bottom: env(safe-area-inset-bottom);
-  /* min-height: 0 lets a flex item shrink below its content; keep the idle
-     private caption and input inside the region instead of over the transcript. */
-  flex-shrink: 0;
-}
-
-/* The idle native field must collapse with its dock. The focused selector
-   below restores the destination shelf reserve. */
-.chat-feed-container.has-inline-connector:not(
-    :has(
-      .connector-composer:focus-within,
-      .primary-compose-shell:focus-within,
-      .connector-destination-shelf:focus-within,
-      .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed,
-      .connector-send-recovery
-    )
-  )
-  .connector-composer {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-/* Both focused destinations need the private context row's full dock. A
-   focused/open Memory control retains that dock while the reader inspects it. */
-.product-shell
-  .chat-feed-container.has-inline-connector:has(
-    .connector-composer:focus-within,
-    .primary-compose-shell:focus-within,
-    .connector-destination-shelf:focus-within,
-    .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed,
-    .connector-send-recovery
-  )
-  :is(
-    .connector-composer-dock,
-    .mobile-command-region:not(.is-composer-hidden)
-  ),
-.product-shell:has(
-    .workspace-trigger:focus,
-    .header-memory-drawer[data-active="true"]
-  )
-  .has-inline-connector
-  :is(
-    .connector-composer-dock,
-    .mobile-command-region:not(.is-composer-hidden)
-  ) {
-  min-height: max(var(--connector-composer-space, 86px), 188px);
-}
-
-.product-shell
-  .chat-feed-container.has-inline-connector:has(
-    .connector-composer:focus-within,
-    .primary-compose-shell:focus-within,
-    .connector-destination-shelf:focus-within,
-    .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed,
-    .connector-send-recovery
-  ),
-.product-shell:has(
-    .workspace-trigger:focus,
-    .header-memory-drawer[data-active="true"]
-  )
-  .has-inline-connector {
-  --connector-dock-overlap: max(
-    0px,
-    calc(
-      max(var(--connector-composer-space, 86px), 188px) -
-        var(--connector-native-natural-space, 121px)
-    )
-  );
 }
 
 /* The idle caption is a measured row above the private input. It must not
@@ -412,6 +301,9 @@
   flex: none;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 100%;
   box-sizing: border-box;
 }
@@ -437,6 +329,8 @@ body.kb-open
 
 .messages-list {
   width: min(100%, 68rem);
+  min-width: 0;
+  max-width: 100%;
   margin-inline: auto;
 }
 
@@ -742,6 +636,115 @@ body.kb-open
   padding-left: 6px;
 }
 
+/* Cross-agent replies (e.g. Main Agent replying inside another agent's chat)
+   collapse into a scannable preview row with an inline expand control when
+   the collapse_cross_agent_messages flag is enabled. */
+.cross-agent-reply {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 4px 0;
+}
+
+.cross-agent-reply-trigger {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 20%, transparent);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+}
+
+.cross-agent-reply-trigger:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.cross-agent-reply-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.cross-agent-reply-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cross-agent-reply-agent {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.cross-agent-reply-via {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.cross-agent-reply-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.cross-agent-reply-trigger:hover .cross-agent-reply-action,
+.cross-agent-reply-trigger:focus-visible .cross-agent-reply-action {
+  color: var(--foreground);
+}
+
+.cross-agent-reply-chevron {
+  margin-left: 0;
+}
+
+.cross-agent-reply[data-expanded="true"] .cross-agent-reply-chevron {
+  transform: rotate(90deg);
+}
+
+.cross-agent-reply-preview {
+  display: block;
+  min-width: 0;
+  padding-left: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+
+.cross-agent-reply-body {
+  margin-top: 6px;
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+  min-width: 0;
+}
+
 @media (max-width: 480px) {
   /* The preview gives up its width first; provenance and the action stay. */
   .agent-activity-note-preview {
@@ -793,6 +796,8 @@ body.kb-open
 .message-pair {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   padding: 0px 10px;
 }
 
@@ -1321,17 +1326,18 @@ body.platform-native .settings-apps-content {
   background: var(--files-surface-canvas);
 }
 
-@media (max-width: 767px) {
-  /* Tuck the floating Pixel mascot away whenever Jump to latest is visible on
-     mobile so the two overlays never collide on narrow phones or cover
-     scrolled transcript text and action buttons. */
-  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
-  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
+/* Tuck the floating Pixel mascot away whenever Jump to latest is visible so
+   it never covers scrolled transcript text, bubbles near the composer or
+   their action buttons. Phones always did this; web now matches
+   (DITTO-3713). */
+.chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
+.chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 
+@media (max-width: 767px) {
   /* Keep the latest message cleanly above the floating Pixel mascot even when
      a multiline draft grows the mobile composer upward over the feed. */
   .product-shell.studio-shell .messages-container .messages-list {
@@ -1439,15 +1445,6 @@ body.platform-native .settings-apps-content {
     min-width: max-content;
     height: 44px;
     padding-inline: 12px;
-  }
-
-  .artifact-filter-controls {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .artifact-filter-controls button {
-    justify-content: center;
   }
 
   .artifact-file-column > .space-y-3 {

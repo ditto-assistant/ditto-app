@@ -5,7 +5,11 @@ import {
   rejectToolApproval,
   type ToolApproval,
 } from "@/api/toolApprovals"
-import { requestPasskeyApprovalProof } from "@/api/passkeys"
+import {
+  DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
@@ -22,7 +26,9 @@ function isPasskeyRequiredError(error: unknown): boolean {
 function passkeyErrorText(error: unknown): string {
   const code = getErrorCode(error)
   if (code === "passkey_origin_rejected") {
-    return NATIVE_PASSKEY_APPROVAL_GUIDANCE
+    return isBundledDesktopPasskeyUnsupported()
+      ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
+      : NATIVE_PASSKEY_APPROVAL_GUIDANCE
   }
   if (
     error instanceof Error &&
@@ -64,13 +70,21 @@ function passkeyErrorText(error: unknown): string {
  */
 export async function allowToolApproval(
   id: string,
-  options?: { requiresPasskey?: boolean }
+  options?: {
+    requiresPasskey?: boolean
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  }
 ): Promise<boolean> {
   const revision = getNotificationScopeRevision()
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
-    if (isNativePlatform()) {
+    if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
-        toast.error(NATIVE_PASSKEY_APPROVAL_GUIDANCE)
+        toast.error(
+          isBundledDesktopPasskeyUnsupported()
+            ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
+            : NATIVE_PASSKEY_APPROVAL_GUIDANCE
+        )
       }
       return null
     }
@@ -80,7 +94,18 @@ export async function allowToolApproval(
       toast.error(passkeyErrorText(proof.err))
       return null
     }
-    return approveToolApproval(id, { passkeyProof: proof.ok })
+    const approveOpts: {
+      passkeyProof?: string
+      grantDurationMinutes?: number
+      fromNotification?: boolean
+    } = { passkeyProof: proof.ok }
+    if (options?.grantDurationMinutes !== undefined) {
+      approveOpts.grantDurationMinutes = options.grantDurationMinutes
+    }
+    if (options?.fromNotification !== undefined) {
+      approveOpts.fromNotification = options.fromNotification
+    }
+    return approveToolApproval(id, approveOpts)
   }
   try {
     let approval: ToolApproval | null
@@ -88,8 +113,21 @@ export async function allowToolApproval(
       approval = await approveWithPasskey()
       if (!approval) return false
     } else {
+      const approveOpts: {
+        grantDurationMinutes?: number
+        fromNotification?: boolean
+      } = {}
+      if (options?.grantDurationMinutes !== undefined) {
+        approveOpts.grantDurationMinutes = options.grantDurationMinutes
+      }
+      if (options?.fromNotification !== undefined) {
+        approveOpts.fromNotification = options.fromNotification
+      }
       try {
-        approval = await approveToolApproval(id)
+        approval =
+          Object.keys(approveOpts).length > 0
+            ? await approveToolApproval(id, approveOpts)
+            : await approveToolApproval(id)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()

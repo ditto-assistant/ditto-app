@@ -36,10 +36,21 @@ if (process.platform === "darwin") {
 } else if (process.platform === "win32") {
   const out = join(outDir, "ditto-security-key.exe")
   try {
-    execFileSync("go", ["build", "-trimpath", "-o", out, "."], {
-      cwd: srcDir,
-      stdio: "inherit",
-    })
+    execFileSync(
+      "go",
+      ["build", "-trimpath", "-ldflags=-s -w", "-o", out, "."],
+      {
+        cwd: srcDir,
+        env: {
+          ...process.env,
+          CGO_ENABLED: "0",
+          GOOS: "windows",
+          GOARCH: process.arch === "arm64" ? "arm64" : "amd64",
+          GOTOOLCHAIN: "local",
+        },
+        stdio: "inherit",
+      }
+    )
     console.log(`[security-key] built Windows helper at ${out}`)
   } catch (err) {
     if (err && typeof err === "object" && err.code === "ENOENT") {

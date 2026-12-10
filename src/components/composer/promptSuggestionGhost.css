@@ -8,10 +8,19 @@
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  word-break: break-word;
   font: inherit;
-  font-size: 1rem;
-  line-height: 1.5;
+  font-size: 16px;
+  line-height: 22px;
   text-align: start;
+}
+
+.prompt-suggestion-caret-spacer {
+  display: none;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  vertical-align: baseline;
 }
 
 .prompt-suggestion-text {
@@ -56,6 +65,7 @@
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 /* V2 deliberately owns resting min-height with !important. Ghost content is
@@ -65,12 +75,17 @@
    or two lines and clipped the suggestion. */
 .product-shell
   .composer-message-box-row
-  textarea[data-has-prompt-suggestion="true"],
+  :is(textarea, .composer-tiptap)[data-has-prompt-suggestion="true"],
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap)[data-has-prompt-suggestion="true"],
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body[data-composer-expanded="true"]
   .composer-message-box-row
-  textarea[data-has-prompt-suggestion="true"] {
+  :is(textarea, .composer-tiptap)[data-has-prompt-suggestion="true"] {
   min-height: var(
     --prompt-suggestion-height,
     var(--app-composer-control)
@@ -91,20 +106,21 @@ html:is(.dark, :not(.dark))
 }
 
 .prompt-suggestion-key {
+  --prompt-key-accent: var(--muted-foreground);
   position: relative;
   display: inline;
   margin-inline-start: 0.4em;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border: 1px solid
-    color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+    color-mix(in oklch, var(--prompt-key-accent) 42%, transparent);
   border-radius: var(--radius-sm, 5px);
-  background: color-mix(in oklch, var(--foreground) 6%, transparent);
-  color: var(--muted-foreground);
+  background: color-mix(in oklch, var(--prompt-key-accent) 12%, transparent);
+  color: var(--prompt-key-accent);
   font-family: inherit;
   font-size: 0.6875em;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
   vertical-align: 0.15em;
   white-space: nowrap;
   pointer-events: auto;
@@ -112,7 +128,33 @@ html:is(.dark, :not(.dark))
   transition:
     opacity var(--app-motion-fast, 120ms) ease-out,
     color var(--app-motion-fast, 120ms) ease-out,
+    background-color var(--app-motion-fast, 120ms) ease-out,
     border-color var(--app-motion-fast, 120ms) ease-out;
+}
+
+.prompt-suggestion-key--accept {
+  --prompt-key-accent: oklch(0.52 0.15 158);
+}
+
+.prompt-suggestion-key--dismiss {
+  --prompt-key-accent: oklch(0.54 0.16 24);
+}
+
+html.dark .prompt-suggestion-key--accept {
+  --prompt-key-accent: oklch(0.78 0.14 158);
+}
+
+html.dark .prompt-suggestion-key--dismiss {
+  --prompt-key-accent: oklch(0.75 0.14 24);
+}
+
+.prompt-suggestion-key-cap {
+  font-weight: 650;
+}
+
+.prompt-suggestion-key-label {
+  margin-inline-start: 0.35em;
+  opacity: 0.88;
 }
 
 /* A 24px click target around the ~15px keycap, without touching layout. */
@@ -148,18 +190,22 @@ html:is(.dark, :not(.dark))
 }
 
 .prompt-suggestion-key[data-ready="true"]:hover {
-  border-color: color-mix(in oklch, var(--foreground) 55%, transparent);
-  color: var(--foreground);
+  border-color: color-mix(in oklch, var(--prompt-key-accent) 72%, transparent);
+  background: color-mix(in oklch, var(--prompt-key-accent) 22%, transparent);
 }
 
-/* The ghost reserves scroll room with padding-bottom and reads it back to find
-   the base padding, so that one property must not animate. min-height follows
-   the ghost's measured height as a suggestion appears and as the next keystroke
-   clears it; animating it relaid out the composer and the chat feed above it on
-   every frame for 150ms while the person typed (FB-80). A repeated property
-   takes the last duration, leaving every other transition as it was. */
-textarea[data-has-prompt-suggestion] {
-  transition-property: all, padding-bottom, min-height;
+.prompt-suggestion-key[data-ready="true"]:hover .prompt-suggestion-key-label {
+  opacity: 1;
+}
+
+/* The ghost reserves scroll room with padding-bottom and copies all four
+   padding sides from the field. Zeroing padding and min-height transitions
+   prevents mid-transition padding drift when the composer morphs between the
+   compact pill and the expanded card, and avoids per-frame feed reflows while
+   typing (FB-80). A repeated property takes the last duration, leaving every
+   other transition as it was. */
+:is(textarea, .composer-tiptap)[data-has-prompt-suggestion] {
+  transition-property: all, padding, min-height;
   transition-duration:
     var(--tw-duration, var(--default-transition-duration, 150ms)), 0s, 0s;
 }
@@ -257,12 +303,6 @@ textarea[data-has-prompt-suggestion] {
 /* No return arrow until there is something to insert. */
 .prompt-suggestion-accept[aria-disabled="true"] .prompt-suggestion-icon {
   display: none;
-}
-
-@media (min-width: 768px) {
-  .prompt-suggestion-ghost {
-    font-size: 0.875rem;
-  }
 }
 
 /* A mouse/trackpad reader gets the inline keycaps, Tab and Escape; touch

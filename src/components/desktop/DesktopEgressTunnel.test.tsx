@@ -104,4 +104,23 @@ describe("DesktopEgressTunnel", () => {
     await waitFor(() => expect(api.setEnabled).toHaveBeenCalledWith(false))
     await waitFor(() => expect(statusEl.textContent).toContain("Off"))
   })
+
+  it("shows re-enroll and off/on toggle hint when device is revoked", async () => {
+    setupBridge(
+      makeStatus({
+        enabled: true,
+        state: "disconnected",
+        connected: false,
+        revoked: true,
+      })
+    )
+    mount()
+
+    const statusEl = await screen.findByTestId("desktop-egress-tunnel-status")
+    await waitFor(() =>
+      expect(statusEl.textContent).toContain(
+        "Revoked. Re-enroll this computer, then turn off and back on to reconnect."
+      )
+    )
+  })
 })

@@ -103,6 +103,16 @@ const SidebarPreferencesSchema = z.object({
 
 export type SidebarPreferences = z.infer<typeof SidebarPreferencesSchema>
 
+// Sidebar Apps tile grid layout: manual tile order and hidden app keys.
+// Optional with `.catch([])` so older backends or malformed fields never
+// prevent the user profile from parsing.
+const ChatAppsPreferencesSchema = z.object({
+  order: z.array(z.string()).catch([]).optional(),
+  hiddenApps: z.array(z.string()).catch([]).optional(),
+})
+
+export type ChatAppsPreferences = z.infer<typeof ChatAppsPreferencesSchema>
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -122,6 +132,7 @@ const UserPreferencesSchema = z.object({
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
   sidebar: SidebarPreferencesSchema.optional(),
+  chatApps: ChatAppsPreferencesSchema.optional(),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
@@ -145,6 +156,7 @@ export const UserSchema = z.object({
   subscriptionStatus: z.enum([
     "free",
     "active",
+    "trialing",
     "incomplete",
     "incomplete_expired",
     "past_due",

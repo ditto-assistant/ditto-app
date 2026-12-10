@@ -17,6 +17,7 @@ import {
 } from "@/lib/billingHandoff"
 import { isNativePlatform } from "@/lib/platform"
 import { queryData } from "@/lib/queryData"
+import { isTerminalPollError } from "@/types/errors"
 
 /** A subscription the payer pays for now, not Free or pay-as-you-go. */
 const ACTIVE_PAID_STATUSES = ["active", "trialing"]
@@ -53,6 +54,7 @@ const WebAutoTopUpOffer: Component<{ onSetUp: () => void }> = (props) => {
     // Stripe can return before its webhook lands; re-read briefly so the
     // offer appears without a manual reload.
     refetchInterval: (query) =>
+      !isTerminalPollError(query.state.error) &&
       returnedFromCheckout &&
       recentSubscriptionCheckoutReturn() &&
       !ACTIVE_PAID_STATUSES.includes(query.state.data?.status ?? "")

@@ -32,6 +32,13 @@ export function chatTooLong(
   return !!maxBytes && sendBytes(text) > maxBytes
 }
 
+const DISCORD_MASS_MENTION = /@(?:everyone|here)\b/i
+
+/** True when text contains a Discord @everyone or @here mass mention. */
+export function containsDiscordMassMention(text: string): boolean {
+  return DISCORD_MASS_MENTION.test(text)
+}
+
 // A control character anywhere (a line break included) is how a header is
 // injected, so it is refused rather than trimmed.
 // eslint-disable-next-line no-control-regex -- matching control characters is the point

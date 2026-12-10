@@ -1,5 +1,6 @@
 import { FileText, Pause, Play, RotateCcw, RotateCw, X } from "lucide-solid"
 import { Component, Show } from "solid-js"
+import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -56,8 +57,9 @@ const AudioControlsOverlay: Component = () => {
   return (
     <Show when={showControls()}>
       <div
+        data-testid="audio-controls-overlay"
         class={cn(
-          "w-full",
+          "audio-controls-overlay w-full",
           "bg-background/95 backdrop-blur-md border-b border-border",
           "px-4 py-3",
           // Animation for appearing
@@ -193,43 +195,49 @@ const AudioControlsOverlay: Component = () => {
             </Tooltip>
           </div>
 
-          {/* Scrubber Row */}
-          <div class="flex items-center gap-2 w-full">
-            <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem] text-right">
-              {formatMediaTime(currentTime())}
-            </span>
+          {/* Scrubber & Waveform Row */}
+          <div class="flex flex-col gap-1.5 w-full">
+            <AudioPlaybackWaveform
+              isPlaying={isPlaying() && !isLoading()}
+              progressPercent={progressPercent()}
+            />
+            <div class="flex items-center gap-2 w-full">
+              <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem] text-right">
+                {formatMediaTime(currentTime())}
+              </span>
 
-            <div class="flex-1 min-w-0">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={progressPercent()}
-                onInput={handleProgressChange}
-                disabled={isLoading() || duration() === 0}
-                aria-label={t(msg("Audio progress"))}
-                class={cn(
-                  "h-2 w-full cursor-pointer rounded-full appearance-none transition-opacity",
-                  "bg-muted",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
-                  "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border-0",
-                  "[&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:shadow-sm",
-                  "[&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-0",
-                  (isLoading() || duration() === 0) &&
-                    "opacity-50 cursor-not-allowed"
-                )}
-                style={{
-                  background:
-                    duration() > 0
-                      ? `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`
-                      : undefined,
-                }}
-              />
+              <div class="flex-1 min-w-0">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={progressPercent()}
+                  onInput={handleProgressChange}
+                  disabled={isLoading() || duration() === 0}
+                  aria-label={t(msg("Audio progress"))}
+                  class={cn(
+                    "h-2 w-full cursor-pointer rounded-full appearance-none transition-opacity",
+                    "bg-muted",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+                    "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border-0",
+                    "[&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:shadow-sm",
+                    "[&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-0",
+                    (isLoading() || duration() === 0) &&
+                      "opacity-50 cursor-not-allowed"
+                  )}
+                  style={{
+                    background:
+                      duration() > 0
+                        ? `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`
+                        : undefined,
+                  }}
+                />
+              </div>
+
+              <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
+                {formatMediaTime(duration())}
+              </span>
             </div>
-
-            <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
-              {formatMediaTime(duration())}
-            </span>
           </div>
         </div>
       </div>

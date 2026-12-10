@@ -2,14 +2,51 @@
 
 const WebSocket = require("ws")
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs")
+const {
+  formatDiscordMessageForCloud,
+  safeHttpsUrl,
+} = require("./discord-format.cjs")
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-const SUPPORTED_SERVICES = new Set(["discord"])
+const SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
+const RELAY_CAPABILITIES = ["send_attachments"]
 const MAX_FRAME_BYTES = 256 * 1024
+const MAX_DEADLINE_WINDOW_MS = 365_000
+const MAX_SEND_ATTACHMENTS = 10
+const MAX_SEND_ATTACHMENT_BYTES = 25 * 1024 * 1024
+const MAX_SEND_TOTAL_BYTES = 100 * 1024 * 1024
+const MAX_GOOGLE_MESSAGES_SEND_ATTACHMENTS = 5
+const MAX_GOOGLE_MESSAGES_SEND_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const MAX_GOOGLE_MESSAGES_SEND_TOTAL_BYTES = 25 * 1024 * 1024
+const MAX_CONCURRENT_ATTACHMENT_SENDS = 2
+const ATTACHMENT_FETCH_TIMEOUT_MS = 60_000
 const HEARTBEAT_INTERVAL_MS = 20_000
 const PONG_STALE_MS = 60_000
 
-function channelRelayURL(base, allowLocal = false) {
+function serviceDisplayName(service) {
+  if (service === "googlemessages") return "Google Messages"
+  if (service === "discord") return "Discord"
+  return "local chat"
+}
+
+function attachmentLimitsForService(service) {
+  if (service === "googlemessages") {
+    return {
+      maxFiles: MAX_GOOGLE_MESSAGES_SEND_ATTACHMENTS,
+      maxFileBytes: MAX_GOOGLE_MESSAGES_SEND_ATTACHMENT_BYTES,
+      maxTotalBytes: MAX_GOOGLE_MESSAGES_SEND_TOTAL_BYTES,
+      maxTotalLabel: "25 MB",
+    }
+  }
+  return {
+    maxFiles: MAX_SEND_ATTACHMENTS,
+    maxFileBytes: MAX_SEND_ATTACHMENT_BYTES,
+    maxTotalBytes: MAX_SEND_TOTAL_BYTES,
+    maxTotalLabel: "100 MB",
+  }
+}
+
+function trustedDittoApiURL(base, allowLocal = false) {
   const url = new URL(base)
   const trusted =
     url.protocol === "https:" &&
@@ -28,9 +65,44 @@ function channelRelayURL(base, allowLocal = false) {
   ) {
     throw new Error("Unsupported Ditto API.")
   }
+  return url
+}
+
+function channelRelayURL(base, allowLocal = false) {
+  const url = trustedDittoApiURL(base, allowLocal)
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
   url.pathname = "/api/v5/desktop/channels/ws"
   return url
+}
+
+function channelAttachmentURL(base, transferId, allowLocal = false) {
+  if (typeof transferId !== "string" || !UUID.test(transferId.trim())) {
+    throw new Error("Invalid attachment transfer ID.")
+  }
+  const url = trustedDittoApiURL(base, allowLocal)
+  url.pathname = `/api/v5/desktop/channels/attachments/${transferId.trim().toLowerCase()}`
+  return url
+}
+
+function parseRelayReactionEmoji(raw) {
+  let trimmed = typeof raw === "string" ? raw.trim() : ""
+  if (!trimmed) return { emoji: "", customEmojiId: "" }
+  if (trimmed.startsWith("<") && trimmed.endsWith(">")) {
+    trimmed = trimmed.slice(1, -1)
+    if (trimmed.startsWith(":")) trimmed = trimmed.slice(1)
+  }
+  const customMatch =
+    /^(?:discord:)?(a:)?([a-zA-Z0-9_-]{1,64}):(\d{15,22})$/.exec(trimmed)
+  if (customMatch) {
+    const animated = Boolean(customMatch[1])
+    const name = customMatch[2]
+    const id = customMatch[3]
+    return {
+      emoji: `:${name}:`,
+      customEmojiId: `${animated ? "discord:a:" : "discord:"}${name}:${id}`,
+    }
+  }
+  return { emoji: trimmed, customEmojiId: "" }
 }
 
 function validateJwtForUid(token, uid) {
@@ -58,9 +130,13 @@ function validateJwtForUid(token, uid) {
 class ChannelRelay {
   constructor({
     channelRuntime,
-    services = ["discord"],
+    services = ["discord", "googlemessages"],
+    localHarness = null,
+    localHarnessPolicy = null,
     onChange = () => {},
+    emit = () => {},
     WebSocketImpl = WebSocket,
+    fetchImpl = null,
     allowLocal = false,
     skipJwtClaimCheck = false,
     maxSeen = 4096,
@@ -71,8 +147,13 @@ class ChannelRelay {
     }
     this.channelRuntime = channelRuntime
     this.services = services.filter((s) => SUPPORTED_SERVICES.has(s))
+    this.localHarness = localHarness
+    this.localHarnessPolicy =
+      typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
     this.onChange = onChange
+    this.emit = typeof emit === "function" ? emit : () => {}
     this.WebSocket = WebSocketImpl
+    this.fetchImpl = typeof fetchImpl === "function" ? fetchImpl : null
     this.allowLocal = Boolean(allowLocal)
     this.skipJwtClaimCheck = Boolean(skipJwtClaimCheck)
     this.maxSeen = Number.isSafeInteger(maxSeen) && maxSeen > 0 ? maxSeen : 4096
@@ -85,6 +166,7 @@ class ChannelRelay {
     this.base = ""
     this.seen = new Map()
     this.pending = new Set()
+    this.pendingAttachmentSends = 0
     this.presenceTimer = null
   }
 
@@ -137,6 +219,41 @@ class ChannelRelay {
     return accounts
   }
 
+  resolveLocalHarness() {
+    if (typeof this.localHarness === "function") {
+      if (!this.uid) return null
+      return this.localHarness(this.uid) || null
+    }
+    return this.localHarness || null
+  }
+
+  readLocalHarnessPolicy() {
+    if (!this.resolveLocalHarness()) {
+      return { enabled: false, memorySearch: false, modelRun: false }
+    }
+    if (!this.localHarnessPolicy) {
+      return { enabled: false, memorySearch: false, modelRun: false }
+    }
+    const raw = this.localHarnessPolicy(this.uid) || {}
+    const enabled = raw.enabled === true
+    return {
+      enabled,
+      memorySearch: enabled && raw.memorySearch !== false,
+      modelRun: enabled && raw.modelRun === true,
+    }
+  }
+
+  advertisedCapabilities() {
+    const capabilities = [...RELAY_CAPABILITIES]
+    const policy = this.readLocalHarnessPolicy()
+    if (policy.enabled) {
+      capabilities.push("local_harness_status")
+      if (policy.memorySearch) capabilities.push("local_memory_search")
+      if (policy.modelRun) capabilities.push("local_model_run")
+    }
+    return capabilities
+  }
+
   async pushPresence(socket = this.socket, lease = this.leaseID) {
     if (
       !socket ||
@@ -155,7 +272,13 @@ class ChannelRelay {
     ) {
       return
     }
-    socket.send(JSON.stringify({ type: "presence", accounts }))
+    socket.send(
+      JSON.stringify({
+        type: "presence",
+        accounts,
+        capabilities: this.advertisedCapabilities(),
+      }),
+    )
   }
 
   refreshPresence() {
@@ -172,7 +295,7 @@ class ChannelRelay {
 
   async link(uid, token, base) {
     if (!this.skipJwtClaimCheck && !validateJwtForUid(token, uid)) {
-      throw new Error("Sign in again to connect local Discord tools.")
+      throw new Error("Sign in again to connect local chat tools.")
     }
     const url = channelRelayURL(base, this.allowLocal)
     if (
@@ -218,7 +341,7 @@ class ChannelRelay {
       const disconnected = () => {
         clearTimeout(timeout)
         if (this.socket === socket) this.stop()
-        if (!ready) reject(new Error("Local Discord cloud relay disconnected."))
+        if (!ready) reject(new Error("Local chat cloud relay disconnected."))
       }
       socket.on("error", disconnected)
       socket.on("close", disconnected)
@@ -263,7 +386,7 @@ class ChannelRelay {
       !UUID.test(frame.id) ||
       !Number.isFinite(frame.deadline) ||
       frame.deadline * 1000 < nowMs ||
-      frame.deadline * 1000 > nowMs + 125_000 ||
+      frame.deadline * 1000 > nowMs + MAX_DEADLINE_WINDOW_MS ||
       this.pending.has(frame.id) ||
       this.seen.has(frame.id)
     ) {
@@ -288,17 +411,36 @@ class ChannelRelay {
 
     try {
       const service = typeof frame.service === "string" ? frame.service : ""
-      if (!SUPPORTED_SERVICES.has(service) || !this.services.includes(service)) {
-        throw new Error(`Unsupported local chat service: ${service}`)
-      }
       const params =
         frame.params && typeof frame.params === "object" && !Array.isArray(frame.params)
           ? frame.params
           : {}
-      result = await this.dispatch(service, frame.action, params, frame.id)
+      if (service === "local_harness") {
+        const harness = this.resolveLocalHarness()
+        const policy = this.readLocalHarnessPolicy()
+        if (!harness || !policy.enabled) {
+          throw new Error("Local harness remote access is not enabled on Ditto Desktop.")
+        }
+        result = await harness.dispatchRelayAction(frame.action, params, {
+          deadlineMs: Number.isFinite(frame.deadline) ? frame.deadline * 1000 : null,
+          allowMemorySearch: policy.memorySearch,
+          allowModelRun: policy.modelRun,
+        })
+      } else {
+        if (!SUPPORTED_SERVICES.has(service) || !this.services.includes(service)) {
+          throw new Error(`Unsupported local chat service: ${service}`)
+        }
+        result = await this.dispatch(
+          service,
+          frame.action,
+          params,
+          frame.id,
+          frame.deadline,
+        )
+      }
     } catch (error) {
       errorMessage = String(
-        error instanceof Error ? error.message : error || "Local Discord call failed.",
+        error instanceof Error ? error.message : error || "Local chat call failed.",
       ).slice(0, 800)
     } finally {
       if (this.socket === socket && this.leaseID === lease) {
@@ -318,7 +460,7 @@ class ChannelRelay {
     if (Buffer.byteLength(response) > MAX_FRAME_BYTES) {
       response = JSON.stringify({
         id: frame.id,
-        error: "Discord result exceeded maximum relay size; request a smaller limit.",
+        error: "Result exceeded maximum relay size; request a smaller limit.",
       })
     }
     if (socket.readyState === this.WebSocket.OPEN) {
@@ -326,7 +468,186 @@ class ChannelRelay {
     }
   }
 
-  async dispatch(service, action, params, frameId) {
+  emitLocalEvent(event) {
+    try {
+      this.emit(event)
+    } catch {
+      // Renderer listeners must never break the relay RPC reply.
+    }
+  }
+
+  async downloadStagedAttachments(service, rawAttachments, deadlineSec) {
+    if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) return []
+    const label = serviceDisplayName(service)
+    const limits = attachmentLimitsForService(service)
+    if (rawAttachments.length > limits.maxFiles) {
+      throw new Error(
+        `${label} messages support at most ${limits.maxFiles} attachments.`,
+      )
+    }
+    if (!this.base || !this.token) {
+      throw new Error("Local chat cloud relay is not authenticated.")
+    }
+    const fetchFn = this.fetchImpl || globalThis.fetch
+    if (typeof fetchFn !== "function") {
+      throw new Error("Attachment download is unavailable in this runtime.")
+    }
+
+    const remainingDeadlineMs = () =>
+      Number.isFinite(deadlineSec)
+        ? deadlineSec * 1000 - this.now()
+        : ATTACHMENT_FETCH_TIMEOUT_MS
+
+    const out = []
+    let totalBytes = 0
+    for (let i = 0; i < rawAttachments.length; i += 1) {
+      const budgetMs = remainingDeadlineMs()
+      if (budgetMs <= 0) {
+        throw new Error("Attachment download timed out before sending.")
+      }
+      const item = rawAttachments[i]
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        throw new Error("Invalid staged attachment descriptor.")
+      }
+      const transferId = typeof item.id === "string" ? item.id.trim() : ""
+      const url = channelAttachmentURL(this.base, transferId, this.allowLocal)
+      const name =
+        typeof item.name === "string" && item.name.trim()
+          ? item.name.trim().slice(0, 120)
+          : `attachment-${i + 1}`
+      const contentType =
+        typeof item.contentType === "string"
+          ? item.contentType.split(";")[0].trim().toLowerCase().slice(0, 128)
+          : ""
+      const remaining = limits.maxTotalBytes - totalBytes
+      const cap = Math.min(limits.maxFileBytes, remaining)
+      if (cap <= 0) {
+        throw new Error(
+          `Attachments exceed the ${limits.maxTotalLabel} ${label} upload limit.`,
+        )
+      }
+      if (
+        Number.isFinite(Number(item.size)) &&
+        Number(item.size) > cap
+      ) {
+        throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
+      }
+
+      const controller = new AbortController()
+      const requestTimeoutMs = Math.max(
+        1,
+        Math.min(ATTACHMENT_FETCH_TIMEOUT_MS, budgetMs),
+      )
+      const timer = setTimeout(() => {
+        controller.abort(new Error("Attachment download timed out."))
+      }, requestTimeoutMs)
+      if (typeof timer.unref === "function") timer.unref()
+      let response
+      try {
+        response = await fetchFn(url.toString(), {
+          method: "GET",
+          headers: { Authorization: `Bearer ${this.token}` },
+          redirect: "manual",
+          signal: controller.signal,
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel?.().catch(() => {})
+        throw new Error("Unexpected redirect while fetching staged attachment.")
+      }
+      if (!response.ok) {
+        await response.body?.cancel?.().catch(() => {})
+        throw new Error(
+          `Failed to download staged attachment (HTTP ${response.status}).`,
+        )
+      }
+      const declared = Number(response.headers?.get?.("content-length") || 0)
+      if (Number.isFinite(declared) && declared > cap) {
+        await response.body?.cancel?.().catch(() => {})
+        throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
+      }
+
+      let bytes
+      if (response.body && typeof response.body[Symbol.asyncIterator] === "function") {
+        const chunks = []
+        let size = 0
+        let idleTimer = null
+        const resetIdle = () => {
+          if (idleTimer) clearTimeout(idleTimer)
+          const bodyBudgetMs = remainingDeadlineMs()
+          if (bodyBudgetMs <= 0) {
+            controller.abort(new Error("Attachment download timed out."))
+            return
+          }
+          idleTimer = setTimeout(() => {
+            controller.abort(new Error("Attachment download stalled."))
+          }, Math.max(1, Math.min(ATTACHMENT_FETCH_TIMEOUT_MS, bodyBudgetMs)))
+          if (typeof idleTimer.unref === "function") idleTimer.unref()
+        }
+        resetIdle()
+        try {
+          for await (const chunk of response.body) {
+            resetIdle()
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+            size += buf.byteLength
+            if (size > cap) {
+              await response.body.cancel?.().catch(() => {})
+              throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
+            }
+            chunks.push(buf)
+          }
+        } finally {
+          if (idleTimer) clearTimeout(idleTimer)
+        }
+        bytes = new Uint8Array(Buffer.concat(chunks, size))
+      } else {
+        const bodyBudgetMs = remainingDeadlineMs()
+        if (bodyBudgetMs <= 0) {
+          controller.abort(new Error("Attachment download timed out."))
+          throw new Error("Attachment download timed out.")
+        }
+        let bodyTimer = null
+        let arrBuf
+        try {
+          arrBuf = await Promise.race([
+            response.arrayBuffer(),
+            new Promise((_, reject) => {
+              bodyTimer = setTimeout(() => {
+                const timeoutErr = new Error("Attachment download timed out.")
+                controller.abort(timeoutErr)
+                reject(timeoutErr)
+              }, Math.max(1, Math.min(ATTACHMENT_FETCH_TIMEOUT_MS, bodyBudgetMs)))
+              if (typeof bodyTimer.unref === "function") bodyTimer.unref()
+            }),
+          ])
+        } finally {
+          if (bodyTimer) clearTimeout(bodyTimer)
+        }
+        if (arrBuf.byteLength > cap) {
+          throw new Error(`"${name}" exceeds the ${label} upload size limit.`)
+        }
+        bytes = new Uint8Array(arrBuf)
+      }
+      const declaredSize = Number(item.size)
+      if (
+        bytes.byteLength === 0 &&
+        (!Number.isFinite(declaredSize) || declaredSize !== 0)
+      ) {
+        throw new Error(`Staged attachment "${name}" is empty.`)
+      }
+      totalBytes += bytes.byteLength
+      out.push({
+        name,
+        ...(contentType ? { contentType } : {}),
+        bytes,
+      })
+    }
+    return out
+  }
+
+  async dispatch(service, action, params, frameId, deadlineSec) {
     switch (action) {
       case "list_accounts": {
         const status = await this.channelRuntime.call("status", service)
@@ -363,10 +684,15 @@ class ChannelRelay {
             `${conv.title || ""} ${conv.guildName || ""} ${conv.topic || ""}`.toLowerCase()
           return hay.includes(query)
         })
+        const offset =
+          Number.isSafeInteger(params.offset) && params.offset >= 0
+            ? Math.min(params.offset, filtered.length)
+            : 0
+        const page = filtered.slice(offset, offset + limit)
         return {
           service,
           accountId: target.accountId,
-          conversations: filtered.slice(0, limit).map((conv) => ({
+          conversations: page.map((conv) => ({
             id: conv.id,
             title: conv.title,
             kind: conv.kind,
@@ -376,6 +702,8 @@ class ChannelRelay {
             latestMessageAt: conv.latestMessageAt || "",
           })),
           total: filtered.length,
+          offset,
+          hasMore: offset + page.length < filtered.length,
         }
       }
       case "read_messages": {
@@ -412,75 +740,68 @@ class ChannelRelay {
           beforeId,
           target.accountId,
         )
-        const safeHttps = (raw) => {
-          if (typeof raw !== "string" || !raw || raw.length > 2048) return ""
-          try {
-            const parsed = new URL(raw)
-            return parsed.protocol === "https:" &&
-              parsed.hostname &&
-              !parsed.username &&
-              !parsed.password
-              ? raw
-              : ""
-          } catch {
-            return ""
-          }
-        }
         return {
           service,
           accountId: target.accountId,
           channelId,
-          messages: (Array.isArray(messages) ? messages : []).map((msg) => ({
-            id: msg.id,
-            channelId: msg.channelId || channelId,
-            content: msg.content || "",
-            timestamp: msg.timestamp || "",
-            ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
-            replyToId: msg.replyToId || "",
-            author: msg.author
-              ? {
-                  id: msg.author.id || "",
-                  displayName: msg.author.displayName || "",
-                  handle: msg.author.handle || "",
-                  ...(safeHttps(msg.author.avatarUrl)
-                    ? { avatarUrl: safeHttps(msg.author.avatarUrl) }
+          messages: (Array.isArray(messages) ? messages : []).map((msg) => {
+            const formatted =
+              service === "discord"
+                ? formatDiscordMessageForCloud(msg)
+                : {
+                    text: typeof msg.content === "string" ? msg.content : "",
+                    attachments: (Array.isArray(msg.attachments) ? msg.attachments : [])
+                      .slice(0, 10)
+                      .map((att) => ({
+                        type:
+                          typeof att.contentType === "string" && att.contentType.startsWith("image/")
+                            ? "image"
+                            : typeof att.contentType === "string" && att.contentType.startsWith("video/")
+                              ? "video"
+                              : typeof att.contentType === "string" && att.contentType.startsWith("audio/")
+                                ? "audio"
+                                : "file",
+                        name: typeof att.filename === "string" && att.filename ? att.filename : "Attachment",
+                        ...(safeHttpsUrl(att.url) ? { url: safeHttpsUrl(att.url) } : {}),
+                        ...(typeof att.id === "string" && att.id ? { sourceId: att.id } : {}),
+                        ...(typeof att.contentType === "string" && att.contentType ? { contentType: att.contentType } : {}),
+                        ...(typeof att.size === "number" && att.size > 0 ? { size: Math.trunc(att.size) } : {}),
+                        ...(typeof att.width === "number" && att.width > 0 ? { width: Math.trunc(att.width) } : {}),
+                        ...(typeof att.height === "number" && att.height > 0 ? { height: Math.trunc(att.height) } : {}),
+                      })),
+                  }
+            return {
+              id: msg.id,
+              channelId: msg.channelId || channelId,
+              content: formatted.text,
+              timestamp: msg.timestamp || "",
+              ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
+              replyToId: msg.replyToId || "",
+              author: msg.author
+                ? {
+                    id: msg.author.id || "",
+                    displayName: msg.author.displayName || "",
+                    handle: msg.author.handle || "",
+                    ...(safeHttpsUrl(msg.author.avatarUrl)
+                      ? { avatarUrl: safeHttpsUrl(msg.author.avatarUrl) }
+                      : {}),
+                    isSelf: Boolean(msg.author.isSelf),
+                  }
+                : null,
+              attachments: formatted.attachments,
+              reactions: (Array.isArray(msg.reactions) ? msg.reactions : [])
+                .filter((r) => r && Number.isFinite(Number(r.count)) && Number(r.count) > 0)
+                .slice(0, 30)
+                .map((r) => ({
+                  emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 64) : "",
+                  ...(typeof r.customEmojiId === "string" && r.customEmojiId
+                    ? { customEmojiId: r.customEmojiId.slice(0, 128) }
                     : {}),
-                  isSelf: Boolean(msg.author.isSelf),
-                }
-              : null,
-            attachments: (Array.isArray(msg.attachments) ? msg.attachments : [])
-              .slice(0, 10)
-              .map((a) => {
-                const url = safeHttps(a?.url) || safeHttps(a?.proxyUrl)
-                if (!url) return null
-                const major =
-                  typeof a?.contentType === "string"
-                    ? a.contentType.split(";")[0].trim().toLowerCase().split("/")[0]
-                    : ""
-                const type =
-                  major === "image" || major === "audio" || major === "video"
-                    ? major
-                    : "file"
-                return {
-                  type,
-                  name: typeof a?.filename === "string" && a.filename ? a.filename.slice(0, 256) : "Attachment",
-                  url,
-                  ...(typeof a?.id === "string" && a.id ? { sourceId: a.id.slice(0, 256) } : {}),
-                }
-              })
-              .filter(Boolean),
-            reactions: (Array.isArray(msg.reactions) ? msg.reactions : [])
-              .filter((r) => r && Number.isFinite(Number(r.count)) && Number(r.count) > 0)
-              .slice(0, 30)
-              .map((r) => ({
-                emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 64) : "",
-                ...(typeof r.customEmojiId === "string" && r.customEmojiId
-                  ? { customEmojiId: r.customEmojiId.slice(0, 128) }
-                  : {}),
-                count: Math.trunc(Number(r.count)),
-                byMe: Boolean(r.byMe),
-              })),
-          })),
+                  count: Math.trunc(Number(r.count)),
+                  byMe: Boolean(r.byMe),
+                })),
+            }
+          }),
         }
       }
       case "send_message": {
@@ -488,7 +809,10 @@ class ChannelRelay {
           typeof params.channelId === "string" ? params.channelId.trim() : ""
         if (!channelId) throw new Error("channelId is required.")
         const content = typeof params.content === "string" ? params.content.trim() : ""
-        if (!content) throw new Error("Message content is required.")
+        const rawAttachments = Array.isArray(params.attachments) ? params.attachments : []
+        if (!content && rawAttachments.length === 0) {
+          throw new Error("Message content or attachment is required.")
+        }
         if (content.length > 4000) {
           throw new Error("Message content must be under 4,000 characters.")
         }
@@ -497,23 +821,83 @@ class ChannelRelay {
           typeof params.replyToId === "string" ? params.replyToId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
         const target = resolveTargetAccount(service, params.accountId, status)
-        const actionId =
-          typeof params.actionId === "string" && UUID.test(params.actionId)
-            ? params.actionId
-            : frameId
-        const sent = await this.channelRuntime.call(
-          "send",
+        const label = serviceDisplayName(service)
+        const hasAttachments = rawAttachments.length > 0
+        if (hasAttachments) {
+          if (this.pendingAttachmentSends >= MAX_CONCURRENT_ATTACHMENT_SENDS) {
+            throw new Error(
+              `Ditto Desktop is already uploading ${label} attachments; retry shortly.`,
+            )
+          }
+          this.pendingAttachmentSends += 1
+        }
+        let sent
+        try {
+          const attachments = hasAttachments
+            ? await this.downloadStagedAttachments(service, rawAttachments, deadlineSec)
+            : []
+          if (Number.isFinite(deadlineSec) && this.now() >= deadlineSec * 1000) {
+            throw new Error(`Timed out before sending to ${label}.`)
+          }
+          const actionId =
+            typeof params.actionId === "string" && UUID.test(params.actionId)
+              ? params.actionId
+              : frameId
+          sent = await this.channelRuntime.call(
+            "send",
+            service,
+            channelId,
+            content,
+            actionId,
+            target.accountId,
+            undefined,
+            {
+              ...(guildId ? { guildId } : {}),
+              ...(replyToId ? { replyToId } : {}),
+              ...(attachments.length > 0 ? { attachments } : {}),
+            },
+          )
+        } finally {
+          if (hasAttachments) {
+            this.pendingAttachmentSends = Math.max(
+              0,
+              this.pendingAttachmentSends - 1,
+            )
+          }
+        }
+        this.channelRuntime.channels?.clearConversationCache?.(
           service,
-          channelId,
-          content,
-          actionId,
           target.accountId,
-          undefined,
-          {
-            ...(guildId ? { guildId } : {}),
-            ...(replyToId ? { replyToId } : {}),
-          },
         )
+        if (sent && typeof sent === "object" && sent.id) {
+          this.emitLocalEvent({
+            service,
+            event: "message.created",
+            accountId: target.accountId,
+            data: {
+              ...sent,
+              accountId: sent.accountId || target.accountId,
+              channelId: sent.channelId || channelId,
+              ...(guildId && !sent.guildId ? { guildId } : {}),
+              timestamp:
+                typeof sent.timestamp === "string" && sent.timestamp
+                  ? sent.timestamp
+                  : new Date().toISOString(),
+              author: sent.author
+                ? {
+                    ...sent.author,
+                    id: sent.author.id || target.accountId,
+                    isSelf: true,
+                  }
+                : {
+                    id: target.accountId,
+                    displayName: target.displayName || "You",
+                    handle: target.handle || "",
+                    isSelf: true,
+                  },
+            },
+          })
+        }
         return {
           sent: true,
           service,
@@ -545,6 +929,22 @@ class ChannelRelay {
           target.accountId,
           guildId,
         )
+        const parsedReaction = parseRelayReactionEmoji(emoji)
+        this.emitLocalEvent({
+          service,
+          event: remove ? "message.reaction.removed" : "message.reaction.added",
+          accountId: target.accountId,
+          data: {
+            accountId: target.accountId,
+            channelId,
+            messageId,
+            emoji: parsedReaction.emoji,
+            ...(parsedReaction.customEmojiId
+              ? { customEmojiId: parsedReaction.customEmojiId }
+              : {}),
+            isSelf: true,
+          },
+        })
         return {
           ok: true,
           service,
@@ -579,16 +979,30 @@ class ChannelRelay {
           target.accountId,
           guildId,
         )
+        const editedAt =
+          typeof edited?.editedAt === "string" && edited.editedAt
+            ? edited.editedAt
+            : new Date().toISOString()
+        this.emitLocalEvent({
+          service,
+          event: "message.updated",
+          accountId: target.accountId,
+          data: {
+            ...(edited && typeof edited === "object" ? edited : {}),
+            id: messageId,
+            accountId: target.accountId,
+            channelId,
+            content,
+            editedAt,
+          },
+        })
         return {
           ok: true,
           service,
           accountId: target.accountId,
           channelId,
           messageId,
-          editedAt:
-            typeof edited?.editedAt === "string" && edited.editedAt
-              ? edited.editedAt
-              : new Date().toISOString(),
+          editedAt,
         }
       }
       case "delete_message": {
@@ -610,6 +1024,16 @@ class ChannelRelay {
           target.accountId,
           guildId,
         )
+        this.emitLocalEvent({
+          service,
+          event: "message.deleted",
+          accountId: target.accountId,
+          data: {
+            id: messageId,
+            accountId: target.accountId,
+            channelId,
+          },
+        })
         return {
           deleted: true,
           service,
@@ -641,10 +1065,52 @@ class ChannelRelay {
           channelId,
         }
       }
+      case "refresh_attachments": {
+        const urls = Array.isArray(params.urls)
+          ? params.urls
+              .filter((u) => typeof u === "string" && safeHttpsUrl(u))
+              .slice(0, 10)
+          : []
+        if (urls.length === 0) {
+          throw new Error("At least one attachment URL is required.")
+        }
+        const channelId =
+          typeof params.channelId === "string" ? params.channelId.trim() : ""
+        const messageId =
+          typeof params.messageId === "string" ? params.messageId.trim() : ""
+        const status = await this.channelRuntime.call("status", service)
+        const target = resolveTargetAccount(service, params.accountId, status)
+        const refreshed = await this.channelRuntime.call(
+          "refresh-attachments",
+          service,
+          urls,
+          target.accountId,
+          channelId,
+          messageId,
+        )
+        const entries = Array.isArray(refreshed?.refreshedUrls)
+          ? refreshed.refreshedUrls
+              .filter(
+                (entry) =>
+                  entry &&
+                  typeof entry.original === "string" &&
+                  safeHttpsUrl(entry.refreshed),
+              )
+              .map((entry) => ({
+                original: entry.original,
+                refreshed: entry.refreshed,
+              }))
+          : []
+        return {
+          service,
+          accountId: target.accountId,
+          refreshedUrls: entries,
+        }
+      }
       default:
         throw new Error("Unsupported local chat relay action.")
     }
   }
 }
 
-module.exports = { ChannelRelay, channelRelayURL }
+module.exports = { ChannelRelay, channelRelayURL, channelAttachmentURL }

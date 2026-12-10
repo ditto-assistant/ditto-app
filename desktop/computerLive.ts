@@ -39,6 +39,16 @@ interface ComputerLiveOptions {
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
+  /** Optional shared ComputerService instance so permission onboarding reuses the same helper. */
+  getComputerService?: () => unknown
+  /** Optional observer notified when helper permission status updates or clears. */
+  onPermissionsChange?: (
+    snapshot: {
+      accessibility: boolean
+      screenRecording: boolean
+      checkedAt: string
+    } | null
+  ) => void
 }
 
 // Computer Use and Unified Live (DITTO-1606, DITTO-1001, DITTO-1420). All
@@ -66,7 +76,7 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
       window.show()
       void dialog.showMessageBox(window, { type: "warning", message, detail })
     }
-    if (window?.isFocused()) return sheet()
+    if (window?.isFocused() || !Notification.isSupported()) return sheet()
     const notification = new Notification({ title: message, body: detail })
     notification.once("failed", sheet)
     notification.show()
@@ -93,6 +103,10 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
         emit,
         notify,
         logError: options.logError,
+        onPermissionsChange: options.onPermissionsChange,
+        ...(options.getComputerService
+          ? { modules: { computer: options.getComputerService() } }
+          : {}),
       })
     }
     return host

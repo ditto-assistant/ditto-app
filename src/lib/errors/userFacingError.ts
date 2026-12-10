@@ -1,3 +1,4 @@
+import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
   AuthRequiredError,
@@ -157,6 +158,22 @@ function isTimeout(error: unknown): boolean {
   )
 }
 
+/**
+ * True when an async query or fetch was cancelled rather than failing:
+ * TanStack Query's CancelledError (e.g. an overlapping invalidation or
+ * cancelQueries) or an AbortError from an AbortSignal.
+ */
+export function isRequestCancelledError(error: unknown, depth = 0): boolean {
+  if (depth > 4) return false
+  if (isCancelledError(error)) return true
+  if (error instanceof DOMException && error.name === "AbortError") return true
+  if (error instanceof Error && error.name === "AbortError") return true
+  if (error instanceof Error && error.cause !== undefined) {
+    return isRequestCancelledError(error.cause, depth + 1)
+  }
+  return false
+}
+
 type Verdict = Omit<
   UserFacingError,
   "code" | "status" | "referenceId" | "technical"
@@ -222,6 +239,7 @@ export function toUserFacingError(
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
+    code === "conversation_feed_invalid" ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -444,6 +462,52 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "resource_access_denied") {
+    return {
+      title: t(msg("Organization license required")),
+      message: t(
+        msg(
+          "Ask an organization admin to assign you a license in Usage settings, then try again."
+        )
+      ),
+      action: "request_access",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_subscription_required") {
+    return {
+      title: t(msg("Organization funding requires a Pro plan")),
+      message: t(
+        msg(
+          "Ask the organization owner to activate an eligible Pro plan in Usage settings, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_subscription_expired") {
+    return {
+      title: t(msg("Subscription expired")),
+      message: t(msg("Renew your subscription in Usage settings to continue.")),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_payment_hold") {
+    return {
+      title: t(msg("Billing needs attention")),
+      message: t(
+        msg("Resolve the payment hold in Usage settings to continue.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
     isOutOfCreditsErrorCode(code) ||
@@ -647,7 +711,7 @@ function classify(
   if (vault) return vault
   const connect = connectRefusal(error, code, t)
   if (connect) return connect
-  if (code === "generation_failed" || code === "response_not_saved") {
+  if (code === "generation_failed") {
     return {
       title: t(msg("Ditto couldn't respond")),
       message: t(
@@ -655,6 +719,85 @@ function classify(
           "Your message is saved. Try again, or send feedback if it keeps happening."
         )
       ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "response_not_saved") {
+    return {
+      title: t(msg("Ditto couldn't save the response")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "turn_interrupted") {
+    return {
+      title: t(msg("Ditto was interrupted")),
+      message: t(
+        msg("Your message is saved. Try again to finish the response.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "moderation_unavailable") {
+    return {
+      title: t(msg("Safety checks are temporarily unavailable")),
+      message: t(
+        msg(
+          "Your message is saved. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "turn_setup_failed") {
+    return {
+      title: t(msg("Ditto couldn't start this response")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "provider_stream_incomplete") {
+    return {
+      title: t(msg("The response was cut off")),
+      message: t(
+        msg("Your message is saved. Try again to get a complete reply.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "inference_provider_unavailable") {
+    return {
+      title: t(msg("The AI provider is temporarily unavailable")),
+      message: t(msg("Your message is saved. Try again in a moment.")),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "worker_timeout") {
+    return {
+      title: t(msg("Ditto stopped before finishing")),
+      message: t(msg("Your message is saved. Try again to get a response.")),
       action: "retry",
       retryable: true,
       reportable: true,
@@ -868,6 +1011,32 @@ function classify(
       action: "fix_input",
       retryable: false,
       reportable: false,
+    }
+  }
+  if (code === "conversation_feed_invalid") {
+    return {
+      title: t(msg("Chat history is out of date")),
+      message: t(
+        msg(
+          "This page of chat history is out of date. Try again to refresh from the latest messages."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "conversation_feed_unavailable") {
+    return {
+      title: t(msg("Couldn't load chat history")),
+      message: t(
+        msg(
+          "Chat history couldn't be reached right now. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
     }
   }
   if (code === "workspace_access_revoked" || status === 403) {

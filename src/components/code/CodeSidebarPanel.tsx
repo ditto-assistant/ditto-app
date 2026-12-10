@@ -22,6 +22,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Search, X } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -43,11 +44,14 @@ import {
   updateCodeTaskPrefs,
 } from "./codeModeState"
 import {
+  type CodeTaskFilter,
   type CodeTaskGroup,
   type CodeTaskPrefs,
   type CodeTaskSort,
+  codeTaskNeedsAttention,
   codeTaskTitle,
   type CodeTaskView,
+  filterCodeTasks,
   groupCodeTasksByRepo,
   groupWorkflowTasks,
   isActiveCodeTask,
@@ -60,6 +64,14 @@ import {
 } from "./codeTasks"
 import { useCodeTaskList } from "./useCodeTasks"
 import { CodeProjectEditor } from "./CodeProjectEditor"
+import {
+  CodeRemoteSessionsSection,
+  type RemoteSessionsStatus,
+} from "./CodeRemotePanel"
+import {
+  CodeRoutersSection,
+  type CodeRoutersStatus,
+} from "./CodeRoutersSection"
 import type { JSX } from "@solidjs/web"
 
 // Short enough for the rail's right-hand column; the dot's accessible name
@@ -112,6 +124,12 @@ export function CodeSidebarPanel(props: {
   const projects = useProjects()
   const surfaces = useSurfaceCoordinator()
   const [editingProject, setEditingProject] = createSignal<string | null>(null)
+  const [remoteSessionsStatus, setRemoteSessionsStatus] =
+    createSignal<RemoteSessionsStatus>("pending")
+  const [routersStatus, setRoutersStatus] =
+    createSignal<CodeRoutersStatus>("empty")
+  const [searchQuery, setSearchQuery] = createSignal("")
+  const [statusFilter, setStatusFilter] = createSignal<CodeTaskFilter>("all")
   const [workflowExpanded, setWorkflowExpanded] = createSignal<
     Record<string, boolean>
   >({})
@@ -125,6 +143,25 @@ export function CodeSidebarPanel(props: {
 
   // One row per task: a Router task's follow-up runs share its thread.
   const tasks = createMemo(() => latestRunPerTask(list.jobs()))
+  const isFiltered = () =>
+    searchQuery().trim().length > 0 || statusFilter() !== "all"
+  const filteredTasks = createMemo(() =>
+    isFiltered()
+      ? filterCodeTasks(tasks(), searchQuery(), statusFilter(), projects.byId())
+      : tasks()
+  )
+  const filterCounts = createMemo(() => {
+    const all = tasks()
+    let active = 0
+    let attention = 0
+    let failed = 0
+    for (const job of all) {
+      if (isActiveCodeTask(job)) active++
+      if (codeTaskNeedsAttention(job)) attention++
+      if (job.status === "failed") failed++
+    }
+    return { all: all.length, active, attention, failed }
+  })
   // Pinned repositories show even with no tasks; prefer a task's spelling of
   // the repo so the label keeps its casing.
   const pinnedRefs = createMemo(() =>
@@ -135,20 +172,35 @@ export function CodeSidebarPanel(props: {
       return repoRefFromUrl(job?.repoUrl ?? key)
     })
   )
+  const filteredProjects = createMemo(() => {
+    const all = projects.byId()
+    if (!isFiltered()) return all
+    const activeIds = new Set(
+      filteredTasks()
+        .map((job) => job.projectId)
+        .filter((id): id is string => Boolean(id))
+    )
+    const map = new Map<string, ReturnType<typeof all.get> & {}>()
+    for (const id of activeIds) {
+      const p = all.get(id)
+      if (p) map.set(id, p)
+    }
+    return map
+  })
   const groups = createMemo(() =>
-    groupCodeTasksByRepo(tasks(), {
+    groupCodeTasksByRepo(filteredTasks(), {
       sort: prefs().sort,
       pinned: prefs().pinned,
       order: prefs().order,
-      extraRepos: pinnedRefs(),
-      projects: projects.byId(),
+      extraRepos: isFiltered() ? [] : pinnedRefs(),
+      projects: filteredProjects(),
     })
   )
   // With projects on the backend, a group is a project (one or more
   // repositories); the organize menu says so.
   const groupNoun = () =>
     projects.available() ? t(msg("By project")) : t(msg("By repository"))
-  const flat = createMemo(() => sortCodeTasks(tasks()))
+  const flat = createMemo(() => sortCodeTasks(filteredTasks()))
   // A Router task is open as its chat thread; highlight it from there.
   const selectedId = () =>
     codeThreadJobId(activeCodeThreadId()) ??
@@ -184,7 +236,13 @@ export function CodeSidebarPanel(props: {
     setPrefs({ collapsed: [...collapsed] })
   }
   const move = (key: string, direction: -1 | 1) => {
-    const visible = groups()
+    const visible = groupCodeTasksByRepo(tasks(), {
+      sort: prefs().sort,
+      pinned: prefs().pinned,
+      order: prefs().order,
+      extraRepos: pinnedRefs(),
+      projects: projects.byId(),
+    })
       .filter((group) => !group.pinned)
       .map((group) => group.repo.key)
     setPrefs({
@@ -622,6 +680,85 @@ export function CodeSidebarPanel(props: {
           </span>
         </div>
       </Show>
+      <CodeRemoteSessionsSection
+        onNavigate={props.onNavigate}
+        onStatusChange={setRemoteSessionsStatus}
+      />
+      <Show when={tasks().length > 0 || isFiltered()}>
+        <div class="code-filter-bar" data-testid="code-filter-bar">
+          <div class="code-filter-search">
+            <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery()}
+              placeholder={t(msg("Search tasks…"))}
+              aria-label={t(msg("Search code tasks"))}
+              data-testid="code-task-search"
+              onInput={(e) => setSearchQuery(e.currentTarget.value)}
+            />
+            <Show when={searchQuery()}>
+              <button
+                type="button"
+                class="code-filter-clear"
+                aria-label={t(msg("Clear search"))}
+                onClick={() => setSearchQuery("")}
+              >
+                <X class="h-3 w-3" aria-hidden="true" />
+              </button>
+            </Show>
+          </div>
+          <div
+            class="code-filter-pills"
+            role="group"
+            aria-label={t(msg("Filter tasks by status"))}
+          >
+            <For
+              each={
+                [
+                  {
+                    id: "all",
+                    label: msg("All"),
+                    count: () => filterCounts().all,
+                  },
+                  {
+                    id: "active",
+                    label: msg("Active"),
+                    count: () => filterCounts().active,
+                  },
+                  {
+                    id: "attention",
+                    label: msg("Needs attention"),
+                    count: () => filterCounts().attention,
+                  },
+                  {
+                    id: "failed",
+                    label: msg("Failed"),
+                    count: () => filterCounts().failed,
+                  },
+                ] as const
+              }
+            >
+              {(pill) => (
+                <button
+                  type="button"
+                  class={[
+                    "code-filter-pill",
+                    { "is-active": statusFilter() === pill.id },
+                  ]}
+                  aria-pressed={statusFilter() === pill.id ? "true" : "false"}
+                  data-testid={`code-filter-${pill.id}`}
+                  onClick={() => setStatusFilter(pill.id)}
+                >
+                  <span>{t(pill.label)}</span>
+                  <Show when={pill.count() > 0 && pill.id !== "all"}>
+                    <span class="code-filter-pill-count">{pill.count()}</span>
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
       <Switch>
         <Match when={list.isError()}>
           <p class="studio-sidebar-status" role="status">
@@ -640,13 +777,40 @@ export function CodeSidebarPanel(props: {
             <T>Loading tasks…</T>
           </p>
         </Match>
-        <Match when={groups().length === 0}>
+        <Match when={isFiltered() && filteredTasks().length === 0}>
+          <p
+            class="studio-sidebar-status"
+            role="status"
+            data-testid="code-filter-empty"
+          >
+            <T>No matching code tasks.</T>{" "}
+            <button
+              type="button"
+              class="code-link"
+              data-testid="code-filter-reset"
+              onClick={() => {
+                setSearchQuery("")
+                setStatusFilter("all")
+              }}
+            >
+              <T>Clear filters</T>
+            </button>
+          </p>
+        </Match>
+        <Match
+          when={
+            groups().length === 0 &&
+            remoteSessionsStatus() === "empty" &&
+            routersStatus() === "empty"
+          }
+        >
           <p class="studio-sidebar-status">
             <T>
               No code tasks yet. Start one to see it here, grouped by project.
             </T>
           </p>
         </Match>
+        <Match when={groups().length === 0}>{null}</Match>
         <Match when={prefs().view === "list"}>
           <section class="studio-section" aria-label={t(msg("All code tasks"))}>
             <TaskEntries jobs={flat()} showRepo />
@@ -664,6 +828,11 @@ export function CodeSidebarPanel(props: {
           </For>
         </Match>
       </Switch>
+      <CodeRoutersSection
+        onNavigate={props.onNavigate}
+        searchQuery={searchQuery}
+        onStatusChange={setRoutersStatus}
+      />
       <Show when={editingProject()}>
         {(projectId) => (
           <CodeProjectEditor

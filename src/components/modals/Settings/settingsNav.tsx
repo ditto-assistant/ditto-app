@@ -30,11 +30,13 @@ import {
   Users,
   VoiceSettings,
 } from "@/components/shell/AppIcons"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { JSX } from "@solidjs/web"
 
@@ -128,11 +130,12 @@ export const settingsPages = (): SettingsPage[] => [
   },
   {
     // Export first: it is what people come here for, and it opens in one
-    // click like ChatGPT's Data controls.
+    // click like ChatGPT's Data controls. Teleport moves coding capsules
+    // between local machines and Ditto Cloud alongside export and import.
     label: msg("Data controls"),
     icon: () => <ExportBackupSettings size={16} />,
     section: "Personal",
-    tabs: ["passport", "import"],
+    tabs: ["passport", "import", "teleport"],
   },
   {
     // Everything that keeps your data private, in one place: memory
@@ -140,7 +143,7 @@ export const settingsPages = (): SettingsPage[] => [
     label: msg("Privacy & security"),
     icon: () => <ShieldCheck size={16} />,
     section: "Personal",
-    tabs: ["security", "security-keys", "secrets", "storage"],
+    tabs: ["security", "approvals", "security-keys", "secrets", "storage"],
   },
   {
     label: msg("Instructions & style"),
@@ -161,7 +164,15 @@ export const settingsPages = (): SettingsPage[] => [
     label: msg("Models"),
     icon: () => <Models size={16} />,
     section: "Ditto",
-    tabs: ["models"],
+    tabs: ["models", "ditto-code"],
+  },
+  {
+    // Shown only inside Ditto Desktop; hidden automatically on web/mobile
+    // because `local-computer` is omitted from settingsNavItems() there.
+    label: msg("On this computer"),
+    icon: () => <HardDrive size={16} />,
+    section: "Ditto",
+    tabs: ["local-computer"],
   },
   {
     label: msg("Spaces & sharing"),
@@ -170,10 +181,10 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["groups"],
   },
   {
-    label: msg("Automation"),
+    label: msg("Workflows"),
     icon: () => <CalendarClock size={16} />,
     section: "Ditto",
-    tabs: ["workflows", "ditto-code"],
+    tabs: ["workflows"],
   },
   {
     label: msg("Connectors"),
@@ -461,16 +472,38 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     pageTitle: msg("Ditto Code"),
     icon: <DittoCodeSettings size={16} />,
     section: "Ditto",
-    // Teleport is a section of this page now (DITTO-2124); keep its terms.
     aliases: [
       "code",
       "developer",
-      "teleport",
-      "capsule",
-      "offload",
-      "cloud session",
-      "backup my repo",
-      "move my project",
+      "coding agent",
+      "coding model",
+      "harness",
+      "codex",
+      "claude code",
+    ],
+  },
+  {
+    id: "local-computer" as const,
+    label: msg("On this computer"),
+    pageTitle: msg("On this computer"),
+    icon: <HardDrive size={16} />,
+    section: "Ditto" as const,
+    aliases: [
+      "this computer",
+      "on this computer",
+      "local computers",
+      "enrolled devices",
+      "desktop",
+      "local project",
+      "coding engine",
+      "local memory",
+      "workspace tasks",
+      "remote control",
+      "tailnet",
+      "obsidian",
+      "omnisynth",
+      "cloud browser network",
+      "ditto edge",
     ],
   },
   {
@@ -547,6 +580,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "passkeys",
       "2fa",
       "purchase approval",
+    ],
+  },
+  {
+    id: "approvals",
+    label: msg("Approvals"),
+    pageTitle: msg("Standing approvals"),
+    icon: <ShieldCheck size={16} />,
+    section: "Personal",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "approval cards",
+      "permissions",
+      "auto approve",
+      "revoke",
     ],
   },
   {
@@ -692,6 +742,22 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     section: "More",
     aliases: ["passport", "export", "backup"],
   },
+  {
+    id: "teleport",
+    label: msg("Teleport"),
+    pageTitle: msg("Teleport"),
+    icon: <ExportBackupSettings size={16} />,
+    section: "More",
+    aliases: [
+      "teleport",
+      "capsule",
+      "capsules",
+      "offload",
+      "cloud session",
+      "backup my repo",
+      "move my project",
+    ],
+  },
   ...(isDevSettingsTabVisible()
     ? [
         {
@@ -752,6 +818,9 @@ export const visibleSettingsNavItems = (
     // gated inside that page so a disabled developer feature never strands the
     // Privacy → Manage sharing shortcut.
     if (item.id === "groups") return true
+    if (item.id === "local-computer") {
+      return isLocalComputerSettingsVisible() || featureOn(FLAG_LOCAL_COMPUTERS)
+    }
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })

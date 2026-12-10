@@ -234,7 +234,7 @@ describe("prefetchQueries", () => {
       routers: [],
     })
 
-    const directoryFetched = Promise.withResolvers<void>()
+    const directoryFetched = Promise.withResolvers<string>()
     const countsFetched = Promise.withResolvers<void>()
     mocks.fetchConversationHistoryPage.mockResolvedValue({
       items: [],
@@ -244,7 +244,7 @@ describe("prefetchQueries", () => {
       async (pathOrFn: string | (() => string)) => {
         const path = typeof pathOrFn === "function" ? pathOrFn() : pathOrFn
         if (path.includes("view=agents")) {
-          directoryFetched.resolve()
+          directoryFetched.resolve(path)
           return {
             items: [],
             nextCursor: "",
@@ -312,11 +312,132 @@ describe("prefetchQueries", () => {
     expect(seededCounts?.providers[0]?.provider).toBe("telegram")
     expect(seededCounts?.providers[0]?.unread).toBe(2)
 
-    await Promise.all([directoryFetched.promise, countsFetched.promise])
+    const [directoryPath] = await Promise.all([
+      directoryFetched.promise,
+      countsFetched.promise,
+    ])
+    expect(directoryPath).toContain("excludeConnectors=1")
+    expect(directoryPath).not.toContain("provider=")
     await vi.waitFor(() => {
       const updated = readAgentsHomeSnapshot("user-1", "")
       expect(updated?.agents?.[0]?.name).toBe("Refreshed Ditto")
       expect(updated?.counts?.providers[0]?.unread).toBe(3)
+    })
+  })
+
+  it("ignores legacy unscoped agent directory snapshots while keeping chat app counts on cold boot", async () => {
+    const legacyKey = `ditto:agents-home:v1:${encodeURIComponent("http://localhost:3400")}:user-1:`
+    localStorage.setItem(
+      legacyKey,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        agents: [
+          {
+            id: "external:discord-1",
+            kind: "connector",
+            name: "Discord DM",
+            mainThreadId: "external:discord-1",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 1,
+            lastActivityAt: "2026-11-28T10:00:00Z",
+            metadata: { provider: "discord" },
+            connections: [],
+          },
+        ],
+        agentsTotal: 900,
+        agentNextCursor: "legacy-unscoped-cursor",
+        counts: {
+          total: 10,
+          pinnedTotal: 0,
+          unreadTotal: 1,
+          unreadMessages: 2,
+          providers: [
+            {
+              provider: "discord",
+              total: 10,
+              pinned: 0,
+              unread: 1,
+              unreadMessages: 2,
+            },
+          ],
+          routers: [],
+        },
+      })
+    )
+
+    const directoryFetched = Promise.withResolvers<string>()
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (pathOrFn: string | (() => string)) => {
+        const path = typeof pathOrFn === "function" ? pathOrFn() : pathOrFn
+        if (path.includes("view=agents")) {
+          directoryFetched.resolve(path)
+          return {
+            items: [],
+            nextCursor: "",
+            agents: [
+              {
+                id: "agent-personal",
+                kind: "chat",
+                name: "Research Assistant",
+                mainThreadId: "agent-personal-main",
+                kgId: "",
+                status: "active",
+                pinned: false,
+                threadCount: 1,
+                lastActivityAt: new Date("2026-11-28T10:05:00Z"),
+                metadata: {},
+                connections: [],
+              },
+            ],
+            agentsTotal: 1,
+            agentNextCursor: "",
+            pinned: {
+              items: [],
+              nextCursor: "",
+              total: 0,
+              returned: 0,
+              hasMore: false,
+            },
+            warnings: [],
+          }
+        }
+        return { has_accepted: true }
+      }
+    )
+
+    prefetchQueries("user-1")
+
+    // Legacy connector-only directory snapshot must not seed the excludeConnectors lane.
+    expect(
+      queryClient.getQueryData([
+        "sessions",
+        "",
+        "user-1",
+        "agent-directory",
+        "",
+      ])
+    ).toBeUndefined()
+    // Chat-app counts from the same snapshot still seed synchronously.
+    expect(
+      queryClient.getQueryData<{
+        providers: Array<{ provider: string }>
+      }>(["sessions", "", "user-1", "counts", ""])?.providers[0]?.provider
+    ).toBe("discord")
+
+    const path = await directoryFetched.promise
+    expect(path).toContain("excludeConnectors=1")
+    expect(path).not.toContain("provider=")
+    await vi.waitFor(() => {
+      expect(readAgentsHomeSnapshot("user-1", "")?.agents?.[0]?.name).toBe(
+        "Research Assistant"
+      )
     })
   })
 

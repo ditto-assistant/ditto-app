@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -496,9 +497,11 @@ func (v *sessionVault) writeEncryptedFile(payload vaultPayload) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmpFile.Chmod(0o600); err != nil {
-		_ = tmpFile.Close()
-		return errors.New("could not secure encrypted Discord session vault permissions")
+	if runtime.GOOS != "windows" {
+		if err := tmpFile.Chmod(0o600); err != nil {
+			_ = tmpFile.Close()
+			return errors.New("could not secure encrypted Discord session vault permissions")
+		}
 	}
 	if _, err := tmpFile.Write(encoded); err != nil {
 		_ = tmpFile.Close()

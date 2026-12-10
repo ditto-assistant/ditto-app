@@ -28,6 +28,7 @@ import { useDeleteRecipe, useRecipesList } from "@/hooks/useRecipes"
 import { notifyError } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 /**
  * WorkflowActionProposalSchema mirrors the backend workflowActionProposal
@@ -224,6 +225,18 @@ export const WorkflowActionProposalCard: Component<{
               </Match>
             </Switch>
           </div>
+          <ProposalStandingApprovalBar
+            eligible={() =>
+              state() === "done" && props.proposal.action !== "delete"
+            }
+            kind="workflow_action_proposal"
+            action={() => props.proposal.action}
+            targetKind="workflow"
+            targetValue={() => props.proposal.recipeId}
+            targetLabel={() => props.proposal.name}
+            actionLabel={() => t(LABEL[props.proposal.action])}
+            appName="Workflows"
+          />
         </div>
       </div>
     </div>

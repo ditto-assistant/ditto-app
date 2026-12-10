@@ -1,5 +1,4 @@
 import { type Component, For, Match, onSettled, Show, Switch } from "solid-js"
-import { FLAG_NOTIFICATIONS } from "@/api/features"
 import {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
@@ -11,13 +10,11 @@ import { Button } from "@/components/ui/button"
 import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { Bell, Info, Settings2 } from "@/components/shell/AppIcons"
 import {
-  SettingsEmpty,
   SettingsGroup,
   SettingsIntro,
   SettingsPage,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
-import { useFeature } from "@/hooks/useFeatures"
 import {
   NOTIFICATION_KINDS,
   useNotificationPreferences,
@@ -103,12 +100,6 @@ const notificationCopy = {
     label: msg("Agent transfers"),
     hint: msg("Someone offered you ownership of an agent."),
   },
-  app_updates: {
-    label: msg("App updates"),
-    hint: msg(
-      "When Ditto updates with new release notes. Off unless you turn it on."
-    ),
-  },
   error: {
     label: msg("Errors"),
     hint: msg("Problems Ditto ran into, kept so you can look at them later."),
@@ -142,7 +133,6 @@ const notificationGroups = [
     kinds: ["graph_transfer_requested", "agent_transfer_requested"],
   },
   { title: msg("Apps"), kinds: ["connector_reconnect_required"] },
-  { title: msg("Updates"), kinds: ["app_updates"] },
   { title: msg("Errors"), kinds: ["error"] },
 ]
 
@@ -183,7 +173,6 @@ function statusLabel(t: ReturnType<typeof useT>): string {
  */
 const NotificationsTabContent: Component = () => {
   const t = useT()
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { query, isEnabled, update } = useNotificationPreferences()
   const nativeIOS = isNativeIOSPlatform()
   const nativeApp = isNativePlatform()
@@ -248,187 +237,171 @@ const NotificationsTabContent: Component = () => {
           }
         />
       </SettingsGroup>
-      <Show
-        when={enabled()}
-        fallback={
-          <SettingsEmpty
-            title={t(msg("Notifications aren't enabled for your account yet"))}
-            description={t(
-              msg(
-                "Ditto still shows in-app messages for things that happen while you're here."
+      <SettingsGroup
+        title={t(msg("Native delivery"))}
+        description={
+          nativeApp || !deviceNotifications
+            ? t(
+                msg(
+                  "Control alerts delivered by the native iPhone and Android apps."
+                )
               )
-            )}
-          />
+            : t(msg("Control alerts delivered to this installed app."))
         }
       >
-        <SettingsGroup
-          title={t(msg("Native delivery"))}
-          description={
-            nativeApp || !deviceNotifications
-              ? t(
-                  msg(
-                    "Control alerts delivered by the native iPhone and Android apps."
-                  )
-                )
-              : t(msg("Control alerts delivered to this installed app."))
-          }
-        >
-          <Show
-            when={deviceNotifications}
-            fallback={
-              <SettingsRow
-                icon={<Bell aria-hidden="true" />}
-                title={t(msg("Push notifications"))}
-                description={t(
-                  msg(
-                    "Push alerts are available in the Ditto iPhone and Android apps, and when you install Ditto from your browser. In this browser, updates stay in the in-app notification bell."
-                  )
-                )}
-              />
-            }
-          >
+        <Show
+          when={deviceNotifications}
+          fallback={
             <SettingsRow
               icon={<Bell aria-hidden="true" />}
-              title={t(msg("Device notifications"))}
-              description={statusLabel(t)}
-              action={
-                <Show
-                  when={
-                    nativeApp || nativeNotificationPermission() !== "denied"
-                  }
-                >
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={nativeNotificationPermission() === "granted"}
-                    onClick={() => {
-                      if (nativeNotificationPermission() === "denied") {
-                        void openNativeAppSettings()
-                      } else {
-                        void enableNotifications()
-                      }
-                    }}
-                  >
-                    {nativeNotificationPermission() === "denied"
-                      ? t(msg("Open Settings"))
-                      : nativeNotificationPermission() === "granted"
-                        ? t(msg("Allowed"))
-                        : t(msg("Enable"))}
-                  </Button>
-                </Show>
-              }
-            />
-          </Show>
-          <Show when={nativeIOS}>
-            <SettingsRow
-              icon={<Settings2 aria-hidden="true" />}
-              title={t(msg("Live Activities"))}
-              description={
-                dittoLiveActivityCapabilities().supported
-                  ? dittoLiveActivityCapabilities().enabled
-                    ? t(
-                        msg(
-                          "Ongoing tasks can appear in the Dynamic Island and on the Lock Screen."
-                        )
-                      )
-                    : t(msg("Live Activities are disabled in iOS Settings."))
-                  : t(msg("Requires an ActivityKit-capable iPhone."))
-              }
-              action={
-                <Show
-                  when={
-                    dittoLiveActivityCapabilities().supported &&
-                    !dittoLiveActivityCapabilities().enabled
-                  }
-                >
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void openNativeAppSettings()}
-                  >
-                    {t(msg("Open Settings"))}
-                  </Button>
-                </Show>
-              }
-            />
-          </Show>
-        </SettingsGroup>
-
-        <SettingsGroup title={t(msg("What to notify me about"))}>
-          <Switch>
-            <Match when={query.isError}>
-              <SettingsRow
-                tone="warning"
-                role="alert"
-                title={t(msg("Notification preferences unavailable"))}
-                description={t(
-                  msg(
-                    "Ditto could not verify your saved choices, so no default state is shown."
-                  )
-                )}
-                action={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    class="min-h-11"
-                    onClick={() => void query.refetch()}
-                  >
-                    {t(msg("Try again"))}
-                  </Button>
-                }
-              />
-            </Match>
-            <Match when={query.isPending}>
-              <SettingsRow description={t(msg("Loading your preferences…"))} />
-            </Match>
-            <Match when={true}>
-              <For each={notificationGroups}>
-                {(group) => (
-                  <section
-                    class="notification-category"
-                    aria-label={t(group.title)}
-                  >
-                    <h3>{t(group.title)}</h3>
-                    <For
-                      each={NOTIFICATION_KINDS.filter((item) =>
-                        group.kinds.includes(item.kind)
-                      )}
-                    >
-                      {(item) => (
-                        <SettingsRow
-                          title={t(notificationCopy[item.kind].label)}
-                          description={t(notificationCopy[item.kind].hint)}
-                          action={
-                            <SettingsSwitch
-                              checked={isEnabled(item.kind)}
-                              aria-label={t(notificationCopy[item.kind].label)}
-                              onChange={(next) => toggle(item.kind, next)}
-                              disabled={update.isPending}
-                            />
-                          }
-                        />
-                      )}
-                    </For>
-                  </section>
-                )}
-              </For>
-            </Match>
-          </Switch>
-          <Show when={update.isError}>
-            <SettingsRow
-              tone="warning"
-              role="alert"
-              title={t(msg("Couldn't save that notification choice"))}
+              title={t(msg("Push notifications"))}
               description={t(
                 msg(
-                  "Your previous preference is still in effect. Try the switch again."
+                  "Push alerts are available in the Ditto iPhone and Android apps, and when you install Ditto from your browser. In this browser, updates stay in the in-app notification bell."
                 )
               )}
             />
-          </Show>
-        </SettingsGroup>
-      </Show>
+          }
+        >
+          <SettingsRow
+            icon={<Bell aria-hidden="true" />}
+            title={t(msg("Device notifications"))}
+            description={statusLabel(t)}
+            action={
+              <Show
+                when={nativeApp || nativeNotificationPermission() !== "denied"}
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={nativeNotificationPermission() === "granted"}
+                  onClick={() => {
+                    if (nativeNotificationPermission() === "denied") {
+                      void openNativeAppSettings()
+                    } else {
+                      void enableNotifications()
+                    }
+                  }}
+                >
+                  {nativeNotificationPermission() === "denied"
+                    ? t(msg("Open Settings"))
+                    : nativeNotificationPermission() === "granted"
+                      ? t(msg("Allowed"))
+                      : t(msg("Enable"))}
+                </Button>
+              </Show>
+            }
+          />
+        </Show>
+        <Show when={nativeIOS}>
+          <SettingsRow
+            icon={<Settings2 aria-hidden="true" />}
+            title={t(msg("Live Activities"))}
+            description={
+              dittoLiveActivityCapabilities().supported
+                ? dittoLiveActivityCapabilities().enabled
+                  ? t(
+                      msg(
+                        "Ongoing tasks can appear in the Dynamic Island and on the Lock Screen."
+                      )
+                    )
+                  : t(msg("Live Activities are disabled in iOS Settings."))
+                : t(msg("Requires an ActivityKit-capable iPhone."))
+            }
+            action={
+              <Show
+                when={
+                  dittoLiveActivityCapabilities().supported &&
+                  !dittoLiveActivityCapabilities().enabled
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void openNativeAppSettings()}
+                >
+                  {t(msg("Open Settings"))}
+                </Button>
+              </Show>
+            }
+          />
+        </Show>
+      </SettingsGroup>
+
+      <SettingsGroup title={t(msg("What to notify me about"))}>
+        <Switch>
+          <Match when={query.isError}>
+            <SettingsRow
+              tone="warning"
+              role="alert"
+              title={t(msg("Notification preferences unavailable"))}
+              description={t(
+                msg(
+                  "Ditto could not verify your saved choices, so no default state is shown."
+                )
+              )}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="min-h-11"
+                  onClick={() => void query.refetch()}
+                >
+                  {t(msg("Try again"))}
+                </Button>
+              }
+            />
+          </Match>
+          <Match when={query.isPending}>
+            <SettingsRow description={t(msg("Loading your preferences…"))} />
+          </Match>
+          <Match when={true}>
+            <For each={notificationGroups}>
+              {(group) => (
+                <section
+                  class="notification-category"
+                  aria-label={t(group.title)}
+                >
+                  <h3>{t(group.title)}</h3>
+                  <For
+                    each={NOTIFICATION_KINDS.filter((item) =>
+                      group.kinds.includes(item.kind)
+                    )}
+                  >
+                    {(item) => (
+                      <SettingsRow
+                        title={t(notificationCopy[item.kind].label)}
+                        description={t(notificationCopy[item.kind].hint)}
+                        action={
+                          <SettingsSwitch
+                            checked={isEnabled(item.kind)}
+                            aria-label={t(notificationCopy[item.kind].label)}
+                            onChange={(next) => toggle(item.kind, next)}
+                            disabled={update.isPending}
+                          />
+                        }
+                      />
+                    )}
+                  </For>
+                </section>
+              )}
+            </For>
+          </Match>
+        </Switch>
+        <Show when={update.isError}>
+          <SettingsRow
+            tone="warning"
+            role="alert"
+            title={t(msg("Couldn't save that notification choice"))}
+            description={t(
+              msg(
+                "Your previous preference is still in effect. Try the switch again."
+              )
+            )}
+          />
+        </Show>
+      </SettingsGroup>
     </SettingsPage>
   )
 }

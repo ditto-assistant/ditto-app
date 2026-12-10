@@ -28,7 +28,13 @@ Markdown-wrapped HTML documents render inside a sandboxed iframe or deployed app
 surface. They do not render through the Markdown preview path.
 
 HTML artifacts can be published as apps when project metadata identifies a
-deployable app target.
+deployable app target. Behind the `unified_site_publishing` flag (off by
+default), HTML and Markdown artifacts also share the unified `app_domains`
+model with Sites, allowing them to claim a `<name>.heyditto.app` address or
+attach a custom domain directly from the file preview header. Multi-file static
+sites built by Ditto Code are staged as bundles (`stage_site`) preserving
+separate CSS, JS, and binary assets without inlining, and go live only after
+an explicit approval card for `publish_site` (or later `attach_custom_domain`).
 
 ## PDF
 

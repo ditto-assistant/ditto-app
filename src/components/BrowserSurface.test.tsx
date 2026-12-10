@@ -20,11 +20,19 @@ import {
   clearRequestedBrowserSession,
   closeBrowser,
 } from "@/hooks/useHomeScreen"
-import { DittoBackendError } from "@/types/errors"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 
 const browserOpenState = vi.hoisted(() => ({ current: true }))
 const browserMinimizedState = vi.hoisted(() => ({ current: false }))
 const [minimizedSig, setMinimizedSig] = createSignal(false)
+const [requestedLocalComputerSig, setRequestedLocalComputerSig] = createSignal<
+  | {
+      computerId: string
+      computerName?: string
+    }
+  | undefined
+>(undefined)
+const [localComputersFlagSig, setLocalComputersFlagSig] = createSignal(false)
 
 const requestedSessionState = vi.hoisted(() => ({
   current: undefined as
@@ -60,6 +68,7 @@ vi.mock("@/lib/toast", () => ({
 }))
 vi.mock("@/components/notifications/notificationList", () => ({
   getNotificationScopeRevision: () => feedback.scope,
+  onNotificationScopeReset: vi.fn(),
 }))
 
 vi.mock("@/api/browserSessions", async (importOriginal) => ({
@@ -75,9 +84,21 @@ vi.mock("@/api/browserSessions", async (importOriginal) => ({
   },
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
-  browserViewURL: (path: string) => path,
+  browserViewURL: (path: string, options?: { mobile?: boolean }) =>
+    options?.mobile ? `${path}${path.includes("?") ? "&" : "?"}mobile=1` : path,
   suspendBrowserSession: vi.fn().mockResolvedValue(undefined),
   transferBrowserClipboard: vi.fn(),
+  getBrowserSnapshot: vi.fn().mockResolvedValue({
+    url: "https://example.com",
+    title: "Example",
+    text: "Example content",
+    textOffset: 0,
+    textTotalChars: 15,
+    textTruncated: false,
+    elements: [],
+    tabs: [],
+  }),
+  executeBrowserAction: vi.fn().mockResolvedValue({ status: "succeeded" }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => browserOpenState.current,
@@ -92,6 +113,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   }),
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
+  requestedLocalComputer: () => requestedLocalComputerSig(),
   consumeRequestedBrowserSessionFresh: () => {
     if (!requestedSessionState.fresh) return false
     requestedSessionState.fresh = false
@@ -103,6 +125,38 @@ vi.mock("@/components/ui/button", () => ({
   Button: (
     props: ComponentProps<"button"> & { variant?: string; size?: string }
   ) => <button {...omit(props, "variant", "size")} />,
+}))
+const localComputersFlagState = vi.hoisted(() => ({ enabled: false }))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag?: string) => () =>
+    flag === "local_computers"
+      ? localComputersFlagSig() || localComputersFlagState.enabled
+      : false,
+}))
+vi.mock("@/components/computers/LocalComputerLiveView", () => ({
+  LocalComputerLiveView: (props: {
+    computerId: string
+    computerName?: string
+  }) => (
+    <div
+      data-testid="local-computer-live-view-stub"
+      data-computer-id={props.computerId}
+    >
+      {props.computerName || "Local Mac"}
+    </div>
+  ),
+}))
+vi.mock("@/components/computers/ComputerHeaderPicker", () => ({
+  ComputerHeaderPicker: () => (
+    <button
+      type="button"
+      data-computer-picker="true"
+      data-testid="browser-computer-picker"
+    >
+      MacBook Pro
+    </button>
+  ),
 }))
 vi.mock("@/lib/liveDockObstacles", () => ({
   registerComposerOccluder: vi.fn(),
@@ -132,6 +186,10 @@ afterEach(() => {
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
+  localComputersFlagState.enabled = false
+  setLocalComputersFlagSig(false)
+  setRequestedLocalComputerSig(undefined)
+  flush()
 })
 
 describe("BrowserSurface connection failures", () => {
@@ -1342,5 +1400,144 @@ describe("BrowserSurface computer desktop mode", () => {
       value: origWidth,
       configurable: true,
     })
+  })
+
+  it("stops tab polling after 404 until reconnect, keeps polling on 502, and pauses while hidden", async () => {
+    const desktopSession = {
+      id: "ditto-c-tabs-stop",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-tabs-stop/view/?ticket=t9",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    let visibility: DocumentVisibilityState = "visible"
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility)
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      visibilitySpy.mockRestore()
+      vi.useRealTimers()
+    })
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Hidden tabs must not poll remote tabs.
+    visibility = "hidden"
+    await vi.advanceTimersByTimeAsync(6_500)
+    expect(listBrowserTabs).not.toHaveBeenCalled()
+
+    // Visible again: transient 502 must not stop polling.
+    visibility = "visible"
+    vi.mocked(listBrowserTabs)
+      .mockRejectedValueOnce(new DittoHTTPError(502, "bad gateway"))
+      .mockRejectedValueOnce(new DittoHTTPError(404, "no active sandbox"))
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(1)
+
+    // Second tick hits 404 (ErrNoSandbox), stopping further polls for this session.
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(9_500)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(2)
+
+    // Reconnecting starts a fresh session request and resumes tab polling.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "disconnected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    const reconnectBtn = await screen.findByRole("button", {
+      name: "Reconnect",
+    })
+    vi.mocked(listBrowserTabs).mockResolvedValue([
+      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+    ])
+    fireEvent.click(reconnectBtn)
+    await waitFor(() => expect(createBrowserSession).toHaveBeenCalledTimes(1))
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(3)
+  })
+
+  it("renders the computer picker in the desktop header only when local_computers is enabled", async () => {
+    const desktopSession = {
+      id: "ditto-c-picker-flag",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-picker-flag/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+
+    localComputersFlagState.enabled = false
+    const first = render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Live computer")).toBeVisible()
+    expect(screen.queryByTestId("browser-computer-picker")).toBeNull()
+    first.unmount()
+
+    localComputersFlagState.enabled = true
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByTestId("browser-computer-picker")).toBeVisible()
+  })
+
+  it("keeps an already-requested local computer live view mounted when local_computers turns off and names its region", () => {
+    setLocalComputersFlagSig(true)
+    setRequestedLocalComputerSig({
+      computerId: "host:11111111-1111-4111-8111-111111111111",
+      computerName: "MacBook Pro",
+    })
+    flush()
+
+    render(() => <BrowserSurface />)
+    flush()
+
+    const region = screen.getByRole("region", { name: "MacBook Pro live view" })
+    expect(region).toBeVisible()
+    expect(region.id).toBe("local-computer-panel")
+    const stub = screen.getByTestId("local-computer-live-view-stub")
+    expect(stub.getAttribute("data-computer-id")).toBe(
+      "host:11111111-1111-4111-8111-111111111111"
+    )
+    expect(createBrowserSession).not.toHaveBeenCalled()
+
+    // Turning the feature flag off mid-session must keep the active local view
+    // mounted instead of unmounting it into an empty window.
+    setLocalComputersFlagSig(false)
+    flush()
+
+    expect(screen.getByRole("region", { name: "MacBook Pro live view" })).toBe(
+      region
+    )
+    expect(screen.getByTestId("local-computer-live-view-stub")).toBe(stub)
+    expect(screen.queryByTestId("browser-computer-picker")).toBeNull()
+    expect(createBrowserSession).not.toHaveBeenCalled()
+  })
+
+  it("uses Local Mac fallback in the local-computer region label when computerName is absent", () => {
+    setLocalComputersFlagSig(true)
+    setRequestedLocalComputerSig({
+      computerId: "host:22222222-2222-4222-8222-222222222222",
+    })
+    flush()
+
+    render(() => <BrowserSurface />)
+    flush()
+
+    expect(
+      screen.getByRole("region", { name: "Local Mac live view" })
+    ).toBeVisible()
   })
 })

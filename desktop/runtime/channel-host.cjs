@@ -9,12 +9,16 @@ const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
 const {
   ChatAccountMultiplexer,
+  serviceCapability,
   validateAccountId,
 } = require("./src/account-mux.cjs")
 
 const MAX_ATTACHMENTS = 10
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const MAX_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024
+const GM_MAX_ATTACHMENTS = 5
+const GM_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const GM_MAX_TOTAL_UPLOAD_BYTES = 25 * 1024 * 1024
 const MAX_DOWNLOAD_ATTACHMENT_BYTES = 100 * 1024 * 1024
 const MAX_REFRESH_ATTACHMENT_URLS = 25
 const DISCORD_CDN_HOSTS = new Set([
@@ -22,12 +26,53 @@ const DISCORD_CDN_HOSTS = new Set([
   "media.discordapp.net",
 ])
 const SAFE_MIME_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i
+const GM_LOCAL_MEDIA_PREFIX = "local-media://googlemessages/"
+
+function parseGoogleMessagesLocalMediaUrl(raw) {
+  if (
+    typeof raw !== "string" ||
+    !raw.startsWith(GM_LOCAL_MEDIA_PREFIX) ||
+    raw.length > 2048
+  ) {
+    throw new Error("Only local Google Messages attachment URLs are supported.")
+  }
+  const rest = raw.slice(GM_LOCAL_MEDIA_PREFIX.length)
+  const parts = rest.split("/")
+  if (parts.length !== 3 || parts.some((p) => !p)) {
+    throw new Error("Invalid local Google Messages attachment URL.")
+  }
+  let channelId
+  let messageId
+  let attachmentId
+  try {
+    channelId = decodeURIComponent(parts[0])
+    messageId = decodeURIComponent(parts[1])
+    attachmentId = decodeURIComponent(parts[2])
+  } catch {
+    throw new Error("Invalid local Google Messages attachment URL.")
+  }
+  if (
+    !channelId ||
+    channelId.length > 150 ||
+    !messageId ||
+    messageId.length > 150 ||
+    !attachmentId ||
+    attachmentId.length > 200
+  ) {
+    throw new Error("Invalid local Google Messages attachment URL.")
+  }
+  return { channelId, messageId, attachmentId }
+}
 
 const services = new Set([
   "discord",
   "telegram",
   "googlemessages",
-  ...(process.platform === "darwin" ? ["imessage"] : []),
+  ...(process.platform === "darwin"
+    ? ["imessage", "slack"]
+    : process.platform === "win32"
+      ? ["slack"]
+      : []),
 ])
 // Messages on this Mac has no per-account identity; the local database is the account.
 const IMESSAGE_ACCOUNT = "this-mac"
@@ -232,8 +277,15 @@ class ChannelRuntime {
     Relay = ChannelRelay,
     allowLocal = false,
     multiAccountEnabled = false,
+    isSessionPersistenceEnabled = () => false,
+    discordDeps = undefined,
     googleMessages = undefined,
     googleMessagesDeps = undefined,
+    localSlack = undefined,
+    slackDataDirs = undefined,
+    slackDownloadDirs = undefined,
+    localHarness = null,
+    localHarnessPolicy = null,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -257,7 +309,7 @@ class ChannelRuntime {
       emit(event)
       if (
         event &&
-        event.service === "discord" &&
+        (event.service === "discord" || event.service === "googlemessages") &&
         [
           "login.completed",
           "connection.ready",
@@ -269,15 +321,44 @@ class ChannelRuntime {
       }
     }
     this.channels = new Channels(binaryDir, this.home, forwardEmit, {
+      isSessionPersistenceEnabled,
+      discordDeps,
       googleMessages,
       googleMessagesDeps,
+      localSlack,
+      slackDataDirs,
+      slackDownloadDirs,
     })
+    this.supportedServices = new Set([
+      ...services,
+      ...(localSlack || slackDataDirs ? ["slack"] : []),
+    ])
+    if (localSlack === false) {
+      this.supportedServices.delete("slack")
+    }
     this.sync = new Sync(this.home, this.channels)
-    this.relay = new Relay({ channelRuntime: this, allowLocal })
+    this.relay = new Relay({
+      channelRuntime: this,
+      allowLocal,
+      emit: forwardEmit,
+      localHarness,
+      localHarnessPolicy,
+    })
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
     this.closing = false
+  }
+  setLocalHarnessBridge({
+    localHarness = null,
+    localHarnessPolicy = null,
+  } = {}) {
+    this.relay.localHarness = localHarness
+    this.relay.localHarnessPolicy =
+      typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
+    if (typeof this.relay.pushPresence === "function") {
+      void this.relay.pushPresence().catch(() => {})
+    }
   }
   setMultiAccountEnabled(enabled) {
     this.multiAccountEnabled = Boolean(enabled)
@@ -364,12 +445,21 @@ class ChannelRuntime {
     }
     return connected[0].accountId
   }
-  stageAttachments(attachments) {
+  stageAttachments(attachments, service = "discord") {
     if (!Array.isArray(attachments) || attachments.length === 0)
       return { dir: null, paths: [], items: [], hashes: [] }
-    if (attachments.length > MAX_ATTACHMENTS)
+    const isGoogleMessages = service === "googlemessages"
+    const maxCount = isGoogleMessages ? GM_MAX_ATTACHMENTS : MAX_ATTACHMENTS
+    const maxBytes = isGoogleMessages
+      ? GM_MAX_ATTACHMENT_BYTES
+      : MAX_ATTACHMENT_BYTES
+    const maxTotal = isGoogleMessages
+      ? GM_MAX_TOTAL_UPLOAD_BYTES
+      : MAX_TOTAL_UPLOAD_BYTES
+    const serviceLabel = isGoogleMessages ? "Google Messages" : "Discord"
+    if (attachments.length > maxCount)
       throw new Error(
-        `Discord messages support at most ${MAX_ATTACHMENTS} attachments.`
+        `${serviceLabel} messages support at most ${maxCount} attachments.`
       )
     const dir = fs.mkdtempSync(path.join(this.home, `.upload-${process.pid}-`))
     fs.chmodSync(dir, 0o700)
@@ -384,11 +474,16 @@ class ChannelRuntime {
           throw new Error("Attachment data is invalid.")
         const name = safeAttachmentFilename(item.name, i)
         const buffer = toUploadBuffer(item.bytes)
-        if (buffer.byteLength > MAX_ATTACHMENT_BYTES)
-          throw new Error(`"${name}" exceeds the 25 MB local safety limit.`)
+        if (buffer.byteLength === 0) throw new Error(`"${name}" is empty.`)
+        if (buffer.byteLength > maxBytes)
+          throw new Error(
+            `"${name}" exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB local safety limit.`
+          )
         total += buffer.byteLength
-        if (total > MAX_TOTAL_UPLOAD_BYTES)
-          throw new Error("Attachments exceed the 100 MB local safety limit.")
+        if (total > maxTotal)
+          throw new Error(
+            `Attachments exceed the ${Math.round(maxTotal / (1024 * 1024))} MB local safety limit.`
+          )
         const contentType = safeAttachmentContentType(item.contentType)
         const subdir = path.join(dir, String(i))
         fs.mkdirSync(subdir, { mode: 0o700 })
@@ -415,7 +510,8 @@ class ChannelRuntime {
     if (method === "set-multi-account") {
       return this.setMultiAccountEnabled(Boolean(service))
     }
-    if (!services.has(service)) throw new Error("Choose a local chat service.")
+    if (!this.supportedServices.has(service))
+      throw new Error("Choose a local chat service.")
     switch (method) {
       case "status":
         return this.status(service)
@@ -427,12 +523,24 @@ class ChannelRuntime {
         const accountId = await this.resolveReadAccount(service, args[0])
         return this.channels.conversations(
           service,
-          service === "discord" || service === "googlemessages"
+          service === "discord" ||
+            service === "googlemessages" ||
+            service === "slack"
             ? accountId
             : undefined
         )
       }
       case "login": {
+        if (
+          serviceCapability(service)?.readOnly ||
+          serviceCapability(service)?.loginMethod === "system"
+        ) {
+          throw new Error(
+            service === "slack"
+              ? "Local Slack reads Slack Desktop data directly via macOS permissions and does not require sign-in."
+              : `${service} uses system permissions and does not support manual sign-in.`
+          )
+        }
         const options = args[0] && typeof args[0] === "object" ? args[0] : {}
         const addAccount = Boolean(options.addAccount)
         if (
@@ -489,7 +597,8 @@ class ChannelRuntime {
           service,
           requested || undefined
         )
-        if (service === "discord") this.relay?.refreshPresence()
+        if (service === "discord" || service === "googlemessages")
+          this.relay?.refreshPresence()
         return loggedOut
       }
       case "messages": {
@@ -504,12 +613,63 @@ class ChannelRuntime {
           id,
           limit,
           beforeId,
-          service === "discord" || service === "googlemessages"
+          service === "discord" ||
+            service === "googlemessages" ||
+            service === "slack"
             ? accountId
             : undefined
         )
       }
+      case "search": {
+        if (service !== "slack")
+          throw new Error(
+            "Local message search is supported only for local Slack."
+          )
+        const query =
+          typeof args[0] === "string" ? args[0].trim().slice(0, 500) : ""
+        if (!query) return []
+        const rawOpts = args[1] && typeof args[1] === "object" ? args[1] : {}
+        const accountId = optionalId(rawOpts.accountId, 256)
+        const channelId = optionalId(rawOpts.channelId, 150)
+        const limit =
+          Number.isSafeInteger(rawOpts.limit) &&
+          rawOpts.limit >= 1 &&
+          rawOpts.limit <= 100
+            ? rawOpts.limit
+            : 30
+        return this.channels.searchMessages(service, query, {
+          accountId,
+          channelId,
+          limit,
+        })
+      }
+      case "files": {
+        if (service !== "slack")
+          throw new Error(
+            "Local file listing is supported only for local Slack."
+          )
+        const rawOpts = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const accountId = optionalId(rawOpts.accountId, 256)
+        const channelId = optionalId(rawOpts.channelId, 150)
+        const downloadedOnly = Boolean(rawOpts.downloadedOnly)
+        const limit =
+          Number.isSafeInteger(rawOpts.limit) &&
+          rawOpts.limit >= 1 &&
+          rawOpts.limit <= 200
+            ? rawOpts.limit
+            : 50
+        return this.channels.listFiles(service, {
+          accountId,
+          channelId,
+          downloadedOnly,
+          limit,
+        })
+      }
       case "send": {
+        if (serviceCapability(service)?.readOnly)
+          throw new Error(
+            "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud."
+          )
         const id = conversation(args[0])
         const content = args[1]
         const actionId = args[2]
@@ -521,8 +681,14 @@ class ChannelRuntime {
         const rawAttachments = Array.isArray(options.attachments)
           ? options.attachments
           : []
-        if (rawAttachments.length > 0 && service !== "discord")
-          throw new Error("Attachments are only supported for local Discord.")
+        if (
+          rawAttachments.length > 0 &&
+          service !== "discord" &&
+          service !== "googlemessages"
+        )
+          throw new Error(
+            "Attachments are only supported for local Discord and Google Messages."
+          )
         if (replyToId && service !== "discord")
           throw new Error("Replies are only supported for local Discord.")
         const text = typeof content === "string" ? content : ""
@@ -561,7 +727,7 @@ class ChannelRuntime {
           // a SendClaims intent so pre-send startup failures stay retryable.
           await this.channels.googleMessages.ensureReadyForSend()
         }
-        const staged = this.stageAttachments(rawAttachments)
+        const staged = this.stageAttachments(rawAttachments, service)
         try {
           return await this.sends.run(
             {
@@ -580,11 +746,10 @@ class ChannelRuntime {
                 text,
                 service === "imessage" ? handle : undefined,
                 actionId,
-                service === "discord"
+                service === "discord" || service === "googlemessages"
                   ? {
                       accountId,
-                      guildId,
-                      replyToId,
+                      ...(service === "discord" ? { guildId, replyToId } : {}),
                       attachmentPaths: staged.paths,
                       attachments: staged.items,
                     }
@@ -818,9 +983,21 @@ class ChannelRuntime {
         )
       }
       case "fetch-attachment": {
+        if (service === "googlemessages") {
+          const parsed = parseGoogleMessagesLocalMediaUrl(args[0])
+          const accountId = await this.resolveReadAccount(service, args[1])
+          const downloaded = await this.channels.fetchAttachment(
+            service,
+            parsed.channelId,
+            parsed.messageId,
+            parsed.attachmentId,
+            accountId
+          )
+          return { ...downloaded, url: args[0], refreshed: false }
+        }
         if (service !== "discord")
           throw new Error(
-            "Attachment downloads are supported only for local Discord."
+            "Attachment downloads are supported only for local Discord and Google Messages."
           )
         const targetUrl = validateDiscordCdnUrl(args[0])
         const accountId = await this.resolveReadAccount(service, args[1])
@@ -870,7 +1047,9 @@ class ChannelRuntime {
           this.channels,
           service,
           conversation(args[0]),
-          service === "discord" || service === "googlemessages"
+          service === "discord" ||
+            service === "googlemessages" ||
+            service === "slack"
             ? accountId
             : undefined
         )
@@ -934,9 +1113,12 @@ class ChannelRuntime {
           optionalId(args[3], 256)
         )
       case "account":
-        if (args[0] !== "discord" || typeof args[2] !== "boolean")
+        if (
+          !["discord", "googlemessages"].includes(args[0]) ||
+          typeof args[2] !== "boolean"
+        )
           throw new Error(
-            "Account-level cloud sync is supported only for Discord."
+            "Account-level cloud sync is supported only for Discord and Google Messages."
           )
         return this.sync.setAccountSync(
           uid,
@@ -945,8 +1127,10 @@ class ChannelRuntime {
           args[2]
         )
       case "touch":
-        if (args[0] !== "discord")
-          throw new Error("On-demand sync touch is supported only for Discord.")
+        if (!["discord", "googlemessages"].includes(args[0]))
+          throw new Error(
+            "On-demand sync touch is supported only for Discord and Google Messages."
+          )
         return this.sync.touchChat(
           uid,
           args[0],

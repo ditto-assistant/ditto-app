@@ -85,6 +85,9 @@ import {
   formatErrorDetails,
   userFacingErrorFromEntry,
 } from "@/lib/errors"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
+import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
 
 const kindIcon = (entry: Notification) => {
@@ -175,7 +178,7 @@ export const NotificationActionLabel: Component<{
 /** The same production decision path serves the arrival drawer and history. */
 export async function runNotificationApproval(
   entry: Notification,
-  decision: "approve" | "reject"
+  decision: "approve" | "approve-15m" | "reject"
 ): Promise<void> {
   const approvalId = entry.approvalId
   if (!approvalId) return
@@ -185,7 +188,9 @@ export async function runNotificationApproval(
       ? entry.approvalRequiresPasskey
         ? allowToolApproval(approvalId, { requiresPasskey: true })
         : allowToolApproval(approvalId)
-      : declineToolApproval(approvalId))
+      : decision === "approve-15m"
+        ? allowToolApproval(approvalId, { grantDurationMinutes: 15 })
+        : declineToolApproval(approvalId))
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
     if (!accepted) {
@@ -197,7 +202,7 @@ export async function runNotificationApproval(
           ...current,
           approvalId: undefined,
           body:
-            decision === "approve"
+            decision !== "reject"
               ? "Couldn’t confirm whether this tool ran. Checking its current status before another decision."
               : "Couldn’t confirm the decision. Checking its current status before another decision.",
         })
@@ -213,8 +218,16 @@ export const NotificationApprovalActions: Component<{
   entry: Notification
 }> = (props) => {
   const t = useT()
+  const bundledDesktopPasskeyBlocked = () =>
+    Boolean(
+      props.entry.approvalRequiresPasskey &&
+      isBundledDesktopPasskeyUnsupported()
+    )
   const nativePasskeyBlocked = () =>
-    Boolean(props.entry.approvalRequiresPasskey && isNativePlatform())
+    Boolean(
+      props.entry.approvalRequiresPasskey &&
+      (isNativePlatform() || isBundledDesktopPasskeyUnsupported())
+    )
   return (
     <>
       <button
@@ -224,11 +237,15 @@ export const NotificationApprovalActions: Component<{
           isNotificationPending(props.entry.id) || nativePasskeyBlocked()
         }
         title={
-          nativePasskeyBlocked()
-            ? t(
-                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
-              )
-            : undefined
+          bundledDesktopPasskeyBlocked()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : nativePasskeyBlocked()
+              ? t(
+                  msg(
+                    "Approve this purchase on heyditto.ai or in Ditto Desktop."
+                  )
+                )
+              : undefined
         }
         aria-busy={
           isNotificationActionPending(props.entry.id, "approve")
@@ -236,32 +253,78 @@ export const NotificationApprovalActions: Component<{
             : "false"
         }
         aria-label={
-          nativePasskeyBlocked()
+          bundledDesktopPasskeyBlocked()
             ? t(
-                msg(
-                  "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
-                ),
+                msg("Allow {{tool}} (approve on heyditto.ai in your browser)"),
                 { tool: props.entry.approvalTool || props.entry.title }
               )
-            : t(
-                isNotificationActionPending(props.entry.id, "approve")
-                  ? msg("Allowing {{tool}}…")
-                  : msg("Allow {{tool}}"),
-                { tool: props.entry.approvalTool || props.entry.title }
-              )
+            : nativePasskeyBlocked()
+              ? t(
+                  msg(
+                    "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
+                  ),
+                  { tool: props.entry.approvalTool || props.entry.title }
+                )
+              : t(
+                  isNotificationActionPending(props.entry.id, "approve")
+                    ? msg("Allowing {{tool}}…")
+                    : msg("Allow {{tool}}"),
+                  { tool: props.entry.approvalTool || props.entry.title }
+                )
         }
         onClick={() => void runNotificationApproval(props.entry, "approve")}
       >
         <NotificationActionLabel
           label={
-            nativePasskeyBlocked()
-              ? t(msg("Approve on web/Desktop"))
-              : t(msg("Allow"))
+            bundledDesktopPasskeyBlocked()
+              ? t(msg("Approve in browser"))
+              : nativePasskeyBlocked()
+                ? t(msg("Approve on web/Desktop"))
+                : t(msg("Allow"))
           }
           pendingLabel={t(msg("Allowing…"))}
           pending={isNotificationActionPending(props.entry.id, "approve")}
         />
       </button>
+      <Show
+        when={
+          props.entry.approvalCanGrantScoped &&
+          Boolean(
+            props.entry.approvalTargetApp || props.entry.approvalTargetOrigin
+          ) &&
+          !nativePasskeyBlocked()
+        }
+      >
+        <button
+          type="button"
+          class="notification-action"
+          disabled={isNotificationPending(props.entry.id)}
+          aria-busy={
+            isNotificationActionPending(props.entry.id, "approve-15m")
+              ? "true"
+              : "false"
+          }
+          onClick={() =>
+            void runNotificationApproval(props.entry, "approve-15m")
+          }
+        >
+          <NotificationActionLabel
+            label={t(msg("Allow {{app}} 15m"), {
+              app:
+                props.entry.approvalTargetApp ||
+                props.entry.approvalTargetOrigin ||
+                "",
+            })}
+            pendingLabel={t(msg("Allowing…"))}
+            pending={isNotificationActionPending(props.entry.id, "approve-15m")}
+          />
+        </button>
+      </Show>
+      <Show when={props.entry.approvalActionClass === "sensitive"}>
+        <span class="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+          {t(msg("Sensitive · always asks"))}
+        </span>
+      </Show>
       <button
         type="button"
         class="notification-action"
@@ -460,6 +523,9 @@ export const NotificationList: Component<{
   active?: boolean
 }> = (props) => {
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const workspaceDirectory = useWorkspaceDirectory()
   const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<Notification | null>(null)
@@ -616,7 +682,17 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
-      if (openMCPReconnect(entry.href)) return
+      if (
+        openMCPReconnect(entry.href, {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
+        })
+      )
+        return
       const target = new URL(entry.href, window.location.href)
       if (
         target.origin === window.location.origin &&

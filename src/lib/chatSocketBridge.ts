@@ -21,7 +21,12 @@ import {
   getSharedAgentForThread,
   isSharedAgentsLoading,
 } from "@/api/agentShares"
-import type { PromptV2Content, TokenUsage } from "@/api/LLM"
+import type {
+  MentionChain,
+  PromptV2Content,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import {
   type ConnectorMessage,
   ConnectorMessageSchema,
@@ -765,6 +770,8 @@ export interface StreamEventIdentity {
   streamID?: string
   turnID?: string
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }
@@ -926,7 +933,9 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     turnID ||
     sourceContext ||
     event.messageOrigin ||
-    event.messageContext
+    event.messageContext ||
+    event.respondingAgent ||
+    event.mentionChain
     ? {
         identity: {
           streamID,
@@ -937,6 +946,10 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
           ...(event.messageOrigin
             ? { messageOrigin: event.messageOrigin }
             : {}),
+          ...(event.respondingAgent
+            ? { respondingAgent: event.respondingAgent }
+            : {}),
+          ...(event.mentionChain ? { mentionChain: event.mentionChain } : {}),
           ...(sourceContext ? { sourceContext } : {}),
         },
       }
@@ -977,13 +990,30 @@ export function withStoppedNotice<T extends { type: string; content: string }>(
 
 const CANCELED_STATUSES = new Set(["canceled", "cancelled", "stopped"])
 
+function streamDoneFlag(
+  event: Partial<ChatSocketEvent>,
+  flag: "canceled" | "requeued"
+): boolean {
+  if (event.type !== "stream.done") return false
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
+    return false
+  }
+  return (event.data as Record<string, unknown>)[flag] === true
+}
+
 /**
  * A terminal frame for a turn that ended because someone stopped it rather
  * than because the provider or connection failed. A backend that saves the
- * partial answer ends a stopped turn with `stream.done`; an older one ends it
- * with a generic `stream.error`. The per-turn SSE fallback reports a canceled
- * queue row by status; a running turn stopped from this device only shows up
- * in `wasStopRequested`.
+ * partial answer ends a stopped turn with `stream.done`; under
+ * `chat_failure_classification_v2` a stop before pair creation closes with
+ * neutral `stream.done` carrying `data: { canceled: true }`. An older backend
+ * ends it with a generic `stream.error`. The per-turn SSE fallback reports a
+ * canceled queue row by status; a running turn stopped from this device only
+ * shows up in `wasStopRequested`.
  */
 export function isStoppedStreamTerminal(
   event: ChatSocketEvent,
@@ -991,11 +1021,45 @@ export function isStoppedStreamTerminal(
 ): boolean {
   if (event.type !== "stream.error" && event.type !== "stream.done")
     return false
+  if (streamDoneFlag(event, "canceled")) return true
   if (CANCELED_STATUSES.has(event.status.toLowerCase())) return true
   return !!wasStopRequested?.(event.turnID || event.messageID || undefined)
 }
 
 export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
+  switch (event.code) {
+    case "turn_interrupted":
+      return "**Ditto was interrupted before finishing.** Your message is saved. Try again to finish the response."
+    case "moderation_unavailable":
+      return "**Safety checks are temporarily unavailable.** Your message is saved. Try again in a moment."
+    case "turn_setup_failed":
+      return "**Ditto couldn't start this response.** Your message is saved. Try again in a moment."
+    case "provider_stream_incomplete":
+      return "**The response was cut off before it finished.** Your message is saved. Try again to get a complete reply."
+    case "worker_timeout":
+      return "**Ditto stopped before finishing this response.** Your message is saved. Try again to get a reply."
+    case "resource_access_denied":
+      return "**An organization license is required.** Ask an organization admin to assign you a license in Settings → Usage."
+    case "resource_subscription_required":
+      return "**Organization funding requires an active Pro plan.** Ask the organization owner to activate a Pro plan in Settings → Usage."
+    case "resource_subscription_expired":
+      return "**Your subscription has expired.** Renew it in Settings → Usage to continue."
+    case "resource_payment_hold":
+      return "**Your billing needs attention.** Resolve the payment hold in Settings → Usage to continue."
+    case "resource_spend_limit_reached":
+      return "**Monthly spending limit reached.** An owner or admin can raise it in Settings → Usage."
+    case "wallet_funds_exhausted":
+    case "payment_required":
+    case "resource_funds_exhausted":
+      return "**Ditto couldn't get a reply because this account is out of usage.** Your message was sent and is still in this chat. Open Settings → Usage to review your options."
+    case "provider_unavailable":
+    case "inference_provider_unavailable":
+      return "**The AI provider is temporarily unavailable.** Your message is saved. Try again in a moment."
+    case "provider_timeout":
+      return "**The AI provider took too long to respond.** Your message is saved. Try again in a moment."
+    default:
+      break
+  }
   const fromData =
     event.data && typeof event.data === "object" && !Array.isArray(event.data)
       ? (event.data as Record<string, unknown>).message
@@ -1331,7 +1395,11 @@ function queueLifecycleStatus(event: ChatSocketEvent): string {
     return event.status
   }
   if (event.type === "stream.start") return "running"
-  if (event.type === "stream.done") return "completed"
+  if (event.type === "stream.done") {
+    if (streamDoneFlag(event, "requeued")) return "queued"
+    if (streamDoneFlag(event, "canceled")) return "canceled"
+    return "completed"
+  }
   if (event.type === "stream.error") return "failed"
   if (event.type === "prompt.status") {
     const isStreaming = promptStatusIsStreaming(event)

@@ -2,7 +2,10 @@ import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { useChatAgentDirectory } from "./useChatAgentDirectory"
+import {
+  clearAgentDirectoryUnread,
+  useChatAgentDirectory,
+} from "./useChatAgentDirectory"
 import { useAppScopedThreads } from "./useAppScopedThreads"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
 import {
@@ -152,10 +155,14 @@ describe("agent directory and owned chats", () => {
     setEnabled(true)
     await screen.findByText("first")
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.calls[0][0]).not.toContain("provider=")
     expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
     expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     mocks.fetch.mockResolvedValueOnce(page("older"))
     await lane.fetchNextPage()
+    expect(mocks.fetch.mock.calls[1][0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.calls[1][0]).not.toContain("provider=")
     expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")
     // Continuation pages ask for the backend's cap: one round trip per 100
     // agents, not 50.
@@ -164,6 +171,8 @@ describe("agent directory and owned chats", () => {
     mocks.fetch.mockResolvedValueOnce(page("Claude Code"))
     setSearch("Claude Code")
     await screen.findByText("Claude Code")
+    expect(mocks.fetch.mock.lastCall?.[0]).toContain("excludeConnectors=1")
+    expect(mocks.fetch.mock.lastCall?.[0]).not.toContain("provider=")
     expect(mocks.fetch.mock.lastCall?.[0]).toContain("q=Claude+Code")
     expect(screen.queryByText("first,older")).not.toBeInTheDocument()
   })
@@ -411,5 +420,227 @@ describe("agent directory and owned chats", () => {
     await screen.findByText("1")
 
     expect(readAgentsHomeSnapshot("user", "")).toBeNull()
+  })
+
+  it("picks up Personal Space directory data hydrated directly into the query cache", async () => {
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => false,
+        () => ""
+      )
+      return (
+        <span>
+          {lane
+            .agents()
+            .map((agent) => agent.name)
+            .join(",") || "Empty"}
+        </span>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByText("Empty")).toBeInTheDocument()
+
+    client.setQueryData(["sessions", "", "user", "agent-directory", ""], {
+      pages: [page("HydratedAgent")],
+      pageParams: [""],
+    })
+    flush()
+    await screen.findByText("HydratedAgent")
+  })
+
+  it("preserves inference_endpoint Router agents and page-1 firstPartyApps in the Personal Space directory request", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      ChatSidebarListSchema.parse({
+        agents: [
+          {
+            id: "personal-writer",
+            kind: "chat",
+            name: "Writing Partner",
+            mainThreadId: "personal-writer-main",
+            threadCount: 1,
+          },
+          {
+            id: "external:inference-sim-ep",
+            kind: "inference_endpoint",
+            name: "inference:laptop",
+            provider: "inference",
+            mainThreadId: "external:inference-sim-ep",
+            metadata: {
+              inference: { endpointId: "ep-1", slug: "laptop" },
+            },
+            threadCount: 2,
+          },
+        ],
+        firstPartyApps: [
+          {
+            id: "ai-claude",
+            kind: "chat",
+            name: "Claude",
+            mainThreadId: "ai-claude-main",
+            metadata: {
+              mcpAutoCreated: true,
+              sidebarApp: {
+                placement: "apps",
+                category: "ai",
+                slug: "claude",
+                displayName: "Claude",
+                logoKey: "claude",
+              },
+            },
+            threadCount: 1,
+          },
+        ],
+        agentNextCursor: "",
+      })
+    )
+
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <div>
+          <span data-testid="agents">
+            {lane
+              .agents()
+              .map((agent) => `${agent.id}:${agent.kind}`)
+              .join(",")}
+          </span>
+          <span data-testid="apps">
+            {lane
+              .firstPartyApps()
+              .map((app) => app.id)
+              .join(",")}
+          </span>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("agents").textContent).toContain(
+        "external:inference-sim-ep:inference_endpoint"
+      )
+    )
+    expect(screen.getByTestId("agents").textContent).toContain(
+      "personal-writer:chat"
+    )
+    expect(screen.getByTestId("apps").textContent).toBe("ai-claude")
+    const requestedUrl = String(mocks.fetch.mock.calls[0]?.[0] ?? "")
+    expect(requestedUrl).toContain("view=agents")
+    expect(requestedUrl).toContain("excludeConnectors=1")
+    expect(requestedUrl).not.toContain("provider=")
+  })
+})
+
+describe("clearAgentDirectoryUnread", () => {
+  // Mark all read on Main also acknowledges its waiting approval cards, so
+  // the "Needs you" badge clears with the unread counts instead of waiting
+  // for the next directory fetch. Other agents keep theirs.
+  it("clears approval-card unread state along with unread counts for the marked agent", () => {
+    const client = new QueryClient()
+    const key = ["sessions", "", "user", "agent-directory"]
+    const agent = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      kind: id === "main" ? "main" : "chat",
+      name: id,
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      metadata: {},
+      connections: [],
+      ...extra,
+    })
+    client.setQueryData(key, {
+      pageParams: [undefined],
+      pages: [
+        {
+          agents: [
+            agent("main", {
+              unreadChats: 0,
+              unreadMessages: 0,
+              pendingApprovals: 8,
+            }),
+            agent("helper", {
+              unreadChats: 0,
+              unreadMessages: 0,
+              pendingApprovals: 2,
+            }),
+          ],
+        },
+      ],
+    })
+
+    clearAgentDirectoryUnread(
+      client,
+      { kgID: "", uid: "user" },
+      { agentId: "main" }
+    )
+
+    const pages = (
+      client.getQueryData(key) as {
+        pages: { agents: { id: string; pendingApprovals?: number }[] }[]
+      }
+    ).pages
+    const byId = new Map(pages[0].agents.map((a) => [a.id, a]))
+    expect(byId.get("main")?.pendingApprovals).toBe(0)
+    expect(byId.get("helper")?.pendingApprovals).toBe(2)
+  })
+
+  // In a Space the Main row's id is `main:<kgID>`, while Mark all read asks
+  // for agent "main" (the id the backend scopes by).
+  it("clears a Space Main row marked read as agent main", () => {
+    const client = new QueryClient()
+    const kg = "app_1_user"
+    const key = ["sessions", kg, "user", "agent-directory"]
+    const agent = (id: string, kind: string, pendingApprovals: number) => ({
+      id,
+      kind,
+      name: id,
+      kgId: kg,
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      metadata: {},
+      connections: [],
+      unreadChats: 0,
+      unreadMessages: 0,
+      pendingApprovals,
+    })
+    client.setQueryData(key, {
+      pageParams: [undefined],
+      pages: [
+        {
+          agents: [agent(`main:${kg}`, "main", 8), agent("helper", "chat", 2)],
+        },
+      ],
+    })
+
+    clearAgentDirectoryUnread(
+      client,
+      { kgID: kg, uid: "user" },
+      { agentId: "main" }
+    )
+
+    const pages = (
+      client.getQueryData(key) as {
+        pages: { agents: { id: string; pendingApprovals?: number }[] }[]
+      }
+    ).pages
+    const byId = new Map(pages[0].agents.map((a) => [a.id, a]))
+    expect(byId.get(`main:${kg}`)?.pendingApprovals).toBe(0)
+    expect(byId.get("helper")?.pendingApprovals).toBe(2)
   })
 })

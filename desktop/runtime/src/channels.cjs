@@ -7,16 +7,99 @@ const { promisify } = require("node:util");
 const readline = require("node:readline");
 const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
+const { LocalSlackReader } = require("./local-slack.cjs");
 const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
 const {
   ChatAccountMultiplexer,
+  serviceCapability,
   validateAccountId,
 } = require("./account-mux.cjs");
 
 const execFileAsync = promisify(execFile);
 
+const SAFE_DIAGNOSTIC_CODES = new Set([
+  "rate_limited",
+  "captcha_required",
+  "authentication_failed",
+  "permission_denied",
+  "payload_too_large",
+  "not_found",
+  "invalid_request",
+  "account_required",
+  "account_not_found",
+  "not_connected",
+  "login_failed",
+  "transport_failed",
+  "timeout",
+  "network_error",
+  "login_cancelled",
+  "qr_expired",
+]);
+
+function classifyDiagnosticError(code, rawMessage) {
+  const cleanCode = typeof code === "string" ? code.trim().toLowerCase() : "";
+  if (SAFE_DIAGNOSTIC_CODES.has(cleanCode)) return cleanCode;
+  const raw = typeof rawMessage === "string" ? rawMessage : "";
+  if (!raw) return "";
+  if (/HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network|rate_limited/i.test(raw))
+    return "rate_limited";
+  if (/captcha[_ -]?required|CAPTCHA to finish QR sign-in/i.test(raw)) return "captcha_required";
+  if (/HTTP 401|401:\s*Unauthorized|authentication_failed|session expired or was signed out/i.test(raw))
+    return "authentication_failed";
+  if (/HTTP 403|Missing Permissions|permission_denied/i.test(raw)) return "permission_denied";
+  if (/HTTP 413|Request Entity Too Large|payload_too_large/i.test(raw)) return "payload_too_large";
+  if (/QR code expired/i.test(raw)) return "qr_expired";
+  if (/cancelled in Discord/i.test(raw)) return "login_cancelled";
+  if (/timed out|deadline exceeded|i\/o timeout/i.test(raw)) return "timeout";
+  if (/EOF|connection reset|no such host|dial tcp|network is unreachable/i.test(raw))
+    return "network_error";
+  return "";
+}
+
+function resolveSidecarBinary(binaryDir, baseName, platform = process.platform) {
+  if (platform === "win32") {
+    for (const ext of [".exe", ".cmd", ""]) {
+      const candidate = path.join(binaryDir, `${baseName}${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return path.join(binaryDir, `${baseName}.exe`);
+  }
+  return path.join(binaryDir, baseName);
+}
+
+function buildSidecarEnv(sourceEnv = process.env, platform = process.platform) {
+  if (platform !== "win32") {
+    return { PATH: sourceEnv.PATH, HOME: sourceEnv.HOME };
+  }
+  const allowed = [
+    "PATH",
+    "Path",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "PATHEXT",
+    "ComSpec",
+    "COMSPEC",
+  ];
+  const env = {};
+  for (const key of allowed) {
+    if (typeof sourceEnv[key] === "string" && sourceEnv[key].length > 0) {
+      env[key] = sourceEnv[key];
+    }
+  }
+  return env;
+}
+
 class Sidecar {
-  constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {} } = {}) {
+  constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {}, onExit = () => {} } = {}) {
     this.binary = binary;
     this.stateDir = stateDir;
     this.child = null;
@@ -24,6 +107,7 @@ class Sidecar {
     this.sequence = 0;
     this.onEvent = onEvent;
     this.onDiagnostic = onDiagnostic;
+    this.onExit = onExit;
   }
 
   ensureStarted() {
@@ -31,9 +115,15 @@ class Sidecar {
     if (this.child && this.child.exitCode === null) return this.child;
     if (!fs.existsSync(this.binary))
       throw new Error(`Local channel component is missing: ${path.basename(this.binary)}.`);
-    const child = spawn(this.binary, ["--state-dir", this.stateDir], {
+    const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(this.binary);
+    const spawnCmd = isWinCmd ? process.env.ComSpec || "cmd.exe" : this.binary;
+    const spawnArgs = isWinCmd
+      ? ["/d", "/s", "/c", this.binary, "--state-dir", this.stateDir]
+      : ["--state-dir", this.stateDir];
+    const child = spawn(spawnCmd, spawnArgs, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      env: buildSidecarEnv(process.env, process.platform),
+      windowsHide: true,
     });
     this.child = child;
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
@@ -53,11 +143,19 @@ class Sidecar {
       if (!request) return;
       this.pending.delete(message.id);
       clearTimeout(request.timer);
+      const detailCode =
+        !message.error && typeof message.result?.detail === "string"
+          ? classifyDiagnosticError("", message.result.detail)
+          : "";
+      const errorCode = message.error
+        ? classifyDiagnosticError(message.error.code, message.error.message)
+        : "";
       this.onDiagnostic({
         method: request.method,
         durationMs: Date.now() - request.started,
         outcome: message.error ? "error" : "ok",
-        code: message.error?.code,
+        ...(errorCode ? { code: errorCode } : {}),
+        ...(detailCode ? { detailCode } : {}),
         ...(typeof message.result?.connected === "boolean"
           ? { connected: message.result.connected }
           : {}),
@@ -90,6 +188,11 @@ class Sidecar {
         request.reject(error);
       }
       this.pending.clear();
+      try {
+        this.onExit(error);
+      } catch {
+        /* Ignore cleanup errors on sidecar exit. */
+      }
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     };
     child.stdin.on("error", fail);
@@ -147,8 +250,105 @@ async function sqliteRows(database, sql) {
 class LocalChannels {
   constructor(binaryDir, stateDir, onEvent = () => {}, options = {}) {
     this.mux = new ChatAccountMultiplexer();
+    const lastStatusDiag = new Map();
+    const STATUS_DIAG_THROTTLE_MS = 5 * 60 * 1000;
+    const writeDiagnostic = (service, diagnostic) => {
+      try {
+        if (diagnostic && diagnostic.method === "status" && diagnostic.outcome === "ok") {
+          const sig = JSON.stringify({
+            connected: diagnostic.connected,
+            configured: diagnostic.configured,
+            loginPending: diagnostic.loginPending,
+            accountCount: diagnostic.accountCount,
+            detailCode: diagnostic.detailCode || "",
+            detail:
+              typeof diagnostic.detail === "string"
+                ? diagnostic.detail.slice(0, 120)
+                : "",
+          });
+          const prev = lastStatusDiag.get(service);
+          const nowMs = Date.now();
+          if (prev && prev.sig === sig && nowMs - prev.at < STATUS_DIAG_THROTTLE_MS) {
+            return;
+          }
+          lastStatusDiag.set(service, { sig, at: nowMs });
+        } else if (diagnostic && diagnostic.event) {
+          // Any push lifecycle event resets the throttle so the next status snapshot records cleanly.
+          lastStatusDiag.delete(service);
+        }
+        const file = path.join(stateDir, "channel-health.jsonl");
+        if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
+          fs.renameSync(file, `${file}.previous`);
+        fs.appendFileSync(
+          file,
+          `${JSON.stringify({ at: new Date().toISOString(), service, ...diagnostic })}\n`,
+          { mode: 0o600 },
+        );
+      } catch {
+        /* Diagnostics must not interrupt a chat connection. */
+      }
+    };
     const hooks = (service) => ({
       onEvent: (message) => {
+        if (service === "discord" && message.event === "login.captcha") {
+          if (this.discordLoginCancelling > 0) {
+            // A cancel/logout/new-login preflight is in flight; drop any pre-cancel
+            // queued challenge so it cannot reopen the verification window.
+            return;
+          }
+          const sidecarExpiresAt =
+            typeof message.data?.expiresAt === "string"
+              ? Date.parse(message.data.expiresAt)
+              : Number.NaN;
+          this.discordCaptchaExpiresAt = Number.isFinite(sidecarExpiresAt)
+            ? sidecarExpiresAt
+            : null;
+          writeDiagnostic(service, {
+            event: "login.captcha",
+            outcome: "pending",
+          });
+          this.handleDiscordCaptcha(message.data, sidecarExpiresAt);
+          // Forward only a sanitized pending indicator; never send raw rqdata/rqtoken to renderer.
+          onEvent({ service, event: "login.captcha", data: { pending: true } });
+          return;
+        }
+        if (
+          [
+            "connection.error",
+            "login.failed",
+            "login.completed",
+            "login.scanned",
+          ].includes(message.event)
+        ) {
+          if (
+            service === "discord" &&
+            (message.event === "login.completed" || message.event === "login.failed")
+          ) {
+            this.invalidateDiscordCaptcha();
+          }
+          const isErrEvent =
+            message.event === "connection.error" || message.event === "login.failed";
+          const data =
+            message.data && typeof message.data === "object" ? message.data : {};
+          const errorCode = classifyDiagnosticError(
+            data.code,
+            data.message || data.detail || "",
+          );
+          writeDiagnostic(service, {
+            event: message.event,
+            outcome: isErrEvent ? "error" : "ok",
+            ...(errorCode ? { code: errorCode } : {}),
+            ...(typeof data.connected === "boolean"
+              ? { connected: data.connected }
+              : {}),
+            ...(typeof data.loginPending === "boolean"
+              ? { loginPending: data.loginPending }
+              : {}),
+            ...(Array.isArray(data.accounts)
+              ? { accountCount: data.accounts.length }
+              : {}),
+          });
+        }
         if (
           [
             "login.completed",
@@ -192,29 +392,29 @@ class LocalChannels {
         )
           onEvent({ service, ...message });
       },
-      onDiagnostic: (diagnostic) => {
-        try {
-          const file = path.join(stateDir, "channel-health.jsonl");
-          if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
-            fs.renameSync(file, `${file}.previous`);
-          fs.appendFileSync(
-            file,
-            `${JSON.stringify({ at: new Date().toISOString(), service, ...diagnostic })}\n`,
-            { mode: 0o600 },
-          );
-        } catch {
-          /* Diagnostics must not interrupt a chat connection. */
+      onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
+      onExit: () => {
+        if (service === "discord") {
+          this.invalidateDiscordCaptcha();
         }
       },
     });
+    this.discordDeps = options?.discordDeps || null;
+    this.isSessionPersistenceEnabled =
+      typeof options?.isSessionPersistenceEnabled === "function"
+        ? options.isSessionPersistenceEnabled
+        : () => Boolean(options?.isSessionPersistenceEnabled);
+    this.discordCaptchaGen = 0;
+    this.discordCaptchaExpiresAt = null;
+    this.discordLoginCancelling = 0;
     this.clients = {
       discord: new Sidecar(
-        path.join(binaryDir, "ditto-discord-sidecar"),
+        resolveSidecarBinary(binaryDir, "ditto-discord-sidecar"),
         stateDir,
         hooks("discord"),
       ),
       telegram: new Sidecar(
-        path.join(binaryDir, "ditto-telegram-sidecar"),
+        resolveSidecarBinary(binaryDir, "ditto-telegram-sidecar"),
         stateDir,
         hooks("telegram"),
       ),
@@ -225,11 +425,35 @@ class LocalChannels {
       (options?.googleMessagesDeps
         ? new GoogleMessagesChannel({
             stateDir,
+            isSessionPersistenceEnabled: () => this.isSessionPersistenceEnabled(),
             ...options.googleMessagesDeps,
             onEvent: gmHooks.onEvent,
           })
         : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
+    const envSlackDownloadDirs =
+      typeof process.env.DITTO_LOCAL_SLACK_DOWNLOAD_DIRS === "string"
+        ? process.env.DITTO_LOCAL_SLACK_DOWNLOAD_DIRS.split(path.delimiter)
+            .map((dir) => dir.trim())
+            .filter((dir) => dir && path.isAbsolute(dir))
+        : [];
+    const configuredSlackDownloadDirs = [
+      ...(Array.isArray(options?.slackDownloadDirs) ? options.slackDownloadDirs : []),
+      ...envSlackDownloadDirs,
+    ];
+    const localSlackOptions = {
+      ...(options?.slackDataDirs ? { dataDirs: options.slackDataDirs } : {}),
+      ...(configuredSlackDownloadDirs.length > 0
+        ? { downloadDirs: configuredSlackDownloadDirs }
+        : {}),
+    };
+    this.localSlack =
+      options?.localSlack === false
+        ? null
+        : options?.localSlack ||
+          new LocalSlackReader(
+            Object.keys(localSlackOptions).length > 0 ? localSlackOptions : undefined,
+          );
     this.cache = new Map();
     this.cacheVersions = new Map();
     this.serviceCacheVersions = new Map();
@@ -237,11 +461,97 @@ class LocalChannels {
     this.serviceAuthVersions = new Map();
     this.discordRestoreSettled = false;
     this.discordRestoreChild = null;
+    this.discordRestoreError = null;
     this.telegramRestore = null;
     this.telegramRestoreSettled = false;
     this.telegramRestoreChild = null;
+    this.telegramRestoreError = null;
     this.statusRequests = new Map();
     this.loginCodes = new Map();
+  }
+
+  invalidateDiscordCaptcha() {
+    this.discordCaptchaGen += 1;
+    this.discordCaptchaExpiresAt = null;
+    try {
+      this.discordDeps?.cancelCaptcha?.();
+    } catch {
+      /* Ignore cleanup errors. */
+    }
+  }
+
+  handleDiscordCaptcha(rawChallenge, sidecarExpiresAt = Number.NaN) {
+    const challenge =
+      rawChallenge && typeof rawChallenge === "object" ? rawChallenge : {};
+    const challengeId =
+      typeof challenge.challengeId === "string" ? challenge.challengeId.trim() : "";
+    if (!challengeId) return;
+    const gen = ++this.discordCaptchaGen;
+    const client = this.clients.discord;
+    const submit = (payload) => {
+      void client
+        .request("login.captcha.submit", { challengeId, ...payload }, 15000)
+        .catch(() => {});
+    };
+    const solveCaptcha = this.discordDeps?.solveCaptcha;
+    if (typeof solveCaptcha !== "function") {
+      submit({ cancelled: true, reason: "unsupported" });
+      return;
+    }
+    let timeoutMs;
+    if (Number.isFinite(sidecarExpiresAt)) {
+      const remaining = sidecarExpiresAt - Date.now();
+      if (remaining <= 0) {
+        submit({ cancelled: true, reason: "timeout" });
+        return;
+      }
+      timeoutMs = remaining;
+    }
+    void Promise.resolve()
+      .then(() =>
+        solveCaptcha(
+          {
+            service: typeof challenge.service === "string" ? challenge.service : "hcaptcha",
+            sitekey: typeof challenge.sitekey === "string" ? challenge.sitekey : "",
+            ...(typeof challenge.rqdata === "string" && challenge.rqdata
+              ? { rqdata: challenge.rqdata }
+              : {}),
+            ...(typeof challenge.rqtoken === "string" && challenge.rqtoken
+              ? { rqtoken: challenge.rqtoken }
+              : {}),
+            ...(typeof challenge.sessionId === "string" && challenge.sessionId
+              ? { sessionId: challenge.sessionId }
+              : {}),
+          },
+          timeoutMs ? { timeoutMs } : undefined,
+        ),
+      )
+      .then(
+        (result) => {
+          if (gen !== this.discordCaptchaGen) return;
+          if (result && result.ok && typeof result.captchaKey === "string" && result.captchaKey) {
+            submit({
+              captchaKey: result.captchaKey,
+              ...(typeof challenge.rqtoken === "string" && challenge.rqtoken
+                ? { rqtoken: challenge.rqtoken }
+                : {}),
+              ...(typeof challenge.sessionId === "string" && challenge.sessionId
+                ? { sessionId: challenge.sessionId }
+                : {}),
+            });
+          } else {
+            submit({
+              cancelled: true,
+              reason:
+                result && typeof result.code === "string" ? result.code : "closed",
+            });
+          }
+        },
+        () => {
+          if (gen !== this.discordCaptchaGen) return;
+          submit({ cancelled: true, reason: "failed" });
+        },
+      );
   }
 
   sidecar(service) {
@@ -268,7 +578,19 @@ class LocalChannels {
             ...(code.addAccount ? { addAccountPending: true } : {}),
           };
         }
-      } else this.loginCodes.delete(service);
+        const captchaDeadline =
+          service === "discord" ? this.discordCaptchaExpiresAt : null;
+        if (captchaDeadline && Date.now() < captchaDeadline) {
+          result = {
+            ...result,
+            captchaExpiresAt: new Date(captchaDeadline).toISOString(),
+            ...(code?.addAccount ? { addAccountPending: true } : {}),
+          };
+        }
+      } else {
+        this.loginCodes.delete(service);
+        if (service === "discord") this.discordCaptchaExpiresAt = null;
+      }
       if (result.qrUrl)
         result.qrDataUrl = await QRCode.toDataURL(result.qrUrl, { width: 220, margin: 1 });
       return result;
@@ -279,6 +601,67 @@ class LocalChannels {
     } finally {
       this.statusRequests.delete(service);
     }
+  }
+
+  annotateInvalidSessionStatus(service, status, restoreError = null) {
+    if (!this.isSessionPersistenceEnabled()) return status;
+    if (!status || status.connected || status.loginPending || status.restoring) {
+      return status;
+    }
+    const detailText = typeof status.detail === "string" ? status.detail : "";
+    const errText =
+      restoreError instanceof Error
+        ? restoreError.message
+        : typeof restoreError === "string"
+          ? restoreError
+          : "";
+    const structuredCode = String(status.code || restoreError?.code || "")
+      .trim()
+      .toLowerCase();
+    const diagnosticCode = classifyDiagnosticError(
+      structuredCode,
+      `${detailText} ${errText}`.trim(),
+    );
+    // Never misclassify transient transport, rate-limit, timeout, or captcha
+    // failures as an invalidated session.
+    if (
+      [
+        "timeout",
+        "network_error",
+        "rate_limited",
+        "transport_failed",
+        "captcha_required",
+      ].includes(diagnosticCode)
+    ) {
+      return status;
+    }
+    const isDecryptionError = [
+      "decryption_failed",
+      "keychain_unavailable",
+      "vault_corrupt",
+      "vault_unreadable",
+    ].includes(structuredCode);
+    const isAuthFailure =
+      structuredCode === "authentication_failed" ||
+      structuredCode === "session_expired" ||
+      diagnosticCode === "authentication_failed";
+    if (!isDecryptionError && !isAuthFailure) return status;
+    const serviceLabel =
+      service === "discord"
+        ? "Discord"
+        : service === "telegram"
+          ? "Telegram"
+          : service;
+    return {
+      ...status,
+      reconnectRequired: true,
+      reconnectReason: isDecryptionError
+        ? "decryption_failed"
+        : "session_expired",
+      detail:
+        detailText ||
+        `Your saved ${serviceLabel} session is no longer valid. Reconnect ${serviceLabel} to resume syncing. Other connected chat apps are unaffected.`,
+    };
   }
 
   async readStatus(service) {
@@ -303,21 +686,48 @@ class LocalChannels {
         };
       }
     }
+    if (service === "slack") {
+      if (!this.localSlack) {
+        return {
+          connected: false,
+          configured: false,
+          readOnly: true,
+          detail: "Local Slack reader is disabled in this runtime.",
+          accounts: [],
+        };
+      }
+      return this.localSlack.statusAsync();
+    }
     const client = this.sidecar(service);
     if (service === "discord") {
       const current = await client.request("status");
       if (this.discordRestoreChild !== client.child) {
         this.discordRestoreChild = client.child;
         this.discordRestoreSettled = false;
+        this.discordRestoreError = null;
+      }
+      if (current.connected) {
+        this.discordRestoreError = null;
       }
       if (current.connected || current.loginPending || this.discordRestoreSettled) {
-        return current;
+        return this.annotateInvalidSessionStatus(
+          service,
+          current,
+          this.discordRestoreError,
+        );
       }
       const child = client.child;
       try {
-        return await client.request("connection.restore", undefined, 30000);
-      } catch {
-        return current;
+        const restored = await client.request("connection.restore", undefined, 30000);
+        if (this.discordRestoreChild === child) {
+          this.discordRestoreError = null;
+        }
+        return this.annotateInvalidSessionStatus(service, restored);
+      } catch (restoreError) {
+        if (this.discordRestoreChild === child) {
+          this.discordRestoreError = restoreError;
+        }
+        return this.annotateInvalidSessionStatus(service, current, restoreError);
       } finally {
         if (this.discordRestoreChild === child) {
           this.discordRestoreSettled = true;
@@ -330,6 +740,10 @@ class LocalChannels {
       this.telegramRestoreChild = client.child;
       this.telegramRestore = null;
       this.telegramRestoreSettled = false;
+      this.telegramRestoreError = null;
+    }
+    if (current.connected) {
+      this.telegramRestoreError = null;
     }
     if (
       current.configured === false ||
@@ -337,12 +751,27 @@ class LocalChannels {
       current.loginPending ||
       this.telegramRestoreSettled
     )
-      return current;
+      return this.annotateInvalidSessionStatus(
+        service,
+        current,
+        this.telegramRestoreError,
+      );
     if (!this.telegramRestore) {
       const child = client.child;
       this.telegramRestore = client
         .request("connection.restore", undefined, 30000)
-        .catch(() => null)
+        .then((res) => {
+          if (this.telegramRestoreChild === child) {
+            this.telegramRestoreError = null;
+          }
+          return res;
+        })
+        .catch((err) => {
+          if (this.telegramRestoreChild === child) {
+            this.telegramRestoreError = err;
+          }
+          return null;
+        })
         .finally(() => {
           if (this.telegramRestoreChild === child) this.telegramRestoreSettled = true;
         });
@@ -351,6 +780,11 @@ class LocalChannels {
   }
 
   async startLogin(service, options = {}) {
+    if (service === "slack") {
+      throw new Error(
+        "Local Slack reads Slack Desktop data directly via macOS permissions and does not require sign-in.",
+      );
+    }
     if (service === "googlemessages") {
       if (!this.googleMessages) {
         throw new Error("Local Google Messages bridge is not configured in this build.");
@@ -378,8 +812,15 @@ class LocalChannels {
         "Telegram is unavailable in this build. Ditto’s Telegram app credentials need to be added before you can sign in.",
       );
     if (service === "discord") {
-      const status = await client.request("status");
-      if (status.loginPending) await client.request("login.cancel");
+      this.discordLoginCancelling += 1;
+      this.invalidateDiscordCaptcha();
+      try {
+        const status = await client.request("status");
+        if (status.loginPending) await client.request("login.cancel");
+      } finally {
+        this.discordLoginCancelling -= 1;
+        this.invalidateDiscordCaptcha();
+      }
     }
     const params = service === "discord" && addAccount ? { addAccount: true } : undefined;
     const result = await client.request("login.start", params, 30000);
@@ -401,13 +842,34 @@ class LocalChannels {
       return this.googleMessages.cancelLogin();
     }
     if (service === "discord") {
+      this.discordLoginCancelling += 1;
+      this.invalidateDiscordCaptcha();
       this.loginCodes.delete(service);
-      return this.sidecar(service).request("login.cancel");
+      try {
+        return await this.sidecar(service).request("login.cancel");
+      } finally {
+        this.discordLoginCancelling -= 1;
+        this.invalidateDiscordCaptcha();
+      }
     }
     throw new Error("Use Disconnect to end this sign-in attempt.");
   }
 
   async logout(service, accountId = "") {
+    if (service === "slack") {
+      if (!this.localSlack) {
+        return {
+          connected: false,
+          configured: false,
+          readOnly: true,
+          detail: "Local Slack reader is disabled in this runtime.",
+          accounts: [],
+        };
+      }
+      this.localSlack.invalidateCache();
+      this.invalidateConversations(service);
+      return this.localSlack.statusAsync();
+    }
     if (service === "googlemessages") {
       this.invalidateConversations(service);
       this.loginCodes.delete(service);
@@ -415,8 +877,20 @@ class LocalChannels {
     }
     const safeAccountId = validateAccountId(accountId);
     this.invalidateConversations(service, safeAccountId);
-    if (!safeAccountId) this.loginCodes.delete(service);
     const params = safeAccountId ? { accountId: safeAccountId } : undefined;
+    if (!safeAccountId) {
+      this.loginCodes.delete(service);
+      if (service === "discord") {
+        this.discordLoginCancelling += 1;
+        this.invalidateDiscordCaptcha();
+        try {
+          return await this.sidecar(service).request("logout", params);
+        } finally {
+          this.discordLoginCancelling -= 1;
+          this.invalidateDiscordCaptcha();
+        }
+      }
+    }
     return this.sidecar(service).request("logout", params);
   }
 
@@ -496,6 +970,11 @@ class LocalChannels {
         latestMessageAt: row.latest_message_at,
         handle: row.handle || row.chat_identifier || null,
       }));
+    } else if (service === "slack") {
+      if (!this.localSlack) {
+        throw new Error("Local Slack reader is disabled in this runtime.");
+      }
+      value = await this.localSlack.conversationsAsync(safeAccountId);
     } else {
       const params = safeAccountId ? { accountId: safeAccountId } : undefined;
       value = await this.sidecar(service).request("conversations.list", params, 60000);
@@ -525,6 +1004,12 @@ class LocalChannels {
         throw new Error("Local Google Messages bridge is not configured in this build.");
       }
       return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
+    }
+    if (service === "slack") {
+      if (!this.localSlack) {
+        throw new Error("Local Slack reader is disabled in this runtime.");
+      }
+      return this.localSlack.messagesAsync(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -561,6 +1046,37 @@ class LocalChannels {
     );
   }
 
+  async searchMessages(service, query, options = {}) {
+    if (service !== "slack") {
+      throw new Error("Local message search is supported only for local Slack.");
+    }
+    if (!this.localSlack) {
+      throw new Error("Local Slack reader is disabled in this runtime.");
+    }
+    const safeAccountId = validateAccountId(options?.accountId);
+    return this.localSlack.searchMessagesAsync(query, {
+      accountId: safeAccountId,
+      channelId: typeof options?.channelId === "string" ? options.channelId : "",
+      limit: options?.limit,
+    });
+  }
+
+  async listFiles(service, options = {}) {
+    if (service !== "slack") {
+      throw new Error("Local file listing is supported only for local Slack.");
+    }
+    if (!this.localSlack) {
+      throw new Error("Local Slack reader is disabled in this runtime.");
+    }
+    const safeAccountId = validateAccountId(options?.accountId);
+    return this.localSlack.listFilesAsync({
+      accountId: safeAccountId,
+      channelId: typeof options?.channelId === "string" ? options.channelId : "",
+      downloadedOnly: Boolean(options?.downloadedOnly),
+      limit: options?.limit,
+    });
+  }
+
   async send(
     service,
     conversationId,
@@ -570,11 +1086,13 @@ class LocalChannels {
     options = {},
   ) {
     const attachmentPaths =
-      service === "discord" && Array.isArray(options?.attachmentPaths)
+      (service === "discord" || service === "googlemessages") &&
+      Array.isArray(options?.attachmentPaths)
         ? options.attachmentPaths
         : [];
     const attachments =
-      service === "discord" && Array.isArray(options?.attachments)
+      (service === "discord" || service === "googlemessages") &&
+      Array.isArray(options?.attachments)
         ? options.attachments
         : [];
     const safeAccountId = validateAccountId(options?.accountId);
@@ -588,7 +1106,15 @@ class LocalChannels {
       }
       if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
         throw new Error("A local send needs a stable intent identity.");
-      return this.googleMessages.send(conversationId, text, actionId);
+      return this.googleMessages.send(conversationId, text, actionId, {
+        attachmentPaths,
+        attachments,
+      });
+    }
+    if (serviceCapability(service)?.readOnly) {
+      throw new Error(
+        "Local Slack access is read-only. Send messages in Slack Desktop or connect Slack via Ditto Cloud.",
+      );
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -850,6 +1376,22 @@ class LocalChannels {
     );
   }
 
+  async fetchAttachment(service, conversationId, messageId, attachmentId, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      return this.googleMessages.fetchAttachment(
+        conversationId,
+        messageId,
+        attachmentId,
+        safeAccountId,
+      );
+    }
+    throw new Error("Attachment downloads are not supported for this service.");
+  }
+
   async receiptLookup(service, conversationId, actionId, accountId = "") {
     return (
       await this.sidecar(service).request("message.receipt", {
@@ -867,9 +1409,10 @@ class LocalChannels {
   }
 
   close() {
+    this.invalidateDiscordCaptcha();
     for (const client of Object.values(this.clients)) client.close();
     return this.googleMessages ? this.googleMessages.close() : Promise.resolve();
   }
 }
 
-module.exports = { LocalChannels };
+module.exports = { LocalChannels, resolveSidecarBinary, buildSidecarEnv };

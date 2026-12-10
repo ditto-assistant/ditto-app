@@ -244,6 +244,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   "customize",
   "settings",
   "memories",
+  "messages",
   "code",
   "tasks",
   "agents",
@@ -260,6 +261,7 @@ const PATH_PARAM_SLOTS: Readonly<
 > = {
   "account-export": { placeholder: ":id" },
   r: { placeholder: ":code" },
+  apps: { placeholder: ":app", keep: new Set(["invite", "tryout", "consent"]) },
   "apps/invite": { placeholder: ":token" },
   "apps/tryout": { placeholder: ":token" },
   "apps/consent": { placeholder: ":id" },
@@ -271,6 +273,9 @@ const PATH_PARAM_SLOTS: Readonly<
   // The connector is in the `connectors` event's `provider` prop instead.
   "connect/oauth": { placeholder: ":provider" },
   chat: { placeholder: ":id", keep: new Set(["archive"]) },
+  messages: { placeholder: ":provider" },
+  "messages/:provider": { placeholder: ":id" },
+  "settings/apps": { placeholder: ":app" },
 }
 
 /**
@@ -292,6 +297,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "all",
   "api-keys",
   "apps",
+  "approvals",
   "archive",
   "archived",
   "audio",
@@ -311,6 +317,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "consent",
   "consoles",
   "danger",
+  "desktop",
   "desktop-google",
   "desktop-sign-in",
   "dev",
@@ -346,6 +353,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "join",
   "keyboard",
   "kg",
+  "local-computer",
   "login",
   "map",
   "mcp",
@@ -358,6 +366,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "newkey",
   "notifications",
   "oauth",
+  "on-this-computer",
   "onboarding",
   "openclaw",
   "passkeys",
@@ -388,6 +397,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "talk",
   "tasks",
   "teleport",
+  "this-computer",
   "todos",
   "transfers",
   "tryout",

@@ -4,6 +4,7 @@ import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
 import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { resetSimulatorFlags, setSimulatorFlags } from "./simulatorFlags"
 import {
   handleMockChatSidebar,
   resetMockChatSidebarState,
@@ -445,6 +446,130 @@ describe("mock chat sidebar handler", () => {
     expect(wrongAgent.agents).toEqual([])
   })
 
+  it("excludes messaging and empty-provider connector rows before LIMIT on excludeConnectors=1 while keeping inference_endpoint and firstPartyApps", () => {
+    const now = Date.parse("2026-12-02T18:00:00Z")
+    const connectorRows = Array.from({ length: 59 }, (_, index) => ({
+      id: `external:discord-flood-${index}`,
+      kind: "connector" as const,
+      name: `Discord chat ${index}`,
+      mainThreadId: `external:discord-flood-${index}`,
+      pinned: false,
+      kgId: "",
+      metadata: { provider: "discord", source: "discord" },
+      lastActivityAt: new Date(now + (60 - index) * 60_000),
+    }))
+    const emptyProviderConnector = {
+      id: "external:connector-empty-provider",
+      kind: "connector" as const,
+      name: "Blank provider connector",
+      mainThreadId: "external:connector-empty-provider",
+      pinned: false,
+      kgId: "",
+      metadata: { provider: "   " },
+      lastActivityAt: new Date(now + 61 * 60_000),
+    }
+    const personalAgent = {
+      id: "sim-personal-buried-agent",
+      kind: "chat" as const,
+      name: "Buried Personal Agent",
+      mainThreadId: "sim-personal-buried-agent-main",
+      pinned: false,
+      kgId: "",
+      metadata: { description: "Should still appear on page 1" },
+      lastActivityAt: new Date(now - 24 * 60 * 60 * 1000),
+    }
+    const routerAgent = {
+      id: "sim-legacy-router-endpoint",
+      kind: "inference_endpoint" as const,
+      name: "inference:laptop",
+      mainThreadId: "sim-legacy-router-endpoint",
+      pinned: false,
+      kgId: "",
+      metadata: { inference: { endpointId: "ep-laptop", slug: "laptop" } },
+      lastActivityAt: new Date(now - 25 * 60 * 60 * 1000),
+    }
+    const firstPartyApp = {
+      id: "sim-first-party-claude",
+      kind: "chat" as const,
+      name: "Claude",
+      mainThreadId: "sim-first-party-claude-main",
+      pinned: false,
+      kgId: "",
+      metadata: {
+        mcpAutoCreated: true,
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "claude",
+          displayName: "Claude",
+          logoKey: "claude",
+        },
+      },
+      lastActivityAt: new Date(now - 26 * 60 * 60 * 1000),
+    }
+    const added = [
+      ...connectorRows,
+      emptyProviderConnector,
+      personalAgent,
+      routerAgent,
+      firstPartyApp,
+    ]
+    simulatorChatAgentRows.push(...added)
+    try {
+      // Without excludeConnectors=1, the 60 newer connector rows fill page 1 (limit 50).
+      const unscoped = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(`${base}?view=agents&agentLimit=50`)?.body
+      )
+      expect(unscoped.agents.some((row) => row.id === personalAgent.id)).toBe(
+        false
+      )
+
+      // With excludeConnectors=1, connector rows (including blank-provider
+      // connectors) are excluded before LIMIT, while Ditto agents,
+      // inference_endpoint Router rows, and page-1 firstPartyApps survive.
+      const filtered = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?view=agents&excludeConnectors=1&agentLimit=50`
+        )?.body
+      )
+      expect(filtered.agents.some((row) => row.id === personalAgent.id)).toBe(
+        true
+      )
+      expect(filtered.agents.some((row) => row.id === routerAgent.id)).toBe(
+        true
+      )
+      expect(
+        filtered.firstPartyApps?.some((row) => row.id === firstPartyApp.id)
+      ).toBe(true)
+      expect(filtered.agents.some((row) => row.kind === "connector")).toBe(
+        false
+      )
+
+      // An explicit provider=ditto request also excludes a connector whose
+      // metadata overrides provider with whitespace.
+      const dittoProvider = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?view=agents&provider=ditto&agentLimit=100`
+        )?.body
+      )
+      expect(
+        dittoProvider.agents.some((row) => row.id === emptyProviderConnector.id)
+      ).toBe(false)
+
+      // Reusing an unscoped cursor with excludeConnectors=1 returns 400.
+      expect(
+        handleMockChatSidebar(
+          `${base}?view=agents&excludeConnectors=1&agentCursor=${encodeURIComponent(unscoped.agentNextCursor)}`
+        )?.status
+      ).toBe(400)
+    } finally {
+      simulatorChatAgentRows.splice(
+        simulatorChatAgentRows.length - added.length,
+        added.length
+      )
+    }
+  })
+
   it.each([
     "view=recent",
     "view=agents&cursor=bad",
@@ -497,6 +622,63 @@ describe("mock chat sidebar handler", () => {
     } finally {
       for (const item of previous) item.session.pinned = item.pinned
     }
+  })
+
+  it("drops chat apps whose flags are off from the counts", () => {
+    const providers = () =>
+      (
+        handleMockChatSidebar(`${base}/counts`)!.body as {
+          providers: Array<{ provider: string }>
+        }
+      ).providers.map((row) => row.provider)
+    expect(providers()).toContain("discord")
+    try {
+      setSimulatorFlags({ discord: false })
+      expect(providers()).not.toContain("discord")
+      expect(providers()).toContain("ditto")
+      // telegram / whatsapp / slack / chat_connectors are retired flags
+      // (always on): turning them off changes nothing.
+      setSimulatorFlags({
+        telegram: false,
+        whatsapp: false,
+        slack: false,
+        chat_connectors: false,
+      })
+      expect(providers()).toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+  })
+
+  it("hides a flagged-off chat app from list, unread, item and read too", () => {
+    type Rows = { items: Array<{ id: string; provider: string }> }
+    const providersIn = (path: string) =>
+      (handleMockChatSidebar(path)!.body as Rows).items.map(
+        (item) => item.provider
+      )
+    const discordId = (
+      handleMockChatSidebar(`${base}?provider=discord&limit=1`)!.body as Rows
+    ).items[0]?.id
+    expect(discordId).toBeTruthy()
+    const itemPath = `${base}/items/${encodeURIComponent(discordId!)}`
+    try {
+      setSimulatorFlags({ discord: false })
+      expect(providersIn(`${base}?limit=100`)).not.toContain("discord")
+      expect(providersIn(`${base}/unread?limit=100`)).not.toContain("discord")
+      expect(handleMockChatSidebar(itemPath)?.status).toBe(404)
+      expect(
+        handleMockChatSidebar(`${itemPath}/read`, {
+          method: "POST",
+          body: JSON.stringify({ readToken: "x" }),
+        })?.status
+      ).toBe(404)
+      // Other chat apps are unaffected by one app's flag.
+      expect(providersIn(`${base}?limit=100`)).toContain("slack")
+      expect(providersIn(`${base}?limit=100`)).toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+    expect(handleMockChatSidebar(itemPath)?.status).toBe(200)
   })
 
   it("normalizes providers to backend provider names", () => {

@@ -470,6 +470,46 @@ describe("Local Discord attachment rendering, refresh, and IPC download", () => 
       "Local chats currently send text only"
     )
   })
+
+  it("loads local Google Messages media attachments inline via channelFetchAttachment", async () => {
+    const mediaUrl =
+      "local-media://googlemessages/conv-gm/msg-gm-1/msg-gm-1-att-0"
+    mocks.channelFetchAttachment.mockResolvedValueOnce({
+      bytes: new Uint8Array([137, 80, 78, 71]),
+      contentType: "image/png",
+      filename: "PXL_20261202.png",
+      url: mediaUrl,
+      refreshed: false,
+    })
+
+    render(() => (
+      <ConnectorAttachmentView
+        attachment={{
+          type: "image",
+          name: "PXL_20261202.png",
+          url: mediaUrl,
+          contentType: "image/png",
+          size: 1024,
+        }}
+        localDiscord={{
+          service: "googlemessages",
+          accountId: "gm-acct-1",
+          channelId: "conv-gm",
+          messageId: "msg-gm-1",
+        }}
+      />
+    ))
+
+    const img = await screen.findByRole("img", { name: "PXL_20261202.png" })
+    expect(img.getAttribute("src")).toMatch(/^blob:/)
+    expect(mocks.channelFetchAttachment).toHaveBeenCalledWith(
+      "googlemessages",
+      mediaUrl,
+      "gm-acct-1",
+      "conv-gm",
+      "msg-gm-1"
+    )
+  })
 })
 
 describe("classifyChannelError IPC safety", () => {

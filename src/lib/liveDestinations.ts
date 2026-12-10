@@ -61,7 +61,10 @@ type TabCopy = { label: string; description: string; aliases: string[] }
  * typecheck. `dev` is staff-only and `friends`/`archived` are surfaces.
  */
 const TAB_DESTINATIONS: Record<
-  Exclude<SettingsSurfaceTab, "friends" | "archived" | "dev">,
+  Exclude<
+    SettingsSurfaceTab,
+    "friends" | "archived" | "dev" | "local-computer"
+  >,
   TabCopy
 > = {
   general: {
@@ -131,6 +134,18 @@ const TAB_DESTINATIONS: Record<
       "passkeys",
       "passkey",
       "fido2",
+    ],
+  },
+  approvals: {
+    label: "Standing approvals",
+    description:
+      "Review and revoke actions you chose to always approve for specific targets.",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "revoke approval",
     ],
   },
   danger: {
@@ -222,15 +237,21 @@ const TAB_DESTINATIONS: Record<
     ],
   },
   "ditto-code": {
-    label: "Ditto Code settings",
+    label: "Ditto Code defaults",
+    description: "Default coding harness and model for Ditto Code runs.",
+    aliases: ["code settings", "coding model", "coding harness", "ditto code"],
+  },
+  teleport: {
+    label: "Teleport",
     description:
-      "Ditto Code's harness and model, and Teleport for moving sessions between devices.",
+      "Move coding sessions and repositories between your machines and Ditto Cloud.",
     aliases: [
-      "code settings",
-      "github",
-      "repositories",
       "teleport",
       "capsules",
+      "offload",
+      "cloud session",
+      "github",
+      "repositories",
     ],
   },
   storage: {
@@ -253,7 +274,13 @@ const TAB_DESTINATIONS: Record<
 function tabDestinations(): LiveDestination[] {
   const destinations: LiveDestination[] = []
   for (const tab of SETTINGS_TABS) {
-    if (tab === "dev" || tab === "friends" || tab === "archived") continue
+    if (
+      tab === "dev" ||
+      tab === "friends" ||
+      tab === "archived" ||
+      tab === "local-computer"
+    )
+      continue
     // Keys are a wire contract, so the former Customize pages keep their
     // `ai.` / `connections.` keys although every page is in Settings now
     // (DITTO-2472).
@@ -444,10 +471,8 @@ export function findLiveDestination(key: unknown): LiveDestination | null {
   // client context, say "connections.secrets") resolves to the tab's home.
   const raw = key.slice(key.indexOf(".") + 1)
   if (!key.includes(".") || !raw) return null
-  // Teleport became a section of Ditto Code (DITTO-2124).
-  const tab = raw === "teleport" ? "ditto-code" : raw
   return (
-    liveDestinations().find((entry) => entry.key.endsWith(`.${tab}`)) ?? null
+    liveDestinations().find((entry) => entry.key.endsWith(`.${raw}`)) ?? null
   )
 }
 

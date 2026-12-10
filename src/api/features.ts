@@ -1,38 +1,29 @@
 import { z } from "zod"
 
 // Feature-flag keys (mirror the backend feature_flags rows / featureflags consts).
-export const FLAG_COMPANIES = "companies"
+//
+// Retired (always on; the backend keeps answering true for shipped clients, and
+// new code must not read them): dedicated_graphs, apps, graph_sharing,
+// companies, company_group_chat, slack, whatsapp, telegram, chat_connectors,
+// chat_connectors_send, multi_harness, gen_ui, notifications, chat_onboarding,
+// groupme_history_sync, chat_app_discovery, app_recommendations, and the other
+// backend-only keys retired with them.
+
+// Gmail send-draft approval card review: fetches full draft recipients,
+// subject, and body for GMAIL_SEND_DRAFT, shows Draft ID in Details, allows
+// editing the draft in place before a separate send approval, and blocks
+// approval when the draft cannot be fetched. Ships OFF globally; fails closed.
+export const FLAG_GMAIL_SEND_DRAFT_REVIEW = "gmail_send_draft_review"
+
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
-export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
-export const FLAG_APPS = "apps"
-export const FLAG_GRAPH_SHARING = "graph_sharing"
-export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
-export const FLAG_SLACK = "slack"
+// Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
+// and messaging-app pages (/messages/:provider[/:conversationId]), encoding
+// app, connection/account, selected conversation, and sidebar state so refreshes
+// restore the view. Ships OFF by default; fails closed while unresolved.
+export const FLAG_APP_PAGE_URLS = "app_page_urls"
 export const FLAG_DISCORD = "discord"
-export const FLAG_WHATSAPP = "whatsapp"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the chat apps in Settings → Apps and every connector route. Ships off
-// and is granted per user, company or domain from Backroom.
-export const FLAG_CHAT_CONNECTORS = "chat_connectors"
-// Gates SENDING from the native connector chat view (composer). Read + the
-// native view itself ride on chat_connectors; this one fails closed so the
-// composer shows its "Sending not enabled" state until rollout flips it.
-export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
-export const FLAG_TELEGRAM = "telegram"
-// Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
-// agent jobs. Off = Ditto Code only (the always-available default).
-export const FLAG_MULTI_HARNESS = "multi_harness"
-// Gates the durable notification inbox: agent jobs, chat turns finished while
-// you were elsewhere, friend requests, merge suggestions, graph transfers.
-// Ships off; with it off the app behaves exactly as it does today (the toasts
-// these events raise stay toasts, and the existing file-share path is
-// untouched — it predates this flag and is deliberately not gated by it).
-export const FLAG_NOTIFICATIONS = "notifications"
-// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
-// carries consent, Ditto's own empty chat asks what to connect with connect
-// tiles, and the backend has Ditto reply in Main as soon as an app connects.
-export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
 // its main chat, which asks for the Terms and AI-processing consent as chat
 // cards instead of the welcome modal. Ships off; with it off the first run is
@@ -43,9 +34,6 @@ export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // apps instead, and the suggested agents come last. Needs conversational
 // onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
 export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
-// Gates the generated in-chat UI tool and the V2 Cards attention surface.
-// Backroom owns rollout; the frontend fails closed while flags are unresolved.
-export const FLAG_GEN_UI = "gen_ui"
 // Gates the referral programme for the inviter: Settings → Referrals and the
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
@@ -72,6 +60,10 @@ export const FLAG_FOLD_THREADS = "fold_threads"
 // "while you were away" message the backend wrote into Main and leaves the
 // keyboard closed. Fails closed while flags are unresolved.
 export const FLAG_AWAY_DIGEST = "away_digest"
+
+// Mute or snooze noisy threads across chat, memory capture, memory search,
+// while-you-were-away summaries, and workflow notifications. Ships off by default.
+export const FLAG_THREAD_MUTE = "thread_mute"
 
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.
@@ -113,6 +105,10 @@ export const FLAG_OBSIDIAN = "obsidian"
 // routing, and bounded agent-to-agent follow-ups. Ships off globally
 // (omniaura.ai override); fails closed.
 export const FLAG_AGENT_MENTIONS = "agent_mentions"
+// @space mentions in composer autocomplete (e.g. @crm, @ditto/crm), visible
+// space scope chip, and turn-scoped memory search, space tools, and workflows.
+// Ships off globally; fails closed while unresolved.
+export const FLAG_SPACE_MENTIONS = "space_mentions"
 // Multi-agent + multi-human group chats (Track 3). Ships off globally
 // (omniaura.ai domain override); fails closed while unresolved.
 export const FLAG_AGENT_GROUP_CHATS = "agent_group_chats"
@@ -127,12 +123,186 @@ export const FLAG_SHARED_AGENTS = "shared_agents"
 // lasts up to 30 days, and the consent screen says so.
 export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
   "oauth_connections_until_revoked"
+// Gates Ditto Code T3-parity features: workspace-preserving follow-ups, thread
+// settle/unsettle, and automatic GitHub PR tracking. Ships OFF by default.
+export const FLAG_DITTO_CODE_T3_PARITY = "ditto_code_t3_parity"
+// Gates end-to-end Teleport handoff (cloud-to-local, local-to-cloud, Cloud Local,
+// and Pi harness handoff). Ships OFF by default.
+export const FLAG_TELEPORT_SESSION_HANDOFF = "teleport_session_handoff"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 // Pay with TAO (DITTO-2803): the Settings → Usage card that mints SN118
 // chain gamma with a wallet and spends it at Ditto for usage credits. The
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+// Local computers (DITTO-3253 / DITTO-3255): macOS Computer Use permission
+// onboarding in Ditto Desktop and enrolled host capability reporting. Ships off
+// globally with no overrides; fails closed while unresolved.
+export const FLAG_LOCAL_COMPUTERS = "local_computers"
+
+// Video Studio (DITTO-3579): cloud agents record, narrate and cut demo videos
+// on a paired Mac through the Local Computers relay. Gates the Desktop
+// Settings section and Studio view; the Mac-local opt-in stays separate.
+export const FLAG_VIDEO_STUDIO = "video_studio"
+
+// On-demand managed Bittensor spending wallets (DITTO-3510 / DITTO-3515):
+// strictly separate from sign-in wallets. Ships OFF by default.
+export const FLAG_MANAGED_BITTENSOR_WALLET = "managed_bittensor_wallet"
+
+// Personal GitHub pull request review inbox in Ditto Code (DITTO-2275):
+// lists open PRs for the connected GitHub user and opens approval-gated PR
+// review conversations. Ships OFF globally; fails closed while unresolved.
+export const FLAG_PERSONAL_PR_INBOX = "personal_pr_inbox"
+
+// Mobile device egress tunneling (DITTO-3595): opt-in Settings controls and
+// native iOS foreground / Android dataSync foreground service tunnel for
+// routing the caller's own cloud browser through their phone. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_MOBILE_EGRESS_TUNNEL = "mobile_egress_tunnel"
+
+// Local-first Plaid financial data (read-only accounts & transactions):
+// OS keychain token storage, AES-256-GCM local SQLite cache, one-tap revoke.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_PLAID_LOCAL_FIRST = "plaid_local_first"
+
+// Chat app cards: "Open in <App>" deep-link button on connected chat app send,
+// read, and status cards with web fallback. Ships OFF globally; fails closed
+// while unresolved so the team can test first via Backroom.
+export const FLAG_CHAT_CARD_OPEN_IN_APP = "chat_card_open_in_app"
+
+// Multi-level "Always approve" standing rules (tool+target, timed tool-wide
+// window, agent-scoped category), strict hard exclusions, and user-facing
+// auto-approval audit log. Ships OFF globally; fails closed while unresolved.
+export const FLAG_MULTI_LEVEL_ALWAYS_APPROVE = "multi_level_always_approve"
+
+// Composer scroll-follow during live dictation and end-of-text typing with
+// user-scroll override. Ships OFF globally; fails closed while unresolved.
+export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
+
+// Guard composer draft restoration against finished or accepted streams:
+// prevents SSE teardown errors after stream open or finalization, reconnect
+// queue snapshots, late turn reconciliation, and cleared hydrated drafts from
+// restoring already-sent text into the composer. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
+  "composer_finished_stream_draft_guard"
+
+// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
+// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
+
+// Google Search Console connector recovery flow: opens Desktop OAuth in the
+// system browser so OS passkey prompts work, and cancels/resets unfinished
+// pending attempts when closing the connector panel. Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_GSC_CONNECTOR_RECOVERY = "gsc_connector_recovery"
+
+// Desktop system-browser OAuth: opens Ditto Desktop connector, MCP server, and
+// native-app OAuth flows in the user's default system browser with registered
+// ditto://oauth/callback return and popup fallback so passkey-based accounts
+// and existing browser sessions work. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
+
+// Desktop session persistence across updates: preserves local desktop chat and
+// app sessions (such as Google Messages) when the same Ditto account launches
+// after a Ditto Desktop update, runs idempotent vault migration without
+// deleting credentials on failure, and surfaces per-app reconnect states when a
+// saved session becomes invalid. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
+  "desktop_preserve_sessions_on_update"
+
+// Device-only local x.com browser-session connection: session cookies are
+// sealed strictly in the device OS keychain (never transmitted to or stored in
+// Ditto cloud). Ships OFF globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_AUTH = "x_local_auth"
+
+// Device-local X media uploads (images, GIFs, chunked video, alt text, and
+// Ditto Video Studio SRT captions) through XLocalAuthManager. Depends on
+// FLAG_X_LOCAL_AUTH and ships OFF globally; fails closed while unresolved.
+export const FLAG_X_MEDIA_UPLOAD = "x_media_upload"
+
+// Tweet card in chat: first-class editable draft card with media, target
+// account, approval-gated X write state (aligned with x_local_auth Option 2),
+// and view-only "Open in X" deep link. Ships OFF globally; fails closed.
+export const FLAG_TWEET_CARD = "tweet_card"
+
+// Approval-gated X write tools (create post, reply, repost, quote post, send
+// DM) executed locally via Ditto Desktop's keychain-sealed x.com session.
+// Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
+export const FLAG_X_WRITE_TOOLS = "x_write_tools"
+
+// Device-only local instagram.com browser session inside Ditto Desktop's
+// dedicated Chrome profile (DITTO-3681). Credentials and cookies stay strictly
+// inside the local Chrome profile and never touch Ditto cloud. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_LOCAL_AUTH = "instagram_local_auth"
+
+// Approval-gated Instagram post and scheduling tools (single image and
+// carousel with caption, DITTO-3681) executed locally via Ditto Desktop's
+// Chrome session. Requires instagram_local_auth. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_INSTAGRAM_WRITE_TOOLS = "instagram_write_tools"
+
+// Android rendering stability fixes: recoverable image/file previews with
+// broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
+// tracking and native keyboard geometry cleanup, plus hysteresis for the
+// Jump-to-latest pill and continuous touch-drag older-history loading. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_ANDROID_RENDERING_STABILITY = "android_rendering_stability"
+
+// Read-only Workflows section in the agent details panel showing workflows
+// owned by that agent (name, state, schedule, last run status, and link).
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_AGENT_PANEL_WORKFLOWS = "agent_panel_workflows"
+
+// Authoritative approval notices and realtime started-state sync for workflow
+// Run cards (recipe_run_proposal). Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_RECIPE_RUN_APPROVAL_NOTICES = "recipe_run_approval_notices"
+
+// Redesigned Settings Approvals page: groups standing approvals by tool with
+// collapsible lists, clear scope labels, and explicit user-confirmed
+// consolidation into a single tool-wide standing grant. Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
+
+// Collapse cross-agent replies (for example, Main Agent replying inside another
+// agent's chat) into a compact preview with an inline expand control. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
+  "collapse_cross_agent_messages"
+
+// Per-space, per-app read approval gate for personal chat apps (WhatsApp,
+// Telegram, Discord, Slack, Google Messages, GroupMe) outside single-member
+// personal spaces, with Allow once / Always allow and Settings revocation.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_SPACE_CHAT_APP_READ_GATE = "space_chat_app_read_gate"
+
+// Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
+// domains under app_domains, Ditto Code jobs can stage and publish multi-file
+// sites behind approval cards, and job results report live vs staged vs pending
+// publish state. Ships OFF globally; fails closed while unresolved.
+export const FLAG_UNIFIED_SITE_PUBLISHING = "unified_site_publishing"
+
+// Mobile-first cloud browser experience: readable page text view with
+// tap-to-act element chips, approval-gated consequential actions, pinch/pan
+// zoomable desktop stream, compact type bar, one-tap navigation, and mobile
+// takeover handoff. Ships OFF globally; fails closed while unresolved.
+export const FLAG_MOBILE_CLOUD_BROWSER = "mobile_cloud_browser"
+
+// Composer single-send submission hardening: pre-composition submit latch,
+// reactive Send button lock, IME held-clear guard, idempotent unconfirmed
+// resend key reuse, and first-send reply adoption when stream.start beats
+// command.ack. Ships OFF globally; fails closed while unresolved.
+export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
+
+// Proactive S3 presigned link expiry margin, authenticated PDF preview and
+// download fallback, and on-demand owner-scoped storage URL refresh
+// (backend#1886). Ships OFF globally; fails closed while unresolved.
+export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

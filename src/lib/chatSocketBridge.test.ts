@@ -29,6 +29,7 @@ import {
   eventTargetsScope,
   finalizedEventScope,
   isPairFinalizedEvent,
+  isStoppedStreamTerminal,
   kgOwnerUid,
   MAIN_SESSION_ID,
   planQueueMessage,
@@ -1877,6 +1878,41 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("preserves server respondingAgent and mentionChain on remote stream frames", () => {
+    const respondingAgent = { id: "main", name: "Main Agent" }
+    const mentionChain = {
+      triggeredByAgentID: "search-1",
+      triggeredByAgentName: "Search",
+      hop: 1,
+      maxHops: 3,
+    }
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", {
+          streamID: "stream-m",
+          turnID: "turn-m",
+          messageID: "turn-m",
+          content: "Working on it",
+          respondingAgent,
+          mentionChain,
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "Working on it",
+      identity: {
+        streamID: "stream-m",
+        turnID: "turn-m",
+        respondingAgent,
+        mentionChain,
+      },
+    })
+  })
+
   it("records pair.created and carries the pair through terminal finalization", () => {
     expect(
       planStreamEvent(
@@ -2709,6 +2745,110 @@ describe("provider authentication recovery", () => {
     )
     expect(text).toContain("The selected AI provider rejected the API key")
     expect(text).toContain("Settings → Models")
+  })
+
+  it("maps structured v2 chat failure codes without falling back to generic copy", () => {
+    expect(
+      streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "turn_interrupted",
+          error: "raw detail",
+        })
+      )
+    ).toContain("Ditto was interrupted")
+
+    expect(
+      streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "moderation_unavailable",
+          error: "raw detail",
+        })
+      )
+    ).toContain("Safety checks are temporarily unavailable")
+
+    expect(
+      streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "resource_access_denied",
+          error: "SQLSTATE DQ006",
+        })
+      )
+    ).toContain("organization license")
+  })
+})
+
+describe("neutral stream.done terminals (chat_failure_classification_v2)", () => {
+  it("treats stream.done {canceled: true} as stopped even without local stop state and removes the queue row", () => {
+    const canceledDone = ChatSocketEventSchema.parse({
+      type: "stream.done",
+      topic: threadTopic(SELF, MAIN_SESSION_ID),
+      threadID: MAIN_SESSION_ID,
+      agentID: MAIN_SESSION_ID,
+      messageID: "msg-cancel-1",
+      turnID: "msg-cancel-1",
+      clientMessageID: "cmid-cancel-1",
+      data: { canceled: true },
+    })
+
+    expect(isStoppedStreamTerminal(canceledDone)).toBe(true)
+    const plan = planStreamEvent(canceledDone, {
+      isLocalEcho: () => false,
+      activeSessionId: MAIN_SESSION_ID,
+    })
+    expect(plan).toMatchObject({
+      kind: "rehydrate",
+      errorMessage: STOPPED_REPLY_MESSAGE,
+    })
+
+    const initial = applyQueueMessages(undefined, MAIN_SESSION_ID, [
+      ChatSocketEventSchema.parse({
+        type: "message",
+        id: "msg-cancel-1",
+        messageID: "msg-cancel-1",
+        clientMessageID: "cmid-cancel-1",
+        agentID: MAIN_SESSION_ID,
+        status: "running",
+      }),
+    ])
+    const patches = planQueueMessage(canceledDone)
+    expect(patches).toHaveLength(1)
+    const next = patches![0]!.apply(initial)
+    expect(next.items).toHaveLength(0)
+  })
+
+  it("keeps a requeued turn in queued status when stream.done carries {requeued: true}", () => {
+    const requeuedDone = ChatSocketEventSchema.parse({
+      type: "stream.done",
+      topic: threadTopic(SELF, MAIN_SESSION_ID),
+      threadID: MAIN_SESSION_ID,
+      agentID: MAIN_SESSION_ID,
+      messageID: "msg-requeue-1",
+      turnID: "msg-requeue-1",
+      clientMessageID: "cmid-requeue-1",
+      data: { requeued: true },
+    })
+
+    expect(isStoppedStreamTerminal(requeuedDone)).toBe(false)
+    const initial = applyQueueMessages(undefined, MAIN_SESSION_ID, [
+      ChatSocketEventSchema.parse({
+        type: "message",
+        id: "msg-requeue-1",
+        messageID: "msg-requeue-1",
+        clientMessageID: "cmid-requeue-1",
+        agentID: MAIN_SESSION_ID,
+        status: "running",
+      }),
+    ])
+    const patches = planQueueMessage(requeuedDone)
+    expect(patches).toHaveLength(1)
+    const next = patches![0]!.apply(initial)
+    expect(next.items).toHaveLength(1)
+    expect(next.items[0]?.status).toBe("queued")
+    expect(next.queuedCount).toBe(1)
+    expect(next.runningCount).toBe(0)
   })
 })
 

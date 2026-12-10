@@ -353,8 +353,8 @@ describe("ViewUrlSync", () => {
       "ditto-code",
       "/settings/ditto-code",
     ],
-    ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
-    ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    ["/connections/teleport", "settings", "teleport", "/settings/teleport"],
+    ["/ai/teleport", "settings", "teleport", "/settings/teleport"],
     // MCP split in two (DITTO-2524); /settings/mcp stays MCP servers.
     ["/settings/mcp-keys", "settings", "ditto-mcp", "/settings/ditto-mcp"],
     ["/settings/use-ditto", "settings", "ditto-mcp", "/settings/ditto-mcp"],

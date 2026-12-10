@@ -17,6 +17,17 @@ export interface ClientBrowserEnvironment {
   locale?: string
   acceptLanguage?: string
   timezone?: string
+  screenWidth?: number
+  screenHeight?: number
+  availWidth?: number
+  availHeight?: number
+  devicePixelRatio?: number
+  colorDepth?: number
+  hardwareConcurrency?: number
+  deviceMemory?: number
+  maxTouchPoints?: number
+  webglVendor?: string
+  webglRenderer?: string
 }
 
 interface NavigatorUAData {
@@ -36,27 +47,34 @@ function buildAcceptLanguage(
   fallback?: string
 ): string {
   const seen = new Set<string>()
-  const list: string[] = []
+  const ordered: string[] = []
+  const push = (raw: string | undefined) => {
+    const tag = String(raw || "")
+      .trim()
+      .replace(/_/g, "-")
+    if (!tag || tag.length > 32) return
+    const key = tag.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    ordered.push(tag)
+  }
   const candidates =
     languages && languages.length > 0 ? languages : fallback ? [fallback] : []
-  for (const raw of candidates) {
-    const tag = String(raw || "").trim()
-    if (!tag || seen.has(tag.toLowerCase())) continue
-    seen.add(tag.toLowerCase())
-    list.push(tag)
-    if (list.length >= 4) break
+  for (const raw of candidates) push(raw)
+  if (ordered.length === 0) return ""
+  const primary = ordered[0]
+  if (primary.includes("-")) {
+    const base = primary.split("-")[0]
+    push(base)
+    const baseIndex = ordered.findIndex(
+      (tag) => tag.toLowerCase() === base.toLowerCase()
+    )
+    if (baseIndex > 1) ordered.splice(1, 0, ordered.splice(baseIndex, 1)[0])
   }
-  if (list.length === 0) return ""
-  if (list.length === 1) {
-    const base = list[0].split("-")[0]
-    if (base && base.toLowerCase() !== list[0].toLowerCase()) {
-      return `${list[0]},${base};q=0.9`
-    }
-    return list[0]
-  }
-  return list
+  return ordered
+    .slice(0, 4)
     .map((tag, idx) =>
-      idx === 0 ? tag : `${tag};q=${Math.max(0.5, 1 - idx * 0.1).toFixed(1)}`
+      idx === 0 ? tag : `${tag};q=${Math.max(0.1, 1 - idx * 0.1).toFixed(1)}`
     )
     .join(",")
 }
@@ -90,10 +108,41 @@ function inferPlatformFromNavigator(
   return { mobile: l.includes("mobile") }
 }
 
+function readWebGLInfo(): { vendor: string; renderer: string } {
+  if (typeof document === "undefined") return { vendor: "", renderer: "" }
+  try {
+    const canvas = document.createElement("canvas")
+    const gl =
+      canvas.getContext("webgl2") ||
+      canvas.getContext("webgl") ||
+      (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null)
+    if (!gl) return { vendor: "", renderer: "" }
+    try {
+      const ext = gl.getExtension("WEBGL_debug_renderer_info")
+      if (!ext) return { vendor: "", renderer: "" }
+      const vendor = String(
+        gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) || ""
+      ).trim()
+      const renderer = String(
+        gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || ""
+      ).trim()
+      return { vendor, renderer }
+    } finally {
+      try {
+        gl.getExtension("WEBGL_lose_context")?.loseContext()
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+  } catch {
+    return { vendor: "", renderer: "" }
+  }
+}
+
 /**
  * Collects non-secret browser environment metadata from Web, PWA, or Desktop
  * renderer runtimes so the cloud computer browser can mirror the user's real
- * timezone, locale, Accept-Language, and desktop OS profile.
+ * timezone, locale, Accept-Language, screen/hardware profile, and desktop OS.
  */
 export async function collectWebBrowserEnvironment(): Promise<ClientBrowserEnvironment> {
   if (typeof navigator === "undefined") return {}
@@ -151,6 +200,61 @@ export async function collectWebBrowserEnvironment(): Promise<ClientBrowserEnvir
   if (locale) out.locale = locale
   if (acceptLanguage) out.acceptLanguage = acceptLanguage
   if (timezone) out.timezone = timezone
+
+  if (typeof window !== "undefined") {
+    const scr = window.screen
+    if (scr) {
+      if (Number.isFinite(scr.width) && scr.width >= 320) {
+        out.screenWidth = Math.round(scr.width)
+      }
+      if (Number.isFinite(scr.height) && scr.height >= 320) {
+        out.screenHeight = Math.round(scr.height)
+      }
+      if (Number.isFinite(scr.availWidth) && scr.availWidth >= 320) {
+        out.availWidth = Math.round(scr.availWidth)
+      }
+      if (Number.isFinite(scr.availHeight) && scr.availHeight >= 320) {
+        out.availHeight = Math.round(scr.availHeight)
+      }
+      if (Number.isFinite(scr.colorDepth) && scr.colorDepth >= 16) {
+        out.colorDepth = Math.round(scr.colorDepth)
+      }
+    }
+    if (
+      Number.isFinite(window.devicePixelRatio) &&
+      window.devicePixelRatio >= 0.5 &&
+      window.devicePixelRatio <= 4
+    ) {
+      out.devicePixelRatio = Math.round(window.devicePixelRatio * 100) / 100
+    }
+  }
+
+  if (
+    Number.isFinite(navigator.hardwareConcurrency) &&
+    navigator.hardwareConcurrency >= 1 &&
+    navigator.hardwareConcurrency <= 128
+  ) {
+    out.hardwareConcurrency = Math.round(navigator.hardwareConcurrency)
+  }
+  const navMem = (navigator as Navigator & { deviceMemory?: number })
+    .deviceMemory
+  if (typeof navMem === "number" && Number.isFinite(navMem) && navMem >= 0.25) {
+    out.deviceMemory = navMem
+  }
+  if (
+    Number.isFinite(navigator.maxTouchPoints) &&
+    navigator.maxTouchPoints >= 0 &&
+    navigator.maxTouchPoints <= 20
+  ) {
+    out.maxTouchPoints = Math.round(navigator.maxTouchPoints)
+  }
+
+  if (!mobile) {
+    const gl = readWebGLInfo()
+    if (gl.vendor) out.webglVendor = gl.vendor
+    if (gl.renderer) out.webglRenderer = gl.renderer
+  }
+
   return out
 }
 

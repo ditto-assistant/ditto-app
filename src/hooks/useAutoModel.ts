@@ -12,7 +12,7 @@ import { defaultTEEManualModel } from "@/lib/tee"
 
 /**
  * The Auto model choice as the model-selection surfaces need it: the level it
- * is set to, and a setter. New accounts start on Auto · Quick.
+ * is set to, and a setter. New accounts start on Auto · Balanced.
  *
  * Auto is a model preference like any other, so turning it on stores an Auto
  * id as the user's model and turning it off stores the default manual model. Picking

@@ -11,6 +11,10 @@ import {
   untrack,
 } from "solid-js"
 import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
+import {
   type AgentDraft,
   agentDraftPath,
   AgentDraftSchema,
@@ -102,6 +106,21 @@ const failedMirrorDrafts = new WeakMap<object, DraftRecord>()
 // on the first mount in this app session without refetching on every remount.
 // Weak references let query-cache eviction release the bookkeeping too.
 const refreshedDraftQueries = new WeakSet<object>()
+// Lightweight per-scope fan-out so sibling useComposerDraft consumers on the
+// same scope observe mirrored saves immediately without firing QueryCache
+// events on every keystroke.
+const localDraftListeners = new Map<string, Set<() => void>>()
+
+const notifySiblingLocalDraftListeners = (
+  storageKey: string,
+  sender: () => void
+) => {
+  const listeners = localDraftListeners.get(storageKey)
+  if (!listeners || listeners.size <= 1) return
+  for (const listener of listeners) {
+    if (listener !== sender) listener()
+  }
+}
 
 /**
  * Durable composer-draft storage for ONE composer.
@@ -176,16 +195,23 @@ export function useComposerDraft(
   // not this account's.
   createEffect(
     () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
-    (_scope, previous) => {
+    (accountScope, previous) => {
       if (previous !== undefined) {
         accountChangedWhileScheduled = true
         cancelDraftWrites()
-        const uid = user()?.uid
+        const sep = accountScope.indexOf(":")
+        const accountVersion = Number(accountScope.slice(0, sep))
+        const uid = accountScope.slice(sep + 1)
         if (uid) {
           pruneDraftsOutsideAccount({
-            accountVersion: accountScopedStateVersion(),
+            accountVersion,
             uid,
           })
+          // `pruneDraftsOutsideAccount` may restore retained dirty drafts for
+          // the newly active owner after `localRecord` already evaluated on
+          // the scope change; bump `localRevision` so they are observed.
+          lastMirroredWrite = null
+          setLocalRevision((value) => value + 1)
         }
       }
       if (accountRefreshScheduled) return
@@ -248,8 +274,22 @@ export function useComposerDraft(
     },
     schema: AgentDraftSchema,
     fallback: { agentID: "main", kgID: "", prompt: "", updatedAt: 0 },
-    // A local-only composer has no server row to read.
-    enabled: () => enabled() && scope() !== null && !localOnly(),
+    // A local-only composer has no server row to read. While the shared-agents
+    // registry is still loading on cold reload, hold personal non-main draft
+    // GETs so shared personal agents resolve `?agentOwner=` instead of `?kg=`.
+    enabled: () => {
+      const current = scope()
+      if (!enabled() || current === null || localOnly()) return false
+      if (
+        current.kgID === "" &&
+        current.agentID !== "main" &&
+        !getSharedAgentForThread(current.agentID) &&
+        isSharedAgentsLoading()
+      ) {
+        return false
+      }
+      return true
+    },
     staleTime: 60 * 1000, // 60s — prevent a refetch while the user is typing
     refetchOnMount: false, // only fetch on initial load per composer
   })
@@ -287,12 +327,39 @@ export function useComposerDraft(
       : ["agentDraft", "anonymous"]
   })
   const [localRevision, setLocalRevision] = createSignal(0)
+  // Avoid re-reading and JSON.parsing localStorage immediately after our own
+  // mirrored save on every keystroke; cleared on any external/cache/scope update.
+  let lastMirroredWrite: {
+    storageKey: string
+    localRevision: number
+    cacheRevision: number
+    dataUpdatedAt: number
+    record: DraftRecord
+  } | null = null
+  const onSiblingLocalDraftWrite = () => {
+    lastMirroredWrite = null
+    setLocalRevision((value) => value + 1)
+  }
+  createEffect(scopeKey, (key) => {
+    lastMirroredWrite = null
+    if (!key) return
+    let listeners = localDraftListeners.get(key)
+    if (!listeners) {
+      listeners = new Set()
+      localDraftListeners.set(key, listeners)
+    }
+    listeners.add(onSiblingLocalDraftWrite)
+    return () => {
+      listeners.delete(onSiblingLocalDraftWrite)
+      if (listeners.size === 0) localDraftListeners.delete(key)
+    }
+  })
   const localRecord = createMemo<DraftRecord | null>(() => {
     const current = scope()
     if (!current) return null
     // Depend on the save counter so a fresh mirror is observed after a write.
-    localRevision()
-    cacheRevision()
+    const rev = localRevision()
+    const cacheRev = cacheRevision()
     // And re-read when fresh server data arrives. A successful server write
     // clears the record's `dirty` flag in STORAGE, from `runWrite`, which has
     // no reactivity — so without this the memo keeps the unsynced copy until
@@ -304,8 +371,19 @@ export function useComposerDraft(
     // the pattern documented on `serverDraft` below. The cache revision also
     // observes explicit failed writes from another mounted consumer, even when
     // those writes share one dataUpdatedAt clock value.
-    void query.dataUpdatedAt
-    return failedMirror(current) ?? readLocalDraft(current)
+    const updatedAt = query.dataUpdatedAt
+    const failed = failedMirror(current)
+    if (failed) return failed
+    if (
+      lastMirroredWrite &&
+      lastMirroredWrite.storageKey === draftStorageKey(current) &&
+      lastMirroredWrite.localRevision === rev &&
+      lastMirroredWrite.cacheRevision === cacheRev &&
+      lastMirroredWrite.dataUpdatedAt === updatedAt
+    ) {
+      return lastMirroredWrite.record
+    }
+    return readLocalDraft(current)
   })
   createEffect(
     () => {
@@ -405,25 +483,44 @@ export function useComposerDraft(
     const mirrored = saveDraft(current, record, draftSyncOwnership(current))
     rememberMirrorResult(current, record, mirrored)
     setDurable(mirrored)
-    setLocalRevision((value) => value + 1)
-    // Reflect the draft in this composer's cache so switching away and back
-    // restores the in-progress text immediately, without waiting for the
-    // debounced write or a refetch.
-    queryClient.setQueryData<AgentDraft>(
-      [...composerDraftKey(current), current.uid],
-      {
-        agentID: current.agentID,
-        kgID: current.kgID ?? "",
-        prompt,
-        updatedAt: record.updatedAt,
-        ...(meta ? { metadata: meta } : {}),
-      }
-    )
+    const storageKey = draftStorageKey(current)
+    const nextLocalRev = untrack(localRevision) + 1
+    lastMirroredWrite = mirrored
+      ? {
+          storageKey,
+          localRevision: nextLocalRev,
+          cacheRevision: untrack(cacheRevision),
+          dataUpdatedAt: untrack(() => query.dataUpdatedAt),
+          record: { ...record, dirty: true },
+        }
+      : null
+    setLocalRevision(nextLocalRev)
+    notifySiblingLocalDraftListeners(storageKey, onSiblingLocalDraftWrite)
+    // When localStorage mirrored the draft synchronously, switching away and
+    // back already reads the dirty local mirror immediately, and `onSynced`
+    // updates the query cache once the debounced server save settles. Skipping
+    // `setQueryData` on every mirrored keystroke avoids firing QueryCache
+    // listeners and observer notifications per character. When localStorage
+    // refuses the write (`!mirrored`), keep updating the query cache in memory
+    // so the session retains the draft and notifies sibling consumers.
+    if (!mirrored) {
+      queryClient.setQueryData<AgentDraft>(
+        [...composerDraftKey(current), current.uid],
+        {
+          agentID: current.agentID,
+          kgID: current.kgID ?? "",
+          prompt,
+          updatedAt: record.updatedAt,
+          ...(meta ? { metadata: meta } : {}),
+        }
+      )
+    }
   }
 
   const discard = () => {
     const current = scope()
     if (!current) return
+    lastMirroredWrite = null
     const previous = failedMirror(current) ?? readLocalDraft(current)
     const outstanding = previous
       ? reconcileConfirmedConnectorDraft(current, previous).meta
@@ -489,6 +586,7 @@ export function useComposerDraft(
       : saveDraft(captured, reconciled, draftSyncOwnership(captured))
     rememberMirrorResult(captured, reconciled, mirrored)
     if (draftStorageKey(captured) === scopeKey()) setDurable(mirrored)
+    lastMirroredWrite = null
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(captured), captured.uid],
       {
@@ -510,6 +608,7 @@ export function useComposerDraft(
       captured.accountVersion !== accountScopedStateVersion()
     )
       return false
+    lastMirroredWrite = null
     const failed = failedMirror(captured)
     const local = failed ?? readLocalDraft(captured)
     const key = [...composerDraftKey(captured), captured.uid]

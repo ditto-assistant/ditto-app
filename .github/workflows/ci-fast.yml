@@ -26,38 +26,62 @@ jobs:
           clean: true
           persist-credentials: false
 
-      - name: Detect JS/TS changes
+      - name: Detect app and Desktop release changes
         id: changed
         shell: bash
         run: |
           set -euo pipefail
+          check_all() {
+            printf 'js=true\ndesktop_release=true\ncla=true\n' >> "$GITHUB_OUTPUT"
+          }
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            echo "js=true" >> "$GITHUB_OUTPUT"
+            check_all
             exit 0
           fi
           base="${{ github.event.pull_request.base.sha }}"
           head="${{ github.event.pull_request.head.sha }}"
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
-            echo "js=true" >> "$GITHUB_OUTPUT"
+            check_all
             exit 0
           fi
           if ! changed_files="$(bash scripts/ci/comparison-files.sh "$base" "$head")"; then
-            echo "js=true" >> "$GITHUB_OUTPUT"
+            check_all
             exit 0
           fi
           printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
+          if grep -Fxq -e '.github/workflows/cla.yml' -e 'scripts/tests/cla-workflow.test.mjs' <<< "$changed_files"; then
+            echo "cla=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -z "$changed_files" ]] || grep -Eq \
+            -e '^\.github/workflows/(ci-fast|desktop-release|desktop-publish|firebase-hosting-merge)\.yml$' \
+            -e '^(desktop/entitlements\.(mac|sidecar)\.plist|desktop/installer/.*|electron-builder\.yml)$' \
+            -e '^(package\.json|bun\.lock|public/icons/desktop/(icon\.icns|source\.png))$' \
+            -e '^public/assets/brand-kit/.*' \
+            -e '^scripts/(stage-desktop-package\.mjs|desktop-publish-verified\.sh|generate-desktop-(dmg-assets|icons)\.mjs)$' \
+            -e '^scripts/desktop/(notarize-dmg\.mjs|verify-dmg\.sh|sign-mac\.(cjs|test\.mjs)|verify-signatures\.(sh|test\.mjs))$' \
+            -e '^scripts/tests/desktop-(release-[^/]+|dmg-assets\.test)\.mjs$' <<< "$changed_files"; then
+            echo "desktop_release=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Bun
-        if: ${{ steps.changed.outputs.js == 'true' }}
+        if: ${{ steps.changed.outputs.js == 'true' || steps.changed.outputs.desktop_release == 'true' || steps.changed.outputs.cla == 'true' }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
       - name: Install dependencies
-        if: ${{ steps.changed.outputs.js == 'true' }}
+        if: ${{ steps.changed.outputs.js == 'true' || steps.changed.outputs.desktop_release == 'true' || steps.changed.outputs.cla == 'true' }}
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
+
+      - name: Audit Desktop release workflows
+        if: ${{ steps.changed.outputs.desktop_release == 'true' }}
+        run: bun run test:desktop-release
+
+      - name: Test CLA workflow
+        if: ${{ steps.changed.outputs.cla == 'true' }}
+        run: node --test scripts/tests/cla-workflow.test.mjs
 
       - name: Format check (oxfmt)
         if: ${{ steps.changed.outputs.js == 'true' }}

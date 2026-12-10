@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@solidjs/router"
-import { Bot, Loader2, Send } from "lucide-solid"
+import { Loader2 } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -20,6 +20,12 @@ import {
   type PeerTalkFailure,
   type PeerTalkMessage,
 } from "@/api/peerTalk"
+import ChatScroller from "@/components/chat/ChatScroller"
+import ChatMessage from "@/components/chat-message/ChatMessage"
+import { BrandIcon } from "@/components/shell/Brand"
+import ComposerFrame from "@/components/shell/ComposerFrame"
+import "@/components/shell/app.css"
+import "@/components/shell/ConnectorChat.css"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import {
@@ -27,10 +33,12 @@ import {
   usePeerTalkMessages,
   useSendPeerTalkMessage,
 } from "@/hooks/usePeerTalk"
+import { useAuth } from "@/hooks/useAuth"
+import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError, toUserFacingError } from "@/lib/errors"
+import type { ChatScrollController } from "@/lib/chat/scrollController"
 import { queryData } from "@/lib/queryData"
-import { cn } from "@/lib/utils"
 
 /** A send refusal the page explains in place instead of in a toast. */
 type InlineSendProblem = Extract<
@@ -58,6 +66,13 @@ export default function PeerTalk() {
     () => queryData(conversation.query)?.messages ?? ([] as PeerTalkMessage[])
   )
   const send = useSendPeerTalkMessage(handle, address)
+  const { user } = useAuth()
+  const avatar = useUserAvatar()
+  // Labels the agent's rows with its own name instead of the viewer's agent.
+  const responder = createMemo(() => {
+    const current = agent()
+    return current ? { id: current.address, name: current.name } : null
+  })
 
   const [draft, setDraft] = createSignal("")
   const [sending, setSending] = createSignal(false)
@@ -82,29 +97,15 @@ export default function PeerTalk() {
       return () => clearTimeout(timer)
     }
   )
-  // The conversation follows its newest message, and an answer as it lands,
-  // unless the visitor has scrolled up to read an earlier one.
-  let list: HTMLOListElement | undefined
-  let followLatest = true
-  const onListScroll = () => {
-    if (!list) return
-    followLatest = list.scrollHeight - list.scrollTop - list.clientHeight < 48
+  // Following the conversation needs no script: the shared ChatScroller is
+  // column-reverse (src/lib/chat/scrollController.ts), so a reader at the
+  // latest message stays there as answers land and a reader who scrolled up
+  // is left alone. Only a send brings them back to the latest.
+  let feedScroll: ChatScrollController | null = null
+  const autoGrow = (el: HTMLTextAreaElement): void => {
+    el.style.height = "auto"
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`
   }
-  createEffect(
-    () => {
-      const last = messages().at(-1)
-      return last
-        ? `${messages().length}:${last.message_id}:${last.status}`
-        : ""
-    },
-    (key) => {
-      if (!key || !followLatest) return
-      // The list renders the new row after this effect; scroll once it has.
-      queueMicrotask(() => {
-        if (list) list.scrollTop = list.scrollHeight
-      })
-    }
-  )
 
   const answering = () => !!waitingFor() && gaveUpOn() !== waitingFor()
   const stillWaiting = () => !!waitingFor() && gaveUpOn() === waitingFor()
@@ -122,12 +123,15 @@ export default function PeerTalk() {
     setSending(true)
     setProblem(null)
     // Sending brings the visitor back to the end of the conversation.
-    followLatest = true
+    feedScroll?.toLatest({ reason: "send" })
     try {
       await send.mutate({ body, clientMessageID: pendingSend.id })
       pendingSend = null
       setDraft("")
-      if (textarea) textarea.value = ""
+      if (textarea) {
+        textarea.value = ""
+        autoGrow(textarea)
+      }
     } catch (err) {
       const failure = peerTalkFailure(err)
       if (
@@ -204,273 +208,300 @@ export default function PeerTalk() {
         </Match>
         <Match when={agent()}>
           {(a) => (
-            <section
-              class="flex w-full min-w-0 max-w-2xl flex-col gap-5 rounded-xl border border-border bg-card p-4 sm:p-6"
-              aria-labelledby="peer-talk-name"
-            >
-              <header class="flex min-w-0 flex-col gap-3">
-                <div class="flex min-w-0 items-center gap-3">
-                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
-                    <Bot class="h-5 w-5 text-primary" />
-                  </div>
-                  <div class="min-w-0">
-                    <h1
-                      id="peer-talk-name"
-                      class="truncate text-xl font-semibold"
-                    >
-                      {a().name}
-                    </h1>
-                    <p
-                      class="truncate text-sm text-muted-foreground"
-                      data-testid="peer-talk-owner"
-                    >
-                      {a().handle}
-                    </p>
-                  </div>
-                </div>
-                <Show when={a().description}>
-                  <p class="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
-                    {a().description}
-                  </p>
-                </Show>
-                <Show when={a().shared_note.trim()}>
-                  <aside
-                    class="rounded-lg border border-border bg-muted/40 p-3"
-                    aria-labelledby="peer-talk-shared-heading"
-                    data-testid="peer-talk-shared-note"
-                  >
-                    <h2
-                      id="peer-talk-shared-heading"
-                      class="text-sm font-medium"
-                    >
-                      <T>
-                        What <Var name="owner">{a().handle}</Var> chose to share
-                      </T>
-                    </h2>
-                    <p class="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                      {a().shared_note}
-                    </p>
-                  </aside>
-                </Show>
-                <div
-                  class="rounded-lg border border-border p-3 text-sm"
-                  data-testid="peer-talk-price"
-                >
-                  <p class="break-words font-medium">
-                    <Show
-                      when={a().price.fee_credits > 0}
-                      fallback={<T>Free to message</T>}
-                    >
-                      <T>
-                        <Var name="fee">{a().price.fee_label}</Var> per message
-                      </T>
-                    </Show>
-                  </p>
-                  <p class="mt-1 break-words text-muted-foreground">
-                    <Show
-                      when={a().turn_deposit.fee_credits > 0}
-                      fallback={
-                        <T>
-                          Your account also pays the answer's inference cost.
-                        </T>
-                      }
-                    >
-                      <T>
-                        Plus the answer's inference cost: up to{" "}
-                        <Var name="deposit">{a().turn_deposit.fee_label}</Var>{" "}
-                        is held while it answers, and what isn't used comes
-                        back.
-                      </T>
-                    </Show>
-                  </p>
-                </div>
-              </header>
-
-              <ol
-                ref={(el) => (list = el)}
-                onScroll={onListScroll}
-                class="flex max-h-[55vh] min-h-40 min-w-0 flex-col gap-3 overflow-y-auto"
-                aria-live="polite"
-                aria-label={t(msg("Conversation"))}
+            // The same product shell, feed and composer as the rest of the
+            // app (FB-120): ChatScroller + ChatMessage rows, and the composer
+            // frame connected chats use. Only the header and the price line
+            // are this page's own.
+            <div class="product-shell peer-talk-shell">
+              <section
+                class="depth-surface peer-talk-surface"
+                data-main-surface="peer-talk"
+                aria-labelledby="peer-talk-name"
               >
-                <Show when={messages().length === 0}>
-                  <li class="py-8 text-center text-sm text-muted-foreground">
-                    <T>Say hello. The agent answers on its own.</T>
-                  </li>
-                </Show>
-                <For each={messages()} keyed={(m) => m.message_id}>
-                  {(m) => (
-                    <li
-                      class={cn(
-                        "max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm",
-                        m().direction === "sent"
-                          ? "self-end bg-primary text-primary-foreground"
-                          : "self-start bg-muted text-foreground"
-                      )}
-                      data-status={m().status}
-                    >
-                      {m().body}
-                      <Switch>
-                        <Match
-                          when={
-                            m().direction === "sent" && m().status === "failed"
-                          }
-                        >
-                          <div class="mt-1 text-xs opacity-80">
-                            <T>The agent couldn't answer this message.</T>
-                          </div>
-                        </Match>
-                        <Match
-                          when={
-                            m().direction === "sent" && m().status === "held"
-                          }
-                        >
-                          <div class="mt-1 text-xs opacity-80">
-                            <T>
-                              This message was held, so the agent didn't answer
-                              it.
-                            </T>
-                          </div>
-                        </Match>
-                      </Switch>
-                    </li>
-                  )}
-                </For>
-                <Show when={answering()}>
-                  <li
-                    class="flex items-center gap-2 self-start text-sm text-muted-foreground"
-                    role="status"
-                    data-testid="peer-talk-answering"
+                <header class="peer-talk-header">
+                  <button
+                    type="button"
+                    class="peer-talk-back"
+                    aria-label={t(msg("Back to Ditto"))}
+                    onClick={() => navigate("/")}
                   >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>
-                      <Var name="agent">{a().name}</Var> is answering…
-                    </T>
-                  </li>
-                </Show>
-                <Show when={stillWaiting()}>
-                  <li class="flex flex-wrap items-center gap-2 self-start text-sm text-muted-foreground">
-                    <T>No answer yet. It can take a while.</T>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setGaveUpOn(undefined)
-                        conversation.resume()
-                      }}
-                    >
-                      <T>Check again</T>
-                    </Button>
-                  </li>
-                </Show>
-              </ol>
-
-              <Show when={problem()}>
-                {(p) => (
-                  <div
-                    role="alert"
-                    class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm"
-                    data-testid="peer-talk-problem"
-                  >
-                    <Switch>
-                      <Match when={p() === "insufficient_credits"}>
-                        <span class="min-w-0">
+                    <BrandIcon name="back" />
+                  </button>
+                  <span class="peer-talk-badge" aria-hidden="true">
+                    <BrandIcon name="bot" />
+                  </span>
+                  <span class="peer-talk-heading">
+                    <h1 id="peer-talk-name">{a().name}</h1>
+                    <p class="peer-talk-meta">
+                      <span data-testid="peer-talk-owner">{a().handle}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span data-testid="peer-talk-price">
+                        <Show
+                          when={a().price.fee_credits > 0}
+                          fallback={<T>Free to message.</T>}
+                        >
                           <T>
-                            You need more credits to send this message. Your
-                            draft is kept.
+                            <Var name="fee">{a().price.fee_label}</Var> per
+                            message.
                           </T>
+                        </Show>{" "}
+                        <Show
+                          when={a().turn_deposit.fee_credits > 0}
+                          fallback={
+                            <T>
+                              Your account also pays the answer's inference
+                              cost.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Plus the answer's inference cost: up to{" "}
+                            <Var name="deposit">
+                              {a().turn_deposit.fee_label}
+                            </Var>{" "}
+                            is held while it answers, and what isn't used comes
+                            back.
+                          </T>
+                        </Show>
+                      </span>
+                    </p>
+                  </span>
+                </header>
+
+                <ChatScroller
+                  class="peer-talk-feed"
+                  scrollViewClassName="messages-scroll-view peer-talk-scroll"
+                  resetKey={`${handle()}/${address()}`}
+                  isStreaming={answering()}
+                  onController={(controller) => {
+                    feedScroll = controller
+                  }}
+                  role="log"
+                  aria-label={t(msg("Conversation"))}
+                >
+                  <div class="peer-talk-messages">
+                    <Show when={a().description || a().shared_note.trim()}>
+                      <div class="peer-talk-intro">
+                        <Show when={a().description}>
+                          <p class="peer-talk-description">{a().description}</p>
+                        </Show>
+                        <Show when={a().shared_note.trim()}>
+                          <aside
+                            class="peer-talk-shared"
+                            aria-labelledby="peer-talk-shared-heading"
+                            data-testid="peer-talk-shared-note"
+                          >
+                            <h2 id="peer-talk-shared-heading">
+                              <T>
+                                What <Var name="owner">{a().handle}</Var> chose
+                                to share
+                              </T>
+                            </h2>
+                            <p>{a().shared_note}</p>
+                          </aside>
+                        </Show>
+                      </div>
+                    </Show>
+                    <Show when={messages().length === 0}>
+                      <p class="peer-talk-empty">
+                        <T>Say hello. The agent answers on its own.</T>
+                      </p>
+                    </Show>
+                    <For each={messages()} keyed={(m) => m.message_id}>
+                      {(m) => (
+                        <div
+                          class="message-pair"
+                          data-message-id={m().message_id}
+                          data-status={m().status}
+                        >
+                          <ChatMessage
+                            content={m().body}
+                            timestamp={m().sent_at}
+                            isUser={m().direction === "sent"}
+                            userAvatarSrc={avatar()}
+                            actorUID={user()?.uid}
+                            respondingAgent={responder()}
+                            hideActions={{ delete: true, feedback: true }}
+                            menuProps={{ id: m().message_id }}
+                          />
+                          <Switch>
+                            <Match
+                              when={
+                                m().direction === "sent" &&
+                                m().status === "failed"
+                              }
+                            >
+                              <p class="peer-talk-note" role="status">
+                                <T>The agent couldn't answer this message.</T>
+                              </p>
+                            </Match>
+                            <Match
+                              when={
+                                m().direction === "sent" &&
+                                m().status === "held"
+                              }
+                            >
+                              <p class="peer-talk-note" role="status">
+                                <T>
+                                  This message was held, so the agent didn't
+                                  answer it.
+                                </T>
+                              </p>
+                            </Match>
+                          </Switch>
+                        </div>
+                      )}
+                    </For>
+                    <Show when={answering()}>
+                      <p
+                        class="connector-typing peer-talk-answering"
+                        role="status"
+                        aria-live="polite"
+                        data-testid="peer-talk-answering"
+                      >
+                        <span class="connector-typing-dots" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
                         </span>
+                        <T>
+                          <Var name="agent">{a().name}</Var> is answering…
+                        </T>
+                      </p>
+                    </Show>
+                    <Show when={stillWaiting()}>
+                      <div class="peer-talk-note peer-talk-waiting">
+                        <T>No answer yet. It can take a while.</T>
                         <Button
                           type="button"
+                          variant="outline"
                           size="sm"
-                          onClick={() => navigate("/settings/usage")}
+                          onClick={() => {
+                            setGaveUpOn(undefined)
+                            conversation.resume()
+                          }}
                         >
-                          <T>Add credits</T>
+                          <T>Check again</T>
                         </Button>
-                      </Match>
-                      <Match when={p() === "rate_limited"}>
-                        <span class="min-w-0">
-                          <T>
-                            You're sending messages quickly. Wait a moment, then
-                            send again.
-                          </T>
-                        </span>
-                      </Match>
-                      <Match when={p() === "invalid"}>
-                        <span class="min-w-0">
-                          <T>
-                            This message can't be sent. Shorten it or change it,
-                            then send again.
-                          </T>
-                        </span>
-                      </Match>
-                    </Switch>
+                      </div>
+                    </Show>
                   </div>
-                )}
-              </Show>
+                </ChatScroller>
 
-              <form
-                class="flex min-w-0 flex-col gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void submit()
-                }}
-              >
-                <label class="sr-only" for="peer-talk-input">
-                  <T>Message</T>
-                </label>
-                <textarea
-                  id="peer-talk-input"
-                  ref={(el) => (textarea = el)}
-                  rows={3}
-                  class="w-full min-w-0 resize-y rounded-md border border-border bg-background px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-primary md:text-sm"
-                  placeholder={t(msg("Write a message"))}
-                  aria-invalid={tooLong() ? "true" : undefined}
-                  aria-describedby="peer-talk-hint"
-                  disabled={sending()}
-                  onInput={(e) => {
-                    setDraft(e.currentTarget.value)
-                    if (problem() === "invalid") setProblem(null)
+                <form
+                  class="connector-composer peer-talk-composer"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void submit()
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-                      e.preventDefault()
-                      void submit()
-                    }
-                  }}
-                />
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                  <span
-                    id="peer-talk-hint"
-                    class={cn(
-                      "min-w-0 text-xs",
-                      tooLong() ? "text-destructive" : "text-muted-foreground"
+                >
+                  <Show when={problem()}>
+                    {(p) => (
+                      <div
+                        role="alert"
+                        class="peer-talk-problem"
+                        data-testid="peer-talk-problem"
+                      >
+                        <Switch>
+                          <Match when={p() === "insufficient_credits"}>
+                            <span class="min-w-0">
+                              <T>
+                                You need more credits to send this message. Your
+                                draft is kept.
+                              </T>
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => navigate("/settings/usage")}
+                            >
+                              <T>Add credits</T>
+                            </Button>
+                          </Match>
+                          <Match when={p() === "rate_limited"}>
+                            <span class="min-w-0">
+                              <T>
+                                You're sending messages quickly. Wait a moment,
+                                then send again.
+                              </T>
+                            </span>
+                          </Match>
+                          <Match when={p() === "invalid"}>
+                            <span class="min-w-0">
+                              <T>
+                                This message can't be sent. Shorten it or change
+                                it, then send again.
+                              </T>
+                            </span>
+                          </Match>
+                        </Switch>
+                      </div>
                     )}
-                  >
-                    <Show
-                      when={!tooLong()}
-                      fallback={<T>This message is too long to send.</T>}
+                  </Show>
+                  <Show when={tooLong()}>
+                    <p
+                      id="peer-talk-hint"
+                      class="peer-talk-problem-text"
+                      role="status"
                     >
-                      <T>Enter sends, Shift+Enter adds a line.</T>
-                    </Show>
-                  </span>
-                  <Button
-                    type="submit"
-                    disabled={!canSend()}
-                    data-testid="peer-talk-send"
-                  >
-                    <Show
-                      when={sending()}
-                      fallback={<Send class="mr-2 h-4 w-4" />}
+                      <T>This message is too long to send.</T>
+                    </p>
+                  </Show>
+                  <ComposerFrame class="connector-composer-row">
+                    <div class="connector-composer-fieldwrap">
+                      <textarea
+                        id="peer-talk-input"
+                        ref={(el) => (textarea = el)}
+                        rows={1}
+                        class="connector-composer-field"
+                        placeholder={t(msg("Write a message"))}
+                        aria-label={t(msg("Message"))}
+                        aria-invalid={tooLong() ? "true" : undefined}
+                        aria-describedby={
+                          tooLong() ? "peer-talk-hint" : undefined
+                        }
+                        disabled={sending()}
+                        onInput={(e) => {
+                          setDraft(e.currentTarget.value)
+                          if (problem() === "invalid") setProblem(null)
+                          autoGrow(e.currentTarget)
+                        }}
+                        onKeyDown={(e) => {
+                          // isComposing: Enter confirms an IME candidate and
+                          // must not send, as in every other composer.
+                          if (
+                            e.key === "Enter" &&
+                            !e.shiftKey &&
+                            !e.isComposing
+                          ) {
+                            e.preventDefault()
+                            void submit()
+                          }
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      class="connector-composer-send"
+                      disabled={!canSend()}
+                      aria-label={t(msg("Send message"))}
+                      data-testid="peer-talk-send"
                     >
-                      <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-                    </Show>
-                    <T>Send</T>
-                  </Button>
-                </div>
-              </form>
-            </section>
+                      <Show
+                        when={sending()}
+                        fallback={<BrandIcon name="send" />}
+                      >
+                        <Loader2
+                          size={18}
+                          class="animate-spin"
+                          aria-hidden="true"
+                        />
+                      </Show>
+                    </button>
+                  </ComposerFrame>
+                </form>
+              </section>
+            </div>
           )}
         </Match>
       </Switch>

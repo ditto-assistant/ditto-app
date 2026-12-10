@@ -13,6 +13,9 @@ import {
   MAX_DISCORD_ATTACHMENT_BYTES,
   MAX_DISCORD_ATTACHMENTS,
   MAX_DISCORD_TOTAL_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+  MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
 } from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
@@ -60,13 +63,19 @@ import {
   type ConnectorReaction,
   fetchConnectorAttachment,
   hydrateDesktopThread,
+  refreshDesktopDiscordAttachments,
   setConnectorTyping,
 } from "@/api/connectors"
+import {
+  discordChannelPrefix,
+  discordServerInitials,
+  parseDiscordSessionDisplay,
+} from "@/lib/discordMedia"
+import "./DiscordDirectory.css"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
@@ -116,7 +125,6 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
@@ -126,6 +134,10 @@ import {
   useConnectorParticipants,
 } from "@/hooks/useConnectorMessages"
 import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
+import {
+  connectorReplyProgress,
+  replyWaitDeadline,
+} from "@/lib/connectorReplyProgress"
 import {
   activeConnectorMentions,
   addConnectorFiles,
@@ -171,6 +183,7 @@ import {
 } from "@/lib/connectorTranscript"
 import {
   isExpectedConnectorConflict,
+  isRequestCancelledError,
   notifyError,
   toUserFacingError,
 } from "@/lib/errors"
@@ -382,6 +395,12 @@ interface ConnectorChatSurfaceProps {
   privateMode?: boolean
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
+  /**
+   * A Ditto turn is in flight for this thread: this device's send, or a
+   * stream started elsewhere. The surface draws its own rows, so without this
+   * the main feed's pending row never shows here (FB-116).
+   */
+  dittoReplying?: boolean
   hasOlderPrivateMessages?: boolean
   isLoadingOlderPrivateMessages?: boolean
   onLoadOlderPrivateMessages?: () => Promise<unknown>
@@ -468,6 +487,7 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  * remain downloadable even when the browser cannot decode their format.
  */
 type LocalDiscordAttachmentContext = {
+  service?: "discord" | "googlemessages"
   accountId: string
   channelId: string
   messageId: string
@@ -486,6 +506,10 @@ function isDiscordCDNURL(url: string): boolean {
   }
 }
 
+function isLocalGoogleMediaURL(url: string): boolean {
+  return url.startsWith("local-media://googlemessages/")
+}
+
 async function fetchLocalDiscordAttachmentBlob(
   url: string,
   ctx: LocalDiscordAttachmentContext,
@@ -496,8 +520,10 @@ async function fetchLocalDiscordAttachmentBlob(
   if (!fetcher) {
     throw new Error("Local attachment download is unavailable")
   }
+  const service =
+    ctx.service || (isLocalGoogleMediaURL(url) ? "googlemessages" : "discord")
   const result = await fetcher(
-    "discord",
+    service,
     url,
     ctx.accountId,
     ctx.channelId,
@@ -524,6 +550,7 @@ async function fetchLocalDiscordAttachmentBlob(
 export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
   localDiscord?: LocalDiscordAttachmentContext
+  refreshDiscordUrl?: (url: string) => Promise<string | null>
   onImageClick?: (url: string) => void
   onImageReady?: (url: string) => void
   imageLabel?: string
@@ -538,7 +565,7 @@ export const ConnectorAttachmentView: Component<{
   const canFetchViaLocalDiscord = (url = localURL() || props.attachment.url) =>
     !!props.localDiscord?.accountId &&
     !url.startsWith("blob:") &&
-    isDiscordCDNURL(url) &&
+    (isDiscordCDNURL(url) || isLocalGoogleMediaURL(url)) &&
     !!localBridge()?.channelFetchAttachment
 
   /** Opens media in the app's viewer instead of navigating away. */
@@ -590,6 +617,8 @@ export const ConnectorAttachmentView: Component<{
   let refreshToken = 0
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
+  const isLocalGoogleMedia = () => isLocalGoogleMediaURL(props.attachment.url)
+  const requiresAsyncFetch = () => isAuthenticated() || isLocalGoogleMedia()
   // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
   // function's dependencies notify unless the tracked signal is memoized. A
   // memo deduplicates identical (type, url) pairs so transcript reconciliation
@@ -604,6 +633,39 @@ export const ConnectorAttachmentView: Component<{
       setState("error")
       setError(t(msg("Attachment unavailable")))
       return ""
+    }
+    if (isLocalGoogleMedia()) {
+      const ctx = props.localDiscord
+      if (!ctx?.accountId || !localBridge()?.channelFetchAttachment) {
+        setState("error")
+        setError(t(msg("Attachment unavailable")))
+        return ""
+      }
+      if (!reset && state() === "loading") return ""
+      const token = ++refreshToken
+      setState("loading")
+      setError("")
+      try {
+        const fetched = await fetchLocalDiscordAttachmentBlob(
+          props.attachment.url,
+          ctx,
+          props.attachment.name,
+          props.attachment.contentType
+        )
+        if (token !== refreshToken) return ""
+        localBlob = fetched.blob
+        if (objectURL) URL.revokeObjectURL(objectURL)
+        objectURL = URL.createObjectURL(fetched.blob)
+        setLocalURL(objectURL)
+        setState("ready")
+        props.onImageReady?.(objectURL)
+        return objectURL
+      } catch (err) {
+        if (token !== refreshToken) return ""
+        setError(localError(err) || t(msg("Attachment unavailable")))
+        setState("error")
+        return ""
+      }
     }
     if (!isAuthenticated()) {
       setLocalURL(props.attachment.url)
@@ -631,6 +693,7 @@ export const ConnectorAttachmentView: Component<{
       return ""
     }
     localBlob = result.ok
+    if (objectURL) URL.revokeObjectURL(objectURL)
     objectURL = URL.createObjectURL(result.ok)
     setLocalURL(objectURL)
     setState("ready")
@@ -649,29 +712,34 @@ export const ConnectorAttachmentView: Component<{
     if (!current || url !== new URL(current, window.location.href).href) return
     const ctx = props.localDiscord
     const refresher = localBridge()?.channelRefreshAttachments
-    if (
-      ctx?.accountId &&
-      !refreshedOnce &&
-      isDiscordCDNURL(current) &&
-      refresher
-    ) {
+    const refreshViaBridge =
+      ctx?.accountId && refresher
+        ? () =>
+            refresher(
+              "discord",
+              [current],
+              ctx.accountId,
+              ctx.channelId,
+              ctx.messageId
+            ).then(
+              (result) =>
+                result?.refreshedUrls?.find(
+                  (entry) => entry.original === current && entry.refreshed
+                )?.refreshed ||
+                result?.refreshedUrls?.[0]?.refreshed ||
+                null
+            )
+        : props.refreshDiscordUrl
+          ? () => props.refreshDiscordUrl!(current)
+          : undefined
+    if (!refreshedOnce && isDiscordCDNURL(current) && refreshViaBridge) {
       refreshedOnce = true
       const token = ++refreshToken
       setState("loading")
       setError("")
-      void refresher(
-        "discord",
-        [current],
-        ctx.accountId,
-        ctx.channelId,
-        ctx.messageId
-      ).then(
-        (result) => {
+      void refreshViaBridge().then(
+        (refreshed) => {
           if (token !== refreshToken || !root()?.isConnected) return
-          const refreshed =
-            result?.refreshedUrls?.find(
-              (entry) => entry.original === current && entry.refreshed
-            )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
           if (
             refreshed &&
             refreshed !== current &&
@@ -828,7 +896,7 @@ export const ConnectorAttachmentView: Component<{
     const url = key.slice(separator + 1)
     if (type === "file") return
     if (
-      !url.startsWith("/api/") ||
+      (!url.startsWith("/api/") && !isLocalGoogleMediaURL(url)) ||
       typeof IntersectionObserver === "undefined"
     ) {
       untrack(() => {
@@ -839,7 +907,7 @@ export const ConnectorAttachmentView: Component<{
 
   const observeTarget = createMemo(() =>
     props.attachment.type !== "file" &&
-    isAuthenticated() &&
+    requiresAsyncFetch() &&
     state() === "idle" &&
     typeof IntersectionObserver !== "undefined"
       ? root()
@@ -976,7 +1044,8 @@ export const ConnectorAttachmentView: Component<{
           <Show
             when={
               localURL().startsWith("blob:") ||
-              canFetchViaLocalDiscord(props.attachment.url)
+              (canFetchViaLocalDiscord(props.attachment.url) &&
+                !isLocalGoogleMedia())
             }
           >
             <button
@@ -1021,15 +1090,22 @@ const ConnectorImageCollage: Component<{
   images: ConnectorAttachment[]
   messageId: string
   localDiscord?: LocalDiscordAttachmentContext
+  refreshDiscordUrl?: (url: string) => Promise<string | null>
 }> = (props) => {
   const t = useT()
   const modal = useModal()
   const viewer = useMediaViewer()
   const [urls, setUrls] = createSignal<string[]>([])
-  const extraURLs: string[] = []
+  const extraURLs = new Map<number, string>()
   const extraRequests = new Map<number, AbortController>()
   let disposed = false
   const galleryId = `connector-${props.messageId}`
+
+  const recordExtraURL = (position: number, url: string) => {
+    const prev = extraURLs.get(position)
+    if (prev && prev !== url) URL.revokeObjectURL(prev)
+    extraURLs.set(position, url)
+  }
 
   const imageReady = (index: number, url: string) => {
     setUrls((current) => {
@@ -1042,6 +1118,33 @@ const ConnectorImageCollage: Component<{
 
   const fetchGalleryImage = (image: ConnectorAttachment, position: number) => {
     if (urls()[position] || !image.url || extraRequests.has(position)) return
+    if (isLocalGoogleMediaURL(image.url)) {
+      const ctx = props.localDiscord
+      if (!ctx?.accountId || !localBridge()?.channelFetchAttachment) {
+        viewer.updateMediaGalleryItem(galleryId, position, "", true)
+        return
+      }
+      const controller = new AbortController()
+      extraRequests.set(position, controller)
+      void fetchLocalDiscordAttachmentBlob(
+        image.url,
+        ctx,
+        image.name,
+        image.contentType
+      )
+        .then((fetched) => {
+          if (disposed || controller.signal.aborted) return
+          const url = URL.createObjectURL(fetched.blob)
+          recordExtraURL(position, url)
+          imageReady(position, url)
+        })
+        .catch(() => {
+          if (!disposed && !controller.signal.aborted)
+            viewer.updateMediaGalleryItem(galleryId, position, "", true)
+        })
+        .finally(() => extraRequests.delete(position))
+      return
+    }
     if (!image.url.startsWith("/api/")) {
       imageReady(position, image.url)
       return
@@ -1057,7 +1160,7 @@ const ConnectorImageCollage: Component<{
           return
         }
         const url = URL.createObjectURL(result.ok)
-        extraURLs.push(url)
+        recordExtraURL(position, url)
         imageReady(position, url)
       })
       .catch(() => {
@@ -1077,7 +1180,8 @@ const ConnectorImageCollage: Component<{
         const useLocalDownload =
           !!ctx?.accountId &&
           !downloadUrl.startsWith("blob:") &&
-          isDiscordCDNURL(downloadUrl) &&
+          (isDiscordCDNURL(downloadUrl) ||
+            isLocalGoogleMediaURL(downloadUrl)) &&
           !!localBridge()?.channelFetchAttachment
         return {
           url: resolvedUrl,
@@ -1097,33 +1201,43 @@ const ConnectorImageCollage: Component<{
                 },
               }
             : {}),
-          ...(image.url.startsWith("/api/")
+          ...(image.url.startsWith("/api/") || isLocalGoogleMediaURL(image.url)
             ? {
                 retry: () =>
                   fetchGalleryImage(props.images[position], position),
               }
-            : ctx?.accountId &&
-                isDiscordCDNURL(downloadUrl) &&
-                localBridge()?.channelRefreshAttachments
+            : isDiscordCDNURL(downloadUrl) &&
+                ((ctx?.accountId && localBridge()?.channelRefreshAttachments) ||
+                  props.refreshDiscordUrl)
               ? {
                   retry: () => {
-                    const refresh = localBridge()?.channelRefreshAttachments
-                    if (!refresh || !ctx || disposed) return
+                    if (disposed) return
                     const currentUrl = urls()[position] || image.url
-                    void refresh(
-                      "discord",
-                      [currentUrl],
-                      ctx.accountId,
-                      ctx.channelId,
-                      ctx.messageId
-                    )
-                      .then((result) => {
+                    const refresh = localBridge()?.channelRefreshAttachments
+                    const run =
+                      ctx?.accountId && refresh
+                        ? refresh(
+                            "discord",
+                            [currentUrl],
+                            ctx.accountId,
+                            ctx.channelId,
+                            ctx.messageId
+                          ).then(
+                            (result) =>
+                              result?.refreshedUrls?.find(
+                                (entry) =>
+                                  entry.original === currentUrl &&
+                                  entry.refreshed
+                              )?.refreshed ||
+                              result?.refreshedUrls?.[0]?.refreshed ||
+                              null
+                          )
+                        : props.refreshDiscordUrl
+                          ? props.refreshDiscordUrl(currentUrl)
+                          : Promise.resolve(null)
+                    void run
+                      .then((refreshed) => {
                         if (disposed) return
-                        const refreshed =
-                          result?.refreshedUrls?.find(
-                            (entry) =>
-                              entry.original === currentUrl && entry.refreshed
-                          )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
                         if (
                           refreshed &&
                           refreshed !== currentUrl &&
@@ -1149,7 +1263,8 @@ const ConnectorImageCollage: Component<{
   onCleanup(() => {
     disposed = true
     extraRequests.forEach((controller) => controller.abort())
-    extraURLs.forEach((url) => URL.revokeObjectURL(url))
+    for (const url of extraURLs.values()) URL.revokeObjectURL(url)
+    extraURLs.clear()
   })
 
   return (
@@ -1164,6 +1279,7 @@ const ConnectorImageCollage: Component<{
         <ConnectorAttachmentView
           attachment={props.images[0]}
           localDiscord={props.localDiscord}
+          refreshDiscordUrl={props.refreshDiscordUrl}
           onImageReady={(url) => imageReady(0, url)}
           onImageClick={() => openGallery(0)}
           imageLabel={t(msg("Open {{name}}, image {{index}} of {{count}}"), {
@@ -1183,6 +1299,7 @@ const ConnectorImageCollage: Component<{
               <ConnectorAttachmentView
                 attachment={props.images[position()]}
                 localDiscord={props.localDiscord}
+                refreshDiscordUrl={props.refreshDiscordUrl}
                 onImageReady={(url) => imageReady(position(), url)}
                 onImageClick={() => openGallery(position())}
                 imageLabel={t(
@@ -1289,6 +1406,7 @@ const ReactionPills: Component<{
   message: ConnectorMessage
   onReact: (emoji: string) => void
   reactionOptions: MessageRowActions["reactionOptions"]
+  platform?: ConnectorPlatform
 }> = (props) => {
   const t = useT()
   const pills = createMemo(() =>
@@ -1336,11 +1454,12 @@ const ReactionPills: Component<{
                 const messageId = props.message.messageId ?? ""
                 if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isLocalDiscord =
-                    isLocalSessionID(messageId) &&
-                    messageId.startsWith(localSessionID("discord", ""))
+                  const isDiscord =
+                    props.platform === "discord" ||
+                    (isLocalSessionID(messageId) &&
+                      messageId.startsWith(localSessionID("discord", "")))
                   props.onReact(
-                    reaction.byMe && !isLocalDiscord
+                    reaction.byMe && !isDiscord
                       ? ""
                       : connectorReactionIdentity(reaction)
                   )
@@ -1925,7 +2044,7 @@ const MessageActions: Component<{
               when={
                 fullPickerOpen() &&
                 props.actions.reactionOptions().customAllowed &&
-                !isGroupMe()
+                props.actions.provider?.()?.trim().toLowerCase() === "telegram"
               }
             >
               <span class="connector-reaction-note">
@@ -2149,6 +2268,7 @@ const PlatformMessageRow: Component<{
   onJumpToParent: (messageID: string) => void
   scopeKey: string
   localDiscord?: LocalDiscordAttachmentContext
+  refreshDiscordUrl?: (url: string) => Promise<string | null>
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -2648,6 +2768,7 @@ const PlatformMessageRow: Component<{
                 <ConnectorAttachmentView
                   attachment={attachment()}
                   localDiscord={props.localDiscord}
+                  refreshDiscordUrl={props.refreshDiscordUrl}
                 />
               }
             >
@@ -2668,12 +2789,14 @@ const PlatformMessageRow: Component<{
           <ConnectorAttachmentView
             attachment={images()[0]}
             localDiscord={props.localDiscord}
+            refreshDiscordUrl={props.refreshDiscordUrl}
           />
         ) : (
           <ConnectorImageCollage
             images={images()}
             messageId={`${item().message.id}-${current.start}`}
             localDiscord={props.localDiscord}
+            refreshDiscordUrl={props.refreshDiscordUrl}
           />
         )
       }}
@@ -2884,6 +3007,7 @@ const PlatformMessageRow: Component<{
             {/* Telegram keeps reactions inside the bubble they belong to. */}
             <ReactionPills
               message={item().message}
+              platform={props.platform}
               reactionOptions={props.actions.reactionOptions}
               onReact={(emoji) => props.actions.onReact(item().message, emoji)}
             />
@@ -2897,6 +3021,7 @@ const PlatformMessageRow: Component<{
         >
           <ReactionPills
             message={item().message}
+            platform={props.platform}
             reactionOptions={props.actions.reactionOptions}
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
           />
@@ -2963,9 +3088,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       metadata?.threadKind?.trim() ||
       ""
     ).toLowerCase()
-    // Only declared multi-person kinds use channel rows. Provider identity
-    // cannot distinguish a channel from a DM; unknown kinds keep bubbles.
-    return ["group", "supergroup", "channel", "group-dm"].includes(kind)
+    // Only declared multi-person kinds use channel rows (including Discord
+    // threads and announcement channels). DMs and unknown kinds keep bubbles.
+    return [
+      "group",
+      "supergroup",
+      "channel",
+      "group-dm",
+      "thread",
+      "announcement",
+    ].includes(kind)
   }
   const chatLabel = () =>
     withConnectorTitleQualifier(
@@ -2984,8 +3116,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const { hasAudioInput } = useAudioInputAvailability()
   // "Camera" must open a camera on a laptop too, not a file dialog.
   const camera = useComposerCamera((file) => attachFiles([file]))
-  const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
 
   // Composer draft, declared ahead of the hooks and the stream because the
   // failed-send restores below and the live `@ditto` prefix detection both
@@ -4057,12 +4187,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
 
-  const isDesktopSyncedDiscord = createMemo(
-    () =>
+  const isDesktopSyncedDiscord = createMemo(() => {
+    const provider = props.session.metadata?.provider?.toLowerCase()
+    return (
       !local() &&
-      props.session.metadata?.provider?.toLowerCase() === "discord" &&
+      (provider === "discord" || provider === "googlemessages") &&
       props.session.metadata?.source === "desktop-local"
-  )
+    )
+  })
+  const desktopSyncedProviderLabel = () =>
+    props.session.metadata?.provider?.toLowerCase() === "googlemessages"
+      ? "Google Messages"
+      : "Discord"
   const [desktopDiscordHydrate, setDesktopDiscordHydrate] = createSignal<
     "idle" | "loading" | "done" | "offline" | "error"
   >("idle")
@@ -4107,7 +4243,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         setDesktopDiscordHydrate("offline")
         if (beforeId) {
           toast.info(
-            t(msg("Open Ditto Desktop to load older Discord messages."))
+            t(msg("Open Ditto Desktop to load older {{provider}} messages."), {
+              provider: desktopSyncedProviderLabel(),
+            })
           )
         }
         return
@@ -4137,20 +4275,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     Boolean(thread.messages()[0]?.messageId?.trim()) &&
     !thread.hasMore() &&
     desktopDiscordHasMore()
-  createEffect(
-    () => ({
-      key: `${user()?.uid ?? ""}:${props.session.id}`,
-      eligible:
-        isDesktopSyncedDiscord() &&
-        !thread.isPending() &&
-        !thread.isError() &&
-        thread.messages().length === 0,
-    }),
-    ({ key, eligible }) => {
-      if (!eligible || attemptedDesktopDiscordThread === key) return
-      attemptedDesktopDiscordThread = key
-      void requestDesktopDiscordHistory("")
-    }
+  const cloudDiscordDisplay = createMemo(() =>
+    !local() && platform() === "discord"
+      ? parseDiscordSessionDisplay(props.session)
+      : null
   )
 
   // `.data` read untracked: a tracked read here registered this surface's
@@ -4182,7 +4310,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       ...resolved,
       capabilities: {
         canSend: accountOnline,
-        canSendTyping: accountOnline,
+        canSendTyping: accountOnline && platform() === "discord",
         sendMode: accountOnline ? ("user" as const) : ("read_only" as const),
         sendHint: accountOnline
           ? acctLabel
@@ -4194,14 +4322,61 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             ? t(msg("Open Ditto Desktop to reply as {{account}}"), {
                 account: acctLabel,
               })
-            : t(msg("Open Ditto Desktop to reply to this Discord chat")),
+            : t(msg("Open Ditto Desktop to reply to this {{provider}} chat"), {
+                provider: desktopSyncedProviderLabel(),
+              }),
       },
     }
   })
+  const cloudDiscordOnline = createMemo(() => {
+    const conn = connection()
+    if (!conn || !isDesktopSyncedDiscord()) return false
+    const rawAcctId =
+      cloudDiscordDisplay()?.accountId ||
+      props.session.metadata?.desktopAccountId ||
+      props.session.metadata?.accountId
+    const acctId = typeof rawAcctId === "string" ? rawAcctId.trim() : ""
+    const onlineAccounts = conn.desktopAccounts ?? []
+    return acctId
+      ? onlineAccounts.includes(acctId)
+      : Boolean(conn.desktopOnline)
+  })
+  const cloudDiscordSyncTone = createMemo(() => {
+    if (!isDesktopSyncedDiscord()) return null
+    if (desktopDiscordHydrate() === "loading") {
+      return {
+        tone: "online" as const,
+        label: t(msg("Syncing with Ditto Desktop…")),
+      }
+    }
+    if (connection()?.syncPaused) {
+      return { tone: "offline" as const, label: t(msg("Sync paused")) }
+    }
+    if (cloudDiscordOnline() && desktopDiscordHydrate() !== "offline") {
+      return {
+        tone: "online" as const,
+        label: t(msg("Live via Ditto Desktop")),
+      }
+    }
+    return { tone: "offline" as const, label: t(msg("Ditto Desktop offline")) }
+  })
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}:${props.session.id}`,
+      eligible:
+        isDesktopSyncedDiscord() &&
+        !thread.isPending() &&
+        !thread.isError() &&
+        (thread.messages().length === 0 || cloudDiscordOnline()),
+    }),
+    ({ key, eligible }) => {
+      if (!eligible || attemptedDesktopDiscordThread === key) return
+      attemptedDesktopDiscordThread = key
+      void requestDesktopDiscordHistory("")
+    }
+  )
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: local() || connectorsEnabled(),
-      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||
@@ -4606,7 +4781,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     anchorRestoreScheduled = true
     const step = () => {
       anchorRestoreScheduled = false
-      if (!anchorRestorePending) return
+      // A transcript that started reloading (a reset) is not missing the row;
+      // the landing effect owns the restore again once the rows are back.
+      if (!anchorRestorePending || thread.isPending()) return
       if (restoreReaderAnchor()) {
         anchorRestorePending = false
         return
@@ -4873,9 +5050,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     })
   }
   createEffect(
-    () => ({ sessionID: props.session.id, count: items().length }),
-    ({ sessionID, count }) => {
-      if (sessionID !== landedSessionID) {
+    () => ({
+      sessionID: props.session.id,
+      count: items().length,
+      loading: thread.isPending(),
+    }),
+    ({ sessionID, count, loading }) => {
+      // A transcript reloading in place (a cache reset of this thread) refills
+      // exactly like a mount does, so it lands the same way: on the reader's
+      // remembered place, owed before the emptied scroller's clamp is recorded.
+      if (sessionID !== landedSessionID || loading) {
         pagingAnchor = null
         pendingPaging = null
         gestureScrollPending = false
@@ -4899,9 +5083,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         lastFollowTop = 0
         setShowJumpToLatest(false)
       }
-      // A remount and an uncached switch arrive with an empty transcript;
-      // the rows land a moment later and this runs again for them.
-      if (count === 0) return
+      // Whatever this run decides, a landing queued for the previous rows is
+      // stale now.
+      const token = ++landingToken
+      // A remount, an uncached switch and a reset arrive with the transcript
+      // still loading; the rows land a moment later and this runs again.
+      if (loading) return
+      if (count === 0) {
+        // Settled empty: there is no row to restore to, so stop owing one.
+        // A failed load keeps the debt for the recovery poll's rows.
+        if (!thread.isError()) anchorRestorePending = false
+        return
+      }
       // NOT synchronously. The store this effect keys on is written at once,
       // but the <For> that renders it is a computation Solid queues behind
       // the current batch of effects — so right here the DOM, and with it
@@ -4911,7 +5104,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       // with `pinned` cleared by the resulting scroll event. A microtask
       // runs after that queue drains and before the frame paints, so the
       // landing is both measured against the right rows and invisible.
-      const token = ++landingToken
       queueMicrotask(() => {
         if (token !== landingToken) return
         land()
@@ -4974,7 +5166,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         if (failed?.status === "rejected") throw failed.reason
       })
       .catch((error) => {
-        if (props.session.id !== anchor.sessionID || pendingPaging !== anchor)
+        if (
+          isRequestCancelledError(error) ||
+          props.session.id !== anchor.sessionID ||
+          pendingPaging !== anchor
+        )
           return
         olderLoadFailed = true
         olderFailureAt = Date.now()
@@ -5029,7 +5225,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // -------------------------------------------------------------- composer
 
-  const localSupportsAttachments = () => !local() || platform() === "discord"
+  const localSupportsAttachments = () =>
+    !local() || platform() === "discord" || platform() === "googlemessages"
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
@@ -5060,6 +5257,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         : new File([file], name, { type: file.type })
     })
     const isLocalDiscord = local() && platform() === "discord"
+    const isLocalGoogleMessages = local() && platform() === "googlemessages"
     const selection = addConnectorFiles(
       files(),
       named,
@@ -5069,10 +5267,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             maxBytes: MAX_DISCORD_TOTAL_BYTES,
             maxFileBytes: MAX_DISCORD_ATTACHMENT_BYTES,
           }
-        : {
-            maxFiles: CONNECTOR_SEND_MAX_FILES,
-            maxBytes: CONNECTOR_SEND_MAX_BYTES,
-          }
+        : isLocalGoogleMessages
+          ? {
+              maxFiles: MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+              maxBytes: MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
+              maxFileBytes: MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+            }
+          : {
+              maxFiles: CONNECTOR_SEND_MAX_FILES,
+              maxBytes: CONNECTOR_SEND_MAX_BYTES,
+            }
     )
     setFiles(selection.files)
     const capturedKey = composerDraft.scopeKey()
@@ -5423,9 +5627,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // ------------------------------------------------------------- @mentions
 
+  // A clock for the "waiting for a bot" line: it only needs to tick when that
+  // line is due to expire, so it is re-armed to that moment, not polled.
+  const [replyClock, setReplyClock] = createSignal(Date.now())
+  // The participant list says which senders are bots. It loads for the
+  // mention picker, and also right after the user writes, so the thread can
+  // tell that it is waiting on a bot (FB-116).
+  const userJustWrote = createMemo(
+    () => replyWaitDeadline(thread.messages()) > replyClock()
+  )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
-    mentionsRequested
+    () => mentionsRequested() || userJustWrote()
   )
   const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
     ConnectorParticipant[]
@@ -5841,6 +6054,70 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     connectorTypingLabel(connectorTypingFor(props.session.id))
   )
 
+  const botIds = createMemo(() => {
+    const ids = new Set<string>()
+    if (local()) {
+      for (const row of localChannels().discord?.rows ?? []) {
+        for (const p of row.participants ?? []) {
+          if (p.id && p.isBot) ids.add(p.id)
+        }
+      }
+      return ids
+    }
+    // Local Discord reads the desktop channel roster above instead.
+    const people = participants.isSuccess
+      ? (untrackedQueryData(participants) ?? [])
+      : []
+    for (const person of people) if (person.isBot) ids.add(person.id)
+    return ids
+  })
+  const replyProgress = createMemo(() =>
+    connectorReplyProgress({
+      typingLabel: typingLabel(),
+      dittoReplying: !!props.dittoReplying,
+      // A private turn draws its own pending row through the main feed's
+      // MessageRow once it has a pending id; do not show a second line.
+      dittoRowVisible: !!props.privatePendingMessageId,
+      messages: thread.messages(),
+      botIds: botIds(),
+      now: replyClock(),
+    })
+  )
+  // End the wait on time, whether or not a bot was ever identified, so the
+  // participant lookup it enabled turns off with it.
+  createEffect(
+    () => (userJustWrote() ? replyWaitDeadline(thread.messages()) : 0),
+    (until) => {
+      if (!until) return
+      const timer = setTimeout(
+        () => setReplyClock(Date.now()),
+        Math.max(0, until - Date.now()) + 50
+      )
+      return () => clearTimeout(timer)
+    }
+  )
+  // A message the user sends restarts the wait from now.
+  createEffect(
+    () => thread.messages().length,
+    () => {
+      setReplyClock(Date.now())
+    }
+  )
+  const replyProgressLabel = createMemo(() => {
+    const progress = replyProgress()
+    if (!progress) return ""
+    switch (progress.kind) {
+      case "typing":
+        return progress.label
+      case "ditto":
+        return t(msg("Ditto is replying…"))
+      case "bot":
+        return progress.name
+          ? t(msg("Waiting for {{name}} to reply…"), { name: progress.name })
+          : t(msg("Waiting for a reply…"))
+    }
+  })
+
   const autoGrow = (el: HTMLTextAreaElement): void => {
     el.style.height = "auto"
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
@@ -5870,6 +6147,111 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       data-testid="connector-chat"
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
+      <Show when={cloudDiscordDisplay()}>
+        {(display) => (
+          <header
+            class="ditto-discord-channel-bar"
+            data-testid="cloud-discord-channel-bar"
+          >
+            <div class="ditto-discord-channel-meta">
+              <Show
+                when={display().isDirect}
+                fallback={
+                  <span class="ditto-discord-channel-hash" aria-hidden="true">
+                    {discordChannelPrefix(display().threadKind) || "#"}
+                  </span>
+                }
+              >
+                <Show
+                  when={display().avatarUrl}
+                  fallback={
+                    <span
+                      class="ditto-discord-avatar-fallback"
+                      aria-hidden="true"
+                    >
+                      {discordServerInitials(display().title)}
+                    </span>
+                  }
+                >
+                  {(url) => (
+                    <img
+                      class="ditto-discord-avatar"
+                      src={url()}
+                      alt=""
+                      loading="lazy"
+                    />
+                  )}
+                </Show>
+              </Show>
+              <div class="ditto-discord-channel-titles">
+                <div class="ditto-discord-channel-name-row">
+                  <strong>{display().title}</strong>
+                  <Show when={display().guildName}>
+                    <span class="ditto-discord-guild-pill">
+                      <Show when={display().guildAvatarUrl}>
+                        {(url) => (
+                          <img
+                            class="ditto-discord-guild-pill-icon"
+                            src={url()}
+                            alt=""
+                          />
+                        )}
+                      </Show>
+                      <span>{display().guildName}</span>
+                    </span>
+                  </Show>
+                  <Show when={display().parentName}>
+                    <span class="ditto-discord-guild-pill">
+                      in #{display().parentName}
+                    </span>
+                  </Show>
+                  <Show when={display().accountLabel}>
+                    <span class="ditto-discord-account-pill">
+                      {display().accountLabel}
+                    </span>
+                  </Show>
+                </div>
+                <Show when={display().topic}>
+                  <p class="ditto-discord-topic" title={display().topic}>
+                    {display().topic}
+                  </p>
+                </Show>
+              </div>
+            </div>
+            <Show when={cloudDiscordSyncTone()}>
+              {(sync) => (
+                <div class="ditto-discord-channel-actions">
+                  <span
+                    class="ditto-discord-sync-pill"
+                    role="status"
+                    data-testid="cloud-discord-sync-pill"
+                    data-sync-tone={sync().tone}
+                  >
+                    <span
+                      class={[
+                        "ditto-discord-sync-dot",
+                        sync().tone === "online" ? "is-online" : "is-offline",
+                      ]}
+                      aria-hidden="true"
+                    />
+                    <span>{sync().label}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={desktopDiscordHydrate() === "loading"}
+                    onClick={() => void requestDesktopDiscordHistory("")}
+                    aria-label={t(msg("Refresh Discord messages"))}
+                  >
+                    {desktopDiscordHydrate() === "loading"
+                      ? t(msg("Refreshing…"))
+                      : t(msg("Refresh"))}
+                  </button>
+                </div>
+              )}
+            </Show>
+          </header>
+        )}
+      </Show>
       <Show when={groupMeToolsAvailable()}>
         <GroupMeConversationTools
           sessionId={props.session.id}
@@ -6146,20 +6528,52 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
                         localDiscord={
                           local() &&
-                          platform() === "discord" &&
+                          (platform() === "discord" ||
+                            platform() === "googlemessages") &&
                           localSelection()?.conversation
                             ? {
+                                service:
+                                  platform() === "googlemessages"
+                                    ? "googlemessages"
+                                    : "discord",
                                 accountId: resolveConversationAccountId(
-                                  "discord",
+                                  platform() === "googlemessages"
+                                    ? "googlemessages"
+                                    : "discord",
                                   localSelection()!.conversation
                                 ),
                                 channelId: localSelection()!.conversation!.id,
                                 messageId: extractLocalMessageId(
-                                  "discord",
+                                  platform() === "googlemessages"
+                                    ? "googlemessages"
+                                    : "discord",
                                   localSelection()!.conversation!.id,
                                   item().message.messageId,
                                   localSelection()!.conversation!.accountId
                                 ),
+                              }
+                            : undefined
+                        }
+                        refreshDiscordUrl={
+                          isDesktopSyncedDiscord()
+                            ? async (expiredUrl: string) => {
+                                const res =
+                                  await refreshDesktopDiscordAttachments(
+                                    props.session.id,
+                                    [expiredUrl],
+                                    item().message.messageId
+                                  )
+                                if (res.err || !res.ok.desktopOnline)
+                                  return null
+                                return (
+                                  res.ok.refreshedUrls.find(
+                                    (entry) =>
+                                      entry.original === expiredUrl &&
+                                      entry.refreshed
+                                  )?.refreshed ||
+                                  res.ok.refreshedUrls[0]?.refreshed ||
+                                  null
+                                )
                               }
                             : undefined
                         }
@@ -6186,13 +6600,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         </ol>
       </div>
 
-      <Show when={typingLabel()}>
+      <Show when={replyProgressLabel()}>
         {(label) => (
           <p
             class="connector-typing"
             role="status"
             aria-live="polite"
             data-testid="connector-typing"
+            data-progress-kind={replyProgress()?.kind}
           >
             <span class="connector-typing-dots" aria-hidden="true">
               <span />

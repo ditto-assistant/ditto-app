@@ -1,10 +1,9 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, createEffect, createSignal, Show } from "solid-js"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
-import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
-import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import claudeColorSvg from "@lobehub/icons-static-svg/icons/claude-color.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
-import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import geminiColorSvg from "@lobehub/icons-static-svg/icons/gemini-color.svg?raw"
 import opencodeSvg from "@lobehub/icons-static-svg/icons/opencode.svg?raw"
 import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
@@ -12,11 +11,13 @@ import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
+import grokbotSvg from "./brand-icons/grokbot.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
 import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
 import telegramSvg from "./brand-icons/telegram.svg?raw"
 import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
+import xSvg from "./brand-icons/x.svg?raw"
 import {
   brandedConnectorForKey,
   brandedConnectorLogoURL,
@@ -41,14 +42,21 @@ const BRAND_SVGS: Record<string, string> = {
   signal: signalSvg,
   messenger: messengerSvg,
   google: googleSvg,
+  // Monochrome by design (uses currentColor to adapt to light/dark themes).
+  x: xSvg,
+  twitter: xSvg,
 }
 
 const MCP_BRAND_SVGS: Record<string, string> = {
   grok: grokSvg,
-  codex: codexSvg,
-  claude: claudeSvg,
+  grokbot: grokbotSvg,
+  // OpenAI/Codex uses the recognizable ChatGPT/OpenAI blossom mark.
+  codex: openaiSvg,
+  chatgpt: openaiSvg,
+  claude: claudeColorSvg,
+  "claude-code": claudeColorSvg,
   cursor: cursorSvg,
-  gemini: geminiSvg,
+  gemini: geminiColorSvg,
   opencode: opencodeSvg,
   antigravity: antigravitySvg,
   openai: openaiSvg,
@@ -56,6 +64,7 @@ const MCP_BRAND_SVGS: Record<string, string> = {
 
 const BRAND_IMAGES: Record<string, string> = {
   groupme: "/assets/integrations/groupme.png",
+  teamsnap: "/assets/integrations/teamsnap-icon.png",
   // HighLevel's official mark (see public/assets/integrations/README.md).
   // `mcp-highlevel` is its Connectors entry and chat discovery slug.
   highlevel: "/assets/integrations/highlevel-mark.svg",

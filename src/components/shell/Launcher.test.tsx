@@ -8,6 +8,10 @@ import {
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import {
+  clearFocusedCodeRouter,
+  focusedCodeRouter,
+} from "@/components/code/codeModeState"
 import Launcher from "./Launcher"
 
 const mocks = vi.hoisted(() => ({
@@ -26,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     | "googlemessages"
   )[],
   openPrimary: vi.fn(),
+  openSettings: vi.fn(),
 }))
 
 // Settings entry points read the onboarding stage, scoped to this account.
@@ -50,7 +55,7 @@ vi.mock("./agentPane", async (importOriginal) => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openPrimary: mocks.openPrimary,
-    openSettings: vi.fn(),
+    openSettings: mocks.openSettings,
     openTemporaryChats: vi.fn(),
     openMemories: vi.fn(),
     openArchive: vi.fn(),
@@ -63,10 +68,12 @@ vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
 
 afterEach(() => {
   cleanup()
+  clearFocusedCodeRouter()
   mocks.clients = []
   mocks.routers = []
   mocks.apps = []
   mocks.localServices = []
+  mocks.openPrimary.mockClear()
   delete (window as { dittoDesktop?: unknown }).dittoDesktop
 })
 
@@ -105,6 +112,19 @@ describe("Launcher Code group", () => {
       .map((item) => item.textContent?.trim())
     expect(cells).toEqual(["Ditto Code", "laptop", "CI runner"])
     expect(within(menu).queryByText("inference:laptop")).toBeNull()
+
+    // Selecting a Router opens the Code tab and focuses that Router.
+    const laptopItem = within(code as HTMLElement).getByRole("menuitem", {
+      name: "laptop",
+    })
+    await fireEvent.pointerDown(laptopItem, { pointerType: "mouse", button: 0 })
+    flush()
+    await fireEvent.pointerUp(laptopItem, { pointerType: "mouse", button: 0 })
+    flush()
+    await fireEvent.click(laptopItem)
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+    expect(focusedCodeRouter()?.id).toBe("external:inference-0b16c0000000")
   })
 
   it("shows only Ditto Code when there are no Router endpoints", async () => {
@@ -138,5 +158,44 @@ describe("Launcher Code group", () => {
       .map((item) => item.textContent?.trim())
     expect(localItems).toEqual(["Telegram on this Mac", "iMessage on this Mac"])
     expect(within(menu).queryByText(/Discord on this Mac/i)).toBeNull()
+  })
+
+  it("offers Settings under Tools and calls openSettings and onNavigate", async () => {
+    mocks.openSettings.mockClear()
+    const onNavigate = vi.fn()
+    render(() => <Launcher onNavigate={onNavigate} />)
+    const menu = await openLauncher()
+    const toolsGroup = within(menu).getByText("Tools").closest("[role=group]")
+    expect(toolsGroup).not.toBeNull()
+    const settingsItem = within(toolsGroup as HTMLElement).getByRole(
+      "menuitem",
+      { name: "Settings" }
+    )
+    expect(settingsItem).toBeVisible()
+    await fireEvent.pointerDown(settingsItem, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    await fireEvent.pointerUp(settingsItem, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    await fireEvent.click(settingsItem)
+    flush()
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("applies mobile-home clearance class when rendered in mobileHome mode", async () => {
+    render(() => <Launcher mobileHome />)
+    const menu = await openLauncher()
+    expect(menu).toHaveClass(
+      "floating-menu",
+      "portal-scope",
+      "launcher",
+      "is-mobile-home-menu"
+    )
   })
 })

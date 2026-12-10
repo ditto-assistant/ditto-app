@@ -111,7 +111,8 @@ type GenerativeCardAdapter = {
 function defineCardAdapter<T>(
   kind: string,
   schema: ZodType<T>,
-  render: (value: T, context: GenerativeCardContext) => JSX.Element
+  render: (value: T, context: GenerativeCardContext) => JSX.Element,
+  canRender?: (value: T, context: GenerativeCardContext) => boolean
 ): GenerativeCardAdapter {
   return {
     kind,
@@ -119,8 +120,11 @@ function defineCardAdapter<T>(
     render: (value, context) => {
       const parsed = schema.safeParse(value)
       if (!parsed.success) return null
-      const rendered = render(parsed.data, context)
-      return rendered == null ? null : (
+      if (canRender && !canRender(parsed.data, context)) return null
+      const data = parsed.data
+      // Render the adapter lazily inside CardOutcomeProvider's children getter
+      // so SolidJS component setup executes with CardOutcomeContext active.
+      return (
         <div
           class="generative-card-runtime"
           data-chat-card="generated"
@@ -134,7 +138,7 @@ function defineCardAdapter<T>(
               conversationThreadID: context.conversationThreadID,
             }}
           >
-            {rendered}
+            {render(data, context)}
           </CardOutcomeProvider>
         </div>
       )
@@ -151,10 +155,8 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "billing_control",
     BillingControlTransportSchema,
-    (value, context) =>
-      context.originToolName === "manage_billing" ? (
-        <GenUICard value={value} />
-      ) : null
+    (value) => <GenUICard value={value} />,
+    (_, context) => context.originToolName === "manage_billing"
   ),
   // backend#2125's general-purpose generative card. `GenUICard` is the single
   // renderer for it in the transcript (a bespoke, hand-styled component, not
@@ -178,20 +180,16 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "discord_bot_setup",
     DiscordBotSetupCardSchema,
-    (_, context) =>
-      context.originToolName === "discord_bot_setup" ? (
-        <DiscordBotSetupCard />
-      ) : null
+    () => <DiscordBotSetupCard />,
+    (_, context) => context.originToolName === "discord_bot_setup"
   ),
   // A provider's API key goes in this card's masked field (DITTO-2731), so it
   // is drawn only for present_provider_key_card's own result.
   defineCardAdapter(
     "provider_key_card",
     ProviderKeyCardSchema,
-    (card, context) =>
-      context.originToolName === PRESENT_PROVIDER_KEY_CARD_TOOL ? (
-        <ProviderKeyCard card={card} />
-      ) : null
+    (card) => <ProviderKeyCard card={card} />,
+    (_, context) => context.originToolName === PRESENT_PROVIDER_KEY_CARD_TOOL
   ),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
     <SettingsProposalCard proposal={proposal} />
@@ -211,13 +209,10 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "github_access_prompt",
     GitHubAccessPromptSchema,
-    (prompt, context) =>
-      context.originToolName === "execute_agent_job" ? (
-        <GitHubAccessPromptCard
-          prompt={prompt}
-          toolCallId={context.toolCallId}
-        />
-      ) : null
+    (prompt, context) => (
+      <GitHubAccessPromptCard prompt={prompt} toolCallId={context.toolCallId} />
+    ),
+    (_, context) => context.originToolName === "execute_agent_job"
   ),
   defineCardAdapter(
     "automation_proposal",

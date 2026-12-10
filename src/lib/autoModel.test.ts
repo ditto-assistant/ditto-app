@@ -8,6 +8,7 @@ import {
   autoModelDetails,
   autoModelId,
   autoModelLabel,
+  DEFAULT_AUTO_LEVEL,
   isAutoModel,
   modelRoutingSummary,
   stepAutoLevelOf,
@@ -75,13 +76,15 @@ describe("autoModelDetails", () => {
 })
 
 describe("stepAutoLevelOf", () => {
-  it("treats a step with no model chosen as Auto at the default level", () => {
-    expect(stepAutoLevelOf("")).toBe("quick")
-    expect(stepAutoLevelOf(undefined)).toBe("quick")
-    expect(stepAutoLevelOf("  ")).toBe("quick")
+  it("treats a step with no model chosen as Auto at the default balanced level", () => {
+    expect(DEFAULT_AUTO_LEVEL).toBe("balanced")
+    expect(stepAutoLevelOf("")).toBe("balanced")
+    expect(stepAutoLevelOf(undefined)).toBe("balanced")
+    expect(stepAutoLevelOf("  ")).toBe("balanced")
   })
 
   it("keeps a chosen Auto level and a picked model as they are", () => {
+    expect(stepAutoLevelOf("ditto/auto")).toBe("quick")
     expect(stepAutoLevelOf("ditto/auto-thorough")).toBe("thorough")
     expect(stepAutoLevelOf("openai/gpt-6-luna")).toBeUndefined()
   })
