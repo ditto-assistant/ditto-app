@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     wallet: null,
   } as Record<string, unknown>,
   keyringPending: false,
+  outcomeOptions: undefined as { repeatable?: boolean } | undefined,
   logins: [] as Array<{
     name: string
     scope?: string
@@ -51,7 +52,12 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
 }))
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
-vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
+vi.mock("./cardOutcome", () => ({
+  useCardOutcome: (options?: { repeatable?: boolean }) => {
+    mocks.outcomeOptions = options
+    return mocks.report
+  },
+}))
 
 import {
   LoginSecretCard,
@@ -189,6 +195,41 @@ describe("LoginSecretCard", () => {
     expect(mocks.report.mock.calls[0][2].login).toBe(
       "PARAMOUNTPLUS_COM_LOGIN_2"
     )
+  })
+
+  it("reports every account saved from the card, not only the first", async () => {
+    render(() => <LoginSecretCard card={card()} />)
+    // A card that latched after its first report would drop the second.
+    expect(mocks.outcomeOptions?.repeatable).toBe(true)
+    fill({
+      "Username or email": USERNAME,
+      Password: PASSWORD,
+      "Vault passphrase": PASSPHRASE,
+    })
+    save()
+    await waitFor(() => expect(mocks.report).toHaveBeenCalledTimes(1))
+    mocks.logins = [
+      { name: "PARAMOUNTPLUS_COM_LOGIN", domains: ["paramountplus.com"] },
+    ]
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save another account" })
+    )
+    flush()
+    fill({
+      "Username or email": "second-" + USERNAME,
+      Password: PASSWORD + "-2",
+      "Vault passphrase": PASSPHRASE,
+    })
+    save()
+    await waitFor(() => expect(mocks.report).toHaveBeenCalledTimes(2))
+    expect(mocks.report.mock.calls.map((call) => call[2].login)).toEqual([
+      "PARAMOUNTPLUS_COM_LOGIN",
+      "PARAMOUNTPLUS_COM_LOGIN_2",
+    ])
+    const reported = JSON.stringify(mocks.report.mock.calls)
+    for (const secret of [USERNAME, PASSWORD, PASSPHRASE]) {
+      expect(reported).not.toContain(secret)
+    }
   })
 
   it("reports nothing and keeps the person's input when the save fails", async () => {

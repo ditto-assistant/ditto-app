@@ -59,7 +59,9 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
   const t = useT()
   const keyring = useSecretsKeyring()
   const logins = useBrowserLogins()
-  const reportOutcome = useCardOutcome()
+  // Repeatable: "Save another account" saves a second login from this card,
+  // and the agent hears about each one (the backend resumes once per login).
+  const reportOutcome = useCardOutcome({ repeatable: true })
   const [savedName, setSavedName] = createSignal<string>()
 
   const vaultReady = () => queryData(keyring)?.configured === true
