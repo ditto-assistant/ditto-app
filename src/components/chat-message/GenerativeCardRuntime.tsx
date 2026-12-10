@@ -7,6 +7,11 @@ import {
   ProviderKeyCard,
   ProviderKeyCardSchema,
 } from "./ProviderKeyCard"
+import {
+  LoginSecretCard,
+  LoginSecretCardSchema,
+  PRESENT_LOGIN_CARD_TOOL,
+} from "./LoginSecretCard"
 import { Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
@@ -190,6 +195,14 @@ const CARD_ADAPTERS = [
     ProviderKeyCardSchema,
     (card) => <ProviderKeyCard card={card} />,
     (_, context) => context.originToolName === PRESENT_PROVIDER_KEY_CARD_TOOL
+  ),
+  // A website login's username and password go in this card's fields
+  // (FB-128), so it is drawn only for present_login_card's own result.
+  defineCardAdapter(
+    "login_secret_card",
+    LoginSecretCardSchema,
+    (card) => <LoginSecretCard card={card} />,
+    (_, context) => context.originToolName === PRESENT_LOGIN_CARD_TOOL
   ),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
     <SettingsProposalCard proposal={proposal} />
@@ -733,6 +746,11 @@ export function renderGenerativeCard(
   if (
     match.kind === "provider_key_card" &&
     context.originToolName !== PRESENT_PROVIDER_KEY_CARD_TOOL
+  )
+    return null
+  if (
+    match.kind === "login_secret_card" &&
+    context.originToolName !== PRESENT_LOGIN_CARD_TOOL
   )
     return null
   const adapter = ADAPTER_BY_KIND.get(match.kind)

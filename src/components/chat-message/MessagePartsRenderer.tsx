@@ -368,6 +368,11 @@ const TOOL_META: Record<
     activeLabel: msg("Preparing a secure API key card..."),
     doneLabel: msg("Showed a secure API key card"),
   },
+  present_login_card: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing a secure login card..."),
+    doneLabel: msg("Showed a secure login card"),
+  },
   discord_list_connections: {
     icon: Hash,
     activeLabel: msg("Checking Discord connection..."),
