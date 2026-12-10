@@ -115,8 +115,30 @@ export const UpdateMCPServerRequestSchema = z.object({
   metadata: z.record(z.string(), z.any()).optional(),
 })
 
-export const StartMCPServerOAuthResponseSchema = z.object({
-  authorization_url: z.string(),
+export const StartMCPServerOAuthResponseSchema = z
+  .object({
+    authorization_url: z.string(),
+    // MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md):
+    // "web" is the usual callback, "loopback" means the desktop relay catches
+    // the redirect, "paste" means the person pastes the page address back.
+    // A mode this build does not know is refused rather than treated as "web":
+    // its sign-in would wait on a callback that never comes.
+    redirect_mode: z.enum(["web", "loopback", "paste"]).default("web"),
+    redirect_uri: z.string().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.redirect_mode !== "web" && !value.redirect_uri) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["redirect_uri"],
+        message: "redirect_uri is required for loopback and paste mode",
+      })
+    }
+  })
+
+export const CompleteMCPServerOAuthResponseSchema = z.object({
+  success: z.boolean(),
+  message: z.string().optional(),
 })
 
 // --- Types ---
@@ -197,12 +219,33 @@ export function refreshMCPServerTools(
 }
 
 export function startMCPServerOAuth(
-  id: string
+  id: string,
+  options: { loopbackPort?: number } = {}
 ): Promise<Result<StartMCPServerOAuthResponse>> {
   return fetchDittoAPI(
     `/api/v2/mcp/servers/${id}/oauth/start`,
     StartMCPServerOAuthResponseSchema,
-    { method: "POST" }
+    options.loopbackPort
+      ? { method: "POST", body: { loopback_port: options.loopbackPort } }
+      : { method: "POST" }
+  )
+}
+
+/**
+ * Finishes a paste-mode loopback sign-in with the address the browser landed
+ * on (http://127.0.0.1:<port>/callback?...).
+ */
+export function completeMCPServerOAuth(
+  pastedURL: string,
+  options: { companyId?: string } = {}
+): Promise<Result<z.infer<typeof CompleteMCPServerOAuthResponseSchema>>> {
+  const query = options.companyId
+    ? `?company_id=${encodeURIComponent(options.companyId)}`
+    : ""
+  return fetchDittoAPI(
+    `/api/v2/mcp/oauth/complete${query}`,
+    CompleteMCPServerOAuthResponseSchema,
+    { method: "POST", body: { url: pastedURL } }
   )
 }
 
