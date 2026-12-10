@@ -1,3 +1,4 @@
+import { agentHandoffApprovalRow } from "./agentHandoffFixture"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -3559,6 +3560,17 @@ const handleSimulatorRequest = (
         },
       }
     }
+  }
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/tool-approvals/sim-agent-handoff-")
+  ) {
+    const row = agentHandoffApprovalRow(
+      decodeURIComponent(
+        path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
+      )
+    )
+    if (row) return { handled: true, status: 200, body: row }
   }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
