@@ -74,8 +74,11 @@ jobs:
 
       - name: Windows native runtime tests
         shell: pwsh
+        timeout-minutes: 20
         run: |
           $ErrorActionPreference = "Stop"
+          # --test-force-exit is a backstop if a handle stays open after a test.
+          # The tests still close SQLite before deleting their temp directories.
           $files = @(
             "desktop/runtime/tests/chromium-discovery.node-test.cjs",
             "desktop/runtime/tests/browser-import-crypto.node-test.cjs",
