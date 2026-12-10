@@ -198,13 +198,14 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
   route("POST", "/api/v5/onboarding/notifications", ({ body }) => {
     const kind = typeof body.kind === "string" ? body.kind : ""
     // A brand-new account gets a scripted card in Main, as the backend
-    // writes it; everyone gets the receipt.
-    deliverSimulatorSetupCard(kind)
+    // writes it. `created` says whether this call wrote one, as the
+    // backend's does (false for a repeat; the simulator writes no turns).
+    const created = deliverSimulatorSetupCard(kind)
     return reply({
       kind,
       messageId: "sim-onboarding-notification",
       threadId: "main",
-      created: true,
+      created,
     })
   }),
 ]

@@ -88,6 +88,7 @@ export const SIMULATED_GMAIL_FIRST_PASS = [
 ].join("\n")
 
 let gmailReplyScheduled = false
+let gmailReplyTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
  * Queue Ditto's reply to the first Gmail connection of a brand-new account.
@@ -96,7 +97,8 @@ let gmailReplyScheduled = false
 export function scheduleSimulatorAppConnectedReply(slug: string): void {
   if (slug !== "gmail" || !isNewUserScenario() || gmailReplyScheduled) return
   gmailReplyScheduled = true
-  setTimeout(() => {
+  gmailReplyTimer = setTimeout(() => {
+    gmailReplyTimer = undefined
     const memory = addSimulatorPartsConversation(
       "main",
       [{ type: "text", content: `Connected Gmail · ${SIMULATOR_EMAIL}` }],
@@ -109,5 +111,8 @@ export function scheduleSimulatorAppConnectedReply(slug: string): void {
 /** Test-only: forget what was delivered. */
 export function resetSimulatorFirstSessionSetup(): void {
   delivered.clear()
+  // A reply still waiting on its inbox pass belongs to the account being reset.
+  if (gmailReplyTimer !== undefined) clearTimeout(gmailReplyTimer)
+  gmailReplyTimer = undefined
   gmailReplyScheduled = false
 }

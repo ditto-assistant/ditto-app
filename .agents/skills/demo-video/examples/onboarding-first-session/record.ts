@@ -39,6 +39,8 @@ await ctx.addInitScript(() => {
 })
 // The connect tiles load Composio's app icon from the API host, which the
 // recorder never reaches; serve the app's own bundled Google marks instead.
+// Repository-root paths, resolved from this script so any working directory works.
+const REPO = resolve(import.meta.dir, "../../../../..")
 const ICONS: Record<string, string> = {
   gmail: "src/components/apps/google-icons/gmail.svg",
   googlecalendar: "src/components/apps/google-icons/google-calendar.svg",
@@ -47,7 +49,7 @@ await ctx.route(/\/api\/v2\/composio\/apps\/([^/]+)\/icon/, (route) => {
   const slug = decodeURIComponent(route.request().url().match(/\/apps\/([^/]+)\/icon/)?.[1] ?? "")
   const file = ICONS[slug]
   if (!file) return route.abort()
-  return route.fulfill({ contentType: "image/svg+xml", body: readFileSync(resolve(file)) })
+  return route.fulfill({ contentType: "image/svg+xml", body: readFileSync(resolve(REPO, file)) })
 })
 const ditto = await newPage(ctx, errors, "ditto")
 // The Gmail sign-in opens a pop-out, never on camera (only this page is
