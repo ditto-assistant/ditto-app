@@ -6884,6 +6884,18 @@ describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-
       undefined,
     ],
     [
+      // At the Code Mode output cap the envelope is over the inline limit
+      // and used to fall to a raw "Large tool result" dump.
+      "run_code envelope with browser at the output cap",
+      "run_code",
+      envelope({
+        browser: session(),
+        console: `${CONSOLE}\n${"x".repeat(64 * 1024)}`,
+        return: "ok",
+      }),
+      undefined,
+    ],
+    [
       "run_code envelope with browser in return only",
       "run_code",
       envelope({ return: { first: session() } }),
@@ -6898,7 +6910,11 @@ describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-
     [
       "double-encoded run_code envelope",
       "run_code",
-      JSON.stringify(envelope({ browser: session(), return: "ok" })),
+      // A string field holding the envelope, so the stored output is the
+      // envelope serialized twice.
+      JSON.stringify(
+        JSON.stringify(envelope({ browser: session(), return: "ok" }))
+      ),
       undefined,
     ],
     [
@@ -6942,12 +6958,21 @@ describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-
         ))
         const text = container.textContent ?? ""
         const html = container.innerHTML
+        if (withText) {
+          expect(text).toContain("Here is what I found.")
+        }
         expect(text).not.toContain(TICKET)
         expect(html).not.toContain(TICKET)
         expect(text).not.toContain(SESSION_ID)
         expect(text).not.toContain(CONSOLE)
         expect(text).not.toContain("/results/")
         expect(text).not.toContain('"viewUrl"')
+        // Collapsed disclosures hide their text from textContent, so assert
+        // the raw-output controls themselves are absent too.
+        expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
+        expect(screen.queryByRole("button", { name: /Tool result/ })).toBeNull()
+        expect(screen.queryByText(/Large tool result/)).toBeNull()
+        expect(screen.queryByText("Show full result")).toBeNull()
       })
     }
   }
