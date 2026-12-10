@@ -937,6 +937,25 @@ async function readProbe(page: Page): Promise<ProbeSnapshot> {
   )
 }
 
+/**
+ * Waits until the post-paint probe has sampled `count` more frames. A fixed
+ * sleep let WebKit on a GPU-less box paint 0-1 frames around an injection,
+ * so a positive control missed the jump or blur it had just caused.
+ */
+async function waitProbeFrames(page: Page, count = 2): Promise<void> {
+  const start = (await readProbe(page)).frames
+  await page.waitForFunction(
+    (target) =>
+      (
+        window as unknown as {
+          __matrixProbe: { snapshot: () => { frames: number } }
+        }
+      ).__matrixProbe.snapshot().frames >= target,
+    start + count,
+    { timeout: 5000 }
+  )
+}
+
 async function readSample(page: Page): Promise<FrameSample> {
   return page.evaluate(() =>
     (
@@ -1206,12 +1225,12 @@ async function runPositiveControls(
 
     // PC1: Programmatic scrollTop = -max on column-reverse main scroller
     await resetProbe(page, { armed: true, watchFocus: false })
-    await page.waitForTimeout(100)
+    await waitProbeFrames(page)
     await page.evaluate(function injectMainScrollTopToTop() {
       const el = document.querySelector<HTMLElement>(".messages-scroll-view")!
       el.scrollTop = -(el.scrollHeight - el.clientHeight)
     })
-    await page.waitForTimeout(160)
+    await waitProbeFrames(page)
     const s1 = await readProbe(page)
     const j1 = s1.flagged.find((f) => f.kind === "JUMP_TO_TOP")
     const pc1 =
@@ -1229,14 +1248,14 @@ async function runPositiveControls(
 
     // PC2: scrollIntoView on oldest message row
     await resetProbe(page, { armed: true, watchFocus: false })
-    await page.waitForTimeout(100)
+    await waitProbeFrames(page)
     await page.evaluate(function injectOldestScrollIntoView() {
       const oldest = document.querySelector<HTMLElement>(
         ".messages-scroll-view .message-pair[data-message-id]"
       )!
       oldest.scrollIntoView({ block: "start" })
     })
-    await page.waitForTimeout(160)
+    await waitProbeFrames(page)
     const s2 = await readProbe(page)
     const j2 = s2.flagged.find((f) => f.kind === "JUMP_TO_TOP")
     const pc2 =
@@ -1267,7 +1286,7 @@ async function runPositiveControls(
       { timeout: 3000 }
     )
     await resetProbe(page, { armed: true, watchFocus: true })
-    await page.waitForTimeout(100)
+    await waitProbeFrames(page)
     await page.evaluate(function injectDetachAndBlur() {
       const list = document.querySelector<HTMLElement>(".messages-list")!
       const parent = list.parentElement!
@@ -1275,7 +1294,7 @@ async function runPositiveControls(
       queueMicrotask(() => parent.appendChild(list))
       ;(document.activeElement as HTMLElement | null)?.blur?.()
     })
-    await page.waitForTimeout(160)
+    await waitProbeFrames(page)
     const s3 = await readProbe(page)
     const pc3 =
       s3.mutations.some(
