@@ -5173,6 +5173,29 @@ describe("ConnectorChatSurface touch gestures", () => {
     expect(firstAction).toBe(reactionCount)
   })
 
+  // FB-132 / DITTO-3784: only the emoji scroll. A "More" inside the
+  // hidden-scrollbar list sat past its clipped edge on every phone (eight 44px
+  // quick reactions overflow the menu), so it could not be seen or tapped. The
+  // geometry itself is asserted in scripts/tests/simulator-mobile-menus-layout.ts.
+  it("keeps More outside the scrolling emoji list in the tap menu", async () => {
+    mocks.messages = [touchable]
+    render(() => <ConnectorChatSurface session={session()} />)
+    tap(rowFor("500"), 120, 140)
+    await afterDoubleTapWindow()
+
+    const menu = await screen.findByTestId("message-menu")
+    const bar = menu.querySelector(".connector-menu-reactions")!
+    const list = bar.querySelector(".connector-menu-reactions-list")
+    const more = bar.querySelector(".connector-menu-reactions-more")
+    expect(list).toBeTruthy()
+    expect(more).toBeTruthy()
+    expect(list!.contains(more)).toBe(false)
+    expect(more!.parentElement).toBe(bar)
+    const emoji = bar.querySelectorAll('button[aria-label^="React with"]')
+    expect(emoji.length).toBeGreaterThan(0)
+    for (const button of emoji) expect(list!.contains(button)).toBe(true)
+  })
+
   /**
    * The menu is deferred by the double-tap window, and the transcript moves
    * inside that gap on every inbound message while the reader is pinned —
