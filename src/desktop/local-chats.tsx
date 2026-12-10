@@ -79,6 +79,8 @@ import {
   resolveProviderPrivacyMode,
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
+import MachineConnectorAccess from "./MachineConnectorAccess"
+import { isMachineConnectorService } from "./machineConnectors"
 import { useFeature } from "@/hooks/useFeatures"
 import { setPendingMessagingRoute } from "@/lib/appPageRoutes"
 import { toast } from "@/lib/toast"
@@ -4526,12 +4528,27 @@ function LocalChatSurfaceInner(props: {
                 </p>
               </div>
             </Show>
+            <Show
+              when={(() => {
+                const current = service()
+                return isMachineConnectorService(current) ? current : null
+              })()}
+            >
+              {(machineService) => (
+                <MachineConnectorAccess
+                  service={machineService()}
+                  serviceName={localServiceName(service())}
+                  status={state()?.status}
+                />
+              )}
+            </Show>
             <div class="ditto-local-setup-actions">
               <Show
                 when={
                   service() !== "imessage" &&
                   service() !== "slack" &&
                   !state()?.status?.connected &&
+                  !state()?.status?.grantRequired &&
                   state()?.status?.configured !== false
                 }
               >
@@ -4565,6 +4582,7 @@ function LocalChatSurfaceInner(props: {
                 when={
                   service() === "googlemessages" &&
                   !state()?.status?.connected &&
+                  !state()?.status?.grantRequired &&
                   state()?.status?.configured !== false &&
                   !busy()
                 }

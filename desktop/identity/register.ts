@@ -144,6 +144,7 @@ export function registerDesktopIdentity(options: {
   shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
   onAccountActivated?: (uid: string) => Promise<void> | void
   onAccountSignedOut?: (uid: string) => Promise<void> | void
+  onAccountForgotten?: (uid: string) => Promise<void> | void
   setSessionPersistenceEnabled?: (
     enabled: boolean,
     activeUid: string | null
@@ -303,6 +304,7 @@ export function registerDesktopIdentity(options: {
       shouldSkipInitialAccountSwitch: options.shouldSkipInitialAccountSwitch,
       onAccountActivated: options.onAccountActivated,
       onAccountSignedOut: options.onAccountSignedOut,
+      onAccountForgotten: options.onAccountForgotten,
       setSessionPersistenceEnabled: options.setSessionPersistenceEnabled,
     })
     if (latestComputerUseCapabilities) {

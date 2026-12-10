@@ -97,6 +97,84 @@ Ditto account:
      corrupt JSON, symlink check failure, or filesystem write error), existing
      credentials on disk are never deleted or truncated.
 
+## Account switches and machine-level chat connectors
+
+### What an account switch does today (flag off)
+
+Traced in code on 2026-12-10 (ditto-app `feea76769`). Confirmed by reading the
+code and covered by the negative-control test in
+`desktop/accountSwitchConnectors.test.ts`; not reproduced on a signed release
+build with real Discord and Google Messages accounts.
+
+| Connector       | Session storage                                     | What the switch does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Messages | `local-channels/googlemessages-vault.json`          | **Signed out.** Every in-session change of active account (`DesktopIdentity.setActiveAccount`) calls `onAccountSwitch`, which logs Google Messages out, clears the vault if logout fails, and stops the sidecar. Signing any one account out (`desktop:clear-auth-session`, called even when other accounts stay signed in) does the same. With `desktop_preserve_sessions_on_update` on, the vault is also stamped with the active account's hash, so a different account reads it as `owner_mismatch` even if it were not signed out. |
+| Discord         | `local-channels/discord-sessions.enc` + OS Keychain | **Session kept, access moves.** Nothing clears it, but the cloud relay (`DesktopChannelRelayController` → one `ChannelRelay`) is single-account: the switch closes the previous account's relay and opens one for the new account. The previous account's cloud agents lose Discord at once, the new account gains it without being asked, and the previous account's cloud sync (driven by the active renderer) stops. Inferred to be what "Discord stops working" means; not reproduced live.                                         |
+| Telegram        | OS Keychain                                         | Same as Discord for the local session (kept). It has no cloud relay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+Ruled out: the `desktop_multi_account_chat` effect that runs during a switch
+(`channelSetMultiAccount(false)` while the next account's flags load) only
+blocks adding a second Discord account; it signs nothing out.
+
+### Machine-level connectors (`desktop_machine_chat_connectors`)
+
+Ships OFF globally with zero overrides (backend migration
+`20261211050000_desktop_machine_chat_connectors_flag.sql`). When on, Discord,
+Google Messages and Telegram sessions belong to the computer and Ditto
+accounts use them through grants:
+
+- **Grants.** `<userData>/machine-connector-grants.json`
+  (`desktop/machineConnectorGrants.ts`; `0o600`, temp-file rename, symlinks
+  refused) records, per connector, which accounts may use it, keyed by the
+  same one-way account hash as `desktop-session-persistence.json`. No raw uid,
+  token or connector credential is written. One connector can be granted to
+  several accounts. The file also records the last flag value the renderer
+  reported, so a cold start enforces the same mode before
+  `/api/v5/features` answers.
+- **Switching** changes which grants apply and nothing else: `onAccountSwitch`
+  no longer logs Google Messages out, and Google Messages sessions are not
+  stamped with or checked against the active account. Plaid, X and Instagram
+  vaults keep their account-scoped behavior.
+- **Signing an account out** of this computer revokes that account's grants
+  and closes its relay; the computer keeps the sessions for other accounts.
+  To remove a session from the computer, disconnect it in the connector's own
+  settings.
+- **Enforcement** happens in the desktop shell on every use: local IPC
+  (`ChannelRuntime.callAs` with the active account), cloud sync
+  (`desktop:chat-sync`), and the cloud relay, which now keeps one link per
+  signed-in account that holds a grant. Each relay advertises only that
+  account's granted connectors and refuses the rest. An ungranted active
+  account sees a redacted status (`grantRequired: true`, no account details),
+  may sign a connector in only when the computer holds no session for it (it
+  is granted on completion), and receives no message events for it.
+- **Limitation: cloud sync runs for the active account only.** The renderer
+  drives `desktop:chat-sync` for whichever account is active, as before, so a
+  granted account that is not active keeps live relay access (its agents can
+  read and send) but its background cloud sync pauses until it is active
+  again.
+- **Revoking takes effect at once.** The grant is re-checked when a relay
+  request arrives and again before a read's result is sent, so a revoke
+  during an in-flight read withholds what it read. Writes that already ran
+  report their receipt. Grants live in memory as the source of truth, so a
+  revoke holds even if writing the file fails.
+- **Migration.** A session that predates the flag is granted once, to the
+  first account that uses it while it is connected. After any grant or
+  revoke, only explicit grants count, so revoking every account cannot be
+  undone by simply opening the connector.
+- **UI.** The connector's setup panel lists the Ditto accounts signed in on
+  this computer with a checkbox each, and an ungranted account sees "Share
+  with this account" instead of a sign-in button.
+- **Updates.** Grants and sessions live under `userData`, which survives
+  updates, and no account activation can clear or re-bind a machine session,
+  so this mode keeps sign-ins across Ditto Desktop updates regardless of which
+  account restores first. It complements `desktop_preserve_sessions_on_update`
+  (same-account preservation, vault migration, reconnect detection) rather
+  than replacing it.
+
+Threat model: grants decide which Ditto accounts, and the cloud agents acting
+for them, can use a connector. They are not a barrier against the person at
+the keyboard, who already controls the OS keychain that holds the sessions.
+
 ## Per-app invalid-session detection and reconnect UX
 
 If an update, keychain change, or remote unpairing invalidates a saved local

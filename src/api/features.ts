@@ -214,6 +214,14 @@ export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
 export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
   "desktop_preserve_sessions_on_update"
 
+// Machine-level chat connectors: Discord, Google Messages and Telegram
+// sessions on Ditto Desktop belong to the computer, and Ditto accounts use
+// them through per-account grants that can be revoked at once. Switching the
+// active account changes which grants apply instead of signing connectors out.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_DESKTOP_MACHINE_CHAT_CONNECTORS =
+  "desktop_machine_chat_connectors"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.

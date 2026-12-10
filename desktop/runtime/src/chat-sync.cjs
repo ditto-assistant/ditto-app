@@ -368,6 +368,18 @@ class DesktopChatSync {
     this.now = typeof options.now === "function" ? options.now : () => Date.now();
     this.preparing = null;
     this.providerStatusBackoffUntil = new Map();
+    // Machine-level connectors: a Ditto account syncs a provider to the cloud
+    // only while it holds a grant for it. Default allows (legacy behavior).
+    this.canUseProvider =
+      typeof options.canUseProvider === "function" ? options.canUseProvider : () => true;
+  }
+
+  providerAllowed(uid, provider) {
+    try {
+      return this.canUseProvider(uid, provider) === true;
+    } catch {
+      return false;
+    }
   }
 
   get discordStatusBackoffUntil() {
@@ -744,8 +756,12 @@ class DesktopChatSync {
   }
 
   async prepareOne(uid) {
-    const discordProbe = await this.ensureAccountSyncSources(uid, "discord");
-    const gmProbe = await this.ensureAccountSyncSources(uid, "googlemessages");
+    const discordProbe = this.providerAllowed(uid, "discord")
+      ? await this.ensureAccountSyncSources(uid, "discord")
+      : { status: null };
+    const gmProbe = this.providerAllowed(uid, "googlemessages")
+      ? await this.ensureAccountSyncSources(uid, "googlemessages")
+      : { status: null };
     const probeStatuses = {
       discord: discordProbe.status,
       googlemessages: gmProbe.status,
@@ -753,6 +769,9 @@ class DesktopChatSync {
     const nowMs = this.now();
     const sources = this.all(uid).sort((a, b) => (a.lastAttempt || 0) - (b.lastAttempt || 0));
     for (let source of sources) {
+      // A revoked grant stops cloud sync for that account on the next tick;
+      // the source and its consent stay recorded for when access returns.
+      if (!this.providerAllowed(uid, source.provider)) continue;
       try {
         const active = sourceIsActive(source);
         if (!active) {
