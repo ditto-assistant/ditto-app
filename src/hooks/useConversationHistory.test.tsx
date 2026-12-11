@@ -4648,6 +4648,39 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("ends a remote turn whose start and done arrive in one task", async () => {
+    // A reconnect replays a turn that ran while the socket was parked (the
+    // window hidden behind the X sign-in browser) as one burst: stream.start
+    // through stream.done with no flush between them when no composer is
+    // mounted to flush on prompt.status. stream.done must still find and
+    // clear the slot, or the chat shows "Ditto is typing..." and Stop forever.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-burst", turnID: "turn-burst" }
+    get().startRemoteStream("main", "queued digest", "", identity)
+    get().appendRemoteStream("main", "Hello", "", identity)
+    get().finishRemoteStream("main", undefined, "", identity)
+    flush()
+
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().streamingAssistant()).toBeFalsy()
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
+  it("matches a turn.completed to a start replayed in the same task", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-burst-2", turnID: "turn-burst-2" }
+    get().startRemoteStream("main", "queued digest", "", identity)
+    get().appendRemoteStream("main", "Hello", "", identity)
+    get().confirmRemoteStreamCompletion("main", "", identity)
+    flush()
+
+    // The slot was found and handed to completion, not left streaming
+    // untouched behind an uncommitted write.
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
   it("finalizes from stream frames held behind a pending read", async () => {
     // DITTO-2041: on a reconnect the replayed frames land while another read
     // is pending. A view that reads the live reply beside that read holds the

@@ -13,6 +13,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   latest,
   onCleanup,
   snapshot,
@@ -5470,6 +5471,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     errorMessage = ""
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
+    // A reconnect can replay a whole turn in one task (stream.start through
+    // stream.done) with nothing in between to commit the start's slot write.
+    // Commit it first, or this terminal misses the slot and the write lands
+    // after it: the turn then streams forever (Stop, "Ditto is typing...").
+    flush()
     // The latest frames, not the last committed ones: a pending read can hold
     // the slot's writes back from plain reads (DITTO-2041).
     const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
@@ -5667,6 +5673,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     clearRunningCommandTurn(sessionId, graphID, identity.turnID)
 
+    // Same one-task replay as finishRemoteStream: commit the start's slot
+    // write before matching against it.
+    flush()
     const key = getConversationStreamKey(sessionId, graphID)
     // One latest snapshot for the match, identity and pair ID: a pending read
     // can hold the slot's writes back from plain reads (DITTO-2041).
