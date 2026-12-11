@@ -40,6 +40,12 @@ export interface StoredRecording {
   state: "recording" | "stopped"
   /** The capture ran past the cap and the end of the recording was dropped. */
   truncated?: boolean
+  /**
+   * Set once the capturing tab actually holds this recording's Web Lock. Only
+   * then does "no lock held" prove the tab is gone; before it (the request is
+   * pending or was refused) the quiet-window test applies instead.
+   */
+  locked?: boolean
 }
 
 interface StoredChunk {
@@ -82,8 +88,27 @@ function holdLiveLock(id: string): void {
   })
   liveLocks.set(id, release)
   void locks
-    .request(LOCK_PREFIX + id, { mode: "exclusive" }, () => held)
+    .request(LOCK_PREFIX + id, { mode: "exclusive" }, () => {
+      void markLocked(id)
+      return held
+    })
     .catch(() => {})
+}
+
+async function markLocked(id: string): Promise<void> {
+  try {
+    await run<void>("readwrite", (recordings) => {
+      const get = recordings.get(id)
+      get.onsuccess = () => {
+        const record = get.result as StoredRecording | undefined
+        if (record && record.state === "recording") {
+          recordings.put({ ...record, locked: true })
+        }
+      }
+    })
+  } catch {
+    // Unmarked, the record falls back to the quiet-window test.
+  }
 }
 
 function releaseLiveLock(id: string): void {
@@ -469,13 +494,17 @@ export async function listRecordings(
             deleteChunks(chunks, record.id)
             continue
           }
-          const stillLive = live
+          // The lock answers only for a record whose tab marked it as held;
+          // otherwise (lock pending, refused, or no Web Locks) a recording
+          // counts as live until it has been quiet for LIVE_WINDOW_MS.
+          const lockKnown = live !== null && record.locked === true
+          const stillLive = lockKnown
             ? live.has(record.id)
             : record.state === "recording" &&
               now - record.updatedAt < LIVE_WINDOW_MS
           if (stillLive) {
             // Being captured in another tab: look again later.
-            const at = live
+            const at = lockKnown
               ? now + LIVE_WINDOW_MS
               : record.updatedAt + LIVE_WINDOW_MS
             recheckAt = recheckAt === null ? at : Math.min(recheckAt, at)

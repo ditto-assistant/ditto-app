@@ -241,6 +241,26 @@ describe("recordingStore", () => {
       expect(stopped.recordings.map((r) => r.id)).toEqual([id])
     })
 
+    it("uses the quiet window while a lock is not yet held or was refused", async () => {
+      // A lock manager that never grants (pending) or refuses the request.
+      Object.defineProperty(globalThis.navigator, "locks", {
+        configurable: true,
+        value: {
+          request: () => Promise.reject(new Error("refused")),
+          query: async () => ({ held: [], pending: [] }),
+        },
+      })
+      const id = await createRecording("uid-a", 16000, T0)
+      await appendChunk(id!, 0, pcm(10, 1), T0)
+      // Still being written: hidden, not taken for a crashed tab's copy.
+      const early = await listRecordings("uid-a", { now: T0 + 1_000 })
+      expect(early.recordings).toEqual([])
+      expect(await getRecording(id!)).not.toBeNull()
+      // Quiet past the window: offered, as without Web Locks.
+      const later = await listRecordings("uid-a", { now: T0 + 30_000 })
+      expect(later.recordings.map((r) => r.id)).toEqual([id])
+    })
+
     it("offers a crashed tab's recording at once, without waiting out the window", async () => {
       const id = await createRecording("uid-a", 16000, T0)
       await appendChunk(id!, 0, pcm(10, 1), T0)
