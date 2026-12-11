@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useBrowserLogins, useSecretsKeyring } from "@/hooks/useSecrets"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { useCardOutcome } from "./cardOutcome"
 
@@ -97,6 +97,10 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
   // the host (the backend's default when the model passed none).
   const describedAs = () =>
     props.card.service === props.card.host ? undefined : props.card.service
+  // The backend found the name does not name the site (as opposed to an
+  // older backend that sent no site, where the card cannot tell).
+  const knownMismatch = () =>
+    props.card.service_mismatch && props.card.site !== undefined
   const keyring = useSecretsKeyring()
   const logins = useBrowserLogins()
   // Repeatable: "Save another account" saves a second login from this card,
@@ -154,8 +158,13 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
             class="text-sm font-medium break-words"
             data-testid="login-card-heading"
           >
-            <T>Save a login for</T>{" "}
-            <strong class="font-mono font-semibold">{site()}</strong>
+            {/* One translatable sentence, so a locale can move the site. */}
+            <T>
+              Save a login for{" "}
+              <strong class="font-mono font-semibold">
+                <Var>{site()}</Var>
+              </strong>
+            </T>
           </h3>
           <Show when={!mismatch() && describedAs()}>
             {(service) => (
@@ -202,12 +211,19 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
               )}
             >
               {(service) =>
-                t(
-                  msg(
-                    "Ditto called this “{{service}}”, but the website is {{site}}. Only save a login here if {{site}} is the site you sign in to."
-                  ),
-                  { service: service(), site: site() }
-                )
+                knownMismatch()
+                  ? t(
+                      msg(
+                        "Ditto called this “{{service}}”, but the website is {{site}}. Only save a login here if {{site}} is the site you sign in to."
+                      ),
+                      { service: service(), site: site() }
+                    )
+                  : t(
+                      msg(
+                        "Ditto called this “{{service}}”, and this card can't confirm that name belongs to {{site}}. Only save a login here if {{site}} is the site you sign in to."
+                      ),
+                      { service: service(), site: site() }
+                    )
               }
             </Show>
           </p>

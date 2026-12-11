@@ -199,8 +199,10 @@ describe("LoginSecretCard", () => {
     expect(screen.getByTestId("login-card-heading").textContent).toBe(
       "Save a login for accounts-google-verify.com"
     )
-    expect(screen.getByTestId("login-card-mismatch").textContent).toContain(
-      "“Google”"
+    // Without a site the card cannot claim a mismatch, only that it cannot
+    // confirm the name.
+    expect(screen.getByTestId("login-card-mismatch").textContent).toBe(
+      "Ditto called this “Google”, and this card can't confirm that name belongs to accounts-google-verify.com. Only save a login here if accounts-google-verify.com is the site you sign in to."
     )
   })
 
