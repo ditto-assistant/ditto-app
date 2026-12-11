@@ -4648,6 +4648,39 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("ends a remote turn whose start and done arrive in one task", async () => {
+    // A reconnect replays a turn that ran while the socket was parked (the
+    // window hidden behind the X sign-in browser) as one burst: stream.start
+    // through stream.done with no flush between them when no composer is
+    // mounted to flush on prompt.status. stream.done must still find and
+    // clear the slot, or the chat shows "Ditto is typing..." and Stop forever.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-burst", turnID: "turn-burst" }
+    get().startRemoteStream("main", "queued digest", "", identity)
+    get().appendRemoteStream("main", "Hello", "", identity)
+    get().finishRemoteStream("main", undefined, "", identity)
+    flush()
+
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().streamingAssistant()).toBeFalsy()
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
+  it("matches a turn.completed to a start replayed in the same task", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-burst-2", turnID: "turn-burst-2" }
+    get().startRemoteStream("main", "queued digest", "", identity)
+    get().appendRemoteStream("main", "Hello", "", identity)
+    get().confirmRemoteStreamCompletion("main", "", identity)
+    flush()
+
+    // The slot was found and handed to completion, not left streaming
+    // untouched behind an uncommitted write.
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
   it("finalizes from stream frames held behind a pending read", async () => {
     // DITTO-2041: on a reconnect the replayed frames land while another read
     // is pending. A view that reads the live reply beside that read holds the
@@ -7734,6 +7767,114 @@ describe("concurrent turns in one thread", () => {
     get().finishRemoteStream("main", "other-pair", "", otherDevice)
     flush()
     expect(textOf(get, "other-pair")).toBe("First part. Second part.")
+  })
+
+  // FB-135: a connector card streamed after a concurrent turn took the live
+  // slot was dropped, so the finished reply showed its text without the card
+  // until a later refetch.
+  it("keeps drawing a turn's tool calls and cards after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "Connect Canva", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Away digest", "", newer)
+    flush()
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-turn"
+    )
+
+    const card = JSON.stringify({
+      kind: "connector_panel",
+      showConnectActions: true,
+      apps: [],
+    })
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "panel-call",
+        name: "present_connector_panel",
+        arguments: '{"app_ids":',
+      },
+      "",
+      otherDevice
+    )
+    get().addRemoteToolCallProgress(
+      "main",
+      { id: "panel-call", name: "", arguments: '["composio:canva"]}' },
+      "",
+      otherDevice
+    )
+    get().addRemoteToolCallCompleted(
+      "main",
+      { id: "panel-call", name: "present_connector_panel" },
+      "",
+      otherDevice
+    )
+    get().addRemoteToolResult(
+      "main",
+      { id: "panel-call", output: card },
+      "",
+      otherDevice
+    )
+    get().appendRemoteStream("main", "Tap Connect.", "", otherDevice)
+    flush()
+
+    const expected = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "panel-call",
+          name: "present_connector_panel",
+          args: '{"app_ids":["composio:canva"]}',
+          rawArguments: undefined,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "panel-call", output: card },
+      },
+      { type: "text", content: "Tap Connect." },
+    ]
+    const outputOf = (id: string) =>
+      get()
+        .messages()
+        .find((message) => message.id === id)?.output
+    expect(outputOf("remote-other-turn")).toEqual(expected)
+    // None of it leaks into the turn that holds the live slot.
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
+    // The saved pair keeps the card until the authoritative refetch.
+    get().finishRemoteStream("main", "other-pair", "", otherDevice)
+    flush()
+    expect(outputOf("other-pair")).toEqual(expected)
+  })
+
+  it("keeps drawing a turn's reasoning after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "First", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Second", "", newer)
+    flush()
+    get().appendRemoteReasoning("main", "Thinking ", "", otherDevice)
+    get().appendRemoteReasoning("main", "it through.", "", otherDevice)
+    get().completeRemoteReasoning("main", "", otherDevice)
+    flush()
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === "remote-other-turn")?.output
+    ).toEqual([
+      {
+        type: "reasoning",
+        content: "Thinking it through.",
+        isStreaming: false,
+      },
+    ])
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
   })
 
   it("ignores text for a stream it never saw", async () => {

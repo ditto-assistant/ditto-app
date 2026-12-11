@@ -2,8 +2,11 @@ import { AlertCircle, RefreshCw } from "lucide-solid"
 import {
   type Component,
   createEffect,
+  createSignal,
   Errored,
+  onCleanup,
   onSettled,
+  Show,
   untrack,
 } from "solid-js"
 import {
@@ -101,13 +104,81 @@ export function OptionalLazyBoundary(props: {
   )
 }
 
+/**
+ * Solid throws "Stale read from <Show>." when a branch's narrowed value is read
+ * after its condition already turned false: a query or effect inside a closing
+ * branch noticing late. The branch is gone by the time the error lands, so
+ * drawing the conversation again is the whole fix. Following a link to a
+ * missing chat did this to Main Ditto, which then stayed on "Something went
+ * wrong" until a reload (DITTO-3828).
+ */
+export function isStaleBranchRead(error: Error): boolean {
+  return /^Stale read from <\w+>\.$/.test(error.message)
+}
+
+// One silent retry per boundary per window: a stale read that keeps coming
+// back is a real fault, and gets the error screen instead of a render loop.
+// Each boundary keeps its own window, so a redraw in one feed never uses up
+// another's retry.
+const STALE_READ_RETRY_WINDOW_MS = 5_000
+
+interface StaleReadRetry {
+  lastAt: number
+}
+
 const ChatFeedFallback: Component<{
   error: Error
   reset: () => void
   resetKey?: string
+  /** Set once a silent redraw has already been tried for this error. */
+  redrawn?: boolean
+  /** The owning boundary's retry window. */
+  staleRetry: StaleReadRetry
 }> = (props) => {
   const error = untrack(() => props.error)
   const outdated = isOutdatedChunkError(error)
+  const staleRetry = untrack(() => props.staleRetry)
+  if (
+    !untrack(() => props.redrawn) &&
+    !outdated &&
+    isStaleBranchRead(error) &&
+    Date.now() - staleRetry.lastAt > STALE_READ_RETRY_WINDOW_MS
+  ) {
+    staleRetry.lastAt = Date.now()
+    console.warn("[ChatFeedErrorBoundary] redrawing after a stale read", error)
+    track("error", {
+      component: "ChatFeed",
+      context: "stale_read_retry",
+      error_type: analyticsErrorType(error),
+    })
+    // A redraw that works unmounts this fallback. One that throws the same
+    // error again leaves it mounted (the boundary's error value is unchanged),
+    // so still being here after the redraw means it is time for the screen.
+    const [recurred, setRecurred] = createSignal(false)
+    let disposed = false
+    let check: ReturnType<typeof setTimeout> | undefined
+    onCleanup(() => {
+      disposed = true
+      clearTimeout(check)
+    })
+    onSettled(() => {
+      props.reset()
+      check = setTimeout(() => {
+        if (!disposed) setRecurred(true)
+      }, 0)
+    })
+    return (
+      <Show when={recurred()}>
+        <ChatFeedFallback
+          error={props.error}
+          reset={props.reset}
+          resetKey={props.resetKey}
+          staleRetry={staleRetry}
+          redrawn
+        />
+      </Show>
+    )
+  }
   // Mark the build outdated synchronously before AppUpdatingScreen mounts so
   // recoverFromBrokenBuild and UpdateNotification see the outdated state.
   if (outdated) handleLazyLoadError(error)
@@ -216,6 +287,7 @@ const ChatFeedFallback: Component<{
 export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
   props
 ) => {
+  const staleRetry: StaleReadRetry = { lastAt: Number.NEGATIVE_INFINITY }
   return (
     <Errored
       fallback={(error, reset) => (
@@ -223,6 +295,7 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
           error={normalizeError(error())}
           reset={reset}
           resetKey={props.resetKey}
+          staleRetry={staleRetry}
         />
       )}
     >

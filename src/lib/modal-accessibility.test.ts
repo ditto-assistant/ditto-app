@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateModalFocusTrap,
+  getModalReturnFocusDefault,
   lockAppRootForModal,
   restoreFocusAfterModalClose,
 } from "./modal-accessibility"
@@ -175,6 +176,66 @@ describe("modal-accessibility", () => {
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(menuButton)
+  })
+
+  it("falls back to the first visible default target when the opener unmounted", async () => {
+    // DITTO-3830: the phone app menu closes as its New agent dialog opens,
+    // so the opener is gone by the time the dialog closes.
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const hiddenDefault = document.createElement("button")
+    hiddenDefault.dataset.modalReturnFocusDefault = "true"
+    const menuButton = document.createElement("button")
+    menuButton.dataset.modalReturnFocusDefault = "true"
+    const menu = document.createElement("nav")
+    const opener = document.createElement("button")
+    menu.appendChild(opener)
+    appRoot.append(hiddenDefault, menuButton, menu)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+    const modalElement = document.createElement("div")
+    modalElement.dataset.modalRoot = "true"
+    modalElement.tabIndex = -1
+    modalRoot.appendChild(modalElement)
+
+    setVisibleRect(menuButton)
+    setVisibleRect(opener)
+    setVisibleRect(modalElement)
+    opener.focus()
+
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement,
+      onClose: vi.fn(),
+    })
+    await Promise.resolve()
+    menu.remove()
+    releaseFocusTrap()
+    modalRoot.remove()
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(menuButton)
+  })
+
+  it("picks the visible default target, then a laid-out one while the background is inert", () => {
+    const hidden = document.createElement("button")
+    hidden.dataset.modalReturnFocusDefault = "true"
+    const shown = document.createElement("button")
+    shown.dataset.modalReturnFocusDefault = "true"
+    const appRoot = document.createElement("div")
+    appRoot.append(hidden, shown)
+    document.body.appendChild(appRoot)
+    setVisibleRect(shown)
+
+    expect(getModalReturnFocusDefault()).toBe(shown)
+
+    appRoot.inert = true
+    expect(getModalReturnFocusDefault()).toBe(shown)
+
+    shown.remove()
+    expect(getModalReturnFocusDefault()).toBeNull()
   })
 
   it("defers focus restoration until the next task", () => {

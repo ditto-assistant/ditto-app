@@ -187,11 +187,6 @@ export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
   "composer_finished_stream_draft_guard"
 
-// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
-// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
-// closed while unresolved.
-export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
-
 // Google Search Console connector recovery flow: opens Desktop OAuth in the
 // system browser so OS passkey prompts work, and cancels/resets unfinished
 // pending attempts when closing the connector panel. Ships OFF globally;
@@ -324,6 +319,11 @@ export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
 // download fallback, and on-demand owner-scoped storage URL refresh
 // (backend#1886). Ships OFF globally; fails closed while unresolved.
 export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
+
+// Upload dictation audio in chunks while recording, so the backend already
+// holds the recording when the person stops (backend dictation sessions, 24 h
+// retention). Ships OFF globally; the device-local copy does not need it.
+export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

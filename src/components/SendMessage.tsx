@@ -186,6 +186,7 @@ import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
@@ -209,6 +210,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -1128,22 +1131,6 @@ export default function SendMessage(props: SendMessageProps) {
         <DropdownMenuLabel>
           <T>Chats in other Spaces</T>
         </DropdownMenuLabel>
-        <DropdownMenuItem
-          class="min-h-11"
-          onSelect={() =>
-            setChatAppRecallPreference({ mode: "all", providers: [] })
-          }
-        >
-          <T>Use all connected chats</T>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          class="min-h-11"
-          onSelect={() =>
-            setChatAppRecallPreference({ mode: "none", providers: [] })
-          }
-        >
-          <T>Don't use chats elsewhere</T>
-        </DropdownMenuItem>
         <Show
           when={chatApps().length > 0}
           fallback={
@@ -1152,6 +1139,23 @@ export default function SendMessage(props: SendMessageProps) {
             </DropdownMenuItem>
           }
         >
+          {/* "custom" (some chats picked below) leaves both modes unchecked;
+              the per-chat checkboxes show that selection. */}
+          <DropdownMenuRadioGroup
+            value={chatAppRecall().mode}
+            onChange={(mode) => {
+              if (mode === "all" || mode === "none") {
+                setChatAppRecallPreference({ mode, providers: [] })
+              }
+            }}
+          >
+            <DropdownMenuRadioItem class="min-h-11" value="all" closeOnSelect>
+              <T>Use all connected chats</T>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem class="min-h-11" value="none" closeOnSelect>
+              <T>Don't use chats elsewhere</T>
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <For each={chatApps()}>
             {(app) => (
@@ -1241,9 +1245,18 @@ export default function SendMessage(props: SendMessageProps) {
     "audio" | "dictation"
   >("audio")
   const [dictationBaseText, setDictationBaseText] = createSignal("")
+  // A recording an earlier visit left on this device, re-opened by the
+  // recovery notice instead of the microphone.
+  const [recoverRecordingId, setRecoverRecordingId] = createSignal<
+    string | undefined
+  >(undefined)
   const [dictationScope, setDictationScope] = createSignal<string | null>(null)
   const isLiveDictating = () =>
     isVoiceRecording() && voiceRecordingIntent() === "dictation"
+  // Live dictation that writes into the composer as it goes. A recovered
+  // recording does not: it appends its transcript when done, so edits made
+  // while it transcribes are kept.
+  const isLiveComposing = () => isLiveDictating() && !recoverRecordingId()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: ComposerTextElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -9578,6 +9591,21 @@ export default function SendMessage(props: SendMessageProps) {
     track("media", { action: "view", context: "dictation" })
     setDictationBaseText(composerText())
     setDictationScope(actionDraftScope())
+    setRecoverRecordingId(undefined)
+    setVoiceRecordingIntent("dictation")
+    setIsVoiceRecording(true)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onDictationStart(textAreaRef)
+    }
+  }
+
+  const recoverDictation = (recordingId: string) => {
+    if (isSimulator) return gate()
+    flushDictationWrapUp()
+    track("media", { action: "view", context: "dictation_recovery" })
+    setDictationBaseText(composerText())
+    setDictationScope(actionDraftScope())
+    setRecoverRecordingId(recordingId)
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
     if (composerScrollFollowEnabled()) {
@@ -11740,27 +11768,41 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 </>
 
+                <Show when={!isVoiceRecording()}>
+                  <DictationRecoveryNotice
+                    uid={authUser()?.uid}
+                    refreshKey={isVoiceRecording()}
+                    onRecover={recoverDictation}
+                  />
+                </Show>
                 <Show
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
                       dictation={voiceRecordingIntent() === "dictation"}
+                      recoverRecordingId={
+                        isLiveDictating() ? recoverRecordingId() : undefined
+                      }
+                      onRecoveryEnded={() => {
+                        setDictationBaseText(composerText())
+                        setRecoverRecordingId(undefined)
+                      }}
                       initialText={
-                        isLiveDictating() ? dictationBaseText() : undefined
+                        isLiveComposing() ? dictationBaseText() : undefined
                       }
                       audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
                       onLiveText={
-                        isLiveDictating() ? handleLiveDictationText : undefined
+                        isLiveComposing() ? handleLiveDictationText : undefined
                       }
                       onDictationComplete={
-                        isLiveDictating()
+                        isLiveComposing()
                           ? handleLiveDictationComplete
                           : undefined
                       }
                       onDictationSend={
-                        isLiveDictating() ? handleLiveDictationSend : undefined
+                        isLiveComposing() ? handleLiveDictationSend : undefined
                       }
                       sendDisabled={
                         isLiveDictating()
@@ -11774,13 +11816,14 @@ export default function SendMessage(props: SendMessageProps) {
                           : undefined
                       }
                       onRestoreText={
-                        isLiveDictating()
+                        isLiveComposing()
                           ? handleLiveDictationRestore
                           : undefined
                       }
                       onCancel={() => {
                         cancelDictationWrapUp()
                         setDictationScope(null)
+                        setRecoverRecordingId(undefined)
                         setIsVoiceRecording(false)
                       }}
                     />

@@ -13,6 +13,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   latest,
   onCleanup,
   snapshot,
@@ -4778,13 +4779,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Append a streamed DELTA token to a session's remote slot (mirrors
   // updateOptimisticResponse, but targets the given session, not the active one).
-  const appendRemoteStream = (
+  /**
+   * Applies one frame to a remote turn's output. When a concurrent turn has
+   * taken the session's live slot, the frame lands on this turn's retired
+   * snapshot instead, so every part it streams (text, tool calls and their
+   * results, cards) keeps drawing there rather than only its text (FB-79,
+   * FB-135). `live` is false on the retired snapshot.
+   */
+  const mutateRemoteOutput = (
     sessionId: string,
-    delta: string,
+    apply: (output: ContentV2[], live: boolean) => void,
     graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
-    if (!delta) return
     const key = getConversationStreamKey(sessionId, graphID)
     if (
       identity &&
@@ -4792,15 +4799,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         remoteStreamMatches(streamingStore.bySession[key], identity)
       )
     ) {
-      // A concurrent turn took this session's live slot and retired this one
-      // to a snapshot. Keep drawing its text there, rather than freezing it
-      // until its saved pair lands and then growing it all at once (FB-79).
       const retired = findRetiredRemoteStream(identity)
       if (!retired) return
+      // The snapshot's parts are shared with the cached row: copy before
+      // changing them. Frames only change a part's own fields and its tool
+      // call or response, so a copy that deep is enough.
       const output = (retired.snapshot.output ?? []).map((part) => ({
         ...part,
+        ...(part.toolCall ? { toolCall: { ...part.toolCall } } : {}),
+        ...(part.toolCallResponse
+          ? { toolCallResponse: { ...part.toolCallResponse } }
+          : {}),
       }))
-      appendTextOutput(output, delta)
+      apply(output, false)
       retired.snapshot = {
         ...retired.snapshot,
         ...(identity.respondingAgent
@@ -4819,8 +4830,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       sessionId,
       (state) => {
         if (!state.pendingMessageId) return
-        appendTextOutput(state.output, delta)
+        apply(state.output, true)
       },
+      graphID,
+      identity
+    )
+  }
+
+  const appendRemoteStream = (
+    sessionId: string,
+    delta: string,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    if (!delta) return
+    mutateRemoteOutput(
+      sessionId,
+      (output) => appendTextOutput(output, delta),
       graphID,
       identity
     )
@@ -4833,12 +4859,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     identity?: RemoteStreamIdentity
   ) => {
     if (!delta) return
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
-        appendReasoningOutput(state.output, delta)
-      },
+      (output) => appendReasoningOutput(output, delta),
       graphID,
       identity
     )
@@ -4866,12 +4889,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
-        completeReasoningOutput(state.output)
-      },
+      (output) => completeReasoningOutput(output),
       graphID,
       identity
     )
@@ -4955,13 +4975,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const delta = typeof record.arguments === "string" ? record.arguments : ""
     const streamKey = getConversationStreamKey(sessionId, graphID)
     let targetId = id
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
+      (output, live) => {
         if (!targetId) {
-          for (let i = state.output.length - 1; i >= 0; i--) {
-            const part = state.output[i]
+          for (let i = output.length - 1; i >= 0; i--) {
+            const part = output[i]
             if (part?.type === "tool_call" && part.toolCall?.id) {
               targetId = part.toolCall.id
               break
@@ -4969,7 +4988,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           }
         }
         if (!targetId) return
-        let item = state.output.find(
+        let item = output.find(
           (part) => part.type === "tool_call" && part.toolCall?.id === targetId
         )
         if (!item) {
@@ -4978,14 +4997,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             content: "",
             toolCall: { id: targetId, name, args: "", rawArguments: "" },
           }
-          state.output.push(item)
+          output.push(item)
         }
         if (!item.toolCall) return
         if (name) item.toolCall.name = name
         const current = item.toolCall.rawArguments ?? ""
         // These are ordered deltas, not snapshots. Repeated fragments are valid.
         if (delta) item.toolCall.rawArguments = current + delta
-        if (delta) {
+        if (delta && live) {
           setRemoteStreamingArgsForSession(streamKey, (existing) => {
             const next = new Map(existing)
             next.set(targetId, item.toolCall?.rawArguments ?? current)
@@ -5009,11 +5028,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const id = typeof record.id === "string" ? record.id : ""
     const name = typeof record.name === "string" ? record.name : ""
     if (!id) return
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
-        const toolItem = state.output.find(
+      (output) => {
+        const toolItem = output.find(
           (part) => part.type === "tool_call" && part.toolCall?.id === id
         )
         const toolCall = toolItem?.toolCall
@@ -5022,7 +5040,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           toolCall.rawArguments = undefined
         }
         if (name !== "create_image") return
-        const existing = state.output.find(
+        const existing = output.find(
           (part) =>
             part.type === "tool_result_image" &&
             part.toolCallResponse?.id === id
@@ -5038,7 +5056,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             // Keep the generic image title for malformed streamed arguments.
           }
         }
-        state.output.push({
+        output.push({
           type: "tool_result_image",
           content: "",
           toolCallResponse: { id, output: JSON.stringify({ title }) },
@@ -5070,11 +5088,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
     if (!id) return
     let matchedToolName: string | undefined = response.originToolName
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
-        const existing = state.output.find(
+      (output) => {
+        const existing = output.find(
           (part) =>
             part.toolCallResponse?.id === id && part.type.includes("result")
         )
@@ -5084,13 +5101,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             ...response,
           }
         } else {
-          state.output.push({
+          output.push({
             type: "tool_result",
             content: "",
             toolCallResponse: response,
           })
         }
-        const toolItem = state.output.find(
+        const toolItem = output.find(
           (part) => part.type === "tool_call" && part.toolCall?.id === id
         )
         if (!matchedToolName && toolItem?.toolCall?.name) {
@@ -5470,6 +5487,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     errorMessage = ""
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
+    // A reconnect can replay a whole turn in one task (stream.start through
+    // stream.done) with nothing in between to commit the start's slot write.
+    // Commit it first, or this terminal misses the slot and the write lands
+    // after it: the turn then streams forever (Stop, "Ditto is typing...").
+    flush()
     // The latest frames, not the last committed ones: a pending read can hold
     // the slot's writes back from plain reads (DITTO-2041).
     const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
@@ -5667,6 +5689,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     clearRunningCommandTurn(sessionId, graphID, identity.turnID)
 
+    // Same one-task replay as finishRemoteStream: commit the start's slot
+    // write before matching against it.
+    flush()
     const key = getConversationStreamKey(sessionId, graphID)
     // One latest snapshot for the match, identity and pair ID: a pending read
     // can hold the slot's writes back from plain reads (DITTO-2041).

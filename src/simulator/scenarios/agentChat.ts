@@ -570,6 +570,14 @@ function publishPromptStatus(
   streams.publish(topic, event)
 }
 
+const SIM_CANVA_APP = {
+  slug: "canva",
+  name: "Canva",
+  source: "composio",
+  connectionStatus: "available",
+  connectUrl: "/connections/apps?connect=canva&connectSource=composio",
+}
+
 function reply(
   ctx: {
     rng: { id(p: string): string; pick<T>(a: readonly T[]): T }
@@ -739,11 +747,31 @@ function reply(
       const toolOutput: ContentV2[] = []
       const toolFrames: Array<{ type: string; data: Record<string, unknown> }> =
         []
-      for (let i = 0; i < (/sim:tools/i.test(prompt) ? 4 : 0); i++) {
+      // "sim:connector-panel" replays FB-135's production turn: a catalog
+      // lookup, then the direct present_connector_panel card, then the reply.
+      const connectorPanel = /sim:connector-panel/i.test(prompt)
+      const toolCount = /sim:tools/i.test(prompt) ? 4 : connectorPanel ? 2 : 0
+      for (let i = 0; i < toolCount; i++) {
         const id = `${streamID}-tool-${i + 1}`
-        const name = i % 2 ? "run_code" : "search_web"
-        const args = JSON.stringify({ query: `${threadID} step ${i + 1}` })
-        const output = JSON.stringify({ result: `${threadID} result ${i + 1}` })
+        const name = connectorPanel
+          ? i
+            ? "present_connector_panel"
+            : "search_tools"
+          : i % 2
+            ? "run_code"
+            : "search_web"
+        const args = connectorPanel
+          ? JSON.stringify(
+              i ? { app_ids: ["composio:canva"] } : { query: "canva" }
+            )
+          : JSON.stringify({ query: `${threadID} step ${i + 1}` })
+        const output = connectorPanel
+          ? JSON.stringify({
+              kind: i ? "connector_panel" : "chat_discovery",
+              showConnectActions: i === 1,
+              apps: [SIM_CANVA_APP],
+            })
+          : JSON.stringify({ result: `${threadID} result ${i + 1}` })
         toolOutput.push(
           { type: "tool_call", content: "", toolCall: { id, name, args } },
           {
