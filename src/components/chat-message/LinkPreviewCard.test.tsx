@@ -52,6 +52,7 @@ vi.mock("@/components/ArtifactMentionPreview", () => ({
 }))
 
 import { clearLinkPreviewCache } from "@/api/linkPreview"
+import { parentDomainFaviconUrl } from "@/lib/linkPreview"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { placeInlineLinkPreview } from "./InlineLinkPreviewPopover"
 import { LinkPreviewCard } from "./LinkPreviewCard"
@@ -670,19 +671,93 @@ describe("inline chat links", () => {
     expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
   })
 
-  it("places the card below the link, or above it near the bottom, inside the viewport", () => {
+  it("places the card below the link, above it when only that fits, and caps it when neither does", () => {
     const viewport = { width: 390, height: 800 }
+    // Room below: below, clamped inside the right gutter.
     expect(
       placeInlineLinkPreview({ left: 300, top: 100, bottom: 120 }, viewport)
-    ).toEqual({ left: 8, width: 374, top: 126 })
+    ).toEqual({ left: 8, width: 374, maxHeight: 666, top: 126 })
+    // Near the bottom: above.
     expect(
       placeInlineLinkPreview({ left: 20, top: 760, bottom: 780 }, viewport)
-    ).toEqual({ left: 8, width: 374, bottom: 46 })
+    ).toEqual({ left: 8, width: 374, maxHeight: 746, bottom: 46 })
+    // The measured height decides: 100px below fits an 84px card, not 150px.
+    const nearBottom = { left: 20, top: 666, bottom: 686 }
+    expect(placeInlineLinkPreview(nearBottom, viewport, 84).top).toBe(692)
+    expect(placeInlineLinkPreview(nearBottom, viewport, 150).bottom).toBe(140)
+    // Neither side fits: the roomier side, height capped to it.
+    expect(
+      placeInlineLinkPreview(
+        { left: 20, top: 100, bottom: 120 },
+        { width: 390, height: 260 },
+        400
+      )
+    ).toEqual({ left: 8, width: 374, maxHeight: 126, top: 126 })
     expect(
       placeInlineLinkPreview(
         { left: 900, top: 100, bottom: 120 },
         { width: 1200, height: 800 }
       )
-    ).toEqual({ left: 812, width: 380, top: 126 })
+    ).toEqual({ left: 812, width: 380, maxHeight: 666, top: 126 })
+  })
+
+  it("returns focus to the link when Escape closes the card from inside it", async () => {
+    const url = "https://docs.example.com/escape"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: { url, domain: "docs.example.com", title: "Escape", fetched: true },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Press [this link](${url}) then Escape.`}
+      </MarkdownRenderer>
+    ))
+    const link =
+      container.querySelector<HTMLAnchorElement>("a.chat-inline-link")!
+    fireEvent.pointerOver(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(400)
+    const copy = screen.getByTestId("link-preview-copy")
+    copy.focus()
+    expect(document.activeElement).toBe(copy)
+    fireEvent.keyDown(document, { key: "Escape" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(link)
+  })
+
+  it("does not swallow a later click after a cancelled long press", async () => {
+    const url = "https://docs.example.com/cancel"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: { url, domain: "docs.example.com", title: "Cancel", fetched: true },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Hold [this link](${url}) then scroll.`}
+      </MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+    fireEvent.pointerDown(link, {
+      pointerType: "touch",
+      clientX: 1,
+      clientY: 1,
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    fireEvent.pointerCancel(link, { pointerType: "touch" })
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true })
+    link.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(false)
+  })
+
+  it("does not fall back to a registry suffix's favicon", () => {
+    expect(parentDomainFaviconUrl("https://gemini.google.com/app")).toBe(
+      "https://google.com/favicon.ico"
+    )
+    expect(parentDomainFaviconUrl("https://www.foo.co.uk/")).toBe(
+      "https://foo.co.uk/favicon.ico"
+    )
+    expect(parentDomainFaviconUrl("https://example.com.au/")).toBeUndefined()
+    expect(parentDomainFaviconUrl("https://bbc.co.uk/")).toBeUndefined()
+    expect(parentDomainFaviconUrl("https://example.com/")).toBeUndefined()
   })
 })

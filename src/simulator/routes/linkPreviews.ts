@@ -4,6 +4,7 @@
  * falling through to the network. Text only: no Open Graph image, so the card
  * shows the site's favicon.
  */
+import { isPreviewableLinkUrl } from "@/lib/linkPreview"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
 const KNOWN: Record<string, { title: string; description: string }> = {
@@ -24,12 +25,9 @@ const KNOWN: Record<string, { title: string; description: string }> = {
 export const linkPreviewRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/links/preview", ({ query }) => {
     const raw = query.get("url") ?? ""
-    let parsed: URL
-    try {
-      parsed = new URL(raw)
-    } catch {
-      return failure(400, "invalid url")
-    }
+    // The same URLs the client asks about: public HTTP(S) only.
+    if (!isPreviewableLinkUrl(raw)) return failure(400, "invalid url")
+    const parsed = new URL(raw)
     const known = KNOWN[parsed.hostname]
     return reply({
       url: raw,

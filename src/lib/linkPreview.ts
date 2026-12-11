@@ -364,6 +364,25 @@ export function buildDefaultFaviconUrl(rawHref: string): string | undefined {
   }
 }
 
+const REGISTRY_SECOND_LEVELS = new Set([
+  "ac",
+  "co",
+  "com",
+  "edu",
+  "gob",
+  "gov",
+  "govt",
+  "ltd",
+  "mil",
+  "ne",
+  "net",
+  "nhs",
+  "or",
+  "org",
+  "plc",
+  "sch",
+])
+
 /**
  * A subdomain's parent site icon, for hosts like gemini.google.com that serve
  * no /favicon.ico of their own. Undefined for a two-label host.
@@ -375,7 +394,13 @@ export function parentDomainFaviconUrl(rawHref: string): string | undefined {
       .replace(/\.$/, "")
       .split(".")
     if (labels.length < 3) return undefined
-    const candidate = `https://${labels.slice(1).join(".")}/favicon.ico`
+    const parent = labels.slice(1)
+    // example.com.au's parent is the registry suffix com.au, not a site.
+    // Without a public-suffix list, a two-label parent whose first label is
+    // a common second-level registry name is treated as a suffix.
+    if (parent.length === 2 && REGISTRY_SECOND_LEVELS.has(parent[0]!))
+      return undefined
+    const candidate = `https://${parent.join(".")}/favicon.ico`
     return isSafePreviewMediaUrl(candidate) ? candidate : undefined
   } catch {
     return undefined

@@ -13,7 +13,8 @@ const LONG_PRESS_MOVE_PX = 8
 const VIEWPORT_GUTTER_PX = 8
 const ANCHOR_GAP_PX = 6
 const MAX_WIDTH_PX = 380
-// Used to choose above or below before the card has measured itself.
+// Used to choose above or below before the card has measured itself; the
+// card is re-placed with its real height once it renders.
 const ESTIMATED_HEIGHT_PX = 84
 
 export const INLINE_LINK_SELECTOR = "a.chat-inline-link[data-inline-link-url]"
@@ -27,28 +28,46 @@ interface OpenLink {
 interface Placement {
   left: number
   width: number
+  /** The card scrolls inside this when neither side fits it whole. */
+  maxHeight: number
   top?: number
   bottom?: number
 }
 
 /**
- * Exported for tests: where the card sits for a link at `rect`. Below the
- * link when it fits, otherwise above; always inside the viewport gutters.
+ * Exported for tests: where a card `height` tall sits for a link at `rect`.
+ * Below the link when it fits, otherwise above when that fits, otherwise on
+ * the roomier side with its height capped; always inside the viewport
+ * gutters.
  */
 export function placeInlineLinkPreview(
   rect: Pick<DOMRect, "left" | "top" | "bottom">,
-  viewport: { width: number; height: number }
+  viewport: { width: number; height: number },
+  height = ESTIMATED_HEIGHT_PX
 ): Placement {
   const width = Math.min(MAX_WIDTH_PX, viewport.width - VIEWPORT_GUTTER_PX * 2)
   const left = Math.max(
     VIEWPORT_GUTTER_PX,
     Math.min(rect.left, viewport.width - VIEWPORT_GUTTER_PX - width)
   )
-  const spaceBelow = viewport.height - rect.bottom
-  if (spaceBelow >= ESTIMATED_HEIGHT_PX + ANCHOR_GAP_PX + VIEWPORT_GUTTER_PX) {
-    return { left, width, top: rect.bottom + ANCHOR_GAP_PX }
+  const roomBelow =
+    viewport.height - rect.bottom - ANCHOR_GAP_PX - VIEWPORT_GUTTER_PX
+  const roomAbove = rect.top - ANCHOR_GAP_PX - VIEWPORT_GUTTER_PX
+  const below = roomBelow >= height || roomBelow >= roomAbove
+  if (below) {
+    return {
+      left,
+      width,
+      maxHeight: Math.max(0, roomBelow),
+      top: rect.bottom + ANCHOR_GAP_PX,
+    }
   }
-  return { left, width, bottom: viewport.height - rect.top + ANCHOR_GAP_PX }
+  return {
+    left,
+    width,
+    maxHeight: Math.max(0, roomAbove),
+    bottom: viewport.height - rect.top + ANCHOR_GAP_PX,
+  }
 }
 
 const linkFromTarget = (target: EventTarget | null) =>
@@ -89,23 +108,54 @@ export function InlineLinkPreviewPopover(props: {
     pressOrigin = null
   }
 
-  const show = (anchor: HTMLAnchorElement) => {
+  const place = (anchor: HTMLAnchorElement, height?: number) =>
+    setPlacement(
+      placeInlineLinkPreview(
+        anchor.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        height
+      )
+    )
+
+  /** Opens the card for `anchor`; false when there is nothing to open. */
+  const show = (anchor: HTMLAnchorElement): boolean => {
     clearOpenTimer()
     clearCloseTimer()
     const url = anchor.dataset.inlineLinkUrl
-    if (!url || !anchor.isConnected) return
-    setPlacement(
-      placeInlineLinkPreview(anchor.getBoundingClientRect(), {
-        width: window.innerWidth,
-        height: window.innerHeight,
-      })
-    )
+    if (!url || !anchor.isConnected) return false
+    place(anchor)
     setOpen({ anchor, url, label: anchor.dataset.linkPreviewLabel })
+    return true
+  }
+
+  // Keep the card on its link with its real height: it grows when the
+  // preview loads, and the message can reflow (streaming above, a width
+  // change) without any scroll.
+  let resizeObserver: ResizeObserver | undefined
+  const reposition = () => {
+    const link = open()
+    if (!link) return
+    if (!link.anchor.isConnected) {
+      hide()
+      return
+    }
+    place(link.anchor, panel?.offsetHeight || undefined)
+  }
+  const observePanel = (element: HTMLDivElement) => {
+    panel = element
+    resizeObserver?.disconnect()
+    if (typeof ResizeObserver !== "function") return
+    resizeObserver = new ResizeObserver(reposition)
+    resizeObserver.observe(element)
+    const container = props.container()
+    if (container) resizeObserver.observe(container)
   }
 
   const hide = () => {
     clearOpenTimer()
     clearCloseTimer()
+    resizeObserver?.disconnect()
+    resizeObserver = undefined
     setOpen(null)
   }
 
@@ -163,18 +213,20 @@ export function InlineLinkPreviewPopover(props: {
 
     // Touch: a long press opens the card (a tap still opens the link).
     const onPointerDown = (event: PointerEvent) => {
+      // Any new press starts clean: only the click ending the long press
+      // that opened the card is swallowed.
+      swallowClickOn = null
       if (event.pointerType === "mouse") return
       const anchor = linkFromTarget(event.target)
       if (!anchor) return
       clearLongPress()
-      swallowClickOn = null
       pressOrigin = { x: event.clientX, y: event.clientY }
       longPressTimer = setTimeout(() => {
         longPressTimer = undefined
         pressOrigin = null
+        if (!show(anchor)) return
         swallowClickOn = anchor
         triggerHaptic(HapticPattern.Light)
-        show(anchor)
       }, LONG_PRESS_MS)
     }
 
@@ -228,7 +280,12 @@ export function InlineLinkPreviewPopover(props: {
     container.addEventListener("pointerdown", onPointerDown)
     container.addEventListener("pointermove", onPointerMove)
     container.addEventListener("pointerup", clearLongPress)
-    container.addEventListener("pointercancel", clearLongPress)
+    // A cancelled press is followed by no click, so nothing is left to swallow.
+    const onPointerCancel = () => {
+      clearLongPress()
+      swallowClickOn = null
+    }
+    container.addEventListener("pointercancel", onPointerCancel)
     container.addEventListener("click", onClickCapture, true)
     container.addEventListener("contextmenu", onContextMenu)
     container.addEventListener("error", onImageError, true)
@@ -259,8 +316,10 @@ export function InlineLinkPreviewPopover(props: {
       }
       if (event.key !== "Escape" || !open()) return
       const anchor = open()?.anchor
+      // Read before hiding: the panel leaves the DOM with the card.
+      const focusInPanel = !!panel?.contains(document.activeElement)
       hide()
-      if (anchor && panel?.contains(document.activeElement)) anchor.focus()
+      if (anchor && focusInPanel) anchor.focus()
     }
     const onScroll = (event: Event) => {
       if (!open()) return
@@ -280,7 +339,7 @@ export function InlineLinkPreviewPopover(props: {
       container.removeEventListener("pointerdown", onPointerDown)
       container.removeEventListener("pointermove", onPointerMove)
       container.removeEventListener("pointerup", clearLongPress)
-      container.removeEventListener("pointercancel", clearLongPress)
+      container.removeEventListener("pointercancel", onPointerCancel)
       container.removeEventListener("click", onClickCapture, true)
       container.removeEventListener("contextmenu", onContextMenu)
       container.removeEventListener("error", onImageError, true)
@@ -295,6 +354,7 @@ export function InlineLinkPreviewPopover(props: {
     clearOpenTimer()
     clearCloseTimer()
     clearLongPress()
+    resizeObserver?.disconnect()
   })
 
   return (
@@ -302,9 +362,7 @@ export function InlineLinkPreviewPopover(props: {
       {(link) => (
         <Portal>
           <div
-            ref={(element) => {
-              panel = element
-            }}
+            ref={observePanel}
             class="inline-link-preview-popover"
             data-testid="inline-link-preview"
             role="group"
@@ -312,6 +370,7 @@ export function InlineLinkPreviewPopover(props: {
             style={{
               left: `${placement()?.left ?? 0}px`,
               width: `${placement()?.width ?? MAX_WIDTH_PX}px`,
+              "max-height": `${placement()?.maxHeight ?? ESTIMATED_HEIGHT_PX}px`,
               top:
                 placement()?.top !== undefined
                   ? `${placement()!.top}px`

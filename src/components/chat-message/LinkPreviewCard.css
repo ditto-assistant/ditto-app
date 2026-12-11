@@ -258,6 +258,9 @@
   position: fixed;
   z-index: 60;
   max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
   animation: inline-link-preview-in 0.12s ease-out;
 }
 
