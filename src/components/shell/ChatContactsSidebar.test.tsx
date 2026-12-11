@@ -176,7 +176,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "new-thread" },
   useModal: () => ({
-    createOpenHandler: (id: string) => () => mocks.openModal(id),
+    createOpenHandler:
+      (id: string, tabId?: string, openingContext?: "agent") => () =>
+        openingContext === undefined
+          ? mocks.openModal(id)
+          : mocks.openModal(id, openingContext),
   }),
 }))
 
@@ -2048,7 +2052,7 @@ describe("ChatContactsSidebar", () => {
         title: "Research agent",
       })
       expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(main)
-      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
       expect(mocks.openSettings).not.toHaveBeenCalled()
       expect(mocks.openThread).not.toHaveBeenCalled()
       expect(mocks.onNavigate).toHaveBeenCalledOnce()
@@ -2081,7 +2085,7 @@ describe("ChatContactsSidebar", () => {
     expect(mocks.fetchSession.mock.calls[0][0]).toContain(
       `/sessions/main?kg=${kgID}`
     )
-    expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+    expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
   })
 
   it.each([
@@ -2954,7 +2958,7 @@ describe("ChatContactsSidebar", () => {
       expect(mocks.fetchSession.mock.calls[0]?.[0]).toBe(
         "/api/v3/users/user/sessions/external%3Ainference-work"
       )
-      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
       expect(mocks.openSettings).not.toHaveBeenCalled()
     } finally {
       sessions.splice(sessions.length - added.length, added.length)

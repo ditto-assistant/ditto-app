@@ -818,7 +818,9 @@ export default function ChatContactsSidebar(props: {
       }
       registerThreadMetadata(session)
       setEditingSession(agentName ? { ...session, title: agentName } : session)
-      modal.createOpenHandler(ModalId.newThread)()
+      // "agent" gives the editor the agent wording (Edit agent, Agent name)
+      // used by New agent and the sidebar's Edit agent.
+      modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
       props.onNavigate?.()
     } catch {
       if (isCurrent()) {
