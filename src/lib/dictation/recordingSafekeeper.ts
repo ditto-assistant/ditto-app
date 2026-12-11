@@ -151,7 +151,8 @@ export class RecordingSafekeeper {
       return
     }
     if (pcm.length > room) this.dropped = true
-    const piece = pcm.length > room ? pcm.subarray(0, room) : pcm
+    // A copy: the caller may reuse its buffer before this piece is taken.
+    const piece = pcm.slice(0, room)
     this.pending.push(piece)
     this.pendingSamples += piece.length
     this.totalSamples += piece.length
@@ -190,7 +191,13 @@ export class RecordingSafekeeper {
         if (!saved) this.localFailed = true
       }
     })
-    this.uploadChain = this.uploadChain.then(() => this.upload(seq, chunk))
+    // A throwing upload must not leave the chain rejected: later chunks,
+    // uploadedSession() and the cleanup paths all wait on it.
+    this.uploadChain = this.uploadChain
+      .then(() => this.upload(seq, chunk))
+      .catch(() => {
+        this.uploadFailed = true
+      })
   }
 
   private async upload(seq: number, chunk: Int16Array): Promise<void> {

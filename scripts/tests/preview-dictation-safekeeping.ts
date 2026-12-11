@@ -121,30 +121,33 @@ async function composerLength(p: Page): Promise<number> {
 
 /** Recordings in the device store, read the way the app writes them. */
 async function localRecordings(p: Page): Promise<number> {
-  return p.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const req = indexedDB.open("ditto-dictation-recordings")
-        req.onerror = () => resolve(-1)
-        req.onsuccess = () => {
-          const db = req.result
-          if (!db.objectStoreNames.contains("recordings")) {
-            db.close()
-            resolve(0)
-            return
-          }
-          const count = db
-            .transaction("recordings", "readonly")
-            .objectStore("recordings")
-            .count()
-          count.onsuccess = () => {
-            db.close()
-            resolve(count.result)
-          }
-          count.onerror = () => resolve(-1)
+  return p.evaluate(async () => {
+    // Opening a database that does not exist yet would create it without
+    // the app's stores and break the app's own first open.
+    const known = await indexedDB.databases()
+    if (!known.some((db) => db.name === "ditto-dictation-recordings")) return 0
+    return new Promise<number>((resolve) => {
+      const req = indexedDB.open("ditto-dictation-recordings")
+      req.onerror = () => resolve(-1)
+      req.onsuccess = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains("recordings")) {
+          db.close()
+          resolve(0)
+          return
         }
-      })
-  )
+        const count = db
+          .transaction("recordings", "readonly")
+          .objectStore("recordings")
+          .count()
+        count.onsuccess = () => {
+          db.close()
+          resolve(count.result)
+        }
+        count.onerror = () => resolve(-1)
+      }
+    })
+  })
 }
 
 async function waitForComposerText(p: Page, timeoutMs = 60_000) {

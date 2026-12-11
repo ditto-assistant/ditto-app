@@ -9,6 +9,7 @@ import {
 import type { RecordingSafekeeper } from "@/lib/dictation/recordingSafekeeper"
 import {
   RECORDING_GONE_ERROR,
+  RECORDING_UNREADABLE_ERROR,
   RECOVERED_NOTICE,
   useRealtimeDictation,
   type UseRealtimeDictationReturn,
@@ -1238,6 +1239,45 @@ describe("useRealtimeDictation", () => {
       expect(dictation.status()).toBe("error")
       expect(dictation.error()).toBe(RECORDING_GONE_ERROR)
       expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
+
+    it("says the copy is still there when storage cannot be read", async () => {
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({
+          onLiveText: () => {},
+          ownerUid: () => "uid-1",
+        })
+        dispose = rootDispose
+      })
+      onTestFinished(() => {
+        dispose()
+        mockLoadRecordingPcm.mockReset()
+      })
+      mockLoadRecordingPcm.mockResolvedValueOnce("unreadable")
+      expect(await dictation.restore("rec-u")).toBeNull()
+      flush()
+      expect(dictation.error()).toBe(RECORDING_UNREADABLE_ERROR)
+      dictation.cancel()
+      expect(mockDeleteRecording).not.toHaveBeenCalled()
+      expect(mockMarkReleased).not.toHaveBeenCalled()
+    })
+
+    it("keeps the device copy when cancelled while the tail is being written", async () => {
+      const { keeper, state } = makeKeeper()
+      // One tail write, however many times finish() is called.
+      const tail = Promise.withResolvers<void>()
+      const finishTail = () => tail.resolve()
+      keeper.finish = () => tail.promise
+      const { dictation } = await startWithKeeper(keeper)
+      const stopping = dictation.stop()
+      flush()
+      expect(dictation.status()).toBe("finalizing")
+      dictation.cancel()
+      finishTail()
+      expect(await stopping).toBeNull()
+      expect(state.discarded).toBe(0)
     })
 
     it("never opens a recording without a signed-in owner", async () => {

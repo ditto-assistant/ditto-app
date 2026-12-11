@@ -287,6 +287,24 @@ describe("InlineVoiceRecorder", () => {
     )
   })
 
+  it("appends a recovered transcript when the composer is not live-driven", async () => {
+    const onTranscribe = vi.fn()
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        recoverRecordingId="rec-9"
+        onAttachAudio={vi.fn()}
+        onTranscribe={onTranscribe}
+        onCancel={vi.fn()}
+      />
+    ))
+    await vi.waitFor(() =>
+      expect(onTranscribe).toHaveBeenCalledWith("Recovered words")
+    )
+    expect(mockDictation.restore).toHaveBeenCalledWith("rec-9", "")
+    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
+  })
+
   it("starts the microphone on Try Again after a failed recovery", async () => {
     mockDictation.restore.mockResolvedValueOnce(null)
     dictationStatusSignal[1]("error")

@@ -298,11 +298,14 @@ export async function getRecording(
   }
 }
 
-/** The recording's PCM in capture order, or null when it is gone. */
+/**
+ * The recording's PCM in capture order. Null when it is gone or belongs to
+ * another account; "unreadable" when storage failed and it may still exist.
+ */
 export async function loadRecordingPcm(
   id: string,
   uid: string
-): Promise<{ chunks: Int16Array[]; truncated: boolean } | null> {
+): Promise<{ chunks: Int16Array[]; truncated: boolean } | null | "unreadable"> {
   if (!hasIndexedDB()) return null
   try {
     return await run<{ chunks: Int16Array[]; truncated: boolean } | null>(
@@ -336,7 +339,7 @@ export async function loadRecordingPcm(
       }
     )
   } catch {
-    return null
+    return "unreadable"
   }
 }
 

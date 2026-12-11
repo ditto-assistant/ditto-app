@@ -180,6 +180,47 @@ describe("RecordingSafekeeper", () => {
     })
   })
 
+  it("survives an upload that throws, and still cleans up the session", async () => {
+    const deleted = Promise.withResolvers<string>()
+    const { deps } = fakeDeps({
+      uploadChunk: vi.fn(() => {
+        throw new Error("boom")
+      }),
+      deleteSession: async (id: string) => {
+        deleted.resolve(id)
+      },
+    })
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: true, deps })
+    keeper.push(new Int16Array(N * 2))
+    await keeper.finish()
+    expect(await keeper.uploadedSession(1000)).toBeNull()
+    keeper.discard()
+    expect(await deleted.promise).toBe("sess-1")
+  })
+
+  it("copies pushed audio, so a reused caller buffer cannot corrupt it", async () => {
+    const { deps, local } = fakeDeps()
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    const buffer = new Int16Array(10).fill(5)
+    keeper.push(buffer)
+    buffer.fill(9)
+    await keeper.finish()
+    expect(local[0]?.first).toBe(5)
+  })
+
+  it("treats an unreadable chunk limit as one it cannot meet", async () => {
+    const { deps } = fakeDeps({
+      createSession: vi.fn(async () => ({
+        ok: { sessionId: "sess-1", chunkMaxBytes: 0 },
+      })),
+    })
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: true, deps })
+    keeper.push(new Int16Array(N))
+    await keeper.finish()
+    expect(await keeper.uploadedSession(1000)).toBeNull()
+    expect(deps.uploadChunk).not.toHaveBeenCalled()
+  })
+
   it("does not wait on a slow upload past the timeout", async () => {
     const { deps } = fakeDeps({
       uploadChunk: vi.fn(() => new Promise<never>(() => {})),

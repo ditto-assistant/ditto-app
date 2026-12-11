@@ -1248,6 +1248,10 @@ export default function SendMessage(props: SendMessageProps) {
   const [dictationScope, setDictationScope] = createSignal<string | null>(null)
   const isLiveDictating = () =>
     isVoiceRecording() && voiceRecordingIntent() === "dictation"
+  // Live dictation that writes into the composer as it goes. A recovered
+  // recording does not: it appends its transcript when done, so edits made
+  // while it transcribes are kept.
+  const isLiveComposing = () => isLiveDictating() && !recoverRecordingId()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: ComposerTextElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -11769,21 +11773,21 @@ export default function SendMessage(props: SendMessageProps) {
                         isLiveDictating() ? recoverRecordingId() : undefined
                       }
                       initialText={
-                        isLiveDictating() ? dictationBaseText() : undefined
+                        isLiveComposing() ? dictationBaseText() : undefined
                       }
                       audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
                       onLiveText={
-                        isLiveDictating() ? handleLiveDictationText : undefined
+                        isLiveComposing() ? handleLiveDictationText : undefined
                       }
                       onDictationComplete={
-                        isLiveDictating()
+                        isLiveComposing()
                           ? handleLiveDictationComplete
                           : undefined
                       }
                       onDictationSend={
-                        isLiveDictating() ? handleLiveDictationSend : undefined
+                        isLiveComposing() ? handleLiveDictationSend : undefined
                       }
                       sendDisabled={
                         isLiveDictating()
@@ -11797,7 +11801,7 @@ export default function SendMessage(props: SendMessageProps) {
                           : undefined
                       }
                       onRestoreText={
-                        isLiveDictating()
+                        isLiveComposing()
                           ? handleLiveDictationRestore
                           : undefined
                       }

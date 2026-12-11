@@ -128,6 +128,8 @@ const DEFAULT_UPLOAD_DRAIN_TIMEOUT_MS = 10_000
 export const RECORDING_GONE_ERROR =
   "That recording is no longer on this device."
 export const RECOVERED_NOTICE = "Recovered your unsent recording."
+export const RECORDING_UNREADABLE_ERROR =
+  "Couldn't open the saved recording. It is still on this device: close this and choose Recover to try again."
 const FALLBACK_TRUNCATION_WARNING =
   "The recording exceeded its length limit and was cut off; the transcript covers only the beginning."
 
@@ -761,6 +763,8 @@ export function useRealtimeDictation(
       DICTATION_SAMPLE_RATE
     )
     setFallbackAudioFile(wavFile)
+    // Stopped: from here a Cancel keeps the device copy.
+    updateStatus("finalizing")
     await keeperFinished
     if (seq !== sessionSeq) return null
     // The backend session holds the whole recording, so it can stand in for
@@ -893,6 +897,13 @@ export function useRealtimeDictation(
       ? await loadRecordingPcm(recordingId, ownerUid)
       : null
     if (seq !== sessionSeq) return null
+    if (saved === "unreadable") {
+      // The copy may well still be there; leave it for the notice to offer.
+      safekeeper = null
+      setError(RECORDING_UNREADABLE_ERROR)
+      updateStatus("error")
+      return null
+    }
     const pcm = saved?.chunks ?? null
     if (!pcm || pcm.length === 0) {
       // Not ours to delete: it is gone, or belongs to another account.
