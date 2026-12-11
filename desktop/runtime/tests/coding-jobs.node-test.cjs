@@ -41,8 +41,11 @@ const UNREACHABLE = {
 };
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+// Polls on setImmediate (so mocked setTimeout cannot stall it), bounded by
+// wall-clock time because some steps wait on a real git process.
 async function until(predicate) {
-  for (let i = 0; i < 200 && !predicate(); i++) await tick();
+  const deadline = Date.now() + 5_000;
+  while (!predicate() && Date.now() < deadline) await tick();
   assert.ok(predicate(), "condition was not reached");
 }
 
@@ -87,6 +90,9 @@ function fixture(t, options = {}) {
       return true;
     },
     env: {},
+    // Git isolation and the job record have their own tests below.
+    git: null,
+    store: null,
     ...options.dispatcher,
   });
   t.after(() => dispatcher.close());
@@ -106,8 +112,10 @@ test("requests are validated before anything runs", (t) => {
     [null, /coding job request/],
     [request({ requestId: "1" }), /UUID requestId/],
     [request({ harness: "antigravity" }), /supported coding harness/],
-    [request({ prompt: " " }), /under 12,000/],
-    [request({ prompt: "x".repeat(12_001) }), /under 12,000/],
+    [request({ prompt: " " }), /under 48,000/],
+    [request({ prompt: "x".repeat(48_001) }), /under 48,000/],
+    [request({ isolation: "container" }), /worktree or none/],
+    [request({ runner: { jobId: randomUUID(), token: "ditto_agent_" + "a".repeat(64) } }), /not linked to a Ditto API/],
     [request({ inference: "router" }), /auto, cliproxy or subscription/],
     [request({ model: "claude sonnet; rm -rf" }), /plain model id/],
     [request({ timeoutMs: 1 }), /between 10 seconds/],
@@ -118,7 +126,16 @@ test("requests are validated before anything runs", (t) => {
 });
 
 test("only dispatch-enabled harnesses run; backend aliases resolve", async (t) => {
-  const f = fixture(t);
+  const registry = require("../src/harness-registry.cjs");
+  const f = fixture(t, {
+    dispatcher: {
+      // Pretend only Claude is enabled, whatever the registry says today.
+      resolveHarness: (id) => {
+        const entry = registry.resolveHarness(id);
+        return entry && entry.id !== "claude" ? { ...entry, dispatch: false } : entry;
+      },
+    },
+  });
   assert.throws(
     () => f.dispatcher.dispatch(request({ harness: "codex" })),
     (error) => error.code === "not_ported" && /Codex is not available/.test(error.message),
@@ -241,7 +258,13 @@ test("a harness without an isolation plan is refused even if enabled by mistake"
   // for dispatch before its env plan existed.
   const f = fixture(t, { dispatcher: { maxConcurrent: 0 } });
   const pending = f.dispatcher.dispatch(request());
-  f.dispatcher.jobs.get(pending.id).entry = { ...registry.resolveHarness("codex"), dispatch: true };
+  f.dispatcher.jobs.get(pending.id).entry = {
+    ...registry.resolveHarness("claude"),
+    id: "unplanned",
+    name: "Unplanned",
+    subscriptionEnv: undefined,
+    dispatch: true,
+  };
   f.dispatcher.maxConcurrent = 1;
   f.dispatcher.pump();
   const done = await f.dispatcher.wait(pending.id);
@@ -355,7 +378,13 @@ test("the relay surface is opt-in, path-free and secret-free", async (t) => {
     { allowDispatch: true },
   );
   assert.equal(remote.workspace, undefined);
+  assert.equal(remote.prompt, undefined, "the task is not echoed back");
   assert.equal(remote.workspaceName, "project", "cloud callers cannot pick a local path");
+  assert.equal(
+    (await f.dispatcher.dispatchRelayAction("coding_jobs.get", { requestId: remote.requestId })).id,
+    remote.id,
+    "a caller that lost the job id can find it by its requestId",
+  );
   await until(() => f.runs.length === 1);
   f.runs[0].input.onText("y".repeat(20_000));
   assert.equal((await f.dispatcher.dispatchRelayAction("coding_jobs.get", { id: remote.id })).output.length, 16_000);
@@ -556,3 +585,320 @@ test(
       });
   },
 );
+
+// --- Git isolation, the job record, and reports to Ditto ---
+
+const { execFileSync } = require("node:child_process");
+const { GitIsolation } = require("../src/coding-job-git.cjs");
+const { CodingJobStore } = require("../src/coding-job-store.cjs");
+const { finalStatus } = require("../src/coding-job-reporter.cjs");
+
+function gitRepo(t) {
+  const { root, folder } = project(t);
+  const git = (...args) => execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
+  git("init", "--quiet", "--initial-branch=main");
+  git("config", "user.name", "Fixture Person");
+  git("config", "user.email", "person@example.com");
+  git("config", "commit.gpgsign", "false");
+  fs.writeFileSync(path.join(folder, "README.md"), "hello\n");
+  fs.writeFileSync(path.join(folder, "packages", "app", "index.js"), "module.exports = 1\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "init");
+  return { root, folder, git };
+}
+
+/** A dispatcher with real git isolation whose harness edits files on cue. */
+function isolatedFixture(t, repo, options = {}) {
+  const runs = [];
+  const dispatcher = new CodingJobDispatcher({
+    allowedWorkspaces: () => [repo.folder],
+    stateDir: path.join(repo.root, "state"),
+    detectInference: async () => UNREACHABLE,
+    detectHarnesses: () => [],
+    startHarness: (entry, input) => {
+      let settle;
+      const result = new Promise((resolve, reject) => {
+        settle = { resolve, reject };
+      });
+      runs.push({ input, settle });
+      return { child: { id: runs.length - 1 }, result, cancel: () => settle.resolve({ text: "", cancelled: true }) };
+    },
+    cancelHarness: () => assert.fail("a runtime with its own cancel is stopped through it"),
+    env: {},
+    ...options,
+  });
+  t.after(() => dispatcher.close());
+  return { dispatcher, runs };
+}
+
+test("each job works on its own branch; the person's checkout is never edited", { skip: os.platform() === "win32" }, async (t) => {
+  const repo = gitRepo(t);
+  fs.writeFileSync(path.join(repo.folder, "README.md"), "uncommitted local edit\n");
+  const f = isolatedFixture(t, repo);
+  const job = f.dispatcher.dispatch(
+    request({ prompt: "Add a greeting\nwith detail", workspace: path.join(repo.folder, "packages", "app"), origin: { jobId: "job-42" } }),
+  );
+  await until(() => f.runs.length === 1);
+  const { workspace } = f.runs[0].input;
+  assert.notEqual(workspace, path.join(repo.folder, "packages", "app"));
+  assert.ok(workspace.endsWith(path.join(job.id, "packages", "app")), "the job starts in the same subfolder of its worktree");
+  assert.equal(fs.readFileSync(path.join(workspace, "..", "..", "README.md"), "utf8"), "hello\n", "the worktree starts from HEAD");
+  fs.writeFileSync(path.join(workspace, "greeting.js"), "module.exports = 'hi'\n");
+  fs.writeFileSync(path.join(workspace, "index.js"), "module.exports = 2\n");
+  f.runs[0].settle.resolve({ text: "Added a greeting." });
+  const done = await f.dispatcher.wait(job.id);
+  assert.equal(done.status, "succeeded");
+  assert.equal(done.isolation.mode, "worktree");
+  assert.match(done.result.branch, /^ditto\/job-[0-9a-f]{8}$/);
+  assert.deepEqual(
+    done.result.files.map((file) => `${file.status} ${file.path}`).sort(),
+    ["A packages/app/greeting.js", "M packages/app/index.js"],
+  );
+  assert.match(done.result.patch, /\+module\.exports = 'hi'/);
+  assert.match(done.result.stat, /2 files changed/);
+  assert.equal(repo.git("rev-parse", done.result.branch), done.result.commit);
+  assert.match(repo.git("log", "-1", "--format=%an <%ae>%n%B", done.result.branch), /^Fixture Person <person@example.com>\nditto: Add a greeting\n[\s\S]*Ditto job: job-42/);
+  assert.equal(fs.readFileSync(path.join(repo.folder, "README.md"), "utf8"), "uncommitted local edit\n");
+  assert.equal(fs.existsSync(path.join(repo.folder, "packages", "app", "greeting.js")), false);
+  assert.equal(repo.git("branch", "--show-current"), "main");
+  assert.equal(fs.existsSync(workspace), false, "the worktree is removed; the branch keeps the work");
+  assert.doesNotMatch(repo.git("worktree", "list"), /coding-job-worktrees/);
+  const relay = await f.dispatcher.dispatchRelayAction("coding_jobs.get", { id: job.id });
+  assert.equal(relay.result.branch, done.result.branch);
+  assert.ok(!JSON.stringify(relay).includes(repo.root), "relay results carry no local paths");
+});
+
+test("a job that changes nothing leaves no branch; other folders run in place", { skip: os.platform() === "win32" }, async (t) => {
+  const repo = gitRepo(t);
+  const f = isolatedFixture(t, repo);
+  const job = f.dispatcher.dispatch(request());
+  await until(() => f.runs.length === 1);
+  f.runs[0].settle.resolve({ text: "Nothing to change." });
+  const done = await f.dispatcher.wait(job.id);
+  assert.equal(done.result.commit, null);
+  assert.equal(repo.git("branch", "--list", "ditto/*"), "");
+
+  const plain = project(t);
+  const g = isolatedFixture(t, { root: plain.root, folder: plain.folder });
+  const inPlace = g.dispatcher.dispatch(request());
+  await until(() => g.runs.length === 1);
+  assert.equal(g.runs[0].input.workspace, plain.folder);
+  g.runs[0].settle.resolve({ text: "ok" });
+  const ran = await g.dispatcher.wait(inPlace.id);
+  assert.equal(ran.isolation.mode, "none");
+  assert.match(ran.isolation.reason, /not a git repository/);
+  assert.equal(ran.result, null);
+
+  const asked = g.dispatcher.dispatch(request({ isolation: "none" }));
+  await until(() => g.runs.length === 2);
+  g.runs[1].settle.resolve({ text: "ok" });
+  assert.equal((await g.dispatcher.wait(asked.id)).isolation.reason, "requested");
+});
+
+test("cancelling a job keeps its partial work on its branch and stops it through its runtime", { skip: os.platform() === "win32" }, async (t) => {
+  const repo = gitRepo(t);
+  const f = isolatedFixture(t, repo);
+  const job = f.dispatcher.dispatch(request());
+  await until(() => f.runs.length === 1);
+  fs.writeFileSync(path.join(f.runs[0].input.workspace, "partial.txt"), "half done\n");
+  assert.equal(f.dispatcher.cancel(job.id), true);
+  const done = await f.dispatcher.wait(job.id);
+  assert.equal(done.status, "cancelled");
+  assert.deepEqual(done.result.files, [{ status: "A", path: "partial.txt" }]);
+});
+
+test("jobs are recorded: a restart keeps results and idempotency, and reports interrupted work", { skip: os.platform() === "win32" }, async (t) => {
+  const repo = gitRepo(t);
+  const first = isolatedFixture(t, repo);
+  const finishedBody = request();
+  const finished = first.dispatcher.dispatch(finishedBody);
+  await until(() => first.runs.length === 1);
+  first.runs[0].settle.resolve({ text: "done" });
+  await first.dispatcher.wait(finished.id);
+  const interruptedBody = request();
+  const interrupted = first.dispatcher.dispatch(interruptedBody);
+  await until(() => first.runs.length === 2);
+  fs.writeFileSync(path.join(first.runs[1].input.workspace, "wip.txt"), "work in progress\n");
+  // Desktop is killed: the record is flushed, but the job never finishes.
+  first.dispatcher.store.flush();
+  const file = path.join(repo.root, "state", "coding-jobs.json");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+
+  const second = isolatedFixture(t, repo);
+  await second.dispatcher.ready;
+  assert.equal(second.dispatcher.get(finished.id).status, "succeeded");
+  assert.equal(second.dispatcher.dispatch({ ...finishedBody }).id, finished.id, "a retried request still finds the job");
+  assert.throws(() => second.dispatcher.dispatch({ ...finishedBody, prompt: "other" }), { code: "request_conflict" });
+  const restored = second.dispatcher.get(interrupted.id);
+  assert.equal(restored.status, "failed");
+  assert.equal(restored.errorCode, "interrupted");
+  assert.equal(restored.retryable, true);
+  assert.deepEqual(restored.result.files, [{ status: "A", path: "wip.txt" }], "interrupted work is saved to its branch");
+  assert.equal((await second.dispatcher.wait(interrupted.id)).status, "failed");
+  assert.equal(second.runs.length, 0, "nothing re-runs by itself after a restart");
+});
+
+test("the job record never holds a runner token, and unreadable records start empty", async (t) => {
+  const { root, folder } = project(t);
+  const file = path.join(root, "state", "coding-jobs.json");
+  const token = `ditto_agent_${"b".repeat(64)}`;
+  const calls = [];
+  const dispatcher = new CodingJobDispatcher({
+    allowedWorkspaces: () => [folder],
+    stateDir: path.join(root, "state"),
+    detectInference: async () => UNREACHABLE,
+    startHarness: () => ({ child: {}, result: Promise.resolve({ text: "ok" }) }),
+    cancelHarness: () => false,
+    git: null,
+    env: {},
+    reporterOptions: { fetchImpl: async (url, init) => (calls.push({ url, init }), new Response("{}")), heartbeatMs: 60_000 },
+  });
+  const job = await dispatcher.dispatchRelayAction(
+    "coding_jobs.dispatch",
+    request({ runner: { jobId: randomUUID(), token } }),
+    { allowDispatch: true, apiBase: "https://api.heyditto.ai" },
+  );
+  await dispatcher.wait(job.id);
+  await dispatcher.close();
+  const stored = fs.readFileSync(file, "utf8");
+  assert.ok(stored.includes(job.id));
+  assert.ok(!stored.includes(token));
+  fs.writeFileSync(file, "{not json");
+  assert.deepEqual(new CodingJobStore(file).load(), []);
+});
+
+test("a cloud-started job reports to Ditto like a runner, only to the linked API", async (t) => {
+  const f = fixture(t);
+  const calls = [];
+  f.dispatcher.reporterOptions = {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, method: init.method, auth: init.headers.authorization, body: JSON.parse(init.body), redirect: init.redirect });
+      return new Response("{}", { status: 200 });
+    },
+    heartbeatMs: 60_000,
+    progressMs: 0,
+  };
+  const dittoJob = randomUUID();
+  const token = `ditto_agent_${"c".repeat(64)}`;
+  await assert.rejects(
+    f.dispatcher.dispatchRelayAction("coding_jobs.dispatch", request({ runner: { jobId: dittoJob, token } }), {
+      allowDispatch: true,
+      apiBase: "http://evil.example",
+    }),
+    { code: "invalid_request" },
+  );
+  await assert.rejects(
+    f.dispatcher.dispatchRelayAction("coding_jobs.dispatch", request({ runner: { jobId: "nope", token } }), {
+      allowDispatch: true,
+      apiBase: "https://api.heyditto.ai",
+    }),
+    /runner.jobId/,
+  );
+  const job = await f.dispatcher.dispatchRelayAction(
+    "coding_jobs.dispatch",
+    request({ runner: { jobId: dittoJob, token }, origin: { jobId: dittoJob } }),
+    { allowDispatch: true, apiBase: "https://api.heyditto.ai/" },
+  );
+  assert.equal(job.reportsToDitto, true);
+  await until(() => f.runs.length === 1);
+  f.runs[0].input.onText("Working on it");
+  f.runs[0].input.onTool({ name: "Edit" });
+  f.runs[0].settle.resolve({ text: "Working on it. Done." });
+  await f.dispatcher.wait(job.id);
+  await f.dispatcher.jobs.get(job.id).reporting;
+  const base = `https://api.heyditto.ai/api/v2/agent/jobs/${dittoJob}`;
+  assert.ok(calls.every((call) => call.url.startsWith(`${base}/`) && call.auth === `Bearer ${token}` && call.redirect === "error"));
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.url.slice(base.length)} ${call.body.eventType ?? call.body.status ?? ""}`.trim()),
+    [
+      "POST /events agent_action",
+      "POST /heartbeat",
+      "POST /events agent_observation",
+      "POST /events agent_action",
+      "PATCH /status completed",
+    ],
+  );
+  assert.match(calls[0].body.payload.content, /Running Claude Code in project/);
+  assert.equal(calls.at(-1).body.output, "Working on it. Done.");
+  const views = JSON.stringify([f.dispatcher.list(), await f.dispatcher.dispatchRelayAction("coding_jobs.get", { id: job.id })]);
+  assert.ok(!views.includes(token), "the runner token is never shown or returned");
+});
+
+test("final reports map every outcome onto the runner status contract", () => {
+  assert.deepEqual(finalStatus({ status: "succeeded", output: "ok", result: null }), { status: "completed", output: "ok" });
+  const withBranch = finalStatus({
+    status: "succeeded",
+    output: "Done.",
+    workspaceName: "app",
+    result: { branch: "ditto/job-abcd1234", commit: "0123456789abcdef", stat: "1 file changed" },
+  });
+  assert.match(withBranch.output, /Done\.\n\nChanges are on branch ditto\/job-abcd1234 \(0123456789ab\) in app\.\n1 file changed/);
+  assert.deepEqual(finalStatus({ status: "cancelled", output: "" }), {
+    status: "failed",
+    output: "",
+    errorCode: "cancelled_on_desktop",
+    errorMessage: "The coding job was cancelled on Ditto Desktop.",
+  });
+  assert.deepEqual(finalStatus({ status: "failed", output: "", error: "Codex is not signed in.", errorCode: null }), {
+    status: "failed",
+    output: "",
+    errorCode: "desktop_job_failed",
+    errorMessage: "Codex is not signed in.",
+  });
+});
+
+test("git isolation ignores inherited GIT_* variables that point at another repository", { skip: os.platform() === "win32" }, async (t) => {
+  const repo = gitRepo(t);
+  const other = gitRepo(t);
+  const isolation = new GitIsolation({
+    root: path.join(repo.root, "worktrees"),
+    env: { ...process.env, GIT_DIR: path.join(other.folder, ".git"), GIT_WORK_TREE: other.folder },
+  });
+  const prepared = await isolation.prepare({ jobId: randomUUID(), workspace: repo.folder });
+  assert.equal(prepared.repo, repo.folder);
+  const result = await isolation.finalize(prepared, { message: "ditto: nothing" });
+  assert.equal(result.commit, null);
+});
+
+test("a relay only sees and stops the jobs its own Ditto account started", async (t) => {
+  const f = fixture(t);
+  const job = await f.dispatcher.dispatchRelayAction("coding_jobs.dispatch", request(), {
+    allowDispatch: true,
+    account: "acct-a",
+  });
+  await until(() => f.runs.length === 1);
+  await assert.rejects(
+    f.dispatcher.dispatchRelayAction("coding_jobs.get", { id: job.id }, { account: "acct-b" }),
+    { code: "not_found" },
+  );
+  await assert.rejects(f.dispatcher.dispatchRelayAction("coding_jobs.get", { id: job.id }), { code: "not_found" });
+  assert.deepEqual(
+    await f.dispatcher.dispatchRelayAction("coding_jobs.cancel", { id: job.id }, { account: "acct-b" }),
+    { cancelled: false },
+  );
+  assert.equal(f.dispatcher.get(job.id).status, "running");
+  assert.equal((await f.dispatcher.dispatchRelayAction("coding_jobs.get", { id: job.id }, { account: "acct-a" })).account, undefined);
+  assert.deepEqual(f.dispatcher.list({ account: "acct-a" }).map((entry) => entry.id), [job.id]);
+  assert.deepEqual(f.dispatcher.list({ account: "acct-b" }), []);
+  assert.deepEqual(
+    await f.dispatcher.dispatchRelayAction("coding_jobs.cancel", { id: job.id }, { account: "acct-a" }),
+    { cancelled: true },
+  );
+  assert.throws(() => f.dispatcher.dispatch(request(), { account: "has spaces" }), /account tag/);
+});
+
+test("capabilities say which harnesses would use CLIProxy right now", async (t) => {
+  const ready = fixture(t, {
+    dispatcher: {
+      detectHarnesses: () => [
+        { id: "claude", name: "Claude Code", installed: true, dispatchable: true },
+        { id: "cursor", name: "Cursor", installed: true, dispatchable: true },
+      ],
+    },
+  });
+  const byId = Object.fromEntries((await ready.dispatcher.capabilities()).harnesses.map((entry) => [entry.id, entry]));
+  assert.equal(byId.claude.cliproxyModel, "claude-sonnet-4-6");
+  assert.equal(byId.cursor.cliproxyModel, null, "Cursor's own service runs its inference");
+  const down = fixture(t, { inference: UNREACHABLE });
+  assert.equal((await down.dispatcher.capabilities()).harnesses[0].cliproxyModel, null);
+});

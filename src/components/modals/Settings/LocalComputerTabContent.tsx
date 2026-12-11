@@ -133,6 +133,9 @@ const VideoStudioSetupPanel = lazy(
 const DesktopBrowserCompanion = lazy(
   () => import("@/components/desktop/DesktopBrowserCompanion")
 )
+const DesktopCodingJobs = lazy(
+  () => import("@/components/desktop/DesktopCodingJobs")
+)
 
 type LocalComputerDrawer =
   | "engines"
@@ -1076,6 +1079,12 @@ const LocalComputerTabContent: Component = () => {
                 />
               </Show>
             </SettingsGroup>
+          </Show>
+
+          <Show when={desktop()?.codingJobs}>
+            <Loading fallback={null}>
+              <DesktopCodingJobs />
+            </Loading>
           </Show>
 
           <Show when={showVideoStudio()}>

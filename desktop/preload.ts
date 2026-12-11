@@ -381,6 +381,30 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:local-event", listener)
     },
   },
+  // Ditto workflow coding jobs on this computer. Channel names repeat
+  // codingJobs.ts: preload must not import main code.
+  codingJobs: {
+    status: (uid: string) =>
+      ipcRenderer.invoke("desktop:coding-jobs", "status", uid),
+    setEnabled: (uid: string, enabled: boolean) =>
+      ipcRenderer.invoke("desktop:coding-jobs", "set-enabled", uid, enabled),
+    link: (uid: string, token: string, apiBase: string) =>
+      ipcRenderer.invoke("desktop:coding-jobs", "link", uid, token, apiBase),
+    unlink: (uid?: string) =>
+      typeof uid === "string" && uid
+        ? ipcRenderer.invoke("desktop:coding-jobs", "unlink", uid)
+        : ipcRenderer.invoke("desktop:coding-jobs", "unlink"),
+    cancel: (id: string) =>
+      ipcRenderer.invoke("desktop:coding-jobs", "cancel", id),
+    job: (id: string) => ipcRenderer.invoke("desktop:coding-jobs", "job", id),
+    onEvent(callback: (event: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:coding-jobs-event", listener)
+      return () =>
+        ipcRenderer.removeListener("desktop:coding-jobs-event", listener)
+    },
+  },
   legacyImport: {
     inspect: (uid: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "inspect", uid),

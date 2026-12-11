@@ -310,6 +310,8 @@ export interface DittoDesktopAPI {
   capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI
+  /** Ditto workflow coding jobs run on this computer. Absent on older shells. */
+  codingJobs?: DittoDesktopCodingJobsAPI
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
@@ -380,6 +382,121 @@ export interface DittoDesktopLocalAPI {
   onEvent(
     callback: (event: { id: number; type: string; text?: string }) => void
   ): () => void
+}
+
+export type DesktopCodingJobStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+
+/** Where a job's inference goes: a local CLIProxy or the CLI's own login. */
+export type DesktopCodingJobRoute = "cliproxy" | "subscription"
+
+export interface DesktopCodingJobResult {
+  branch: string | null
+  commit: string | null
+  baseCommit: string | null
+  /** `git diff --stat` output; its last line is the summary. */
+  stat: string
+  files: { status: string; path: string }[]
+  /** Only on `job(id)`. */
+  patch?: string
+  patchTruncated?: boolean
+}
+
+/** A coding job as Desktop's own UI sees it. Paths are reduced to names. */
+export interface DesktopCodingJob {
+  id: string
+  harness: string
+  status: DesktopCodingJobStatus
+  /** First line of the task, at most 160 characters. */
+  title: string
+  workspaceName: string | null
+  origin: { workflowId?: string; jobId?: string }
+  inference: {
+    mode: string
+    route: DesktopCodingJobRoute | null
+    model: string | null
+    reason: string | null
+  }
+  /** The job's git branch, known before it finishes. */
+  branch: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  /** The last 4,000 characters of output. */
+  output: string
+  outputTruncated: boolean
+  tools: number
+  errorCode: string | null
+  result: DesktopCodingJobResult | null
+}
+
+export interface DesktopCodingJobHarness {
+  id: string
+  name: string
+  installed: boolean
+  /** Installed, and Desktop can run it for dispatched jobs. */
+  ready: boolean
+  /** The route an `auto` job would take now; null when not ready. */
+  route: DesktopCodingJobRoute | null
+  detail: string
+}
+
+export interface DesktopCodingJobsCapabilities {
+  harnesses: DesktopCodingJobHarness[]
+  cliproxy: {
+    state: string
+    available: boolean
+    modelCount: number
+    detail: string
+  }
+  workspaces: { name: string }[]
+  active: number
+  queued: number
+}
+
+export interface DesktopCodingJobsStatus {
+  /** The opt-in for the account named in the call. */
+  enabled: boolean
+  /** The relay is connected for that account. */
+  connected: boolean
+  /** Null when detection failed. */
+  capabilities: DesktopCodingJobsCapabilities | null
+  /** Newest first, at most 20. */
+  jobs: DesktopCodingJob[]
+}
+
+export type DesktopCodingJobsEvent =
+  | { type: "job"; job: DesktopCodingJob }
+  | { type: "output"; id: string; output: string; outputTruncated: boolean }
+  | { type: "relay"; connected: boolean }
+  /** An opt-in changed; relink and reread status. */
+  | { type: "settings" }
+
+export type DesktopCodingJobsResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DittoDesktopCodingJobsAPI {
+  status(uid: string): Promise<DesktopCodingJobsResult<DesktopCodingJobsStatus>>
+  setEnabled(
+    uid: string,
+    enabled: boolean
+  ): Promise<DesktopCodingJobsResult<{ enabled: boolean; connected: boolean }>>
+  /** Connects only while the account's opt-in is on. */
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopCodingJobsResult<{ enabled: boolean; connected: boolean }>>
+  unlink(uid?: string): Promise<DesktopCodingJobsResult<{ connected: boolean }>>
+  cancel(id: string): Promise<DesktopCodingJobsResult<{ cancelled: boolean }>>
+  /** The full job, including its patch. */
+  job(id: string): Promise<DesktopCodingJobsResult<DesktopCodingJob | null>>
+  onEvent(callback: (event: DesktopCodingJobsEvent) => void): () => void
 }
 
 export interface DesktopLegacyImportFailure {

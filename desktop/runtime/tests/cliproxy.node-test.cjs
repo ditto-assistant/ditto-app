@@ -195,3 +195,27 @@ test("a harness model comes from the proxy catalog or is null", () => {
   assert.equal(cliProxyModel(models, /^claude-/, "claude-unknown"), null);
   assert.equal(cliProxyModel(["gpt-5.2"], /^claude-/), null);
 });
+
+test("without a requested model, the newest preferred model wins over list order", () => {
+  const registry = require("../src/harness-registry.cjs");
+  const models = [
+    "grok-4.7",
+    "claude-3-5-haiku-20241022",
+    "gemini-4-neon",
+    "claude-sonnet-4-6",
+    "gpt-6.2-sol",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+  ];
+  const pick = (id) => {
+    const { cliproxy } = registry.resolveHarness(id);
+    return cliProxyModel(models, cliproxy.modelPattern, undefined, cliproxy.prefer);
+  };
+  assert.equal(pick("claude"), "claude-sonnet-5-5");
+  assert.equal(pick("opencode"), "claude-sonnet-5-5", "not grok-4.7, which the proxy listed first");
+  assert.equal(pick("pi"), "claude-sonnet-5-5");
+  assert.equal(pick("codex"), "gpt-6.2-sol");
+  assert.equal(pick("grok"), "grok-4.7");
+  assert.equal(cliProxyModel(["grok-4.7", "gpt-6.2-sol"], /./, undefined, [/^claude-/, /^gpt-/]), "gpt-6.2-sol");
+  assert.equal(cliProxyModel(["x-1", "y-2"], /./, undefined, [/^claude-/]), "x-1", "falls back to list order");
+});

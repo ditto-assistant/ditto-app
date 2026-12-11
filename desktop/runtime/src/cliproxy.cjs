@@ -280,9 +280,22 @@ async function resolveCliProxy({
  * the proxy lists it, otherwise the first id matching the harness's pattern.
  * Returns null instead of throwing so callers can fall back.
  */
-function cliProxyModel(models, modelPattern, requested) {
+/**
+ * The model a job gets from the proxy: the requested one if the proxy serves
+ * it, else the newest model matching the first `prefer` pattern that has any
+ * (numeric-aware, so claude-sonnet-5-5 beats claude-sonnet-4-6), else the
+ * first model matching `modelPattern`. The proxy's list order is arbitrary,
+ * so without a preference a job could land on an unexpected model.
+ */
+function cliProxyModel(models, modelPattern, requested, prefer = []) {
   if (requested) return models.includes(requested) ? requested : null
-  return models.find((id) => modelPattern.test(id)) ?? null
+  const eligible = models.filter((id) => modelPattern.test(id))
+  for (const pattern of prefer) {
+    const matches = eligible.filter((id) => pattern.test(id))
+    if (matches.length)
+      return matches.sort((a, b) => b.localeCompare(a, "en", { numeric: true }))[0]
+  }
+  return eligible[0] ?? null
 }
 
 module.exports = {

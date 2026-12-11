@@ -38,6 +38,12 @@ import {
 } from "./computerRelay"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
 import {
+  type CodingJobDispatcherLike,
+  type CodingJobsHandle,
+  type CodingJobsRelayConstructor,
+  registerCodingJobs,
+} from "./codingJobs"
+import {
   extractDittoBrowserLaunchUrlFromArgv,
   parseDittoBrowserLaunchUrl,
 } from "./browserLauncher"
@@ -221,8 +227,11 @@ let localRuntime:
       ): { id: number; sessionId: string }
       cancel(id: number): boolean
       close(): Promise<void>
+      jobs: CodingJobDispatcherLike
     }
   | undefined
+/** Assigned after the IPC handlers below; only read from them and quit. */
+let codingJobs: CodingJobsHandle | undefined
 let desktopSessionPersistence: DesktopSessionPersistence | undefined
 let desktopSessionPersistenceDir = ""
 function getDesktopSessionPersistence(): DesktopSessionPersistence {
@@ -611,6 +620,7 @@ function getLocalRuntime() {
         }
       },
     })
+    codingJobs?.attach(localRuntime!.jobs)
   }
   return localRuntime!
 }
@@ -657,6 +667,30 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+// "Run Ditto coding jobs on this computer": the per-account opt-in, the
+// workflow relay and the Settings job list (codingJobs.ts).
+codingJobs = registerCodingJobs({
+  trustedSender,
+  isQuitting: () => quitting,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  userDataDir: () => app.getPath("userData"),
+  getRuntime: () => getLocalRuntime(),
+  peekRuntime: () => localRuntime,
+  loadRelay: () =>
+    (
+      nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/src/coding-jobs-relay.cjs")
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/src/coding-jobs-relay.cjs"
+            )
+      ) as { CodingJobsRelay: CodingJobsRelayConstructor }
+    ).CodingJobsRelay,
+  allowLocal: !app.isPackaged,
+})
 
 const legacyImport = installLegacyImport({
   load: () =>
@@ -1210,6 +1244,8 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountSignedOut: () => {
     activeDesktopUid = null
+    // Workflows must not reach this computer once nobody is signed in.
+    codingJobs?.unlinkAll()
     notifyConnectorAccessChanged()
     try {
       getDesktopSessionPersistence().clearActiveAccount()
@@ -1249,6 +1285,8 @@ desktopIdentityHandle = registerDesktopIdentity({
     return { enabled: next.enabled }
   },
   onAccountSwitch: async () => {
+    // The next account relinks under its own opt-in.
+    codingJobs?.unlinkAll()
     try {
       // Machine mode keeps chat connectors signed in; the next account's
       // grants decide what it may use (applied on activation).
@@ -1291,6 +1329,9 @@ app.on("before-quit", (event) => {
   xLocalAuthManager.shutdown()
   instagramWriteService.shutdown()
   instagramLocalAuthManager.shutdown()
+  // No new workflow jobs once quitting starts; LocalRuntime.close() below
+  // then cancels and drains the ones already running.
+  codingJobs?.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&

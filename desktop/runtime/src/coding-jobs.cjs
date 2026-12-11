@@ -5,6 +5,9 @@ const path = require("node:path")
 const { randomUUID } = require("node:crypto")
 const registry = require("./harness-registry.cjs")
 const { cliProxyModel, resolveCliProxy } = require("./cliproxy.cjs")
+const { GitIsolation } = require("./coding-job-git.cjs")
+const { CodingJobStore } = require("./coding-job-store.cjs")
+const { RunnerReporter, runnerTarget } = require("./coding-job-reporter.cjs")
 
 /**
  * Coding job dispatch: the API Ditto's workflow engine calls to run a coding
@@ -17,24 +20,33 @@ const { cliProxyModel, resolveCliProxy } = require("./cliproxy.cjs")
  *
  * Guarantees:
  * - Idempotent on `requestId`, so a retried workflow step never runs twice
- *   while the job is retained.
+ *   while the job is retained (across restarts too: jobs are recorded).
  * - Jobs only run inside project folders the person chose in Desktop
- *   (`allowedWorkspaces`), revalidated when a queued job starts.
+ *   (`allowedWorkspaces`), revalidated when a queued job starts. By default
+ *   each job works in its own git worktree on a `ditto/job-<id>` branch, so
+ *   the person's checkout is never edited; the result is that branch and its
+ *   diff.
  * - Inference never falls back to Ditto Router. "auto" uses a running
  *   CLIProxy when it serves a model for the harness, otherwise the CLI's own
  *   login; inherited Router/gateway variables are removed either way.
  * - Permission requests are declined unless the host supplies a policy.
  * - Bounded concurrency, queue, output, retention and per-job timeout.
+ * - A job started by Ditto's cloud reports back through that job's runner
+ *   callbacks (coding-job-reporter.cjs), like a cloud runner.
  */
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const SAFE_LABEL = /^[A-Za-z0-9._:@/-]{1,128}$/
 const SAFE_MODEL = /^[A-Za-z0-9._:/@-]{1,128}$/
+const SAFE_ACCOUNT = /^[A-Za-z0-9._:-]{1,128}$/
 const INFERENCE_MODES = new Set(["auto", "cliproxy", "subscription"])
+const ISOLATION_MODES = new Set(["worktree", "none"])
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"])
-const MAX_PROMPT_CHARS = 12_000
+const MAX_PROMPT_CHARS = 48_000
 const MAX_OUTPUT_CHARS = 200_000
 const RELAY_OUTPUT_CHARS = 16_000
+const RELAY_PATCH_CHARS = 32_000
+const RELAY_FILES = 100
 const DEFAULT_TIMEOUT_MS = 30 * 60_000
 const MIN_TIMEOUT_MS = 10_000
 const MAX_TIMEOUT_MS = 2 * 60 * 60_000
@@ -72,9 +84,20 @@ function isInside(child, root) {
   )
 }
 
-/** Starts T3-adapter harnesses through code-providers.startProvider. */
+function toolLabel(tool) {
+  if (typeof tool === "string") return tool
+  return tool?.name || tool?.title || tool?.kind || tool?.type || "tool call"
+}
+
+/**
+ * Starts a harness by runtime: T3-adapter harnesses through
+ * code-providers.startProvider, command-line harnesses (OpenCode, Pi)
+ * through cli-harness.cjs. Returns { child, result, cancel? }.
+ */
 function providerHarnessStarter(startProvider) {
   return (entry, input) => {
+    if (entry.runtime === "cli")
+      return require("./cli-harness.cjs").startCliHarness(entry, input)
     if (entry.runtime !== "t3-provider")
       throw new CodingJobError(`${entry.name} has no Desktop runtime yet.`, {
         code: "not_ported",
@@ -83,6 +106,7 @@ function providerHarnessStarter(startProvider) {
       stateDir: input.stateDir,
       sessionId: input.sessionId,
       env: input.env,
+      inference: input.inference,
       onEvent: input.onEvent,
       onTool: input.onTool,
       approve: input.approve,
@@ -98,6 +122,7 @@ class CodingJobDispatcher {
     cancelHarness,
     detectHarnesses = () => registry.detectHarnesses(),
     detectInference = () => resolveCliProxy(),
+    resolveHarness = registry.resolveHarness,
     approve = async () => "decline",
     env = process.env,
     maxConcurrent = 2,
@@ -106,6 +131,9 @@ class CodingJobDispatcher {
     inferenceCacheMs = 10_000,
     now = () => Date.now(),
     createId = randomUUID,
+    git,
+    store,
+    reporterOptions = {},
   }) {
     if (typeof allowedWorkspaces !== "function")
       throw new Error("Coding jobs need the person's chosen project folders.")
@@ -116,6 +144,10 @@ class CodingJobDispatcher {
       startHarness ??= providerHarnessStarter(startProvider)
       cancelHarness ??= cancelLocalTask
     }
+    if (git === undefined)
+      git = stateDir ? new GitIsolation({ root: path.join(stateDir, "coding-job-worktrees") }) : null
+    if (store === undefined)
+      store = stateDir ? new CodingJobStore(path.join(stateDir, "coding-jobs.json")) : null
     Object.assign(this, {
       allowedWorkspaces,
       stateDir,
@@ -123,6 +155,7 @@ class CodingJobDispatcher {
       cancelHarness,
       detectHarnesses,
       detectInference,
+      resolveHarness,
       approve,
       env,
       maxConcurrent,
@@ -131,6 +164,9 @@ class CodingJobDispatcher {
       inferenceCacheMs,
       now,
       createId,
+      git,
+      store,
+      reporterOptions,
     })
     this.jobs = new Map()
     this.byRequest = new Map()
@@ -139,6 +175,7 @@ class CodingJobDispatcher {
     this.listeners = new Set()
     this.inferenceCache = null
     this.closing = false
+    this.ready = this.restore()
   }
 
   /** Jobs that are running or waiting for a slot. */
@@ -153,6 +190,7 @@ class CodingJobDispatcher {
   }
 
   emit(message) {
+    if (message.type === "job") this.persist()
     for (const listener of this.listeners) {
       try {
         listener(message)
@@ -160,6 +198,75 @@ class CodingJobDispatcher {
         // A presentation listener must never break job bookkeeping.
       }
     }
+  }
+
+  persist() {
+    this.store?.schedule(() => [...this.jobs.values()])
+  }
+
+  /**
+   * Reloads recorded jobs. One that was queued or running when Desktop quit
+   * is reported as interrupted (retryable), and any work it left in its
+   * worktree is committed to its branch so nothing is lost.
+   */
+  restore() {
+    const records = this.store?.load() ?? []
+    const recoveries = []
+    for (const saved of records) {
+      const entry = this.resolveHarness(saved.harness)
+      if (!entry || this.jobs.has(saved.id)) continue
+      const job = this.createJob({
+        id: saved.id,
+        requestId: saved.requestId,
+        fingerprint: saved.fingerprint,
+        entry,
+        prompt: saved.prompt ?? "",
+        workspace: saved.workspace,
+        model: saved.model ?? undefined,
+        timeoutMs: saved.timeoutMs,
+        origin: saved.origin ?? {},
+        isolation: saved.isolation,
+        inference: saved.inference,
+        createdAt: saved.createdAt,
+        account: saved.account ?? undefined,
+      })
+      Object.assign(job, {
+        status: saved.status,
+        startedAt: saved.startedAt ?? null,
+        finishedAt: saved.finishedAt ?? null,
+        output: String(saved.output ?? ""),
+        outputTruncated: Boolean(saved.outputTruncated),
+        tools: saved.tools ?? 0,
+        error: saved.error ?? null,
+        errorCode: saved.errorCode ?? null,
+        retryable: Boolean(saved.retryable),
+        result: saved.result ?? null,
+      })
+      if (!TERMINAL.has(job.status)) {
+        job.status = "failed"
+        job.finishedAt = job.finishedAt ?? this.now()
+        job.error = "Ditto Desktop quit before this coding job finished."
+        job.errorCode = "interrupted"
+        job.retryable = true
+        if (job.isolation?.mode === "worktree" && this.git)
+          recoveries.push(
+            this.git
+              .finalize(job.isolation, { message: commitMessage(job) })
+              .then((result) => {
+                job.result = result
+              })
+              .catch(() => {})
+          )
+      }
+      job.resolveDone(this.snapshot(job))
+      this.jobs.set(job.id, job)
+      this.byRequest.set(job.requestId, job.id)
+    }
+    if (!recoveries.length) {
+      if (records.length) this.persist()
+      return Promise.resolve()
+    }
+    return Promise.all(recoveries).then(() => this.persist())
   }
 
   /** Cached CLIProxy detection, so a workflow fan-out probes once. */
@@ -215,11 +322,48 @@ class CodingJobDispatcher {
     return resolved
   }
 
+  createJob(fields) {
+    const job = {
+      ...fields,
+      status: "queued",
+      startedAt: null,
+      finishedAt: null,
+      inference: fields.inference ?? {
+        mode: "auto",
+        route: null,
+        model: null,
+        baseUrl: null,
+        reason: null,
+      },
+      output: "",
+      outputTruncated: false,
+      tools: 0,
+      error: null,
+      errorCode: null,
+      retryable: false,
+      result: null,
+      child: null,
+      cancelRun: null,
+      cancelRequested: false,
+      approvalLifetime: new AbortController(),
+      timer: null,
+      reporter: null,
+    }
+    job.done = new Promise((resolve) => {
+      job.resolveDone = resolve
+    })
+    return job
+  }
+
   /**
    * Validate and queue a job. Returns its snapshot immediately; the job runs
    * when a slot is free. Throws CodingJobError for invalid or refused input.
+   * `apiBase` is the Ditto API Desktop is linked to; a request carrying
+   * `runner` reports back there.
    */
-  dispatch(request) {
+  dispatch(request, { apiBase, account } = {}) {
+    if (account !== undefined && (typeof account !== "string" || !SAFE_ACCOUNT.test(account)))
+      throw new CodingJobError("Invalid account tag.")
     if (this.closing)
       throw new CodingJobError("Ditto Desktop is closing.", {
         code: "closing",
@@ -230,7 +374,7 @@ class CodingJobDispatcher {
     const { requestId } = request
     if (typeof requestId !== "string" || !UUID.test(requestId))
       throw new CodingJobError("A coding job needs a UUID requestId.")
-    const entry = registry.resolveHarness(request.harness)
+    const entry = this.resolveHarness(request.harness)
     if (!entry)
       throw new CodingJobError("Choose a supported coding harness.", {
         code: "unknown_harness",
@@ -248,6 +392,9 @@ class CodingJobDispatcher {
       (typeof request.model !== "string" || !SAFE_MODEL.test(request.model))
     )
       throw new CodingJobError("Model must be a plain model id.")
+    const isolationMode = request.isolation ?? "worktree"
+    if (!ISOLATION_MODES.has(isolationMode))
+      throw new CodingJobError("Isolation must be worktree or none.")
     const origin = {}
     if (request.origin !== undefined) {
       if (!request.origin || typeof request.origin !== "object")
@@ -270,14 +417,23 @@ class CodingJobDispatcher {
       timeoutMs > MAX_TIMEOUT_MS
     )
       throw new CodingJobError("timeoutMs must be between 10 seconds and 2 hours.")
-    // Fingerprint what the caller sent, so a retry returns the original job
-    // even if the chosen project changed in between.
+    let target
+    try {
+      target = runnerTarget(request.runner, apiBase)
+    } catch (error) {
+      throw new CodingJobError(error.message, { code: "invalid_request" })
+    }
+    // Fingerprint what the caller sent (never the runner token), so a retry
+    // returns the original job even if the chosen project changed since.
     const fingerprint = JSON.stringify([
       entry.id,
       prompt,
       request.workspace ?? null,
       inferenceMode,
       request.model ?? null,
+      isolationMode,
+      target?.jobId ?? null,
+      account ?? null,
     ])
     const existing = this.jobs.get(this.byRequest.get(requestId))
     if (existing) {
@@ -299,7 +455,7 @@ class CodingJobDispatcher {
         retryable: true,
       })
 
-    const job = {
+    const job = this.createJob({
       id: this.createId(),
       requestId,
       fingerprint,
@@ -309,23 +465,12 @@ class CodingJobDispatcher {
       model: request.model,
       timeoutMs,
       origin,
-      status: "queued",
-      createdAt: this.now(),
-      startedAt: null,
-      finishedAt: null,
+      isolation: { mode: null, requested: isolationMode },
       inference: { mode: inferenceMode, route: null, model: null, baseUrl: null, reason: null },
-      output: "",
-      outputTruncated: false,
-      tools: 0,
-      error: null,
-      child: null,
-      cancelRequested: false,
-      approvalLifetime: new AbortController(),
-      timer: null,
-    }
-    job.done = new Promise((resolve) => {
-      job.resolveDone = resolve
+      createdAt: this.now(),
+      account,
     })
+    if (target) job.reporter = new RunnerReporter(target, this.reporterOptions)
     this.jobs.set(job.id, job)
     this.byRequest.set(requestId, job.id)
     this.queue.push(job)
@@ -356,7 +501,7 @@ class CodingJobDispatcher {
       })
     const subscription = (reason) => ({
       route: "subscription",
-      env: entry.subscriptionEnv({ model: job.model }),
+      env: entry.subscriptionEnv({ model: job.model, env: this.env }),
       model: job.model ?? null,
       baseUrl: null,
       reason,
@@ -367,11 +512,11 @@ class CodingJobDispatcher {
         throw new CodingJobError(`${entry.name} cannot use CLIProxy inference yet.`, {
           code: "cliproxy_unsupported",
         })
-      return subscription(`${entry.name} has no CLIProxy route yet.`)
+      return subscription(`${entry.name} has no CLIProxy route.`)
     }
     const { status, proxy } = await this.inference()
     const model = proxy
-      ? cliProxyModel(proxy.models, entry.cliproxy.modelPattern, job.model)
+      ? cliProxyModel(proxy.models, entry.cliproxy.modelPattern, job.model, entry.cliproxy.prefer)
       : null
     if (!proxy || !model) {
       const reason = !proxy
@@ -392,6 +537,22 @@ class CodingJobDispatcher {
     }
   }
 
+  /** Gives the job its own worktree when asked and possible. */
+  async isolate(job) {
+    if (job.isolation.requested !== "worktree" || !this.git) {
+      job.isolation = {
+        mode: "none",
+        requested: job.isolation.requested,
+        reason: job.isolation.requested === "none" ? "requested" : "Git isolation is unavailable.",
+      }
+      return job.workspace
+    }
+    const prepared = await this.git.prepare({ jobId: job.id, workspace: job.workspace })
+    job.isolation = { ...prepared, requested: job.isolation.requested }
+    this.emit({ type: "job", job: this.snapshot(job) })
+    return prepared.cwd
+  }
+
   async run(job) {
     job.status = "running"
     job.startedAt = this.now()
@@ -410,41 +571,85 @@ class CodingJobDispatcher {
         baseUrl: plan.baseUrl,
         reason: plan.reason,
       }
-      if (job.cancelRequested) return this.finish(job, "cancelled")
+      if (job.cancelRequested) return await this.complete(job, "cancelled")
+      const cwd = await this.isolate(job)
+      if (job.cancelRequested) return await this.complete(job, "cancelled")
+      job.reporter?.started({
+        harness: job.entry.name,
+        workspaceName: path.basename(job.workspace),
+        inference: job.inference,
+        isolation: job.isolation,
+      })
       const started = this.startHarness(job.entry, {
         prompt: job.prompt,
-        workspace: job.workspace,
+        workspace: cwd,
         stateDir: this.stateDir,
         sessionId: job.id,
         env: plan.env,
+        inference: { route: plan.route, model: plan.model, baseUrl: plan.baseUrl },
         onText: (delta) => this.appendOutput(job, delta),
         onEvent: () => {},
-        onTool: () => {
+        onTool: (tool) => {
           job.tools += 1
+          job.reporter?.tool(toolLabel(tool))
           this.emit({ type: "job", job: this.snapshot(job) })
         },
         approve: (event) => this.approve(job.entry.id, event, job.approvalLifetime.signal),
       })
       job.child = started.child
+      job.cancelRun = typeof started.cancel === "function" ? started.cancel : null
       job.timer = setTimeout(() => {
         job.error = `Coding job timed out after ${Math.round(job.timeoutMs / 1000)} seconds.`
+        job.errorCode = "timeout"
         job.timedOut = true
-        this.cancelHarness(job.child)
+        this.stopHarness(job)
       }, job.timeoutMs)
       job.timer.unref?.()
-      if (job.cancelRequested) this.cancelHarness(job.child)
+      if (job.cancelRequested) this.stopHarness(job)
       const result = await started.result
       if (typeof result?.text === "string" && result.text.length > job.output.length)
         job.output = result.text.slice(0, MAX_OUTPUT_CHARS)
-      if (job.timedOut) return this.finish(job, "failed")
-      return this.finish(job, result?.cancelled ? "cancelled" : "succeeded")
+      if (job.timedOut) return await this.complete(job, "failed")
+      return await this.complete(job, result?.cancelled ? "cancelled" : "succeeded")
     } catch (error) {
-      job.error = job.timedOut
-        ? job.error
-        : String(error?.message || "Coding job failed.").slice(0, 2000)
-      job.errorCode = error?.code
-      return this.finish(job, job.cancelRequested && !job.timedOut ? "cancelled" : "failed")
+      if (!job.timedOut) {
+        job.error = String(error?.message || "Coding job failed.").slice(0, 2000)
+        job.errorCode = error?.code ?? null
+        job.retryable = Boolean(error?.retryable)
+      }
+      return await this.complete(
+        job,
+        job.cancelRequested && !job.timedOut ? "cancelled" : "failed"
+      )
     }
+  }
+
+  stopHarness(job) {
+    if (job.cancelRun) return job.cancelRun()
+    if (job.child) return this.cancelHarness(job.child)
+    return false
+  }
+
+  /** Saves the job's worktree changes to its branch, then finishes it. */
+  async complete(job, status) {
+    clearTimeout(job.timer)
+    if (job.isolation?.mode === "worktree" && this.git) {
+      try {
+        job.result = await this.git.finalize(job.isolation, { message: commitMessage(job) })
+      } catch (error) {
+        job.result = {
+          branch: job.isolation.branch,
+          commit: null,
+          baseCommit: job.isolation.baseCommit,
+          stat: "",
+          files: [],
+          patch: "",
+          patchTruncated: false,
+          error: `Could not save the job's changes: ${error.message}`.slice(0, 500),
+        }
+      }
+    }
+    return this.finish(job, status)
   }
 
   appendOutput(job, delta) {
@@ -457,6 +662,7 @@ class CodingJobDispatcher {
     const text = delta.slice(0, room)
     if (text.length < delta.length) job.outputTruncated = true
     job.output += text
+    job.reporter?.progress(job.output)
     this.emit({ type: "output", id: job.id, delta: text })
   }
 
@@ -467,7 +673,13 @@ class CodingJobDispatcher {
     job.status = status
     job.finishedAt = this.now()
     job.child = null
+    job.cancelRun = null
     const snapshot = this.snapshot(job)
+    if (job.reporter) {
+      const reporter = job.reporter
+      job.reporter = null
+      job.reporting = reporter.finish(relayView(snapshot))
+    }
     this.emit({ type: "job", job: snapshot })
     job.resolveDone(snapshot)
     this.evict()
@@ -484,14 +696,25 @@ class CodingJobDispatcher {
   }
 
   snapshot(job) {
+    const isolation = job.isolation
     return {
       id: job.id,
       requestId: job.requestId,
       harness: job.entry.id,
+      prompt: job.prompt,
       status: job.status,
       workspace: job.workspace,
       origin: { ...job.origin },
       inference: { ...job.inference },
+      isolation: isolation
+        ? {
+            mode: isolation.mode ?? null,
+            requested: isolation.requested ?? null,
+            branch: isolation.branch ?? null,
+            baseCommit: isolation.baseCommit ?? null,
+            reason: isolation.reason ?? null,
+          }
+        : null,
       createdAt: new Date(job.createdAt).toISOString(),
       startedAt: job.startedAt ? new Date(job.startedAt).toISOString() : null,
       finishedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : null,
@@ -500,6 +723,10 @@ class CodingJobDispatcher {
       tools: job.tools,
       error: job.error,
       errorCode: job.errorCode ?? null,
+      retryable: Boolean(job.retryable),
+      result: job.result ? { ...job.result, files: [...(job.result.files || [])] } : null,
+      reportsToDitto: Boolean(job.reporter || job.reporting),
+      account: job.account ?? null,
     }
   }
 
@@ -508,9 +735,15 @@ class CodingJobDispatcher {
     return job ? this.snapshot(job) : null
   }
 
-  list({ workflowId } = {}) {
+  getByRequest(requestId) {
+    return this.get(this.byRequest.get(requestId))
+  }
+
+  /** Newest first; `account` keeps one Ditto account's jobs. */
+  list({ workflowId, account } = {}) {
     return [...this.jobs.values()]
       .filter((job) => !workflowId || job.origin.workflowId === workflowId)
+      .filter((job) => account === undefined || job.account === account)
       .map((job) => this.snapshot(job))
       .reverse()
   }
@@ -533,16 +766,28 @@ class CodingJobDispatcher {
       this.finish(job, "cancelled")
       return true
     }
-    if (job.child) this.cancelHarness(job.child)
-    // Otherwise the job is still planning inference; run() checks the flag.
+    this.stopHarness(job)
+    // Otherwise the job is still planning or isolating; run() checks the flag.
     return true
   }
 
   /** Harness and inference availability, without secrets. */
   async capabilities() {
-    const { status } = await this.inference()
+    const { status, proxy } = await this.inference()
     return {
-      harnesses: this.detectHarnesses(),
+      // cliproxyModel is the model an "auto" job of that harness would get
+      // from the running proxy right now (null: it would use its own sign-in).
+      harnesses: this.detectHarnesses().map((harness) => {
+        const entry = this.resolveHarness(harness.id)
+        const pattern = entry?.cliproxy?.modelPattern
+        return {
+          ...harness,
+          cliproxyModel:
+            proxy && pattern
+              ? cliProxyModel(proxy.models, pattern, undefined, entry.cliproxy.prefer)
+              : null,
+        }
+      }),
       inference: { cliproxy: status },
       workspaces: this.workspaceRoots(),
       limits: {
@@ -551,6 +796,7 @@ class CodingJobDispatcher {
         maxPromptChars: MAX_PROMPT_CHARS,
         maxTimeoutMs: MAX_TIMEOUT_MS,
       },
+      isolation: this.git ? "worktree" : "none",
       active: this.running.size,
       queued: this.queue.length,
     }
@@ -561,8 +807,10 @@ class CodingJobDispatcher {
    * callers see project names rather than local paths, and only the person's
    * opt-in (`allowDispatch`) lets them start work. Reading and cancelling
    * jobs stay available so a workflow can always stop what it started.
+   * `apiBase` is the Ditto API the relay is linked to, where a job with a
+   * `runner` reports.
    */
-  async dispatchRelayAction(name, args = {}, { allowDispatch = false } = {}) {
+  async dispatchRelayAction(name, args = {}, { allowDispatch = false, apiBase, account } = {}) {
     if (!RELAY_ACTIONS.includes(name))
       throw new CodingJobError("Unsupported coding job action.")
     if (!args || typeof args !== "object" || Array.isArray(args))
@@ -584,15 +832,23 @@ class CodingJobDispatcher {
           })
         // Cloud callers never name local paths; they run in the chosen project.
         const { workspace: _workspace, ...request } = args
-        return relayView(this.dispatch(request))
+        return relayView(this.dispatch(request, { apiBase, account }))
       }
       case "coding_jobs.get": {
-        const snapshot = this.get(String(args.id ?? ""))
-        if (!snapshot) throw new CodingJobError("Unknown coding job.", { code: "not_found" })
+        const snapshot =
+          args.id !== undefined
+            ? this.get(String(args.id))
+            : this.getByRequest(String(args.requestId ?? ""))
+        // A relay only sees the jobs its own Ditto account started.
+        if (!snapshot || snapshot.account !== (account ?? null))
+          throw new CodingJobError("Unknown coding job.", { code: "not_found" })
         return relayView(snapshot)
       }
-      case "coding_jobs.cancel":
-        return { cancelled: this.cancel(String(args.id ?? "")) }
+      case "coding_jobs.cancel": {
+        const snapshot = this.get(String(args.id ?? ""))
+        if (!snapshot || snapshot.account !== (account ?? null)) return { cancelled: false }
+        return { cancelled: this.cancel(snapshot.id) }
+      }
     }
   }
 
@@ -601,20 +857,49 @@ class CodingJobDispatcher {
     this.closing = true
     for (const job of [...this.queue]) this.cancel(job.id)
     for (const job of this.running) this.cancel(job.id)
-    this.closePromise = Promise.allSettled([...this.jobs.values()].map((job) => job.done)).then(
-      () => undefined
-    )
+    this.closePromise = Promise.allSettled([
+      this.ready,
+      ...[...this.jobs.values()].map((job) => job.done),
+    ]).then(() => {
+      this.store?.flush()
+    })
     return this.closePromise
   }
 }
 
+function commitMessage(job) {
+  const title = job.prompt.split("\n")[0].trim().slice(0, 72) || "coding job"
+  return [
+    `ditto: ${title}`,
+    "",
+    `Ditto Desktop coding job ${job.id} (${job.entry.name}${job.inference?.model ? `, ${job.inference.model}` : ""}).`,
+    job.origin?.jobId ? `Ditto job: ${job.origin.jobId}` : null,
+    job.origin?.workflowId ? `Workflow: ${job.origin.workflowId}` : null,
+  ]
+    .filter((line) => line !== null)
+    .join("\n")
+}
+
+/** What a cloud caller sees: no local paths, prompt, proxy URL or keys. */
 function relayView(snapshot) {
-  const { workspace, output, ...rest } = snapshot
+  const { workspace, output, prompt: _prompt, inference, result, account: _account, ...rest } = snapshot
+  const { baseUrl: _baseUrl, ...publicInference } = inference || {}
   return {
     ...rest,
-    workspaceName: path.basename(workspace),
+    inference: publicInference,
+    workspaceName: workspace ? path.basename(workspace) : null,
     output: output.slice(-RELAY_OUTPUT_CHARS),
     outputTruncated: snapshot.outputTruncated || output.length > RELAY_OUTPUT_CHARS,
+    result: result
+      ? {
+          ...result,
+          files: (result.files || []).slice(0, RELAY_FILES),
+          patch: String(result.patch || "").slice(0, RELAY_PATCH_CHARS),
+          patchTruncated:
+            Boolean(result.patchTruncated) ||
+            String(result.patch || "").length > RELAY_PATCH_CHARS,
+        }
+      : null,
   }
 }
 
@@ -623,4 +908,5 @@ module.exports = {
   CodingJobDispatcher,
   CodingJobError,
   providerHarnessStarter,
+  relayView,
 }
