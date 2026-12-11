@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ChatFeedErrorBoundary,
   OptionalLazyBoundary,
+  resetStaleReadRetry,
 } from "./ChatFeedErrorBoundary"
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +45,7 @@ describe("ChatFeedErrorBoundary", () => {
     vi.clearAllMocks()
     sessionStorage.clear()
     mocks.recoverFromBrokenBuild.mockReturnValue(true)
+    resetStaleReadRetry()
     delete window.__dittoResetCachedBuild
     vi.spyOn(console, "error").mockImplementation(() => {})
     vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -197,6 +199,61 @@ describe("ChatFeedErrorBoundary", () => {
     expect((await screen.findByTestId("healthy-chat")).textContent).toContain(
       "personal:agent-a:chat"
     )
+  })
+
+  // DITTO-3828: Solid throws this string when a closing <Show> branch's value
+  // is read late. Main Ditto stayed on "Something went wrong" after a link to
+  // a missing chat; drawing the feed again is the fix.
+  it("redraws the feed once after a stale branch read instead of showing the error screen", async () => {
+    let staleReads = 1
+    const Feed = () => (
+      <>
+        {(() => {
+          if (staleReads > 0) {
+            staleReads -= 1
+            throw "Stale read from <Show>."
+          }
+          return <p data-testid="healthy-chat">Main Ditto</p>
+        })()}
+      </>
+    )
+
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="personal:main:chat">
+        <Feed />
+      </ChatFeedErrorBoundary>
+    ))
+
+    expect((await screen.findByTestId("healthy-chat")).textContent).toBe(
+      "Main Ditto"
+    )
+    expect(screen.queryByText("Something went wrong")).toBeNull()
+    expect(events()).toContainEqual({
+      component: "ChatFeed",
+      context: "stale_read_retry",
+      error_type: "Error",
+    })
+  })
+
+  it("shows the error screen when a stale branch read keeps coming back", async () => {
+    const Feed = () => (
+      <>
+        {(() => {
+          throw "Stale read from <Show>."
+        })()}
+      </>
+    )
+
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="personal:main:chat">
+        <Feed />
+      </ChatFeedErrorBoundary>
+    ))
+
+    await screen.findByText("Something went wrong")
+    expect(
+      events().filter((event) => event.context === "stale_read_retry")
+    ).toHaveLength(1)
   })
 
   it("does not cancel an in-progress stale-chunk auto-update when resetKey changes", async () => {

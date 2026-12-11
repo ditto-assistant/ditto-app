@@ -52,9 +52,9 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  parseThreadTopic,
   publishChatSocketCapabilities,
   publishChatSocketConnected,
-  parseThreadTopic,
   publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
