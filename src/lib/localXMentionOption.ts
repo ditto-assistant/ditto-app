@@ -18,6 +18,8 @@ export interface LocalXMentionOption {
   key: string
   kind: "app"
   label: string
+  /** What the composer inserts; distinct from a cloud X app's "@X". */
+  displayLabel: string
   detail: string
   token: string
   iconKind: "x"
@@ -46,6 +48,7 @@ export function localXMentionOptions(
       key: `app:${LOCAL_X_MENTION_ID}`,
       kind: "app",
       label: "X",
+      displayLabel: t(msg("X on this computer")),
       detail: t(msg("{{accounts}} · connected on this computer"), {
         accounts: names,
       }),

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { composerMentionDisplayToken } from "@/lib/contextMentions"
 import { xLocalConnectedAccountHints } from "@/lib/xLocalAuth"
 import { resolveContextMentionDisplay } from "@/lib/contextMentionPresentation"
 import {
@@ -69,7 +70,26 @@ describe("Desktop X accounts in chat", () => {
     expect(entry.detail).toBe(
       "@peyton, X account ID 42 · connected on this computer"
     )
+    // Picked, it reads apart from a cloud X app's "@X" in the composer.
+    expect(entry.label).toBe("X")
+    expect(composerMentionDisplayToken(entry.displayLabel)).toBe(
+      "@X on this computer"
+    )
     expect(localXMentionOptions([], identityT)).toEqual([])
+  })
+
+  it("reads nothing without a signed-in uid", () => {
+    publishXLocalChatAccounts("uid-1", [{ app: "x", id: "11" }])
+    expect(xLocalChatAccounts(undefined)).toEqual([])
+    expect(xLocalChatAccounts("")).toEqual([])
+    expect(xLocalChatAccounts("uid-2")).toEqual([])
+    expect(
+      withXLocalChatAccountsMetadata(
+        { custom: "keep", localConnectedAccounts: [{ app: "x", id: "11" }] },
+        undefined
+      )
+    ).toEqual({ custom: "keep" })
+    expect(xLocalChatAccounts("uid-1")).toHaveLength(1)
   })
 
   it("replaces a stale account list carried in queued metadata", () => {

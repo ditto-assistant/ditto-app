@@ -241,6 +241,8 @@ describe("XLocalChatAccountsController", () => {
     render(() => <XLocalChatAccountsController />)
     await waitFor(() => expect(appsBarXEntries()).toHaveLength(1))
     setUidSignal(null)
-    await waitFor(() => expect(xLocalChatAccounts()).toEqual([]))
+    // Cleared, not merely hidden: the same account signing back in starts
+    // empty until the controller reads Desktop again.
+    await waitFor(() => expect(xLocalChatAccounts("uid-1")).toEqual([]))
   })
 })

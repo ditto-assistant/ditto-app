@@ -70,13 +70,17 @@ export function clearXLocalChatAccounts(uid?: string): void {
   if (published && (!uid || published.uid === uid)) setPublished(undefined)
 }
 
-/** The published accounts for uid (any account when omitted), else none. */
+/**
+ * The published accounts for the signed-in uid. No uid (signed out, or a
+ * caller that does not know who is sending) reads none, so one account's
+ * Desktop X session is never offered or sent under another.
+ */
 export function xLocalChatAccounts(
-  uid?: string
+  uid: string | undefined
 ): readonly XLocalConnectedAccountHint[] {
   void version()
   const current = published
-  if (!current || (uid && current.uid !== uid)) return []
+  if (!uid || !current || current.uid !== uid) return []
   return current.accounts
 }
 
@@ -87,7 +91,7 @@ export function xLocalChatAccounts(
  */
 export function withXLocalChatAccountsMetadata(
   metadata: Record<string, unknown> | undefined,
-  uid?: string
+  uid: string | undefined
 ): Record<string, unknown> | undefined {
   const accounts = xLocalChatAccounts(uid)
   const rest = withoutXLocalChatAccountsMetadata(metadata)

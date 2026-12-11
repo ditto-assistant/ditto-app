@@ -52,10 +52,7 @@ import {
   withDesktopMusicMetadata,
 } from "@/desktop/desktopMusicTools"
 import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
-import {
-  withoutXLocalChatAccountsMetadata,
-  withXLocalChatAccountsMetadata,
-} from "@/desktop/xLocalChatAccounts"
+import { withXLocalChatAccountsMetadata } from "@/desktop/xLocalChatAccounts"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -1993,9 +1990,7 @@ export function enqueueChatMessageREST(
         method: "POST",
         body: {
           ...input,
-          metadata: senderUid
-            ? withXLocalChatAccountsMetadata(metadata, senderUid)
-            : withoutXLocalChatAccountsMetadata(metadata),
+          metadata: withXLocalChatAccountsMetadata(metadata, senderUid),
         },
       }
     )
