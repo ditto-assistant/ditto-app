@@ -1676,6 +1676,10 @@ export interface DesktopInstagramWriteReceipt {
   readonly scheduledPostId?: string
   readonly scheduledFor?: string
   readonly cancelled?: boolean
+  /** Who publishes a scheduled post: Instagram itself, or this computer. */
+  readonly heldBy?: "instagram" | "this_computer"
+  /** Instagram ignored the schedule and published immediately. */
+  readonly publishedNow?: boolean
 }
 
 export type DesktopInstagramProposalOutcome =
@@ -1700,6 +1704,7 @@ export type DesktopInstagramScheduledPostStatus =
   | "uncertain"
   | "cancelled"
   | "missed"
+  | "scheduled_on_instagram"
 
 export interface DesktopInstagramScheduledPost {
   readonly id: string

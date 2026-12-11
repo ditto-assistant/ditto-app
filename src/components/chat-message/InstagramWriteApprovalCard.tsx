@@ -19,7 +19,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { getChatCardStatus, setChatCardStatus } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
@@ -151,6 +153,8 @@ export interface InstagramWriteCardPersistence {
 export const InstagramWriteApprovalCard: Component<{
   proposal: InstagramWriteProposal
   toolCallId?: string
+  /** `instagram_native_schedule`; only changes the schedule explainer copy. */
+  nativeScheduleEnabled?: boolean
   executeOptions?: ExecuteInstagramWriteOptions
   persistence?: InstagramWriteCardPersistence
   initialMediaSlides?: readonly InstagramSelectedMediaSlide[]
@@ -164,6 +168,7 @@ export const InstagramWriteApprovalCard: Component<{
     (props.toolCallId ?? spec().toolCallId ?? "").trim()
   const isCancel = () => spec().action === "cancel_scheduled_post"
   const isSchedule = () => spec().action === "schedule_post"
+  const nativeScheduleEnabled = () => props.nativeScheduleEnabled === true
   const adapter = () =>
     props.executeOptions?.adapter ?? defaultDesktopInstagramWriteAdapter()
 
@@ -573,7 +578,27 @@ export const InstagramWriteApprovalCard: Component<{
               </Show>
             }
           >
-            <T>Scheduled on Ditto Desktop for local Instagram publishing</T>
+            <Switch
+              fallback={
+                <T>Scheduled on Ditto Desktop for local Instagram publishing</T>
+              }
+            >
+              <Match when={receipt()?.publishedNow === true}>
+                <span data-testid="instagram-write-published-now">
+                  <T>
+                    Instagram published this right away instead of scheduling it
+                  </T>
+                </span>
+              </Match>
+              <Match when={receipt()?.heldBy === "instagram"}>
+                <span data-testid="instagram-write-held-by-instagram">
+                  <T>
+                    Scheduled on Instagram. It publishes even if this computer
+                    is off.
+                  </T>
+                </span>
+              </Match>
+            </Switch>
           </Show>
         </Show>
       }
@@ -838,10 +863,22 @@ export const InstagramWriteApprovalCard: Component<{
                     </p>
                   </Show>
                   <p class="text-[11px] text-muted-foreground">
-                    <T>
-                      Scheduled posts stay on this computer only. Ditto Desktop
-                      must remain running and signed in at publish time.
-                    </T>
+                    <Show
+                      when={nativeScheduleEnabled()}
+                      fallback={
+                        <T>
+                          Scheduled posts stay on this computer only. Ditto
+                          Desktop must remain running and signed in at publish
+                          time.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Ditto asks Instagram to hold the post. If your account
+                        can't schedule, it stays on this computer, and Ditto
+                        Desktop must be running at publish time.
+                      </T>
+                    </Show>
                   </p>
                 </div>
               </Show>

@@ -242,4 +242,80 @@ describe("InstagramWriteApprovalCard", () => {
     flush()
     expect(approveBtn.disabled).toBe(true)
   })
+
+  it("explains Instagram-held scheduling and says who publishes after approval", async () => {
+    const adapter = makeAdapter({
+      execute: vi.fn(async (req) => ({
+        ok: true as const,
+        value: {
+          action: req.action,
+          scheduledPostId: "ig_sched_held",
+          scheduledFor: req.scheduledFor,
+          mediaCount: 1,
+          isCarousel: false,
+          heldBy: "instagram" as const,
+        },
+      })),
+    })
+    const proposal: InstagramWriteProposal = {
+      ok: true,
+      kind: "instagram_write_proposal",
+      status: "awaiting_confirmation",
+      executionTarget: "device_local",
+      neverAutoPost: true,
+      requiresExplicitApproval: true,
+      message: "",
+      spec: {
+        proposalId: "ig-card-held",
+        toolCallId: "tc-ig-held",
+        toolName: "instagram_schedule_post",
+        action: "schedule_post",
+        postKind: "single",
+        editable: true,
+        caption: "Held post",
+        scheduledFor: new Date(Date.now() + 48 * 3600_000).toISOString(),
+        timezone: "UTC",
+      },
+    }
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={proposal}
+        toolCallId="tc-ig-held"
+        nativeScheduleEnabled
+        executeOptions={{ adapter }}
+        initialMediaSlides={[
+          {
+            filePath: "/tmp/one.jpg",
+            fileName: "one.jpg",
+            mimeType: "image/jpeg",
+            sizeBytes: 1024,
+          },
+        ]}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => undefined,
+        }}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Ditto asks Instagram to hold the post/)
+      ).toBeTruthy()
+    })
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => {
+      expect(approveBtn.disabled).toBe(false)
+    })
+    fireEvent.click(approveBtn)
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("instagram-write-held-by-instagram").textContent
+      ).toContain("publishes even if this computer is off")
+    })
+  })
 })

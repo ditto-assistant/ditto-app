@@ -1,6 +1,7 @@
 import { createEffect, onCleanup } from "solid-js"
 import {
   FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_NATIVE_SCHEDULE,
   FLAG_INSTAGRAM_WRITE_TOOLS,
 } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
@@ -167,6 +168,9 @@ function createSchedulerSyncRunner(
 export default function DesktopInstagramSchedulerController() {
   const localAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
   const writeToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  // Main re-reads every Instagram flag on each sync, so a change to the
+  // native-scheduling flag alone must also trigger one.
+  const nativeScheduleEnabled = useFeature(FLAG_INSTAGRAM_NATIVE_SCHEDULE)
   const { user } = useAuth()
 
   const runner = createSchedulerSyncRunner(async () => {
@@ -177,9 +181,14 @@ export default function DesktopInstagramSchedulerController() {
   })
 
   createEffect(
-    () => localAuthEnabled() && writeToolsEnabled() && Boolean(user()),
-    (enabled) => {
-      runner.sync(enabled)
+    () => {
+      const enabled =
+        localAuthEnabled() && writeToolsEnabled() && Boolean(user())
+      if (!enabled) return "off"
+      return nativeScheduleEnabled() ? "on+native" : "on"
+    },
+    (state) => {
+      runner.sync(state !== "off")
     }
   )
 

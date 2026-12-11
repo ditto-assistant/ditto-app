@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import {
   assertAllowedInstagramWebUrl,
@@ -852,5 +855,148 @@ describe("InstagramCdpDriver", () => {
       { method: "Page.navigate", sessionId: "sess-login" },
       { method: "Runtime.evaluate", sessionId: "sess-login" },
     ])
+  })
+
+  it("schedules on Instagram through the attached session: uploads, records dispatch, then configures", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-ig-driver-native-"))
+    const photo = join(dir, "photo.jpg")
+    writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+    const order: string[] = []
+    const routed: { method: string; sessionId?: string }[] = []
+    const runtime = createMockRuntime(async (method, params, opts) => {
+      routed.push({ method, sessionId: opts?.sessionId })
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              { targetId: "ig-tab", type: "page", url: INSTAGRAM_HOME_URL },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-native" }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: INSTAGRAM_HOME_URL,
+                },
+              },
+            }
+          }
+          if (expr.includes("rupload_igphoto")) {
+            order.push("upload")
+            return {
+              result: {
+                value: {
+                  ok: true,
+                  code: "uploaded",
+                  uploadId: "1733000000001",
+                  width: 1080,
+                  height: 1080,
+                },
+              },
+            }
+          }
+          if (expr.includes("scheduled_publish_time")) {
+            order.push("configure")
+            return {
+              result: {
+                value: {
+                  ok: true,
+                  code: "scheduled",
+                  postUrl: "https://www.instagram.com/p/DHeld123/",
+                },
+              },
+            }
+          }
+          return { result: { value: null } }
+        }
+        default:
+          return {}
+      }
+    })
+    const driver = new InstagramCdpDriver({ getRuntime: () => runtime })
+
+    const result = await driver.scheduleNative({
+      media: [{ path: photo, mimeType: "image/jpeg" }],
+      caption: "Held by Instagram",
+      scheduledForMs: Date.now() + 2 * 24 * 60 * 60 * 1000,
+      expectedUsername: "studio.ditto",
+      onBeforeConfigure: () => order.push("dispatched"),
+    })
+
+    expect(result).toEqual({
+      outcome: "scheduled",
+      postUrl: "https://www.instagram.com/p/DHeld123/",
+    })
+    expect(order).toEqual(["upload", "dispatched", "configure"])
+    for (const call of routed.filter((c) => c.method === "Runtime.evaluate")) {
+      expect(call.sessionId).toBe("sess-native")
+    }
+    expect(routed.some((c) => c.method === "Target.detachFromTarget")).toBe(
+      true
+    )
+    expect(
+      routed.some(
+        (c) => c.method === "Storage.getCookies" || c.method.endsWith("Cookies")
+      )
+    ).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("returns not_created without configuring when an upload is refused", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-ig-driver-native-"))
+    const photo = join(dir, "wide.jpg")
+    writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+    const onBeforeConfigure = vi.fn()
+    const runtime = createMockRuntime(async (method, params) => {
+      if (method === "Target.getTargets") {
+        return {
+          targetInfos: [
+            { targetId: "ig-tab", type: "page", url: INSTAGRAM_HOME_URL },
+          ],
+        }
+      }
+      if (method === "Target.attachToTarget") return { sessionId: "s" }
+      if (method === "Runtime.evaluate") {
+        const expr = String(params?.expression ?? "")
+        if (expr.includes("onLoginOrChallenge")) {
+          return {
+            result: {
+              value: {
+                signedIn: true,
+                onLoginOrChallenge: false,
+                username: "studio.ditto",
+                currentUrl: INSTAGRAM_HOME_URL,
+              },
+            },
+          }
+        }
+        return { result: { value: { ok: false, code: "unsupported_aspect" } } }
+      }
+      return {}
+    })
+    const driver = new InstagramCdpDriver({ getRuntime: () => runtime })
+
+    const result = await driver.scheduleNative({
+      media: [{ path: photo, mimeType: "image/jpeg" }],
+      caption: "Too wide",
+      scheduledForMs: Date.now() + 2 * 24 * 60 * 60 * 1000,
+      expectedUsername: "studio.ditto",
+      onBeforeConfigure,
+    })
+
+    expect(result).toEqual({
+      outcome: "not_created",
+      reason: "unsupported_aspect",
+    })
+    expect(onBeforeConfigure).not.toHaveBeenCalled()
+    rmSync(dir, { recursive: true, force: true })
   })
 })

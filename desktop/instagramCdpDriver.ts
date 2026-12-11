@@ -6,15 +6,28 @@
  * Hard security invariants:
  * - NEVER reads, extracts, stores, or logs cookies or credentials
  *   (never calls `Storage.getCookies`, `Network.getCookies`, or reads
- *   `document.cookie` or `input[type="password"]`).
+ *   `input[type="password"]`). The one `document.cookie` read is the
+ *   flag-gated Instagram-held scheduling script in
+ *   `instagramNativeSchedule.ts`, which uses only the `csrftoken` value as a
+ *   same-request header inside the page and never returns it.
  * - NEVER automates account creation or login (explicitly refuses signup paths
  *   and fails closed whenever Instagram shows a login form).
  * - Strict HTTPS host allowlist: `instagram.com`, `www.instagram.com`.
  * - Drives only the user's already-signed-in local Chrome profile to create
  *   single-image or carousel (2–10 images) posts with caption.
  */
+import fs from "node:fs"
+
 import type { BrowserRuntime } from "./localBrowser"
 import { normalizeInstagramUsername } from "./instagramLocalState"
+import {
+  buildNativeConfigureExpression,
+  buildNativeUploadExpression,
+  type InstagramNativeConfigureResult,
+  type InstagramNativeUploadedPhoto,
+  sanitizeNativeConfigureResult,
+  sanitizeNativeUploadResult,
+} from "./instagramNativeSchedule"
 
 export const INSTAGRAM_WEB_ORIGIN = "https://www.instagram.com"
 export const INSTAGRAM_HOME_URL = "https://www.instagram.com/"
@@ -102,6 +115,34 @@ export interface InstagramPublishPostResult {
   readonly isCarousel: boolean
   readonly publishedAt: string
 }
+
+export interface InstagramNativeScheduleInput {
+  readonly media: readonly {
+    readonly path: string
+    readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
+  }[]
+  readonly caption: string
+  readonly scheduledForMs: number
+  readonly expectedUsername?: string
+  /** Called right before the only step that can create a post. */
+  readonly onBeforeConfigure?: () => void
+  readonly signal?: AbortSignal
+}
+
+/**
+ * - `scheduled`: Instagram holds the post.
+ * - `published_immediately`: Instagram ignored the time and the post is live.
+ * - `not_created`: nothing exists on Instagram; safe to schedule locally.
+ * - `uncertain`: the post may exist; never retry or fall back.
+ */
+export type InstagramNativeScheduleResult =
+  | {
+      readonly outcome: "scheduled" | "published_immediately"
+      readonly mediaId?: string
+      readonly postUrl?: string
+    }
+  | { readonly outcome: "not_created"; readonly reason: string }
+  | { readonly outcome: "uncertain" }
 
 export interface InstagramCdpDriverOptions {
   readonly getRuntime: () => BrowserRuntime
@@ -704,6 +745,209 @@ export class InstagramCdpDriver {
     return run
   }
 
+  /**
+   * Confirms the attached Instagram tab is signed in and, when
+   * `expectedUsername` is set, that it is signed in as that account. Shared
+   * by composer publishing and Instagram-held scheduling.
+   */
+  private async verifySignedInAccount(
+    session: CdpSession,
+    input: { readonly expectedUsername?: string; readonly signal?: AbortSignal }
+  ): Promise<Partial<InstagramSessionProbe>> {
+    await session.send("Page.enable").catch(() => undefined)
+    await session.send("DOM.enable").catch(() => undefined)
+
+    // Ensure we are on an allowed instagram.com page and not on signup.
+    let probe: Partial<InstagramSessionProbe> | undefined =
+      await session.evaluate<Partial<InstagramSessionProbe>>(
+        PROBE_SESSION_EXPRESSION
+      )
+    if (probe?.currentUrl) {
+      assertAllowedInstagramWebUrl(probe.currentUrl)
+    }
+    if (!probe?.signedIn) {
+      const nav = await session.send<{ errorText?: string }>("Page.navigate", {
+        url: INSTAGRAM_HOME_URL,
+      })
+      if (nav?.errorText) {
+        throw new InstagramCdpError(
+          "failed",
+          `Could not load Instagram in Ditto Desktop Chrome: ${nav.errorText}`
+        )
+      }
+      const probeDeadline = this.now() + this.stepTimeoutMs
+      while (this.now() < probeDeadline) {
+        throwIfAborted(input.signal)
+        probe = await evaluateSessionProbeDuringNavigation(session)
+        if (probe?.signedIn || probe?.onLoginOrChallenge) break
+        await sleepAbortable(this.pollIntervalMs, input.signal)
+      }
+    }
+    if (!probe?.signedIn || probe?.onLoginOrChallenge) {
+      throw new InstagramCdpError(
+        "session_expired",
+        "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+      )
+    }
+
+    if (input.expectedUsername !== undefined) {
+      const expected = normalizeInstagramUsername(input.expectedUsername)
+      if (!expected) {
+        throw new InstagramCdpError(
+          "account_mismatch",
+          "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
+        )
+      }
+      let live = normalizeInstagramUsername(
+        typeof probe.username === "string" ? probe.username : ""
+      )
+      if (!live) {
+        const navigation = await session.send<{ errorText?: string }>(
+          "Page.navigate",
+          { url: INSTAGRAM_HOME_URL }
+        )
+        if (navigation?.errorText) {
+          throw new InstagramCdpError(
+            "failed",
+            `Could not load Instagram to confirm the active account: ${navigation.errorText}`
+          )
+        }
+        const usernameDeadline = this.now() + this.stepTimeoutMs
+        while (this.now() < usernameDeadline) {
+          throwIfAborted(input.signal)
+          probe = await evaluateSessionProbeDuringNavigation(session)
+          if (probe?.onLoginOrChallenge) {
+            throw new InstagramCdpError(
+              "session_expired",
+              "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+            )
+          }
+          live = normalizeInstagramUsername(
+            typeof probe?.username === "string" ? probe.username : ""
+          )
+          if (live) break
+          await sleepAbortable(this.pollIntervalMs, input.signal)
+        }
+      }
+      if (!live || live !== expected) {
+        throw new InstagramCdpError(
+          "account_mismatch",
+          live
+            ? `Instagram in Ditto Desktop Chrome is signed in as @${live}, not the approved account @${expected}. Switch back to @${expected} or reconnect Instagram first.`
+            : "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
+        )
+      }
+    }
+    return probe ?? {}
+  }
+
+  /**
+   * Asks Instagram itself to hold a post until `scheduledForMs`
+   * (`instagram_native_schedule`). Serialized with `publishPost` on the same
+   * queue. See `instagramNativeSchedule.ts` for the page protocol and the
+   * meaning of each outcome.
+   */
+  scheduleNative(
+    input: InstagramNativeScheduleInput
+  ): Promise<InstagramNativeScheduleResult> {
+    const run = this.publishQueue.then(() => this.scheduleNativeInner(input))
+    this.publishQueue = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async scheduleNativeInner(
+    input: InstagramNativeScheduleInput
+  ): Promise<InstagramNativeScheduleResult> {
+    throwIfAborted(input.signal)
+    if (input.media.length === 0 || input.media.length > 10) {
+      return { outcome: "not_created", reason: "invalid_media" }
+    }
+    const runtime = await this.ensureRuntimeWithCdp(INSTAGRAM_HOME_URL)
+    throwIfAborted(input.signal)
+    const targetId = await this.findOrCreateInstagramTab(
+      runtime,
+      INSTAGRAM_HOME_URL,
+      { navigateIfDifferent: false, activate: false }
+    )
+    const session = await this.attachTarget(runtime, targetId)
+    try {
+      await this.verifySignedInAccount(session, input)
+
+      // 1. Upload each photo. Nothing is published by an upload.
+      const uploads: InstagramNativeUploadedPhoto[] = []
+      for (const item of input.media) {
+        throwIfAborted(input.signal)
+        const bytes = await fs.promises.readFile(item.path)
+        const uploaded = sanitizeNativeUploadResult(
+          await session.evaluate(
+            buildNativeUploadExpression({
+              base64: bytes.toString("base64"),
+              mimeType: item.mimeType,
+              isSidecar: input.media.length > 1,
+            })
+          )
+        )
+        if (!uploaded.ok || !uploaded.uploadId) {
+          if (uploaded.code === "needs_sign_in") {
+            throw new InstagramCdpError(
+              "session_expired",
+              "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+            )
+          }
+          return { outcome: "not_created", reason: uploaded.code }
+        }
+        uploads.push({
+          uploadId: uploaded.uploadId,
+          width: uploaded.width ?? 0,
+          height: uploaded.height ?? 0,
+        })
+      }
+
+      // 2. Configure with `scheduled_publish_time`. From here the post may
+      // exist on Instagram, so the caller records dispatch first.
+      throwIfAborted(input.signal)
+      input.onBeforeConfigure?.()
+      let configured: InstagramNativeConfigureResult
+      try {
+        configured = sanitizeNativeConfigureResult(
+          await session.evaluate(
+            buildNativeConfigureExpression({
+              caption: input.caption,
+              uploads,
+              scheduledPublishTimeSec: Math.floor(input.scheduledForMs / 1000),
+            })
+          )
+        )
+      } catch {
+        return { outcome: "uncertain" }
+      }
+      switch (configured.code) {
+        case "scheduled":
+        case "published_immediately":
+          return {
+            outcome:
+              configured.code === "scheduled"
+                ? "scheduled"
+                : "published_immediately",
+            ...(configured.mediaId ? { mediaId: configured.mediaId } : {}),
+            ...(configured.postUrl ? { postUrl: configured.postUrl } : {}),
+          }
+        case "schedule_unsupported":
+        case "configure_failed":
+        case "needs_sign_in":
+        case "wrong_host":
+          return { outcome: "not_created", reason: configured.code }
+        default:
+          return { outcome: "uncertain" }
+      }
+    } finally {
+      await session.detach()
+    }
+  }
+
   private async publishPostInner(
     input: InstagramPublishPostInput
   ): Promise<InstagramPublishPostResult> {
@@ -725,91 +969,7 @@ export class InstagramCdpDriver {
     )
     const session = await this.attachTarget(runtime, targetId)
     try {
-      await session.send("Page.enable").catch(() => undefined)
-      await session.send("DOM.enable").catch(() => undefined)
-
-      // Ensure we are on an allowed instagram.com page and not on signup.
-      let probe: Partial<InstagramSessionProbe> | undefined =
-        await session.evaluate<Partial<InstagramSessionProbe>>(
-          PROBE_SESSION_EXPRESSION
-        )
-      if (probe?.currentUrl) {
-        assertAllowedInstagramWebUrl(probe.currentUrl)
-      }
-      if (!probe?.signedIn) {
-        const nav = await session.send<{ errorText?: string }>(
-          "Page.navigate",
-          { url: INSTAGRAM_HOME_URL }
-        )
-        if (nav?.errorText) {
-          throw new InstagramCdpError(
-            "failed",
-            `Could not load Instagram in Ditto Desktop Chrome: ${nav.errorText}`
-          )
-        }
-        const probeDeadline = this.now() + this.stepTimeoutMs
-        while (this.now() < probeDeadline) {
-          throwIfAborted(input.signal)
-          probe = await evaluateSessionProbeDuringNavigation(session)
-          if (probe?.signedIn || probe?.onLoginOrChallenge) break
-          await sleepAbortable(this.pollIntervalMs, input.signal)
-        }
-      }
-      if (!probe?.signedIn || probe?.onLoginOrChallenge) {
-        throw new InstagramCdpError(
-          "session_expired",
-          "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
-        )
-      }
-
-      if (input.expectedUsername !== undefined) {
-        const expected = normalizeInstagramUsername(input.expectedUsername)
-        if (!expected) {
-          throw new InstagramCdpError(
-            "account_mismatch",
-            "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
-          )
-        }
-        let live = normalizeInstagramUsername(
-          typeof probe.username === "string" ? probe.username : ""
-        )
-        if (!live) {
-          const navigation = await session.send<{ errorText?: string }>(
-            "Page.navigate",
-            { url: INSTAGRAM_HOME_URL }
-          )
-          if (navigation?.errorText) {
-            throw new InstagramCdpError(
-              "failed",
-              `Could not load Instagram to confirm the active account: ${navigation.errorText}`
-            )
-          }
-          const usernameDeadline = this.now() + this.stepTimeoutMs
-          while (this.now() < usernameDeadline) {
-            throwIfAborted(input.signal)
-            probe = await evaluateSessionProbeDuringNavigation(session)
-            if (probe?.onLoginOrChallenge) {
-              throw new InstagramCdpError(
-                "session_expired",
-                "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
-              )
-            }
-            live = normalizeInstagramUsername(
-              typeof probe?.username === "string" ? probe.username : ""
-            )
-            if (live) break
-            await sleepAbortable(this.pollIntervalMs, input.signal)
-          }
-        }
-        if (!live || live !== expected) {
-          throw new InstagramCdpError(
-            "account_mismatch",
-            live
-              ? `Instagram in Ditto Desktop Chrome is signed in as @${live}, not the approved account @${expected}. Switch back to @${expected} or reconnect Instagram first.`
-              : "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
-          )
-        }
-      }
+      const probe = await this.verifySignedInAccount(session, input)
 
       // 1. Open Create -> Post modal
       const createDeadline = this.now() + this.stepTimeoutMs
