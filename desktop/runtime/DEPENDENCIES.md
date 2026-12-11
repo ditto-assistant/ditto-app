@@ -56,6 +56,11 @@ Local capabilities (DITTO-1606 activation):
 - Ditto Code (Pi): @earendil-works/pi-coding-agent 1.0.0 (MIT) and typebox
   (MIT) are already app dependencies. Development runs use them from
   node_modules; the private package does not include the Pi runtime yet.
+- Coding jobs / CLIProxy detection: smol-toml 1.6.1 (BSD-3-Clause, Squirrel
+  Chat et al.) parses EasyCLIProxyAPI's `config.toml`; only the listen address
+  and the API access key are read. Detection logic is ported from
+  ditto-assistant/ditto-cli `src/agents/cliproxy.ts` (MIT, Ditto AI).
+  No CLIProxy binary is bundled; it is the person's own installed app.
 - OmniSynth tools are a port of Omar Barazanji's ditto-desktop PR #29
   (d734e95d), MIT with the rest of that fork. OmniSynth itself is a separate
   app (omniaura/omnisynth); nothing from it is bundled.

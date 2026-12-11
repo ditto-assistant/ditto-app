@@ -2,73 +2,48 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnLocalTask, wasLocalTaskCancelled } = require("./local-task.cjs");
+const { binaryCandidates, t3ProviderHarnesses } = require("./harness-registry.cjs");
 
-const names = { codex: "Codex", claude: "Claude Code", cursor: "Cursor Agent", grok: "Grok" };
+// The registry owns harness metadata; this module drives the ones the vendored
+// T3 adapter worker supports.
+const names = Object.fromEntries(t3ProviderHarnesses().map((entry) => [entry.id, entry.name]));
 const MAX_RESPONSE_CHARS = 200000;
+// The launcher's own process plumbing; an inference plan never replaces these.
+const PROTECTED_ENV = new Set(["PATH", "Path", "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS"]);
+const ENV_NAME = /^[A-Z][A-Z0-9_]{0,127}$/;
+
 function binaryFor(provider, { platform = process.platform, env = process.env, home = os.homedir() } = {}) {
-  const grokName = platform === "win32" ? "grok.exe" : "grok";
-  const bundledGrok = process.resourcesPath
-    ? path.join(process.resourcesPath, "channel-sidecars", grokName)
-    : path.join(__dirname, "..", "native", "bin", grokName);
-  const pathDirs = String(env.PATH || env.Path || "")
-    .split(platform === "win32" ? ";" : path.delimiter)
-    .filter(Boolean);
-  const winExtraDirs =
-    platform === "win32"
-      ? [
-          env.APPDATA ? path.join(env.APPDATA, "npm") : "",
-          env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, "Programs") : "",
-          path.join(home, ".local", "bin"),
-          path.join(home, ".bun", "bin"),
-        ].filter(Boolean)
-      : [];
-  const winCandidatesFor = (binName) =>
-    [...new Set([...winExtraDirs, ...pathDirs])].flatMap((dir) =>
-      [".exe", ".cmd", ".bat"].map((ext) => path.join(dir, `${binName}${ext}`)),
-    );
-  const candidates =
-    platform === "win32"
-      ? {
-          codex: winCandidatesFor("codex"),
-          claude: winCandidatesFor("claude"),
-          cursor: winCandidatesFor("cursor-agent"),
-          grok: [
-            bundledGrok,
-            path.join(__dirname, "..", "native", "bin", "grok.exe"),
-            ...winCandidatesFor("grok"),
-          ],
-        }[provider]
-      : {
-          codex: [
-            path.join(home, ".local", "bin", "codex"),
-            "/opt/homebrew/bin/codex",
-            "/usr/local/bin/codex",
-            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-            ...pathDirs.map((dir) => path.join(dir, "codex")),
-          ],
-          claude: [
-            path.join(home, ".local", "bin", "claude"),
-            "/opt/homebrew/bin/claude",
-            "/usr/local/bin/claude",
-            ...pathDirs.map((dir) => path.join(dir, "claude")),
-          ],
-          cursor: [
-            path.join(home, ".local", "bin", "cursor-agent"),
-            "/opt/homebrew/bin/cursor-agent",
-            "/usr/local/bin/cursor-agent",
-            ...pathDirs.map((dir) => path.join(dir, "cursor-agent")),
-          ],
-          grok: [
-            bundledGrok,
-            path.join(__dirname, "..", "native", "bin", "grok"),
-            path.join(home, ".local", "bin", "grok"),
-            "/opt/homebrew/bin/grok",
-            "/usr/local/bin/grok",
-            ...pathDirs.map((dir) => path.join(dir, "grok")),
-          ],
-        }[provider];
-  if (!candidates) throw new Error("Unsupported coding provider.");
+  if (!Object.hasOwn(names, provider)) throw new Error("Unsupported coding provider.");
+  // Existence is checked here, with this module's fs, so fixtures that load
+  // it in isolation keep control of discovery.
+  const candidates = binaryCandidates(provider, {
+    platform,
+    env,
+    home,
+    bundledDir: path.join(__dirname, "..", "native", "bin"),
+    resourcesPath: process.resourcesPath,
+  });
   return candidates.find((candidate) => fs.existsSync(candidate)) || null;
+}
+
+/**
+ * Apply an inference plan ({ set, unset }) from the harness registry to the
+ * worker environment. The adapters hand the worker's env to the CLI, so this
+ * is how a job reaches CLIProxy or is kept on the CLI's own login.
+ */
+function applyEnvPlan(env, plan) {
+  if (!plan) return env;
+  const next = { ...env };
+  for (const key of plan.unset ?? []) {
+    if (!ENV_NAME.test(key) || PROTECTED_ENV.has(key)) throw new Error("Invalid inference environment.");
+    delete next[key];
+  }
+  for (const [key, value] of Object.entries(plan.set ?? {})) {
+    if (!ENV_NAME.test(key) || PROTECTED_ENV.has(key) || typeof value !== "string" || /[\0\r\n]/.test(value))
+      throw new Error("Invalid inference environment.");
+    next[key] = value;
+  }
+  return next;
 }
 
 function providerAvailability() {
@@ -104,12 +79,13 @@ function startProvider(provider, prompt, workspace, onText, options = {}) {
           path.join(os.homedir(), ".bun", "bin"),
         ].filter(Boolean)
       : [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  const env = applyEnvPlan(process.env, options.env);
   const child = spawnLocalTask(process.execPath, [worker], {
     onCancel: () => send({ type: "cancel" }),
     cwd: workspace,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
     env: {
-      ...process.env,
+      ...env,
       ELECTRON_RUN_AS_NODE: "1",
       PATH: [...extraPathDirs, process.env.PATH || ""].filter(Boolean).join(path.delimiter),
     },
@@ -195,4 +171,4 @@ function startProvider(provider, prompt, workspace, onText, options = {}) {
   return { child, result };
 }
 
-module.exports = { binaryFor, providerAvailability, startProvider };
+module.exports = { applyEnvPlan, binaryFor, providerAvailability, startProvider };

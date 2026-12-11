@@ -8,6 +8,10 @@ const {
   startProvider,
 } = require("./src/code-providers.cjs")
 const { cancelLocalTask } = require("./src/local-task.cjs")
+const {
+  CodingJobDispatcher,
+  providerHarnessStarter,
+} = require("./src/coding-jobs.cjs")
 
 const WORKSPACE_SETTING = "selectedWorkspace"
 
@@ -42,6 +46,7 @@ class LocalRuntime {
     cancel = cancelLocalTask,
     providers = providerAvailability,
     approve = async () => "decline",
+    jobOptions = {},
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -56,6 +61,23 @@ class LocalRuntime {
     this.workspace = null
     this.workspaceIdentity = null
     this.workspaceReplaced = false
+    // Dispatched coding jobs (workflow engine) share this host's project
+    // choice, provider runtime and shutdown drain. They deliberately do not
+    // reuse the interactive approval dialog: unattended work declines
+    // permission requests until a job-specific policy exists. Nothing
+    // dispatches until a caller is wired; constructing it starts no work.
+    this.jobs = new CodingJobDispatcher({
+      allowedWorkspaces: () => {
+        const workspace = this.currentWorkspace()
+        return workspace ? [workspace] : []
+      },
+      stateDir: path.join(this.home, "provider-runtime"),
+      startHarness: providerHarnessStarter((...args) =>
+        this.startProvider(...args)
+      ),
+      cancelHarness: (child) => this.cancelTask(child),
+      ...jobOptions,
+    })
     const saved = this.store.getSetting(WORKSPACE_SETTING, null)
     if (saved && sameWorkspace(saved)) {
       this.workspace = saved.path
@@ -93,7 +115,7 @@ class LocalRuntime {
     }
   }
   selectWorkspace(folder) {
-    if (this.active.size)
+    if (this.active.size || this.jobs.pending)
       throw new Error("Stop local tasks before changing project.")
     const identity = workspaceIdentity(folder)
     if (!identity) throw new Error("Choose a project folder.")
@@ -214,9 +236,10 @@ class LocalRuntime {
         task.approvalLifetime.abort()
         this.cancelTask(task.child)
       }
-      await Promise.allSettled(
-        [...this.active.values()].map((task) => task.settled)
-      )
+      await Promise.allSettled([
+        ...[...this.active.values()].map((task) => task.settled),
+        this.jobs.close(),
+      ])
       this.store.close()
     })()
     return this.closePromise

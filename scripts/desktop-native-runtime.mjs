@@ -17,6 +17,8 @@ export async function bundleNativeRuntime(root, app) {
     "omnisynth-relay",
     "obsidian-relay",
     "local-harness-relay",
+    // Inlines smol-toml for LocalRuntime's coding jobs (host → coding-jobs).
+    "cliproxy",
   ]) {
     await build({
       entryPoints: [resolve(root, `desktop/runtime/src/${module}.cjs`)],
@@ -34,6 +36,12 @@ export async function bundleNativeRuntime(root, app) {
   const license = join(dirname(require.resolve("ws/package.json")), "LICENSE")
   mkdirSync(join(app, "desktop/runtime/licenses"), { recursive: true })
   cpSync(license, join(app, "desktop/runtime/licenses/ws-LICENSE"))
+  // smol-toml exports only its entry point (dist/index.cjs); LICENSE sits one
+  // level up. BSD-3-Clause requires the notice beside binary redistributions.
+  cpSync(
+    join(dirname(require.resolve("smol-toml")), "..", "LICENSE"),
+    join(app, "desktop/runtime/licenses/smol-toml-LICENSE")
+  )
 }
 
 export function verifyNativeRuntime(app) {

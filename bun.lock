@@ -99,6 +99,7 @@
         "prettier": "3.9.8",
         "qrcode": "^1.5.4",
         "sigma": "^3.0.3",
+        "smol-toml": "1.6.1",
         "solid-grab": "2.0.1",
         "solid-js": "2.0.0-rc.19",
         "solid-translate": "3.0.0",

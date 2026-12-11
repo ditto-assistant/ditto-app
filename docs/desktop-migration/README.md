@@ -129,6 +129,8 @@ Its Effect RC ABI is bundled into a separate worker process; current T3 transpor
 uses Effect 4.0.5 in the Electron main process. All four provider fixtures exercise
 real child-process protocols, continuations, approval decisions and cancellation.
 There is no upstream renderer or application snapshot in the app dependency graph.
+Dispatched coding jobs for the workflow engine (harness registry, CLIProxy
+detection, job dispatcher) are scoped in [desktop-coding-engine.md](../desktop-coding-engine.md).
 
 The fixture-only migration module snapshots WAL-backed SQLite with backup semantics,
 copies Pi transcripts into an exclusive destination and verifies a complete checksum
