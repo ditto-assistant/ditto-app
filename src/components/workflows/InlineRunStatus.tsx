@@ -311,7 +311,11 @@ export const InlineRunStatus: Component<{
         </Show>
         {/* Only a run that finished has a result: an earlier step's output
           under a failure would read as what the run produced. */}
-        <Show when={status() === "completed" && !empty() && result()}>
+        {/* A run that found nothing has no result to show, whatever its
+            decision step answered. */}
+        <Show
+          when={status() === "completed" && !foundNothing(data()!) && result()}
+        >
           <div class="mt-2 max-h-72 overflow-y-auto text-sm">
             <MarkdownRenderer>{result()}</MarkdownRenderer>
           </div>

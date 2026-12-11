@@ -64,30 +64,33 @@ export function decisionFieldsOf(schema: unknown): DecisionField[] {
   const required = new Set(
     Array.isArray(schema.required) ? schema.required.map(asString) : []
   )
-  return Object.entries(schema.properties).map(([name, raw]) => {
-    const prop = isObject(raw) ? raw : {}
-    const {
-      type,
-      enum: values,
-      description,
-      ...extra
-    } = prop as JSONObject & { enum?: unknown }
-    const kind = asString(type) || "string"
-    // Only a text field's allowed values are edited here. Any other field
-    // keeps its enum as written (numbers stay numbers) through a save.
-    const editsValues = kind === "string"
-    return {
-      name,
-      type: kind,
-      enum: editsValues && Array.isArray(values) ? values.map(asString) : [],
-      description: asString(description),
-      required: required.has(name),
-      extra:
-        !editsValues && Array.isArray(values)
-          ? { ...extra, enum: values }
-          : extra,
-    }
-  })
+  // A field with no name can't be read by a branch and isn't saved.
+  return Object.entries(schema.properties)
+    .filter(([name]) => name.trim() !== "")
+    .map(([name, raw]) => {
+      const prop = isObject(raw) ? raw : {}
+      const {
+        type,
+        enum: values,
+        description,
+        ...extra
+      } = prop as JSONObject & { enum?: unknown }
+      const kind = asString(type) || "string"
+      // Only a text field's allowed values are edited here. Any other field
+      // keeps its enum as written (numbers stay numbers) through a save.
+      const editsValues = kind === "string"
+      return {
+        name,
+        type: kind,
+        enum: editsValues && Array.isArray(values) ? values.map(asString) : [],
+        description: asString(description),
+        required: required.has(name),
+        extra:
+          !editsValues && Array.isArray(values)
+            ? { ...extra, enum: values }
+            : extra,
+      }
+    })
 }
 
 /**

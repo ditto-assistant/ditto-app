@@ -1022,6 +1022,18 @@ function validateGraphNode(
             { name }
           ),
         }
+      // Its branches read "<outputKey>.<field>", split on dots, so a dot in
+      // the key itself would make every branch read the wrong thing.
+      if (key.includes("."))
+        return {
+          nodeKey: id,
+          message: t(
+            msg(
+              "{{name}}: a decision's output key can't contain a dot (its branches read {{key}}.<field>)."
+            ),
+            { name, key }
+          ),
+        }
       const schemaProblem = decisionSchemaProblem(node.outputSchema)
       if (schemaProblem)
         return {

@@ -622,6 +622,9 @@ describe("decision steps", () => {
     expect(graph(edges, { outputKey: "" })?.message).toMatch(
       /needs an output key/
     )
+    expect(graph(edges, { outputKey: "my.triage" })?.message).toMatch(
+      /can't contain a dot/
+    )
     expect(
       graph(edges, { outputSchema: { type: "object", properties: {} } })
         ?.message
