@@ -49,10 +49,24 @@ export function starterDecisionSchema(): JSONObject {
   }
 }
 
+// A value with its object keys sorted, so two schemas compare by content.
+const sortKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sortKeys)
+  if (!isObject(value)) return value
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sortKeys(value[key])])
+  )
+}
+
 /** Whether a schema is still exactly the one a new decision starts with. */
 export function isStarterDecisionSchema(schema: unknown): boolean {
   try {
-    return JSON.stringify(schema) === JSON.stringify(starterDecisionSchema())
+    return (
+      JSON.stringify(sortKeys(schema)) ===
+      JSON.stringify(sortKeys(starterDecisionSchema()))
+    )
   } catch {
     return false
   }
@@ -200,6 +214,10 @@ export function decisionGuardProblem(
   const field = decisionFieldAt(schema, segs.slice(1))
   if (!field) return `"${key}" is not one of the decision's answer fields`
   const value = (guard.value ?? "").trim()
+  // The bare key is the whole answer: "triage exists" asks whether there is
+  // one, but it has no single value to compare with.
+  if (segs.length < 2 && !VALUELESS_CONDITION_OPS.has(guard.op))
+    return `a branch compares a field of the answer ("${own}.<field>"), not the whole answer`
   if (!VALUELESS_CONDITION_OPS.has(guard.op) && !value)
     return `the branch on "${key}" needs a value to compare with`
   if (guard.op !== "equals" && guard.op !== "not_equals") return null

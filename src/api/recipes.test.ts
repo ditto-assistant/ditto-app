@@ -571,6 +571,17 @@ describe("decision steps and outcomes", () => {
     ).toBeNull()
   })
 
+  it("drops a malformed warning but keeps the valid ones", () => {
+    const r = RecipeSchema.parse({
+      ...base,
+      warnings: [
+        { kind: "decision_event_auto_approve", step: 1, message: "Steerable." },
+        { kind: "decision_event_auto_approve", step: "one" },
+      ],
+    })
+    expect(r.warnings?.map((w) => w.message)).toEqual(["Steerable."])
+  })
+
   it("reads a malformed reason or warning list as absent", () => {
     const r = RecipeSchema.parse({
       ...base,

@@ -7,6 +7,7 @@ import {
   decisionGuardValues,
   decisionSchemaOf,
   decisionSchemaProblem,
+  isStarterDecisionSchema,
   starterDecisionSchema,
 } from "./decisionSchema"
 
@@ -88,6 +89,25 @@ describe("decision answer fields", () => {
     const [field] = decisionFieldsOf(triage).slice(2)
     const schema = decisionSchemaOf([{ ...field, type: "boolean" }])
     expect(schema.properties).toEqual({ category: { type: "boolean" } })
+  })
+
+  it("asks whether there is an answer at all with the bare key", () => {
+    expect(
+      decisionGuardProblem("triage", triage, guard("triage", "exists"))
+    ).toBeNull()
+  })
+
+  it("knows the starter answer whatever order its keys come back in", () => {
+    const starter = starterDecisionSchema()
+    const reordered = JSON.parse(
+      JSON.stringify({
+        required: starter.required,
+        properties: starter.properties,
+        type: starter.type,
+      })
+    )
+    expect(isStarterDecisionSchema(reordered)).toBe(true)
+    expect(isStarterDecisionSchema(triage)).toBe(false)
   })
 
   it("starts a new decision with a valid answer", () => {
@@ -173,6 +193,11 @@ describe("decision branch guards (as the backend checks them)", () => {
       /unknown comparison/,
     ],
     ["no field at all", guard("", "truthy"), /needs the answer field/],
+    [
+      "the whole answer compared with a value",
+      guard("triage", "equals", "spam"),
+      /a field of the answer/,
+    ],
   ])("refuses %s", (_, g, why) => {
     expect(decisionGuardProblem("triage", triage, g)).toMatch(why)
   })

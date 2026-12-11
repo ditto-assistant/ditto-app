@@ -1597,7 +1597,16 @@ export const RecipeForm: Component<{
         const step = state.steps[idx]
         if (decisionFieldsOf(step.outputSchema).length === 0)
           step.outputSchema = starterDecisionSchema()
-        if (!step.outputKey.trim()) step.outputKey = "decision"
+        if (!step.outputKey.trim()) {
+          // Each decision's answer gets its own name, so branches and later
+          // steps can tell two decisions apart.
+          const taken = new Set(
+            state.steps.map((s) => s.outputKey.trim()).filter(Boolean)
+          )
+          let key = "decision"
+          for (let n = 2; taken.has(key); n++) key = `decision${n}`
+          step.outputKey = key
+        }
       } else if (k === "kind" && v !== "decision" && prevKind === "decision") {
         // An AI step keeps an answer shape it was given; the starter one this
         // editor seeded, left as it was, would only make it answer in fields
@@ -1605,6 +1614,18 @@ export const RecipeForm: Component<{
         const step = state.steps[idx]
         if (v !== "agentic" || isStarterDecisionSchema(step.outputSchema))
           step.outputSchema = null
+        // A router produces no answer, so a branch that read this decision's
+        // answer would never match again. Its condition is cleared; the
+        // router's own checks then ask for the branches to be set again.
+        const answer = step.outputKey.trim()
+        if (v === "router" && answer)
+          for (const e of state.edges)
+            if (
+              e.from === step.key &&
+              (e.guard.key.trim() === answer ||
+                e.guard.key.trim().startsWith(`${answer}.`))
+            )
+              e.guard = blankCondition()
       }
       if (k === "kind" && v === "fanout") {
         const cur = state.steps[idx].control ?? {}

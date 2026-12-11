@@ -689,6 +689,68 @@ describe("decision steps", () => {
     })
   })
 
+  it("names each new decision's answer apart", () => {
+    const handle = mount({
+      name: "Two",
+      steps: [
+        { key: "a", name: "A", kind: "agentic", goal: "First?" },
+        { key: "b", name: "B", kind: "agentic", goal: "Second?" },
+      ],
+    })
+    for (const name of ["A", "B"]) {
+      fireEvent.click(screen.getAllByText(name)[0])
+      flush()
+      fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+        target: { value: "decision" },
+      })
+      flush()
+    }
+    expect(handle.spec().steps.map((s) => s.outputKey)).toEqual([
+      "decision",
+      "decision2",
+    ])
+  })
+
+  it("clears a branch that read the answer when a decision becomes a router", () => {
+    const handle = mount({
+      name: "Triage",
+      steps: [
+        {
+          key: "d",
+          name: "Triage",
+          kind: "decision",
+          goal: "Worth it?",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+        },
+        { key: "s", name: "Spam", kind: "script", script: "return 1" },
+        { key: "o", name: "Other", kind: "script", script: "return 2" },
+      ],
+      edges: [
+        {
+          from: "d",
+          to: "s",
+          kind: "branch",
+          guard: g("triage.category", "equals", "spam"),
+        },
+        {
+          from: "d",
+          to: "o",
+          kind: "branch",
+          guard: g("inputs.mode", "truthy"),
+        },
+      ],
+    })
+    fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+      target: { value: "router" },
+    })
+    flush()
+    const edges = handle.spec().edges ?? []
+    expect(edges.find((e) => e.to === "s")?.guard ?? null).toBeNull()
+    // A branch on something else in the run is left as it was.
+    expect(edges.find((e) => e.to === "o")?.guard?.key).toBe("inputs.mode")
+  })
+
   it("gives an AI step back its own answer shape, but not the starter one", () => {
     const typed = mount({
       name: "Pricing",

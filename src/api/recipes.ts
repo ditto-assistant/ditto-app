@@ -469,7 +469,15 @@ export const RecipeSchema = z.object({
   // "decision_event_auto_approve": a decision reads the event that started
   // the run and a path it can choose runs a send or change tool without
   // asking. Detail view and save responses only; absent on older backends.
-  warnings: z.array(RecipeIssueSchema).nullish().catch(undefined),
+  // Read one by one: a malformed entry is dropped, never the valid ones.
+  warnings: z
+    .array(RecipeIssueSchema.nullable().catch(null))
+    .nullish()
+    .catch(undefined)
+    .transform((v) =>
+      v == null ? v : v.filter((w): w is RecipeIssue => w != null)
+    )
+    .optional(),
   // The chat a workflow was saved from ("Save as workflow"). Absent on
   // workflows made any other way, and on older backends.
   sourceSessionId: z.string().nullish(),
