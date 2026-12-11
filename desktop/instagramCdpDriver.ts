@@ -227,7 +227,7 @@ function extractPostIdFromUrl(rawUrl?: string): string | undefined {
  * `instagram.com`. NEVER reads `document.cookie`, `localStorage`, or password
  * inputs.
  */
-const PROBE_SESSION_EXPRESSION = `(() => {
+export const PROBE_SESSION_EXPRESSION = `(() => {
   const href = String(window.location.href || "");
   const pathname = String(window.location.pathname || "").toLowerCase();
   const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
@@ -278,6 +278,37 @@ const PROBE_SESSION_EXPRESSION = `(() => {
       const alt = (img?.getAttribute("alt") || "").trim();
       const altName = alt.replace(/'s profile picture$/i, "").trim();
       displayName = altName || candidate;
+      break;
+    }
+  }
+  // Narrow windows replace the sidebar with a bottom tab bar that is not a
+  // nav/header element. Accept a profile link there only on the home page
+  // (DM, profile and post pages can carry sticky links to other people;
+  // publishing navigates home whenever the first probe finds no handle), only
+  // when its avatar alt names the same handle, and only in fixed or sticky
+  // chrome: feed, story and suggestion avatars scroll with the page.
+  if (!username && pathname === "/") {
+    const inFixedChrome = (el) => {
+      for (let node = el; node && node !== document.body; node = node.parentElement) {
+        const position = window.getComputedStyle(node).position;
+        if (position === "fixed" || position === "sticky") return true;
+      }
+      return false;
+    };
+    for (const link of Array.from(document.querySelectorAll('a[href^="/"]'))) {
+      if (link.closest('article, [role="dialog"]')) continue;
+      const hrefAttr = (link.getAttribute("href") || "").trim();
+      const match = /^\\/([A-Za-z0-9._]{1,30})\\/?$/.exec(hrefAttr);
+      if (!match) continue;
+      const candidate = match[1];
+      if (reserved.has(candidate.toLowerCase())) continue;
+      const alt = (link.querySelector("img[alt]")?.getAttribute("alt") || "")
+        .trim()
+        .replace(/\u2019/g, "'");
+      if (alt.toLowerCase() !== (candidate + "'s profile picture").toLowerCase()) continue;
+      if (!inFixedChrome(link)) continue;
+      username = candidate;
+      displayName = candidate;
       break;
     }
   }
