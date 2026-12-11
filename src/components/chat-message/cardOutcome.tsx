@@ -80,7 +80,10 @@ export function useCardOutcome(
 ): (
   decision: ChatCardDecision,
   title?: string,
-  fields?: Pick<ChatCardOutcome, "provider" | "binding" | "rosterId">
+  fields?: Pick<
+    ChatCardOutcome,
+    "provider" | "binding" | "rosterId" | "host" | "login"
+  >
 ) => void {
   const scope = useContext(CardOutcomeContext)
   // Outside a card scope (a test, a card drawn elsewhere) there is nothing to
@@ -117,6 +120,8 @@ export function useCardOutcome(
       ...(fields?.provider ? { provider: fields.provider } : {}),
       ...(fields?.binding ? { binding: fields.binding } : {}),
       ...(fields?.rosterId ? { rosterId: fields.rosterId } : {}),
+      ...(fields?.host ? { host: fields.host } : {}),
+      ...(fields?.login ? { login: fields.login } : {}),
     }).then((res) => {
       if (res.err) retry()
     }, retry)
