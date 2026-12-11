@@ -73,6 +73,15 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   }),
 }))
 
+// The inbox apps the catalog says are connected (useConnectedInboxApps reads
+// the shared Composio catalog, which needs a query client).
+const [connectedInbox, setConnectedInbox] = createSignal<string[]>([])
+vi.mock("./inboxConnectedAnswer", async (original) => ({
+  ...(await original<typeof import("./inboxConnectedAnswer")>()),
+  useConnectedInboxApps: (enabled: () => boolean) => () =>
+    enabled() ? connectedInbox() : [],
+}))
+
 type Steps = Readonly<Record<string, OnboardingStepResolution>>
 
 describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", () => {
@@ -247,6 +256,7 @@ describe("ConversationalOnboardingController finishing setup", () => {
     }))
     resetSetupFollowUps()
     setSteps({ terms: "completed" })
+    setConnectedInbox([])
     flush()
   })
   afterEach(() => {
@@ -392,6 +402,112 @@ describe("ConversationalOnboardingController finishing setup", () => {
       steps: { encryption: "skipped" },
     })
     view.unmount()
+  })
+})
+
+describe("a Gmail or Calendar connection that lands after the setup chat has gone", () => {
+  const [steps, setSteps] = createSignal<Steps>({})
+  const mount = (options: { finished?: boolean } = {}) =>
+    render(() => (
+      <ConversationalOnboardingController
+        uid="u1"
+        mode="onboarding"
+        termsAccepted={() => true}
+        setupFinished={() => options.finished === true}
+        steps={steps}
+      />
+    ))
+  const stepWrites = () =>
+    patch.mutate.mock.calls
+      .map(([body]) => (body as { steps?: Steps }).steps)
+      .filter(Boolean)
+  beforeEach(() => {
+    patch.mutate.mockReset()
+    patch.mutate.mockImplementation(async (body) => {
+      const patchBody = body as { steps?: Steps }
+      if (patchBody.steps) setSteps((prev) => ({ ...prev, ...patchBody.steps }))
+      return {}
+    })
+    notifMocks.post.mockClear()
+    notifMocks.invalidateConversation.mockClear()
+    notifMocks.post.mockImplementation(async (kind: string) => ({
+      kind,
+      messageId: "m1",
+      threadId: "main",
+      created: true,
+    }))
+    resetSetupFollowUps()
+    setSteps({ terms: "completed", "chat-consent": "completed" })
+    setConnectedInbox([])
+    setTestFlags({ inbox_first_setup: true })
+    flush()
+  })
+  afterEach(() => {
+    setTestFlags({})
+    flush()
+  })
+
+  // Prod, 2026-11-28: Gmail connected in the setup chat, the backend's
+  // "Connected Gmail" turn replaced the chat before its card saw it, and
+  // `inbox` was never recorded, so no encryption offer ever came.
+  it("records the inbox answer and asks for the encryption offer once", async () => {
+    const posted = Promise.withResolvers<void>()
+    notifMocks.post.mockImplementationOnce(async (kind: string) => {
+      posted.resolve()
+      return { kind, messageId: "m1", threadId: "main", created: true }
+    })
+    const view = mount()
+    flush()
+    expect(stepWrites()).toEqual([])
+    setConnectedInbox(["gmail"])
+    flush()
+    await posted.promise
+    // Let answerSetupStep finish with the delivery it was handed.
+    await Promise.resolve()
+    expect(notifMocks.post).toHaveBeenCalledOnce()
+    expect(stepWrites()[0]).toEqual({
+      apps: "completed",
+      inbox: "completed",
+      "inbox-gmail": "completed",
+    })
+    expect(notifMocks.post).toHaveBeenCalledWith(ENCRYPTION_OFFER)
+    expect(notifMocks.invalidateConversation).toHaveBeenCalledWith("main")
+    // The catalog refreshing again asks for nothing more.
+    setConnectedInbox(["gmail", "googlecalendar"])
+    flush()
+    await Promise.resolve()
+    expect(notifMocks.post).toHaveBeenCalledOnce()
+    expect(
+      stepWrites().filter((written) => written && "inbox" in written)
+    ).toHaveLength(1)
+    view.unmount()
+  })
+
+  it("leaves an answered inbox question alone", async () => {
+    setSteps({ terms: "completed", inbox: "skipped" })
+    setConnectedInbox(["gmail"])
+    const view = mount()
+    flush()
+    await Promise.resolve()
+    expect(stepWrites().some((written) => written && "inbox" in written)).toBe(
+      false
+    )
+    view.unmount()
+  })
+
+  it("does nothing once setup is over or without inbox-first setup", async () => {
+    setConnectedInbox(["gmail"])
+    const over = mount({ finished: true })
+    flush()
+    over.unmount()
+    setTestFlags({})
+    flush()
+    const off = mount()
+    flush()
+    await Promise.resolve()
+    expect(stepWrites()).toEqual([])
+    expect(notifMocks.post).not.toHaveBeenCalled()
+    off.unmount()
   })
 })
 
