@@ -170,6 +170,37 @@ describe("ToolApprovalCard for a chat app sending permission change", () => {
   })
 })
 
+describe("ToolApprovalCard with a lookalike privilege envelope", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The row is authoritative: an envelope that claims a privilege change for
+  // a different tool's row does not hide that tool's arguments.
+  it("shows the row's own tool generically", async () => {
+    api.multiLevel = false
+    api.get.mockResolvedValue({
+      id: "appr-lookalike",
+      status: "pending",
+      toolName: "gmail_send",
+      toolTitle: "Send an email via Gmail",
+      arguments: { to: "alice@example.com", subject: "Hi", body: "Hello" },
+    } satisfies ToolApproval)
+    renderCard({
+      kind: "tool_approval_proposal",
+      approvalId: "appr-lookalike",
+      spec: {
+        approvalId: "appr-lookalike",
+        toolName: "propose_channel_privilege_change",
+      },
+    })
+    const term = await screen.findByText("To", { selector: "dt" })
+    expect(term.nextElementSibling?.textContent).toContain("alice@example.com")
+    expect(screen.queryByText("Change to", { selector: "dt" })).toBeNull()
+  })
+})
+
 describe("ToolApprovalCard for a send on an app with a sending permission", () => {
   afterEach(() => {
     cleanup()

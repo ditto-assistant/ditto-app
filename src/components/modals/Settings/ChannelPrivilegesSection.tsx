@@ -35,7 +35,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useToolApproval } from "@/hooks/useToolApproval"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
-import { getErrorCode } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { Loader2, Send } from "@/components/shell/AppIcons"
 
 type Translate = ReturnType<typeof useT>
@@ -103,6 +103,10 @@ function proposeErrorText(t: Translate, error: unknown): string {
       )
     )
   }
+  const status = getErrorStatus(error)
+  if (status !== undefined && status >= 400 && status < 500) {
+    return t(msg("Ditto couldn't request that change. Nothing was changed."))
+  }
   return t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
 }
 
@@ -167,8 +171,12 @@ function ChannelEditor(props: {
     )
   )
   const [search, setSearch] = createSignal("")
+  // The approved automation account only while it is still the connected one;
+  // otherwise a currently connected account, never a stale id.
   const defaultAccount = () =>
-    props.channel.automationAccount?.connectionId ??
+    (props.channel.automationAccount?.status === "connected"
+      ? props.channel.automationAccount.connectionId
+      : undefined) ??
     props.channel.connectedAccounts.find((a) => a.is_default)?.connection_id ??
     (props.channel.connectedAccounts.length === 1
       ? props.channel.connectedAccounts[0].connection_id
@@ -693,7 +701,16 @@ export default function ChannelPrivilegesSection() {
                     })
                     setEditing(null)
                   }}
-                  onSettled={refresh}
+                  onSettled={() => {
+                    // The decided card leaves the row, so Change is offered
+                    // again; the refreshed level and trail show the outcome.
+                    setPending((current) => {
+                      const next = { ...current }
+                      delete next[channel.app]
+                      return next
+                    })
+                    refresh()
+                  }}
                 />
               )}
             </For>

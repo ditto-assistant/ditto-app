@@ -555,6 +555,28 @@ describe("StandingApprovalBar", () => {
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 
+  it("keeps an active grant's revoke control when a sending permission excludes Always allow", () => {
+    api.multiLevelFlag = false
+    renderBar(
+      {
+        eligible: false,
+        active: true,
+        grantId: "grant-telegram",
+        excluded: true,
+        excludedReason:
+          "Telegram's sending permission is Ask every time, and it decides these sends, so Always allow isn't offered.",
+        actionLabel: "Send Telegram message",
+        appName: "Telegram",
+        targetKind: "conversation",
+        targetLabel: "Mom",
+        outbound: true,
+      },
+      vi.fn()
+    )
+    expect(screen.getByRole("button", { name: /revoke/i })).toBeInTheDocument()
+    expect(document.querySelector("[data-standing-excluded-notice]")).toBeNull()
+  })
+
   it("stays hidden outside multi-level for an exclusion with no reason", () => {
     api.multiLevelFlag = false
     renderBar({ eligible: false, active: false, excluded: true }, vi.fn())

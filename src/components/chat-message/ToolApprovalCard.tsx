@@ -736,7 +736,12 @@ export const ToolApprovalCard: Component<{
         return value ? [{ key, label: t(label), value }] : []
       })
     }
-    if (props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL) {
+    // The server row is authoritative once loaded; the envelope may be a
+    // lookalike (as isGitHubReview and isXWrite).
+    if (
+      (row()?.toolName ?? props.proposal.spec.toolName) ===
+      CHANNEL_PRIVILEGE_TOOL
+    ) {
       return CHANNEL_PRIVILEGE_FIELDS.flatMap(([key, label]) => {
         const value = displayValue(args()[key])
         return value ? [{ key, label: t(label), value }] : []

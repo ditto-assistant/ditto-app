@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import type {
   ChannelPrivilege,
   ChannelPrivilegeAuditEntry,
@@ -150,11 +151,12 @@ function rowFor(app: string): HTMLElement {
 
 /** Opens an app's editor and waits for Solid to render it. */
 async function openEditor(app: string): Promise<HTMLElement> {
-  fireEvent.click(
-    document.querySelector(
-      `[data-channel-privilege-edit="${app}"]`
-    ) as HTMLElement
-  )
+  const edit = await waitFor(() => {
+    const el = document.querySelector(`[data-channel-privilege-edit="${app}"]`)
+    expect(el).not.toBeNull()
+    return el as HTMLElement
+  })
+  fireEvent.click(edit)
   return waitFor(() => {
     const el = document.querySelector(
       `[data-channel-privilege-editor="${app}"]`
@@ -358,5 +360,67 @@ describe("ChannelPrivilegesSection", () => {
       expect(api.list.mock.calls.length).toBeGreaterThan(listCalls)
       expect(api.listAudit.mock.calls.length).toBeGreaterThan(auditCalls)
     })
+    // The decided card leaves the row and Change is offered again.
+    await waitFor(() => {
+      expect(screen.queryByTestId("approval-card")).toBeNull()
+      expect(
+        document.querySelector('[data-channel-privilege-edit="discord"]')
+      ).not.toBeNull()
+    })
+  })
+
+  it("never preselects an automation account that is no longer connected", async () => {
+    api.list.mockResolvedValue({
+      ok: [
+        channel({
+          app: "slack",
+          appName: "Slack",
+          level: "unrestricted",
+          automationAccount: {
+            connectionId: "conn-old",
+            label: "Old bot",
+            status: "changed",
+          },
+          connectedAccounts: [
+            { connection_id: "conn-other", label: "Personal" },
+            { connection_id: "conn-new", label: "New bot", is_default: true },
+          ],
+        }),
+      ],
+      err: undefined,
+    })
+    renderSection()
+    const editor = await openEditor("slack")
+    const picked = () =>
+      [
+        ...editor.querySelectorAll<HTMLInputElement>(
+          "[data-channel-account-option]"
+        ),
+      ]
+        .filter((el) => el.checked)
+        .map((el) => el.getAttribute("data-channel-account-option"))
+    await waitFor(() => expect(picked()).toEqual(["conn-new"]))
+  })
+
+  it("words an unrecognised refusal as a refusal, not a connection failure", async () => {
+    api.propose.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(409, "raw", {
+        payload: { code: "something_new", message: "raw" },
+      }),
+    })
+    renderSection()
+    await screen.findByText("Mom")
+    const editor = await openEditor("discord")
+    fireEvent.click(
+      editor.querySelector("[data-channel-privilege-submit]") as HTMLElement
+    )
+    const error = await waitFor(() => {
+      const el = document.querySelector("[data-channel-privilege-error]")
+      expect(el).not.toBeNull()
+      return el as HTMLElement
+    })
+    expect(error.textContent).toMatch(/couldn't request that change/i)
+    expect(error.textContent).not.toMatch(/reach Ditto/)
   })
 })
