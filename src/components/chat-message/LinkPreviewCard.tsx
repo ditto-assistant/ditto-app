@@ -18,6 +18,7 @@ import {
   buildCompactLinkFallback,
   isCustomLinkLabel,
   isSafePreviewMediaUrl,
+  parentDomainFaviconUrl,
 } from "@/lib/linkPreview"
 import { toast } from "@/lib/toast"
 import "./LinkPreviewCard.css"
@@ -46,7 +47,16 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     LinkPreviewData | null | undefined
   >(initialCached())
   const [imageFailed, setImageFailed] = createSignal(false)
-  const [faviconFailed, setFaviconFailed] = createSignal(false)
+  // Favicon URLs that failed to load. Keyed by URL rather than by attempt,
+  // so a favicon that arrives with the preview is still tried after the
+  // URL-derived ones failed while it was loading.
+  const [failedFavicons, setFailedFavicons] = createSignal<readonly string[]>(
+    []
+  )
+  const markFaviconFailed = (event: Event) => {
+    const src = (event.currentTarget as HTMLImageElement).getAttribute("src")
+    if (src) setFailedFavicons((failed) => [...failed, src])
+  }
   const [copied, setCopied] = createSignal(false)
 
   let copyResetTimer: ReturnType<typeof setTimeout> | undefined
@@ -68,7 +78,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     }),
     ({ rawUrl, isStreaming, customFetcher }) => {
       setImageFailed(false)
-      setFaviconFailed(false)
+      setFailedFavicons([])
 
       if (!customFetcher) {
         const cached = getCachedLinkPreview(rawUrl)
@@ -156,9 +166,15 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
   })
 
   const faviconUrl = createMemo(() => {
-    if (faviconFailed()) return undefined
-    const candidate = preview()?.favicon || fallback().faviconUrl
-    return isSafePreviewMediaUrl(candidate) ? candidate : undefined
+    const failed = failedFavicons()
+    // The site's own icon, then its parent domain's; none left is the globe.
+    return [
+      preview()?.favicon || fallback().faviconUrl,
+      parentDomainFaviconUrl(props.url),
+    ].find(
+      (candidate): candidate is string =>
+        isSafePreviewMediaUrl(candidate) && !failed.includes(candidate!)
+    )
   })
 
   const previewState = createMemo(() => {
@@ -262,7 +278,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
                     alt=""
                     loading="lazy"
                     referrerpolicy="no-referrer"
-                    onError={() => setFaviconFailed(true)}
+                    onError={markFaviconFailed}
                   />
                 )}
               </Show>
@@ -316,7 +332,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
                   alt=""
                   loading="lazy"
                   referrerpolicy="no-referrer"
-                  onError={() => setFaviconFailed(true)}
+                  onError={markFaviconFailed}
                 />
               )}
             </Show>
