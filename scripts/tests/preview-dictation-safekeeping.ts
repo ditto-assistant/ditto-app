@@ -150,14 +150,41 @@ async function localRecordings(p: Page): Promise<number> {
   })
 }
 
-async function waitForComposerText(p: Page, timeoutMs = 60_000) {
-  const until = Date.now() + timeoutMs
-  while (Date.now() < until) {
-    if ((await composerLength(p)) > 0) return true
-    await p.waitForTimeout(500)
-  }
-  return false
+/** Empties the composer so a leftover draft cannot pass for a transcript. */
+async function clearComposer(p: Page) {
+  // A saved draft hydrates shortly after the composer mounts; let it land
+  // first, then clear, then confirm it stayed clear.
+  await p.waitForTimeout(2_000)
+  await composer(p).fill("")
+  await p.waitForTimeout(500)
+  return composerLength(p)
 }
+
+/** Waits for the transcription response the action triggers, then for the
+ * recorder to close, and returns the composer length afterwards. */
+async function transcribeAndSettle(
+  p: Page,
+  action: () => Promise<void>,
+  path: RegExp
+): Promise<{ status: number | null; length: number }> {
+  const response = p
+    .waitForResponse(
+      (r) =>
+        r.request().method() === "POST" && path.test(new URL(r.url()).pathname),
+      { timeout: 120_000 }
+    )
+    .catch(() => null)
+  await action()
+  const res = await response
+  await p
+    .getByTestId("inline-voice-recorder")
+    .waitFor({ state: "detached", timeout: 30_000 })
+    .catch(() => {})
+  return { status: res?.status() ?? null, length: await composerLength(p) }
+}
+
+const WAV_TRANSCRIBE = /\/api\/v4\/users\/[^/]+\/transcribe$/
+const ANY_TRANSCRIBE = /\/transcribe$/
 
 async function startDictation(p: Page) {
   await p.getByRole("button", { name: "Dictate message" }).first().click()
@@ -174,6 +201,7 @@ try {
     .click()
   await passOnboardingIfShown(page).catch(() => false)
   await composer(page).waitFor({ timeout: 60_000 })
+  check((await clearComposer(page)) === 0, "composer starts empty")
   const baseline = await localRecordings(page)
   check(baseline === 0, `no saved recording before start (${baseline})`)
 
@@ -187,31 +215,41 @@ try {
     check(before === 1, `device copy exists while recording (${before})`)
     await page.reload({ waitUntil: "domcontentloaded" })
     await composer(page).waitFor({ timeout: 60_000 })
+    check((await clearComposer(page)) === 0, "composer empty after reload")
     const notice = page.getByTestId("dictation-recovery-notice")
     await notice.waitFor({ timeout: 30_000 }).catch(() => {})
     await shot("after-reload")
     check(await notice.isVisible(), "composer offers the recording back")
-    const transcribeBefore = requests.filter((r) =>
-      r.path.endsWith("/transcribe")
-    ).length
-    await page.getByTestId("dictation-recovery-recover").click()
-    check(await waitForComposerText(page), "recovered text lands in composer")
+    const recovered = await transcribeAndSettle(
+      page,
+      () => page.getByTestId("dictation-recovery-recover").click(),
+      WAV_TRANSCRIBE
+    )
     await shot("recovered")
-    const transcribes = requests.filter(
-      (r) => r.path.endsWith("/transcribe") && r.method === "POST"
+    check(
+      recovered.status === 200,
+      `recovered audio was transcribed (${recovered.status})`
     )
     check(
-      transcribes.length > transcribeBefore &&
-        transcribes.at(-1)?.status === 200,
-      "recovered audio was transcribed (POST 200)"
+      recovered.length > 0,
+      `recovered text lands in composer (${recovered.length} chars)`
     )
     await page.waitForTimeout(1500)
     check((await localRecordings(page)) === 0, "device copy deleted after use")
     check(!(await notice.isVisible()), "recovery notice gone")
   } else {
     const stopAt = now()
-    await page.getByRole("button", { name: "Stop recording" }).first().click()
-    check(await waitForComposerText(page), "transcript lands in composer")
+    const done = await transcribeAndSettle(
+      page,
+      () =>
+        page.getByRole("button", { name: "Stop recording" }).first().click(),
+      scenario === "upload" ? ANY_TRANSCRIBE : WAV_TRANSCRIBE
+    )
+    check(done.status === 200, `transcription answered (${done.status})`)
+    check(
+      done.length > 0,
+      `transcript lands in composer (${done.length} chars)`
+    )
     await shot("done")
     const sessions = requests.filter((r) => r.path.includes("/dictation/"))
     const created = sessions.find(

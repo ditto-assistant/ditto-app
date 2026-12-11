@@ -97,7 +97,11 @@ export default function DictationRecoveryNotice(
           role="status"
           aria-live="polite"
           data-testid="dictation-recovery-notice"
-          class="flex w-full items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm"
+          // The composer body is a three-column grid with an overlay behind
+          // its rows: span every column (auto-placed, it was squeezed into
+          // the narrow first one) and sit above the overlay, like the reply
+          // and edit banners.
+          class="relative z-[2] col-span-full flex w-full min-w-0 items-center gap-2 rounded-[22px] border border-border bg-card px-2.5 py-1.5 text-sm"
         >
           <AudioWaveform
             class="h-4 w-4 shrink-0 text-primary"
