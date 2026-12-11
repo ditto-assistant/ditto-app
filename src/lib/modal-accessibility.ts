@@ -153,16 +153,33 @@ function isElementVisibleForFocus(
   )
 }
 
-function getDefaultReturnFocusTarget() {
-  // Several layouts can declare one (a hidden desktop shell, say); take the
-  // first one a person can actually see.
-  const candidates = document.querySelectorAll<HTMLElement>(
-    "[data-modal-return-focus-default='true']"
+/**
+ * The page's declared fallback focus target for a dialog whose opener is
+ * gone, e.g. a menu that closed itself as its dialog opened (DITTO-3830).
+ * Several layouts can declare one, so take the first a person can see. A
+ * dialog that is still closing leaves the background inert for a moment,
+ * so when none is focusable yet, take the first one that is laid out;
+ * `restoreFocusAfterModalClose` retries it once the inert is lifted.
+ */
+export function getModalReturnFocusDefault(): HTMLElement | null {
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      "[data-modal-return-focus-default='true']"
+    )
   )
-  for (const candidate of candidates) {
-    if (isElementVisibleForFocus(candidate)) return candidate
-  }
-  return null
+  return (
+    candidates.find((candidate) => isElementVisibleForFocus(candidate)) ??
+    candidates.find((candidate) => isElementLaidOut(candidate)) ??
+    null
+  )
+}
+
+function isElementLaidOut(element: HTMLElement) {
+  if (!element.isConnected) return false
+  const style = window.getComputedStyle(element)
+  if (style.display === "none" || style.visibility === "hidden") return false
+  const rect = element.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0
 }
 
 function getActiveModalRoots() {
@@ -360,7 +377,7 @@ export function activateModalFocusTrap({
     const returnFocusTarget =
       preferredReturnFocusTarget ||
       previousReturnFocusTarget ||
-      getDefaultReturnFocusTarget()
+      getModalReturnFocusDefault()
 
     if (returnFocusTarget) {
       restoreFocusAfterModalClose(returnFocusTarget)
