@@ -29,6 +29,11 @@ interface Row extends DecisionField {
   enumText: string
 }
 
+const withoutEnum = (extra: Record<string, unknown>) => {
+  const { enum: _values, ...rest } = plain(extra) as Record<string, unknown>
+  return rest
+}
+
 const valuesOf = (text: string): string[] =>
   text
     .split(",")
@@ -149,7 +154,12 @@ export const DecisionAnswerFields: Component<{
                   aria-label="Field type"
                   value={row().type}
                   onChange={(e) =>
-                    update(row().id, { type: e.currentTarget.value })
+                    // Values written for the old type would make every
+                    // answer of the new one invalid, so they go with it.
+                    update(row().id, {
+                      type: e.currentTarget.value,
+                      extra: withoutEnum(row().extra),
+                    })
                   }
                 >
                   <For each={[...DECISION_FIELD_TYPES]}>

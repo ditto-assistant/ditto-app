@@ -75,6 +75,15 @@ describe("decision answer fields", () => {
     ).toEqual({ priority: { type: "string", enum: ["high"] } })
   })
 
+  it("keeps a yes/no field's enum through a save", () => {
+    const schema = {
+      type: "object",
+      properties: { urgent: { type: "boolean", enum: [true] } },
+      required: ["urgent"],
+    }
+    expect(decisionSchemaOf(decisionFieldsOf(schema), schema)).toEqual(schema)
+  })
+
   it("keeps allowed values only on a text field", () => {
     const [field] = decisionFieldsOf(triage).slice(2)
     const schema = decisionSchemaOf([{ ...field, type: "boolean" }])

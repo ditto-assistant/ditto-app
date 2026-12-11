@@ -766,9 +766,10 @@ function seedDecisionRuns() {
   if (!isWorkflowDecisionScenario()) return
   ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
   if (!findSimulatorRecipe(DECISION_RECIPE_ID)) return
-  for (const run of decisionRuns()) {
+  // Newest first, as runRecipe keeps the list (it unshifts each new run).
+  for (const run of decisionRuns().reverse()) {
     if (runs.some((r) => r.id === run.id)) continue
-    runs.push(run)
+    runs.unshift(run)
   }
 }
 

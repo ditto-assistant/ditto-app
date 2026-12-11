@@ -37,10 +37,19 @@ export const RecipeWarnings: Component<{ warnings: RecipeIssue[] }> = (
                 fallback={<p class="text-sm">{warning.message}</p>}
               >
                 <p class="text-sm font-medium">
-                  <T>
-                    The event that starts this workflow can steer “
-                    <Var>{warning.stepName}</Var>”
-                  </T>
+                  <Show
+                    when={warning.stepName}
+                    fallback={
+                      <T>
+                        The event that starts this workflow can steer a decision
+                      </T>
+                    }
+                  >
+                    <T>
+                      The event that starts this workflow can steer “
+                      <Var>{warning.stepName}</Var>”
+                    </T>
+                  </Show>
                 </p>
                 <Show when={warning.message}>
                   <p class="mt-0.5 break-words text-xs text-muted-foreground">

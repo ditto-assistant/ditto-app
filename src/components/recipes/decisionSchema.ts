@@ -108,8 +108,10 @@ export function decisionSchemaOf(
     const name = f.name.trim()
     if (!name || name in properties) continue
     const prop: JSONObject = { ...f.extra, type: f.type || "string" }
-    // A field made text or yes/no here drops values kept from another type.
-    if (f.type === "string" || f.type === "boolean") delete prop.enum
+    // A text field's values are the ones edited here. Any other field keeps
+    // the enum it was written with (a yes/no field limited to true stays so);
+    // changing a field's type in the editor clears it (DecisionAnswerFields).
+    if (f.type === "string") delete prop.enum
     const values = f.enum.map((v) => v.trim()).filter(Boolean)
     if (f.type === "string" && values.length > 0) prop.enum = values
     if (f.description.trim()) prop.description = f.description.trim()

@@ -22,6 +22,7 @@ import {
   type RecipeWriteSpec,
   WARNING_DECISION_EVENT_AUTO_APPROVE,
 } from "@/api/recipes"
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { simulatorScenario } from "../simulatorScenario"
 
 export const WORKFLOW_DECISION_SCENARIO = "workflow-decision"
@@ -141,7 +142,7 @@ function finishedRun(
   return RecipeRunSchema.parse({
     id,
     recipeId: DECISION_RECIPE_ID,
-    userId: "",
+    userId: SIMULATOR_USER_ID,
     status: "completed",
     trigger: "event",
     outcome: "empty",
