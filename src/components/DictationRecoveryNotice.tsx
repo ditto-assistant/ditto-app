@@ -84,8 +84,9 @@ export default function DictationRecoveryNotice(
       variant: "destructive",
     })
     if (!ok) return
-    setRecording(null)
-    await deleteRecording(id)
+    // Refresh shows the truth either way, so a failed delete leaves the
+    // recording offered rather than hidden.
+    await deleteRecording(id).catch(() => {})
     refresh(props.uid)
   }
 

@@ -135,8 +135,9 @@ describe("DictationRecoveryNotice", () => {
     const accept = await confirmSignal.promise
     accept(true)
     expect(await deleteSignal.promise).toBe("rec-1")
+    const notice = screen.getByTestId("dictation-recovery-notice")
     ;(await nextListCall(1)).answer([])
-    expect(screen.queryByTestId("dictation-recovery-notice")).toBeNull()
+    await waitForElementToBeRemoved(notice)
   })
 
   it("re-reads the device when the recorder closes", async () => {

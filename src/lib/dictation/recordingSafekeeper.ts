@@ -184,11 +184,9 @@ export class RecordingSafekeeper {
     const seq = this.nextSeq++
     this.localChain = this.localChain.then(async () => {
       if (this.localId && !this.discarded && !this.localFailed) {
-        const saved = await this.deps.store.appendChunk(
-          this.localId,
-          seq,
-          chunk
-        )
+        const saved = await this.deps.store
+          .appendChunk(this.localId, seq, chunk)
+          .catch(() => false)
         if (!saved) this.localFailed = true
       }
     })
@@ -237,7 +235,9 @@ export class RecordingSafekeeper {
     if (this.pendingSamples > 0) this.emit(this.take(this.pendingSamples))
     await this.localChain
     if (this.localId && !this.discarded) {
-      await this.deps.store.markStopped(this.localId)
+      await this.deps.store
+        .markStopped(this.localId, { truncated: this.dropped })
+        .catch(() => {})
     }
   }
 

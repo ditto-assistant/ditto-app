@@ -31,7 +31,6 @@ import {
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import {
   RecordingSafekeeper,
-  SAFEKEEP_MAX_SAMPLES,
   type UploadedSession,
 } from "@/lib/dictation/recordingSafekeeper"
 import { loadRecordingPcm } from "@/lib/dictation/recordingStore"
@@ -110,7 +109,11 @@ export interface UseRealtimeDictationReturn {
    * it, landing in the same post-recording state a failed attempt would.
    */
   restore: (recordingId: string, baseText?: string) => Promise<string | null>
-  /** The recording left as audio (attached to the message): drop the copies. */
+  /**
+   * The recording is done with: its text reached the composer, or it left as
+   * audio. Drops both copies. stop(), retryBatchTranscribe() and restore()
+   * return text without releasing, so text that never lands keeps its copy.
+   */
   releaseRecording: () => void
 }
 
@@ -671,7 +674,8 @@ export function useRealtimeDictation(
       return null
     }
     batchBaseTranscript = null
-    releaseSafekeeping()
+    // The copy stays until the caller confirms the text reached the composer
+    // (releaseRecording); if the recorder goes away first, it is kept.
     setFallbackAudioFile(null)
     setFallbackNotice(truncated ? FALLBACK_TRUNCATION_WARNING : null)
     setTruncationWarning(truncated ? FALLBACK_TRUNCATION_WARNING : null)
@@ -713,7 +717,6 @@ export function useRealtimeDictation(
       ) {
         const finalized = finalizeDictationTranscript(transcriptRef)
         emitLiveText(finalized.state)
-        releaseSafekeeping()
         setFallbackNotice(null)
         setTruncationWarning(null)
         setError(null)
@@ -746,7 +749,6 @@ export function useRealtimeDictation(
     if (chunksToTranscribe.length === 0) {
       const finalized = finalizeDictationTranscript(transcriptRef)
       emitLiveText(finalized.state)
-      releaseSafekeeping()
       setFallbackNotice(null)
       setTruncationWarning(null)
       setError(null)
@@ -765,11 +767,13 @@ export function useRealtimeDictation(
     // the WAV only when the whole recording is what needs transcribing.
     if (keeper && !hasCommitted) {
       updateStatus("finalizing")
-      uploadedSession = await keeper.uploadedSession(
+      const session = await keeper.uploadedSession(
         options.uploadDrainTimeoutMs ?? DEFAULT_UPLOAD_DRAIN_TIMEOUT_MS
       )
-      sessionTruncated = keeper.truncated
+      // A cancel or a new recording while waiting owns the shared state now.
       if (seq !== sessionSeq) return null
+      uploadedSession = session
+      sessionTruncated = keeper.truncated
     }
     return runBatchTranscription(wavFile, seq, bufferTruncated)
   }
@@ -885,8 +889,11 @@ export function useRealtimeDictation(
 
     // Only the signed-in account's recordings can be re-opened.
     const ownerUid = options.ownerUid?.() ?? ""
-    const pcm = ownerUid ? await loadRecordingPcm(recordingId, ownerUid) : null
+    const saved = ownerUid
+      ? await loadRecordingPcm(recordingId, ownerUid)
+      : null
     if (seq !== sessionSeq) return null
+    const pcm = saved?.chunks ?? null
     if (!pcm || pcm.length === 0) {
       // Not ours to delete: it is gone, or belongs to another account.
       safekeeper = null
@@ -896,8 +903,8 @@ export function useRealtimeDictation(
     }
     allPcmChunks = pcm
     allPcmSamples = pcm.reduce((sum, chunk) => sum + chunk.length, 0)
-    // The device copy stops at its cap; a copy that reached it was cut off.
-    allPcmTruncated = allPcmSamples >= SAFEKEEP_MAX_SAMPLES
+    // The device copy records whether its cap dropped any audio.
+    allPcmTruncated = saved?.truncated ?? false
     setRecordingTime(Math.round(allPcmSamples / DICTATION_SAMPLE_RATE))
     const wavFile = encodePcm16ChunksToWavFile(pcm, DICTATION_SAMPLE_RATE)
     setFallbackAudioFile(wavFile)

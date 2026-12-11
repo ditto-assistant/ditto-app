@@ -141,6 +141,8 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     }
   }
 
+  // The text is in the composer now, so the recording's safety copies can go.
+  // Text that never gets here (the recorder closed first) keeps its copy.
   function deliverFinalText(finalText: string) {
     notifyIfTruncated()
     if (props.onDictationComplete) {
@@ -148,6 +150,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     } else {
       props.onTranscribe(finalText)
     }
+    dictation.releaseRecording()
   }
 
   const isFinalizing = () => dictation.status() === "finalizing"
@@ -164,14 +167,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     const finalText = await dictation.stop()
     if (disposed) return
     setPendingAction(null)
-    if (finalText !== null) {
-      notifyIfTruncated()
-      if (props.onDictationComplete) {
-        props.onDictationComplete(finalText)
-      } else {
-        props.onTranscribe(finalText)
-      }
-    }
+    if (finalText !== null) deliverFinalText(finalText)
   }
 
   const handleSendNow = async () => {
@@ -194,6 +190,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       } else {
         props.onTranscribe(finalText)
       }
+      dictation.releaseRecording()
     }
   }
 

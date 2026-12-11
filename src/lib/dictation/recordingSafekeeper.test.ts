@@ -159,6 +159,27 @@ describe("RecordingSafekeeper", () => {
     expect(deps.store.appendChunk).toHaveBeenCalledTimes(2)
   })
 
+  it("keeps finish() resolving when a device write rejects", async () => {
+    const { deps } = fakeDeps()
+    deps.store.appendChunk = vi.fn(async () => {
+      throw new Error("quota")
+    })
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    keeper.push(new Int16Array(N * 2))
+    await expect(keeper.finish()).resolves.toBeUndefined()
+    expect(deps.store.appendChunk).toHaveBeenCalledTimes(1)
+  })
+
+  it("records truncation on the stored copy when stopping", async () => {
+    const { deps } = fakeDeps()
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    keeper.push(new Int16Array(SAFEKEEP_MAX_SAMPLES + 5))
+    await keeper.finish()
+    expect(deps.store.markStopped).toHaveBeenCalledWith("local-1", {
+      truncated: true,
+    })
+  })
+
   it("does not wait on a slow upload past the timeout", async () => {
     const { deps } = fakeDeps({
       uploadChunk: vi.fn(() => new Promise<never>(() => {})),

@@ -38,6 +38,8 @@ export interface StoredRecording {
   chunks: number
   /** "recording" until stop() flushed the tail; a crash leaves it here. */
   state: "recording" | "stopped"
+  /** The capture ran past the cap and the end of the recording was dropped. */
+  truncated?: boolean
 }
 
 interface StoredChunk {
@@ -253,14 +255,23 @@ export async function appendChunk(
   }
 }
 
-export async function markStopped(id: string): Promise<void> {
+export async function markStopped(
+  id: string,
+  options: { truncated?: boolean } = {}
+): Promise<void> {
   if (!hasIndexedDB()) return
   try {
     await run<void>("readwrite", (recordings) => {
       const get = recordings.get(id)
       get.onsuccess = () => {
         const record = get.result as StoredRecording | undefined
-        if (record) recordings.put({ ...record, state: "stopped" })
+        if (record) {
+          recordings.put({
+            ...record,
+            state: "stopped",
+            truncated: options.truncated ?? record.truncated ?? false,
+          })
+        }
       }
     })
     notifyChanged()
@@ -291,10 +302,10 @@ export async function getRecording(
 export async function loadRecordingPcm(
   id: string,
   uid: string
-): Promise<Int16Array[] | null> {
+): Promise<{ chunks: Int16Array[]; truncated: boolean } | null> {
   if (!hasIndexedDB()) return null
   try {
-    return await run<Int16Array[] | null>(
+    return await run<{ chunks: Int16Array[]; truncated: boolean } | null>(
       "readonly",
       (recordings, chunks, done) => {
         const get = recordings.get(id)
@@ -316,7 +327,10 @@ export async function loadRecordingPcm(
             const rows = (all.result as StoredChunk[])
               .slice()
               .sort((a, b) => a.seq - b.seq)
-            done(rows.map((row) => new Int16Array(row.pcm)))
+            done({
+              chunks: rows.map((row) => new Int16Array(row.pcm)),
+              truncated: record.truncated === true,
+            })
           }
         }
       }

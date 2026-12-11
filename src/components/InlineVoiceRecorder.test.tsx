@@ -243,6 +243,8 @@ describe("InlineVoiceRecorder", () => {
       expect(onDictationComplete).toHaveBeenCalledWith("Plan my afternoon")
     })
     expect(onAttachAudio).not.toHaveBeenCalled()
+    // The text is in the composer, so the recording's copies go.
+    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
   })
 
   it("hands the recorder a safety-copy factory for every dictation", async () => {

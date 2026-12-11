@@ -984,13 +984,49 @@ describe("useRealtimeDictation", () => {
       expect(state.finished).toBe(1)
     })
 
-    it("releases the copy once the text reaches the composer", async () => {
+    it("releases the copy only once the caller confirms the text landed", async () => {
       const { keeper, state } = makeKeeper()
       const { dictation } = await startWithKeeper(keeper)
       mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "all good" } })
       const text = await dictation.stop()
       expect(text).toBe("Draft all good")
+      expect(state.discarded).toBe(0)
+      dictation.releaseRecording()
       expect(state.discarded).toBe(1)
+    })
+
+    it("keeps the copy when the text never lands (recorder closed first)", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation, dispose } = await startWithKeeper(keeper)
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "late" } })
+      expect(await dictation.stop()).toBe("Draft late")
+      dispose()
+      expect(state.discarded).toBe(0)
+      expect(state.serverReleased).toBe(1)
+    })
+
+    it("keeps the truncation signal a capped device copy recorded", async () => {
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({
+          onLiveText: () => {},
+          ownerUid: () => "uid-1",
+        })
+        dispose = rootDispose
+      })
+      onTestFinished(() => {
+        dispose()
+        mockTranscribeAudio.mockReset()
+        mockLoadRecordingPcm.mockReset()
+      })
+      mockLoadRecordingPcm.mockResolvedValueOnce({
+        chunks: [new Int16Array(1600)],
+        truncated: true,
+      })
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "start" } })
+      expect(await dictation.restore("rec-cap")).toBe("start")
+      expect(dictation.truncationWarning()).toContain("was cut off")
     })
 
     it("keeps the copy when transcription fails, and when the recorder unmounts after", async () => {
@@ -1021,9 +1057,10 @@ describe("useRealtimeDictation", () => {
       emitMicFrame(0.5, 4800)
       flush()
       expect(dictation.waveformSamples().length).toBeGreaterThan(0)
-      let release!: (value: Int16Array[]) => void
+      type Saved = { chunks: Int16Array[]; truncated: boolean }
+      let release!: (value: Saved) => void
       mockLoadRecordingPcm.mockReturnValueOnce(
-        new Promise<Int16Array[]>((resolve) => {
+        new Promise<Saved>((resolve) => {
           release = resolve
         })
       )
@@ -1032,7 +1069,7 @@ describe("useRealtimeDictation", () => {
       expect(dictation.status()).toBe("finalizing")
       expect(dictation.waveformSamples()).toEqual([])
       mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "ok" } })
-      release([new Int16Array(1600)])
+      release({ chunks: [new Int16Array(1600)], truncated: false })
       expect(await restoring).toBe("ok")
     })
 
@@ -1152,10 +1189,13 @@ describe("useRealtimeDictation", () => {
         mockTranscribeAudio.mockReset()
         mockLoadRecordingPcm.mockReset()
       })
-      mockLoadRecordingPcm.mockResolvedValueOnce([
-        new Int16Array(16000).fill(800),
-        new Int16Array(8000).fill(800),
-      ])
+      mockLoadRecordingPcm.mockResolvedValueOnce({
+        chunks: [
+          new Int16Array(16000).fill(800),
+          new Int16Array(8000).fill(800),
+        ],
+        truncated: false,
+      })
       mockTranscribeAudio.mockResolvedValueOnce({
         err: new Error("Temporary server error"),
       })
@@ -1172,6 +1212,9 @@ describe("useRealtimeDictation", () => {
 
       mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "recovered" } })
       expect(await dictation.retryBatchTranscribe()).toBe("Draft recovered")
+      // Released once the caller has put the text in the composer.
+      expect(mockMarkReleased).not.toHaveBeenCalled()
+      dictation.releaseRecording()
       expect(mockMarkReleased).toHaveBeenCalledWith("rec-7")
     })
 
@@ -1225,9 +1268,10 @@ describe("useRealtimeDictation", () => {
         dispose()
         mockLoadRecordingPcm.mockReset()
       })
-      let release!: (value: Int16Array[]) => void
+      type Saved = { chunks: Int16Array[]; truncated: boolean }
+      let release!: (value: Saved) => void
       mockLoadRecordingPcm.mockReturnValueOnce(
-        new Promise<Int16Array[]>((resolve) => {
+        new Promise<Saved>((resolve) => {
           release = resolve
         })
       )
@@ -1235,7 +1279,7 @@ describe("useRealtimeDictation", () => {
       flush()
       expect(dictation.status()).toBe("finalizing")
       dictation.cancel()
-      release([new Int16Array(1600)])
+      release({ chunks: [new Int16Array(1600)], truncated: false })
       expect(await restoring).toBeNull()
       await Promise.resolve()
       expect(mockDeleteRecording).not.toHaveBeenCalled()

@@ -25,6 +25,9 @@ of captured 16 kHz PCM is also kept by `RecordingSafekeeper`
 | Device | IndexedDB `ditto-dictation-recordings` (`recordingStore.ts`), scoped to the signed-in uid | Always, while recording; the tail on stop or unmount. A failed write ends the copy there, so it is always a gap-free prefix | When the text reaches the composer, on Cancel while recording, on Audio, on sign-out, or after 7 days |
 | Backend | A dictation session (`src/api/dictationSessions.ts`), behind the backend flag `dictation_audio_upload` | Each chunk as it is captured, retried twice | On the same events (best effort), or by the backend after 24 h |
 
+- Successful text is released only after it reaches the composer
+  (`releaseRecording`); if the recorder closes first, for example on a thread
+  switch while transcribing, the copy stays and is offered back.
 - A failed or low-confidence transcription keeps both copies. So does
   unmounting the recorder mid-recording or after a failure, and so does
   **Discard** after a failed transcription: the person never got text, so the

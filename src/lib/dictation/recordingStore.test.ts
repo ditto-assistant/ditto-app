@@ -44,8 +44,9 @@ describe("recordingStore", () => {
     expect(await appendChunk(id!, 0, pcm(2, 1), T0 + 2)).toBe(true)
     await markStopped(id!)
 
-    const chunks = await loadRecordingPcm(id!, "uid-a")
-    expect(chunks?.map((c) => Array.from(c))).toEqual([
+    const saved = await loadRecordingPcm(id!, "uid-a")
+    expect(saved?.truncated).toBe(false)
+    expect(saved?.chunks.map((c) => Array.from(c))).toEqual([
       [1, 1],
       [2, 2, 2],
     ])
@@ -58,14 +59,21 @@ describe("recordingStore", () => {
     })
   })
 
+  it("remembers that a capped copy dropped the end of the recording", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(2, 1), T0)
+    await markStopped(id!, { truncated: true })
+    expect((await loadRecordingPcm(id!, "uid-a"))?.truncated).toBe(true)
+  })
+
   it("stores a copy, not a view of a buffer the caller keeps writing", async () => {
     const id = await createRecording("uid-a", 16000, T0)
     const buffer = pcm(4, 7)
     await appendChunk(id!, 0, buffer.subarray(1, 3), T0)
     buffer.fill(0)
-    expect(Array.from((await loadRecordingPcm(id!, "uid-a"))![0]!)).toEqual([
-      7, 7,
-    ])
+    expect(
+      Array.from((await loadRecordingPcm(id!, "uid-a"))!.chunks[0]!)
+    ).toEqual([7, 7])
   })
 
   it("lists only the signed-in account's recordings, newest first", async () => {
@@ -148,7 +156,7 @@ describe("recordingStore", () => {
     const id = await createRecording("uid-a", 16000, T0)
     await appendChunk(id!, 0, pcm(10, 1), T0)
     expect(await loadRecordingPcm(id!, "uid-b")).toBeNull()
-    expect(await loadRecordingPcm(id!, "uid-a")).toHaveLength(1)
+    expect((await loadRecordingPcm(id!, "uid-a"))?.chunks).toHaveLength(1)
   })
 
   it("deleteRecording removes the record and its chunks", async () => {
@@ -166,7 +174,7 @@ describe("recordingStore", () => {
     await appendChunk(b!, 0, pcm(10, 1), T0)
     await deleteRecordingsForUser("uid-a")
     expect(await getRecording(a!)).toBeNull()
-    expect(await loadRecordingPcm(b!, "uid-b")).toHaveLength(1)
+    expect((await loadRecordingPcm(b!, "uid-b"))?.chunks).toHaveLength(1)
   })
 
   it("degrades to no-ops without IndexedDB", async () => {
