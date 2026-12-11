@@ -54,6 +54,7 @@ import {
   createChatSocketClient,
   publishChatSocketCapabilities,
   publishChatSocketConnected,
+  parseThreadTopic,
   publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
@@ -150,6 +151,22 @@ const countsKey = (kgID: string, uid: string) =>
   ["sessions", kgID, uid, "counts", ""] as const
 const selectedSessionKey = (kgID: string, uid: string, id: string) =>
   ["sessions", kgID, uid, "selected", id] as const
+
+/**
+ * Whether an `error` frame deserves its own "chat connection" notice.
+ *
+ * A refused subscription to a chat's topic means that chat can't be read: a
+ * link to a deleted chat, or one from another account or space. The selected
+ * chat lookup in useThreads already reports exactly that, as "Couldn't open
+ * that chat", and moves to Main. A second, generic "Something went wrong with
+ * the chat connection" for the same link only adds noise to the screen and
+ * the drawer (DITTO-3828), so only that one stays.
+ */
+export function shouldSurfaceChatSocketError(event: ChatSocketEvent): boolean {
+  return !(
+    event.code === "topic_forbidden" && parseThreadTopic(event.topic ?? "")
+  )
+}
 
 export function useChatSocket(): ChatSocketContextValue {
   const context = useContext(ChatSocketContext)
@@ -732,7 +749,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // listener (which rejects its pending promise); this toast covers the
         // rest and gives a visible signal even when nothing is awaiting.
         if (event.type === "error") {
-          surfaceChatError(event)
+          if (shouldSurfaceChatSocketError(event)) surfaceChatError(event)
           return
         }
         // Internal notifications (file shares, turn-completed reminders, …) ride
