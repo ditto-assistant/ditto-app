@@ -472,6 +472,30 @@ describe("durable server notifications", () => {
     vi.useRealTimers()
   })
 
+  it("keeps a witnessed turn row and a same-millisecond arrival", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(5_000)
+    setNotificationScope("user-1")
+    setVisibleThread("g1", "agent-1")
+    const requestedAt = Date.now()
+    // Same millisecond as the request: it may not be in that list.
+    upsertNotification(serverEntry({ id: "srv:n5", serverId: "n5" }))
+    // A finished turn for the thread on screen takes the witnessed path.
+    upsertNotification(
+      serverEntry({
+        id: "srv:t1",
+        serverId: "t1",
+        serverKind: "turn_completed",
+        threadKey: "g1:agent-1",
+      })
+    )
+    replaceServerNotifications([serverEntry()], { requestedAt })
+    const ids = notificationList().map((entry) => entry.id)
+    expect(ids).toContain("srv:n5")
+    expect(ids).toContain("srv:t1")
+    vi.useRealTimers()
+  })
+
   it("keeps a socket row that arrived after an in-flight list left", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)

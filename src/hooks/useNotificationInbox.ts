@@ -478,7 +478,9 @@ export function useNotificationInbox() {
         rows.map((row) =>
           toStoreEntry(normalizeInboxRow(row), uid, open, openById)
         ),
-        { requestedAt: inboxData?.requestedAt }
+        // A snapshot persisted before requestedAt existed is of unknown age:
+        // treat it as older than anything that arrived since (0).
+        { requestedAt: inboxData?.requestedAt ?? 0 }
       )
     }
   )

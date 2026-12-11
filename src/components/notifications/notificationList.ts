@@ -810,6 +810,8 @@ function upsertNotificationImpl(entry: Notification): void {
       previous.title !== entry.title ||
       previous.body !== entry.body ||
       previous.feedback?.status !== entry.feedback?.status)
+  // A row that reached us outside a list fetch; see serverArrivals.
+  if (entry.serverId && !previous) serverArrivals.set(entry.id, Date.now())
   // Arriving for the thread on screen: record it (so it is still in the
   // history) but never as unread. The read is pushed to the server too, so the
   // badge doesn't light up on the user's other devices either.
@@ -847,7 +849,6 @@ function upsertNotificationImpl(entry: Notification): void {
     })
     persistSeen()
   }
-  if (entry.serverId && !previous) serverArrivals.set(entry.id, Date.now())
   setEntries((current) => {
     const next = new Map(current)
     next.set(entry.id, entry)
@@ -974,12 +975,15 @@ export function replaceServerNotifications(
 
 function replaceServerNotificationsImpl(
   rows: Notification[],
-  requestedAt = Date.now()
+  // No request time: the caller vouches the list is current.
+  requestedAt = Number.POSITIVE_INFINITY
 ): void {
   const previousPeek = latestPeekQueue()[0]
   const listed = new Set(rows.map((row) => row.id))
   for (const [id, arrivedAt] of serverArrivals) {
-    if (listed.has(id) || arrivedAt <= requestedAt) serverArrivals.delete(id)
+    // Strictly before: a row that arrived in the same millisecond the list
+    // was requested may not be in it, so wait for the next list.
+    if (listed.has(id) || arrivedAt < requestedAt) serverArrivals.delete(id)
   }
   setEntries((current) => {
     const next = new Map<string, Notification>()
