@@ -287,9 +287,9 @@ if (res.ok && json.status === "ok" && media) {
   const code = typeof media.code === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(media.code) ? media.code : "";
   const rawId = media.pk != null ? media.pk : media.id;
   const mediaId = typeof rawId === "number" || typeof rawId === "string" ? String(rawId).split("_")[0] : "";
+  // Compared with the requested time only, never this computer's clock.
   const takenAt = typeof media.taken_at === "number" ? media.taken_at : 0;
-  const nowSec = Math.floor(Date.now() / 1000);
-  const live = takenAt > 0 && takenAt < input.scheduledPublishTimeSec - 300 && Math.abs(takenAt - nowSec) < 900;
+  const live = takenAt > 0 && takenAt < input.scheduledPublishTimeSec - 300;
   return {
     ok: true,
     code: live ? "published_immediately" : "scheduled",

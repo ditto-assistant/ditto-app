@@ -328,7 +328,6 @@ const TERMINAL_SCHEDULE_STATUSES = new Set<InstagramScheduledPostStatus>([
   "failed",
   "cancelled",
   "missed",
-  "scheduled_on_instagram",
 ])
 
 function evictOneScheduleRecord(
@@ -340,10 +339,26 @@ function evictOneScheduleRecord(
   const candidates =
     protectId && all.length > 1 ? all.filter((r) => r.id !== protectId) : all
   const nonUncertain = candidates.filter((r) => r.status !== "uncertain")
-  const terminal = nonUncertain.find((r) =>
-    TERMINAL_SCHEDULE_STATUSES.has(r.status)
+  // Instagram still holds a `scheduled_on_instagram` post until its time, so
+  // it only becomes history once that time has passed.
+  const nowMs = Date.now()
+  const terminal = nonUncertain.find(
+    (r) =>
+      TERMINAL_SCHEDULE_STATUSES.has(r.status) ||
+      (r.status === "scheduled_on_instagram" &&
+        Date.parse(r.scheduledFor) <= nowMs)
   )
-  const pool = nonUncertain.length > 0 ? nonUncertain : candidates
+  const notHeld = nonUncertain.filter(
+    (r) =>
+      r.status !== "scheduled_on_instagram" ||
+      Date.parse(r.scheduledFor) <= nowMs
+  )
+  const pool =
+    notHeld.length > 0
+      ? notHeld
+      : nonUncertain.length > 0
+        ? nonUncertain
+        : candidates
   const evict =
     terminal ??
     pool.reduce((latest, r) =>

@@ -109,6 +109,14 @@ async function connectCdp(port: number) {
     number,
     { resolve: (v: unknown) => void; reject: (e: Error) => void }
   >()
+  const failPending = () => {
+    for (const waiter of pending.values()) {
+      waiter.reject(new Error("CDP connection closed"))
+    }
+    pending.clear()
+  }
+  ws.addEventListener("close", failPending)
+  ws.addEventListener("error", failPending)
   ws.addEventListener("message", (event) => {
     const msg = JSON.parse(String(event.data)) as {
       id?: number
@@ -231,10 +239,20 @@ async function main(): Promise<void> {
       ],
       { detached: true, stdio: "ignore" }
     )
-    child.unref()
-    console.log(
-      `Opened Chrome on ${args.profile} (CDP ${args.port}). Sign in to Instagram in that window.`
-    )
+    await new Promise<void>((resolve) => {
+      child.once("error", (err) => {
+        console.error(`Could not launch Chrome at ${CHROME}: ${err.message}`)
+        process.exitCode = 1
+        resolve()
+      })
+      child.once("spawn", () => {
+        child.unref()
+        console.log(
+          `Opened Chrome on ${args.profile} (CDP ${args.port}). Sign in to Instagram in that window.`
+        )
+        resolve()
+      })
+    })
     return
   }
 

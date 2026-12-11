@@ -26,7 +26,12 @@ import {
   InstagramLocalSessionManager,
 } from "./instagramLocalAuth"
 import { InstagramLocalStateStore } from "./instagramLocalState"
-import { FileInstagramScheduleStore } from "./instagramScheduleStore"
+import {
+  FileInstagramScheduleStore,
+  INSTAGRAM_MAX_SCHEDULED_ENTRIES,
+  type InstagramScheduledPostRecord,
+  MemoryInstagramScheduleStore,
+} from "./instagramScheduleStore"
 import {
   FileInstagramWriteProposalLedger,
   INSTAGRAM_WRITE_CHANNEL,
@@ -52,7 +57,7 @@ function setup(
   scheduleNative?: (
     input: InstagramNativeScheduleInput
   ) => Promise<InstagramNativeScheduleResult>,
-  options: { nativeEnabled?: boolean } = {}
+  options: { nativeEnabled?: boolean; requireUserPresence?: boolean } = {}
 ) {
   const dir = mkdtempSync(join(tmpdir(), "ditto-ig-native-"))
   tempDirs.push(dir)
@@ -62,7 +67,10 @@ function setup(
   stateStore.save({
     connectedAt: "2026-12-09T14:00:00.000Z",
     account: { username: "studio.ditto", name: "Ditto Studio" },
-    policy: { requireUserPresence: false, writeApprovalMode: "always_ask" },
+    policy: {
+      requireUserPresence: options.requireUserPresence ?? false,
+      writeApprovalMode: "always_ask",
+    },
   })
   const driver: InstagramDriverLike = {
     openLoginTab: vi.fn(async () => ({ targetId: "t1" })),
@@ -237,6 +245,70 @@ describe("Instagram-held scheduling (instagram_native_schedule)", () => {
       "this_computer"
     )
     expect(soon.publisher.scheduleNative).not.toHaveBeenCalled()
+  })
+
+  it("keeps the post on this computer when Touch ID is required for every write", async () => {
+    const ctx = setup(async () => ({ outcome: "scheduled" }), {
+      requireUserPresence: true,
+    })
+    // Presence prompts are unavailable in tests; stub the check itself.
+    vi.spyOn(
+      InstagramLocalSessionManager.prototype,
+      "verifyWriteAuthorization"
+    ).mockResolvedValue({ signal: new AbortController().signal, generation: 0 })
+
+    expect((await ctx.schedule("p-presence")).heldBy).toBe("this_computer")
+    expect(ctx.publisher.scheduleNative).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
+  })
+
+  it("rejects a local fallback that resolves after Ditto sign-out cleared the store", async () => {
+    let release: (v: InstagramNativeScheduleResult) => void = () => {}
+    const called = Promise.withResolvers<void>()
+    const ctx = setup(
+      () =>
+        new Promise<InstagramNativeScheduleResult>((resolve) => {
+          release = resolve
+          called.resolve()
+        })
+    )
+    const pending = ctx.schedule("p-signout")
+    await called.promise
+    ctx.service.clearForSignOut()
+    release({ outcome: "not_created", reason: "schedule_unsupported" })
+
+    await expect(pending).rejects.toMatchObject({ code: "cancelled" })
+    expect(ctx.service.listScheduledPosts()).toHaveLength(0)
+  })
+
+  it("never evicts a post Instagram still holds, but treats a past one as history", () => {
+    const store = new MemoryInstagramScheduleStore()
+    const now = Date.now()
+    const rec = (
+      id: string,
+      status: InstagramScheduledPostRecord["status"],
+      offsetMs: number
+    ): InstagramScheduledPostRecord => ({
+      id,
+      proposalId: `p-${id}`,
+      status,
+      scheduledFor: new Date(now + offsetMs).toISOString(),
+      caption: id,
+      mediaFiles: [],
+      isCarousel: false,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+    })
+    // Latest-due future record is normally the eviction pick; Instagram holds it.
+    store.upsert(rec("held-future", "scheduled_on_instagram", 70 * 86_400_000))
+    store.upsert(rec("held-past", "scheduled_on_instagram", -86_400_000))
+    for (let i = 0; i < INSTAGRAM_MAX_SCHEDULED_ENTRIES - 1; i++) {
+      store.upsert(rec(`local-${i}`, "scheduled", (i + 1) * 60_000))
+    }
+    expect(store.get("held-past")).toBeNull()
+    expect(store.get("held-future")).not.toBeNull()
+    store.upsert(rec("one-more", "scheduled", 30_000))
+    expect(store.get("held-future")).not.toBeNull()
   })
 
   it("enables native scheduling only when main-process verification reports the flag", async () => {

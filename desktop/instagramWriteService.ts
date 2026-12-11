@@ -1226,6 +1226,13 @@ export class InstagramWriteService {
         }
       }
       case "not_created":
+        if (generation !== this.sessionGeneration) {
+          // Sign-out cleared the store mid-call; no local schedule remains.
+          throw new InstagramWriteServiceError(
+            "cancelled",
+            "Signing out of Ditto cancelled this schedule before it was saved."
+          )
+        }
         settle({ status: "scheduled" })
         this.armNextTimer()
         return { ...base, heldBy: "this_computer" }
@@ -1562,9 +1569,13 @@ export class InstagramWriteService {
       )
       const nowIso = new Date(this.now()).toISOString()
       const status = this.authManager.status()
+      // A post Instagram holds publishes without Ditto, so it cannot ask for
+      // Touch ID at publish time. Keep it on this computer when the person
+      // requires presence for every Instagram write.
       const tryNative =
         this.nativeScheduleEnabled &&
         typeof this.publisher.scheduleNative === "function" &&
+        !this.authManager.getSessionPolicy().requireUserPresence &&
         scheduledMs >= this.now() + INSTAGRAM_NATIVE_MIN_LEAD_MS
       const record: InstagramScheduledPostRecord = {
         id: scheduleId,
