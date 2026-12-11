@@ -65,6 +65,7 @@ import {
   markAgentDirectoryChatRead,
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
@@ -633,6 +634,7 @@ export function ThreadProvider(props: {
       enabled:
         !!principal?.uid &&
         activeKgID() !== undefined &&
+        !isOptimisticAgentId(selectedSessionId()) &&
         (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
@@ -756,7 +758,14 @@ export function ThreadProvider(props: {
     })
     if (!res.ok) throw new Error("Failed to create thread")
     const data: unknown = await res.json()
-    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    // A brand-new agent is unpinned and has no unread counts yet, so only the
+    // recent lane and page 1 of the agent directory need refreshing (avoiding
+    // redundant pinned/unread/counts refetches and multi-page directory churn).
+    queryClient.invalidateQueries({
+      queryKey: recentSessionsKey(kgID, uid),
+      exact: true,
+    })
+    void refreshAgentDirectoryHeads(queryClient)
     const session = SessionSchema.parse(data)
     if (user()?.uid === uid && activeKgID() === kgID)
       registerThreadMetadata(session)

@@ -51,9 +51,15 @@ export function useTopSubjects(
      * "Show hidden" toggle, passes this; pickers elsewhere never show them.
      */
     includeHidden?: () => boolean
+    /**
+     * Optional gate to defer prefetching top subjects until after first paint
+     * or until a disclosure is opened. Defaults to enabled.
+     */
+    enabled?: () => boolean
   } = {}
 ): TopSubjectsResult {
   const includeHidden = () => options.includeHidden?.() ?? false
+  const isEnabled = () => options.enabled?.() ?? true
   const { user } = useAuth()
   const queryClient = useQueryClient()
   // Scope to the RESOLVED kg_id (app_<appID>_<ownerUid> / "" for main), NOT the
@@ -100,7 +106,7 @@ export function useTopSubjects(
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled: !!user()?.uid && activeKgID() !== undefined && isEnabled(),
     staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
     refetchOnMount: "always",
@@ -177,7 +183,10 @@ export function useTopSubjects(
           queryData(query)?.pages.flatMap((p) => p.results).length ??
           0),
     isLoading: () =>
-      query.isPending && !!user()?.uid && activeKgID() !== undefined,
+      query.isPending &&
+      !!user()?.uid &&
+      activeKgID() !== undefined &&
+      isEnabled(),
     isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,

@@ -34,6 +34,10 @@ import {
   readAgentsHomeSnapshot,
   writeAgentsHomeDirectorySnapshot,
 } from "@/lib/agentsHomeSnapshot"
+import {
+  isOptimisticAgentCreationPending,
+  isOptimisticAgentId,
+} from "@/lib/optimisticAgentCreation"
 
 /**
  * Agents per directory page. The first page stays small: it is what the pane
@@ -107,8 +111,34 @@ export function mergeAgentDirectoryHead(
   head: ChatSidebarList
 ): InfiniteData<ChatSidebarList> {
   const [first, ...rest] = old.pages
-  if (!first || rest.length === 0)
-    return { pages: [head], pageParams: old.pageParams.slice(0, 1) }
+  const pendingOptimistic =
+    first?.agents.filter(
+      (agent) =>
+        isOptimisticAgentId(agent.id) &&
+        isOptimisticAgentCreationPending(agent.id)
+    ) ?? []
+  const withPendingOptimistic = (
+    agents: ChatSidebarList["agents"]
+  ): ChatSidebarList["agents"] => {
+    if (pendingOptimistic.length === 0) return agents
+    const existing = new Set(agents.map((agent) => agent.id))
+    const missing = pendingOptimistic.filter((agent) => !existing.has(agent.id))
+    if (missing.length === 0) return agents
+    let insertAt = 0
+    while (
+      insertAt < agents.length &&
+      (agents[insertAt]!.kind === "main" || agents[insertAt]!.pinned)
+    ) {
+      insertAt += 1
+    }
+    return [...agents.slice(0, insertAt), ...missing, ...agents.slice(insertAt)]
+  }
+  if (!first || rest.length === 0) {
+    return {
+      pages: [{ ...head, agents: withPendingOptimistic(head.agents) }],
+      pageParams: old.pageParams.slice(0, 1),
+    }
+  }
   const fresh = new Set(head.agents.map((agent) => agent.id))
   const notFresh = (agent: { id: string }) => !fresh.has(agent.id)
   return {
@@ -116,7 +146,17 @@ export function mergeAgentDirectoryHead(
     pages: [
       {
         ...head,
-        agents: [...head.agents, ...first.agents.filter(notFresh)],
+        agents: [
+          ...withPendingOptimistic(head.agents),
+          ...first.agents.filter(
+            (agent) =>
+              notFresh(agent) &&
+              !(
+                isOptimisticAgentId(agent.id) &&
+                isOptimisticAgentCreationPending(agent.id)
+              )
+          ),
+        ],
         agentNextCursor: first.agentNextCursor,
       },
       ...rest.map((page) => ({

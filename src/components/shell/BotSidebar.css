@@ -208,6 +208,10 @@
 .bot-row {
   display: flex;
   flex-direction: column;
+  /* Skip style recalc, layout, and paint for offscreen agent rows (e.g. when
+     opening a modal toggles inert on #root across a heavy agent list). */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 56px;
 }
 
 .bot-row__line,

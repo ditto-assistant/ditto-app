@@ -5,6 +5,7 @@ import { SessionSchema } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 
 /**
  * A thread's tool allow-list (`metadata.allowed_tools`), read from the thread
@@ -31,7 +32,12 @@ export function useThreadToolPolicy(
       kgID() ?? "",
       threadId() ?? "",
     ] as const,
-    enabled: enabled() && !!user()?.uid && !!threadId() && kgID() !== undefined,
+    enabled:
+      enabled() &&
+      !!user()?.uid &&
+      !!threadId() &&
+      !isOptimisticAgentId(threadId()) &&
+      kgID() !== undefined,
     queryFn: async ({ queryKey }) => {
       const [, uid, kg, id] = queryKey
       const params = kg ? `?kg=${encodeURIComponent(kg)}` : ""

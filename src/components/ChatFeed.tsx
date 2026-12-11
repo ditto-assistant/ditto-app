@@ -240,6 +240,7 @@ import {
   withoutPendingDeletes,
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
@@ -878,7 +879,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         (history) => chatHistoryToQueueState(activeAgentID(), history)
       ),
     enabled:
-      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+      !!authUser()?.uid &&
+      activeGraph().ready &&
+      chatSocketRoutesAvailable() &&
+      !isOptimisticAgentId(activeAgentID()),
     // The socket keeps this per-agent cache authoritative: every queue row
     // change rides the user topic as a `message` frame (ChatSocketContext
     // patches the exact same key), and each (re)connect hydrates a snapshot. So
@@ -1174,7 +1178,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         // (Linear-style: the cache IS the UI, the network only revalidates).
         // Only an UNCACHED thread gets the skeleton, which masks the previous
         // thread's placeholder feed until this thread's first page lands.
-        if (isNewChatSurface() || conversationHistory.hasCachedFeed()) {
+        if (
+          isNewChatSurface() ||
+          isOptimisticAgentId(activeThreadId()) ||
+          conversationHistory.hasCachedFeed()
+        ) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
           return

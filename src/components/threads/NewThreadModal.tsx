@@ -76,6 +76,19 @@ import {
   useAgentTools,
   useRequestCompanyMCPConnectionAccess,
 } from "@/hooks/useAgentTools"
+import { afterNextPaint } from "@/lib/deferredOpen"
+import {
+  buildOptimisticChatAgent,
+  buildOptimisticSession,
+  chatAgentFromCreatedSession,
+  createOptimisticAgentId,
+  discardOptimisticComposerDraft,
+  insertOptimisticAgentInCache,
+  migrateOptimisticComposerDraft,
+  registerOptimisticAgentCreation,
+  removeOptimisticAgentFromCache,
+  replaceOptimisticAgentInCache,
+} from "@/lib/optimisticAgentCreation"
 
 const LazyAgentProjectsDialog = lazy(() =>
   import("@/components/agents/AgentProjectsDialog").then((module) => ({
@@ -117,17 +130,39 @@ export function NewThreadModal() {
     setActiveThreadId,
     sessions,
     sidebarAgents,
+    registerThreadMetadata,
+    unregisterThreadMetadata,
+    captureThreadWriteScope,
   } = useThreads()
   const isEditingChat = () => {
     const session = editingSession()
     return !!session && !isMainThread(session)
   }
-  const topSubjectsResult = useTopSubjects()
+  // Defer non-critical memory prefetch until after the dialog's first paint so
+  // clicking "New agent" spends zero time on subject query setup before paint.
+  const [afterFirstPaint, setAfterFirstPaint] = createSignal(false)
+  onCleanup(afterNextPaint(() => setAfterFirstPaint(true)))
+  const initialEditingSession = untrack(() => editingSession())
+  const [toolPermissionsOpen, setToolPermissionsOpen] = createSignal(
+    Boolean(
+      initialEditingSession &&
+      isMainThread(initialEditingSession) &&
+      (initialEditingSession.metadata?.allowed_tools?.length ?? 0) > 0
+    )
+  )
+  const topSubjectsResult = useTopSubjects({
+    enabled: () => !isEditingChat() && afterFirstPaint(),
+  })
   const search = useUnifiedMemorySearch()
-  const { user } = useAuth()
+  const auth = useAuth()
+  const { user } = auth
   const activeKgID = useActiveGraphKgID()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const agentToolsQuery = useAgentTools(() => !isEditingChat())
+  // Defer tool discovery & MCP connection listing until the Tool permissions
+  // disclosure is actually opened (or when editing an agent with custom tools).
+  const agentToolsQuery = useAgentTools(
+    () => !isEditingChat() && toolPermissionsOpen()
+  )
   const requestMCPAccess = useRequestCompanyMCPConnectionAccess()
   const [requestingConnectionId, setRequestingConnectionId] = createSignal("")
 
@@ -174,7 +209,6 @@ export function NewThreadModal() {
   onCleanup(() => contextGeneration++)
   const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
   const [selectedTools, setSelectedTools] = createSignal<string[]>([])
-  const [toolPermissionsOpen, setToolPermissionsOpen] = createSignal(false)
   const [capabilityDialog, setCapabilityDialog] = createSignal<
     "projects" | "skills" | null
   >(null)
@@ -620,32 +654,179 @@ export function NewThreadModal() {
           t(isAgentEditor() ? msg("Agent updated") : msg("Ditto updated"))
         )
       } else {
+        const uid = editorScope.uid
+        const kgID = editorScope.kgID
+        const accountVersion = auth.accountScopedStateVersion?.() ?? 0
+        const writeScope = captureThreadWriteScope?.()
+        const stillInScope = () =>
+          writeScope
+            ? writeScope.inScope()
+            : user()?.uid === uid &&
+              activeKgID() === kgID &&
+              (auth.accountScopedStateVersion?.() ?? 0) === accountVersion
+        const previousActiveThreadId = activeThreadId()
+        const agentCopy = isAgentEditor()
+        const trimmedTitle = title().trim()
+        const trimmedDetails = details()
+        const items = allItems()
+        const selectedToolList = toolMode() === "all" ? [] : selectedTools()
         const pickedAvatar = avatarCustomized()
           ? { color: avatarColor(), shape: avatarShape() }
           : undefined
-        const newSession = await createThread({
-          title: title().trim() || undefined,
-          thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
-          allowedTools: toolMode() === "all" ? [] : selectedTools(),
-          ...(details() || pickedAvatar
+        const optimisticMetadata =
+          trimmedDetails || pickedAvatar
             ? {
-                metadata: {
-                  ...(details() ? { description: details() } : {}),
-                  ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
-                },
+                ...(trimmedDetails ? { description: trimmedDetails } : {}),
+                ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
               }
-            : {}),
-          welcome: true,
-        })
-        setActiveThreadId(newSession.id)
-        if (isAgentEditor()) requestMainAgent()
-        track("threads", {
-          action: "create",
-          context: allItems().length > 0 ? "seeded" : "empty",
-        })
-        toast.success(
-          t(isAgentEditor() ? msg("Agent created") : msg("Ditto created"))
+            : undefined
+        const createPayload = {
+          title: trimmedTitle || undefined,
+          thoughtTrainItems: items.length > 0 ? items : undefined,
+          allowedTools: selectedToolList,
+          ...(optimisticMetadata ? { metadata: optimisticMetadata } : {}),
+          welcome: true as const,
+        }
+        const creationContext = items.length > 0 ? "seeded" : "empty"
+        const successMessage = t(
+          agentCopy ? msg("Agent created") : msg("Ditto created")
         )
+        const errorMessage = t(
+          agentCopy
+            ? msg("Failed to create agent")
+            : msg("Failed to create Ditto")
+        )
+
+        const optimisticId = createOptimisticAgentId()
+        const optimisticName =
+          trimmedTitle || t(agentCopy ? msg("New agent") : msg("New Ditto"))
+        const optimisticAgent = buildOptimisticChatAgent({
+          optimisticId,
+          name: optimisticName,
+          kgId: kgID,
+          metadata: optimisticMetadata,
+        })
+        const optimisticSession = buildOptimisticSession(
+          optimisticAgent,
+          optimisticMetadata
+        )
+
+        // Kick off the server request before mutating local caches so the
+        // HTTP POST leaves immediately while the optimistic UI paints.
+        const creationPromise = createThread(createPayload)
+        registerOptimisticAgentCreation(optimisticId, creationPromise)
+
+        // Optimistically insert the new agent into the sidebar/directory cache,
+        // open its chat + composer immediately, and close the dialog without
+        // blocking on the network round trip.
+        insertOptimisticAgentInCache(
+          queryClient,
+          { kgID, uid },
+          optimisticAgent
+        )
+        registerThreadMetadata?.(optimisticSession, [optimisticAgent])
+        setActiveThreadId(optimisticId)
+        if (agentCopy) requestMainAgent()
+
+        handleClose()
+        setTitle("")
+        setSubjects([])
+        setMemories([])
+        setNotes([])
+        setSearchTerm("")
+        setToolMode("all")
+        setSelectedTools([])
+        setIsSaving(false)
+        // Schedule composer focus in a microtask so Solid's normal batch
+        // commits modal teardown (lifting inert on #root and queuing modal
+        // return-focus) before focusMainInput cancels return-focus and focuses
+        // the composer, without forcing a second synchronous flush inside the
+        // click handler.
+        queueMicrotask(() => focusMainInput())
+
+        void creationPromise.then(
+          (newSession) => {
+            const realAgent = chatAgentFromCreatedSession(
+              newSession,
+              kgID,
+              optimisticMetadata
+            )
+            replaceOptimisticAgentInCache(
+              queryClient,
+              { kgID, uid },
+              optimisticId,
+              realAgent
+            )
+            if (!stillInScope()) {
+              discardOptimisticComposerDraft(
+                accountVersion,
+                uid,
+                kgID,
+                optimisticId
+              )
+              return
+            }
+            registerThreadMetadata?.(newSession, [realAgent])
+            unregisterThreadMetadata?.(optimisticId, optimisticId)
+            migrateOptimisticComposerDraft(
+              accountVersion,
+              uid,
+              kgID,
+              optimisticId,
+              newSession.id
+            )
+            if (activeThreadId() === optimisticId) {
+              const activeEl =
+                typeof document !== "undefined" ? document.activeElement : null
+              const activeTextarea =
+                activeEl instanceof HTMLTextAreaElement ? activeEl : null
+              const selectionStart = activeTextarea?.selectionStart ?? null
+              const selectionEnd = activeTextarea?.selectionEnd ?? null
+              setActiveThreadId(newSession.id)
+              if (activeTextarea) {
+                queueMicrotask(() => {
+                  if (!activeTextarea.isConnected) return
+                  if (document.activeElement !== activeTextarea) {
+                    activeTextarea.focus({ preventScroll: true })
+                  }
+                  if (selectionStart !== null && selectionEnd !== null) {
+                    const maxPos = activeTextarea.value.length
+                    activeTextarea.setSelectionRange(
+                      Math.min(selectionStart, maxPos),
+                      Math.min(selectionEnd, maxPos)
+                    )
+                  }
+                })
+              }
+            }
+            track("threads", {
+              action: "create",
+              context: creationContext,
+            })
+            toast.success(successMessage)
+          },
+          () => {
+            removeOptimisticAgentFromCache(
+              queryClient,
+              { kgID, uid },
+              optimisticId
+            )
+            discardOptimisticComposerDraft(
+              accountVersion,
+              uid,
+              kgID,
+              optimisticId
+            )
+            if (stillInScope()) {
+              unregisterThreadMetadata?.(optimisticId, optimisticId)
+              if (activeThreadId() === optimisticId) {
+                setActiveThreadId(previousActiveThreadId)
+              }
+            }
+            toast.error(errorMessage)
+          }
+        )
+        return
       }
       handleClose()
       setTitle("")

@@ -16,6 +16,7 @@ const mockFocusMainInput = vi.fn()
 const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
 let mockEditingSession: Session | null = null
+let mockActiveThreadId: string | null = "main"
 let mockKgID: string | undefined = ""
 const [mockKgVersion, setMockKgVersion] = createSignal(0)
 let mockOpeningContext: "agent" | undefined
@@ -116,8 +117,11 @@ vi.mock("@/hooks/useThreads", () => ({
     updateThread: mockUpdateThread,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
-    activeThreadId: () => "main",
-    setActiveThreadId: mockSetActiveThreadId,
+    activeThreadId: () => mockActiveThreadId,
+    setActiveThreadId: (id: string | null) => {
+      mockActiveThreadId = id
+      mockSetActiveThreadId(id)
+    },
     sessions: () => [],
   }),
 }))
@@ -413,6 +417,7 @@ describe("NewThreadModal", () => {
     mockTrack.mockReset()
     mockFocusMainInput.mockReset()
     mockEditingSession = null
+    mockActiveThreadId = "main"
     mockKgID = ""
     mockOpeningContext = undefined
     mockFetch.mockReset()
@@ -1392,5 +1397,113 @@ describe("NewThreadModal", () => {
     flush()
     expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("defers tool discovery until Tool permissions is opened when creating a new agent", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    flush()
+
+    expect(mockToolsEnabled).toHaveBeenCalledWith(false)
+    expect(mockToolsEnabled).not.toHaveBeenCalledWith(true)
+  })
+
+  it("opens optimistically before createThread resolves and reconciles to the server session id", async () => {
+    mockOpeningContext = "agent"
+    let resolveCreate!: (session: Partial<Session>) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+    const closeSpy = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeSpy)
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Speedy" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    // Before the server responds: modal is already closed and an optimistic
+    // agent thread is active.
+    expect(closeSpy).toHaveBeenCalledOnce()
+    expect(mockSetActiveThreadId).toHaveBeenCalledTimes(1)
+    const optimisticId = mockSetActiveThreadId.mock.calls[0]![0] as string
+    expect(optimisticId).toMatch(/^optimistic-agent:/)
+
+    await Promise.resolve()
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+
+    // Once the server confirms, reconcile to the authoritative thread id.
+    resolveCreate({ id: "server-agent-1", title: "Speedy" })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("server-agent-1")
+    expect(toast.success).toHaveBeenCalledWith("Agent created")
+  })
+
+  it("rolls back the optimistic agent and restores the previous thread when creation fails", async () => {
+    mockOpeningContext = "agent"
+    mockActiveThreadId = "existing-thread"
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Doomed" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    const optimisticId = mockSetActiveThreadId.mock.calls[0]![0] as string
+    expect(optimisticId).toMatch(/^optimistic-agent:/)
+
+    rejectCreate(new Error("boom"))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+    expect(toast.error).toHaveBeenCalledWith("Failed to create agent")
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not override activeThreadId when the user switches chats before creation settles", async () => {
+    mockOpeningContext = "agent"
+    let resolveCreate!: (session: Partial<Session>) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Background" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    // Simulate user navigating to another chat while POST is in flight.
+    mockActiveThreadId = "other-agent-thread"
+
+    resolveCreate({ id: "server-bg-1", title: "Background" })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockSetActiveThreadId).toHaveBeenCalledTimes(1)
+    expect(mockActiveThreadId).toBe("other-agent-thread")
   })
 })
