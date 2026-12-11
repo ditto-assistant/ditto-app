@@ -275,19 +275,26 @@ export class InstagramLocalSessionManager {
         targetId = opened.targetId
       } catch (err) {
         if (err instanceof InstagramCdpError) {
+          if (err.code !== "browser_unavailable") {
+            this.logError("Instagram sign-in tab failed to open", err)
+          }
           throw new InstagramLocalAuthError(
             err.code === "browser_unavailable" ? "unavailable" : "failed",
             err.message
           )
         }
+        // Chrome launched but a CDP command failed: this is not a missing
+        // browser, so never surface the "install Chrome" message for it.
+        this.logError("Instagram sign-in tab failed to open", err)
         throw new InstagramLocalAuthError(
-          "unavailable",
+          "failed",
           "Could not open instagram.com in Ditto Desktop's Chrome profile."
         )
       }
 
       const deadline = this.now() + this.signInTimeoutMs
       let probe: InstagramSessionProbe | null = null
+      let loggedProbeError = false
 
       while (this.now() < deadline) {
         if (
@@ -310,7 +317,13 @@ export class InstagramLocalSessionManager {
           ) {
             throw new InstagramLocalAuthError("cancelled")
           }
-          // Transient navigation error while user is completing login/2FA.
+          // Usually a transient navigation error while the user completes
+          // login/2FA. Log the first one so a persistent probe failure (e.g. a
+          // broken CDP command) is diagnosable instead of a silent stall.
+          if (!loggedProbeError) {
+            loggedProbeError = true
+            this.logError("Instagram sign-in probe failed; retrying", err)
+          }
         }
         await new Promise<void>((resolve) => {
           const timer = setTimeout(() => {

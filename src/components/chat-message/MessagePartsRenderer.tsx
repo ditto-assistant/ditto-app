@@ -4,7 +4,6 @@ import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
-  FLAG_CHAT_LINK_PREVIEWS,
   FLAG_INSTAGRAM_LOCAL_AUTH,
   FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_X_LOCAL_AUTH,
@@ -1158,7 +1157,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   })
 
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
-  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -2273,7 +2271,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           <MarkdownRenderer
             math
             streaming={props.isMessageStreaming}
-            linkPreviews={chatLinkPreviewsEnabled()}
+            linkPreviews
           >
             {textPartSource(part)}
           </MarkdownRenderer>
@@ -5016,7 +5014,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
-                        linkPreviews={chatLinkPreviewsEnabled()}
+                        linkPreviews
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"

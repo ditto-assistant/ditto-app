@@ -557,7 +557,12 @@ export class InstagramCdpDriver {
           "Refused to read cookies outside the local Chrome profile."
         )
       }
-      const res = await runtime.sendCdp!(method, { ...params, sessionId })
+      // The session ID is routing metadata on the CDP message envelope
+      // (`cdp-pipe.send(method, params, { sessionId })`), not a command
+      // parameter. Putting it in `params` sends page-domain commands such as
+      // `Runtime.evaluate` / `Page.navigate` to the browser target, where they
+      // fail with "method wasn't found".
+      const res = await runtime.sendCdp!(method, params, { sessionId })
       return res as T
     }
 
@@ -724,9 +729,10 @@ export class InstagramCdpDriver {
       await session.send("DOM.enable").catch(() => undefined)
 
       // Ensure we are on an allowed instagram.com page and not on signup.
-      let probe = await session.evaluate<Partial<InstagramSessionProbe>>(
-        PROBE_SESSION_EXPRESSION
-      )
+      let probe: Partial<InstagramSessionProbe> | undefined =
+        await session.evaluate<Partial<InstagramSessionProbe>>(
+          PROBE_SESSION_EXPRESSION
+        )
       if (probe?.currentUrl) {
         assertAllowedInstagramWebUrl(probe.currentUrl)
       }
@@ -926,7 +932,7 @@ export class InstagramCdpDriver {
           capturedPostUrl =
             typeof outcome.postUrl === "string" ? outcome.postUrl.trim() : ""
           const username = normalizeInstagramUsername(
-            typeof probe.username === "string" ? probe.username : ""
+            typeof probe?.username === "string" ? probe.username : ""
           )
           const profileUrl = username
             ? `${INSTAGRAM_WEB_ORIGIN}/${username}/`

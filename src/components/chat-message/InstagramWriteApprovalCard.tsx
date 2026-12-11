@@ -839,7 +839,7 @@ export const InstagramWriteApprovalCard: Component<{
                   </Show>
                   <p class="text-[11px] text-muted-foreground">
                     <T>
-                      Scheduled posts stay on this computer only — Ditto Desktop
+                      Scheduled posts stay on this computer only. Ditto Desktop
                       must remain running and signed in at publish time.
                     </T>
                   </p>
