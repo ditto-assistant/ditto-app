@@ -314,7 +314,13 @@ export function useNotificationInbox() {
 
   const query = useQuery(() => ({
     queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
-    queryFn: () => listNotifications(50),
+    // `requestedAt` lets the store keep rows that reached it (a socket frame,
+    // a just-filed error) after this request left, which this list cannot
+    // contain yet (DITTO-3823).
+    queryFn: async () => {
+      const requestedAt = Date.now()
+      return { ...(await listNotifications(50)), requestedAt }
+    },
     enabled: !!authUser()?.uid,
     // The socket delivers new rows instantly; this poll is the backstop for a
     // dropped frame and the rehydrate after a reload, so it can be lazy.
@@ -471,7 +477,8 @@ export function useNotificationInbox() {
       replaceServerNotifications(
         rows.map((row) =>
           toStoreEntry(normalizeInboxRow(row), uid, open, openById)
-        )
+        ),
+        { requestedAt: inboxData?.requestedAt }
       )
     }
   )

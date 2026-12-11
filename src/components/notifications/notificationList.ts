@@ -322,14 +322,14 @@ const runtimes = new Map<string, NotificationRuntime>()
 const presentationIds = new Map<string, string>()
 const suppressedPeeks = new Set<string>()
 /**
- * Rows this client just filed and promoted to their server id, with when.
- * A list fetched before the row was stored does not contain it yet, and a
- * wholesale replace would delete the row and its toast mid-read (DITTO-3823:
- * "Couldn't open that chat" vanished as the inbox refreshed). Keep such a row
- * until a list includes it or the grace window passes.
+ * When each server-backed row reached this client outside a list fetch: a
+ * realtime frame, or an error this client filed and promoted to its server id.
+ * A list REQUESTED before that moment cannot contain the row, so a wholesale
+ * replace from it must not delete the row and its toast mid-read (DITTO-3823:
+ * "Couldn't open that chat" vanished as the inbox refreshed). A list
+ * requested afterwards is authoritative either way.
  */
-const recentlyFiled = new Map<string, number>()
-const RECENTLY_FILED_GRACE_MS = 15_000
+const serverArrivals = new Map<string, number>()
 const scopeCleanups = new Set<() => void>()
 let peekTimeout: ReturnType<typeof setTimeout> | undefined
 let peekPaused = false
@@ -582,7 +582,7 @@ export function replaceNotificationIdentity(
   }
   const previous = latestEntries().get(oldId)
   const runtime = runtimes.get(oldId)
-  if (next.serverId) recentlyFiled.set(next.id, Date.now())
+  if (next.serverId) serverArrivals.set(next.id, Date.now())
   pausePeekClock()
   presentationIds.set(next.id, presentationIds.get(oldId) ?? oldId)
   presentationIds.delete(oldId)
@@ -622,7 +622,7 @@ function resetLocalFeedback(): void {
   runtimes.clear()
   presentationIds.clear()
   suppressedPeeks.clear()
-  recentlyFiled.clear()
+  serverArrivals.clear()
   setPeekQueue([])
   setPendingActions(new Set<PendingNotificationAction>())
   for (const cleanup of scopeCleanups) cleanup()
@@ -847,6 +847,7 @@ function upsertNotificationImpl(entry: Notification): void {
     })
     persistSeen()
   }
+  if (entry.serverId && !previous) serverArrivals.set(entry.id, Date.now())
   setEntries((current) => {
     const next = new Map(current)
     next.set(entry.id, entry)
@@ -882,7 +883,7 @@ function removeNotificationImpl(id: string): void {
   const wasActive = latestPeekQueue()[0] === id
   runtimes.delete(id)
   presentationIds.delete(id)
-  recentlyFiled.delete(id)
+  serverArrivals.delete(id)
   setPendingActions(
     (current) =>
       new Set([...current].filter((operation) => operation.id !== id))
@@ -961,22 +962,29 @@ export function markNotificationSeen(id: string): void {
  * a read made on another device converges on the next fetch instead of leaving
  * a ghost row behind forever.
  */
-export function replaceServerNotifications(rows: Notification[]): void {
-  untrack(() => replaceServerNotificationsImpl(rows))
+export function replaceServerNotifications(
+  rows: Notification[],
+  options: {
+    /** When the list was requested; rows that arrived later are kept. */
+    requestedAt?: number
+  } = {}
+): void {
+  untrack(() => replaceServerNotificationsImpl(rows, options.requestedAt))
 }
 
-function replaceServerNotificationsImpl(rows: Notification[]): void {
+function replaceServerNotificationsImpl(
+  rows: Notification[],
+  requestedAt = Date.now()
+): void {
   const previousPeek = latestPeekQueue()[0]
-  const now = Date.now()
   const listed = new Set(rows.map((row) => row.id))
-  for (const [id, filedAt] of recentlyFiled) {
-    if (listed.has(id) || now - filedAt > RECENTLY_FILED_GRACE_MS)
-      recentlyFiled.delete(id)
+  for (const [id, arrivedAt] of serverArrivals) {
+    if (listed.has(id) || arrivedAt <= requestedAt) serverArrivals.delete(id)
   }
   setEntries((current) => {
     const next = new Map<string, Notification>()
     for (const [id, entry] of current) {
-      if (!entry.serverId || recentlyFiled.has(id)) next.set(id, entry)
+      if (!entry.serverId || serverArrivals.has(id)) next.set(id, entry)
     }
     for (const row of rows) {
       const localFeedback = runtimes.has(row.id)

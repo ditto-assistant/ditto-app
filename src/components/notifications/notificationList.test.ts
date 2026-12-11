@@ -428,7 +428,11 @@ describe("durable server notifications", () => {
 
   it("keeps a just-filed row and its toast when an older list lacks it", () => {
     vi.useFakeTimers()
+    vi.setSystemTime(1_000)
     setNotificationScope("user-1")
+    // The inbox fetch leaves before the error is filed...
+    const requestedBeforeFiling = Date.now()
+    vi.setSystemTime(2_000)
     upsertNotification({
       id: "err:local",
       kind: "error",
@@ -444,8 +448,6 @@ describe("durable server notifications", () => {
       },
     })
     expect(notificationPeek()?.id).toBe("err:local")
-
-    // The server stored it and answered with its row...
     replaceNotificationIdentity(
       "err:local",
       serverEntry({
@@ -455,39 +457,38 @@ describe("durable server notifications", () => {
         title: "Couldn't open that chat",
       })
     )
-    // ...but a list fetched before it was stored lands afterwards
-    // (DITTO-3823). The toast must stay up.
-    replaceServerNotifications([serverEntry()])
+    // ...and lands afterwards, however late (DITTO-3823). The toast stays.
+    vi.setSystemTime(60_000)
+    replaceServerNotifications([serverEntry()], {
+      requestedAt: requestedBeforeFiling,
+    })
     expect(notificationPeek()?.id).toBe("srv:e1")
     expect(notificationList().map((entry) => entry.id)).toContain("srv:e1")
 
-    // A list that includes it confirms it; once confirmed, a later list
-    // without it (dismissed elsewhere) removes it as usual.
-    replaceServerNotifications([
-      serverEntry({ id: "srv:e1", serverId: "e1", serverKind: "error" }),
-    ])
-    replaceServerNotifications([serverEntry()])
+    // A list requested after filing is authoritative: one that omits the row
+    // (dismissed elsewhere) removes it.
+    replaceServerNotifications([serverEntry()], { requestedAt: Date.now() })
     expect(notificationList().map((entry) => entry.id)).not.toContain("srv:e1")
     vi.useRealTimers()
   })
 
-  it("drops an unconfirmed just-filed row once the grace window passes", () => {
+  it("keeps a socket row that arrived after an in-flight list left", () => {
     vi.useFakeTimers()
+    vi.setSystemTime(1_000)
     setNotificationScope("user-1")
-    upsertNotification({
-      id: "err:local",
-      kind: "error",
-      title: "Couldn't open that chat",
-      body: "",
-      timestamp: 1,
-    })
-    replaceNotificationIdentity(
-      "err:local",
-      serverEntry({ id: "srv:e1", serverId: "e1", serverKind: "error" })
+    const requestedAt = Date.now()
+    vi.setSystemTime(2_000)
+    upsertNotification(serverEntry({ id: "srv:n9", serverId: "n9" }))
+    replaceServerNotifications([serverEntry()], { requestedAt })
+    expect(notificationList().map((entry) => entry.id)).toContain("srv:n9")
+
+    // Once a later list includes it, it converges like any other row.
+    replaceServerNotifications(
+      [serverEntry(), serverEntry({ id: "srv:n9", serverId: "n9" })],
+      { requestedAt: Date.now() }
     )
-    vi.advanceTimersByTime(16_000)
-    replaceServerNotifications([serverEntry()])
-    expect(notificationList().map((entry) => entry.id)).not.toContain("srv:e1")
+    replaceServerNotifications([serverEntry()], { requestedAt: Date.now() })
+    expect(notificationList().map((entry) => entry.id)).not.toContain("srv:n9")
     vi.useRealTimers()
   })
 
