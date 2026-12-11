@@ -388,7 +388,7 @@ export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
     }))
   }
 
-  cleanupStagedMedia(): void {
+  cleanupStagedMedia(_scheduleId: string): void {
     // No-op for memory store.
   }
 

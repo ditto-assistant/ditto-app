@@ -153,4 +153,64 @@ describe("InstagramLocalSessionManager", () => {
     expect(manager.status().connected).toBe(false)
     expect(store.read()).toBeNull()
   })
+
+  it("maps a CDP command failure after Chrome launched to failed (not the install-Chrome error) and logs it", async () => {
+    const store = new InstagramLocalStateStore(makeTempDir())
+    const logError = vi.fn()
+    const cdpError = new Error("'Page.navigate' wasn't found")
+    const manager = new InstagramLocalSessionManager({
+      store,
+      driver: {
+        openLoginTab: vi.fn(async () => {
+          throw cdpError
+        }),
+        openHomeTab: vi.fn(async () => ({ targetId: "tab-1" })),
+        probeSession: vi.fn(),
+        clearOriginSession: vi.fn(async () => true),
+      },
+      logError,
+    })
+
+    await expect(manager.connect()).rejects.toMatchObject({ code: "failed" })
+    expect(logError).toHaveBeenCalledWith(
+      "Instagram sign-in tab failed to open",
+      cdpError
+    )
+    expect(manager.status().pendingAuth).toBe(false)
+  })
+
+  it("logs the first sign-in probe failure once and keeps polling until the user is signed in", async () => {
+    const store = new InstagramLocalStateStore(makeTempDir())
+    const logError = vi.fn()
+    let probes = 0
+    const manager = new InstagramLocalSessionManager({
+      store,
+      driver: {
+        openLoginTab: vi.fn(async () => ({ targetId: "tab-1" })),
+        openHomeTab: vi.fn(async () => ({ targetId: "tab-1" })),
+        probeSession: vi.fn(async () => {
+          probes += 1
+          if (probes <= 3) throw new Error("Execution context was destroyed")
+          return {
+            signedIn: true,
+            onLoginOrChallenge: false,
+            username: "creator.handle",
+            displayName: "Creator",
+            currentUrl: "https://www.instagram.com/",
+          }
+        }),
+        clearOriginSession: vi.fn(async () => true),
+      },
+      pollIntervalMs: 1,
+      signInTimeoutMs: 5_000,
+      logError,
+    })
+
+    const status = await manager.connect()
+    expect(status.connected).toBe(true)
+    expect(logError).toHaveBeenCalledTimes(1)
+    expect(logError.mock.calls[0]?.[0]).toBe(
+      "Instagram sign-in probe failed; retrying"
+    )
+  })
 })

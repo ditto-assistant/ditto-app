@@ -32,7 +32,11 @@ export interface BrowserLauncherRuntimeLike {
     state: "normal" | "minimized" | "fullscreen",
     targetId?: string
   ): Promise<unknown>
-  sendCdp?(method: string, params?: Record<string, unknown>): Promise<unknown>
+  sendCdp?(
+    method: string,
+    params?: Record<string, unknown>,
+    opts?: { sessionId?: string; timeoutMs?: number }
+  ): Promise<unknown>
 }
 
 export interface BrowserLauncherStatus {

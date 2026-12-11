@@ -74,7 +74,11 @@ export interface BrowserRuntime {
   close(reason?: string): Promise<unknown>
   wipeProfile(): Promise<{ wiped: boolean; profileDir: string }>
   getProfileDir(): string
-  sendCdp?(method: string, params?: Record<string, unknown>): Promise<unknown>
+  sendCdp?(
+    method: string,
+    params?: Record<string, unknown>,
+    opts?: { sessionId?: string; timeoutMs?: number }
+  ): Promise<unknown>
 }
 
 export interface LocalBrowserDriverLike {
