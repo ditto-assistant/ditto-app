@@ -99,28 +99,37 @@ function lastJsonLine(text) {
 }
 
 /**
- * The last `limit` characters of a stream, kept as chunks so a noisy child
- * costs no more than one join at the end (no copy per chunk once full).
+ * The last `limit` characters of a stream. Small writes are coalesced into
+ * blocks of up to 8 KiB, so even one-character chunks keep at most
+ * limit / 8 KiB + 2 entries, with no copy of the whole tail per chunk; it is
+ * joined once at the end.
  */
 class OutputTail {
   constructor(limit) {
     this.limit = limit;
+    this.blockSize = Math.min(8192, Math.max(1, limit));
+    // Full blocks, oldest first, plus the block still being filled.
     this.chunks = [];
+    this.current = "";
     this.length = 0;
   }
 
   push(chunk) {
     const text = String(chunk);
     if (!text) return;
-    this.chunks.push(text);
+    this.current += text;
     this.length += text.length;
-    // Drop whole chunks that fall entirely outside the tail.
-    while (this.chunks.length > 1 && this.length - this.chunks[0].length >= this.limit)
+    if (this.current.length >= this.blockSize) {
+      this.chunks.push(this.current);
+      this.current = "";
+    }
+    // Drop whole blocks that fall entirely outside the tail.
+    while (this.chunks.length && this.length - this.chunks[0].length >= this.limit)
       this.length -= this.chunks.shift().length;
   }
 
   toString() {
-    const text = this.chunks.join("");
+    const text = this.chunks.join("") + this.current;
     return text.length > this.limit ? text.slice(-this.limit) : text;
   }
 }
@@ -754,8 +763,10 @@ class SessionStartHost {
       return false;
     }
     session.status = "stopping";
-    pending?.catch(failed);
     const timer = this.timers.setTimeout(() => {
+      // A failed SIGTERM already put the session back to running; escalating
+      // now would kill a session the person was told did not stop.
+      if (session.status !== "stopping") return;
       let escalation = null;
       try {
         if (this.alive(pid)) escalation = this.signal(pid, "SIGKILL");
@@ -766,6 +777,12 @@ class SessionStartHost {
       else this.poll();
     }, this.stopGraceMs);
     timer?.unref?.();
+    // Windows: taskkill answers later. If it fails while the session lives,
+    // cancel the escalation so Stop stays a retryable request.
+    pending?.catch((error) => {
+      this.timers.clearTimeout(timer);
+      failed(error);
+    });
     this.onChange();
     return true;
   }

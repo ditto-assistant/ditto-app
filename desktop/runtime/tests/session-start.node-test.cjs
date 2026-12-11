@@ -528,10 +528,70 @@ test("output keeps a bounded tail without copying it per chunk", () => {
     all += `line ${index}\n`;
   }
   assert.equal(tail.toString(), all.slice(-10));
-  assert.ok(tail.chunks.length <= 3, "only the chunks the tail needs are kept");
+  assert.ok(tail.chunks.length <= 3, "only the blocks the tail needs are kept");
   const whole = new OutputTail(100);
   whole.push("a");
   whole.push("");
   whole.push("b");
   assert.equal(whole.toString(), "ab");
+});
+
+test("one-character output is coalesced into blocks", () => {
+  const tail = new OutputTail(4 * 1024 * 1024);
+  let all = "";
+  for (let index = 0; index < 200_000; index++) {
+    const char = String.fromCharCode(97 + (index % 26));
+    tail.push(char);
+    all += char;
+  }
+  assert.equal(tail.toString(), all);
+  assert.ok(tail.chunks.length <= Math.ceil(200_000 / 8192), `${tail.chunks.length} blocks`);
+
+  const small = new OutputTail(100);
+  let text = "";
+  for (let index = 0; index < 100_000; index++) {
+    small.push("x" + (index % 10));
+    text += "x" + (index % 10);
+  }
+  assert.equal(small.toString(), text.slice(-100));
+  assert.ok(small.chunks.length <= 3, `${small.chunks.length} blocks`);
+});
+
+test("a failed Windows SIGTERM cancels the SIGKILL escalation", async (t) => {
+  const calls = [];
+  let release;
+  // Timers the test fires itself: the grace period passes on demand.
+  const pending = new Map();
+  let nextTimer = 1;
+  const timers = {
+    setTimeout: (callback) => {
+      const id = nextTimer++;
+      pending.set(id, callback);
+      return id;
+    },
+    clearTimeout: (id) => pending.delete(id),
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+  const { host, requestId } = trackedHost(t, {
+    platform: "win32",
+    timers,
+    kill: () => true,
+    taskkill: (args) => {
+      calls.push(args);
+      if (args.includes("/F")) return Promise.resolve();
+      return new Promise((_resolve, reject) => {
+        release = () => reject(Object.assign(new Error("Access is denied."), { code: 1 }));
+      });
+    },
+  });
+  assert.equal(host.stop(requestId), true);
+  assert.equal(pending.size, 1, "the escalation is armed");
+  await waitFor(() => typeof release === "function", "taskkill to run");
+  release();
+  await waitFor(() => host.status().sessions[0].status === "running", "Stop to be undone");
+  assert.equal(pending.size, 0, "the escalation was cancelled");
+  for (const callback of pending.values()) callback();
+  assert.deepEqual(calls, [["/pid", "4242", "/T"]]);
+  assert.equal(host.status().sessions[0].status, "running");
 });
