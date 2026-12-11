@@ -1372,12 +1372,16 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
         angle: 0,
       }
     }
-    const initialCamera = computeFitCamera()
-    if (initialCamera) {
-      sigma.getCamera().setState(initialCamera)
-      // Level of detail counts zoom from the opening view.
-      baseRatio = initialCamera.ratio
+    // Every caller moves the camera to the fit it gets (open, Reset view), so
+    // level of detail counts zoom from that view, even after a resize changed it.
+    const fitCamera = computeFitCamera
+    computeFitCamera = () => {
+      const state = fitCamera()
+      if (state) baseRatio = state.ratio
+      return state
     }
+    const initialCamera = computeFitCamera()
+    if (initialCamera) sigma.getCamera().setState(initialCamera)
 
     const syncRegionLabels = () => {
       if (!sigma) return
