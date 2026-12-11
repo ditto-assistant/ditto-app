@@ -52,6 +52,7 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  parseThreadTopic,
   publishChatSocketCapabilities,
   publishChatSocketConnected,
   publishConnectorProjectionUpdated,
@@ -117,6 +118,7 @@ import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconc
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
+import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
 import {
@@ -150,6 +152,40 @@ const countsKey = (kgID: string, uid: string) =>
   ["sessions", kgID, uid, "counts", ""] as const
 const selectedSessionKey = (kgID: string, uid: string, id: string) =>
   ["sessions", kgID, uid, "selected", id] as const
+
+/**
+ * How long a refused chat topic waits for the selected-chat lookup to report
+ * the same chat before it gets its own notice. The two requests leave within
+ * milliseconds of each other, but either can answer first.
+ */
+export const THREAD_REFUSAL_GRACE_MS = 3_000
+
+/** A refused subscription to one chat's topic. */
+export function isThreadTopicRefusal(event: ChatSocketEvent): boolean {
+  return (
+    event.code === "topic_forbidden" && !!parseThreadTopic(event.topic ?? "")
+  )
+}
+
+/**
+ * Whether an `error` frame deserves its own "chat connection" notice.
+ *
+ * A refused subscription to a chat's topic means that chat can't be read. When
+ * it is the chat a link opened, useThreads already says "Couldn't open that
+ * chat" and moves to Main; a second, generic "Something went wrong with the
+ * chat connection" for the same link only adds noise (DITTO-3828). So a
+ * refusal is quiet only for a chat that notice was filed for. Refusals for
+ * other subscriptions, such as a group chat whose access was revoked, and
+ * every other error still surface.
+ */
+export function shouldSurfaceChatSocketError(
+  event: ChatSocketEvent,
+  wasReported: (threadID: string) => boolean = wasUnreadableThreadReported
+): boolean {
+  if (event.code !== "topic_forbidden") return true
+  const thread = parseThreadTopic(event.topic ?? "")
+  return !thread || !wasReported(thread.threadID)
+}
 
 export function useChatSocket(): ChatSocketContextValue {
   const context = useContext(ChatSocketContext)
@@ -612,6 +648,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
+  // Refused chat topics waiting out THREAD_REFUSAL_GRACE_MS.
+  const refusalTimers = new Set<ReturnType<typeof setTimeout>>()
+  // A pending refusal belongs to the connection (and account) that got it.
+  function clearRefusalTimers() {
+    for (const timer of refusalTimers) clearTimeout(timer)
+    refusalTimers.clear()
+  }
+
   // Surface a server `error` frame. The copy comes from the frame's code and
   // status via the shared classifier, never its `error` text, which older
   // backends filled with raw database and provider errors.
@@ -633,6 +677,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeEvents = null
     disposeCapabilities?.()
     disposeCapabilities = null
+    clearRefusalTimers()
     setCapabilities([])
     publishChatSocketCapabilities([])
     setNeedsReconnectCatchup(false)
@@ -732,7 +777,17 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // listener (which rejects its pending promise); this toast covers the
         // rest and gives a visible signal even when nothing is awaiting.
         if (event.type === "error") {
-          surfaceChatError(event)
+          if (!shouldSurfaceChatSocketError(event)) return
+          if (!isThreadTopicRefusal(event)) {
+            surfaceChatError(event)
+            return
+          }
+          // The selected-chat lookup may report this same chat a moment later.
+          const timer = setTimeout(() => {
+            refusalTimers.delete(timer)
+            if (shouldSurfaceChatSocketError(event)) surfaceChatError(event)
+          }, THREAD_REFUSAL_GRACE_MS)
+          refusalTimers.add(timer)
           return
         }
         // Internal notifications (file shares, turn-completed reminders, …) ride
@@ -1264,6 +1319,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
+    clearRefusalTimers()
     connectorInvalidations.dispose()
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
