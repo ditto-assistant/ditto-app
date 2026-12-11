@@ -30,6 +30,7 @@ import {
   type XLocalStatus,
   type XWriteApprovalMode,
 } from "@/lib/xLocalAuth"
+import { noteXLocalStatusForChat } from "@/desktop/xLocalChatAccounts"
 
 export interface XLocalAuthPanelProps {
   /** Optional status change callback so parent catalog rows stay in sync. */
@@ -107,6 +108,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
+        noteXLocalStatusForChat(res.value)
       } else {
         setErrorMessage(errorMessageForCode(res.code, t))
       }
@@ -146,6 +148,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
+        noteXLocalStatusForChat(res.value)
       } else {
         setErrorMessage(errorMessageForCode(res.code, t))
       }
@@ -213,6 +216,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
+        noteXLocalStatusForChat(res.value)
       } else {
         setErrorMessage(errorMessageForCode(res.code, t))
       }

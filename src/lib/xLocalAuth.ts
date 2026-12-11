@@ -103,6 +103,55 @@ export function formatXAccountLabel(username: string, t: TranslateFn): string {
     : `@${username.replace(/^@/, "")}`
 }
 
+/**
+ * Public metadata for one X account connected in Ditto Desktop, as a chat turn
+ * reports it so `list_connected_accounts` can list it. Never a cookie, token
+ * or PIN: only the numeric account id, the @handle and the display name.
+ */
+export interface XLocalConnectedAccountHint {
+  readonly app: "x"
+  readonly id: string
+  readonly username?: string
+  readonly name?: string
+}
+
+const X_NUMERIC_ID = /^[0-9]{1,24}$/
+
+/**
+ * The connected X accounts a Desktop status describes, as chat-turn hints.
+ * Desktop keeps one x.com session today (`status.account`); a future status
+ * listing several (`accounts`) is reported in full, each account once.
+ */
+export function xLocalConnectedAccountHints(
+  status:
+    | (Pick<XLocalStatus, "connected" | "account"> & {
+        readonly accounts?: readonly XLocalAccount[]
+      })
+    | null
+    | undefined
+): XLocalConnectedAccountHint[] {
+  if (!status?.connected) return []
+  const accounts = status.accounts?.length
+    ? status.accounts
+    : status.account
+      ? [status.account]
+      : []
+  const seen = new Set<string>()
+  const hints: XLocalConnectedAccountHint[] = []
+  for (const account of accounts) {
+    const id = account.id.trim()
+    if (!X_NUMERIC_ID.test(id) || seen.has(id)) continue
+    seen.add(id)
+    hints.push({
+      app: "x",
+      id,
+      ...(account.username ? { username: account.username } : {}),
+      ...(account.name ? { name: account.name } : {}),
+    })
+  }
+  return hints
+}
+
 export function assertXWebEndpoint(rawUrl: string): URL {
   let parsed: URL
   try {
