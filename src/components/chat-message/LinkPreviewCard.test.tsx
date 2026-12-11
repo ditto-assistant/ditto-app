@@ -719,8 +719,15 @@ describe("inline chat links", () => {
     const copy = screen.getByTestId("link-preview-copy")
     copy.focus()
     expect(document.activeElement).toBe(copy)
+    // jsdom has no :focus-visible; make the returned focus look like
+    // keyboard focus, which is what would otherwise reopen the card.
+    const matches = link.matches.bind(link)
+    Object.defineProperty(link, "matches", {
+      value: (selector: string) =>
+        selector === ":focus-visible" ? true : matches(selector),
+    })
     fireEvent.keyDown(document, { key: "Escape" })
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(400)
     expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
     expect(document.activeElement).toBe(link)
   })
@@ -747,6 +754,30 @@ describe("inline chat links", () => {
     const click = new MouseEvent("click", { bubbles: true, cancelable: true })
     link.dispatchEvent(click)
     expect(click.defaultPrevented).toBe(false)
+  })
+
+  it("shows the globe when the card's favicon already is the parent's and fails", async () => {
+    const url = "https://gemini.google.com/app"
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      ok: {
+        url,
+        domain: "gemini.google.com",
+        title: "Gemini",
+        favicon: "https://google.com/favicon.ico",
+        fetched: true,
+      },
+    })
+    const { container } = render(() => <LinkPreviewCard url={url} />)
+    await waitFor(() => {
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "Gemini"
+      )
+    })
+    fireEvent.error(container.querySelector("img.link-preview-favicon")!)
+    await waitFor(() => {
+      expect(container.querySelector("img.link-preview-favicon")).toBeNull()
+      expect(container.querySelector(".link-preview-globe-icon")).not.toBeNull()
+    })
   })
 
   it("does not fall back to a registry suffix's favicon", () => {

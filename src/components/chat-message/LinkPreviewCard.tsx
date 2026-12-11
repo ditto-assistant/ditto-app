@@ -159,12 +159,11 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
   })
 
   const faviconUrl = createMemo(() => {
-    const attempt = faviconAttempt()
-    if (attempt > 1) return undefined
-    const candidate =
-      attempt === 0
-        ? preview()?.favicon || fallback().faviconUrl
-        : parentDomainFaviconUrl(props.url)
+    const first = preview()?.favicon || fallback().faviconUrl
+    const parent = parentDomainFaviconUrl(props.url)
+    // The parent is a second try only when it is a different URL.
+    const candidates = parent && parent !== first ? [first, parent] : [first]
+    const candidate = candidates[faviconAttempt()]
     return isSafePreviewMediaUrl(candidate) ? candidate : undefined
   })
 

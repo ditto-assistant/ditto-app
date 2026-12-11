@@ -93,6 +93,8 @@ export function InlineLinkPreviewPopover(props: {
   let longPressTimer: ReturnType<typeof setTimeout> | undefined
   let pressOrigin: { x: number; y: number } | null = null
   let swallowClickOn: HTMLAnchorElement | null = null
+  // The link Escape just returned focus to: that focus must not reopen it.
+  let refocusedAnchor: HTMLAnchorElement | null = null
 
   const clearOpenTimer = () => {
     if (openTimer) clearTimeout(openTimer)
@@ -200,6 +202,10 @@ export function InlineLinkPreviewPopover(props: {
 
     const onFocusIn = (event: FocusEvent) => {
       const anchor = linkFromTarget(event.target)
+      if (anchor && anchor === refocusedAnchor) {
+        refocusedAnchor = null
+        return
+      }
       if (!anchor || !anchor.matches(":focus-visible")) return
       show(anchor)
     }
@@ -319,7 +325,10 @@ export function InlineLinkPreviewPopover(props: {
       // Read before hiding: the panel leaves the DOM with the card.
       const focusInPanel = !!panel?.contains(document.activeElement)
       hide()
-      if (anchor && focusInPanel) anchor.focus()
+      if (anchor && focusInPanel) {
+        refocusedAnchor = anchor
+        anchor.focus()
+      }
     }
     const onScroll = (event: Event) => {
       if (!open()) return

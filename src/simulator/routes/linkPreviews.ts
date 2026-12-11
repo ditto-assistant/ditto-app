@@ -28,7 +28,7 @@ export const linkPreviewRoutes: SimulatorRoute[] = [
     // The same URLs the client asks about: public HTTP(S) only.
     if (!isPreviewableLinkUrl(raw)) return failure(400, "invalid url")
     const parsed = new URL(raw)
-    const known = KNOWN[parsed.hostname]
+    const known = KNOWN[parsed.hostname] ?? KNOWN[`www.${parsed.hostname}`]
     return reply({
       url: raw,
       domain: parsed.hostname.replace(/^www\./, ""),
