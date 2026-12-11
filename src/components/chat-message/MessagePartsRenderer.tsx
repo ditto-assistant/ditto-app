@@ -6,6 +6,7 @@ import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
   FLAG_CHAT_LINK_PREVIEWS,
   FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_NATIVE_SCHEDULE,
   FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
@@ -1245,6 +1246,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
   const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
   const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramNativeScheduleEnabled = useFeature(
+    FLAG_INSTAGRAM_NATIVE_SCHEDULE
+  )
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -3219,6 +3223,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <InstagramWriteApprovalCard
                   proposal={proposal}
                   toolCallId={part.toolCallResponse?.id}
+                  nativeScheduleEnabled={instagramNativeScheduleEnabled()}
                 />
               </CardOutcomeProvider>
             )

@@ -254,6 +254,13 @@ export const FLAG_INSTAGRAM_LOCAL_AUTH = "instagram_local_auth"
 // closed while unresolved.
 export const FLAG_INSTAGRAM_WRITE_TOOLS = "instagram_write_tools"
 
+// Instagram-held scheduling (DITTO-3681): Ditto Desktop asks Instagram to hold
+// a scheduled post so it publishes while the computer is off, and falls back
+// to the on-device scheduler when Instagram cannot. Requires
+// instagram_write_tools. Verified again in the Electron main process. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_NATIVE_SCHEDULE = "instagram_native_schedule"
+
 // Android rendering stability fixes: recoverable image/file previews with
 // broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
 // tracking and native keyboard geometry cleanup, plus hysteresis for the

@@ -42,6 +42,8 @@ export type InstagramScheduledPostStatus =
   | "uncertain"
   | "cancelled"
   | "missed"
+  /** Instagram holds the post (`instagram_native_schedule`); Ditto is done. */
+  | "scheduled_on_instagram"
 
 export interface InstagramStagedMediaItem {
   readonly path: string
@@ -103,6 +105,7 @@ const VALID_STATUSES = new Set<string>([
   "uncertain",
   "cancelled",
   "missed",
+  "scheduled_on_instagram",
 ])
 
 const EXT_TO_MIME: Record<string, "image/jpeg" | "image/png" | "image/webp"> = {
@@ -325,6 +328,7 @@ const TERMINAL_SCHEDULE_STATUSES = new Set<InstagramScheduledPostStatus>([
   "failed",
   "cancelled",
   "missed",
+  "scheduled_on_instagram",
 ])
 
 function evictOneScheduleRecord(
