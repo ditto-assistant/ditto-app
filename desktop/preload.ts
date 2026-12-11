@@ -381,6 +381,32 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:local-event", listener)
     },
   },
+  // "Let Ditto start coding sessions on this computer". Channel names repeat
+  // sessionStart.ts: preload must not import main code.
+  sessionStart: {
+    status: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "status", uid),
+    setEnabled: (uid: string, enabled: boolean) =>
+      ipcRenderer.invoke("desktop:session-start", "set-enabled", uid, enabled),
+    refresh: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "refresh", uid),
+    setPermissionMode: (uid: string, mode: string) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-permission-mode",
+        uid,
+        mode
+      ),
+    stop: (uid: string, requestId: string) =>
+      ipcRenderer.invoke("desktop:session-start", "stop", uid, requestId),
+    onEvent(callback: (event: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:session-start-event", listener)
+      return () =>
+        ipcRenderer.removeListener("desktop:session-start-event", listener)
+    },
+  },
   legacyImport: {
     inspect: (uid: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "inspect", uid),

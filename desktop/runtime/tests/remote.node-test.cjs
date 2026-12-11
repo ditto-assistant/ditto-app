@@ -73,10 +73,15 @@ for (const operation of ["timeout", "stop"]) {
         const tasks = load(name);
         return { ...tasks, spawnLocalTask: capture(tasks.spawnLocalTask) };
       }
+      if (name === "./heyditto-cli.cjs")
+        return {
+          ...load(name),
+          cliAvailable: () => true,
+          cliScript: () => path.join(root, "dist/cli.js"),
+        };
       return load(name);
     };
-    fixtureRequire.resolve = (name) =>
-      name === "@heyditto/cli/package.json" ? path.join(root, "package.json") : load.resolve(name);
+    fixtureRequire.resolve = load.resolve;
     const target = { exports: {} };
     vm.runInNewContext(fs.readFileSync(sourcePath, "utf8"), {
       module: target,

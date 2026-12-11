@@ -1,22 +1,9 @@
-const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnLocalTask, cancelLocalTask } = require("./local-task.cjs");
 
-// Development resolves the installed package; the packaged app stages a
-// self-contained bundle beside this runtime (see stage-desktop-package.mjs).
-function resolveCliScript() {
-  try {
-    return path.join(
-      path.dirname(require.resolve("@heyditto/cli/package.json")),
-      "dist",
-      "cli.js",
-    );
-  } catch {
-    return path.join(__dirname, "..", "cli", "dist", "cli.js");
-  }
-}
-const CLI_SCRIPT = resolveCliScript();
+const { cliAvailable, cliScript } = require("./heyditto-cli.cjs");
+
 const MAX_OUTPUT = 2 * 1024 * 1024;
 
 function cliEnvironment(key, stateDir) {
@@ -28,13 +15,9 @@ function cliEnvironment(key, stateDir) {
   };
 }
 
-function cliAvailable() {
-  return fs.existsSync(CLI_SCRIPT);
-}
-
 function runCli(args, { key, cwd, stateDir, timeoutMs = 120000, onProgress = () => {} }) {
   if (!cliAvailable()) throw new Error("Ditto Teleport is not bundled in this app.");
-  const child = spawnLocalTask(process.execPath, [CLI_SCRIPT, ...args], {
+  const child = spawnLocalTask(process.execPath, [cliScript(), ...args], {
     cwd,
     env: cliEnvironment(key, stateDir),
     stdio: ["ignore", "pipe", "pipe"],
@@ -95,7 +78,7 @@ class RemoteHost {
     }
     const child = spawnLocalTask(
       process.execPath,
-      [CLI_SCRIPT, provider, "--headless", ...(endpoint ? ["--endpoint", endpoint] : [])],
+      [cliScript(), provider, "--headless", ...(endpoint ? ["--endpoint", endpoint] : [])],
       {
         cwd,
         env: cliEnvironment(key, this.stateDir),
