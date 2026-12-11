@@ -52,7 +52,10 @@ import {
   withDesktopMusicMetadata,
 } from "@/desktop/desktopMusicTools"
 import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
-import { withXLocalChatAccountsMetadata } from "@/desktop/xLocalChatAccounts"
+import {
+  withoutXLocalChatAccountsMetadata,
+  withXLocalChatAccountsMetadata,
+} from "@/desktop/xLocalChatAccounts"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -1972,25 +1975,31 @@ export function enqueueChatMessageREST(
   kgID: string,
   ownerUid?: string
 ) {
-  const send = (resolvedOwner?: string) =>
-    fetchDittoAPIOrThrow(
+  const send = async (resolvedOwner?: string) => {
+    // Desktop X accounts belong to the signed-in sender (not ownerUid, which
+    // on a shared agent is the agent's owner). Scope them to that uid so a
+    // publication left over from an account switch is never sent; with no
+    // signed-in uid, send none.
+    const token = await getToken()
+    const senderUid = token.ok?.userID
+    const metadata = withDesktopObsidianMetadata(
+      withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+      getAPIBaseURL()
+    )
+    return fetchDittoAPIOrThrow(
       () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
       ChatSocketEventSchema,
       {
         method: "POST",
         body: {
           ...input,
-          metadata: withXLocalChatAccountsMetadata(
-            withDesktopObsidianMetadata(
-              withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
-              getAPIBaseURL()
-            )
-            // Not ownerUid: on a shared agent that is the agent's owner, not
-            // the signed-in sender whose Desktop published these accounts.
-          ),
+          metadata: senderUid
+            ? withXLocalChatAccountsMetadata(metadata, senderUid)
+            : withoutXLocalChatAccountsMetadata(metadata),
         },
       }
     )
+  }
   if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
     return send(ownerUid)
   }

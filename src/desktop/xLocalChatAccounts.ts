@@ -90,10 +90,16 @@ export function withXLocalChatAccountsMetadata(
   uid?: string
 ): Record<string, unknown> | undefined {
   const accounts = xLocalChatAccounts(uid)
-  const { localConnectedAccounts: _previous, ...rest } = metadata ?? {}
+  const rest = withoutXLocalChatAccountsMetadata(metadata)
   return accounts.length
     ? { ...rest, localConnectedAccounts: [...accounts] }
-    : Object.keys(rest).length
-      ? rest
-      : undefined
+    : rest
+}
+
+/** Turn metadata with any carried-over Desktop X accounts removed. */
+export function withoutXLocalChatAccountsMetadata(
+  metadata: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  const { localConnectedAccounts: _previous, ...rest } = metadata ?? {}
+  return Object.keys(rest).length ? rest : undefined
 }

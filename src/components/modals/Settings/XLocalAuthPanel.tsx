@@ -30,7 +30,10 @@ import {
   type XLocalStatus,
   type XWriteApprovalMode,
 } from "@/lib/xLocalAuth"
-import { noteXLocalStatusForChat } from "@/desktop/xLocalChatAccounts"
+import {
+  clearXLocalChatAccounts,
+  noteXLocalStatusForChat,
+} from "@/desktop/xLocalChatAccounts"
 
 export interface XLocalAuthPanelProps {
   /** Optional status change callback so parent catalog rows stay in sync. */
@@ -184,6 +187,9 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
     try {
       const res = await xLocalAuthClient.disconnect()
       if (res.ok) {
+        // The session is gone: chat stops offering it now, even if the status
+        // read below fails.
+        clearXLocalChatAccounts()
         const outcome: XLocalDisconnectOutcome = res.value
         setDisconnectNotice(
           outcome.revokedRemotely

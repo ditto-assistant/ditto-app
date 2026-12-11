@@ -1619,8 +1619,8 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
-  it("sends the canonical kg on non-main queue writes", () => {
-    enqueueChatMessageREST(
+  it("sends the canonical kg on non-main queue writes", async () => {
+    await enqueueChatMessageREST(
       "thread-1",
       {
         clientMessageID: "client-1",
@@ -1636,8 +1636,8 @@ describe("REST fallbacks", () => {
     )
   })
 
-  it("marks personal main as an explicit authoritative queue target", () => {
-    enqueueChatMessageREST(
+  it("marks personal main as an explicit authoritative queue target", async () => {
+    await enqueueChatMessageREST(
       "thread-1",
       { clientMessageID: "client-main", content: "follow up" },
       ""
@@ -1648,13 +1648,13 @@ describe("REST fallbacks", () => {
     expect(endpoint()).toBe("/api/v5/agents/thread-1/chat/messages?kg=")
   })
 
-  it("sends the signed-in sender's Desktop X accounts on a shared agent's REST turn", () => {
+  it("sends the signed-in sender's Desktop X accounts on a shared agent's REST turn", async () => {
     publishXLocalChatAccounts("u1", [
       { app: "x", id: "11", username: "peyton" },
     ])
     try {
       // ownerUid names the shared agent's owner, not the sender.
-      enqueueChatMessageREST(
+      await enqueueChatMessageREST(
         "thread-1",
         { clientMessageID: "client-shared", content: "hi" },
         "",
@@ -1666,6 +1666,28 @@ describe("REST fallbacks", () => {
       expect(body.metadata?.localConnectedAccounts).toEqual([
         { app: "x", id: "11", username: "peyton" },
       ])
+    } finally {
+      clearXLocalChatAccounts()
+    }
+  })
+
+  it("never sends another account's leftover Desktop X accounts on a REST turn", async () => {
+    // Published for the previous signed-in account; the sender is u1.
+    publishXLocalChatAccounts("u0", [{ app: "x", id: "11", username: "old" }])
+    try {
+      await enqueueChatMessageREST(
+        "thread-1",
+        {
+          clientMessageID: "client-switch",
+          content: "hi",
+          metadata: { localConnectedAccounts: [{ app: "x", id: "11" }] },
+        },
+        ""
+      )
+      const body = mocks.fetchDittoAPIOrThrow.mock.calls[0]?.[2]?.body as {
+        metadata?: { localConnectedAccounts?: unknown }
+      }
+      expect(body.metadata?.localConnectedAccounts).toBeUndefined()
     } finally {
       clearXLocalChatAccounts()
     }

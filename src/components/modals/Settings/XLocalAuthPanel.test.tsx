@@ -9,6 +9,11 @@ vi.mock("@/hooks/useFeatures", async () => {
 })
 
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
+import {
+  clearXLocalChatAccounts,
+  publishXLocalChatAccounts,
+  xLocalChatAccounts,
+} from "@/desktop/xLocalChatAccounts"
 
 describe("XLocalAuthPanel", () => {
   beforeEach(() => {
@@ -130,5 +135,54 @@ describe("XLocalAuthPanel", () => {
 
     // Zero backend HTTP calls occurred from the UI.
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("stops offering the X account to chat once disconnect succeeds, even if the next status read fails", async () => {
+    setTestFlags({ [FLAG_X_LOCAL_AUTH]: true })
+    let connected = true
+    const status = () => ({
+      connected,
+      vaultAvailable: true,
+      storageBackend: "macos_keychain" as const,
+      pendingAuth: false,
+      userPresenceSupported: true,
+      account: connected
+        ? { id: "9001", username: "peyton_test", name: "Peyton Test" }
+        : null,
+      connectedAt: connected ? "2026-12-08T04:00:00Z" : null,
+      policy: { requireUserPresence: false, writeApprovalMode: "always_ask" },
+    })
+    const desktopBridge = {
+      status: vi.fn(async () => ({ ok: true as const, value: status() })),
+      connect: vi.fn(),
+      cancel: vi.fn(),
+      disconnect: vi.fn(async () => {
+        connected = false
+        // The read after disconnect fails.
+        desktopBridge.status.mockImplementation(
+          async () => ({ ok: false, code: "failed" }) as never
+        )
+        return {
+          ok: true as const,
+          value: { disconnected: true as const, revokedRemotely: true },
+        }
+      }),
+      updatePolicy: vi.fn(),
+    }
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      xLocalAuth: desktopBridge,
+    }
+    publishXLocalChatAccounts("uid-1", [
+      { app: "x", id: "9001", username: "peyton_test" },
+    ])
+    try {
+      render(() => <XLocalAuthPanel />)
+      fireEvent.click(await screen.findByText("Disconnect X"))
+      await screen.findByText(/Disconnected and signed out your session on X/i)
+      await waitFor(() => expect(desktopBridge.status).toHaveBeenCalledTimes(2))
+      expect(xLocalChatAccounts("uid-1")).toEqual([])
+    } finally {
+      clearXLocalChatAccounts()
+    }
   })
 })
