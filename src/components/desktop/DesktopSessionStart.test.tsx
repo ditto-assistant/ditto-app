@@ -116,6 +116,7 @@ function makeStatus(
 ): DesktopSessionStartStatus {
   return {
     enabled: false,
+    permissionMode: "default",
     machineName: "Mac-mini",
     connected: true,
     cliAvailable: true,
@@ -149,6 +150,14 @@ function setupBridge(initial: DesktopSessionStartStatus) {
       return { ok: true as const, value: current }
     }),
     refresh: vi.fn(async () => ({ ok: true as const, value: current })),
+    setPermissionMode: vi.fn(async (_uid: string, permissionMode: string) => {
+      current = {
+        ...current,
+        permissionMode:
+          permissionMode as DesktopSessionStartStatus["permissionMode"],
+      }
+      return { ok: true as const, value: current }
+    }),
     stop: vi.fn(async () => ({ ok: true as const, value: { stopped: true } })),
     onEvent: vi.fn((callback: () => void) => {
       listener = callback
@@ -309,6 +318,7 @@ describe("DesktopSessionStart", () => {
     fireEvent.click(stop)
     await waitFor(() =>
       expect(api.stop).toHaveBeenCalledWith(
+        "u-1",
         "11111111-1111-4111-8111-111111111111"
       )
     )
@@ -357,5 +367,50 @@ describe("DesktopSessionStart", () => {
     await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-1"))
     setMockUser({ uid: "u-2" })
     await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-2"))
+  })
+
+  it("caps what Ditto-started sessions may do, asking first by default", async () => {
+    const { api } = setupBridge(makeStatus())
+    mount()
+    await screen.findByTestId("desktop-session-start-connection")
+    expect(screen.queryByTestId("desktop-session-start-permission")).toBeNull()
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Let Ditto start coding sessions on this computer",
+    })
+    await waitFor(() =>
+      expect((toggle as HTMLInputElement).disabled).toBe(false)
+    )
+    fireEvent.click(toggle)
+    const select = (await screen.findByRole("combobox", {
+      name: "What sessions started by Ditto may do without asking",
+    })) as HTMLSelectElement
+    expect(select.value).toBe("default")
+    await waitFor(() => expect(select.disabled).toBe(false))
+    fireEvent.change(select, { target: { value: "acceptEdits" } })
+    await waitFor(() =>
+      expect(api.setPermissionMode).toHaveBeenCalledWith("u-1", "acceptEdits")
+    )
+    await waitFor(() => expect(select.value).toBe("acceptEdits"))
+  })
+
+  it("shows a session Desktop can't watch as started, without Stop", async () => {
+    setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        sessions: [session({ status: "started", stoppable: false })],
+      })
+    )
+    mount()
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-session-start-session").textContent
+      ).toContain("Started")
+    )
+    expect(
+      screen.queryByRole("button", { name: "Stop Claude Code session" })
+    ).toBeNull()
   })
 })

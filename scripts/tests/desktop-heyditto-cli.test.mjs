@@ -103,6 +103,11 @@ test("the packaged Ditto CLI runs with its own dependency closure, beside the ru
 test("packaging unpacks the staged CLI so harnesses can run its scripts", () => {
   const stage = readFileSync("scripts/stage-desktop-package.mjs", "utf8")
   assert.match(stage, /stageHeydittoCli\(/)
+  // asarUnpack only unpacks selected files: node_modules must be selected too.
+  assert.match(
+    stage,
+    /config\.files = \[\s*\.\.\.\(Array\.isArray\(config\.files\) \? config\.files : \[\]\),\s*"node_modules\/\*\*",\s*\]/
+  )
   assert.match(stage, /config\.asarUnpack = \["node_modules\/\*\*"\]/)
   // The resolver maps an ASAR path to its unpacked twin.
   const resolver = readFileSync("desktop/runtime/src/heyditto-cli.cjs", "utf8")

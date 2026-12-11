@@ -28,6 +28,7 @@ import { hostname } from "node:os"
 import { join } from "node:path"
 import type {
   DesktopSessionStartInventory,
+  DesktopSessionStartPermissionMode,
   DesktopSessionStartSession,
   DesktopSessionStartStatus,
 } from "../src/types/desktop"
@@ -37,6 +38,10 @@ import { isAccountId } from "./identity/accountVault"
 export const SESSION_START_CHANNEL = "desktop:session-start"
 export const SESSION_START_EVENT_CHANNEL = "desktop:session-start-event"
 export const SESSION_START_SETTINGS_FILE = "session-start.json"
+/** Successful starts, so a redelivered request id never starts twice. */
+export const SESSION_START_STATE_FILE = "session-start-requests.json"
+export const SESSION_START_PERMISSION_MODES: readonly DesktopSessionStartPermissionMode[] =
+  ["default", "acceptEdits", "bypass"]
 
 const MAX_OPTED_IN_ACCOUNTS = 64
 const ACCOUNT_HASH = /^[a-f0-9]{32}$/
@@ -67,6 +72,8 @@ export interface SessionStartHostLike {
 export type SessionStartHostConstructor = new (options: {
   isEnabled: () => boolean
   projects: () => string[]
+  permissionCap: () => DesktopSessionStartPermissionMode
+  stateFile: string
   log: (message: string, error?: unknown) => void
   onChange: () => void
 }) => SessionStartHostLike
@@ -77,9 +84,23 @@ interface SessionStartSettingsState {
   readonly v: 1
   /** One-way hashes of the accounts that turned session starts on. */
   readonly accounts: readonly string[]
+  /**
+   * The most permissive mode each account lets Ditto start sessions with.
+   * Absent: "default" (sessions ask before acting).
+   */
+  readonly modes?: Readonly<Record<string, DesktopSessionStartPermissionMode>>
 }
 
 const DEFAULT_SETTINGS: SessionStartSettingsState = { v: 1, accounts: [] }
+
+function isPermissionMode(
+  value: unknown
+): value is DesktopSessionStartPermissionMode {
+  return (
+    typeof value === "string" &&
+    (SESSION_START_PERMISSION_MODES as readonly string[]).includes(value)
+  )
+}
 
 function parseSettings(value: unknown): SessionStartSettingsState | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
@@ -89,10 +110,13 @@ function parseSettings(value: unknown): SessionStartSettingsState | null {
     (entry): entry is string =>
       typeof entry === "string" && ACCOUNT_HASH.test(entry)
   )
-  return {
-    v: 1,
-    accounts: [...new Set(accounts)].slice(-MAX_OPTED_IN_ACCOUNTS),
-  }
+  const kept = [...new Set(accounts)].slice(-MAX_OPTED_IN_ACCOUNTS)
+  const modes: Record<string, DesktopSessionStartPermissionMode> = {}
+  if (record.modes && typeof record.modes === "object")
+    for (const [hash, mode] of Object.entries(record.modes))
+      if (kept.includes(hash) && isPermissionMode(mode) && mode !== "default")
+        modes[hash] = mode
+  return { v: 1, accounts: kept, modes }
 }
 
 /** Per-account opt-in, default off. Unreadable state reads as off. */
@@ -130,15 +154,46 @@ export class SessionStartSettings {
     if (!isAccountId(uid)) throw new Error("Invalid Ditto account.")
     const hash = hashDesktopAccountUid(uid)
     const others = this.read().accounts.filter((entry) => entry !== hash)
-    const next: SessionStartSettingsState = {
-      v: 1,
-      accounts: (enabled ? [...others, hash] : others).slice(
-        -MAX_OPTED_IN_ACCOUNTS
-      ),
-    }
+    const accounts = (enabled ? [...others, hash] : others).slice(
+      -MAX_OPTED_IN_ACCOUNTS
+    )
+    // Turning it off also drops any raised permission mode.
+    const modes = Object.fromEntries(
+      Object.entries(this.read().modes ?? {}).filter(
+        ([entry]) => accounts.includes(entry) && (enabled || entry !== hash)
+      )
+    )
+    const next: SessionStartSettingsState = { v: 1, accounts, modes }
     this.write(next)
     this.cached = next
     return enabled
+  }
+
+  permissionMode(
+    uid: string | null | undefined
+  ): DesktopSessionStartPermissionMode {
+    if (!this.isEnabled(uid)) return "default"
+    return (
+      this.read().modes?.[hashDesktopAccountUid(uid as string)] ?? "default"
+    )
+  }
+
+  setPermissionMode(
+    uid: string,
+    mode: DesktopSessionStartPermissionMode
+  ): DesktopSessionStartPermissionMode {
+    if (!isAccountId(uid)) throw new Error("Invalid Ditto account.")
+    if (!isPermissionMode(mode)) throw new Error("Invalid permission mode.")
+    if (!this.isEnabled(uid))
+      throw new Error("Turn on coding sessions before changing permissions.")
+    const hash = hashDesktopAccountUid(uid)
+    const modes = { ...this.read().modes }
+    if (mode === "default") delete modes[hash]
+    else modes[hash] = mode
+    const next: SessionStartSettingsState = { ...this.read(), modes }
+    this.write(next)
+    this.cached = next
+    return mode
   }
 
   private write(state: SessionStartSettingsState): void {
@@ -183,10 +238,12 @@ export function machineName(): string {
 /** A runtime status reduced to what Settings shows for one account. */
 export function toSessionStartView(
   host: SessionStartHostStatus | null,
-  enabled: boolean
+  enabled: boolean,
+  permissionMode: DesktopSessionStartPermissionMode = "default"
 ): DesktopSessionStartStatus {
   return {
     enabled,
+    permissionMode: enabled ? permissionMode : "default",
     machineName: machineName(),
     connected: host?.connected ?? false,
     cliAvailable: host?.cliAvailable ?? false,
@@ -276,6 +333,14 @@ export function registerSessionStart(
             return []
           }
         },
+        permissionCap: () => {
+          try {
+            return getSettings().permissionMode(options.activeUid())
+          } catch {
+            return "default"
+          }
+        },
+        stateFile: join(options.userDataDir(), SESSION_START_STATE_FILE),
         log: options.logError,
         onChange: broadcast,
       })
@@ -292,18 +357,25 @@ export function registerSessionStart(
       )
   }
 
-  const status = (uid: string) =>
-    toSessionStartView(
+  /** Only the account this computer runs as, and only once it opted in. */
+  const mine = (uid: string) => enabledFor(uid) && uid === options.activeUid()
+
+  // Another account never sees the host's sessions, projects or inventory.
+  const status = (uid: string) => {
+    if (!mine(uid)) return toSessionStartView(null, false)
+    return toSessionStartView(
       host ? host.status() : null,
-      enabledFor(uid) && uid === options.activeUid()
+      true,
+      getSettings().permissionMode(uid)
     )
+  }
 
   const perform = async (method: unknown, args: unknown[]): Promise<Reply> => {
     switch (method) {
       case "status": {
         const [uid] = args
         if (!isAccountId(uid)) return invalid
-        if (enabledFor(uid) && uid === options.activeUid()) getHost()
+        if (mine(uid)) getHost()
         return { ok: true, value: status(uid) }
       }
       case "set-enabled": {
@@ -319,14 +391,26 @@ export function registerSessionStart(
       case "refresh": {
         const [uid] = args
         if (!isAccountId(uid)) return invalid
-        if (enabledFor(uid) && uid === options.activeUid())
-          await getHost().refresh({ force: true })
+        if (mine(uid)) await getHost().refresh({ force: true })
+        return { ok: true, value: status(uid) }
+      }
+      case "set-permission-mode": {
+        const [uid, mode] = args
+        if (!isAccountId(uid) || !isPermissionMode(mode)) return invalid
+        if (!mine(uid)) return { ok: false, code: "account-mismatch" }
+        getSettings().setPermissionMode(uid, mode)
+        broadcast()
         return { ok: true, value: status(uid) }
       }
       case "stop": {
-        const [requestId] = args
-        if (typeof requestId !== "string" || !UUID.test(requestId))
+        const [uid, requestId] = args
+        if (
+          !isAccountId(uid) ||
+          typeof requestId !== "string" ||
+          !UUID.test(requestId)
+        )
           return invalid
+        if (!mine(uid)) return { ok: false, code: "account-mismatch" }
         return {
           ok: true,
           value: { stopped: host ? host.stop(requestId) : false },

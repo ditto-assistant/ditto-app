@@ -11,6 +11,7 @@ import { toast } from "@/lib/toast"
 import type {
   DesktopSessionStartHarness,
   DesktopSessionStartInventory,
+  DesktopSessionStartPermissionMode,
   DesktopSessionStartRoute,
   DesktopSessionStartSession,
   DesktopSessionStartStatus,
@@ -97,6 +98,7 @@ function sessionState(
 ): string {
   if (session.status === "running") return t(msg("Running"))
   if (session.status === "stopping") return t(msg("Stopping…"))
+  if (session.status === "started") return t(msg("Started"))
   return t(msg("Ended"))
 }
 
@@ -191,8 +193,13 @@ export default function DesktopSessionStart() {
   const stop = async (session: DesktopSessionStartSession) => {
     if (!api || stopping()) return
     setStopping(session.requestId)
+    const account = uid()
+    if (!account) {
+      setStopping(null)
+      return
+    }
     try {
-      const result = await api.stop(session.requestId)
+      const result = await api.stop(account, session.requestId)
       if (!result?.ok || !result.value.stopped)
         toast.error(
           t(msg("Couldn't stop this session. It may have already ended."))
@@ -205,6 +212,26 @@ export default function DesktopSessionStart() {
       setStopping(null)
     }
   }
+
+  const changeMode = async (mode: DesktopSessionStartPermissionMode) => {
+    const account = uid()
+    if (!api || !account || busy()) return
+    setBusy(true)
+    setFailed(null)
+    try {
+      const result = await api.setPermissionMode(account, mode)
+      if (uid() !== account) return
+      if (result?.ok) setStatus(result.value)
+      else setFailed(result?.code === "account-mismatch" ? "account" : "toggle")
+    } catch {
+      if (uid() === account) setFailed("toggle")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const modeLabel = () =>
+    t(msg("What sessions started by Ditto may do without asking"))
 
   const inventory = () => status()?.inventory ?? null
   const sessions = () => status()?.sessions ?? []
@@ -274,6 +301,39 @@ export default function DesktopSessionStart() {
               />
             }
           />
+          <Show when={status()?.enabled}>
+            <SettingsRow
+              title={t(msg("Permissions"))}
+              description={t(
+                msg(
+                  "Ditto can't start a session that does more than this. Asking first sends each permission request to Ditto for you to answer."
+                )
+              )}
+              action={
+                <select
+                  aria-label={modeLabel()}
+                  class="min-h-11 rounded-md border border-input bg-background p-2 text-foreground"
+                  data-testid="desktop-session-start-permission"
+                  value={status()?.permissionMode ?? "default"}
+                  disabled={busy()}
+                  onChange={(event) =>
+                    void changeMode(
+                      event.currentTarget
+                        .value as DesktopSessionStartPermissionMode
+                    )
+                  }
+                >
+                  <option value="default">{t(msg("Ask first"))}</option>
+                  <option value="acceptEdits">
+                    {t(msg("Edit files without asking"))}
+                  </option>
+                  <option value="bypass">
+                    {t(msg("Skip all permission checks"))}
+                  </option>
+                </select>
+              }
+            />
+          </Show>
           <p
             class="text-sm text-muted-foreground"
             role="status"

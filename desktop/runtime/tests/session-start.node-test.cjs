@@ -9,24 +9,30 @@ const { SessionStartHost } = require("../src/session-start.cjs");
 const FAKE = path.join(__dirname, "fixtures/fake-heyditto.cjs");
 const KEY = "ditto-test-host-key-0123456789";
 
-function setup(t, { enabled = true, projects, mode, maxRunning } = {}) {
+function setup(
+  t,
+  { enabled = true, projects, mode, maxRunning, cap = "default", stateFile, fakeEnv = {} } = {},
+) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ditto-session-start-")));
   const projectDir = path.join(root, "app");
   fs.mkdirSync(projectDir);
   const logFile = path.join(root, "calls.jsonl");
-  const state = { enabled, projects: projects ?? [projectDir] };
+  const state = { enabled, projects: projects ?? [projectDir], cap };
   const changes = [];
   const sent = [];
   const logged = [];
   const host = new SessionStartHost({
     isEnabled: () => state.enabled,
     projects: () => state.projects,
+    permissionCap: () => state.cap,
+    ...(stateFile ? { stateFile: stateFile(root) } : {}),
     execPath: process.execPath,
     cliScript: () => FAKE,
     env: {
       ...process.env,
       FAKE_HEYDITTO_LOG: logFile,
       ...(mode ? { FAKE_HEYDITTO_MODE: mode } : {}),
+      ...fakeEnv,
       // Inherited values must never stand in for Desktop's own.
       DITTO_API_KEY: "inherited-key",
       DITTO_HOST_ID: "inherited-host",
@@ -180,7 +186,7 @@ test("session.start is refused while off, without running heyditto", async (t) =
 });
 
 test("session.start runs heyditto host start with the frame, key and hostId, once per request id", async (t) => {
-  const { host, attachment, hostId, projectDir, calls } = setup(t);
+  const { host, attachment, hostId, projectDir, calls } = setup(t, { cap: "acceptEdits" });
   host.attach(attachment, {});
   await host.refresh({ force: true });
   const request = frame({
@@ -239,6 +245,15 @@ test("heyditto's refusals are forwarded; unknown codes and keys are not", async 
     ok: false,
     error: { code: "unknown_harness", message: "Cursor cannot be started remotely yet" },
   });
+  const pi = frame({ harness: "pi" });
+  assert.deepEqual(await host.start(pi), {
+    type: "session.start.result",
+    requestId: pi.requestId,
+    ok: false,
+    error: { code: "not_startable", message: "Pi cannot be started remotely yet" },
+  });
+  const malformed = frame({ harness: "malformed" });
+  assert.equal((await host.start(malformed)).error.code, "invalid_request");
   const weird = frame({ harness: "weird" });
   const result = await host.start(weird);
   assert.equal(result.error.code, "launch_failed");
@@ -282,4 +297,182 @@ test("frames without a request id get no answer", async (t) => {
   host.attach(attachment, {});
   assert.equal(await host.start({ type: "session.start", harness: "claude-code" }), null);
   assert.equal(await host.start(frame({ requestId: "not-a-uuid" })), null);
+});
+
+test("the cloud can't raise the permission mode above what this computer allows", async (t) => {
+  const { host, state, attachment, calls } = setup(t);
+  host.attach(attachment, {});
+  await host.refresh({ force: true });
+  const starts = () => calls().filter((entry) => entry.command === "host start").length;
+
+  for (const permissionMode of ["acceptEdits", "bypass"]) {
+    const result = await host.start(frame({ permissionMode }));
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, "disabled");
+    assert.match(result.error.message, /ask before acting/);
+  }
+  assert.equal(starts(), 0, "a refused mode never reaches heyditto");
+  assert.equal((await host.start(frame({ permissionMode: "default" }))).ok, true);
+  assert.equal((await host.start(frame({ permissionMode: "yolo" }))).error.code, "invalid_request");
+
+  state.cap = "acceptEdits";
+  assert.equal((await host.start(frame({ permissionMode: "acceptEdits" }))).ok, true);
+  const bypass = await host.start(frame({ permissionMode: "bypass" }));
+  assert.equal(bypass.error.code, "disabled");
+  assert.match(bypass.error.message, /bypass permissions/);
+
+  state.cap = "bypass";
+  assert.equal((await host.start(frame({ permissionMode: "bypass" }))).ok, true);
+  assert.equal(starts(), 3);
+  host.stopAll();
+  await waitFor(
+    () => host.status().sessions.every((session) => session.status === "ended"),
+    "sessions to stop",
+  );
+});
+
+test("values that would reach heyditto's argv can't look like flags", async (t) => {
+  const { host, attachment, calls } = setup(t);
+  host.attach(attachment, {});
+  for (const field of ["model", "endpoint", "worktree"]) {
+    const result = await host.start(frame({ [field]: "--dangerously-skip-permissions" }));
+    assert.equal(result.error.code, "invalid_request");
+  }
+  assert.equal(calls().filter((entry) => entry.command === "host start").length, 0);
+});
+
+test("a started session's answer survives a restart; refusals are not remembered", async (t) => {
+  const file = (root) => path.join(root, "state", "session-starts.json");
+  const first = setup(t, { stateFile: file });
+  first.host.attach(first.attachment, {});
+  const request = frame();
+  const answer = await first.host.start(request);
+  assert.equal(answer.ok, true);
+  const stored = file(first.root);
+  if (process.platform !== "win32") assert.equal(fs.statSync(stored).mode & 0o777, 0o600);
+  first.host.stopAll();
+
+  const { SessionStartHost: Restarted } = require("../src/session-start.cjs");
+  let spawned = 0;
+  const restarted = new Restarted({
+    isEnabled: () => true,
+    projects: () => [first.projectDir],
+    stateFile: stored,
+    cliScript: () => FAKE,
+    spawn: () => {
+      spawned++;
+      throw new Error("must not run");
+    },
+  });
+  t.after(() => restarted.close());
+  assert.deepEqual(await restarted.start(request), answer);
+  assert.equal(spawned, 0);
+  await waitFor(
+    () => first.host.status().sessions.every((session) => session.status === "ended"),
+    "the session to stop",
+  );
+
+  const refusal = frame({ permissionMode: "bypass" });
+  assert.equal((await first.host.start(refusal)).ok, false);
+  const saved = JSON.parse(fs.readFileSync(stored, "utf8"));
+  assert.deepEqual(
+    saved.starts.map((entry) => entry.requestId),
+    [request.requestId],
+  );
+});
+
+test("concurrent launches hold a slot until heyditto answers", async (t) => {
+  const { host, attachment } = setup(t, {
+    maxRunning: 1,
+    fakeEnv: { FAKE_HEYDITTO_DELAY_MS: "300" },
+  });
+  host.attach(attachment, {});
+  const [a, b] = await Promise.all([host.start(frame()), host.start(frame())]);
+  assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
+  assert.equal((a.ok ? b : a).error.code, "busy");
+  host.stopAll();
+  await waitFor(
+    () => host.status().sessions.every((session) => session.status === "ended"),
+    "sessions to stop",
+  );
+});
+
+test("a session without a pid is listed as started and holds no slot", async (t) => {
+  const { host, attachment } = setup(t, {
+    maxRunning: 1,
+    fakeEnv: { FAKE_HEYDITTO_NO_PID: "1" },
+  });
+  host.attach(attachment, {});
+  assert.equal((await host.start(frame())).ok, true);
+  assert.equal((await host.start(frame())).ok, true);
+  const sessions = host.status().sessions;
+  assert.deepEqual(
+    sessions.map((session) => [session.status, session.stoppable]),
+    [
+      ["started", false],
+      ["started", false],
+    ],
+  );
+});
+
+function trackedHost(t, overrides) {
+  const { SessionStartHost: Host } = require("../src/session-start.cjs");
+  const host = new Host({
+    isEnabled: () => true,
+    stopGraceMs: 10,
+    pollMs: 10,
+    ...overrides,
+  });
+  t.after(() => host.close());
+  host.record({ harness: "claude-code", project: "app" }, randomUUID(), "session-1", 4242);
+  return { host, requestId: host.status().sessions[0].requestId };
+}
+
+test("a failed stop signal leaves the session stoppable", async (t) => {
+  let deny = true;
+  const signals = [];
+  let alive = true;
+  const { host, requestId } = trackedHost(t, {
+    platform: "darwin",
+    kill: (pid, signal) => {
+      if (signal === 0) {
+        if (!alive) throw Object.assign(new Error("gone"), { code: "ESRCH" });
+        return true;
+      }
+      signals.push([pid, signal]);
+      if (deny) throw Object.assign(new Error("denied"), { code: "EPERM" });
+      alive = false;
+      return true;
+    },
+  });
+  assert.equal(host.stop(requestId), false);
+  assert.equal(host.status().sessions[0].status, "running");
+  assert.equal(host.status().sessions[0].stoppable, true);
+  deny = false;
+  assert.equal(host.stop(requestId), true);
+  assert.deepEqual(signals.at(-1), [-4242, "SIGTERM"]);
+  await waitFor(() => host.status().sessions[0].status === "ended", "the session to end");
+});
+
+test("Stop on Windows ends the session's whole process tree", async (t) => {
+  const calls = [];
+  let alive = true;
+  const { host, requestId } = trackedHost(t, {
+    platform: "win32",
+    kill: (pid, signal) => {
+      assert.equal(signal, 0, "Windows never signals a single pid");
+      if (!alive) throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      return true;
+    },
+    taskkill: (args) => {
+      calls.push(args);
+      if (args.includes("/F")) alive = false;
+    },
+  });
+  assert.equal(host.stop(requestId), true);
+  await waitFor(() => host.status().sessions[0].status === "ended", "the session to end");
+  assert.deepEqual(calls, [
+    ["/pid", "4242", "/T"],
+    ["/pid", "4242", "/T", "/F"],
+  ]);
 });

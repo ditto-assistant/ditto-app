@@ -1,5 +1,8 @@
 const childProcess = require("node:child_process");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
 const os = require("node:os");
+const path = require("node:path");
 const heyditto = require("./heyditto-cli.cjs");
 
 // "Let Ditto start coding sessions on this computer" (host protocol v1.2,
@@ -21,6 +24,10 @@ const heyditto = require("./heyditto-cli.cjs");
 // chosen in Desktop, its host key and hostId (the session belongs to this
 // machine), a cap on concurrent sessions, request idempotency, and the list of
 // sessions started here so Settings can show and stop them.
+//
+// The cloud chooses a session's permission mode, but this computer caps it:
+// Desktop refuses a mode above the one the person allowed locally (by default
+// sessions must ask before acting).
 
 const RESULT = "session.start.result";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -35,6 +42,9 @@ const ERROR_CODES = new Set([
   "router_unavailable",
   "busy",
   "launch_failed",
+  // heyditto: a malformed frame, and a harness it reports but can't start yet.
+  "invalid_request",
+  "not_startable",
 ]);
 // Fields of a session.start frame heyditto reads; anything else is dropped.
 const FRAME_FIELDS = [
@@ -50,6 +60,10 @@ const FRAME_FIELDS = [
   "title",
 ];
 const MAX_STDOUT = 4 * 1024 * 1024;
+// Least to most permissive. Absent means "default": prompts surface to Ditto.
+const PERMISSION_RANK = { default: 0, acceptEdits: 1, bypass: 2 };
+// A value that would reach heyditto's argv must not read as a flag.
+const ARGV_FIELDS = ["model", "endpoint", "worktree"];
 const MAX_REQUESTS = 256;
 const MAX_SESSIONS = 50;
 
@@ -84,16 +98,89 @@ function lastJsonLine(text) {
   return null;
 }
 
+/**
+ * Successful starts survive a Desktop restart, so a redelivered request id
+ * never starts a second session. Refusals are not stored: the same request
+ * may succeed once the person changes something.
+ */
+class StartStore {
+  constructor(file) {
+    this.file = file;
+    this.entries = new Map();
+    if (!file) return;
+    try {
+      const info = fs.lstatSync(file);
+      if (info.isSymbolicLink() || !info.isFile()) return;
+      const data = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (data?.v !== 1 || !Array.isArray(data.starts)) return;
+      for (const entry of data.starts.slice(-MAX_REQUESTS))
+        if (
+          UUID.test(entry?.requestId) &&
+          entry.result?.type === RESULT &&
+          entry.result.requestId === entry.requestId &&
+          entry.result.ok === true
+        )
+          this.entries.set(entry.requestId, entry.result);
+    } catch {
+      /* Missing or unreadable: start empty. */
+    }
+  }
+
+  get(requestId) {
+    return this.entries.get(requestId) ?? null;
+  }
+
+  add(requestId, result) {
+    this.entries.set(requestId, result);
+    while (this.entries.size > MAX_REQUESTS) this.entries.delete(this.entries.keys().next().value);
+    if (!this.file) return;
+    const dir = path.dirname(this.file);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      const existing = fs.lstatSync(this.file);
+      if (existing.isSymbolicLink() || !existing.isFile())
+        throw new Error("Refusing a non-file at the session start store path.");
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+    const temp = `${this.file}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(
+        temp,
+        JSON.stringify({
+          v: 1,
+          starts: [...this.entries].map(([id, value]) => ({ requestId: id, result: value })),
+        }),
+        { mode: 0o600, flag: "wx" },
+      );
+      fs.renameSync(temp, this.file);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  }
+}
+
 class SessionStartHost {
   constructor({
     isEnabled,
     projects = () => [],
+    // The most permissive mode the person allows here: default | acceptEdits | bypass.
+    permissionCap = () => "default",
+    // Where successful starts are remembered across restarts (null: memory only).
+    stateFile = null,
     execPath = process.execPath,
     cliScript = heyditto.cliScript,
     env = process.env,
     platform = process.platform,
     spawn = childProcess.spawn,
     kill = (pid, signal) => process.kill(pid, signal),
+    // Windows has no process groups: stop the session's whole process tree.
+    taskkill = (args) =>
+      childProcess.execFileSync("taskkill", args, {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 10_000,
+      }),
     now = Date.now,
     timers = { setInterval, clearInterval, setTimeout, clearTimeout },
     log = () => {},
@@ -107,6 +194,10 @@ class SessionStartHost {
   }) {
     this.isEnabled = isEnabled;
     this.projects = projects;
+    this.permissionCap = permissionCap;
+    this.store = new StartStore(stateFile);
+    this.taskkill = taskkill;
+    this.launching = 0;
     this.execPath = execPath;
     this.cliScript = cliScript;
     this.env = env;
@@ -255,7 +346,8 @@ class SessionStartHost {
       child.stdout.setEncoding("utf8");
       child.stderr.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
-        if (stdout.length < MAX_STDOUT) stdout += chunk;
+        // Keep the tail: the result is the last line.
+        stdout = (stdout + chunk).slice(-MAX_STDOUT);
       });
       child.stderr.on("data", (chunk) => {
         stderr = (stderr + chunk).slice(-8000);
@@ -381,36 +473,86 @@ class SessionStartHost {
     return this.refresh({ force: true });
   }
 
+  /** Sessions that hold a slot: running, stopping, or launching right now. */
   runningCount() {
-    let count = 0;
+    let count = this.launching;
     for (const session of this.sessions.values())
       if (session.status === "running" || session.status === "stopping") count++;
     return count;
   }
 
+  allowedMode() {
+    let cap;
+    try {
+      cap = this.permissionCap();
+    } catch {
+      cap = "default";
+    }
+    return Object.hasOwn(PERMISSION_RANK, cap) ? cap : "default";
+  }
+
   /**
    * Answers one `session.start` frame with a `session.start.result` frame.
-   * Repeated deliveries of a request id get the first answer. Returns null for
-   * a frame without a valid request id (nothing to answer).
+   * Repeated deliveries of a request id get the first answer, and a started
+   * session's answer survives a restart. Returns null for a frame without a
+   * valid request id (nothing to answer).
    */
   start(frame) {
     const requestId = frame && typeof frame.requestId === "string" ? frame.requestId : "";
     if (!UUID.test(requestId)) return Promise.resolve(null);
     const existing = this.requests.get(requestId);
-    if (existing) return existing;
-    const result = this.launch(frame, requestId).catch((error) => {
-      this.log("Could not start a coding session", error);
-      return failure(requestId, "launch_failed", "Ditto Desktop could not start the session.");
-    });
-    this.requests.set(requestId, result);
-    while (this.requests.size > MAX_REQUESTS)
-      this.requests.delete(this.requests.keys().next().value);
-    return result;
+    if (existing) return existing.result;
+    const stored = this.store.get(requestId);
+    if (stored) return Promise.resolve(stored);
+    const entry = { settled: false, result: null };
+    entry.result = this.launch(frame, requestId)
+      .catch((error) => {
+        this.log("Could not start a coding session", error);
+        return failure(requestId, "launch_failed", "Ditto Desktop could not start the session.");
+      })
+      .then((result) => {
+        entry.settled = true;
+        if (result.ok) {
+          try {
+            this.store.add(requestId, result);
+          } catch (error) {
+            this.log("Could not remember a started coding session", error);
+          }
+        }
+        this.trimRequests();
+        return result;
+      });
+    this.requests.set(requestId, entry);
+    this.trimRequests();
+    return entry.result;
+  }
+
+  /** Forgets the oldest answered requests; one still launching is never evicted. */
+  trimRequests() {
+    for (const [id, entry] of this.requests) {
+      if (this.requests.size <= MAX_REQUESTS) return;
+      if (entry.settled) this.requests.delete(id);
+    }
   }
 
   async launch(frame, requestId) {
     if (!this.enabled())
       return failure(requestId, "disabled", "Starting coding sessions is turned off on this computer.");
+    const mode = frame.permissionMode === undefined ? "default" : frame.permissionMode;
+    if (!Object.hasOwn(PERMISSION_RANK, mode))
+      return failure(requestId, "invalid_request", "Unknown permission mode.");
+    const cap = this.allowedMode();
+    if (PERMISSION_RANK[mode] > PERMISSION_RANK[cap])
+      return failure(
+        requestId,
+        "disabled",
+        cap === "default"
+          ? "This computer only lets Ditto start sessions that ask before acting. The person can change this in Ditto Desktop."
+          : "This computer doesn't let Ditto start sessions that bypass permissions. The person can change this in Ditto Desktop.",
+      );
+    for (const field of ARGV_FIELDS)
+      if (typeof frame[field] === "string" && frame[field].startsWith("-"))
+        return failure(requestId, "invalid_request", `The ${field} must not start with "-".`);
     if (this.runningCount() >= this.maxRunning)
       return failure(
         requestId,
@@ -427,36 +569,43 @@ class SessionStartHost {
     const forwarded = {};
     for (const field of FRAME_FIELDS) if (frame[field] !== undefined) forwarded[field] = frame[field];
     forwarded.type = "session.start";
-    const outcome = await this.runCli(["host", "start", ...projectArgs], {
-      key,
-      hostId,
-      stdin: JSON.stringify(forwarded),
-    });
-    const line = lastJsonLine(outcome.stdout);
-    if (!line || line.type !== RESULT || line.requestId !== requestId || typeof line.ok !== "boolean") {
-      this.log(
-        "Ditto CLI returned no session start result",
-        new Error(this.redact(outcome.stderr.trim().slice(-500), key) || `exit ${outcome.code}`),
-      );
-      return failure(
-        requestId,
-        "launch_failed",
-        /unknown command/i.test(outcome.stderr)
-          ? "This Ditto Desktop's CLI cannot start sessions yet. Update Ditto Desktop."
-          : "Ditto Desktop could not start the session.",
-      );
+    // Hold a slot while heyditto launches, so concurrent requests can't
+    // overrun the cap before either one is recorded.
+    this.launching++;
+    try {
+      const outcome = await this.runCli(["host", "start", ...projectArgs], {
+        key,
+        hostId,
+        stdin: JSON.stringify(forwarded),
+      });
+      const line = lastJsonLine(outcome.stdout);
+      if (!line || line.type !== RESULT || line.requestId !== requestId || typeof line.ok !== "boolean") {
+        this.log(
+          "Ditto CLI returned no session start result",
+          new Error(this.redact(outcome.stderr.trim().slice(-500), key) || `exit ${outcome.code}`),
+        );
+        return failure(
+          requestId,
+          "launch_failed",
+          /unknown command/i.test(outcome.stderr)
+            ? "This Ditto Desktop's CLI cannot start sessions yet. Update Ditto Desktop."
+            : "Ditto Desktop could not start the session.",
+        );
+      }
+      if (!line.ok) {
+        const code = ERROR_CODES.has(line.error?.code) ? line.error.code : "launch_failed";
+        const message =
+          typeof line.error?.message === "string" && line.error.message
+            ? this.redact(line.error.message, key).slice(0, 500)
+            : "The session could not start.";
+        return failure(requestId, code, message);
+      }
+      const sessionId = typeof line.sessionId === "string" && line.sessionId ? line.sessionId : null;
+      this.record(frame, requestId, sessionId, line.pid);
+      return { type: RESULT, requestId, ok: true, ...(sessionId ? { sessionId } : {}) };
+    } finally {
+      this.launching--;
     }
-    if (!line.ok) {
-      const code = ERROR_CODES.has(line.error?.code) ? line.error.code : "launch_failed";
-      const message =
-        typeof line.error?.message === "string" && line.error.message
-          ? this.redact(line.error.message, key).slice(0, 500)
-          : "The session could not start.";
-      return failure(requestId, code, message);
-    }
-    const sessionId = typeof line.sessionId === "string" && line.sessionId ? line.sessionId : null;
-    this.record(frame, requestId, sessionId, line.pid);
-    return { type: RESULT, requestId, ok: true, ...(sessionId ? { sessionId } : {}) };
   }
 
   record(frame, requestId, sessionId, pid) {
@@ -464,10 +613,11 @@ class SessionStartHost {
     const project = this.inventory?.projects.find(
       (entry) => entry.name === frame.project || entry.path === frame.project,
     );
+    const tracked = Number.isInteger(pid) && pid > 0;
     this.sessions.set(requestId, {
       requestId,
       sessionId,
-      pid: Number.isInteger(pid) && pid > 0 ? pid : null,
+      pid: tracked ? pid : null,
       harness: typeof frame.harness === "string" ? frame.harness : "",
       harnessName: typeof harness?.name === "string" ? harness.name : null,
       project: project?.name ?? (typeof frame.project === "string" ? frame.project : ""),
@@ -476,11 +626,15 @@ class SessionStartHost {
         typeof frame.inference === "string" ? frame.inference : (this.inventory?.defaultInference ?? null),
       permissionMode: typeof frame.permissionMode === "string" ? frame.permissionMode : "default",
       title: typeof frame.title === "string" ? frame.title.slice(0, 200) : null,
-      status: "running",
+      // Without a pid Desktop can neither watch nor stop it, so it holds no
+      // slot: "started" says only that heyditto launched it.
+      status: tracked ? "running" : "started",
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     });
-    const ended = [...this.sessions.values()].filter((session) => session.status === "ended");
+    const ended = [...this.sessions.values()].filter(
+      (session) => session.status === "ended" || session.status === "started",
+    );
     for (const session of ended) {
       if (this.sessions.size <= MAX_SESSIONS) break;
       this.sessions.delete(session.requestId);
@@ -531,9 +685,10 @@ class SessionStartHost {
       // heyditto starts each session detached, as its own process group, so
       // the harness and its tools stop with it.
       if (this.platform !== "win32") this.kill(-pid, signal);
-      else this.kill(pid, signal);
+      else this.taskkill(["/pid", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])]);
     } catch (error) {
-      if (error?.code !== "ESRCH") throw error;
+      if (error?.code === "ESRCH" || !this.alive(pid)) return;
+      throw error;
     }
   }
 
@@ -541,11 +696,26 @@ class SessionStartHost {
   stop(requestId) {
     const session = this.sessions.get(requestId);
     if (!session || session.status !== "running" || !session.pid) return false;
-    session.status = "stopping";
     const pid = session.pid;
-    this.signal(pid, "SIGTERM");
+    // A failed signal leaves the session running, so Stop can be tried again.
+    const failed = (error) => {
+      session.status = "running";
+      this.log("Could not stop a coding session", error);
+      this.onChange();
+    };
+    try {
+      this.signal(pid, "SIGTERM");
+    } catch (error) {
+      failed(error);
+      return false;
+    }
+    session.status = "stopping";
     const timer = this.timers.setTimeout(() => {
-      if (this.alive(pid)) this.signal(pid, "SIGKILL");
+      try {
+        if (this.alive(pid)) this.signal(pid, "SIGKILL");
+      } catch (error) {
+        failed(error);
+      }
       this.poll();
     }, this.stopGraceMs);
     timer?.unref?.();

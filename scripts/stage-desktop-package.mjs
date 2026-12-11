@@ -290,6 +290,11 @@ copy("scripts/desktop/after-pack-update.cjs", afterPack)
 config.afterPack = afterPack
 // node-pty is a native addon, and the Ditto CLI hands its own hook and server
 // scripts to coding harnesses by path, so both must be real files.
+// asarUnpack only unpacks files already selected, so select them too.
+config.files = [
+  ...(Array.isArray(config.files) ? config.files : []),
+  "node_modules/**",
+]
 config.asarUnpack = ["node_modules/**"]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },

@@ -390,8 +390,15 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ipcRenderer.invoke("desktop:session-start", "set-enabled", uid, enabled),
     refresh: (uid: string) =>
       ipcRenderer.invoke("desktop:session-start", "refresh", uid),
-    stop: (requestId: string) =>
-      ipcRenderer.invoke("desktop:session-start", "stop", requestId),
+    setPermissionMode: (uid: string, mode: string) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-permission-mode",
+        uid,
+        mode
+      ),
+    stop: (uid: string, requestId: string) =>
+      ipcRenderer.invoke("desktop:session-start", "stop", uid, requestId),
     onEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)

@@ -20,8 +20,9 @@ its own Claude Code:
   it from the repository's `node_modules`. Packaging
   (`scripts/desktop-heyditto-cli.mjs`, called by `stage-desktop-package.mjs`)
   copies the package and its production dependency closure under the app's
-  `node_modules`, unpacked beside the ASAR, because the CLI hands its own hook
-  and server scripts to harnesses by path. Notices go to
+  `node_modules`, adds `node_modules/**` to the packaged files and unpacks it
+  beside the ASAR, because the CLI hands its own hook and server scripts to
+  harnesses by path. Notices go to
   `channel-sidecars/licenses/heyditto-cli/`.
 - `desktop/runtime/src/heyditto-cli.cjs` resolves `dist/cli.js` (not the
   self-updating `entry.js`) and maps an `app.asar` path to `app.asar.unpacked`.
@@ -47,6 +48,14 @@ hash in `session-start.json` under userData (never a uid or token), with the
 same symlink refusal and atomic `0o600` write as the session persistence
 store. Only the account this computer is linked to can change it, and the host
 connection always reads the opt-in of the account it runs as.
+
+Beside the switch, **Permissions** caps what a session Ditto starts may do
+without asking, per account: **Ask first** (the default; each permission
+request goes to Ditto for the person to answer), **Edit files without asking**
+(`acceptEdits`, heyditto's `--yellow`) or **Skip all permission checks**
+(`bypass`, `--yolo`). The cloud chooses a session's `permissionMode`, but
+Desktop refuses one above this cap with `disabled` before heyditto runs.
+Turning session starts off resets the cap to Ask first.
 
 The host connection is the Ditto device network connection
 (`devices.cjs`). Turning on the opt-in does not connect the computer by
@@ -88,11 +97,19 @@ starts on or off sends `host.capabilities`. A bundled CLI too old to know
 For each `session.start` frame Desktop:
 
 1. Ignores a frame without a UUID `requestId`.
-2. Returns the first answer again for a repeated `requestId` (in memory, last
-   256 requests), so a redelivery never starts a second session.
-3. Refuses with `disabled` when the account has not opted in or the connection
-   has no key or hostId, `unknown_project` when no project folder is chosen,
-   and `busy` when 4 sessions it started are still running.
+2. Returns the first answer again for a repeated `requestId`, so a redelivery
+   never starts a second session. Answers are kept in memory (the last 256;
+   one still launching is never evicted), and successful starts also in
+   `session-start-requests.json` under userData (`0o600`, atomic writes), so
+   that holds across a restart. Refusals are not remembered: the same request
+   may succeed once the person changes something.
+3. Refuses with `disabled` when the account has not opted in, the
+   `permissionMode` is above the local cap, or the connection has no key or
+   hostId; `invalid_request` for an unknown `permissionMode` or a `model`,
+   `endpoint` or `worktree` starting with `-`; `unknown_project` when no
+   project folder is chosen; and `busy` when 4 sessions it started are running
+   or launching. A launch holds its slot from before heyditto runs until it
+   answers.
 4. Otherwise runs, with the frame's known fields on stdin:
 
    ```sh
@@ -114,8 +131,10 @@ For each `session.start` frame Desktop:
    `heyditto <harness> --headless --remote-start-id <requestId> …` in the
    project, logging to `~/.config/heyditto/cli/host-sessions/<sessionId>.log`.
    Desktop and `heyditto host` therefore share one validation and launch path.
-   An unknown error code becomes `launch_failed`, and the host key is redacted
-   from any message.
+   heyditto's codes pass through (including `invalid_request` and
+   `not_startable`); an unknown code becomes `launch_failed`, and the host key
+   is redacted from any message. Desktop keeps the tail of heyditto's stdout,
+   so the result line survives noisy output.
 
 The started session connects as this machine and announces itself with
 `startRequestId`. The backend links it to the request and delivers the prompt
@@ -124,10 +143,14 @@ as its first turn; from then on it is an ordinary Remote Control session.
 ## Sessions started here
 
 Settings lists sessions Desktop started (harness, project, route, model,
-title, when, status) with **Stop**. When the CLI's result includes the
-session's `pid`, Desktop checks it every 15 seconds and Stop signals its
-process group (SIGTERM, then SIGKILL after 3 seconds). Without a `pid` the
-session is listed but cannot be stopped from Desktop.
+title, when, status) with **Stop**, only to the active, opted-in account. The
+CLI's result includes the session's `pid` (Desktop drops it before forwarding
+the result). Desktop checks it every 15 seconds. Stop signals the session's
+process group on macOS and Linux, or runs `taskkill /T` on its process tree on
+Windows (SIGTERM, then SIGKILL or `taskkill /T /F` after 3 seconds). A signal
+that fails leaves the session running so Stop can be tried again. A result
+without a `pid` is listed as **Started**: Desktop can't watch or stop it, and
+it holds no slot.
 
 Sessions stop with Desktop, the same as Remote Control: on quit, sign-out, an
 account switch and unlinking this computer. They run with that account's host

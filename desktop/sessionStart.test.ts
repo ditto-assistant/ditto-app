@@ -48,6 +48,7 @@ import {
   SESSION_START_CHANNEL,
   SESSION_START_EVENT_CHANNEL,
   SESSION_START_SETTINGS_FILE,
+  SESSION_START_STATE_FILE,
   type SessionStartHostLike,
   type SessionStartHostStatus,
   SessionStartSettings,
@@ -96,7 +97,13 @@ describe("registerSessionStart", () => {
   let quitting: boolean
   let hostStatus: SessionStartHostStatus
   let host: SessionStartHostLike & {
-    options: { isEnabled(): boolean; onChange(): void; projects(): string[] }
+    options: {
+      isEnabled(): boolean
+      onChange(): void
+      projects(): string[]
+      permissionCap(): string
+      stateFile: string
+    }
   }
   let handle: ReturnType<typeof registerSessionStart>
 
@@ -124,7 +131,23 @@ describe("registerSessionStart", () => {
       inventoryState: "off",
       inventory: null,
       connected: true,
-      sessions: [],
+      sessions: [
+        {
+          requestId: REQUEST,
+          sessionId: "session-1",
+          harness: "claude-code",
+          harnessName: "Claude Code",
+          project: "app",
+          model: null,
+          inference: "router",
+          permissionMode: "default",
+          title: "Private title",
+          status: "running",
+          startedAt: "2026-12-11T15:00:00.000Z",
+          endedAt: null,
+          stoppable: true,
+        },
+      ],
     }
     class FakeHost {
       options: typeof host.options
@@ -171,7 +194,7 @@ describe("registerSessionStart", () => {
       ok: false,
       code: "invalid-operation",
     })
-    expect(await call("stop", "not-a-uuid")).toEqual({
+    expect(await call("stop", OWNER, "not-a-uuid")).toEqual({
       ok: false,
       code: "invalid-operation",
     })
@@ -212,7 +235,11 @@ describe("registerSessionStart", () => {
 
   it("stops sessions and pushes changes only to app windows", async () => {
     await call("set-enabled", OWNER, true)
-    expect(await call("stop", REQUEST)).toEqual({
+    expect(await call("stop", OTHER, REQUEST)).toEqual({
+      ok: false,
+      code: "account-mismatch",
+    })
+    expect(await call("stop", OWNER, REQUEST)).toEqual({
       ok: true,
       value: { stopped: true },
     })
@@ -230,5 +257,48 @@ describe("registerSessionStart", () => {
       ok: false,
       code: "unauthorized",
     })
+  })
+  it("shows the host's sessions only to the active, opted-in account", async () => {
+    await call("set-enabled", OWNER, true)
+    let reply = await call("status", OWNER)
+    expect(
+      (reply.value as { sessions: unknown[] }).sessions.map(
+        (session) => (session as { title: string }).title
+      )
+    ).toEqual(["Private title"])
+
+    activeUid = OTHER
+    reply = await call("status", OWNER)
+    expect(reply.value).toMatchObject({
+      enabled: false,
+      sessions: [],
+      inventory: null,
+    })
+    reply = await call("status", OTHER)
+    expect(reply.value).toMatchObject({ enabled: false, sessions: [] })
+  })
+
+  it("lets the linked account raise or lower the permission cap it allows", async () => {
+    expect(await call("set-permission-mode", OWNER, "bypass")).toEqual({
+      ok: false,
+      code: "account-mismatch",
+    })
+    await call("set-enabled", OWNER, true)
+    expect(host.options.permissionCap()).toBe("default")
+    expect(host.options.stateFile).toBe(join(dir, SESSION_START_STATE_FILE))
+    expect(await call("set-permission-mode", OWNER, "everything")).toEqual({
+      ok: false,
+      code: "invalid-operation",
+    })
+    const reply = await call("set-permission-mode", OWNER, "acceptEdits")
+    expect(reply.value).toMatchObject({ permissionMode: "acceptEdits" })
+    expect(host.options.permissionCap()).toBe("acceptEdits")
+    activeUid = OTHER
+    expect(host.options.permissionCap()).toBe("default")
+    activeUid = OWNER
+    // Turning session starts off drops the raised cap.
+    await call("set-enabled", OWNER, false)
+    await call("set-enabled", OWNER, true)
+    expect(host.options.permissionCap()).toBe("default")
   })
 })
