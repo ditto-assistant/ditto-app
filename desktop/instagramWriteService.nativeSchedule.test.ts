@@ -266,8 +266,9 @@ describe("Instagram-held scheduling (instagram_native_schedule)", () => {
     let release: (v: InstagramNativeScheduleResult) => void = () => {}
     const called = Promise.withResolvers<void>()
     const ctx = setup(
-      () =>
+      (input) =>
         new Promise<InstagramNativeScheduleResult>((resolve) => {
+          input.onBeforeConfigure?.()
           release = resolve
           called.resolve()
         })
@@ -279,6 +280,7 @@ describe("Instagram-held scheduling (instagram_native_schedule)", () => {
 
     await expect(pending).rejects.toMatchObject({ code: "cancelled" })
     expect(ctx.service.listScheduledPosts()).toHaveLength(0)
+    expect(ctx.service.getProposalStatus("p-signout").outcome).toBe("pending")
   })
 
   it("never evicts a post Instagram still holds, but treats a past one as history", () => {
@@ -309,6 +311,41 @@ describe("Instagram-held scheduling (instagram_native_schedule)", () => {
     expect(store.get("held-future")).not.toBeNull()
     store.upsert(rec("one-more", "scheduled", 30_000))
     expect(store.get("held-future")).not.toBeNull()
+  })
+
+  it("keeps every Instagram-held record when the store is full, and evicts ones with a malformed time", () => {
+    const store = new MemoryInstagramScheduleStore()
+    const now = Date.now()
+    const rec = (
+      id: string,
+      status: InstagramScheduledPostRecord["status"],
+      scheduledFor: string
+    ): InstagramScheduledPostRecord => ({
+      id,
+      proposalId: `p-${id}`,
+      status,
+      scheduledFor,
+      caption: id,
+      mediaFiles: [],
+      isCarousel: false,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+    })
+    const future = (i: number) =>
+      new Date(now + (i + 1) * 3_600_000).toISOString()
+    store.upsert(rec("broken", "scheduled_on_instagram", "not-a-date"))
+    store.upsert(rec("unsure", "uncertain", future(0)))
+    for (let i = 0; i < INSTAGRAM_MAX_SCHEDULED_ENTRIES - 2; i++) {
+      store.upsert(rec(`held-${i}`, "scheduled_on_instagram", future(i)))
+    }
+    store.upsert(rec("extra-held", "scheduled_on_instagram", future(300)))
+    expect(store.get("broken")).toBeNull()
+    store.upsert(rec("one-more", "scheduled_on_instagram", future(301)))
+    for (let i = 0; i < INSTAGRAM_MAX_SCHEDULED_ENTRIES - 2; i++) {
+      expect(store.get(`held-${i}`)).not.toBeNull()
+    }
+    expect(store.get("extra-held")).not.toBeNull()
+    expect(store.get("one-more")).not.toBeNull()
   })
 
   it("enables native scheduling only when main-process verification reports the flag", async () => {

@@ -1230,7 +1230,9 @@ export class InstagramWriteService {
           // Sign-out cleared the store mid-call; no local schedule remains.
           throw new InstagramWriteServiceError(
             "cancelled",
-            "Signing out of Ditto cancelled this schedule before it was saved."
+            "Signing out of Ditto cancelled this schedule before it was saved.",
+            // Instagram created nothing, so the proposal may be approved again.
+            true
           )
         }
         settle({ status: "scheduled" })
