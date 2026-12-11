@@ -318,4 +318,134 @@ describe("InstagramWriteApprovalCard", () => {
       ).toContain("publishes even if this computer is off")
     })
   })
+
+  it("auto-stages Ditto artifact carousel images without manual file picking and publishes on approve", async () => {
+    const stageArtifactMedia = vi.fn(async () => ({
+      ok: true as const,
+      files: [
+        {
+          filePath: "/tmp/staged/1-whats-new.png",
+          fileName: "whats-new-in-ditto.png",
+          mimeType: "image/png" as const,
+          sizeBytes: 4096,
+          altText: "What's new in Ditto",
+          artifactId: "831db2f5-d8a6-4d5f-bd20-71e269b59868",
+        },
+        {
+          filePath: "/tmp/staged/2-slide-2.png",
+          fileName: "slide-2.png",
+          mimeType: "image/png" as const,
+          sizeBytes: 5120,
+          altText: "Slide 2",
+          artifactId: "99999999-d8a6-4d5f-bd20-71e269b59868",
+        },
+      ],
+    }))
+    const adapter = makeAdapter({ stageArtifactMedia })
+    const proposal: InstagramWriteProposal = {
+      ok: true,
+      kind: "instagram_write_proposal",
+      status: "awaiting_confirmation",
+      executionTarget: "device_local",
+      neverAutoPost: true,
+      requiresExplicitApproval: true,
+      message: "",
+      spec: {
+        proposalId: "ig-card-auto-stage",
+        toolCallId: "tc-ig-auto-stage",
+        toolName: "instagram_create_post",
+        action: "create_post",
+        postKind: "carousel",
+        editable: true,
+        caption: "What's new in Ditto carousel",
+        mediaAttachments: [
+          {
+            name: "whats-new-in-ditto.png",
+            mimeType: "image/png",
+            artifactId: "831db2f5-d8a6-4d5f-bd20-71e269b59868",
+            agentId: "1797022063782",
+            artifactUri:
+              "ditto://artifact/1797022063782/831db2f5-d8a6-4d5f-bd20-71e269b59868",
+            altText: "What's new in Ditto",
+          },
+          {
+            name: "slide-2.png",
+            mimeType: "image/png",
+            artifactId: "99999999-d8a6-4d5f-bd20-71e269b59868",
+            agentId: "1797022063782",
+            altText: "Slide 2",
+          },
+        ],
+      },
+    }
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={proposal}
+        toolCallId="tc-ig-auto-stage"
+        executeOptions={{ adapter }}
+        apiBaseUrl="https://api.heyditto.ai"
+        getAuthToken={async () => "fake-firebase-token"}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => undefined,
+        }}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(stageArtifactMedia).toHaveBeenCalledWith({
+        apiBaseUrl: "https://api.heyditto.ai",
+        bearerToken: "fake-firebase-token",
+        items: [
+          {
+            agentId: "1797022063782",
+            artifactId: "831db2f5-d8a6-4d5f-bd20-71e269b59868",
+            name: "whats-new-in-ditto.png",
+            altText: "What's new in Ditto",
+          },
+          {
+            agentId: "1797022063782",
+            artifactId: "99999999-d8a6-4d5f-bd20-71e269b59868",
+            name: "slide-2.png",
+            altText: "Slide 2",
+          },
+        ],
+      })
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId("instagram-slides-list")).toBeTruthy()
+    })
+    expect(
+      screen.getByTestId("instagram-post-kind-badge").textContent
+    ).toContain("Carousel (2 images)")
+
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => {
+      expect(approveBtn.disabled).toBe(false)
+    })
+    fireEvent.click(approveBtn)
+
+    await waitFor(() => {
+      expect(adapter.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          proposalId: "ig-card-auto-stage",
+          action: "create_post",
+          mediaFiles: [
+            {
+              filePath: "/tmp/staged/1-whats-new.png",
+              altText: "What's new in Ditto",
+            },
+            {
+              filePath: "/tmp/staged/2-slide-2.png",
+              altText: "Slide 2",
+            },
+          ],
+        })
+      )
+    })
+  })
 })

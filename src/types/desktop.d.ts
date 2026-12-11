@@ -1731,6 +1731,22 @@ export interface DesktopInstagramPickedMediaFile {
   readonly fileName: string
   readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
   readonly sizeBytes: number
+  readonly altText?: string
+  readonly artifactId?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaItem {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+  readonly name?: string
+  readonly altText?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaRequest {
+  readonly apiBaseUrl: string
+  readonly bearerToken: string
+  readonly items: readonly DesktopInstagramStageArtifactMediaItem[]
 }
 
 export interface DittoDesktopInstagramWriteAPI {
@@ -1763,6 +1779,12 @@ export interface DittoDesktopInstagramWriteAPI {
     | { ok: false; code: string; message?: string }
   >
   pickMediaFiles?(): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
+  stageArtifactMedia?(
+    request: DesktopInstagramStageArtifactMediaRequest
+  ): Promise<
     | { ok: true; files: DesktopInstagramPickedMediaFile[] }
     | { ok: false; code: string; message?: string }
   >

@@ -152,6 +152,11 @@ export interface InstagramCdpDriverOptions {
   readonly now?: () => number
 }
 
+export function isPendingInstagramNavigationUrl(rawUrl?: string): boolean {
+  const trimmed = (rawUrl ?? "").trim().toLowerCase()
+  return trimmed === "" || trimmed === "about:blank"
+}
+
 export function assertAllowedInstagramWebUrl(rawUrl: string): URL {
   let parsed: URL
   try {
@@ -161,9 +166,10 @@ export function assertAllowedInstagramWebUrl(rawUrl: string): URL {
   }
   const host = parsed.hostname.toLowerCase()
   if (parsed.protocol !== "https:" || !ALLOWED_INSTAGRAM_HOSTS.has(host)) {
+    const hostLabel = host || parsed.protocol.replace(/:$/, "") || "(empty)"
     throw new InstagramCdpError(
       "disallowed_host",
-      `Refused non-Instagram host: ${host}`
+      `Refused non-Instagram host: ${hostLabel}`
     )
   }
   const lowerPath = parsed.pathname.toLowerCase()
@@ -356,11 +362,12 @@ const OPEN_CREATE_TRIGGER_EXPRESSION = `(() => {
 
 /**
  * If Instagram shows a Create submenu ("Post", "Live video", "Ad"), clicks the
- * "Post" item. Also checks whether the file input dialog is already open.
+ * "Post" item. Prefer a file input inside an open dialog so hidden page-level
+ * inputs outside the modal cannot short-circuit opening the Create Post dialog.
  */
 const ENSURE_POST_MODAL_EXPRESSION = `(() => {
-  const input = document.querySelector('div[role="dialog"] input[type="file"], input[type="file"][accept*="image"]');
-  if (input) return "input_ready";
+  const dialogInput = document.querySelector('div[role="dialog"] input[type="file"]');
+  if (dialogInput) return "input_ready";
   const items = Array.from(
     document.querySelectorAll('[role="menuitem"], [role="button"], button, a, span')
   );
@@ -371,6 +378,9 @@ const ENSURE_POST_MODAL_EXPRESSION = `(() => {
       clickable.click();
       return "clicked_post_submenu";
     }
+  }
+  if (document.querySelector('div[role="dialog"]') && document.querySelector('input[type="file"][accept*="image"]')) {
+    return "input_ready";
   }
   return "waiting";
 })()`
@@ -464,8 +474,11 @@ const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
   const text = (dialog.textContent || "").toLowerCase();
   if (
     text.includes("your post has been shared") ||
+    text.includes("your photo has been shared") ||
+    text.includes("your post was shared") ||
     text.includes("post shared") ||
-    text.includes("your reel has been shared")
+    text.includes("your reel has been shared") ||
+    text.includes("reel shared")
   ) {
     const link = dialog.querySelector('a[href*="/p/"], a[href*="/reel/"]');
     const href = link ? new URL(link.getAttribute("href") || "", window.location.origin).toString() : "";
@@ -473,6 +486,8 @@ const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
   }
   if (
     text.includes("post could not be shared") ||
+    text.includes("couldn't be shared") ||
+    text.includes("can't be posted") ||
     text.includes("something went wrong") ||
     text.includes("try again later")
   ) {
@@ -789,11 +804,16 @@ export class InstagramCdpDriver {
     await session.send("DOM.enable").catch(() => undefined)
 
     // Ensure we are on an allowed instagram.com page and not on signup.
+    // A brand-new tab from Target.createTarget can still sit at about:blank
+    // before the navigation commits; treat blank/empty URLs as not loaded yet
+    // and fall through to loading INSTAGRAM_HOME_URL while refusing every real
+    // non-Instagram host.
     let probe: Partial<InstagramSessionProbe> | undefined =
-      await session.evaluate<Partial<InstagramSessionProbe>>(
-        PROBE_SESSION_EXPRESSION
-      )
-    if (probe?.currentUrl) {
+      await evaluateSessionProbeDuringNavigation(session)
+    if (
+      probe?.currentUrl &&
+      !isPendingInstagramNavigationUrl(probe.currentUrl)
+    ) {
       assertAllowedInstagramWebUrl(probe.currentUrl)
     }
     if (!probe?.signedIn) {
@@ -810,9 +830,21 @@ export class InstagramCdpDriver {
       while (this.now() < probeDeadline) {
         throwIfAborted(input.signal)
         probe = await evaluateSessionProbeDuringNavigation(session)
+        if (
+          probe?.currentUrl &&
+          !isPendingInstagramNavigationUrl(probe.currentUrl)
+        ) {
+          assertAllowedInstagramWebUrl(probe.currentUrl)
+        }
         if (probe?.signedIn || probe?.onLoginOrChallenge) break
         await sleepAbortable(this.pollIntervalMs, input.signal)
       }
+    }
+    if (
+      probe?.currentUrl &&
+      !isPendingInstagramNavigationUrl(probe.currentUrl)
+    ) {
+      assertAllowedInstagramWebUrl(probe.currentUrl)
     }
     if (!probe?.signedIn || probe?.onLoginOrChallenge) {
       throw new InstagramCdpError(
@@ -847,6 +879,12 @@ export class InstagramCdpDriver {
         while (this.now() < usernameDeadline) {
           throwIfAborted(input.signal)
           probe = await evaluateSessionProbeDuringNavigation(session)
+          if (
+            probe?.currentUrl &&
+            !isPendingInstagramNavigationUrl(probe.currentUrl)
+          ) {
+            assertAllowedInstagramWebUrl(probe.currentUrl)
+          }
           if (probe?.onLoginOrChallenge) {
             throw new InstagramCdpError(
               "session_expired",
@@ -1048,14 +1086,16 @@ export class InstagramCdpDriver {
           "Could not inspect Instagram's upload dialog DOM."
         )
       }
-      const query = await session.send<{ nodeId?: number }>(
-        "DOM.querySelector",
-        {
+      let query = await session.send<{ nodeId?: number }>("DOM.querySelector", {
+        nodeId: rootNodeId,
+        selector: 'div[role="dialog"] input[type="file"]',
+      })
+      if (typeof query?.nodeId !== "number" || query.nodeId <= 0) {
+        query = await session.send<{ nodeId?: number }>("DOM.querySelector", {
           nodeId: rootNodeId,
-          selector:
-            'div[role="dialog"] input[type="file"], input[type="file"][accept*="image"]',
-        }
-      )
+          selector: 'input[type="file"][accept*="image"]',
+        })
+      }
       const fileNodeId = query?.nodeId
       if (typeof fileNodeId !== "number" || fileNodeId <= 0) {
         throw new InstagramCdpError(
@@ -1073,9 +1113,15 @@ export class InstagramCdpDriver {
       await sleepAbortable(this.pollIntervalMs, input.signal)
       await this.waitAndClickDialogButton(session, "Next", input.signal)
 
-      // 4. Focus caption box and insert caption via Input.insertText
+      // 4. Focus caption box and insert caption via Input.insertText.
+      // If Instagram's Crop -> Filters transition took longer than one poll
+      // interval and swallowed the second "Next" click, advance "Next" up to
+      // two extra times while waiting for the caption editor to appear.
       const captionDeadline = this.now() + this.stepTimeoutMs
+      const nextExpr = buildClickDialogButtonExpression("Next")
       let captionFocused = false
+      let captionPolls = 0
+      let extraNextClicks = 0
       while (this.now() < captionDeadline) {
         throwIfAborted(input.signal)
         const focusRes = await session.evaluate<string>(
@@ -1084,6 +1130,17 @@ export class InstagramCdpDriver {
         if (focusRes === "focused") {
           captionFocused = true
           break
+        }
+        captionPolls += 1
+        if (
+          focusRes === "not_found" &&
+          captionPolls % 2 === 0 &&
+          extraNextClicks < 2
+        ) {
+          const nextRes = await session.evaluate<string>(nextExpr)
+          if (nextRes === "clicked") {
+            extraNextClicks += 1
+          }
         }
         await sleepAbortable(this.pollIntervalMs, input.signal)
       }

@@ -4,6 +4,7 @@ import {
   type InstagramWriteBridgeAdapter,
   type InstagramWriteProposal,
   isSafeInstagramWebUrl,
+  parseDittoArtifactUri,
   parseInstagramWriteProposal,
 } from "./instagramWriteClient"
 
@@ -185,5 +186,68 @@ describe("instagramWriteClient", () => {
         { adapter }
       )
     ).rejects.toMatchObject({ code: "approval_required" })
+  })
+
+  it("parses ditto://artifact URIs, rejects external URLs, and accepts 2 or 10 carousel slides while refusing 11", async () => {
+    expect(
+      parseDittoArtifactUri(
+        "ditto://artifact/1797022063782/831db2f5-d8a6-4d5f-bd20-71e269b59868"
+      )
+    ).toEqual({
+      agentId: "1797022063782",
+      artifactId: "831db2f5-d8a6-4d5f-bd20-71e269b59868",
+    })
+    expect(parseDittoArtifactUri("https://evil.example/a.png")).toBeNull()
+    expect(parseDittoArtifactUri("about:blank")).toBeNull()
+
+    const adapter = makeConnectedAdapter()
+    const makeProposal = (id: string): InstagramWriteProposal => ({
+      ok: true,
+      kind: "instagram_write_proposal",
+      status: "awaiting_confirmation",
+      executionTarget: "device_local",
+      neverAutoPost: true,
+      requiresExplicitApproval: true,
+      message: "",
+      spec: {
+        proposalId: id,
+        toolName: "instagram_create_post",
+        action: "create_post",
+        postKind: "carousel",
+        editable: true,
+        caption: "Carousel boundaries",
+      },
+    })
+    const makeSlides = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        filePath: `/tmp/slide-${i + 1}.png`,
+        fileName: `slide-${i + 1}.png`,
+        mimeType: "image/png" as const,
+        sizeBytes: 2048,
+      }))
+
+    const r2 = await executeInstagramWriteAction(
+      makeProposal("ig-car-2"),
+      { approvedByUserClick: true, mediaSlides: makeSlides(2) },
+      { adapter }
+    )
+    expect(r2.isCarousel).toBe(true)
+    expect(r2.mediaCount).toBe(2)
+
+    const r10 = await executeInstagramWriteAction(
+      makeProposal("ig-car-10"),
+      { approvedByUserClick: true, mediaSlides: makeSlides(10) },
+      { adapter }
+    )
+    expect(r10.isCarousel).toBe(true)
+    expect(r10.mediaCount).toBe(10)
+
+    await expect(
+      executeInstagramWriteAction(
+        makeProposal("ig-car-11"),
+        { approvedByUserClick: true, mediaSlides: makeSlides(11) },
+        { adapter }
+      )
+    ).rejects.toMatchObject({ code: "invalid_draft" })
   })
 })
