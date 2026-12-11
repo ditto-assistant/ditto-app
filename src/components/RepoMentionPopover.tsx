@@ -20,7 +20,7 @@ import AppIcon from "@/components/apps/AppIcon"
 import AgentAvatar from "@/components/shell/AgentAvatar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import {
   computeMentionPopoverPosition,
   type RectLike,
@@ -45,7 +45,7 @@ export interface MentionOption {
   token: string
   agent?: ChatAgent
   iconUrl?: string
-  iconKind?: "github" | "google"
+  iconKind?: "github" | "google" | "x"
   displayLabel?: string
   private?: boolean
   trailing?: string
@@ -426,6 +426,8 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                       fallback={
                         item.iconKind === "google" ? (
                           <SiGoogle class="h-6 w-6" aria-hidden="true" />
+                        ) : item.iconKind === "x" ? (
+                          <SiTwitter class="h-6 w-6" aria-hidden="true" />
                         ) : (
                           <SiGithub class="h-6 w-6" aria-hidden="true" />
                         )

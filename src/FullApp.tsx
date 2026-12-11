@@ -88,6 +88,9 @@ const DesktopMusicController = lazy(
 const DesktopObsidianController = lazy(
   () => import("@/desktop/DesktopObsidianController")
 )
+const XLocalChatAccountsController = lazy(
+  () => import("@/desktop/XLocalChatAccountsController")
+)
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
@@ -815,6 +818,11 @@ const FullApp = () => {
                               <Show when={window.dittoDesktop?.computerLive}>
                                 <Loading fallback={null}>
                                   <DesktopComputerController />
+                                </Loading>
+                              </Show>
+                              <Show when={window.dittoDesktop?.xLocalAuth}>
+                                <Loading fallback={null}>
+                                  <XLocalChatAccountsController />
                                 </Loading>
                               </Show>
                               <Show

@@ -349,6 +349,8 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
+import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
+import { localXMentionOptions } from "@/lib/localXMentionOption"
 import {
   mentionAllowedByPolicy,
   mentionPolicyTarget,
@@ -3284,9 +3286,15 @@ export default function SendMessage(props: SendMessageProps) {
           token: appMentionToken(app.id),
         },
       }))
+    // X connected in this Ditto Desktop (device-only session). The store is
+    // empty unless x_local_connected_accounts is on (XLocalChatAccountsController).
+    const localXApp = localXMentionOptions(
+      xLocalChatAccounts(authUser()?.uid),
+      t
+    )
     const apps = mergeAppMentionOptions(
       nativeOwnedApps,
-      [...githubApp, ...googleWorkspaceApp],
+      [...githubApp, ...googleWorkspaceApp, ...localXApp],
       connectedApps
     )
     // React to successful cache revisions without reading Solid Query's data

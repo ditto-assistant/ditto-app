@@ -237,6 +237,13 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Chat sees X accounts connected in Ditto Desktop's device-only x.com session:
+// the composer's @ Apps list offers X, and each chat turn reports the
+// account's public metadata (id, @handle, name) so list_connected_accounts
+// lists it. Cookies never leave the device. Requires x_local_auth. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_CONNECTED_ACCOUNTS = "x_local_connected_accounts"
+
 // Device-only local instagram.com browser session inside Ditto Desktop's
 // dedicated Chrome profile (DITTO-3681). Credentials and cookies stay strictly
 // inside the local Chrome profile and never touch Ditto cloud. Ships OFF
