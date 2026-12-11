@@ -730,3 +730,31 @@
     animation: none !important;
   }
 }
+
+/* Header title pill: Pixel as the active agent's face (variant="badge").
+   It stays out of the feed; a turn's emote pops it just below the pill. */
+.pixel-companion-badge {
+  --px-badge: 34px;
+  position: relative;
+  width: var(--px-badge);
+  height: var(--px-badge);
+  pointer-events: none;
+  z-index: 2;
+}
+
+@media (min-width: 1024px) {
+  .pixel-companion-badge {
+    --px-badge: 36px;
+  }
+}
+
+.pixel-companion-badge .pixel-companion-rig {
+  top: 50%;
+  translate: 0 -50%;
+  transform-origin: 50% 35%;
+  transition: transform 0.25s ease;
+}
+
+.pixel-companion-badge .pixel-companion-host {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, #5ce1e6 40%, transparent));
+}
