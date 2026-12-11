@@ -701,8 +701,10 @@ export function ThreadProvider(props: {
       // here. Only the resolver knows where an id came from, so a selection
       // without an origin (a link, a row, a deep link to another space's
       // chat) and one resolved in this space still say why.
-      if (origin?.id === unreadable.id && origin.kgID !== activeKgID()) return
+      // Either way the chat was handled here, so the socket's refusal of its
+      // topic must not add a generic notice of its own.
       noteUnreadableThreadReported(unreadable.id)
+      if (origin?.id === unreadable.id && origin.kgID !== activeKgID()) return
       notifyError(unreadable.error, t, {
         operation: t(msg("Couldn't open that chat")),
         where: "Chat",

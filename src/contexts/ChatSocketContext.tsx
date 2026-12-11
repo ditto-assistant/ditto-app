@@ -650,6 +650,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   // Refused chat topics waiting out THREAD_REFUSAL_GRACE_MS.
   const refusalTimers = new Set<ReturnType<typeof setTimeout>>()
+  // A pending refusal belongs to the connection (and account) that got it.
+  function clearRefusalTimers() {
+    for (const timer of refusalTimers) clearTimeout(timer)
+    refusalTimers.clear()
+  }
 
   // Surface a server `error` frame. The copy comes from the frame's code and
   // status via the shared classifier, never its `error` text, which older
@@ -672,6 +677,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeEvents = null
     disposeCapabilities?.()
     disposeCapabilities = null
+    clearRefusalTimers()
     setCapabilities([])
     publishChatSocketCapabilities([])
     setNeedsReconnectCatchup(false)
@@ -1313,8 +1319,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
-    for (const timer of refusalTimers) clearTimeout(timer)
-    refusalTimers.clear()
+    clearRefusalTimers()
     connectorInvalidations.dispose()
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
