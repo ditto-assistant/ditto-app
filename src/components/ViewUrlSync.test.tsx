@@ -15,7 +15,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import type { BeforeLeaveEventArgs } from "@solidjs/router"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
-import ViewUrlSync from "./ViewUrlSync"
+import ViewUrlSync, { preAuthPageView } from "./ViewUrlSync"
 import {
   cardSurfaceView,
   showCards,
@@ -217,6 +217,73 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
     expect(mainSurface()).toBe("chat")
     expect(window.__dittoInitialViewHydrated).toBe(true)
+  })
+
+  // DITTO-3825: the shell paints before the saved sign-in is restored. A page
+  // link must not show Main Ditto in that window.
+  it.each([
+    ["/settings/workflows", "settings"],
+    ["/files", "files"],
+    ["/files/memories", "files"],
+  ] as const)(
+    "shows %s before sign-in is restored instead of the chat",
+    (path, surface) => {
+      const original = window.location.pathname + window.location.search
+      window.history.replaceState(null, "", path)
+      try {
+        setPathname(path)
+        flush()
+        setSearch("")
+        flush()
+        setMainSurface("chat")
+        flush()
+        setAuthPending(true)
+        flush()
+        render(() => <ViewUrlSync />)
+        flush()
+        expect(mainSurface()).toBe(surface)
+        if (path === "/settings/workflows")
+          expect(settingsSurfaceTab()).toBe("workflows")
+        expect(navigate).not.toHaveBeenCalled()
+        expect(window.__dittoInitialViewHydrated).not.toBe(true)
+        setAuthPending(false)
+        flush()
+        expect(mainSurface()).toBe(surface)
+        expect(window.__dittoInitialViewHydrated).toBe(true)
+      } finally {
+        window.history.replaceState(null, "", original)
+      }
+    }
+  )
+
+  it("leaves chat links on the chat while sign-in is restored", () => {
+    const original = window.location.pathname + window.location.search
+    window.history.replaceState(null, "", "/chat/research-main")
+    try {
+      setMainSurface("chat")
+      flush()
+      setAuthPending(true)
+      flush()
+      render(() => <ViewUrlSync />)
+      flush()
+      expect(mainSurface()).toBe("chat")
+      expect(threadId()).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", original)
+    }
+  })
+
+  it("only seeds plain page links before sign-in", () => {
+    expect(preAuthPageView("/settings/workflows", "")?.surface).toBe("settings")
+    expect(preAuthPageView("/files/memories", "")).not.toBeNull()
+    expect(preAuthPageView("/", "")).toBeNull()
+    expect(preAuthPageView("/chat", "")).toBeNull()
+    expect(preAuthPageView("/chat/abc", "")).toBeNull()
+    expect(preAuthPageView("/settings/apps/slack", "")).toBeNull()
+    expect(preAuthPageView("/messages/telegram", "")).toBeNull()
+    expect(preAuthPageView("/files", "?sidebar=open")).toBeNull()
+    expect(preAuthPageView("/files/memories/topic", "")).toBeNull()
+    expect(preAuthPageView("/not-a-page", "")).toBeNull()
   })
 
   it("does not turn later directory navigation into another launch, including remounts", () => {
