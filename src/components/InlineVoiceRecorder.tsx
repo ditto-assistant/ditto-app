@@ -70,6 +70,8 @@ interface InlineVoiceRecorderProps {
    * microphone, and transcribe it.
    */
   recoverRecordingId?: string
+  /** The recovery found nothing to open; later attempts are ordinary dictation. */
+  onRecoveryEnded?: () => void
   onCancel: () => void
 }
 
@@ -122,8 +124,14 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
         recoverId,
         props.initialText ?? ""
       )
-      if (disposed || finalText === null) return
-      deliverFinalText(finalText)
+      if (disposed) return
+      if (finalText !== null) {
+        deliverFinalText(finalText)
+      } else if (dictation.status() === "error") {
+        // Nothing recovered (gone or unreadable): the next attempt is a normal
+        // dictation, so the parent drives the composer live again.
+        props.onRecoveryEnded?.()
+      }
       return
     }
     track("compose", { action: "record_start", context: "voice_dictation" })
@@ -219,12 +227,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       action: "keep_low_confidence",
       context: "voice_dictation",
     })
-    notifyIfTruncated()
-    if (props.onDictationComplete) {
-      props.onDictationComplete(finalText)
-    } else {
-      props.onTranscribe(finalText)
-    }
+    deliverFinalText(finalText)
   }
 
   const handleAttachFallbackAudio = () => {

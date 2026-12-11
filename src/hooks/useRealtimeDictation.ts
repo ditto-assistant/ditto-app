@@ -798,7 +798,7 @@ export function useRealtimeDictation(
     const finalized = finalizeDictationTranscript(transcriptRef)
     emitLiveText(finalized.state)
     batchBaseTranscript = null
-    releaseSafekeeping()
+    // Released by the caller once the text lands (releaseRecording).
     setLowConfidence(false)
     setFallbackAudioFile(null)
     setFallbackNotice(null)

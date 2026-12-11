@@ -306,6 +306,7 @@ describe("InlineVoiceRecorder", () => {
   })
 
   it("starts the microphone on Try Again after a failed recovery", async () => {
+    const onRecoveryEnded = vi.fn()
     mockDictation.restore.mockResolvedValueOnce(null)
     dictationStatusSignal[1]("error")
     dictationErrorSignal[1]("That recording is no longer on this device.")
@@ -313,6 +314,7 @@ describe("InlineVoiceRecorder", () => {
       <InlineVoiceRecorder
         dictation
         recoverRecordingId="rec-gone"
+        onRecoveryEnded={onRecoveryEnded}
         onAttachAudio={vi.fn()}
         onTranscribe={vi.fn()}
         onLiveText={vi.fn()}
@@ -320,6 +322,7 @@ describe("InlineVoiceRecorder", () => {
       />
     ))
     await vi.waitFor(() => expect(mockDictation.restore).toHaveBeenCalled())
+    await vi.waitFor(() => expect(onRecoveryEnded).toHaveBeenCalledOnce())
     fireEvent.click(screen.getByLabelText("Try microphone again"))
     await vi.waitFor(() => expect(mockDictation.start).toHaveBeenCalled())
     expect(mockDictation.restore).toHaveBeenCalledTimes(1)
@@ -515,6 +518,7 @@ describe("InlineVoiceRecorder", () => {
     fireEvent.click(keep)
     expect(mockDictation.acceptTranscript).toHaveBeenCalledOnce()
     expect(onDictationComplete).toHaveBeenCalledWith("Kept transcript")
+    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
   })
 
   it("shows the low-confidence transcript when the composer is not receiving live text", async () => {

@@ -18,9 +18,9 @@ import type { Result } from "@/types/common"
 
 const SessionSchema = z.object({
   sessionId: z.string().min(1),
-  // An unreadable limit reads as 0, which the safekeeper treats as "cannot
-  // take our chunks" and so skips uploads; it never reads as "no limit".
-  chunkMaxBytes: z.number().int().positive().optional().catch(0),
+  // A missing or unreadable limit reads as 0, which the safekeeper treats as
+  // "cannot take our chunks" and so skips uploads; never as "no limit".
+  chunkMaxBytes: z.number().int().positive().catch(0),
 })
 
 export type DictationSession = z.infer<typeof SessionSchema>

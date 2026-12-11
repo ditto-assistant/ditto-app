@@ -174,7 +174,8 @@ try {
     .click()
   await passOnboardingIfShown(page).catch(() => false)
   await composer(page).waitFor({ timeout: 60_000 })
-  check((await localRecordings(page)) <= 0, "no saved recording before start")
+  const baseline = await localRecordings(page)
+  check(baseline === 0, `no saved recording before start (${baseline})`)
 
   await startDictation(page)
   say("recording for", recordMs, "ms")

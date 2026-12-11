@@ -11772,6 +11772,10 @@ export default function SendMessage(props: SendMessageProps) {
                       recoverRecordingId={
                         isLiveDictating() ? recoverRecordingId() : undefined
                       }
+                      onRecoveryEnded={() => {
+                        setDictationBaseText(composerText())
+                        setRecoverRecordingId(undefined)
+                      }}
                       initialText={
                         isLiveComposing() ? dictationBaseText() : undefined
                       }
