@@ -31,6 +31,7 @@ import {
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import {
   RecordingSafekeeper,
+  SAFEKEEP_MAX_SAMPLES,
   type UploadedSession,
 } from "@/lib/dictation/recordingSafekeeper"
 import { loadRecordingPcm } from "@/lib/dictation/recordingStore"
@@ -805,6 +806,7 @@ export function useRealtimeDictation(
     // back with a confirmed delete. Attaching it as audio calls
     // releaseRecording() first.
     if (statusRef === "post-recording") {
+      safekeeper?.releaseServerCopy()
       safekeeper = null
       uploadedSession = null
     } else {
@@ -856,7 +858,13 @@ export function useRealtimeDictation(
     setPermissionError(null)
     setTruncationWarning(null)
     setFallbackAudioFile(null)
+    setFallbackNotice(null)
     setRecordingTime(0)
+    // Nothing from an earlier recording may be shown as this one's.
+    waveformBuffer = []
+    peakLevelSinceLastTick = 0
+    setWaveformSamples([])
+    setLevelBars(EMPTY_BARS)
     updateTranscript(createDictationTranscript(baseText))
     updateStatus("finalizing")
 
@@ -869,7 +877,8 @@ export function useRealtimeDictation(
     }
     allPcmChunks = pcm
     allPcmSamples = pcm.reduce((sum, chunk) => sum + chunk.length, 0)
-    allPcmTruncated = false
+    // The device copy stops at its cap; a copy that reached it was cut off.
+    allPcmTruncated = allPcmSamples >= SAFEKEEP_MAX_SAMPLES
     setRecordingTime(Math.round(allPcmSamples / DICTATION_SAMPLE_RATE))
     safekeeper = RecordingSafekeeper.adopt(recordingId)
     uploadedSession = null
@@ -877,16 +886,18 @@ export function useRealtimeDictation(
     const wavFile = encodePcm16ChunksToWavFile(pcm, DICTATION_SAMPLE_RATE)
     setFallbackAudioFile(wavFile)
     setFallbackNotice(RECOVERED_NOTICE)
-    return runBatchTranscription(wavFile, seq, false)
+    return runBatchTranscription(wavFile, seq, allPcmTruncated)
   }
 
   onCleanup(() => {
     sessionSeq += 1
     stopRealtimeTransport()
     stopAudioCapture()
-    // Leaving mid-recording or with a failed transcript keeps the copy for
-    // recovery: write the tail, never delete.
+    // Leaving mid-recording or with a failed transcript keeps the device copy
+    // for recovery: write the tail, never delete it. Recovery re-sends from
+    // the device, so the server copy goes.
     void safekeeper?.finish()
+    safekeeper?.releaseServerCopy()
     safekeeper = null
   })
 

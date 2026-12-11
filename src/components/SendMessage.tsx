@@ -9593,6 +9593,9 @@ export default function SendMessage(props: SendMessageProps) {
     setRecoverRecordingId(recordingId)
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
+    if (composerScrollFollowEnabled()) {
+      composerScrollFollow.onDictationStart(textAreaRef)
+    }
   }
 
   // Cancel live dictation and any trailing wrap-up reveal cleanly if the active

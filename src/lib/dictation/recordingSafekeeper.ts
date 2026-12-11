@@ -244,6 +244,21 @@ export class RecordingSafekeeper {
     return { sessionId: this.sessionId, chunkCount: this.nextSeq }
   }
 
+  /**
+   * Keep the device copy for recovery but delete the server copy: recovery
+   * re-sends from the device, so a session nothing can reach again would only
+   * sit on the server until its TTL.
+   */
+  releaseServerCopy(): void {
+    this.uploadFailed = true
+    const deps = this.deps
+    void this.uploadChain.then(() => {
+      const id = this.sessionId
+      this.sessionId = null
+      return id ? deps.deleteSession(id) : undefined
+    })
+  }
+
   /** The recording's text reached the composer, or the person threw it away. */
   discard(): void {
     if (this.discarded) return

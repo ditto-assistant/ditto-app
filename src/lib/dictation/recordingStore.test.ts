@@ -7,6 +7,8 @@ import {
   deleteRecordingsForUser,
   getRecording,
   listRecordings,
+  LIVE_WINDOW_MS,
+  onRecordingsChanged,
   loadRecordingPcm,
   markReleased,
   markStopped,
@@ -73,16 +75,20 @@ describe("recordingStore", () => {
     await appendChunk(other!, 0, pcm(10, 1), T0)
 
     const list = await listRecordings("uid-a", { now: T0 + 60_000 })
-    expect(list.map((r) => r.id)).toEqual([newer, older])
-    expect(await listRecordings("", { now: T0 })).toEqual([])
+    expect(list.recordings.map((r) => r.id)).toEqual([newer, older])
+    expect((await listRecordings("", { now: T0 })).recordings).toEqual([])
   })
 
   it("hides a recording still being written in another tab", async () => {
     const id = await createRecording("uid-a", 16000, T0)
     await appendChunk(id!, 0, pcm(10, 1), T0)
-    expect(await listRecordings("uid-a", { now: T0 + 5_000 })).toEqual([])
+    const early = await listRecordings("uid-a", { now: T0 + 5_000 })
+    expect(early.recordings).toEqual([])
+    // It says when to look again, so a notice can offer it once quiet.
+    expect(early.recheckAt).toBe(T0 + LIVE_WINDOW_MS)
     const later = await listRecordings("uid-a", { now: T0 + 30_000 })
-    expect(later.map((r) => r.id)).toEqual([id])
+    expect(later.recordings.map((r) => r.id)).toEqual([id])
+    expect(later.recheckAt).toBeNull()
   })
 
   it("never offers back a released recording, even before its delete lands", async () => {
@@ -90,7 +96,9 @@ describe("recordingStore", () => {
     await appendChunk(id!, 0, pcm(10, 1), T0)
     await markStopped(id!)
     markReleased(id!)
-    expect(await listRecordings("uid-a", { now: T0 + 60_000 })).toEqual([])
+    expect(
+      (await listRecordings("uid-a", { now: T0 + 60_000 })).recordings
+    ).toEqual([])
   })
 
   it("deletes expired and empty recordings while listing", async () => {
@@ -98,10 +106,40 @@ describe("recordingStore", () => {
     await appendChunk(expired!, 0, pcm(10, 1), T0)
     const empty = await createRecording("uid-a", 16000, T0)
     const now = T0 + MAX_AGE_MS + 1
-    expect(await listRecordings("uid-a", { now })).toEqual([])
+    expect((await listRecordings("uid-a", { now })).recordings).toEqual([])
     expect(await getRecording(expired!)).toBeNull()
     expect(await getRecording(empty!)).toBeNull()
     expect(await loadRecordingPcm(expired!)).toBeNull()
+  })
+
+  it("keeps an empty recording that may still be starting, and drops a stopped empty one", async () => {
+    const starting = await createRecording("uid-a", 16000, T0)
+    const stoppedEmpty = await createRecording("uid-a", 16000, T0)
+    await markStopped(stoppedEmpty!)
+    const list = await listRecordings("uid-a", { now: T0 + 120_000 })
+    expect(list.recordings).toEqual([])
+    expect(await getRecording(starting!)).not.toBeNull()
+    expect(await getRecording(stoppedEmpty!)).toBeNull()
+  })
+
+  it("reports a chunk for a deleted recording as not saved", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await deleteRecording(id!)
+    expect(await appendChunk(id!, 0, pcm(10, 1), T0)).toBe(false)
+    expect(await loadRecordingPcm(id!)).toBeNull()
+  })
+
+  it("tells listeners when a recording is stopped or deleted", async () => {
+    let changes = 0
+    const stop = onRecordingsChanged(() => {
+      changes += 1
+    })
+    const id = await createRecording("uid-a", 16000, T0)
+    await markStopped(id!)
+    await deleteRecording(id!)
+    stop()
+    // markStopped, then deleteRecording (release and commit).
+    expect(changes).toBeGreaterThanOrEqual(2)
   })
 
   it("deleteRecording removes the record and its chunks", async () => {
@@ -131,7 +169,7 @@ describe("recordingStore", () => {
     resetRecordingStoreForTests()
     expect(await createRecording("uid-a", 16000, T0)).toBeNull()
     expect(await appendChunk("x", 0, pcm(1, 1))).toBe(false)
-    expect(await listRecordings("uid-a")).toEqual([])
+    expect((await listRecordings("uid-a")).recordings).toEqual([])
     expect(await loadRecordingPcm("x")).toBeNull()
   })
 })

@@ -903,6 +903,7 @@ describe("useRealtimeDictation", () => {
       pushed: number
       finished: number
       discarded: number
+      serverReleased: number
       session: { sessionId: string; chunkCount: number } | null
     }
 
@@ -913,6 +914,7 @@ describe("useRealtimeDictation", () => {
         pushed: 0,
         finished: 0,
         discarded: 0,
+        serverReleased: 0,
         session,
       }
       const keeper = {
@@ -925,6 +927,9 @@ describe("useRealtimeDictation", () => {
         uploadedSession: async () => state.session,
         discard: () => {
           state.discarded += 1
+        },
+        releaseServerCopy: () => {
+          state.serverReleased += 1
         },
         truncated: false,
         recordingId: "rec-1",
@@ -1006,6 +1011,28 @@ describe("useRealtimeDictation", () => {
       dispose()
       expect(state.finished).toBe(1)
       expect(state.discarded).toBe(0)
+      expect(state.serverReleased).toBe(1)
+    })
+
+    it("shows no waveform from an earlier recording while restoring", async () => {
+      const { keeper } = makeKeeper()
+      const { dictation } = await startWithKeeper(keeper)
+      emitMicFrame(0.5, 4800)
+      flush()
+      expect(dictation.waveformSamples().length).toBeGreaterThan(0)
+      let release!: (value: Int16Array[]) => void
+      mockLoadRecordingPcm.mockReturnValueOnce(
+        new Promise<Int16Array[]>((resolve) => {
+          release = resolve
+        })
+      )
+      const restoring = dictation.restore("rec-2")
+      flush()
+      expect(dictation.status()).toBe("finalizing")
+      expect(dictation.waveformSamples()).toEqual([])
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "ok" } })
+      release([new Int16Array(1600)])
+      expect(await restoring).toBe("ok")
     })
 
     it("discards the copy when recording is cancelled", async () => {
@@ -1026,6 +1053,8 @@ describe("useRealtimeDictation", () => {
       expect(dictation.status()).toBe("post-recording")
       dictation.cancel()
       expect(state.discarded).toBe(0)
+      // Recovery re-sends from the device, so the server copy goes.
+      expect(state.serverReleased).toBe(1)
     })
 
     it("releases the copy when the recording is attached as audio", async () => {

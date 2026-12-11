@@ -1,5 +1,5 @@
 import { AudioWaveform, X } from "lucide-solid"
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, useT } from "@/i18n"
@@ -7,6 +7,7 @@ import { DICTATION_SAMPLE_RATE } from "@/lib/dictation/pcmAudio"
 import {
   deleteRecording,
   listRecordings,
+  onRecordingsChanged,
   type StoredRecording,
 } from "@/lib/dictation/recordingStore"
 
@@ -36,17 +37,34 @@ export default function DictationRecoveryNotice(
   const confirm = useConfirmationDialog()
   const [recording, setRecording] = createSignal<StoredRecording | null>(null)
   let readSeq = 0
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined
 
   const refresh = (uid: string | undefined) => {
     const seq = ++readSeq
+    if (recheckTimer !== undefined) clearTimeout(recheckTimer)
+    recheckTimer = undefined
     if (!uid) {
       setRecording(null)
       return
     }
     void listRecordings(uid).then((list) => {
-      if (seq === readSeq) setRecording(list[0] ?? null)
+      if (seq !== readSeq) return
+      setRecording(list.recordings[0] ?? null)
+      // A recording left by a tab that just closed or reloaded looks live for
+      // a few seconds; look again once it is offerable.
+      if (list.recheckAt !== null) {
+        const delay = Math.max(250, list.recheckAt - Date.now() + 250)
+        recheckTimer = setTimeout(() => refresh(props.uid), delay)
+      }
     })
   }
+
+  // Another tab (or this one) stopped, recovered or deleted a recording.
+  onCleanup(onRecordingsChanged(() => refresh(props.uid)))
+  onCleanup(() => {
+    readSeq += 1
+    if (recheckTimer !== undefined) clearTimeout(recheckTimer)
+  })
 
   createEffect(
     () => [props.uid, props.refreshKey] as const,

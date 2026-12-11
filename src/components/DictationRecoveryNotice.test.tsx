@@ -1,4 +1,9 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitForElementToBeRemoved,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { StoredRecording } from "@/lib/dictation/recordingStore"
@@ -8,8 +13,9 @@ import DictationRecoveryNotice from "./DictationRecoveryNotice"
 // expects instead of polling a spy.
 let listCalls: {
   uid: string
-  answer: (list: StoredRecording[]) => void
+  answer: (list: StoredRecording[], recheckAt?: number | null) => void
 }[] = []
+let changeListener: (() => void) | undefined
 let listWaiters: (() => void)[] = []
 const deleted: string[] = []
 let deleteSignal = Promise.withResolvers<string>()
@@ -24,12 +30,24 @@ const nextListCall = async (index: number) => {
 
 vi.mock("@/lib/dictation/recordingStore", () => ({
   listRecordings: (uid: string) =>
-    new Promise<StoredRecording[]>((resolve) => {
-      listCalls.push({ uid, answer: resolve })
-      const waiters = listWaiters
-      listWaiters = []
-      for (const wake of waiters) wake()
-    }),
+    new Promise<{ recordings: StoredRecording[]; recheckAt: number | null }>(
+      (resolve) => {
+        listCalls.push({
+          uid,
+          answer: (recordings, recheckAt = null) =>
+            resolve({ recordings, recheckAt }),
+        })
+        const waiters = listWaiters
+        listWaiters = []
+        for (const wake of waiters) wake()
+      }
+    ),
+  onRecordingsChanged: (listener: () => void) => {
+    changeListener = listener
+    return () => {
+      if (changeListener === listener) changeListener = undefined
+    }
+  },
   deleteRecording: async (id: string) => {
     deleted.push(id)
     deleteSignal.resolve(id)
@@ -58,6 +76,7 @@ describe("DictationRecoveryNotice", () => {
   beforeEach(() => {
     listCalls = []
     listWaiters = []
+    changeListener = undefined
     deleted.length = 0
     deleteSignal = Promise.withResolvers<string>()
     confirmSignal = Promise.withResolvers<(ok: boolean) => void>()
@@ -135,5 +154,38 @@ describe("DictationRecoveryNotice", () => {
     expect(
       await screen.findByTestId("dictation-recovery-notice")
     ).toHaveTextContent("0:45")
+  })
+
+  it("refreshes when another tab stops or deletes a recording", async () => {
+    render(() => (
+      <DictationRecoveryNotice uid="uid-a" refreshKey={0} onRecover={vi.fn()} />
+    ))
+    ;(await nextListCall(0)).answer([saved("rec-1", 30)])
+    const notice = await screen.findByTestId("dictation-recovery-notice")
+    changeListener?.()
+    ;(await nextListCall(1)).answer([])
+    await waitForElementToBeRemoved(notice)
+  })
+
+  it("looks again when a just-left recording stops looking live", async () => {
+    vi.useFakeTimers()
+    try {
+      render(() => (
+        <DictationRecoveryNotice
+          uid="uid-a"
+          refreshKey={0}
+          onRecover={vi.fn()}
+        />
+      ))
+      ;(await nextListCall(0)).answer([], Date.now() + 5_000)
+      await vi.advanceTimersByTimeAsync(6_000)
+      ;(await nextListCall(1)).answer([saved("rec-left", 12)])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByTestId("dictation-recovery-notice")).toHaveTextContent(
+        "0:12"
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

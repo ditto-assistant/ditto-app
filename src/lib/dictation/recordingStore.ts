@@ -46,8 +46,56 @@ interface StoredChunk {
   pcm: ArrayBuffer
 }
 
-/** A recording whose last write landed this recently may be live in another tab. */
-const LIVE_WINDOW_MS = 15_000
+/**
+ * A "recording" whose last write landed this recently may still be live in
+ * another tab (chunks land every 3 s). Older ones were left by a tab that
+ * closed or crashed mid-recording.
+ */
+export const LIVE_WINDOW_MS = 10_000
+
+export interface RecordingList {
+  recordings: StoredRecording[]
+  /** When a recording hidden as live becomes offerable; null if none. */
+  recheckAt: number | null
+}
+
+const CHANNEL = "ditto-dictation-recordings"
+const listeners = new Set<() => void>()
+let channel: BroadcastChannel | null = null
+
+function notifyChanged(): void {
+  for (const listener of listeners) listener()
+  try {
+    channel?.postMessage("changed")
+  } catch {
+    // Other tabs still converge on their next read.
+  }
+}
+
+/**
+ * Called when recordings are stopped, released or deleted, in this tab or
+ * another one, so a notice offering one can refresh instead of going stale.
+ */
+export function onRecordingsChanged(listener: () => void): () => void {
+  listeners.add(listener)
+  if (!channel && typeof BroadcastChannel !== "undefined") {
+    try {
+      channel = new BroadcastChannel(CHANNEL)
+      channel.onmessage = () => {
+        for (const l of listeners) l()
+      }
+    } catch {
+      channel = null
+    }
+  }
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0 && channel) {
+      channel.close()
+      channel = null
+    }
+  }
+}
 
 let dbPromise: Promise<IDBDatabase> | null = null
 // Recordings released in this tab whose delete may not have committed yet;
@@ -57,6 +105,7 @@ const released = new Set<string>()
 /** Hide a recording from listRecordings now, ahead of its async delete. */
 export function markReleased(id: string): void {
   released.add(id)
+  notifyChanged()
 }
 
 function hasIndexedDB(): boolean {
@@ -179,11 +228,15 @@ export async function appendChunk(
 ): Promise<boolean> {
   if (!hasIndexedDB()) return false
   try {
-    await run<void>("readwrite", (recordings, chunks) => {
+    // False when the record is gone (released or deleted elsewhere): the
+    // chunk was not saved and the caller must not count on it.
+    return await run<boolean>("readwrite", (recordings, chunks, done) => {
+      done(false)
       const get = recordings.get(id)
       get.onsuccess = () => {
         const record = get.result as StoredRecording | undefined
         if (!record) return
+        done(true)
         const copy = pcm.slice().buffer
         chunks.put({ id, seq, pcm: copy } satisfies StoredChunk)
         recordings.put({
@@ -194,7 +247,6 @@ export async function appendChunk(
         } satisfies StoredRecording)
       }
     })
-    return true
   } catch (err) {
     console.warn("[dictation] could not save audio chunk locally", err)
     return false
@@ -211,6 +263,7 @@ export async function markStopped(id: string): Promise<void> {
         if (record) recordings.put({ ...record, state: "stopped" })
       }
     })
+    notifyChanged()
   } catch {
     // The copy is still recoverable as "recording".
   }
@@ -279,6 +332,7 @@ export async function deleteRecording(id: string): Promise<void> {
       recordings.delete(id)
       deleteChunks(chunks, id)
     })
+    notifyChanged()
   } catch (err) {
     console.warn("[dictation] could not delete local recording copy", err)
   }
@@ -291,45 +345,48 @@ export async function deleteRecording(id: string): Promise<void> {
 export async function listRecordings(
   uid: string,
   options: { now?: number; exclude?: ReadonlySet<string> } = {}
-): Promise<StoredRecording[]> {
-  if (!uid || !hasIndexedDB()) return []
+): Promise<RecordingList> {
+  const empty: RecordingList = { recordings: [], recheckAt: null }
+  if (!uid || !hasIndexedDB()) return empty
   const now = options.now ?? Date.now()
   try {
-    return await run<StoredRecording[]>(
-      "readwrite",
-      (recordings, chunks, done) => {
-        const req = recordings.index(BY_UID).getAll(uid)
-        req.onsuccess = () => {
-          const kept: StoredRecording[] = []
-          for (const record of req.result as StoredRecording[]) {
-            if (options.exclude?.has(record.id) || released.has(record.id)) {
-              continue
-            }
-            if (
-              record.state === "recording" &&
-              now - record.updatedAt < LIVE_WINDOW_MS
-            ) {
-              continue
-            }
-            const expired = now - record.updatedAt > MAX_AGE_MS
-            if (expired || record.samples === 0) {
-              // An empty record is a start that never captured audio; only
-              // drop it once it is clearly not a live session in another tab.
-              if (expired || now - record.updatedAt > 60_000) {
-                recordings.delete(record.id)
-                deleteChunks(chunks, record.id)
-              }
-              continue
-            }
-            kept.push(record)
+    return await run<RecordingList>("readwrite", (recordings, chunks, done) => {
+      done(empty)
+      const req = recordings.index(BY_UID).getAll(uid)
+      req.onsuccess = () => {
+        const kept: StoredRecording[] = []
+        let recheckAt: number | null = null
+        for (const record of req.result as StoredRecording[]) {
+          if (options.exclude?.has(record.id) || released.has(record.id)) {
+            continue
           }
-          kept.sort((a, b) => b.startedAt - a.startedAt)
-          done(kept)
+          const expired = now - record.updatedAt > MAX_AGE_MS
+          if (expired || (record.samples === 0 && record.state === "stopped")) {
+            // Expired, or a finished start that never captured audio.
+            recordings.delete(record.id)
+            deleteChunks(chunks, record.id)
+            continue
+          }
+          if (
+            record.state === "recording" &&
+            now - record.updatedAt < LIVE_WINDOW_MS
+          ) {
+            // Possibly live in another tab: look again once it goes quiet.
+            const at = record.updatedAt + LIVE_WINDOW_MS
+            recheckAt = recheckAt === null ? at : Math.min(recheckAt, at)
+            continue
+          }
+          // An empty "recording" stays (hidden) until it expires: a tab
+          // that has not produced its first chunk yet must keep its record.
+          if (record.samples === 0) continue
+          kept.push(record)
         }
+        kept.sort((a, b) => b.startedAt - a.startedAt)
+        done({ recordings: kept, recheckAt })
       }
-    )
+    })
   } catch {
-    return []
+    return empty
   }
 }
 
@@ -346,6 +403,7 @@ export async function deleteRecordingsForUser(uid: string): Promise<void> {
         }
       }
     })
+    notifyChanged()
   } catch {
     // Nothing else to do; records still expire after MAX_AGE_MS.
   }
