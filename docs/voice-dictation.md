@@ -13,6 +13,35 @@ chooses what happens next.
 | No words: an empty `text`, or the backend's `422 transcription_empty` | Returns `TranscriptionEmptyError`. The recorder keeps the audio and shows "No words were recognized. Your recording is saved…". It used to close with nothing inserted.                                                                                                                                                                                                                                                                                                                                                               |
 | `lowConfidence: true` (backend flag `voice_transcription_fallback`)   | Shows the text in the composer but does **not** send it. It keeps the audio, shows a warning and adds **Keep text**. Retrying replaces that text rather than appending it again, and keeping text from a truncated recording still shows the truncation warning. Choosing **Audio** sends the recording without the tentative text (`discardBatchText`), and the text preview is a polite live region. `useVoiceRecorder`, which never shows text before inserting it, keeps the audio and asks for a retry or the recording instead. |
 
+## The recording outlives every failure
+
+Dictation used to hold its audio only in memory, so a reload, a crash, leaving
+the page or a failed transcription could lose a long recording. Now every 3 s
+of captured 16 kHz PCM is also kept by `RecordingSafekeeper`
+(`src/lib/dictation/recordingSafekeeper.ts`):
+
+| Copy | Where | When it is written | When it is deleted |
+| --- | --- | --- | --- |
+| Device | IndexedDB `ditto-dictation-recordings` (`recordingStore.ts`), scoped to the signed-in uid | Always, while recording; the tail on stop or unmount | When the text reaches the composer, on Discard or Audio, on sign-out, or after 7 days |
+| Backend | A dictation session (`src/api/dictationSessions.ts`), behind the backend flag `dictation_audio_upload` | Each chunk as it is captured, retried twice | On the same events (best effort), or by the backend after 24 h |
+
+- A failed or low-confidence transcription keeps both copies. So does
+  unmounting the recorder mid-recording or after a failure.
+- When a recording is left behind, the composer shows **Unsent voice
+  recording … saved on this device** (`DictationRecoveryNotice`). **Recover**
+  re-opens it in the recorder and transcribes it, landing in the usual
+  post-recording state on failure. Discarding asks first.
+- With uploads on, stop() waits up to 10 s for the chunks to drain and then
+  transcribes the server session instead of uploading the WAV. A missing chunk
+  (`409 dictation_chunks_missing`), a failed session or a slow network falls
+  back to the WAV upload. The server copy is used only when the whole
+  recording needs transcribing (nothing was committed live).
+- If live text was already committed before a failure, a recovered recording
+  contains that audio too, so its transcript can repeat words already in the
+  composer. Repeating words is preferable to losing them.
+- Storage failures (private windows, quota, no IndexedDB) turn the copy off
+  silently. Recording itself never fails because of them.
+
 `TranscriptionEmptyError`, its copy and the low-confidence warning live in
 `src/lib/dictation/transcriptionErrors.ts`, so hooks whose tests mock
 `@/api/transcription` can still recognise the error.

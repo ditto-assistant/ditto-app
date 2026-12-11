@@ -31,6 +31,7 @@ import {
   clearPartialTranscript,
   renderDictationTranscript,
 } from "@/lib/dictation/transcriptMerge"
+import { useDictationSafekeeper } from "@/hooks/useDictationSafekeeper"
 import { useRealtimeDictation } from "@/hooks/useRealtimeDictation"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
 import { msg, T, useT } from "@/i18n"
@@ -64,6 +65,11 @@ interface InlineVoiceRecorderProps {
   sendDisabled?: boolean
   /** Live dictation cancel callback restoring pre-dictation composer text. */
   onRestoreText?: (text: string) => void
+  /**
+   * Open a recording an earlier visit left on this device instead of the
+   * microphone, and transcribe it.
+   */
+  recoverRecordingId?: string
   onCancel: () => void
 }
 
@@ -76,8 +82,10 @@ function formatTime(seconds: number): string {
 function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const t = useT()
   const { ensureAIDataConsent } = useAIDataConsent()
+  const createSafekeeper = useDictationSafekeeper()
   const dictation = useRealtimeDictation({
     onLiveText: (text) => props.onLiveText?.(text),
+    createSafekeeper,
   })
 
   const [pendingAction, setPendingAction] = createSignal<
@@ -99,6 +107,20 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       props.onCancel()
       return
     }
+    const recoverId = props.recoverRecordingId
+    if (recoverId) {
+      track("compose", {
+        action: "recover_recording",
+        context: "voice_dictation",
+      })
+      const finalText = await dictation.restore(
+        recoverId,
+        props.initialText ?? ""
+      )
+      if (disposed || finalText === null) return
+      deliverFinalText(finalText)
+      return
+    }
     track("compose", { action: "record_start", context: "voice_dictation" })
     await dictation.start(props.initialText ?? "")
   }
@@ -111,6 +133,15 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     const warning = dictation.truncationWarning()
     if (warning) {
       toast.info(warning)
+    }
+  }
+
+  function deliverFinalText(finalText: string) {
+    notifyIfTruncated()
+    if (props.onDictationComplete) {
+      props.onDictationComplete(finalText)
+    } else {
+      props.onTranscribe(finalText)
     }
   }
 
@@ -176,14 +207,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const handleRetryBatch = async () => {
     const finalText = await dictation.retryBatchTranscribe()
     if (disposed) return
-    if (finalText !== null) {
-      notifyIfTruncated()
-      if (props.onDictationComplete) {
-        props.onDictationComplete(finalText)
-      } else {
-        props.onTranscribe(finalText)
-      }
-    }
+    if (finalText !== null) deliverFinalText(finalText)
   }
 
   const handleKeepTranscript = () => {

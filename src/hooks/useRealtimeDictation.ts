@@ -1,5 +1,9 @@
 import { Accessor, createSignal, onCleanup } from "solid-js"
 import {
+  DictationChunksMissingError,
+  transcribeDictationSession,
+} from "@/api/dictationSessions"
+import {
   requestRealtimeTranscriptionToken,
   transcribeAudio,
 } from "@/api/transcription"
@@ -25,6 +29,11 @@ import {
   renderDictationTranscript,
 } from "@/lib/dictation/transcriptMerge"
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
+import {
+  RecordingSafekeeper,
+  type UploadedSession,
+} from "@/lib/dictation/recordingSafekeeper"
+import { loadRecordingPcm } from "@/lib/dictation/recordingStore"
 import {
   isTranscriptionEmptyError,
   LOW_CONFIDENCE_WARNING,
@@ -55,6 +64,14 @@ export interface UseRealtimeDictationOptions {
   commitTimeoutMs?: number
   maxFallbackSamples?: number
   maxPreSessionChunks?: number
+  /**
+   * Starts the copy of the audio that survives a reload or a failed
+   * transcription (IndexedDB, plus the backend session when uploads are on).
+   * Omitted in tests and surfaces that do not keep one.
+   */
+  createSafekeeper?: () => RecordingSafekeeper | null
+  /** How long stop() waits for uploads to drain before sending the WAV. */
+  uploadDrainTimeoutMs?: number
 }
 
 export interface UseRealtimeDictationReturn {
@@ -85,6 +102,11 @@ export interface UseRealtimeDictationReturn {
    */
   discardBatchText: () => string
   getFallbackAudioFile: () => File | null
+  /**
+   * Re-opens a recording a previous visit left on this device and transcribes
+   * it, landing in the same post-recording state a failed attempt would.
+   */
+  restore: (recordingId: string, baseText?: string) => Promise<string | null>
 }
 
 const MINI_BAR_COUNT = 5
@@ -94,6 +116,10 @@ const WAVEFORM_TICK_MS = 85
 const DEFAULT_COMMIT_TIMEOUT_MS = 1500
 const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 300 // 5 minutes at 16 kHz mono
 const DEFAULT_MAX_PRE_SESSION_CHUNKS = 64
+const DEFAULT_UPLOAD_DRAIN_TIMEOUT_MS = 10_000
+export const RECORDING_GONE_ERROR =
+  "That recording is no longer on this device."
+export const RECOVERED_NOTICE = "Recovered your unsent recording."
 const FALLBACK_TRUNCATION_WARNING =
   "Fallback recording exceeded its buffer; transcript covers only the beginning of the recording."
 
@@ -151,6 +177,31 @@ export function useRealtimeDictation(
   // Transcript before batch text was merged in, so a retry after a
   // low-confidence result replaces that text instead of appending it again.
   let batchBaseTranscript: DictationTranscriptState | null = null
+  // The safety copy of this recording (device and, when on, backend), and the
+  // backend session to transcribe instead of uploading the WAV.
+  let safekeeper: RecordingSafekeeper | null = null
+  let uploadedSession: UploadedSession | null = null
+
+  const releaseSafekeeping = () => {
+    safekeeper?.discard()
+    safekeeper = null
+    uploadedSession = null
+  }
+
+  // The session path transcribes the whole recording server-side; anything it
+  // cannot assemble falls back to the WAV the client holds.
+  const batchTranscribe = async (audioFile: File) => {
+    const session = uploadedSession
+    if (session) {
+      const result = await transcribeDictationSession(
+        session.sessionId,
+        session.chunkCount
+      )
+      if (!(result.err instanceof DictationChunksMissingError)) return result
+      uploadedSession = null
+    }
+    return transcribeAudio(audioFile)
+  }
 
   const updateStatus = (nextStatus: RealtimeDictationStatus) => {
     statusRef = nextStatus
@@ -295,6 +346,10 @@ export function useRealtimeDictation(
     uncommittedPcmTruncated = false
     commitTransportFailed = false
     batchBaseTranscript = null
+    // A copy from an earlier attempt in this recorder is either already
+    // released or deliberately kept for recovery; never delete it here.
+    safekeeper = null
+    uploadedSession = null
     setLowConfidence(false)
     setError(null)
     setPermissionError(null)
@@ -375,6 +430,8 @@ export function useRealtimeDictation(
       }
 
       const inputSampleRate = audioContext.sampleRate || DICTATION_SAMPLE_RATE
+      safekeeper = options.createSafekeeper?.() ?? null
+      const keeper = safekeeper
       processor.onaudioprocess = (event: AudioProcessingEvent) => {
         if (seq !== sessionSeq) return
         const channel = event.inputBuffer.getChannelData(0)
@@ -394,6 +451,8 @@ export function useRealtimeDictation(
           DICTATION_SAMPLE_RATE
         )
         const pcm16 = float32ToInt16Pcm(resampled)
+
+        keeper?.push(pcm16)
 
         const allPush = pushPcmBuffer(allPcmChunks, allPcmSamples, pcm16)
         allPcmSamples = allPush.samples
@@ -544,7 +603,7 @@ export function useRealtimeDictation(
     if (batchBaseTranscript === null) batchBaseTranscript = transcriptRef
     const base = batchBaseTranscript
 
-    const result = await transcribeAudio(audioFile)
+    const result = await batchTranscribe(audioFile)
     if (seq !== sessionSeq) return null
 
     if (result.err) {
@@ -579,6 +638,7 @@ export function useRealtimeDictation(
       return null
     }
     batchBaseTranscript = null
+    releaseSafekeeping()
     setFallbackAudioFile(null)
     setFallbackNotice(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
     setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
@@ -600,6 +660,9 @@ export function useRealtimeDictation(
     const seq = sessionSeq
     triggerHaptic(HapticPattern.Medium)
     stopAudioCapture()
+    const keeper = safekeeper
+    // Fire the tail write now; it is short and must not wait on the network.
+    const keeperFinished = keeper?.finish() ?? Promise.resolve()
 
     if (currentStatus === "streaming" && realtimeClientRef) {
       const client = realtimeClientRef
@@ -617,6 +680,7 @@ export function useRealtimeDictation(
       ) {
         const finalized = finalizeDictationTranscript(transcriptRef)
         emitLiveText(finalized.state)
+        releaseSafekeeping()
         setFallbackNotice(null)
         setTruncationWarning(null)
         setError(null)
@@ -649,6 +713,7 @@ export function useRealtimeDictation(
     if (chunksToTranscribe.length === 0) {
       const finalized = finalizeDictationTranscript(transcriptRef)
       emitLiveText(finalized.state)
+      releaseSafekeeping()
       setFallbackNotice(null)
       setTruncationWarning(null)
       setError(null)
@@ -661,6 +726,17 @@ export function useRealtimeDictation(
       DICTATION_SAMPLE_RATE
     )
     setFallbackAudioFile(wavFile)
+    await keeperFinished
+    if (seq !== sessionSeq) return null
+    // The backend session holds the whole recording, so it can stand in for
+    // the WAV only when the whole recording is what needs transcribing.
+    if (keeper && !hasCommitted) {
+      updateStatus("finalizing")
+      uploadedSession = await keeper.uploadedSession(
+        options.uploadDrainTimeoutMs ?? DEFAULT_UPLOAD_DRAIN_TIMEOUT_MS
+      )
+      if (seq !== sessionSeq) return null
+    }
     return runBatchTranscription(wavFile, seq, bufferTruncated)
   }
 
@@ -680,6 +756,7 @@ export function useRealtimeDictation(
     const finalized = finalizeDictationTranscript(transcriptRef)
     emitLiveText(finalized.state)
     batchBaseTranscript = null
+    releaseSafekeeping()
     setLowConfidence(false)
     setFallbackAudioFile(null)
     setFallbackNotice(null)
@@ -702,6 +779,9 @@ export function useRealtimeDictation(
     sessionSeq += 1
     stopRealtimeTransport()
     stopAudioCapture()
+    // Cancel is the person throwing the recording away (or attaching it as
+    // audio, which hands it to the composer): the safety copy goes too.
+    releaseSafekeeping()
     const original = baseTextRef
     allPcmChunks = []
     allPcmSamples = 0
@@ -726,10 +806,55 @@ export function useRealtimeDictation(
     return original
   }
 
+  const restore = async (
+    recordingId: string,
+    baseText = ""
+  ): Promise<string | null> => {
+    const seq = ++sessionSeq
+    stopRealtimeTransport()
+    stopAudioCapture()
+    baseTextRef = baseText
+    batchBaseTranscript = null
+    commitTransportFailed = false
+    uncommittedPcmChunks = []
+    uncommittedPcmSamples = 0
+    uncommittedPcmTruncated = false
+    setLowConfidence(false)
+    setError(null)
+    setPermissionError(null)
+    setTruncationWarning(null)
+    setFallbackAudioFile(null)
+    setRecordingTime(0)
+    updateTranscript(createDictationTranscript(baseText))
+    updateStatus("finalizing")
+
+    const pcm = await loadRecordingPcm(recordingId)
+    if (seq !== sessionSeq) return null
+    if (!pcm || pcm.length === 0) {
+      setError(RECORDING_GONE_ERROR)
+      updateStatus("error")
+      return null
+    }
+    allPcmChunks = pcm
+    allPcmSamples = pcm.reduce((sum, chunk) => sum + chunk.length, 0)
+    allPcmTruncated = false
+    setRecordingTime(Math.round(allPcmSamples / DICTATION_SAMPLE_RATE))
+    safekeeper = RecordingSafekeeper.adopt(recordingId)
+    uploadedSession = null
+    const wavFile = encodePcm16ChunksToWavFile(pcm, DICTATION_SAMPLE_RATE)
+    setFallbackAudioFile(wavFile)
+    setFallbackNotice(RECOVERED_NOTICE)
+    return runBatchTranscription(wavFile, seq, false)
+  }
+
   onCleanup(() => {
     sessionSeq += 1
     stopRealtimeTransport()
     stopAudioCapture()
+    // Leaving mid-recording or with a failed transcript keeps the copy for
+    // recovery: write the tail, never delete.
+    void safekeeper?.finish()
+    safekeeper = null
   })
 
   return {
@@ -753,6 +878,7 @@ export function useRealtimeDictation(
     acceptTranscript,
     discardBatchText,
     getFallbackAudioFile: fallbackAudioFile,
+    restore,
   }
 }
 

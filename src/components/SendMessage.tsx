@@ -186,6 +186,7 @@ import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
@@ -1239,6 +1240,11 @@ export default function SendMessage(props: SendMessageProps) {
     "audio" | "dictation"
   >("audio")
   const [dictationBaseText, setDictationBaseText] = createSignal("")
+  // A recording an earlier visit left on this device, re-opened by the
+  // recovery notice instead of the microphone.
+  const [recoverRecordingId, setRecoverRecordingId] = createSignal<
+    string | undefined
+  >(undefined)
   const [dictationScope, setDictationScope] = createSignal<string | null>(null)
   const isLiveDictating = () =>
     isVoiceRecording() && voiceRecordingIntent() === "dictation"
@@ -9570,11 +9576,23 @@ export default function SendMessage(props: SendMessageProps) {
     track("media", { action: "view", context: "dictation" })
     setDictationBaseText(composerText())
     setDictationScope(actionDraftScope())
+    setRecoverRecordingId(undefined)
     setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
     if (composerScrollFollowEnabled()) {
       composerScrollFollow.onDictationStart(textAreaRef)
     }
+  }
+
+  const recoverDictation = (recordingId: string) => {
+    if (isSimulator) return gate()
+    flushDictationWrapUp()
+    track("media", { action: "view", context: "dictation_recovery" })
+    setDictationBaseText(composerText())
+    setDictationScope(actionDraftScope())
+    setRecoverRecordingId(recordingId)
+    setVoiceRecordingIntent("dictation")
+    setIsVoiceRecording(true)
   }
 
   // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
@@ -11732,11 +11750,21 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 </>
 
+                <Show when={!isVoiceRecording()}>
+                  <DictationRecoveryNotice
+                    uid={authUser()?.uid}
+                    refreshKey={isVoiceRecording()}
+                    onRecover={recoverDictation}
+                  />
+                </Show>
                 <Show
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
                       dictation={voiceRecordingIntent() === "dictation"}
+                      recoverRecordingId={
+                        isLiveDictating() ? recoverRecordingId() : undefined
+                      }
                       initialText={
                         isLiveDictating() ? dictationBaseText() : undefined
                       }
@@ -11773,6 +11801,7 @@ export default function SendMessage(props: SendMessageProps) {
                       onCancel={() => {
                         cancelDictationWrapUp()
                         setDictationScope(null)
+                        setRecoverRecordingId(undefined)
                         setIsVoiceRecording(false)
                       }}
                     />

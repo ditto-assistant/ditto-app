@@ -60,6 +60,7 @@ let dictationBaseText = ""
 let dictationCommittedSegments: string[] = []
 let dictationWaveformSamples = [0, 0.25, 0.7, 0.4, 0.1]
 let capturedOnLiveText: ((text: string) => void) | undefined
+let capturedCreateSafekeeper: unknown
 
 const mockDictation = {
   status: () => dictationStatusSignal[0](),
@@ -88,17 +89,28 @@ const mockDictation = {
   acceptTranscript: vi.fn((): string | null => "Kept transcript"),
   discardBatchText: vi.fn((): string => "Draft before batch"),
   getFallbackAudioFile: vi.fn(() => mockWavFile),
+  restore: vi.fn(async (): Promise<string | null> => "Recovered words"),
 }
+
+const mockCreateSafekeeper = vi.fn(() => null)
 
 vi.mock("@/hooks/useVoiceRecorder", () => ({
   useVoiceRecorder: () => mockRecorder,
 }))
 
 vi.mock("@/hooks/useRealtimeDictation", () => ({
-  useRealtimeDictation: (opts?: { onLiveText?: (text: string) => void }) => {
+  useRealtimeDictation: (opts?: {
+    onLiveText?: (text: string) => void
+    createSafekeeper?: unknown
+  }) => {
     capturedOnLiveText = opts?.onLiveText
+    capturedCreateSafekeeper = opts?.createSafekeeper
     return mockDictation
   },
+}))
+
+vi.mock("@/hooks/useDictationSafekeeper", () => ({
+  useDictationSafekeeper: () => mockCreateSafekeeper,
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
@@ -227,6 +239,46 @@ describe("InlineVoiceRecorder", () => {
       expect(onDictationComplete).toHaveBeenCalledWith("Plan my afternoon")
     })
     expect(onAttachAudio).not.toHaveBeenCalled()
+  })
+
+  it("hands the recorder a safety-copy factory for every dictation", async () => {
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+    await vi.waitFor(() => expect(mockDictation.start).toHaveBeenCalled())
+    expect(capturedCreateSafekeeper).toBe(mockCreateSafekeeper)
+  })
+
+  it("re-opens a saved recording instead of the microphone and delivers its text", async () => {
+    const onDictationComplete = vi.fn()
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        initialText="Draft"
+        recoverRecordingId="rec-42"
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={onDictationComplete}
+        onCancel={vi.fn()}
+      />
+    ))
+    await vi.waitFor(() => {
+      expect(mockEnsureAIDataConsent).toHaveBeenCalledWith(
+        "voice_transcription"
+      )
+      expect(mockDictation.restore).toHaveBeenCalledWith("rec-42", "Draft")
+    })
+    expect(mockDictation.start).not.toHaveBeenCalled()
+    await vi.waitFor(() =>
+      expect(onDictationComplete).toHaveBeenCalledWith("Recovered words")
+    )
   })
 
   it("renders both Stop and Send Now buttons with scrolling waveform and sends immediately on Send Now", async () => {

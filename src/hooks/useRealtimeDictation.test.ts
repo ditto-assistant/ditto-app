@@ -6,7 +6,10 @@ import {
   NO_SPEECH_ERROR,
   TranscriptionEmptyError,
 } from "@/lib/dictation/transcriptionErrors"
+import type { RecordingSafekeeper } from "@/lib/dictation/recordingSafekeeper"
 import {
+  RECORDING_GONE_ERROR,
+  RECOVERED_NOTICE,
   useRealtimeDictation,
   type UseRealtimeDictationReturn,
 } from "./useRealtimeDictation"
@@ -19,6 +22,32 @@ vi.mock("@/api/transcription", () => ({
   requestRealtimeTranscriptionToken: (...args: unknown[]) =>
     mockRequestRealtimeToken(...args),
   transcribeAudio: (...args: unknown[]) => mockTranscribeAudio(...args),
+}))
+
+const mockTranscribeSession = vi.fn()
+const mockLoadRecordingPcm = vi.fn()
+const mockDeleteRecording = vi.fn()
+const mockMarkReleased = vi.fn()
+
+vi.mock("@/api/dictationSessions", () => {
+  class DictationChunksMissingError extends Error {}
+  return {
+    DictationChunksMissingError,
+    transcribeDictationSession: (...args: unknown[]) =>
+      mockTranscribeSession(...args),
+    createDictationSession: vi.fn(),
+    uploadDictationChunk: vi.fn(),
+    deleteDictationSession: vi.fn(),
+  }
+})
+
+vi.mock("@/lib/dictation/recordingStore", () => ({
+  loadRecordingPcm: (...args: unknown[]) => mockLoadRecordingPcm(...args),
+  deleteRecording: (...args: unknown[]) => mockDeleteRecording(...args),
+  markReleased: (...args: unknown[]) => mockMarkReleased(...args),
+  createRecording: vi.fn(),
+  appendChunk: vi.fn(),
+  markStopped: vi.fn(),
 }))
 
 vi.mock("@/lib/haptics", () => ({
@@ -867,5 +896,199 @@ describe("useRealtimeDictation", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe("safekeeping: the recording outlives failures", () => {
+    interface FakeKeeper {
+      pushed: number
+      finished: number
+      discarded: number
+      session: { sessionId: string; chunkCount: number } | null
+    }
+
+    const makeKeeper = (
+      session: FakeKeeper["session"] = null
+    ): { keeper: RecordingSafekeeper; state: FakeKeeper } => {
+      const state: FakeKeeper = {
+        pushed: 0,
+        finished: 0,
+        discarded: 0,
+        session,
+      }
+      const keeper = {
+        push: (pcm: Int16Array) => {
+          state.pushed += pcm.length
+        },
+        finish: async () => {
+          state.finished += 1
+        },
+        uploadedSession: async () => state.session,
+        discard: () => {
+          state.discarded += 1
+        },
+        recordingId: "rec-1",
+      } as unknown as RecordingSafekeeper
+      return { keeper, state }
+    }
+
+    const startWithKeeper = async (keeper: RecordingSafekeeper) => {
+      mockRequestRealtimeToken.mockResolvedValueOnce({
+        err: new Error("Realtime transcription unavailable"),
+      })
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({
+          onLiveText: () => {},
+          createSafekeeper: () => keeper,
+          uploadDrainTimeoutMs: 50,
+        })
+        dispose = rootDispose
+      })
+      let disposed = false
+      const disposeOnce = () => {
+        if (disposed) return
+        disposed = true
+        dispose()
+      }
+      onTestFinished(() => {
+        disposeOnce()
+        mockTranscribeAudio.mockReset()
+        mockTranscribeSession.mockReset()
+        mockLoadRecordingPcm.mockReset()
+      })
+      await dictation.start("Draft")
+      flush()
+      emitMicFrame(0.25, 480)
+      return { dictation, dispose: disposeOnce }
+    }
+
+    it("feeds every captured frame to the safety copy", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation } = await startWithKeeper(keeper)
+      emitMicFrame(0.25, 480)
+      expect(state.pushed).toBeGreaterThan(0)
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "done" } })
+      await dictation.stop()
+      expect(state.finished).toBe(1)
+    })
+
+    it("releases the copy once the text reaches the composer", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "all good" } })
+      const text = await dictation.stop()
+      expect(text).toBe("Draft all good")
+      expect(state.discarded).toBe(1)
+    })
+
+    it("keeps the copy when transcription fails, and when the recorder unmounts after", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation, dispose } = await startWithKeeper(keeper)
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new Error("Temporary server error"),
+      })
+      expect(await dictation.stop()).toBeNull()
+      flush()
+      expect(dictation.status()).toBe("post-recording")
+      dispose()
+      expect(state.discarded).toBe(0)
+    })
+
+    it("keeps the copy when the recorder unmounts mid-recording", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dispose } = await startWithKeeper(keeper)
+      dispose()
+      expect(state.finished).toBe(1)
+      expect(state.discarded).toBe(0)
+    })
+
+    it("discards the copy on cancel", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation } = await startWithKeeper(keeper)
+      dictation.cancel()
+      expect(state.discarded).toBe(1)
+    })
+
+    it("transcribes the uploaded session instead of re-sending the WAV", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeSession.mockResolvedValueOnce({
+        ok: { text: "from the server copy" },
+      })
+      const text = await dictation.stop()
+      expect(text).toBe("Draft from the server copy")
+      expect(mockTranscribeSession).toHaveBeenCalledWith("sess-9", 4)
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
+
+    it("falls back to the WAV when the server is missing chunks", async () => {
+      const { DictationChunksMissingError } =
+        await import("@/api/dictationSessions")
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeSession.mockResolvedValueOnce({
+        err: new DictationChunksMissingError(),
+      })
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "from wav" } })
+      const text = await dictation.stop()
+      expect(text).toBe("Draft from wav")
+      expect(mockTranscribeAudio).toHaveBeenCalledTimes(1)
+      expect(mockTranscribeAudio.mock.calls[0]?.[0]).toBeInstanceOf(File)
+    })
+
+    it("restores a recording left on the device and transcribes it", async () => {
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({ onLiveText: () => {} })
+        dispose = rootDispose
+      })
+      onTestFinished(() => {
+        dispose()
+        mockTranscribeAudio.mockReset()
+        mockLoadRecordingPcm.mockReset()
+      })
+      mockLoadRecordingPcm.mockResolvedValueOnce([
+        new Int16Array(16000).fill(800),
+        new Int16Array(8000).fill(800),
+      ])
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new Error("Temporary server error"),
+      })
+      expect(await dictation.restore("rec-7", "Draft")).toBeNull()
+      flush()
+      expect(mockLoadRecordingPcm).toHaveBeenCalledWith("rec-7")
+      expect(dictation.status()).toBe("post-recording")
+      expect(dictation.fallbackNotice()).toBe(RECOVERED_NOTICE)
+      const wav = dictation.getFallbackAudioFile()
+      expect(wav).toBeInstanceOf(File)
+      // 44-byte header + 24,000 samples of 16-bit PCM.
+      expect(wav?.size).toBe(44 + 24000 * 2)
+      expect(mockDeleteRecording).not.toHaveBeenCalled()
+
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "recovered" } })
+      expect(await dictation.retryBatchTranscribe()).toBe("Draft recovered")
+      expect(mockMarkReleased).toHaveBeenCalledWith("rec-7")
+    })
+
+    it("says so when the recording is gone", async () => {
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({ onLiveText: () => {} })
+        dispose = rootDispose
+      })
+      onTestFinished(() => {
+        dispose()
+        mockLoadRecordingPcm.mockReset()
+      })
+      mockLoadRecordingPcm.mockResolvedValueOnce(null)
+      expect(await dictation.restore("rec-missing")).toBeNull()
+      flush()
+      expect(dictation.status()).toBe("error")
+      expect(dictation.error()).toBe(RECORDING_GONE_ERROR)
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
   })
 })

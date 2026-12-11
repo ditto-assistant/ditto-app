@@ -1,0 +1,137 @@
+import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb"
+import { beforeEach, describe, expect, it } from "vitest"
+import {
+  appendChunk,
+  createRecording,
+  deleteRecording,
+  deleteRecordingsForUser,
+  getRecording,
+  listRecordings,
+  loadRecordingPcm,
+  markReleased,
+  markStopped,
+  MAX_AGE_MS,
+  resetRecordingStoreForTests,
+} from "./recordingStore"
+
+const T0 = 1_800_000_000_000
+
+const pcm = (length: number, value: number) =>
+  new Int16Array(length).fill(value)
+
+beforeEach(() => {
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    writable: true,
+    value: new IDBFactory(),
+  })
+  Object.defineProperty(globalThis, "IDBKeyRange", {
+    configurable: true,
+    writable: true,
+    value: FakeIDBKeyRange,
+  })
+  resetRecordingStoreForTests()
+})
+
+describe("recordingStore", () => {
+  it("keeps chunks in capture order with matching counters", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    expect(id).toBeTruthy()
+    // Written out of order, as concurrent writes may land.
+    expect(await appendChunk(id!, 1, pcm(3, 2), T0 + 1)).toBe(true)
+    expect(await appendChunk(id!, 0, pcm(2, 1), T0 + 2)).toBe(true)
+    await markStopped(id!)
+
+    const chunks = await loadRecordingPcm(id!)
+    expect(chunks?.map((c) => Array.from(c))).toEqual([
+      [1, 1],
+      [2, 2, 2],
+    ])
+    const record = await getRecording(id!)
+    expect(record).toMatchObject({
+      uid: "uid-a",
+      samples: 5,
+      chunks: 2,
+      state: "stopped",
+    })
+  })
+
+  it("stores a copy, not a view of a buffer the caller keeps writing", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    const buffer = pcm(4, 7)
+    await appendChunk(id!, 0, buffer.subarray(1, 3), T0)
+    buffer.fill(0)
+    expect(Array.from((await loadRecordingPcm(id!))![0]!)).toEqual([7, 7])
+  })
+
+  it("lists only the signed-in account's recordings, newest first", async () => {
+    const older = await createRecording("uid-a", 16000, T0)
+    await appendChunk(older!, 0, pcm(10, 1), T0)
+    const newer = await createRecording("uid-a", 16000, T0 + 1000)
+    await appendChunk(newer!, 0, pcm(10, 1), T0 + 1000)
+    const other = await createRecording("uid-b", 16000, T0)
+    await appendChunk(other!, 0, pcm(10, 1), T0)
+
+    const list = await listRecordings("uid-a", { now: T0 + 60_000 })
+    expect(list.map((r) => r.id)).toEqual([newer, older])
+    expect(await listRecordings("", { now: T0 })).toEqual([])
+  })
+
+  it("hides a recording still being written in another tab", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(10, 1), T0)
+    expect(await listRecordings("uid-a", { now: T0 + 5_000 })).toEqual([])
+    const later = await listRecordings("uid-a", { now: T0 + 30_000 })
+    expect(later.map((r) => r.id)).toEqual([id])
+  })
+
+  it("never offers back a released recording, even before its delete lands", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(10, 1), T0)
+    await markStopped(id!)
+    markReleased(id!)
+    expect(await listRecordings("uid-a", { now: T0 + 60_000 })).toEqual([])
+  })
+
+  it("deletes expired and empty recordings while listing", async () => {
+    const expired = await createRecording("uid-a", 16000, T0)
+    await appendChunk(expired!, 0, pcm(10, 1), T0)
+    const empty = await createRecording("uid-a", 16000, T0)
+    const now = T0 + MAX_AGE_MS + 1
+    expect(await listRecordings("uid-a", { now })).toEqual([])
+    expect(await getRecording(expired!)).toBeNull()
+    expect(await getRecording(empty!)).toBeNull()
+    expect(await loadRecordingPcm(expired!)).toBeNull()
+  })
+
+  it("deleteRecording removes the record and its chunks", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(10, 1), T0)
+    await deleteRecording(id!)
+    expect(await getRecording(id!)).toBeNull()
+    expect(await loadRecordingPcm(id!)).toBeNull()
+  })
+
+  it("sign-out removes every copy for that account only", async () => {
+    const a = await createRecording("uid-a", 16000, T0)
+    await appendChunk(a!, 0, pcm(10, 1), T0)
+    const b = await createRecording("uid-b", 16000, T0)
+    await appendChunk(b!, 0, pcm(10, 1), T0)
+    await deleteRecordingsForUser("uid-a")
+    expect(await getRecording(a!)).toBeNull()
+    expect(await loadRecordingPcm(b!)).toHaveLength(1)
+  })
+
+  it("degrades to no-ops without IndexedDB", async () => {
+    Object.defineProperty(globalThis, "indexedDB", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    })
+    resetRecordingStoreForTests()
+    expect(await createRecording("uid-a", 16000, T0)).toBeNull()
+    expect(await appendChunk("x", 0, pcm(1, 1))).toBe(false)
+    expect(await listRecordings("uid-a")).toEqual([])
+    expect(await loadRecordingPcm("x")).toBeNull()
+  })
+})

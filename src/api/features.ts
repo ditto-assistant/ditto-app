@@ -318,6 +318,11 @@ export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
 // (backend#1886). Ships OFF globally; fails closed while unresolved.
 export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
 
+// Upload dictation audio in chunks while recording, so the backend already
+// holds the recording when the person stops (backend dictation sessions, 24 h
+// retention). Ships OFF globally; the device-local copy does not need it.
+export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
