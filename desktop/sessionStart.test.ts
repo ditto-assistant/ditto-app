@@ -1,0 +1,234 @@
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
+const sent: { channel: string; payload: unknown }[] = []
+
+vi.mock("electron", () => ({
+  BrowserWindow: {
+    getAllWindows: () => [
+      {
+        isDestroyed: () => false,
+        webContents: {
+          app: true,
+          send: (channel: string, payload: unknown) =>
+            sent.push({ channel, payload }),
+        },
+      },
+      {
+        isDestroyed: () => false,
+        webContents: {
+          app: false,
+          send: () => {
+            throw new Error("sent to a non-app window")
+          },
+        },
+      },
+    ],
+  },
+  ipcMain: {
+    handle: vi.fn(
+      (channel: string, handler: (...args: unknown[]) => unknown) => {
+        ipcHandlers.set(channel, handler)
+      }
+    ),
+  },
+}))
+
+import {
+  registerSessionStart,
+  SESSION_START_CHANNEL,
+  SESSION_START_EVENT_CHANNEL,
+  SESSION_START_SETTINGS_FILE,
+  type SessionStartHostLike,
+  type SessionStartHostStatus,
+  SessionStartSettings,
+} from "./sessionStart"
+
+const OWNER = "owner_uid"
+const OTHER = "other_uid"
+const REQUEST = "11111111-1111-4111-8111-111111111111"
+
+describe("SessionStartSettings", () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "session-start-settings-"))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it("is off by default and per account, stored as a one-way hash", () => {
+    const settings = new SessionStartSettings(dir)
+    expect(settings.isEnabled(OWNER)).toBe(false)
+    settings.setEnabled(OWNER, true)
+    expect(settings.isEnabled(OWNER)).toBe(true)
+    expect(settings.isEnabled(OTHER)).toBe(false)
+    const raw = readFileSync(join(dir, SESSION_START_SETTINGS_FILE), "utf8")
+    expect(raw).not.toContain(OWNER)
+    expect(new SessionStartSettings(dir).isEnabled(OWNER)).toBe(true)
+    settings.setEnabled(OWNER, false)
+    expect(new SessionStartSettings(dir).isEnabled(OWNER)).toBe(false)
+  })
+
+  it("reads corrupt or symlinked state as off and refuses to write through a symlink", () => {
+    writeFileSync(join(dir, SESSION_START_SETTINGS_FILE), "{not json")
+    expect(new SessionStartSettings(dir).isEnabled(OWNER)).toBe(false)
+    rmSync(join(dir, SESSION_START_SETTINGS_FILE))
+    const target = join(dir, "elsewhere.json")
+    writeFileSync(target, JSON.stringify({ v: 1, accounts: [] }))
+    symlinkSync(target, join(dir, SESSION_START_SETTINGS_FILE))
+    const settings = new SessionStartSettings(dir)
+    expect(settings.isEnabled(OWNER)).toBe(false)
+    expect(() => settings.setEnabled(OWNER, true)).toThrow(/non-file/)
+  })
+})
+
+describe("registerSessionStart", () => {
+  let dir: string
+  let activeUid: string | null
+  let quitting: boolean
+  let hostStatus: SessionStartHostStatus
+  let host: SessionStartHostLike & {
+    options: { isEnabled(): boolean; onChange(): void; projects(): string[] }
+  }
+  let handle: ReturnType<typeof registerSessionStart>
+
+  const trusted = { trusted: true }
+  const call = (method: string, ...args: unknown[]) =>
+    ipcHandlers.get(SESSION_START_CHANNEL)!(
+      trusted,
+      method,
+      ...args
+    ) as Promise<{
+      ok: boolean
+      value?: unknown
+      code?: string
+    }>
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "session-start-ipc-"))
+    activeUid = OWNER
+    quitting = false
+    sent.length = 0
+    hostStatus = {
+      enabled: false,
+      cliAvailable: true,
+      cliVersion: "3.38.0",
+      inventoryState: "off",
+      inventory: null,
+      connected: true,
+      sessions: [],
+    }
+    class FakeHost {
+      options: typeof host.options
+      constructor(options: typeof host.options) {
+        this.options = options
+        // oxlint-disable-next-line typescript/no-this-alias -- the test reads the constructed host.
+        host = this as unknown as typeof host
+      }
+      status = vi.fn(() => ({
+        ...hostStatus,
+        enabled: this.options.isEnabled(),
+      }))
+      refresh = vi.fn(async () => {})
+      noteFocus = vi.fn(async () => {})
+      settingsChanged = vi.fn(async () => {})
+      stop = vi.fn((requestId: string) => requestId === REQUEST)
+      stopAll = vi.fn()
+      close = vi.fn()
+    }
+    handle = registerSessionStart({
+      trustedSender: (event) => (event as unknown) === trusted,
+      isQuitting: () => quitting,
+      isAppContents: (contents) =>
+        (contents as unknown as { app: boolean }).app,
+      logError: () => {},
+      userDataDir: () => dir,
+      activeUid: () => activeUid,
+      projects: () => ["/Users/me/code/app"],
+      loadHost: () => FakeHost as never,
+    })
+  })
+  afterEach(() => {
+    handle.shutdown()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("rejects untrusted senders and malformed calls", async () => {
+    const handler = ipcHandlers.get(SESSION_START_CHANNEL)!
+    expect(await handler({}, "status", OWNER)).toEqual({
+      ok: false,
+      code: "unauthorized",
+    })
+    expect(await call("status", 42)).toEqual({
+      ok: false,
+      code: "invalid-operation",
+    })
+    expect(await call("stop", "not-a-uuid")).toEqual({
+      ok: false,
+      code: "invalid-operation",
+    })
+    expect(await call("launch", OWNER)).toEqual({
+      ok: false,
+      code: "invalid-operation",
+    })
+  })
+
+  it("turns the opt-in on for the linked account only and tells the host", async () => {
+    let reply = await call("status", OWNER)
+    expect(reply.ok).toBe(true)
+    expect((reply.value as { enabled: boolean }).enabled).toBe(false)
+
+    expect(await call("set-enabled", OTHER, true)).toEqual({
+      ok: false,
+      code: "account-mismatch",
+    })
+
+    reply = await call("set-enabled", OWNER, true)
+    expect(reply.ok).toBe(true)
+    expect(host.settingsChanged).toHaveBeenCalledTimes(1)
+    expect(host.options.isEnabled()).toBe(true)
+    expect((reply.value as { enabled: boolean }).enabled).toBe(true)
+    expect(host.options.projects()).toEqual(["/Users/me/code/app"])
+
+    // Another active account does not inherit the answer.
+    activeUid = OTHER
+    expect(host.options.isEnabled()).toBe(false)
+    reply = await call("status", OWNER)
+    expect((reply.value as { enabled: boolean }).enabled).toBe(false)
+
+    // Quitting turns it off before anything else runs.
+    activeUid = OWNER
+    quitting = true
+    expect(host.options.isEnabled()).toBe(false)
+  })
+
+  it("stops sessions and pushes changes only to app windows", async () => {
+    await call("set-enabled", OWNER, true)
+    expect(await call("stop", REQUEST)).toEqual({
+      ok: true,
+      value: { stopped: true },
+    })
+    host.options.onChange()
+    expect(sent).toEqual([
+      { channel: SESSION_START_EVENT_CHANNEL, payload: { type: "changed" } },
+    ])
+    handle.stopAll()
+    expect(host.stopAll).toHaveBeenCalledTimes(1)
+    handle.noteFocus()
+    expect(host.noteFocus).toHaveBeenCalledTimes(1)
+    handle.shutdown()
+    expect(host.close).toHaveBeenCalledTimes(1)
+    expect(await call("status", OWNER)).toEqual({
+      ok: false,
+      code: "unauthorized",
+    })
+  })
+})

@@ -381,28 +381,23 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:local-event", listener)
     },
   },
-  // Ditto workflow coding jobs on this computer. Channel names repeat
-  // codingJobs.ts: preload must not import main code.
-  codingJobs: {
+  // "Let Ditto start coding sessions on this computer". Channel names repeat
+  // sessionStart.ts: preload must not import main code.
+  sessionStart: {
     status: (uid: string) =>
-      ipcRenderer.invoke("desktop:coding-jobs", "status", uid),
+      ipcRenderer.invoke("desktop:session-start", "status", uid),
     setEnabled: (uid: string, enabled: boolean) =>
-      ipcRenderer.invoke("desktop:coding-jobs", "set-enabled", uid, enabled),
-    link: (uid: string, token: string, apiBase: string) =>
-      ipcRenderer.invoke("desktop:coding-jobs", "link", uid, token, apiBase),
-    unlink: (uid?: string) =>
-      typeof uid === "string" && uid
-        ? ipcRenderer.invoke("desktop:coding-jobs", "unlink", uid)
-        : ipcRenderer.invoke("desktop:coding-jobs", "unlink"),
-    cancel: (id: string) =>
-      ipcRenderer.invoke("desktop:coding-jobs", "cancel", id),
-    job: (id: string) => ipcRenderer.invoke("desktop:coding-jobs", "job", id),
+      ipcRenderer.invoke("desktop:session-start", "set-enabled", uid, enabled),
+    refresh: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "refresh", uid),
+    stop: (requestId: string) =>
+      ipcRenderer.invoke("desktop:session-start", "stop", requestId),
     onEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)
-      ipcRenderer.on("desktop:coding-jobs-event", listener)
+      ipcRenderer.on("desktop:session-start-event", listener)
       return () =>
-        ipcRenderer.removeListener("desktop:coding-jobs-event", listener)
+        ipcRenderer.removeListener("desktop:session-start-event", listener)
     },
   },
   legacyImport: {

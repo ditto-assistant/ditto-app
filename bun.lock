@@ -27,7 +27,7 @@
         "@codemirror/view": "^6.43.4",
         "@earendil-works/pi-coding-agent": "1.0.0",
         "@effect/platform-node": "4.0.5",
-        "@heyditto/cli": "2.22.0",
+        "@heyditto/cli": "3.37.0",
         "@hugeicons/core-free-icons": "4.2.3",
         "@kobalte/core": "2.0.0-alpha.4",
         "@lezer/highlight": "^1.2.3",
@@ -99,7 +99,6 @@
         "prettier": "3.9.8",
         "qrcode": "^1.5.4",
         "sigma": "^3.0.3",
-        "smol-toml": "1.6.1",
         "solid-grab": "2.0.1",
         "solid-js": "2.0.0-rc.19",
         "solid-translate": "3.0.0",
@@ -766,7 +765,7 @@
 
     "@grpc/proto-loader": ["@grpc/proto-loader@0.7.15", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.2.5", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-tMXdRCfYVixjuFK+Hk0Q1s38gV9zDiDJfWL3h1rv4Qc39oILCu1TRTDt7+fGUI8K4G1Fj125Hx/ru3azECWTyQ=="],
 
-    "@heyditto/cli": ["@heyditto/cli@2.22.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "commander": "^15.0.0", "smol-toml": "^1.8.0" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "ditto": "dist/cli.js", "heyditto": "dist/cli.js" } }, "sha512-QzWh0QK6h7TaZ7n7DpVYrZfbuSTdEwJdUEk/4urMdTAP/ZLrBsPWocd5eJCRtRomWzN8LSF+Kgwv/og/cqpi6w=="],
+    "@heyditto/cli": ["@heyditto/cli@3.37.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "@polkadot/keyring": "14.0.3", "@polkadot/util": "14.0.3", "@polkadot/util-crypto": "14.0.3", "commander": "^15.0.0", "semver": "^7.8.5", "smol-toml": "^1.8.0", "tar": "^7.5.22" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "heyditto": "dist/entry.js" } }, "sha512-Xb8dAiAcojVHWTp7iS/BsuzUMdz8QMrnhpn0gyGlacmGIAHjT44fZIJt86JypPucQbs/oftbxY15Xgc2Lxpu2w=="],
 
     "@heyditto/sim-renders": ["@heyditto/sim-renders@workspace:packages/sim-renders"],
 
@@ -3466,7 +3465,11 @@
 
     "@heyditto/cli/commander": ["commander@15.0.0", "", {}, "sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg=="],
 
+    "@heyditto/cli/semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
+
     "@heyditto/cli/smol-toml": ["smol-toml@1.9.1", "", {}, "sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ=="],
+
+    "@heyditto/cli/tar": ["tar@7.5.22", "", { "dependencies": { "@isaacs/fs-minipass": "^4.0.0", "chownr": "^3.0.0", "minipass": "^7.1.2", "minizlib": "^3.1.0", "yallist": "^5.0.0" } }, "sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA=="],
 
     "@interfere/landmines/@babel/parser": ["@babel/parser@8.0.4", "", { "dependencies": { "@babel/types": "^8.0.4" }, "bin": "./bin/babel-parser.js" }, "sha512-srpptsAkEbbNIC/q8nT7o+m6CQe8CJUTV/t7MYc9NnWlgYVtHOb7JH6SorxMhN0kuRJjVqXbKClG6xSbPtzz+g=="],
 

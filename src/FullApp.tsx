@@ -100,9 +100,6 @@ const DesktopComputerRelayController = lazy(
 const DesktopChannelRelayController = lazy(
   () => import("@/desktop/DesktopChannelRelayController")
 )
-const DesktopCodingJobsRelayController = lazy(
-  () => import("@/desktop/DesktopCodingJobsRelayController")
-)
 const DesktopSecurityKeyController = lazy(
   () => import("@/desktop/DesktopSecurityKeyController")
 )
@@ -845,13 +842,6 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopChannelRelayController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={window.dittoDesktop?.codingJobs?.link}
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopCodingJobsRelayController />
                                 </Loading>
                               </Show>
                               <Show

@@ -38,11 +38,9 @@ import {
 } from "./computerRelay"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
 import {
-  type CodingJobDispatcherLike,
-  type CodingJobsHandle,
-  type CodingJobsRelayConstructor,
-  registerCodingJobs,
-} from "./codingJobs"
+  registerSessionStart,
+  type SessionStartHostConstructor,
+} from "./sessionStart"
 import {
   extractDittoBrowserLaunchUrlFromArgv,
   parseDittoBrowserLaunchUrl,
@@ -227,11 +225,8 @@ let localRuntime:
       ): { id: number; sessionId: string }
       cancel(id: number): boolean
       close(): Promise<void>
-      jobs: CodingJobDispatcherLike
     }
   | undefined
-/** Assigned after the IPC handlers below; only read from them and quit. */
-let codingJobs: CodingJobsHandle | undefined
 let desktopSessionPersistence: DesktopSessionPersistence | undefined
 let desktopSessionPersistenceDir = ""
 function getDesktopSessionPersistence(): DesktopSessionPersistence {
@@ -620,7 +615,6 @@ function getLocalRuntime() {
         }
       },
     })
-    codingJobs?.attach(localRuntime!.jobs)
   }
   return localRuntime!
 }
@@ -640,17 +634,20 @@ ipcMain.handle(
         case "choose-workspace": {
           // The disposable smoke profile cannot drive a native folder dialog.
           const smokeFolder = process.env.DITTO_DESKTOP_SMOKE_WORKSPACE
-          if (areSmokeHooksEnabled() && smokeFolder)
-            return { ok: true, value: runtime.selectWorkspace(smokeFolder) }
+          if (areSmokeHooksEnabled() && smokeFolder) {
+            const value = runtime.selectWorkspace(smokeFolder)
+            sessionStart.settingsChanged()
+            return { ok: true, value }
+          }
           const selection = await dialog.showOpenDialog({
             properties: ["openDirectory"],
           })
           if (selection.canceled || !selection.filePaths[0])
             return { ok: true, value: runtime.status() }
-          return {
-            ok: true,
-            value: runtime.selectWorkspace(selection.filePaths[0]),
-          }
+          const value = runtime.selectWorkspace(selection.filePaths[0])
+          // Ditto-started sessions use the chosen project; re-advertise it.
+          sessionStart.settingsChanged()
+          return { ok: true, value }
         }
         case "run":
           if (typeof args[0] !== "string" || typeof args[1] !== "string") break
@@ -668,29 +665,33 @@ ipcMain.handle(
   }
 )
 
-// "Run Ditto coding jobs on this computer": the per-account opt-in, the
-// workflow relay and the Settings job list (codingJobs.ts).
-codingJobs = registerCodingJobs({
+// "Let Ditto start coding sessions on this computer": the per-account opt-in,
+// the host connection's session starts through the bundled Ditto CLI, and the
+// Settings list (sessionStart.ts, docs/desktop-session-start.md).
+const sessionStart = registerSessionStart({
   trustedSender,
   isQuitting: () => quitting,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
   userDataDir: () => app.getPath("userData"),
-  getRuntime: () => getLocalRuntime(),
-  peekRuntime: () => localRuntime,
-  loadRelay: () =>
+  activeUid: () => activeDesktopUid,
+  projects: () => {
+    const workspace = getLocalRuntime().currentWorkspace()
+    return workspace ? [workspace] : []
+  },
+  loadHost: () =>
     (
       nativeRequire(
         app.isPackaged
-          ? join(app.getAppPath(), "desktop/runtime/src/coding-jobs-relay.cjs")
+          ? join(app.getAppPath(), "desktop/runtime/src/session-start.cjs")
           : resolve(
               desktopMainDir,
-              "../../desktop/runtime/src/coding-jobs-relay.cjs"
+              "../../desktop/runtime/src/session-start.cjs"
             )
-      ) as { CodingJobsRelay: CodingJobsRelayConstructor }
-    ).CodingJobsRelay,
-  allowLocal: !app.isPackaged,
+      ) as { SessionStartHost: SessionStartHostConstructor }
+    ).SessionStartHost,
 })
+app.on("browser-window-focus", () => sessionStart.noteFocus())
 
 const legacyImport = installLegacyImport({
   load: () =>
@@ -1222,6 +1223,8 @@ desktopIdentityHandle = registerDesktopIdentity({
   log: logDesktopError,
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
+  sessionStartHost: () => sessionStart.host(),
+  stopAccountSessions: () => sessionStart.stopAll(),
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
@@ -1231,6 +1234,8 @@ desktopIdentityHandle = registerDesktopIdentity({
     ),
   onAccountActivated: (uid) => {
     activeDesktopUid = uid || null
+    // The next account's own opt-in decides whether this computer advertises.
+    sessionStart.settingsChanged()
     // The new active account's grants now decide what it may use.
     notifyConnectorAccessChanged()
     const persistence = getDesktopSessionPersistence()
@@ -1244,8 +1249,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountSignedOut: () => {
     activeDesktopUid = null
-    // Workflows must not reach this computer once nobody is signed in.
-    codingJobs?.unlinkAll()
+    sessionStart.settingsChanged()
     notifyConnectorAccessChanged()
     try {
       getDesktopSessionPersistence().clearActiveAccount()
@@ -1285,8 +1289,6 @@ desktopIdentityHandle = registerDesktopIdentity({
     return { enabled: next.enabled }
   },
   onAccountSwitch: async () => {
-    // The next account relinks under its own opt-in.
-    codingJobs?.unlinkAll()
     try {
       // Machine mode keeps chat connectors signed in; the next account's
       // grants decide what it may use (applied on activation).
@@ -1329,9 +1331,8 @@ app.on("before-quit", (event) => {
   xLocalAuthManager.shutdown()
   instagramWriteService.shutdown()
   instagramLocalAuthManager.shutdown()
-  // No new workflow jobs once quitting starts; LocalRuntime.close() below
-  // then cancels and drains the ones already running.
-  codingJobs?.shutdown()
+  // Sessions Ditto started here stop with Desktop, like Remote Control.
+  sessionStart.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&

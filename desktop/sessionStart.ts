@@ -1,0 +1,373 @@
+/**
+ * Main-process side of "Let Ditto start coding sessions on this computer"
+ * (host protocol v1.2; see docs/desktop-session-start.md).
+ *
+ * - The opt-in is per Ditto account and off by default. It is stored as a
+ *   one-way account hash in `session-start.json` under userData, never as a
+ *   uid or token, with the same symlink refusal and atomic 0o600 write as
+ *   `desktopSessionPersistence.ts`.
+ * - One `SessionStartHost` (desktop/runtime/src/session-start.cjs). The host
+ *   connection (devices.cjs) advertises it and hands it `session.start`
+ *   frames; it runs the bundled Ditto CLI for the inventory and each start.
+ * - `desktop:session-start` IPC for the trusted app renderer, and a
+ *   `desktop:session-start-event` push when anything it shows changed.
+ */
+import { BrowserWindow, ipcMain } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+import { randomUUID } from "node:crypto"
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { hostname } from "node:os"
+import { join } from "node:path"
+import type {
+  DesktopSessionStartInventory,
+  DesktopSessionStartSession,
+  DesktopSessionStartStatus,
+} from "../src/types/desktop"
+import { hashDesktopAccountUid } from "./desktopSessionPersistence"
+import { isAccountId } from "./identity/accountVault"
+
+export const SESSION_START_CHANNEL = "desktop:session-start"
+export const SESSION_START_EVENT_CHANNEL = "desktop:session-start-event"
+export const SESSION_START_SETTINGS_FILE = "session-start.json"
+
+const MAX_OPTED_IN_ACCOUNTS = 64
+const ACCOUNT_HASH = /^[a-f0-9]{32}$/
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+
+// --- Runtime host shape (desktop/runtime/src/session-start.cjs) ---
+
+export interface SessionStartHostStatus {
+  enabled: boolean
+  cliAvailable: boolean
+  cliVersion: string | null
+  inventoryState: DesktopSessionStartStatus["inventoryState"]
+  inventory: DesktopSessionStartInventory | null
+  connected: boolean
+  sessions: DesktopSessionStartSession[]
+}
+
+export interface SessionStartHostLike {
+  status(): SessionStartHostStatus
+  refresh(options?: { force?: boolean }): Promise<void>
+  noteFocus(): Promise<void>
+  settingsChanged(): Promise<void>
+  stop(requestId: string): boolean
+  stopAll(): void
+  close(): void
+}
+
+export type SessionStartHostConstructor = new (options: {
+  isEnabled: () => boolean
+  projects: () => string[]
+  log: (message: string, error?: unknown) => void
+  onChange: () => void
+}) => SessionStartHostLike
+
+// --- Opt-in store ---
+
+interface SessionStartSettingsState {
+  readonly v: 1
+  /** One-way hashes of the accounts that turned session starts on. */
+  readonly accounts: readonly string[]
+}
+
+const DEFAULT_SETTINGS: SessionStartSettingsState = { v: 1, accounts: [] }
+
+function parseSettings(value: unknown): SessionStartSettingsState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (record.v !== 1 || !Array.isArray(record.accounts)) return null
+  const accounts = record.accounts.filter(
+    (entry): entry is string =>
+      typeof entry === "string" && ACCOUNT_HASH.test(entry)
+  )
+  return {
+    v: 1,
+    accounts: [...new Set(accounts)].slice(-MAX_OPTED_IN_ACCOUNTS),
+  }
+}
+
+/** Per-account opt-in, default off. Unreadable state reads as off. */
+export class SessionStartSettings {
+  readonly file: string
+  private cached: SessionStartSettingsState | undefined
+
+  constructor(readonly dir: string) {
+    this.file = join(dir, SESSION_START_SETTINGS_FILE)
+  }
+
+  private read(): SessionStartSettingsState {
+    if (this.cached) return this.cached
+    let state = DEFAULT_SETTINGS
+    try {
+      const info = lstatSync(this.file)
+      if (!info.isSymbolicLink() && info.isFile()) {
+        state =
+          parseSettings(JSON.parse(readFileSync(this.file, "utf8"))) ??
+          DEFAULT_SETTINGS
+      }
+    } catch {
+      state = DEFAULT_SETTINGS
+    }
+    this.cached = state
+    return state
+  }
+
+  isEnabled(uid: string | null | undefined): boolean {
+    if (!isAccountId(uid)) return false
+    return this.read().accounts.includes(hashDesktopAccountUid(uid))
+  }
+
+  setEnabled(uid: string, enabled: boolean): boolean {
+    if (!isAccountId(uid)) throw new Error("Invalid Ditto account.")
+    const hash = hashDesktopAccountUid(uid)
+    const others = this.read().accounts.filter((entry) => entry !== hash)
+    const next: SessionStartSettingsState = {
+      v: 1,
+      accounts: (enabled ? [...others, hash] : others).slice(
+        -MAX_OPTED_IN_ACCOUNTS
+      ),
+    }
+    this.write(next)
+    this.cached = next
+    return enabled
+  }
+
+  private write(state: SessionStartSettingsState): void {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    const dirInfo = lstatSync(this.dir)
+    if (dirInfo.isSymbolicLink() || !dirInfo.isDirectory())
+      throw new Error("Session start settings directory is invalid.")
+    try {
+      const existing = lstatSync(this.file)
+      if (existing.isSymbolicLink() || !existing.isFile())
+        throw new Error(
+          "Refusing a non-file at the session start settings path."
+        )
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error
+    }
+    const tempFile = `${this.file}.${randomUUID()}.tmp`
+    try {
+      writeFileSync(tempFile, JSON.stringify(state), {
+        mode: 0o600,
+        flag: "wx",
+      })
+      renameSync(tempFile, this.file)
+      try {
+        chmodSync(this.file, 0o600)
+      } catch {
+        // POSIX mode bits are not enforced on Windows.
+      }
+    } finally {
+      rmSync(tempFile, { force: true })
+    }
+  }
+}
+
+// --- Views ---
+
+/** The machine name the host connection reports in its hello. */
+export function machineName(): string {
+  return hostname().replace(/\.local$/, "")
+}
+
+/** A runtime status reduced to what Settings shows for one account. */
+export function toSessionStartView(
+  host: SessionStartHostStatus | null,
+  enabled: boolean
+): DesktopSessionStartStatus {
+  return {
+    enabled,
+    machineName: machineName(),
+    connected: host?.connected ?? false,
+    cliAvailable: host?.cliAvailable ?? false,
+    cliVersion: host?.cliVersion ?? null,
+    inventoryState: enabled ? (host?.inventoryState ?? "loading") : "off",
+    inventory: enabled ? (host?.inventory ?? null) : null,
+    sessions: host?.sessions ?? [],
+  }
+}
+
+// --- IPC ---
+
+export interface SessionStartOptions {
+  trustedSender: (event: IpcMainInvokeEvent) => boolean
+  isQuitting: () => boolean
+  isAppContents: (contents: WebContents) => boolean
+  logError: (message: string, error?: unknown) => void
+  userDataDir: () => string
+  /** The Ditto account this computer's host connection runs as. */
+  activeUid: () => string | null
+  /** Project folders chosen in Desktop. */
+  projects: () => string[]
+  loadHost: () => SessionStartHostConstructor
+}
+
+export interface SessionStartHandle {
+  /** The runtime host, constructed on first use. */
+  host(): SessionStartHostLike
+  /** Window focus: refresh the inventory, throttled by the host. */
+  noteFocus(): void
+  /** The active account or the chosen project changed. */
+  settingsChanged(): void
+  /** Stops every session started here (account change, quit). */
+  stopAll(): void
+  shutdown(): void
+}
+
+type Reply = { ok: true; value: unknown } | { ok: false; code: string }
+
+const invalid: Reply = { ok: false, code: "invalid-operation" }
+
+export function registerSessionStart(
+  options: SessionStartOptions
+): SessionStartHandle {
+  let settings: SessionStartSettings | undefined
+  let settingsDir = ""
+  let host: SessionStartHostLike | undefined
+  let shutDown = false
+
+  const getSettings = () => {
+    const dir = options.userDataDir()
+    if (!settings || settingsDir !== dir) {
+      settings = new SessionStartSettings(dir)
+      settingsDir = dir
+    }
+    return settings
+  }
+
+  const enabledFor = (uid: string | null) => {
+    if (shutDown || options.isQuitting()) return false
+    try {
+      return getSettings().isEnabled(uid)
+    } catch {
+      return false
+    }
+  }
+
+  const broadcast = () => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && options.isAppContents(window.webContents))
+        window.webContents.send(SESSION_START_EVENT_CHANNEL, {
+          type: "changed",
+        })
+    }
+  }
+
+  const getHost = () => {
+    if (!host) {
+      const Host = options.loadHost()
+      host = new Host({
+        // The connection runs as the active account; its opt-in decides.
+        isEnabled: () => enabledFor(options.activeUid()),
+        projects: () => {
+          try {
+            return options.projects()
+          } catch {
+            return []
+          }
+        },
+        log: options.logError,
+        onChange: broadcast,
+      })
+    }
+    return host
+  }
+
+  const settingsChanged = () => {
+    if (shutDown) return
+    void getHost()
+      .settingsChanged()
+      .catch((error) =>
+        options.logError("Could not refresh coding session settings", error)
+      )
+  }
+
+  const status = (uid: string) =>
+    toSessionStartView(
+      host ? host.status() : null,
+      enabledFor(uid) && uid === options.activeUid()
+    )
+
+  const perform = async (method: unknown, args: unknown[]): Promise<Reply> => {
+    switch (method) {
+      case "status": {
+        const [uid] = args
+        if (!isAccountId(uid)) return invalid
+        if (enabledFor(uid) && uid === options.activeUid()) getHost()
+        return { ok: true, value: status(uid) }
+      }
+      case "set-enabled": {
+        const [uid, enabled] = args
+        if (!isAccountId(uid) || typeof enabled !== "boolean") return invalid
+        // Only the account this computer is linked to may change its opt-in.
+        if (uid !== options.activeUid())
+          return { ok: false, code: "account-mismatch" }
+        getSettings().setEnabled(uid, enabled)
+        await getHost().settingsChanged()
+        return { ok: true, value: status(uid) }
+      }
+      case "refresh": {
+        const [uid] = args
+        if (!isAccountId(uid)) return invalid
+        if (enabledFor(uid) && uid === options.activeUid())
+          await getHost().refresh({ force: true })
+        return { ok: true, value: status(uid) }
+      }
+      case "stop": {
+        const [requestId] = args
+        if (typeof requestId !== "string" || !UUID.test(requestId))
+          return invalid
+        return {
+          ok: true,
+          value: { stopped: host ? host.stop(requestId) : false },
+        }
+      }
+    }
+    return invalid
+  }
+
+  ipcMain.handle(
+    SESSION_START_CHANNEL,
+    async (event, method: unknown, ...args: unknown[]): Promise<Reply> => {
+      if (shutDown || options.isQuitting() || !options.trustedSender(event))
+        return { ok: false, code: "unauthorized" }
+      try {
+        return await perform(method, args)
+      } catch (error) {
+        options.logError("Coding session operation failed", error)
+        return { ok: false, code: "session-start-failed" }
+      }
+    }
+  )
+
+  return {
+    host: getHost,
+    noteFocus() {
+      if (shutDown || !host) return
+      void host
+        .noteFocus()
+        .catch((error) =>
+          options.logError("Could not refresh coding sessions", error)
+        )
+    },
+    settingsChanged,
+    stopAll() {
+      host?.stopAll()
+    },
+    shutdown() {
+      if (shutDown) return
+      shutDown = true
+      host?.close()
+    },
+  }
+}

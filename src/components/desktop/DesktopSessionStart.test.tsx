@@ -1,0 +1,361 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { TranslationProvider } from "solid-translate"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type {
+  DesktopSessionStartInventory,
+  DesktopSessionStartSession,
+  DesktopSessionStartStatus,
+  DittoDesktopSessionStartAPI,
+} from "@/types/desktop"
+
+const [mockUser, setMockUser] = createSignal<{ uid: string } | null>({
+  uid: "u-1",
+})
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: mockUser }),
+}))
+
+const toastError = vi.fn()
+vi.mock("@/lib/toast", () => ({
+  toast: { error: (...args: unknown[]) => toastError(...args) },
+}))
+
+import DesktopSessionStart from "./DesktopSessionStart"
+
+function inventory(
+  patch: Partial<DesktopSessionStartInventory> = {}
+): DesktopSessionStartInventory {
+  return {
+    version: 1,
+    collectedAt: "2026-12-11T15:00:00.000Z",
+    heyditto: { version: "3.38.0", source: "desktop" },
+    profile: "default",
+    defaultInference: "cliproxy",
+    router: { available: true, endpoint: "my-endpoint" },
+    cliproxy: {
+      state: "ready",
+      available: true,
+      models: ["claude-sonnet-4-6", "gpt-5.2"],
+    },
+    projects: [{ name: "app", path: "/Users/me/code/app", git: true }],
+    harnesses: [
+      {
+        id: "claude-code",
+        name: "Claude Code",
+        installed: true,
+        version: "2.1.40",
+        signedIn: true,
+        startable: true,
+        inference: ["router", "cliproxy", "native"],
+        models: { cliproxy: ["claude-sonnet-4-6"], native: ["sonnet", "opus"] },
+      },
+      {
+        id: "codex",
+        name: "Codex",
+        installed: true,
+        signedIn: false,
+        startable: true,
+        inference: ["router"],
+        models: {},
+      },
+      {
+        id: "cursor",
+        name: "Cursor",
+        installed: true,
+        signedIn: null,
+        startable: false,
+        inference: ["native"],
+        models: {},
+      },
+      {
+        id: "pi",
+        name: "Pi",
+        installed: false,
+        signedIn: null,
+        startable: false,
+        inference: [],
+        models: {},
+      },
+    ],
+    ...patch,
+  }
+}
+
+function session(
+  patch: Partial<DesktopSessionStartSession> = {}
+): DesktopSessionStartSession {
+  return {
+    requestId: "11111111-1111-4111-8111-111111111111",
+    sessionId: "session-1",
+    harness: "claude-code",
+    harnessName: "Claude Code",
+    project: "app",
+    model: "sonnet",
+    inference: "native",
+    permissionMode: "default",
+    title: "Fix the login bug",
+    status: "running",
+    startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    endedAt: null,
+    stoppable: true,
+    ...patch,
+  }
+}
+
+function makeStatus(
+  patch: Partial<DesktopSessionStartStatus> = {}
+): DesktopSessionStartStatus {
+  return {
+    enabled: false,
+    machineName: "Mac-mini",
+    connected: true,
+    cliAvailable: true,
+    cliVersion: "3.38.0",
+    inventoryState: "off",
+    inventory: null,
+    sessions: [],
+    ...patch,
+  }
+}
+
+function setupBridge(initial: DesktopSessionStartStatus) {
+  let listener: (() => void) | undefined
+  let current = initial
+  const api = {
+    status: vi.fn(async () => ({ ok: true as const, value: current })),
+    setEnabled: vi.fn(async (_uid: string, enabled: boolean) => {
+      current = enabled
+        ? {
+            ...current,
+            enabled,
+            inventoryState: "ready" as const,
+            inventory: inventory(),
+          }
+        : {
+            ...current,
+            enabled,
+            inventoryState: "off" as const,
+            inventory: null,
+          }
+      return { ok: true as const, value: current }
+    }),
+    refresh: vi.fn(async () => ({ ok: true as const, value: current })),
+    stop: vi.fn(async () => ({ ok: true as const, value: { stopped: true } })),
+    onEvent: vi.fn((callback: () => void) => {
+      listener = callback
+      return () => {
+        listener = undefined
+      }
+    }),
+  }
+  window.dittoDesktop = {
+    platform: "electron",
+    sessionStart: api as unknown as DittoDesktopSessionStartAPI,
+  } as never
+  return {
+    api,
+    update: (next: DesktopSessionStartStatus) => {
+      current = next
+      listener?.()
+    },
+  }
+}
+
+const mount = () =>
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <DesktopSessionStart />
+    </TranslationProvider>
+  ))
+
+describe("DesktopSessionStart", () => {
+  afterEach(() => {
+    cleanup()
+    delete window.dittoDesktop
+    setMockUser({ uid: "u-1" })
+    toastError.mockReset()
+  })
+
+  it("is off by default and names this computer", async () => {
+    const { api } = setupBridge(makeStatus())
+    mount()
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-session-start-connection").textContent
+      ).toBe("Off")
+    )
+    expect(api.status).toHaveBeenCalledWith("u-1")
+    const toggle = screen.getByRole("switch", {
+      name: "Let Ditto start coding sessions on this computer",
+    }) as HTMLInputElement
+    expect(toggle.checked).toBe(false)
+    expect(
+      screen.getByTestId("desktop-session-start-machine").textContent
+    ).toBe("Mac-mini")
+    expect(screen.queryByTestId("desktop-session-start-harnesses")).toBeNull()
+  })
+
+  it("turns on for the signed-in account and shows what this computer reports", async () => {
+    const { api } = setupBridge(makeStatus())
+    mount()
+    const toggle = await screen.findByRole("switch", {
+      name: "Let Ditto start coding sessions on this computer",
+    })
+    await waitFor(() =>
+      expect((toggle as HTMLInputElement).disabled).toBe(false)
+    )
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(api.setEnabled).toHaveBeenCalledWith("u-1", true)
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-session-start-connection").textContent
+      ).toBe("On. Ditto can start coding sessions on Mac-mini.")
+    )
+    expect(
+      screen.getByTestId("desktop-session-start-projects").textContent
+    ).toBe("app")
+    expect(screen.getByTestId("desktop-session-start-route").textContent).toBe(
+      "CLIProxy (heyditto profile default)"
+    )
+    expect(
+      screen.getByTestId("desktop-session-start-endpoint").textContent
+    ).toBe("my-endpoint")
+    expect(
+      screen.getByTestId("desktop-session-start-cliproxy").textContent
+    ).toBe("Running, models: 2")
+    const rows = within(
+      screen.getByTestId("desktop-session-start-harnesses")
+    ).getAllByRole("listitem")
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Claude CodeDitto Router, CLIProxy (models: 1), Own sign-in (models: 2)Ready",
+      "CodexDitto RouterNot signed in",
+      "CursorDitto can't start it yet",
+      "PiNot installed",
+    ])
+  })
+
+  it("explains a missing endpoint, project folder and connection", async () => {
+    setupBridge(
+      makeStatus({
+        enabled: true,
+        connected: false,
+        inventoryState: "ready",
+        inventory: inventory({
+          router: { available: false },
+          projects: [],
+          cliproxy: { state: "stopped", available: false },
+        }),
+      })
+    )
+    mount()
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-session-start-endpoint").textContent
+      ).toBe("No Ditto endpoint selected")
+    )
+    expect(
+      screen.getByTestId("desktop-session-start-projects").textContent
+    ).toBe("None yet. Choose one under Local project & coding engine.")
+    expect(
+      screen.getByTestId("desktop-session-start-cliproxy").textContent
+    ).toBe("Not running")
+    expect(
+      screen.getByTestId("desktop-session-start-connection").textContent
+    ).toBe(
+      "Connect this computer under Ditto device network so Ditto can reach it."
+    )
+  })
+
+  it("asks for a Desktop update when the bundled CLI is too old", async () => {
+    setupBridge(makeStatus({ enabled: true, inventoryState: "outdated" }))
+    mount()
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-session-start-connection").textContent
+      ).toBe(
+        "This version of Ditto Desktop can't start coding sessions yet. Update Ditto Desktop."
+      )
+    )
+  })
+
+  it("lists sessions started here and stops one", async () => {
+    const { api, update } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        sessions: [session()],
+      })
+    )
+    mount()
+    const stop = await screen.findByRole("button", {
+      name: "Stop Claude Code session",
+    })
+    const row = screen.getByTestId("desktop-session-start-session")
+    expect(row.textContent).toContain("Running")
+    expect(row.textContent).toContain("Fix the login bug")
+    expect(row.textContent).toContain("app · Own sign-in · sonnet · 5m ago")
+    fireEvent.click(stop)
+    await waitFor(() =>
+      expect(api.stop).toHaveBeenCalledWith(
+        "11111111-1111-4111-8111-111111111111"
+      )
+    )
+    update(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        sessions: [session({ status: "ended", stoppable: false })],
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-session-start-session").textContent
+      ).toContain("Ended")
+    )
+    expect(
+      screen.queryByRole("button", { name: "Stop Claude Code session" })
+    ).toBeNull()
+  })
+
+  it("reports a session that could not be stopped", async () => {
+    const { api } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        sessions: [session()],
+      })
+    )
+    api.stop.mockResolvedValueOnce({ ok: true, value: { stopped: false } })
+    mount()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop Claude Code session" })
+    )
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Couldn't stop this session. It may have already ended."
+      )
+    )
+  })
+
+  it("never shows one account's answer to another", async () => {
+    const { api } = setupBridge(makeStatus({ enabled: true }))
+    mount()
+    await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-1"))
+    setMockUser({ uid: "u-2" })
+    await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-2"))
+  })
+})

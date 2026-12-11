@@ -4,21 +4,6 @@ fs.appendFileSync(
   process.env.T3_ACP_REQUEST_LOG_PATH,
   `${JSON.stringify({ argv: process.argv.slice(2) })}\n`,
 );
-// Inference routing the launcher chose (coding-jobs tests assert on these).
-fs.appendFileSync(
-  process.env.T3_ACP_REQUEST_LOG_PATH,
-  `${JSON.stringify({
-    inferenceEnv: Object.fromEntries(
-      [
-        "ANTHROPIC_BASE_URL",
-        "ANTHROPIC_AUTH_TOKEN",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_MODEL",
-        "ANTHROPIC_CUSTOM_HEADERS",
-      ].map((key) => [key, process.env[key] ?? null]),
-    ),
-  })}\n`,
-);
 const sessionId = "11111111-2222-4333-8444-555555555555";
 const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const input = readline.createInterface({ input: process.stdin });

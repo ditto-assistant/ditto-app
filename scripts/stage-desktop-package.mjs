@@ -19,6 +19,7 @@ import {
   verifyNativeRuntime,
 } from "./desktop-native-runtime.mjs"
 import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
+import { stageHeydittoCli } from "./desktop-heyditto-cli.mjs"
 
 const root = resolve(".")
 if (!existsSync("build/index.html"))
@@ -239,40 +240,15 @@ writeFileSync(
   join(app, "desktop/runtime/update-config.yml"),
   desktopUpdateConfigYaml
 )
-// Remote Control and Teleport run the bundled Ditto CLI as a child process.
-// The builder's file patterns exclude node_modules, so stage it as one
-// self-contained file beside the runtime, where remote.cjs falls back to it.
-const cliPackage = JSON.parse(
-  readFileSync("node_modules/@heyditto/cli/package.json", "utf8")
-)
-const cliDir = join(app, "desktop/runtime/cli")
-await build({
-  entryPoints: [resolve("node_modules/@heyditto/cli/dist/cli.js")],
-  outfile: join(cliDir, "dist/cli.js"),
-  bundle: true,
-  platform: "node",
-  format: "esm",
-  target: "node22",
-  legalComments: "eof",
-  banner: {
-    js: 'import { createRequire as __dittoCreateRequire } from "node:module"; const require = __dittoCreateRequire(import.meta.url);',
-  },
+// Remote Control, Teleport and Ditto-started coding sessions run the pinned
+// Ditto CLI as a child process. Stage it with its dependency closure under the
+// app's node_modules (unpacked below); see desktop-heyditto-cli.mjs.
+stageHeydittoCli({
+  root,
+  app,
+  licenses: join(resources, "licenses", "heyditto-cli"),
 })
-writeFileSync(
-  join(cliDir, "package.json"),
-  JSON.stringify(
-    {
-      name: cliPackage.name,
-      version: cliPackage.version,
-      type: "module",
-      license: cliPackage.license,
-    },
-    null,
-    2
-  ) + "\n"
-)
 for (const dependency of [
-  "@heyditto/cli",
   "ws",
   "qrcode",
   "pngjs",
@@ -312,7 +288,9 @@ config.beforeBuild = beforeBuild
 const afterPack = join(snapshot, "after-pack-update.cjs")
 copy("scripts/desktop/after-pack-update.cjs", afterPack)
 config.afterPack = afterPack
-config.asarUnpack = ["node_modules/@lydell/**"]
+// node-pty is a native addon, and the Ditto CLI hands its own hook and server
+// scripts to coding harnesses by path, so both must be real files.
+config.asarUnpack = ["node_modules/**"]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
   { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },

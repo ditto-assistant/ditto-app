@@ -42,23 +42,6 @@ test("the packaged native runtime hosts load without workspace dependencies", as
       )
       writeFileSync(target, bundled)
     }
-    // LocalRuntime loads CLIProxy detection, whose TOML parser is inlined.
-    const cliproxy = join(app, "desktop/runtime/src/cliproxy.cjs")
-    const bundledCliproxy = readFileSync(cliproxy)
-    writeFileSync(cliproxy, readFileSync("desktop/runtime/src/cliproxy.cjs"))
-    assert.throws(
-      () => verifyNativeRuntime(app),
-      /Cannot find module 'smol-toml'/,
-      "Unbundled cliproxy.cjs regression must be detected"
-    )
-    writeFileSync(cliproxy, bundledCliproxy)
-    assert.match(
-      readFileSync(
-        join(app, "desktop/runtime/licenses/smol-toml-LICENSE"),
-        "utf8"
-      ),
-      /Squirrel Chat/
-    )
   } finally {
     rmSync(app, { recursive: true, force: true })
   }

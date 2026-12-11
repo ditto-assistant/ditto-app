@@ -129,8 +129,6 @@ Its Effect RC ABI is bundled into a separate worker process; current T3 transpor
 uses Effect 4.0.5 in the Electron main process. All four provider fixtures exercise
 real child-process protocols, continuations, approval decisions and cancellation.
 There is no upstream renderer or application snapshot in the app dependency graph.
-Dispatched coding jobs for the workflow engine (harness registry, CLIProxy
-detection, job dispatcher) are scoped in [desktop-coding-engine.md](../desktop-coding-engine.md).
 
 The fixture-only migration module snapshots WAL-backed SQLite with backup semantics,
 copies Pi transcripts into an exclusive destination and verifies a complete checksum
@@ -390,8 +388,10 @@ the main process.
   the account changes, signs out or cancels, its key is discarded.
 - **Devices, Remote Control and Teleport.** These use the extracted
   `devices.cjs` and `remote.cjs` with per-account keys and CLI state. Packaging
-  bundles `ws` into `devices.cjs` and stages a self-contained `@heyditto/cli`
-  at `desktop/runtime/cli`.
+  bundles `ws` into `devices.cjs` and stages the pinned `@heyditto/cli` with its
+  dependency closure under the app's unpacked `node_modules`. The same host
+  connection can let Ditto start coding sessions on this computer; see
+  [desktop-session-start.md](../desktop-session-start.md).
 - **Tailnet (t3connect).** Enrolling requires explicit consent. It publishes a
   loopback endpoint with `tailscale serve` on port 47443, not 443. A ten-minute,
   single-use pairing code in the URL fragment is exchanged for a per-peer token.
