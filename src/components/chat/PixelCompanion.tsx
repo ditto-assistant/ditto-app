@@ -22,6 +22,7 @@ import {
 import type { PixelShape } from "@/components/shell/PixelAvatar"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
+import { publishHeaderPixel } from "@/lib/pixelPresence"
 import {
   COMPANION_HEAD_SHAPES,
   computePixelRenderVals,
@@ -57,6 +58,13 @@ export interface PixelCompanionProps {
   liveState?: LiveModeState | null
   /** True while a desktop Computer Use tool is actively running in Live Mode. */
   liveActing?: boolean
+  /**
+   * `"rim"` (default) peeks over the composer's top edge and hosts a
+   * minimized live call's controls. `"badge"` is the small face in the
+   * header's title pill: no rise or ledge, and it pops down briefly below the
+   * pill when a turn's emote lands instead of standing over the feed.
+   */
+  variant?: "rim" | "badge"
 }
 
 const RISE = {
@@ -72,15 +80,18 @@ const RISE = {
  */
 export function PixelCompanion(props: PixelCompanionProps) {
   const uid = `px-${createUniqueId()}`
-  // While Pixel is on screen, a minimized live call's controls grow out of
-  // its side instead of floating as an orb on top of it.
-  const liveHostRef = pixelLiveHostRef()
+  const isBadge = props.variant === "badge"
+  // While the composer's Pixel is on screen, a minimized live call's controls
+  // grow out of its side instead of floating as an orb on top of it. The
+  // header badge has no room for them, so it never registers as a host.
+  const liveHostRef = isBadge ? undefined : pixelLiveHostRef()
   let clipRef: HTMLDivElement | undefined
+  let rigRef: HTMLDivElement | undefined
   let fxRef: HTMLDivElement | undefined
   let hostRef: HTMLDivElement | undefined
   let lieAnim: Animation | null = null
 
-  const [size, setSize] = createSignal(112)
+  const [size, setSize] = createSignal(isBadge ? 34 : 112)
   const [yaw, setYaw] = createSignal(0)
   const [pitch, setPitch] = createSignal(0)
   const [serverHoldExpired, setServerHoldExpired] = createSignal(false)
@@ -211,7 +222,16 @@ export function PixelCompanion(props: PixelCompanionProps) {
     () => true,
     () => {
       if (typeof window === "undefined") return
-      const sync = () => setSize(window.innerWidth < 768 ? 84 : 112)
+      const sync = () =>
+        setSize(
+          isBadge
+            ? window.innerWidth < 1024
+              ? 34
+              : 36
+            : window.innerWidth < 768
+              ? 84
+              : 112
+        )
       sync()
       window.addEventListener("resize", sync, { passive: true })
       return () => window.removeEventListener("resize", sync)
@@ -255,6 +275,34 @@ export function PixelCompanion(props: PixelCompanionProps) {
   onCleanup(() => {
     if (holdTimer !== undefined) clearTimeout(holdTimer)
   })
+
+  // Badge only: when a turn's emote lands, Pixel drops just below the title
+  // pill and grows for a beat so the reaction reads, then settles back.
+  let lastPopSeq = 0
+  createEffect(
+    () => {
+      const emote = serverEmote()
+      return emote && emote.phase !== "draft" ? emote.seq : 0
+    },
+    (seq) => {
+      if (!isBadge || !seq || seq === lastPopSeq) return
+      const first = lastPopSeq === 0
+      lastPopSeq = seq
+      // An emote already showing when the header mounts is not news.
+      if (first && !props.isStreaming) return
+      if (untrack(reducedMotion) || typeof rigRef?.animate !== "function")
+        return
+      rigRef.animate(
+        [
+          { transform: "translateY(0) scale(1)" },
+          { transform: "translateY(14px) scale(1.35)", offset: 0.18 },
+          { transform: "translateY(14px) scale(1.35)", offset: 0.8 },
+          { transform: "translateY(0) scale(1)" },
+        ],
+        { duration: 1300, easing: "cubic-bezier(0.3, 1.3, 0.55, 1)" }
+      )
+    }
+  )
 
   const isTyping = createMemo(() => props.composerFocused && hasDraftText())
   const [liveEnteredAt, setLiveEnteredAt] = createSignal(0)
@@ -339,6 +387,11 @@ export function PixelCompanion(props: PixelCompanionProps) {
     }
     const k = w / 124
     return `${(clipH - riseAmount() * k).toFixed(2)}px`
+  })
+
+  const rigTransform = createMemo(() => {
+    if (isBadge) return stagePhase() === "burrowed" ? "scale(0.2)" : "none"
+    return `translateY(${rigTranslateY()})`
   })
 
   // Subtle head gaze: look down-left toward text while typing, up-left toward
@@ -485,18 +538,21 @@ export function PixelCompanion(props: PixelCompanionProps) {
 
   return (
     <>
-      <div
-        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""} ${stagePhase() === "zooting" ? "is-zoot-flash" : ""}`}
-        style={{ "--px-ledge-color": displayTint() }}
-        aria-hidden="true"
-      />
+      <Show when={!isBadge}>
+        <div
+          class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""} ${stagePhase() === "zooting" ? "is-zoot-flash" : ""}`}
+          style={{ "--px-ledge-color": displayTint() }}
+          aria-hidden="true"
+        />
+      </Show>
       <div
         ref={(el) => {
           clipRef = el
-          liveHostRef(el)
+          liveHostRef?.(el)
         }}
-        class="pixel-companion-clip"
+        class={isBadge ? "pixel-companion-badge" : "pixel-companion-clip"}
         data-testid="pixel-companion"
+        data-pixel-variant={isBadge ? "badge" : "rim"}
         data-pixel-mood={effectiveMood()}
         data-pixel-stage={stagePhase()}
         data-pixel-agent={stageKey()}
@@ -504,8 +560,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
         aria-hidden="true"
       >
         <div
+          ref={rigRef}
           class={`pixel-companion-rig ${stagePhase() === "burrowed" ? "is-burrowing" : ""} ${stagePhase() === "zooting" ? "is-zooting" : ""}`}
-          style={{ transform: `translateY(${rigTranslateY()})` }}
+          style={{ transform: rigTransform() }}
         >
           <div ref={fxRef} class="pixel-companion-fx">
             <div ref={hostRef} class="pixel-companion-host">
@@ -878,4 +935,16 @@ export function PixelCompanion(props: PixelCompanionProps) {
       </div>
     </>
   )
+}
+
+/**
+ * Publishes the composer's Pixel inputs to the header title pill, which draws
+ * Pixel as the active agent's face (`variant="badge"`). Renders nothing.
+ */
+export function PixelHeaderSource(props: PixelCompanionProps) {
+  createEffect(
+    () => true,
+    () => publishHeaderPixel(props)
+  )
+  return null
 }

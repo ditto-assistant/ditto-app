@@ -12,7 +12,8 @@ import {
   resetPixelStage,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
-import { PixelCompanion } from "./PixelCompanion"
+import { headerPixel } from "@/lib/pixelPresence"
+import { PixelCompanion, PixelHeaderSource } from "./PixelCompanion"
 import { computePixelRenderVals } from "./pixelEngine"
 
 describe("PixelCompanion", () => {
@@ -57,6 +58,51 @@ describe("PixelCompanion", () => {
       "data-pixel-mood",
       "warm"
     )
+  })
+
+  it("draws a badge in the header pill without the rim ledge or rise", () => {
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={true}
+        draftText="hello there"
+        isStreaming={false}
+        hasMessages={true}
+        variant="badge"
+      />
+    ))
+    const badge = screen.getByTestId("pixel-companion")
+    expect(badge).toHaveClass("pixel-companion-badge")
+    expect(badge).toHaveAttribute("data-pixel-variant", "badge")
+    expect(badge).toHaveAttribute("data-pixel-mood", "curious")
+    expect(document.querySelector(".pixel-companion-ledge")).toBeNull()
+    const rig = badge.querySelector<HTMLElement>(".pixel-companion-rig")
+    expect(rig?.style.transform).toBe("none")
+  })
+
+  it("publishes the composer's Pixel inputs to the header while mounted", () => {
+    const [draft, setDraft] = createSignal("")
+    const { unmount } = render(() => (
+      <PixelHeaderSource
+        graphId=""
+        sessionId="main"
+        agentKey="main"
+        composerFocused={true}
+        draftText={draft()}
+        isStreaming={false}
+        hasMessages={false}
+      />
+    ))
+    flush()
+    expect(headerPixel()?.agentKey).toBe("main")
+    setDraft("typing")
+    flush()
+    // The header reads the live props, not a copy taken at mount.
+    expect(headerPixel()?.draftText).toBe("typing")
+    unmount()
+    flush()
+    expect(headerPixel()).toBeUndefined()
   })
 
   it("acts out a minimized live call hosted beside it", () => {

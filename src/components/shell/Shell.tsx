@@ -10,6 +10,8 @@ import { useFeature } from "@/hooks/useFeatures"
 import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
+import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { headerPixel } from "@/lib/pixelPresence"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
@@ -1924,10 +1926,19 @@ function ShellHeader(props: {
           when={connectorSession()}
           fallback={
             <Show
-              when={activeBot() ?? customizedMainBot()}
-              fallback={<AppMark size={24} />}
+              when={headerPixel()}
+              fallback={
+                <Show
+                  when={activeBot() ?? customizedMainBot()}
+                  fallback={<AppMark size={24} />}
+                >
+                  {(bot) => <AgentAvatar agent={bot()} size={24} active />}
+                </Show>
+              }
             >
-              {(bot) => <AgentAvatar agent={bot()} size={24} active />}
+              {/* The composer's Pixel, drawn as the agent's face in the
+                title pill rather than over the newest messages. */}
+              {(pixel) => <PixelCompanion {...pixel()} variant="badge" />}
             </Show>
           }
         >

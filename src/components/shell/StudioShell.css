@@ -3137,3 +3137,16 @@ html:not(.dark) .studio-shell.product-shell {
     );
   }
 }
+
+/* Pixel in the title pill is a little larger than the 24px agent icon it
+   replaces; let it overhang the pill instead of growing the bar. */
+.studio-shell .shell-header .studio-chat-logo:has(> .pixel-companion-badge),
+.studio-shell
+  .shell-header
+  .header-title-pill
+  .studio-chat-logo:has(> .pixel-companion-badge) {
+  flex: 0 0 auto;
+  width: auto;
+  height: 24px;
+  overflow: visible;
+}

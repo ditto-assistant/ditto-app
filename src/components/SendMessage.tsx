@@ -237,7 +237,10 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
-import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import {
+  PixelCompanion,
+  PixelHeaderSource,
+} from "@/components/chat/PixelCompanion"
 import { desktopOverlayOpen } from "@/desktop/liveLauncherState"
 import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
@@ -4311,6 +4314,10 @@ export default function SendMessage(props: SendMessageProps) {
   // When the call has its own controls, Send takes the place of the
   // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
+  // A live call in "live" mode keeps Pixel on the composer rim so the call's
+  // controls have a host; otherwise Pixel is drawn in the header title pill.
+  const liveCallOnPixel = () =>
+    liveMode.isActive() && liveMode.mode() === "live"
   const liveDockOwnsVoice = () =>
     !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
@@ -10595,27 +10602,49 @@ export default function SendMessage(props: SendMessageProps) {
               resolvedActiveKgID() !== undefined
             }
           >
-            <PixelCompanion
-              graphId={resolvedActiveKgID()!}
-              sessionId={pixelEmoteSessionId()}
-              agentKey={activePixelStage().agentKey}
-              shape={activePixelStage().shape}
-              tint={activePixelStage().tint}
-              rimColor={activePixelStage().rimColor}
-              coreColor={activePixelStage().coreColor}
-              composerFocused={isTextareaFocused()}
-              draftText={composerText()}
-              isStreaming={pixelEmoteStreaming()}
-              hasMessages={pixelCompanionHasMessages()}
-              liveState={liveDockView() === "pixel" ? liveMode.state() : null}
-              liveActing={
-                liveDockView() === "pixel" && !!liveMode.desktopActing?.()
+            {/* Pixel lives in the header's title pill. During a minimized
+              live call it stands on the composer rim instead, because the
+              call's controls grow out of its side (useLiveDockView). */}
+            <Show
+              when={liveCallOnPixel()}
+              fallback={
+                <PixelHeaderSource
+                  graphId={resolvedActiveKgID()!}
+                  sessionId={pixelEmoteSessionId()}
+                  agentKey={activePixelStage().agentKey}
+                  shape={activePixelStage().shape}
+                  tint={activePixelStage().tint}
+                  rimColor={activePixelStage().rimColor}
+                  coreColor={activePixelStage().coreColor}
+                  composerFocused={isTextareaFocused()}
+                  draftText={composerText()}
+                  isStreaming={pixelEmoteStreaming()}
+                  hasMessages={pixelCompanionHasMessages()}
+                />
               }
-            />
-            {/* A minimized call's controls grow out of Pixel's side rather
-              than floating as an orb over it (useLiveDockView). */}
-            <Show when={liveDockView() === "pixel"}>
-              <PixelLiveControls tint={activePixelStage().tint} />
+            >
+              <PixelCompanion
+                graphId={resolvedActiveKgID()!}
+                sessionId={pixelEmoteSessionId()}
+                agentKey={activePixelStage().agentKey}
+                shape={activePixelStage().shape}
+                tint={activePixelStage().tint}
+                rimColor={activePixelStage().rimColor}
+                coreColor={activePixelStage().coreColor}
+                composerFocused={isTextareaFocused()}
+                draftText={composerText()}
+                isStreaming={pixelEmoteStreaming()}
+                hasMessages={pixelCompanionHasMessages()}
+                liveState={liveDockView() === "pixel" ? liveMode.state() : null}
+                liveActing={
+                  liveDockView() === "pixel" && !!liveMode.desktopActing?.()
+                }
+              />
+              {/* A minimized call's controls grow out of Pixel's side rather
+                than floating as an orb over it (useLiveDockView). */}
+              <Show when={liveDockView() === "pixel"}>
+                <PixelLiveControls tint={activePixelStage().tint} />
+              </Show>
             </Show>
           </Show>
           <Show when={stopRequestHere()}>
