@@ -23,6 +23,7 @@ const STORY = `<main><a href="/someone.else/"><img alt="someone.else's profile p
 describe("Instagram session probe", () => {
   afterEach(() => {
     document.body.innerHTML = ""
+    window.history.replaceState(null, "", "/")
   })
 
   it("reads the handle from the wide sidebar", () => {
@@ -49,5 +50,20 @@ describe("Instagram session probe", () => {
       `<div style="position: fixed"><a href="/heyditto.ai/"><img alt="someone.else's profile picture"></a></div>${NEW_POST}`
     )
     expect(result.username).toBe("")
+  })
+
+  it("accepts Instagram's curly apostrophe in the avatar alt", () => {
+    const result = probe(
+      `<div style="position: fixed"><a href="/heyditto.ai/"><img alt="heyditto.ai\u2019s profile picture"></a></div>${NEW_POST}`
+    )
+    expect(result.username).toBe("heyditto.ai")
+  })
+
+  it("only trusts the fallback on the home page, never on DM or profile pages", () => {
+    window.history.replaceState(null, "", "/direct/t/1234567890/")
+    const result = probe(
+      `<main><div style="position: sticky; top: 0"><a href="/someone.else/"><img alt="someone.else's profile picture"></a></div></main><div style="position: fixed; bottom: 0"><a href="/heyditto.ai/"><img alt="heyditto.ai's profile picture"></a></div>${NEW_POST}`
+    )
+    expect(result).toMatchObject({ signedIn: true, username: "" })
   })
 })

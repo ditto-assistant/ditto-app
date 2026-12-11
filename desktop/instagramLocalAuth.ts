@@ -294,6 +294,9 @@ export class InstagramLocalSessionManager {
 
       const deadline = this.now() + this.signInTimeoutMs
       let probe: InstagramSessionProbe | null = null
+      // Signed in, but the handle is not on this page yet (for example
+      // Instagram's "Save your login info" step); keep polling until home.
+      let signedInWithoutHandle = false
       let loggedProbeError = false
 
       while (this.now() < deadline) {
@@ -307,8 +310,11 @@ export class InstagramLocalSessionManager {
         try {
           const current = await this.driver.probeSession(targetId)
           if (current.signedIn && !current.onLoginOrChallenge) {
-            probe = current
-            break
+            if (normalizeInstagramUsername(current.username)) {
+              probe = current
+              break
+            }
+            signedInWithoutHandle = true
           }
         } catch (err) {
           if (
@@ -344,6 +350,12 @@ export class InstagramLocalSessionManager {
         connectGeneration !== this.sessionGeneration
       ) {
         throw new InstagramLocalAuthError("cancelled")
+      }
+      if (!probe && signedInWithoutHandle) {
+        throw new InstagramLocalAuthError(
+          "failed",
+          "Could not determine the signed-in Instagram username."
+        )
       }
       if (!probe) {
         throw new InstagramLocalAuthError(

@@ -241,10 +241,12 @@ export const PROBE_SESSION_EXPRESSION = `(() => {
     }
   }
   // Narrow windows replace the sidebar with a bottom tab bar that is not a
-  // nav/header element. Accept a profile link there only when its avatar alt
-  // names the same handle and it sits in fixed or sticky chrome: feed, story
-  // and suggestion avatars scroll with the page, so they cannot spoof it.
-  if (!username) {
+  // nav/header element. Accept a profile link there only on the home page
+  // (DM, profile and post pages can carry sticky links to other people;
+  // publishing navigates home whenever the first probe finds no handle), only
+  // when its avatar alt names the same handle, and only in fixed or sticky
+  // chrome: feed, story and suggestion avatars scroll with the page.
+  if (!username && pathname === "/") {
     const inFixedChrome = (el) => {
       for (let node = el; node && node !== document.body; node = node.parentElement) {
         const position = window.getComputedStyle(node).position;
@@ -259,7 +261,9 @@ export const PROBE_SESSION_EXPRESSION = `(() => {
       if (!match) continue;
       const candidate = match[1];
       if (reserved.has(candidate.toLowerCase())) continue;
-      const alt = (link.querySelector("img[alt]")?.getAttribute("alt") || "").trim();
+      const alt = (link.querySelector("img[alt]")?.getAttribute("alt") || "")
+        .trim()
+        .replace(/\u2019/g, "'");
       if (alt.toLowerCase() !== (candidate + "'s profile picture").toLowerCase()) continue;
       if (!inFixedChrome(link)) continue;
       username = candidate;
