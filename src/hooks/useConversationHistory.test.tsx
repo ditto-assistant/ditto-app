@@ -7736,6 +7736,88 @@ describe("concurrent turns in one thread", () => {
     expect(textOf(get, "other-pair")).toBe("First part. Second part.")
   })
 
+  // FB-135: a connector card streamed after a concurrent turn took the live
+  // slot was dropped, so the finished reply showed its text without the card
+  // until a later refetch.
+  it("keeps drawing a turn's tool calls and cards after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "Connect Canva", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Away digest", "", newer)
+    flush()
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-turn"
+    )
+
+    const card = JSON.stringify({
+      kind: "connector_panel",
+      showConnectActions: true,
+      apps: [],
+    })
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "panel-call",
+        name: "present_connector_panel",
+        arguments: '{"app_ids":',
+      },
+      "",
+      otherDevice
+    )
+    get().addRemoteToolCallProgress(
+      "main",
+      { id: "panel-call", name: "", arguments: '["composio:canva"]}' },
+      "",
+      otherDevice
+    )
+    get().addRemoteToolCallCompleted(
+      "main",
+      { id: "panel-call", name: "present_connector_panel" },
+      "",
+      otherDevice
+    )
+    get().addRemoteToolResult(
+      "main",
+      { id: "panel-call", output: card },
+      "",
+      otherDevice
+    )
+    get().appendRemoteStream("main", "Tap Connect.", "", otherDevice)
+    flush()
+
+    const expected = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "panel-call",
+          name: "present_connector_panel",
+          args: '{"app_ids":["composio:canva"]}',
+          rawArguments: undefined,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "panel-call", output: card },
+      },
+      { type: "text", content: "Tap Connect." },
+    ]
+    const outputOf = (id: string) =>
+      get()
+        .messages()
+        .find((message) => message.id === id)?.output
+    expect(outputOf("remote-other-turn")).toEqual(expected)
+    // None of it leaks into the turn that holds the live slot.
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
+    // The saved pair keeps the card until the authoritative refetch.
+    get().finishRemoteStream("main", "other-pair", "", otherDevice)
+    flush()
+    expect(outputOf("other-pair")).toEqual(expected)
+  })
+
   it("ignores text for a stream it never saw", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
