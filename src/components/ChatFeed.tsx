@@ -289,7 +289,10 @@ import {
   useConnectorSurfaceDecision,
 } from "@/hooks/useConnectorMessages"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
-import { type AttentionCard } from "@/components/notifications/attentionCard"
+import {
+  type AttentionCard,
+  genUICardNotification,
+} from "@/components/notifications/attentionCard"
 import { GenUICardModal } from "@/components/shell/GenUICardModal"
 import { openCardModal, openCardModalID } from "@/components/shell/cardModal"
 import { NotificationsSurface } from "@/components/notifications/NotificationsPanel"
@@ -1702,7 +1705,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const collect = (
       messageID: string,
       parts: readonly ContentV2[],
-      fresh = false
+      fresh = false,
+      arrivedAt?: number
     ) => {
       parts.forEach((part, index) => {
         if (part.type !== "tool_result") return
@@ -1736,14 +1740,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             ? { id: notificationID }
             : {
                 id: notificationID,
-                upsert: {
+                upsert: genUICardNotification({
                   id: notificationID,
-                  kind: "gen_ui",
                   title: metadata.title,
-                  body: metadata.status,
-                  timestamp: Date.now(),
-                  cardUI: typeof uiId === "string" ? uiId : undefined,
-                },
+                  status: metadata.status,
+                  uiId: typeof uiId === "string" ? uiId : undefined,
+                  arrivedAt,
+                  fresh,
+                }),
               }
         )
 
@@ -1788,7 +1792,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         message.timestamp instanceof Date
           ? message.timestamp.getTime()
           : new Date(message.timestamp).getTime()
-      collect(message.id, message.output ?? [], at > mountedAt)
+      collect(message.id, message.output ?? [], at > mountedAt, at)
       // The backend stamps a2ui on the text part that answered a card
       // (backend#2224); harvesting it here is what makes "You answered"
       // survive a reload.
