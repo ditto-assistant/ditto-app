@@ -4,7 +4,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
 import type { Result } from "@/types/common"
 
-const TranscriptionResponseSchema = z.object({
+export const TranscriptionResponseSchema = z.object({
   text: z.string(),
   // Set only when the backend's voice_transcription_fallback flag is on.
   // Advisory only; an unknown value must never reject a good transcript.
@@ -28,7 +28,7 @@ function isTranscriptionEmptyBody(errorText: string): boolean {
   }
 }
 
-type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
+export type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
 
 const RealtimeTranscriptionTokenSchema = z.object({
   token: z.string().min(1),

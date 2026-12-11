@@ -4,6 +4,7 @@ import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
+import { deleteRecordingsForUser } from "@/lib/dictation/recordingStore"
 import { resetChatEmotes } from "@/lib/chatEmote"
 import { resetChatProgress } from "@/lib/chatProgress"
 import { resetBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
@@ -689,6 +690,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     forgetSurfaceDrafts(removedUID)
     forgetAccountDrafts(removedUID)
+    void deleteRecordingsForUser(removedUID)
     clearMainFeedSnapshot(removedUID)
     clearAgentsHomeSnapshot(removedUID)
     if (!removingActiveAccount) {
@@ -720,6 +722,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     forgetSurfaceDrafts(signedOutUID)
     forgetAccountDrafts(signedOutUID)
+    void deleteRecordingsForUser(signedOutUID)
     clearMainFeedSnapshot(signedOutUID)
     clearAgentsHomeSnapshot(signedOutUID)
     clearLogoutStorage()
@@ -753,6 +756,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       for (const uid of ended) {
         forgetSurfaceDrafts(uid)
         forgetAccountDrafts(uid)
+        void deleteRecordingsForUser(uid)
         clearMainFeedSnapshot(uid)
         clearAgentsHomeSnapshot(uid)
       }

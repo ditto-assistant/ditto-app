@@ -31,6 +31,7 @@ import {
   clearPartialTranscript,
   renderDictationTranscript,
 } from "@/lib/dictation/transcriptMerge"
+import { useDictationSafekeeper } from "@/hooks/useDictationSafekeeper"
 import { useRealtimeDictation } from "@/hooks/useRealtimeDictation"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
 import { msg, T, useT } from "@/i18n"
@@ -64,6 +65,13 @@ interface InlineVoiceRecorderProps {
   sendDisabled?: boolean
   /** Live dictation cancel callback restoring pre-dictation composer text. */
   onRestoreText?: (text: string) => void
+  /**
+   * Open a recording an earlier visit left on this device instead of the
+   * microphone, and transcribe it.
+   */
+  recoverRecordingId?: string
+  /** The recovery found nothing to open; later attempts are ordinary dictation. */
+  onRecoveryEnded?: () => void
   onCancel: () => void
 }
 
@@ -76,8 +84,11 @@ function formatTime(seconds: number): string {
 function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const t = useT()
   const { ensureAIDataConsent } = useAIDataConsent()
+  const { createSafekeeper, ownerUid } = useDictationSafekeeper()
   const dictation = useRealtimeDictation({
     onLiveText: (text) => props.onLiveText?.(text),
+    createSafekeeper,
+    ownerUid,
   })
 
   const [pendingAction, setPendingAction] = createSignal<
@@ -85,6 +96,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   >(null)
 
   let disposed = false
+  let recoveryAttempted = false
   onCleanup(() => {
     disposed = true
   })
@@ -97,6 +109,29 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
         t(msg("AI processing permission is required before transcription."))
       )
       props.onCancel()
+      return
+    }
+    // Recover once: if the saved recording is gone, Try Again starts the
+    // microphone rather than repeating the same failed restore.
+    const recoverId = recoveryAttempted ? undefined : props.recoverRecordingId
+    if (recoverId) {
+      recoveryAttempted = true
+      track("compose", {
+        action: "recover_recording",
+        context: "voice_dictation",
+      })
+      const finalText = await dictation.restore(
+        recoverId,
+        props.initialText ?? ""
+      )
+      if (disposed) return
+      if (finalText !== null) {
+        deliverFinalText(finalText)
+      } else if (dictation.status() === "error") {
+        // Nothing recovered (gone or unreadable): the next attempt is a normal
+        // dictation, so the parent drives the composer live again.
+        props.onRecoveryEnded?.()
+      }
       return
     }
     track("compose", { action: "record_start", context: "voice_dictation" })
@@ -114,6 +149,29 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     }
   }
 
+  // The text is in the composer now, so the recording's safety copies can go.
+  // Text that never gets here (the recorder closed first) keeps its copy.
+  // Delivering usually closes this recorder synchronously, which runs the
+  // hook's cleanup, so the recording is detached first and discarded only
+  // once delivery returned.
+  function deliverFinalText(
+    finalText: string,
+    deliver: (text: string) => void = (text) => {
+      if (props.onDictationComplete) props.onDictationComplete(text)
+      else props.onTranscribe(text)
+    }
+  ) {
+    notifyIfTruncated()
+    const recording = dictation.detachRecording()
+    try {
+      deliver(finalText)
+    } catch (err) {
+      recording.keep()
+      throw err
+    }
+    recording.discard()
+  }
+
   const isFinalizing = () => dictation.status() === "finalizing"
   const isConnecting = () => dictation.status() === "connecting"
 
@@ -128,14 +186,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     const finalText = await dictation.stop()
     if (disposed) return
     setPendingAction(null)
-    if (finalText !== null) {
-      notifyIfTruncated()
-      if (props.onDictationComplete) {
-        props.onDictationComplete(finalText)
-      } else {
-        props.onTranscribe(finalText)
-      }
-    }
+    if (finalText !== null) deliverFinalText(finalText)
   }
 
   const handleSendNow = async () => {
@@ -150,14 +201,11 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     if (disposed) return
     setPendingAction(null)
     if (finalText !== null) {
-      notifyIfTruncated()
-      if (props.onDictationSend) {
-        props.onDictationSend(finalText)
-      } else if (props.onDictationComplete) {
-        props.onDictationComplete(finalText)
-      } else {
-        props.onTranscribe(finalText)
-      }
+      deliverFinalText(finalText, (text) => {
+        if (props.onDictationSend) props.onDictationSend(text)
+        else if (props.onDictationComplete) props.onDictationComplete(text)
+        else props.onTranscribe(text)
+      })
     }
   }
 
@@ -176,14 +224,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const handleRetryBatch = async () => {
     const finalText = await dictation.retryBatchTranscribe()
     if (disposed) return
-    if (finalText !== null) {
-      notifyIfTruncated()
-      if (props.onDictationComplete) {
-        props.onDictationComplete(finalText)
-      } else {
-        props.onTranscribe(finalText)
-      }
-    }
+    if (finalText !== null) deliverFinalText(finalText)
   }
 
   const handleKeepTranscript = () => {
@@ -193,12 +234,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       action: "keep_low_confidence",
       context: "voice_dictation",
     })
-    notifyIfTruncated()
-    if (props.onDictationComplete) {
-      props.onDictationComplete(finalText)
-    } else {
-      props.onTranscribe(finalText)
-    }
+    deliverFinalText(finalText)
   }
 
   const handleAttachFallbackAudio = () => {
@@ -211,6 +247,8 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
         : renderDictationTranscript(
             clearPartialTranscript(dictation.transcript())
           ).stableText
+      // The recording goes with the message, so its safety copies go.
+      dictation.releaseRecording()
       dictation.cancel()
       props.onRestoreText?.(committedText)
       props.onAttachAudio(file)
