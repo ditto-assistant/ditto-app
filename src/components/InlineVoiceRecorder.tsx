@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArrowUp,
   AudioWaveform,
+  Check,
   Loader2,
   PenLine,
   Square,
@@ -182,6 +183,17 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       } else {
         props.onTranscribe(finalText)
       }
+    }
+  }
+
+  const handleKeepTranscript = () => {
+    const finalText = dictation.acceptTranscript()
+    if (finalText === null) return
+    track("compose", { action: "keep_low_confidence", context: "voice_dictation" })
+    if (props.onDictationComplete) {
+      props.onDictationComplete(finalText)
+    } else {
+      props.onTranscribe(finalText)
     }
   }
 
@@ -455,6 +467,21 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
             </Show>
 
             <div class="flex items-center justify-center gap-2 w-full">
+              <Show when={dictation.lowConfidence()}>
+                <Button
+                  variant="ghost"
+                  class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                  onClick={handleKeepTranscript}
+                  data-testid="dictation-keep-transcript"
+                  aria-label={t(msg("Keep transcript"))}
+                  onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                >
+                  <Check class="h-4 w-4" />
+                  <span class="text-sm font-medium">
+                    <T>Keep text</T>
+                  </span>
+                </Button>
+              </Show>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button

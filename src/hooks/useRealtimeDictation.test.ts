@@ -1,6 +1,11 @@
 import { createRoot, flush } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { RealtimeSocketLike } from "@/lib/dictation/elevenLabsRealtimeClient"
+import {
+  LOW_CONFIDENCE_WARNING,
+  NO_SPEECH_ERROR,
+  TranscriptionEmptyError,
+} from "@/lib/dictation/transcriptionErrors"
 import {
   useRealtimeDictation,
   type UseRealtimeDictationReturn,
@@ -262,6 +267,116 @@ describe("useRealtimeDictation", () => {
     expect(liveUpdates.at(-1)).toBe("Draft fallback succeeded")
 
     dispose()
+  })
+
+  describe("voice incident 2026-12-10: nothing is lost", () => {
+    const startFallbackSession = async () => {
+      mockRequestRealtimeToken.mockResolvedValueOnce({
+        err: new Error("Realtime transcription unavailable"),
+      })
+      const liveUpdates: string[] = []
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({
+          onLiveText: (text) => liveUpdates.push(text),
+        })
+        dispose = rootDispose
+      })
+      // Dispose even when an assertion fails, so a failing case cannot leak
+      // its recorder into the next test.
+      onTestFinished(() => {
+        dispose()
+        // An early return must not leave a queued result for the next test.
+        mockTranscribeAudio.mockReset()
+      })
+      await dictation.start("Draft")
+      flush()
+      emitMicFrame(0.25, 480)
+      return { dictation, liveUpdates }
+    }
+
+    it("shows a clear error and keeps the recording when no words come back", async () => {
+      const { dictation, liveUpdates } = await startFallbackSession()
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new TranscriptionEmptyError(),
+      })
+
+      const result = await dictation.stop()
+      flush()
+
+      // Not a silent success: nothing is handed to send, the recorder stays
+      // open with the reason, and the audio is still there to retry or attach.
+      expect(result).toBeNull()
+      expect(dictation.status()).toBe("post-recording")
+      expect(dictation.error()).toBe(NO_SPEECH_ERROR)
+      expect(dictation.getFallbackAudioFile()?.type).toBe("audio/wav")
+      expect(liveUpdates.at(-1) ?? "Draft").toBe("Draft")
+    })
+
+    it("does not auto-send a low-confidence transcript and keeps the audio", async () => {
+      const { dictation, liveUpdates } = await startFallbackSession()
+      mockTranscribeAudio.mockResolvedValueOnce({
+        ok: { text: "only a few words", lowConfidence: true },
+      })
+
+      const result = await dictation.stop()
+      flush()
+
+      expect(result).toBeNull()
+      expect(dictation.status()).toBe("post-recording")
+      expect(dictation.lowConfidence()).toBe(true)
+      expect(dictation.error()).toBe(LOW_CONFIDENCE_WARNING)
+      expect(dictation.getFallbackAudioFile()).toBeInstanceOf(File)
+      expect(liveUpdates.at(-1)).toBe("Draft only a few words")
+
+      // Keeping the text finalizes it and releases the audio.
+      expect(dictation.acceptTranscript()).toBe("Draft only a few words")
+      flush()
+      expect(dictation.status()).toBe("idle")
+      expect(dictation.lowConfidence()).toBe(false)
+      expect(dictation.getFallbackAudioFile()).toBeNull()
+    })
+
+    it("a retry after a low-confidence result replaces the text instead of appending it", async () => {
+      const { dictation, liveUpdates } = await startFallbackSession()
+      mockTranscribeAudio.mockResolvedValueOnce({
+        ok: { text: "only a few words", lowConfidence: true },
+      })
+      await dictation.stop()
+      flush()
+
+      mockTranscribeAudio.mockResolvedValueOnce({
+        ok: { text: "the whole message this time" },
+      })
+      const retried = await dictation.retryBatchTranscribe()
+      flush()
+
+      expect(retried).toBe("Draft the whole message this time")
+      expect(liveUpdates.at(-1)).toBe("Draft the whole message this time")
+      expect(dictation.status()).toBe("idle")
+      expect(dictation.getFallbackAudioFile()).toBeNull()
+    })
+
+    it("a failed retry keeps the low-confidence text and the audio", async () => {
+      const { dictation, liveUpdates } = await startFallbackSession()
+      mockTranscribeAudio.mockResolvedValueOnce({
+        ok: { text: "only a few words", lowConfidence: true },
+      })
+      await dictation.stop()
+      flush()
+
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new Error("Temporary server error"),
+      })
+      expect(await dictation.retryBatchTranscribe()).toBeNull()
+      flush()
+
+      expect(dictation.status()).toBe("post-recording")
+      expect(dictation.lowConfidence()).toBe(true)
+      expect(dictation.getFallbackAudioFile()).toBeInstanceOf(File)
+      expect(liveUpdates.at(-1)).toBe("Draft only a few words")
+    })
   })
 
   it("falls back seamlessly after mid-stream socket drop without duplicating committed segments", async () => {

@@ -1,6 +1,10 @@
 import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  NO_SPEECH_ERROR,
+  TranscriptionEmptyError,
+} from "@/lib/dictation/transcriptionErrors"
 import type { UseVoiceRecorderReturn } from "./useVoiceRecorder"
 import { useVoiceRecorder } from "./useVoiceRecorder"
 
@@ -132,6 +136,33 @@ describe("useVoiceRecorder", () => {
     expect(recorder.phase().state).toBe("idle")
     flush()
     expect(recorder.error()).toBeNull()
+
+    dispose?.()
+  })
+
+  it("keeps audio and shows a clear error when transcription finds no words", async () => {
+    let recorder: UseVoiceRecorderReturn | undefined
+    let dispose: (() => void) | undefined
+    createRoot((rootDispose) => {
+      recorder = useVoiceRecorder()
+      dispose = rootDispose
+    })
+    if (!recorder) throw new Error("Failed to initialize recorder")
+
+    await recorder.startRecording()
+    recorder.stopRecording()
+    flush()
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      err: new TranscriptionEmptyError(),
+    })
+    const result = await recorder.transcribe()
+    flush()
+
+    expect(result).toBeNull()
+    expect(recorder.phase().state).toBe("post-recording")
+    expect(recorder.error()).toBe(NO_SPEECH_ERROR)
+    expect(recorder.getAudioFile()).toBeInstanceOf(File)
 
     dispose?.()
   })
