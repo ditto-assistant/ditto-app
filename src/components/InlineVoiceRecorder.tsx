@@ -204,9 +204,13 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const handleAttachFallbackAudio = () => {
     const file = dictation.getFallbackAudioFile()
     if (file) {
-      const committedText = renderDictationTranscript(
-        clearPartialTranscript(dictation.transcript())
-      ).stableText
+      // Sending the recording replaces tentative low-confidence text; only
+      // text the person already had (or live-committed) goes with it.
+      const committedText = dictation.lowConfidence()
+        ? dictation.discardBatchText()
+        : renderDictationTranscript(
+            clearPartialTranscript(dictation.transcript())
+          ).stableText
       dictation.cancel()
       props.onRestoreText?.(committedText)
       props.onAttachAudio(file)
@@ -475,6 +479,8 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
               <p
                 class="text-sm text-foreground whitespace-pre-wrap break-words"
                 data-testid="dictation-low-confidence-preview"
+                role="status"
+                aria-live="polite"
               >
                 {dictation.liveText()}
               </p>

@@ -86,6 +86,7 @@ const mockDictation = {
     async (): Promise<string | null> => "Retried transcript"
   ),
   acceptTranscript: vi.fn((): string | null => "Kept transcript"),
+  discardBatchText: vi.fn((): string => "Draft before batch"),
   getFallbackAudioFile: vi.fn(() => mockWavFile),
 }
 
@@ -433,9 +434,31 @@ describe("InlineVoiceRecorder", () => {
       />
     ))
 
-    expect(
-      screen.getByTestId("dictation-low-confidence-preview")
-    ).toHaveTextContent("only a few words")
+    const preview = screen.getByTestId("dictation-low-confidence-preview")
+    expect(preview).toHaveTextContent("only a few words")
+    expect(preview).toHaveAttribute("aria-live", "polite")
+  })
+
+  it("drops tentative low-confidence text when sending the recording instead", async () => {
+    dictationStatusSignal[1]("post-recording")
+    dictationLowConfidenceSignal[1](true)
+    const onAttachAudio = vi.fn()
+    const onRestoreText = vi.fn()
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={onAttachAudio}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onRestoreText={onRestoreText}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByLabelText("Attach audio recording"))
+    expect(mockDictation.discardBatchText).toHaveBeenCalledOnce()
+    expect(onRestoreText).toHaveBeenCalledWith("Draft before batch")
+    expect(onAttachAudio).toHaveBeenCalledWith(mockWavFile)
   })
 
   it("aborts live dictation when AI data consent is denied", async () => {

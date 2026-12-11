@@ -388,6 +388,22 @@ describe("useRealtimeDictation", () => {
       expect(dictation.truncationWarning()).toContain("exceeded its buffer")
     })
 
+    it("discarding tentative text restores the pre-batch transcript and keeps the audio", async () => {
+      const { dictation, liveUpdates } = await startFallbackSession()
+      mockTranscribeAudio.mockResolvedValueOnce({
+        ok: { text: "only a few words", lowConfidence: true },
+      })
+      await dictation.stop()
+      flush()
+
+      expect(dictation.discardBatchText()).toBe("Draft")
+      flush()
+
+      expect(liveUpdates.at(-1)).toBe("Draft")
+      expect(dictation.lowConfidence()).toBe(false)
+      expect(dictation.getFallbackAudioFile()).toBeInstanceOf(File)
+    })
+
     it("a failed retry keeps the low-confidence text and the audio", async () => {
       const { dictation, liveUpdates } = await startFallbackSession()
       mockTranscribeAudio.mockResolvedValueOnce({

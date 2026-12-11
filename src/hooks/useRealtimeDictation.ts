@@ -78,6 +78,12 @@ export interface UseRealtimeDictationReturn {
   retryBatchTranscribe: () => Promise<string | null>
   /** Keep a low-confidence transcript as the final text. */
   acceptTranscript: () => string | null
+  /**
+   * Drop tentative batch text, e.g. before sending the recording instead.
+   * Returns the committed text that remains, read from the hook's own ref so
+   * callers need not wait for the transcript signal to settle.
+   */
+  discardBatchText: () => string
   getFallbackAudioFile: () => File | null
 }
 
@@ -683,6 +689,15 @@ export function useRealtimeDictation(
     return finalized.text
   }
 
+  const discardBatchText = (): string => {
+    if (batchBaseTranscript && transcriptRef !== batchBaseTranscript) {
+      emitLiveText(batchBaseTranscript)
+    }
+    setLowConfidence(false)
+    return renderDictationTranscript(clearPartialTranscript(transcriptRef))
+      .stableText
+  }
+
   const cancel = (): string => {
     sessionSeq += 1
     stopRealtimeTransport()
@@ -736,6 +751,7 @@ export function useRealtimeDictation(
     cancel,
     retryBatchTranscribe,
     acceptTranscript,
+    discardBatchText,
     getFallbackAudioFile: fallbackAudioFile,
   }
 }
