@@ -133,7 +133,7 @@ it("renders every active notification kind once, omits App updates, and writes o
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(18)
+  expect(NOTIFICATION_KINDS).toHaveLength(19)
   expect(
     NOTIFICATION_KINDS.some((entry) => (entry.kind as string) === "app_updates")
   ).toBe(false)

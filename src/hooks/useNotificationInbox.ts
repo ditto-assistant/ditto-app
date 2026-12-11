@@ -167,6 +167,11 @@ export const NOTIFICATION_KINDS = [
     hint: "Someone offered you ownership of an agent.",
   },
   {
+    kind: "feedback_status_changed",
+    label: "Feedback updates",
+    hint: "When the Ditto team starts on or fixes something you reported.",
+  },
+  {
     kind: "error",
     label: "Errors",
     hint: "Problems Ditto ran into, kept so you can look at them later.",

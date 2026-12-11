@@ -112,6 +112,10 @@ describe("notificationList", () => {
     expect(kindFromServerKind("folder_merge_suggested")).toBe("memory")
   })
 
+  it("files feedback status updates under feedback, not system noise", () => {
+    expect(kindFromServerKind("feedback_status_changed")).toBe("feedback")
+  })
+
   it("prioritizes required durable updates while no-close transient receipts remain FIFO", () => {
     setNotificationScope("priority-test")
     upsertNotification({
