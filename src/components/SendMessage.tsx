@@ -1147,10 +1147,10 @@ export default function SendMessage(props: SendMessageProps) {
               }
             }}
           >
-            <DropdownMenuRadioItem class="min-h-11" value="all">
+            <DropdownMenuRadioItem class="min-h-11" value="all" closeOnSelect>
               <T>Use all connected chats</T>
             </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem class="min-h-11" value="none">
+            <DropdownMenuRadioItem class="min-h-11" value="none" closeOnSelect>
               <T>Don't use chats elsewhere</T>
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
