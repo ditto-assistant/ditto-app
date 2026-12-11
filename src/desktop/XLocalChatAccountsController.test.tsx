@@ -75,6 +75,9 @@ function installDesktop(initiallyConnected: boolean) {
   }
 }
 
+/** Lets every pending status read finish (they cross several awaits). */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
 /** What the composer's @ Apps list offers for X right now. */
 const appsBarXEntries = () =>
   localXMentionOptions(xLocalChatAccounts("uid-1"), identityT)
@@ -196,8 +199,7 @@ describe("XLocalChatAccountsController", () => {
     expect(appsBarXEntries()).toEqual([])
 
     answer({ ok: true, value: desktopStatus(true) })
-    await Promise.resolve()
-    await Promise.resolve()
+    await settle()
     expect(appsBarXEntries()).toEqual([])
     expect(xLocalChatAccounts("uid-1")).toEqual([])
   })
@@ -228,8 +230,7 @@ describe("XLocalChatAccountsController", () => {
     answers[1]({ ok: true, value: desktopStatus(true) })
     await waitFor(() => expect(appsBarXEntries()).toHaveLength(1))
     answers[0]({ ok: true, value: desktopStatus(false) })
-    await Promise.resolve()
-    await Promise.resolve()
+    await settle()
     expect(appsBarXEntries()).toHaveLength(1)
   })
 
