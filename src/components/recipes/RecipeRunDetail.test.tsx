@@ -588,3 +588,113 @@ describe("RecipeRunDetail", () => {
     })
   })
 })
+
+// A decision step that leaves a completed run with nothing to show did one of
+// two different things; the page says which instead of "found nothing"
+// (DITTO-3804).
+describe("a run whose decision step decided what happened", () => {
+  const fetched = step({ output: { report: "The export button does nothing" } })
+  const skipped = step({
+    id: "s3",
+    stepId: "st3",
+    name: "File an issue",
+    kind: "script",
+    status: "skipped",
+  })
+  const reason =
+    "Ditto couldn't get a clear decision from this step, so nothing that depends on it ran. Run it again to retry the decision."
+
+  it("says there was no usable decision, why, and runs it again", async () => {
+    const onFix = vi.fn()
+    mocks.run = run({
+      outcome: "empty",
+      outcomeReason: "decision_unusable",
+      stepRuns: [
+        fetched,
+        step({
+          id: "s2",
+          stepId: "st2",
+          name: "Is it worth acting on?",
+          kind: "decision",
+          status: "failed",
+          errorMessage:
+            "decision_invalid: the answer was not a single JSON object; no branch was taken",
+          failureCode: "decision_invalid",
+          failureReason: reason,
+        }),
+        skipped,
+      ],
+    })
+    render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(screen.getByText("Finished without a usable decision")).toBeVisible()
+    expect(screen.getByText("No usable decision")).toBeVisible()
+    expect(
+      document.querySelector("[data-run-decision-reason]")?.textContent
+    ).toBe(reason)
+    // Not a workflow that found nothing: no Fix it, no empty card.
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+    expect(document.querySelector('[data-run-outcome="empty"]')).toBeNull()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }))
+    flush()
+    await Promise.resolve()
+    expect(mocks.rerun).toHaveBeenCalledTimes(1)
+  })
+
+  it("says the decision found nothing needed doing, with its answer", () => {
+    mocks.run = run({
+      outcome: "empty",
+      outcomeReason: "decision_no_action",
+      stepRuns: [
+        fetched,
+        step({
+          id: "s2",
+          stepId: "st2",
+          name: "Is it worth acting on?",
+          kind: "decision",
+          output: { worth_acting: false, reason: "A duplicate." },
+        }),
+        skipped,
+      ],
+    })
+    render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={vi.fn()} />
+    ))
+    expect(screen.getByText("Finished. Nothing needed doing.")).toBeVisible()
+    expect(screen.getByText("Decided nothing needed doing")).toBeVisible()
+    expect(
+      document.querySelector("[data-run-decision-answer]")?.textContent
+    ).toContain("A duplicate.")
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull()
+  })
+
+  it("reads the step runs when the backend recorded no reason", () => {
+    mocks.run = run({
+      outcome: "empty",
+      stepRuns: [
+        fetched,
+        step({
+          id: "s2",
+          stepId: "st2",
+          name: "Is it worth acting on?",
+          kind: "decision",
+          status: "failed",
+          failureCode: "decision_invalid",
+          failureReason: reason,
+        }),
+        skipped,
+      ],
+    })
+    render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={vi.fn()} />
+    ))
+    expect(
+      document.querySelector('[data-run-decision="unusable"]')
+    ).not.toBeNull()
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+  })
+})

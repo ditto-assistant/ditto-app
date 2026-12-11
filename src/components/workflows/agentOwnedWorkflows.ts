@@ -1,5 +1,5 @@
 import type { Automation } from "@/api/automations"
-import type { Recipe } from "@/api/recipes"
+import type { DecisionOutcome, Recipe } from "@/api/recipes"
 import { fmtShortDateTime } from "@/components/automations/automationsShared"
 import { formatCron } from "@/components/automations/cronFormat"
 import { msg, type TranslateFn } from "@/i18n"
@@ -9,6 +9,7 @@ import { isCompletedByLimit } from "./runBudget"
 import { attentionFor } from "./workflowAttention"
 import type { WorkflowTarget } from "./workflowNavigation"
 import {
+  lastRunDecision,
   lastRunFoundNothing,
   needsApproval,
   runStateForAutomation,
@@ -32,6 +33,8 @@ export interface AgentOwnedWorkflowItem {
   scheduleLabel: string
   runState: WorkflowRunState
   foundNothing: boolean
+  // What the last run's decision step did, when that is why it shows nothing.
+  decision: DecisionOutcome | null
   needsApproval: boolean
   target: WorkflowTarget
   href: string
@@ -220,6 +223,7 @@ export function buildAgentOwnedWorkflows(input: {
       scheduleLabel: formatScheduleText(recipe, scheduleResult, t),
       runState,
       foundNothing: lastRunFoundNothing(runState),
+      decision: lastRunDecision(runState),
       needsApproval: needsApproval(runState),
       target,
       href: workflowHrefForTarget(target),

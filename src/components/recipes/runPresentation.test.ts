@@ -20,6 +20,7 @@ import {
   outputToMarkdown,
   reconnectTarget,
   runAgainFixes,
+  runDecision,
   runFailure,
   runInputs,
   runProgress,
@@ -887,5 +888,93 @@ describe("sortRuns", () => {
     const copy = [...runs]
     sortRuns(runs, "newest")
     expect(runs).toEqual(copy)
+  })
+})
+
+// A decision step can leave a completed run with nothing to show in two ways
+// that mean different things: it had no usable answer, or it answered that
+// nothing needed doing. Neither is "found nothing".
+describe("runDecision", () => {
+  const decided = step({
+    id: "d",
+    kind: "decision",
+    name: "Triage",
+    output: { worth_acting: false, reason: "duplicate" },
+  })
+  const failed = step({
+    id: "d",
+    kind: "decision",
+    name: "Triage",
+    status: "failed",
+    failureCode: "decision_invalid",
+    failureReason: "Ditto couldn't get a clear decision from this step.",
+  })
+  const skipped = step({ id: "f", name: "File it", status: "skipped" })
+  const done = (over: Partial<RecipeRun> = {}) =>
+    ({ status: "completed", outcome: "empty", ...over }) as RecipeRun
+
+  it("reads the reason the backend recorded", () => {
+    expect(
+      runDecision(done({ outcomeReason: "decision_unusable" }), [])
+    ).toEqual({ outcome: "unusable", step: null, reason: "" })
+    expect(
+      runDecision(done({ outcomeReason: "decision_no_action" }), [])?.outcome
+    ).toBe("no_action")
+  })
+
+  it("says why a decision had no usable answer, from its step", () => {
+    expect(runDecision(done(), [step({}), failed, skipped])).toEqual({
+      outcome: "unusable",
+      step: failed,
+      reason: "Ditto couldn't get a clear decision from this step.",
+    })
+  })
+
+  it("reads a decision that ran last as having decided nothing needed doing", () => {
+    expect(runDecision(done(), [step({}), decided, skipped])).toMatchObject({
+      outcome: "no_action",
+      step: decided,
+    })
+  })
+
+  it("leaves a run alone when its decision chose a path that ran", () => {
+    expect(
+      runDecision(done({ outcome: "ok" }), [
+        decided,
+        step({ id: "f", output: "filed" }),
+      ])
+    ).toBeNull()
+    // An empty run whose last step was not the decision found nothing.
+    expect(
+      runDecision(done(), [decided, step({ id: "f", output: "" })])
+    ).toBeNull()
+  })
+
+  it("says nothing about a run that has not completed", () => {
+    expect(
+      runDecision(
+        { status: "failed", outcome: null, outcomeReason: "decision_unusable" },
+        [failed]
+      )
+    ).toBeNull()
+  })
+
+  it("makes running it again the remedy for no usable decision", () => {
+    expect(runAgainFixes({ code: "decision_invalid" })).toBe(true)
+  })
+
+  it("passes over a decision that took a branch when picking the result", () => {
+    expect(
+      selectFinalOutput([
+        step({ id: "a", output: "the report" }),
+        step({
+          id: "d",
+          kind: "decision",
+          output: { ok: true },
+          edgeTaken: "e1",
+        }),
+        step({ id: "f", status: "skipped" }),
+      ])?.id
+    ).toBe("a")
   })
 })

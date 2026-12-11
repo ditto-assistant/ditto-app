@@ -61,6 +61,9 @@ export const NODE_KINDS = [
   "subrecipe",
   // Stops the run and asks the person a question (control.questions).
   "ask",
+  // One model call, no tools, answering in its outputSchema; its out-edges
+  // branch on that answer like a router's (pkg/services/recipes/decision.go).
+  "decision",
 ] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 
@@ -116,6 +119,35 @@ export const foundNothing = (run: {
   status?: string | null
   outcome?: RunOutcome
 }): boolean => run.status === "completed" && run.outcome === "empty"
+
+// Why a completed run got its outcome, when the backend recorded it: a class,
+// never text from the run. Two of them are about a decision step, and they
+// mean different things: the decision had no usable answer (nothing that
+// depended on it ran), or it answered and chose a path with nothing to do.
+// Absent on older backends and on runs finished before it was recorded.
+export const OUTCOME_DECISION_UNUSABLE = "decision_unusable"
+export const OUTCOME_DECISION_NO_ACTION = "decision_no_action"
+export const OutcomeReasonSchema = z.string().nullish().catch(undefined)
+
+/**
+ * What a completed run's decision step did, when that is why it has nothing
+ * to show: "unusable" (no usable decision, so nothing that depended on it ran)
+ * or "no_action" (it decided nothing needed doing). Null otherwise.
+ */
+export type DecisionOutcome = "unusable" | "no_action"
+export function decisionOutcome(run: {
+  status?: string | null
+  outcomeReason?: string | null
+}): DecisionOutcome | null {
+  if (run.status !== "completed") return null
+  switch (run.outcomeReason) {
+    case OUTCOME_DECISION_UNUSABLE:
+      return "unusable"
+    case OUTCOME_DECISION_NO_ACTION:
+      return "no_action"
+  }
+  return null
+}
 
 export const RecipeStepSchema = z.object({
   id: z.string(),
@@ -363,6 +395,21 @@ export function defaultWorkflowOutputRouting(): WorkflowOutputRouting {
   }
 }
 
+// A problem or risk the backend found by reading a workflow, named to a step.
+export const RecipeIssueSchema = z.object({
+  // A plain string: an older client must not reject a kind a newer backend
+  // adds. "script_gated_tool" is the one this client can fix.
+  kind: z.string(),
+  step: z.number(),
+  stepId: z.string().default(""),
+  stepName: z.string().default(""),
+  message: z.string().default(""),
+  tools: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -404,6 +451,8 @@ export const RecipeSchema = z.object({
   // Whether the most recent completed run found anything ("empty" when it
   // finished with nothing to show). Absent on older backends and before a run.
   lastRunOutcome: RunOutcomeSchema,
+  // Why it got that outcome (see OutcomeReasonSchema). Absent on older backends.
+  lastRunOutcomeReason: OutcomeReasonSchema,
   pendingActionsCount: z
     .number()
     .nullish()
@@ -411,23 +460,14 @@ export const RecipeSchema = z.object({
   // Authoring problems the backend found by reading the workflow — each one
   // fails at run time with certainty. Detail view only; absent on older backends.
   issues: z
-    .array(
-      z.object({
-        // A plain string: an older client must not reject a kind a newer
-        // backend adds. "script_gated_tool" is the one this client can fix.
-        kind: z.string(),
-        step: z.number(),
-        stepId: z.string().default(""),
-        stepName: z.string().default(""),
-        message: z.string().default(""),
-        tools: z
-          .array(z.string())
-          .nullish()
-          .transform((v) => v ?? []),
-      })
-    )
+    .array(RecipeIssueSchema)
     .nullish()
     .transform((v) => v ?? []),
+  // Risks the backend found that do not stop the workflow from running, e.g.
+  // "decision_event_auto_approve": a decision reads the event that started
+  // the run and a path it can choose runs a send or change tool without
+  // asking. Detail view and save responses only; absent on older backends.
+  warnings: z.array(RecipeIssueSchema).nullish().catch(undefined),
   // The chat a workflow was saved from ("Save as workflow"). Absent on
   // workflows made any other way, and on older backends.
   sourceSessionId: z.string().nullish(),
@@ -448,7 +488,10 @@ export const RecipeSchema = z.object({
   outputRouting: WorkflowOutputRoutingSchema.nullish().catch(undefined),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
-export type RecipeIssue = Recipe["issues"][number]
+export type RecipeIssue = z.infer<typeof RecipeIssueSchema>
+
+/** A warning that a decision can be steered by the event that started the run. */
+export const WARNING_DECISION_EVENT_AUTO_APPROVE = "decision_event_auto_approve"
 
 export const RecipeListResponseSchema = z.object({
   recipes: z
@@ -462,6 +505,12 @@ export const FAILURE_OUTPUT_FORMAT = "output_format"
 
 /** Credits were temporarily held by another running task; waiting and retrying fixes it. */
 export const FAILURE_WALLET_RESERVED = "wallet_funds_reserved"
+
+/**
+ * A decision step's answer was not a usable decision, so it took no branch.
+ * The run still completes; running it again retries the decision.
+ */
+export const FAILURE_DECISION_INVALID = "decision_invalid"
 
 /**
  * A connected app (Gmail, …) refused a call because its saved connection lacks
@@ -596,6 +645,8 @@ export const RecipeRunSchema = z.object({
   // Set when a run completes: "empty" means it finished but produced nothing
   // (its last step was skipped, failed under continue, or returned nothing).
   outcome: RunOutcomeSchema,
+  // Why (see OutcomeReasonSchema); absent on older backends.
+  outcomeReason: OutcomeReasonSchema,
   // On a chat workflow's first completed run only (see FirstRunCheckSchema).
   firstRunCheck: FirstRunCheckSchema,
   // Delivery provenance stamped by the unified delivery pipeline (DITTO-3564).
@@ -916,6 +967,7 @@ export const WorkflowLastRunViewSchema = z.object({
   trigger: z.string().default("manual"),
   status: z.string(),
   outcome: RunOutcomeSchema,
+  outcomeReason: OutcomeReasonSchema,
   startedAt: z.string().nullish(),
   finishedAt: z.string().nullish(),
   createdAt: z.string(),
@@ -1005,6 +1057,7 @@ export const WorkflowRunFeedItemSchema = z.object({
   trigger: z.string().default("manual"),
   status: z.string(),
   outcome: RunOutcomeSchema,
+  outcomeReason: OutcomeReasonSchema,
   ownerAgentId: z.string().optional().default(""),
   ownerAgentUserId: z.string().optional().default(""),
   startedAt: z.string().nullish(),
@@ -1255,7 +1308,7 @@ export const RecipeStepDraftSchema = z.object({
   // Synthesis can emit control nodes too (router/fanout); subrecipe is excluded.
   // A plan that asks assembles an "ask" step (its form is in `control`).
   kind: z
-    .enum(["agentic", "script", "router", "fanout", "ask"])
+    .enum(["agentic", "script", "router", "fanout", "ask", "decision"])
     .default("agentic"),
   goal: z.string().default(""),
   script: z.string().default(""),

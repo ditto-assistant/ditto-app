@@ -58,12 +58,14 @@ import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import {
+  lastRunDecision,
   lastRunFoundNothing,
   needsApproval,
   runStateForAutomation,
   runStateForRecipe,
   type WorkflowRunState,
 } from "./workflowRunState"
+import { LastRunDecision } from "./LastRunDecision"
 import { attentionFor } from "./workflowAttention"
 import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
 import {
@@ -1535,19 +1537,26 @@ const LastRunLine: Component<{
   const inner = () => (
     <>
       <Show
-        when={lastRunFoundNothing(props.state)}
+        when={lastRunDecision(props.state)}
         fallback={
-          <>
-            <span>
-              <T>Last run</T>
+          <Show
+            when={lastRunFoundNothing(props.state)}
+            fallback={
+              <>
+                <span>
+                  <T>Last run</T>
+                </span>
+                <StatusBadge status={props.state.status} />
+              </>
+            }
+          >
+            <span data-run-outcome="empty">
+              <T>Last run found nothing</T>
             </span>
-            <StatusBadge status={props.state.status} />
-          </>
+          </Show>
         }
       >
-        <span data-run-outcome="empty">
-          <T>Last run found nothing</T>
-        </span>
+        {(outcome) => <LastRunDecision outcome={outcome()} />}
       </Show>
       <Show when={validRunDate(props.state.lastRunAt)}>
         {(date) => <time datetime={props.state.lastRunAt!}>{date()}</time>}
