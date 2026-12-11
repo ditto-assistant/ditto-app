@@ -82,10 +82,11 @@ function formatTime(seconds: number): string {
 function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const t = useT()
   const { ensureAIDataConsent } = useAIDataConsent()
-  const createSafekeeper = useDictationSafekeeper()
+  const { createSafekeeper, ownerUid } = useDictationSafekeeper()
   const dictation = useRealtimeDictation({
     onLiveText: (text) => props.onLiveText?.(text),
     createSafekeeper,
+    ownerUid,
   })
 
   const [pendingAction, setPendingAction] = createSignal<

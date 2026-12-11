@@ -111,7 +111,10 @@ vi.mock("@/hooks/useRealtimeDictation", () => ({
 }))
 
 vi.mock("@/hooks/useDictationSafekeeper", () => ({
-  useDictationSafekeeper: () => mockCreateSafekeeper,
+  useDictationSafekeeper: () => ({
+    createSafekeeper: mockCreateSafekeeper,
+    ownerUid: () => "uid-1",
+  }),
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({

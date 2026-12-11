@@ -73,6 +73,8 @@ export interface UseRealtimeDictationOptions {
   createSafekeeper?: () => RecordingSafekeeper | null
   /** How long stop() waits for uploads to drain before sending the WAV. */
   uploadDrainTimeoutMs?: number
+  /** The signed-in uid; restore() only opens that account's recordings. */
+  ownerUid?: () => string | null | undefined
 }
 
 export interface UseRealtimeDictationReturn {
@@ -124,7 +126,7 @@ export const RECORDING_GONE_ERROR =
   "That recording is no longer on this device."
 export const RECOVERED_NOTICE = "Recovered your unsent recording."
 const FALLBACK_TRUNCATION_WARNING =
-  "Fallback recording exceeded its buffer; transcript covers only the beginning of the recording."
+  "The recording exceeded its length limit and was cut off; the transcript covers only the beginning."
 
 export function useRealtimeDictation(
   options: UseRealtimeDictationOptions = {}
@@ -187,6 +189,18 @@ export function useRealtimeDictation(
   // Whether the server copy was cut at its own (10 min) cap; the WAV's cap is
   // separate, so truncation follows whichever copy was transcribed.
   let sessionTruncated = false
+
+  // Keep this recording's device copy for recovery and stop tracking it: the
+  // tail is written, and the server copy, which nothing can reach again, is
+  // deleted.
+  const retainDeviceCopy = () => {
+    const keeper = safekeeper
+    safekeeper = null
+    uploadedSession = null
+    if (!keeper) return
+    void keeper.finish()
+    keeper.releaseServerCopy()
+  }
 
   const releaseSafekeeping = () => {
     safekeeper?.discard()
@@ -363,10 +377,9 @@ export function useRealtimeDictation(
     uncommittedPcmTruncated = false
     commitTransportFailed = false
     batchBaseTranscript = null
-    // A copy from an earlier attempt in this recorder is either already
-    // released or deliberately kept for recovery; never delete it here.
-    safekeeper = null
-    uploadedSession = null
+    // A copy from an earlier attempt in this recorder (e.g. a low-confidence
+    // result) is kept for recovery, never deleted here.
+    retainDeviceCopy()
     sessionTruncated = false
     setLowConfidence(false)
     setError(null)
@@ -800,15 +813,13 @@ export function useRealtimeDictation(
     sessionSeq += 1
     stopRealtimeTransport()
     stopAudioCapture()
-    // Cancelling while recording throws the recording away. Discarding a
-    // recording whose transcription failed (post-recording) keeps the device
-    // copy: it is the only record of those words, and the composer offers it
-    // back with a confirmed delete. Attaching it as audio calls
+    // Cancelling an active recording throws it away. Once it has stopped
+    // (finalizing, recovering, or post-recording after a failure) the person
+    // has no text for it yet, so the device copy is kept: the composer offers
+    // it back with a confirmed delete. Attaching it as audio calls
     // releaseRecording() first.
-    if (statusRef === "post-recording") {
-      safekeeper?.releaseServerCopy()
-      safekeeper = null
-      uploadedSession = null
+    if (statusRef === "finalizing" || statusRef === "post-recording") {
+      retainDeviceCopy()
     } else {
       releaseSafekeeping()
     }
@@ -847,6 +858,10 @@ export function useRealtimeDictation(
     const seq = ++sessionSeq
     stopRealtimeTransport()
     stopAudioCapture()
+    // A recording still open in this recorder keeps its device copy.
+    retainDeviceCopy()
+    safekeeper = RecordingSafekeeper.adopt(recordingId)
+    sessionTruncated = false
     baseTextRef = baseText
     batchBaseTranscript = null
     commitTransportFailed = false
@@ -868,9 +883,13 @@ export function useRealtimeDictation(
     updateTranscript(createDictationTranscript(baseText))
     updateStatus("finalizing")
 
-    const pcm = await loadRecordingPcm(recordingId)
+    // Only the signed-in account's recordings can be re-opened.
+    const ownerUid = options.ownerUid?.() ?? ""
+    const pcm = ownerUid ? await loadRecordingPcm(recordingId, ownerUid) : null
     if (seq !== sessionSeq) return null
     if (!pcm || pcm.length === 0) {
+      // Not ours to delete: it is gone, or belongs to another account.
+      safekeeper = null
       setError(RECORDING_GONE_ERROR)
       updateStatus("error")
       return null
@@ -880,9 +899,6 @@ export function useRealtimeDictation(
     // The device copy stops at its cap; a copy that reached it was cut off.
     allPcmTruncated = allPcmSamples >= SAFEKEEP_MAX_SAMPLES
     setRecordingTime(Math.round(allPcmSamples / DICTATION_SAMPLE_RATE))
-    safekeeper = RecordingSafekeeper.adopt(recordingId)
-    uploadedSession = null
-    sessionTruncated = false
     const wavFile = encodePcm16ChunksToWavFile(pcm, DICTATION_SAMPLE_RATE)
     setFallbackAudioFile(wavFile)
     setFallbackNotice(RECOVERED_NOTICE)
@@ -896,9 +912,7 @@ export function useRealtimeDictation(
     // Leaving mid-recording or with a failed transcript keeps the device copy
     // for recovery: write the tail, never delete it. Recovery re-sends from
     // the device, so the server copy goes.
-    void safekeeper?.finish()
-    safekeeper?.releaseServerCopy()
-    safekeeper = null
+    retainDeviceCopy()
   })
 
   return {

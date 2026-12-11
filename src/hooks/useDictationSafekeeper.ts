@@ -9,12 +9,18 @@ import { RecordingSafekeeper } from "@/lib/dictation/recordingSafekeeper"
  * dictation session follows FLAG_DICTATION_AUDIO_UPLOAD, read at the moment a
  * recording starts.
  */
-export function useDictationSafekeeper(): () => RecordingSafekeeper | null {
+export function useDictationSafekeeper(): {
+  createSafekeeper: () => RecordingSafekeeper | null
+  ownerUid: () => string | undefined
+} {
   const { user } = useAuth()
   const uploadEnabled = useFeature(FLAG_DICTATION_AUDIO_UPLOAD)
-  return () => {
-    const uid = user()?.uid
-    if (!uid) return null
-    return RecordingSafekeeper.begin({ uid, upload: uploadEnabled() })
+  return {
+    createSafekeeper: () => {
+      const uid = user()?.uid
+      if (!uid) return null
+      return RecordingSafekeeper.begin({ uid, upload: uploadEnabled() })
+    },
+    ownerUid: () => user()?.uid,
   }
 }

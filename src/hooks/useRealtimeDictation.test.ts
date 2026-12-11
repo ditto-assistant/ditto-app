@@ -410,11 +410,11 @@ describe("useRealtimeDictation", () => {
       })
       expect(await dictation.stop()).toBeNull()
       flush()
-      expect(dictation.truncationWarning()).toContain("exceeded its buffer")
+      expect(dictation.truncationWarning()).toContain("was cut off")
 
       expect(dictation.acceptTranscript()).toBe("Retained portion")
       flush()
-      expect(dictation.truncationWarning()).toContain("exceeded its buffer")
+      expect(dictation.truncationWarning()).toContain("was cut off")
     })
 
     it("discarding tentative text restores the pre-batch transcript and keeps the audio", async () => {
@@ -684,7 +684,7 @@ describe("useRealtimeDictation", () => {
     flush()
 
     expect(result).toBe("Retained portion")
-    expect(dictation.truncationWarning()).toContain("exceeded its buffer")
+    expect(dictation.truncationWarning()).toContain("was cut off")
 
     dispose()
   })
@@ -951,6 +951,7 @@ describe("useRealtimeDictation", () => {
           onLiveText: () => {},
           createSafekeeper: () => keeper,
           uploadDrainTimeoutMs: 50,
+          ownerUid: () => "uid-1",
           ...extra,
         })
         dispose = rootDispose
@@ -1140,7 +1141,10 @@ describe("useRealtimeDictation", () => {
       let dictation!: UseRealtimeDictationReturn
       let dispose!: () => void
       createRoot((rootDispose) => {
-        dictation = useRealtimeDictation({ onLiveText: () => {} })
+        dictation = useRealtimeDictation({
+          onLiveText: () => {},
+          ownerUid: () => "uid-1",
+        })
         dispose = rootDispose
       })
       onTestFinished(() => {
@@ -1157,7 +1161,7 @@ describe("useRealtimeDictation", () => {
       })
       expect(await dictation.restore("rec-7", "Draft")).toBeNull()
       flush()
-      expect(mockLoadRecordingPcm).toHaveBeenCalledWith("rec-7")
+      expect(mockLoadRecordingPcm).toHaveBeenCalledWith("rec-7", "uid-1")
       expect(dictation.status()).toBe("post-recording")
       expect(dictation.fallbackNotice()).toBe(RECOVERED_NOTICE)
       const wav = dictation.getFallbackAudioFile()
@@ -1175,7 +1179,10 @@ describe("useRealtimeDictation", () => {
       let dictation!: UseRealtimeDictationReturn
       let dispose!: () => void
       createRoot((rootDispose) => {
-        dictation = useRealtimeDictation({ onLiveText: () => {} })
+        dictation = useRealtimeDictation({
+          onLiveText: () => {},
+          ownerUid: () => "uid-1",
+        })
         dispose = rootDispose
       })
       onTestFinished(() => {
@@ -1188,6 +1195,66 @@ describe("useRealtimeDictation", () => {
       expect(dictation.status()).toBe("error")
       expect(dictation.error()).toBe(RECORDING_GONE_ERROR)
       expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
+
+    it("never opens a recording without a signed-in owner", async () => {
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({ onLiveText: () => {} })
+        dispose = rootDispose
+      })
+      onTestFinished(() => dispose())
+      expect(await dictation.restore("rec-x")).toBeNull()
+      expect(mockLoadRecordingPcm).not.toHaveBeenCalled()
+      flush()
+      expect(dictation.error()).toBe(RECORDING_GONE_ERROR)
+    })
+
+    it("keeps the saved recording when recovery is cancelled midway", async () => {
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({
+          onLiveText: () => {},
+          ownerUid: () => "uid-1",
+        })
+        dispose = rootDispose
+      })
+      onTestFinished(() => {
+        dispose()
+        mockLoadRecordingPcm.mockReset()
+      })
+      let release!: (value: Int16Array[]) => void
+      mockLoadRecordingPcm.mockReturnValueOnce(
+        new Promise<Int16Array[]>((resolve) => {
+          release = resolve
+        })
+      )
+      const restoring = dictation.restore("rec-3")
+      flush()
+      expect(dictation.status()).toBe("finalizing")
+      dictation.cancel()
+      release([new Int16Array(1600)])
+      expect(await restoring).toBeNull()
+      await Promise.resolve()
+      expect(mockDeleteRecording).not.toHaveBeenCalled()
+      expect(mockMarkReleased).not.toHaveBeenCalled()
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
+
+    it("keeps the device copy when cancelled while waiting for uploads", async () => {
+      const { keeper, state } = makeKeeper({ sessionId: "s", chunkCount: 1 })
+      keeper.uploadedSession = () => new Promise(() => {})
+      const { dictation } = await startWithKeeper(keeper)
+      void dictation.stop()
+      await vi.waitFor(() => {
+        flush()
+        expect(dictation.status()).toBe("finalizing")
+      })
+      dictation.cancel()
+      expect(state.discarded).toBe(0)
+      expect(state.serverReleased).toBe(1)
     })
   })
 })

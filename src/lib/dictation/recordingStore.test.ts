@@ -44,7 +44,7 @@ describe("recordingStore", () => {
     expect(await appendChunk(id!, 0, pcm(2, 1), T0 + 2)).toBe(true)
     await markStopped(id!)
 
-    const chunks = await loadRecordingPcm(id!)
+    const chunks = await loadRecordingPcm(id!, "uid-a")
     expect(chunks?.map((c) => Array.from(c))).toEqual([
       [1, 1],
       [2, 2, 2],
@@ -63,7 +63,9 @@ describe("recordingStore", () => {
     const buffer = pcm(4, 7)
     await appendChunk(id!, 0, buffer.subarray(1, 3), T0)
     buffer.fill(0)
-    expect(Array.from((await loadRecordingPcm(id!))![0]!)).toEqual([7, 7])
+    expect(Array.from((await loadRecordingPcm(id!, "uid-a"))![0]!)).toEqual([
+      7, 7,
+    ])
   })
 
   it("lists only the signed-in account's recordings, newest first", async () => {
@@ -109,7 +111,7 @@ describe("recordingStore", () => {
     expect((await listRecordings("uid-a", { now })).recordings).toEqual([])
     expect(await getRecording(expired!)).toBeNull()
     expect(await getRecording(empty!)).toBeNull()
-    expect(await loadRecordingPcm(expired!)).toBeNull()
+    expect(await loadRecordingPcm(expired!, "uid-a")).toBeNull()
   })
 
   it("keeps an empty recording that may still be starting, and drops a stopped empty one", async () => {
@@ -126,7 +128,7 @@ describe("recordingStore", () => {
     const id = await createRecording("uid-a", 16000, T0)
     await deleteRecording(id!)
     expect(await appendChunk(id!, 0, pcm(10, 1), T0)).toBe(false)
-    expect(await loadRecordingPcm(id!)).toBeNull()
+    expect(await loadRecordingPcm(id!, "uid-a")).toBeNull()
   })
 
   it("tells listeners when a recording is stopped or deleted", async () => {
@@ -142,12 +144,19 @@ describe("recordingStore", () => {
     expect(changes).toBeGreaterThanOrEqual(2)
   })
 
+  it("never loads another account's recording", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(10, 1), T0)
+    expect(await loadRecordingPcm(id!, "uid-b")).toBeNull()
+    expect(await loadRecordingPcm(id!, "uid-a")).toHaveLength(1)
+  })
+
   it("deleteRecording removes the record and its chunks", async () => {
     const id = await createRecording("uid-a", 16000, T0)
     await appendChunk(id!, 0, pcm(10, 1), T0)
     await deleteRecording(id!)
     expect(await getRecording(id!)).toBeNull()
-    expect(await loadRecordingPcm(id!)).toBeNull()
+    expect(await loadRecordingPcm(id!, "uid-a")).toBeNull()
   })
 
   it("sign-out removes every copy for that account only", async () => {
@@ -157,7 +166,7 @@ describe("recordingStore", () => {
     await appendChunk(b!, 0, pcm(10, 1), T0)
     await deleteRecordingsForUser("uid-a")
     expect(await getRecording(a!)).toBeNull()
-    expect(await loadRecordingPcm(b!)).toHaveLength(1)
+    expect(await loadRecordingPcm(b!, "uid-b")).toHaveLength(1)
   })
 
   it("degrades to no-ops without IndexedDB", async () => {
@@ -170,6 +179,6 @@ describe("recordingStore", () => {
     expect(await createRecording("uid-a", 16000, T0)).toBeNull()
     expect(await appendChunk("x", 0, pcm(1, 1))).toBe(false)
     expect((await listRecordings("uid-a")).recordings).toEqual([])
-    expect(await loadRecordingPcm("x")).toBeNull()
+    expect(await loadRecordingPcm("x", "uid-a")).toBeNull()
   })
 })

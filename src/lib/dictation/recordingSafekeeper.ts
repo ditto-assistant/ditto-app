@@ -81,6 +81,9 @@ export class RecordingSafekeeper {
   // A failed device write ends the device copy there, so a recovered
   // recording is always a gap-free prefix rather than audio with holes.
   private localFailed = false
+  private serverReleased = false
+  // Input arrived after the cap and was dropped.
+  private dropped = false
   private finished = false
   private discarded = false
 
@@ -143,7 +146,11 @@ export class RecordingSafekeeper {
   push(pcm: Int16Array): void {
     if (this.finished || pcm.length === 0) return
     const room = SAFEKEEP_MAX_SAMPLES - this.totalSamples
-    if (room <= 0) return
+    if (room <= 0) {
+      this.dropped = true
+      return
+    }
+    if (pcm.length > room) this.dropped = true
     const piece = pcm.length > room ? pcm.subarray(0, room) : pcm
     this.pending.push(piece)
     this.pendingSamples += piece.length
@@ -189,7 +196,12 @@ export class RecordingSafekeeper {
   }
 
   private async upload(seq: number, chunk: Int16Array): Promise<void> {
-    if (this.uploadFailed || this.discarded || !this.sessionId) {
+    if (
+      this.uploadFailed ||
+      this.discarded ||
+      this.serverReleased ||
+      !this.sessionId
+    ) {
       // Session creation failed or an earlier chunk was lost: the server copy
       // can no longer be assembled, so stop spending bandwidth on it.
       this.uploadFailed = true
@@ -200,7 +212,11 @@ export class RecordingSafekeeper {
         .uploadChunk(this.sessionId, seq, chunk)
         .catch((err: unknown) => ({ err }))
       if ("ok" in result && result.ok) return
-      if (attempt >= UPLOAD_RETRY_DELAYS_MS.length || this.discarded) {
+      if (
+        attempt >= UPLOAD_RETRY_DELAYS_MS.length ||
+        this.discarded ||
+        this.serverReleased
+      ) {
         this.uploadFailed = true
         return
       }
@@ -250,6 +266,8 @@ export class RecordingSafekeeper {
    * sit on the server until its TTL.
    */
   releaseServerCopy(): void {
+    if (this.serverReleased) return
+    this.serverReleased = true
     this.uploadFailed = true
     const deps = this.deps
     void this.uploadChain.then(() => {
@@ -276,7 +294,7 @@ export class RecordingSafekeeper {
 
   /** The capture ran past SAFEKEEP_MAX_SAMPLES, so the copies are cut short. */
   get truncated(): boolean {
-    return this.totalSamples >= SAFEKEEP_MAX_SAMPLES
+    return this.dropped
   }
 
   get recordingId(): string | null {

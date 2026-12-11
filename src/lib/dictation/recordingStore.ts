@@ -289,7 +289,8 @@ export async function getRecording(
 
 /** The recording's PCM in capture order, or null when it is gone. */
 export async function loadRecordingPcm(
-  id: string
+  id: string,
+  uid: string
 ): Promise<Int16Array[] | null> {
   if (!hasIndexedDB()) return null
   try {
@@ -298,7 +299,8 @@ export async function loadRecordingPcm(
       (recordings, chunks, done) => {
         const get = recordings.get(id)
         get.onsuccess = () => {
-          if (!get.result) {
+          const record = get.result as StoredRecording | undefined
+          if (!record || record.uid !== uid) {
             done(null)
             return
           }

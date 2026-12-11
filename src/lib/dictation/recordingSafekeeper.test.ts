@@ -195,6 +195,39 @@ describe("RecordingSafekeeper", () => {
     expect(total).toBe(SAFEKEEP_MAX_SAMPLES)
   })
 
+  it("reports truncation only when input was actually dropped", async () => {
+    const { deps } = fakeDeps()
+    const exact = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    exact.push(new Int16Array(SAFEKEEP_MAX_SAMPLES))
+    expect(exact.truncated).toBe(false)
+    exact.push(new Int16Array(1))
+    expect(exact.truncated).toBe(true)
+  })
+
+  it("stops retrying uploads once the server copy is released", async () => {
+    let attempts = 0
+    const firstAttempt = Promise.withResolvers<() => void>()
+    const deleted = Promise.withResolvers<string>()
+    const { deps } = fakeDeps({
+      uploadChunk: vi.fn(() => {
+        attempts += 1
+        return new Promise<{ err: Error }>((resolve) => {
+          firstAttempt.resolve(() => resolve({ err: new Error("offline") }))
+        })
+      }),
+      deleteSession: async (id: string) => {
+        deleted.resolve(id)
+      },
+    })
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: true, deps })
+    keeper.push(new Int16Array(N))
+    const failNow = await firstAttempt.promise
+    keeper.releaseServerCopy()
+    failNow()
+    expect(await deleted.promise).toBe("sess-1")
+    expect(attempts).toBe(1)
+  })
+
   it("adopt() takes over an existing copy for deletion only", async () => {
     const { deps, calls } = fakeDeps()
     const keeper = RecordingSafekeeper.adopt("old-1", deps)
