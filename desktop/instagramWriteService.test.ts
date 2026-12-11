@@ -32,6 +32,7 @@ import {
   FileInstagramScheduleStore,
   INSTAGRAM_MAX_SCHEDULED_ENTRIES,
   INSTAGRAM_SCHEDULE_FILE,
+  type InstagramScheduleStore,
   MemoryInstagramScheduleStore,
 } from "./instagramScheduleStore"
 import {
@@ -764,7 +765,7 @@ describe("InstagramWriteService", () => {
     const backing = new MemoryInstagramScheduleStore()
     let failUpsertForId: string | null = null
     let failOnStatus: string | null = null
-    const flakyStore: typeof backing = {
+    const flakyStore: InstagramScheduleStore = {
       list: () => backing.list(),
       get: (id) => backing.get(id),
       upsert: (rec) => {

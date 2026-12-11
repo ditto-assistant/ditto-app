@@ -8,12 +8,38 @@ import {
 } from "./instagramCdpDriver"
 import type { BrowserRuntime } from "./localBrowser"
 
+// Browser-level CDP domains run without a session; every other domain
+// (Runtime, Page, DOM, Input, …) must be routed to a page target through the
+// message envelope's `sessionId`, exactly like `cdp-pipe.send(method, params,
+// { sessionId })`. Real Chrome rejects page-domain commands sent to the
+// browser target with "'<method>' wasn't found".
+const BROWSER_LEVEL_CDP_DOMAINS = new Set(["Target", "Browser", "Storage"])
+
 function createMockRuntime(
   sendCdpImpl: (
     method: string,
-    params?: Record<string, unknown>
+    params?: Record<string, unknown>,
+    opts?: { sessionId?: string }
   ) => Promise<unknown>
 ): BrowserRuntime {
+  const routedSendCdp = async (
+    method: string,
+    params?: Record<string, unknown>,
+    opts?: { sessionId?: string }
+  ): Promise<unknown> => {
+    const domain = method.split(".")[0] ?? ""
+    if (!BROWSER_LEVEL_CDP_DOMAINS.has(domain)) {
+      if (params && "sessionId" in params) {
+        throw new Error(
+          `Mock CDP: ${method} passed sessionId as a command param instead of envelope routing`
+        )
+      }
+      if (!opts?.sessionId) {
+        throw new Error(`'${method}' wasn't found`)
+      }
+    }
+    return sendCdpImpl(method, params, opts)
+  }
   return {
     status: () => ({ running: true }),
     discoverBrowsers: () => ({
@@ -41,7 +67,7 @@ function createMockRuntime(
     close: vi.fn(async () => ({})),
     wipeProfile: vi.fn(async () => ({ wiped: true, profileDir: "/tmp" })),
     getProfileDir: () => "/tmp/ditto-browser-profile",
-    sendCdp: vi.fn(sendCdpImpl),
+    sendCdp: vi.fn(routedSendCdp),
   }
 }
 
@@ -776,5 +802,55 @@ describe("InstagramCdpDriver", () => {
       ).rejects.toThrow("Target closed: CDP session disconnected")
       expect(closedProbeCalls).toBe(2)
     }
+  })
+
+  it("routes page commands for sign-in through the attached CDP session so the login probe can detect a signed-in user", async () => {
+    const pageCalls: { method: string; sessionId?: string }[] = []
+    const runtime = createMockRuntime(async (method, params, opts) => {
+      if (opts?.sessionId) pageCalls.push({ method, sessionId: opts.sessionId })
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-home",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-login" }
+        case "Target.activateTarget":
+        case "Target.detachFromTarget":
+        case "Page.navigate":
+          return {}
+        case "Runtime.evaluate":
+          return {
+            result: {
+              value: {
+                signedIn: true,
+                onLoginOrChallenge: false,
+                username: "studio.ditto",
+                displayName: "Ditto Studio",
+                currentUrl: "https://www.instagram.com/",
+              },
+            },
+          }
+        default:
+          throw new Error(`unexpected ${method}`)
+      }
+    })
+    const driver = new InstagramCdpDriver({ getRuntime: () => runtime })
+
+    const { targetId } = await driver.openLoginTab()
+    expect(targetId).toBe("ig-home")
+    const probe = await driver.probeSession(targetId)
+
+    expect(probe).toMatchObject({ signedIn: true, username: "studio.ditto" })
+    expect(pageCalls).toEqual([
+      { method: "Page.navigate", sessionId: "sess-login" },
+      { method: "Runtime.evaluate", sessionId: "sess-login" },
+    ])
   })
 })
