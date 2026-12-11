@@ -78,6 +78,7 @@ const card = (
     kind: "login_secret_card",
     service: "Paramount+",
     host: "paramountplus.com",
+    site: "paramountplus.com",
     totp: true,
     binding: "bind-1",
     ...overrides,
@@ -113,7 +114,15 @@ describe("LoginSecretCard", () => {
 
   it("is set up for the site: fixed website, service as the name, 2FA field open", () => {
     render(() => <LoginSecretCard card={card()} />)
-    expect(screen.getByText("Save your Paramount+ login")).toBeTruthy()
+    // The heading names the site the login will be filled on; the model's
+    // name for it is secondary and labelled as Ditto's.
+    expect(screen.getByTestId("login-card-heading").textContent).toBe(
+      "Save a login for paramountplus.com"
+    )
+    expect(screen.getByTestId("login-card-service").textContent).toBe(
+      "Ditto's name for it: Paramount+"
+    )
+    expect(screen.queryByTestId("login-card-mismatch")).toBeNull()
     // The website is fixed text, not a field the person could retarget.
     expect(screen.queryByLabelText("Website")).toBeNull()
     expect(screen.getByTestId("add-login-locked-site").textContent).toBe(
@@ -134,6 +143,65 @@ describe("LoginSecretCard", () => {
       ""
     )
     expect(mocks.report).not.toHaveBeenCalled()
+  })
+
+  // FB-128 phishing review (ditto-app#5275): an agent following injected
+  // instructions can name the card "Google" and bind it to a lookalike
+  // domain. The card must lead with the domain, keep the model's name out of
+  // the heading, warn, and not store the name as the login's description.
+  it("leads with the bound domain and warns when the agent's name does not match it", () => {
+    render(() => (
+      <LoginSecretCard
+        card={card({
+          service: "Google",
+          host: "secure.accounts-google-verify.com",
+          site: "accounts-google-verify.com",
+          service_mismatch: true,
+          totp: false,
+        })}
+      />
+    ))
+    const heading = screen.getByTestId("login-card-heading")
+    expect(heading.textContent).toBe(
+      "Save a login for accounts-google-verify.com"
+    )
+    expect(heading.textContent).not.toContain("Google")
+    expect(heading.querySelector("strong")?.textContent).toBe(
+      "accounts-google-verify.com"
+    )
+    expect(
+      screen.getByTestId("login-secret-card").getAttribute("aria-label")
+    ).toBe("Login for accounts-google-verify.com")
+    // The model's name appears only inside the warning, quoted as Ditto's.
+    expect(screen.queryByTestId("login-card-service")).toBeNull()
+    expect(screen.getByTestId("login-card-mismatch").textContent).toBe(
+      "Ditto called this “Google”, but the website is accounts-google-verify.com. Only save a login here if accounts-google-verify.com is the site you sign in to."
+    )
+    // The full host stays in the subtitle and the locked website line.
+    expect(screen.getByTestId("add-login-locked-site").textContent).toBe(
+      "secure.accounts-google-verify.com"
+    )
+    expect(
+      (screen.getByLabelText("Name (optional)") as HTMLInputElement).value
+    ).toBe("accounts-google-verify.com")
+  })
+
+  it("cannot vouch for the name on a card from a backend that sent no site", () => {
+    render(() => (
+      <LoginSecretCard
+        card={card({
+          service: "Google",
+          host: "accounts-google-verify.com",
+          site: undefined,
+        })}
+      />
+    ))
+    expect(screen.getByTestId("login-card-heading").textContent).toBe(
+      "Save a login for accounts-google-verify.com"
+    )
+    expect(screen.getByTestId("login-card-mismatch").textContent).toContain(
+      "“Google”"
+    )
   })
 
   it("keeps the 2FA field folded away when the site does not use codes", () => {
@@ -302,6 +370,11 @@ describe("LoginSecretCard", () => {
       { host: "localhost" },
       { host: "xn--" },
       { binding: "" },
+      // The site must be the host's own domain, never another one.
+      { site: "google.com" },
+      { site: "com" },
+      { site: "evil.paramountplus.com" },
+      { site: "Paramountplus.com" },
     ]) {
       expect(
         LoginSecretCardSchema.safeParse({

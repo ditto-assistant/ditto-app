@@ -2,7 +2,12 @@ import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { z } from "zod"
 import BrowserLoginForm from "@/components/modals/Settings/secrets/BrowserLoginForm"
 import { siteHost } from "@/components/modals/Settings/secrets/loginSite"
-import { Check, KeyRound, Loader2 } from "@/components/shell/AppIcons"
+import {
+  AlertTriangle,
+  Check,
+  KeyRound,
+  Loader2,
+} from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useBrowserLogins, useSecretsKeyring } from "@/hooks/useSecrets"
@@ -19,6 +24,13 @@ export const PRESENT_LOGIN_CARD_TOOL = "present_login_card"
  * untrusted text: the site must be the plain hostname the backend normalized
  * it to, and the name is plain text with no markup. Nothing in it is a
  * credential.
+ *
+ * They are untrusted relative to each other too: an agent following
+ * injected instructions can name the card "Google" and bind it to
+ * accounts-google-verify.com. `site` is the host's registrable domain (who
+ * controls the site the vault will fill the login on) and
+ * `service_mismatch` says the name does not name it; the card leads with
+ * the site and warns on a mismatch.
  */
 export const LoginSecretCardSchema = z
   .object({
@@ -38,11 +50,29 @@ export const LoginSecretCardSchema = z
         (host) => host.includes(".") && siteHost(host) === host,
         "a website host"
       ),
+    /** The host's registrable domain (eTLD+1); absent on an older backend. */
+    site: z
+      .string()
+      .min(3)
+      .max(253)
+      .regex(/^[a-z0-9.-]+$/)
+      .optional(),
+    /** The backend found the service name does not name `site`. */
+    service_mismatch: z.boolean().optional().default(false),
     totp: z.boolean().optional().default(false),
     /** Ties the card to its person and site; its "saved" report echoes it. */
     binding: z.string().min(1).max(200),
   })
   .passthrough()
+  // The site must be the host or a parent of it: a card can never lead with
+  // a domain other than the one the login is bound to.
+  .refine(
+    (card) =>
+      card.site === undefined ||
+      (card.site.includes(".") &&
+        (card.host === card.site || card.host.endsWith(`.${card.site}`))),
+    "site is the host's own domain"
+  )
 
 export type LoginSecretCardValue = z.infer<typeof LoginSecretCardSchema>
 
@@ -57,6 +87,16 @@ export type LoginSecretCardValue = z.infer<typeof LoginSecretCardSchema>
  */
 export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
   const t = useT()
+  // What the card leads with: the domain the login will be filled on, never
+  // the name the model chose. A card from a backend that did not send the
+  // site falls back to the host and cannot vouch for the name.
+  const site = () => props.card.site ?? props.card.host
+  const mismatch = () =>
+    props.card.service_mismatch || props.card.site === undefined
+  // The model's name, shown only as its description. Omitted when it is just
+  // the host (the backend's default when the model passed none).
+  const describedAs = () =>
+    props.card.service === props.card.host ? undefined : props.card.service
   const keyring = useSecretsKeyring()
   const logins = useBrowserLogins()
   // Repeatable: "Save another account" saves a second login from this card,
@@ -101,18 +141,34 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
       data-chat-inline-card
       data-testid="login-secret-card"
       data-host={props.card.host}
-      aria-label={t(msg("{{service}} login"), { service: props.card.service })}
+      data-site={site()}
+      data-service-mismatch={mismatch() ? "true" : undefined}
+      aria-label={t(msg("Login for {{site}}"), { site: site() })}
     >
       <div class="flex items-start gap-3">
         <span class="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-background">
           <KeyRound size={18} aria-hidden="true" />
         </span>
         <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-medium break-words">
-            {t(msg("Save your {{service}} login"), {
-              service: props.card.service,
-            })}
+          <h3
+            class="text-sm font-medium break-words"
+            data-testid="login-card-heading"
+          >
+            <T>Save a login for</T>{" "}
+            <strong class="font-mono font-semibold">{site()}</strong>
           </h3>
+          <Show when={!mismatch() && describedAs()}>
+            {(service) => (
+              <p
+                class="mt-0.5 text-xs text-muted-foreground break-words"
+                data-testid="login-card-service"
+              >
+                {t(msg("Ditto's name for it: {{service}}"), {
+                  service: service(),
+                })}
+              </p>
+            )}
+          </Show>
           <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
             {t(
               msg(
@@ -123,6 +179,40 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
           </p>
         </div>
       </div>
+
+      <Show when={mismatch()}>
+        <div
+          class="mt-3 flex items-start gap-2 rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-3 text-sm"
+          role="note"
+          data-testid="login-card-mismatch"
+        >
+          <AlertTriangle
+            size={16}
+            class="mt-0.5 shrink-0 text-[var(--app-warning,var(--status-warning))]"
+            aria-hidden="true"
+          />
+          <p class="min-w-0 break-words">
+            <Show
+              when={describedAs()}
+              fallback={t(
+                msg(
+                  "Check the website before you save. Only save a login here if {{site}} is the site you sign in to."
+                ),
+                { site: site() }
+              )}
+            >
+              {(service) =>
+                t(
+                  msg(
+                    "Ditto called this “{{service}}”, but the website is {{site}}. Only save a login here if {{site}} is the site you sign in to."
+                  ),
+                  { service: service(), site: site() }
+                )
+              }
+            </Show>
+          </p>
+        </div>
+      </Show>
 
       <Switch>
         <Match when={savedName()}>
@@ -222,7 +312,9 @@ export function LoginSecretCard(props: { card: LoginSecretCardValue }) {
             class="mt-4"
             initialSite={props.card.host}
             lockSite
-            initialLabel={props.card.service}
+            // The model's name becomes the login's stored description, so
+            // only a name that matches the site is prefilled.
+            initialLabel={mismatch() ? site() : props.card.service}
             showTotp={props.card.totp}
             reservedNames={savedNames()}
             onSaved={onSaved}

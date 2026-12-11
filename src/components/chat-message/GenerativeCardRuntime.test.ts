@@ -302,6 +302,7 @@ describe("GenerativeCardRuntime", () => {
       { ...value, host: "user:pw@paramountplus.com" },
       { ...value, host: "paramount" },
       { ...value, host: "PARAMOUNTPLUS.COM" },
+      { ...value, site: "google.com" },
     ]) {
       expect(
         renderGenerativeCard(bad, { originToolName: "present_login_card" })
