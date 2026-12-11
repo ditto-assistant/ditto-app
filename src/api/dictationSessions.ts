@@ -112,11 +112,19 @@ export async function uploadDictationChunk(
 /** Bounds the server-side transcription; on timeout the caller uses the WAV. */
 export const SESSION_TRANSCRIBE_TIMEOUT_MS = 90_000
 
+/** AbortSignal.timeout, with a fallback for WebViews that predate it. */
+export function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms)
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(), ms)
+  return controller.signal
+}
+
 export async function transcribeDictationSession(
   sessionId: string,
   chunkCount: number,
   languages: readonly string[] = getSpeechLanguages(),
-  signal: AbortSignal = AbortSignal.timeout(SESSION_TRANSCRIBE_TIMEOUT_MS)
+  signal: AbortSignal = timeoutSignal(SESSION_TRANSCRIBE_TIMEOUT_MS)
 ): Promise<Result<TranscriptionResponse>> {
   try {
     const response = await fetchWithDittoHeaders(

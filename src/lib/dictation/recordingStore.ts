@@ -55,6 +55,60 @@ interface StoredChunk {
  */
 export const LIVE_WINDOW_MS = 10_000
 
+// A tab that is capturing a recording holds a Web Lock named after it, so
+// other tabs can tell a live recording (even one whose tab is throttled in the
+// background) from one a closed or crashed tab left behind; the browser
+// releases the lock when the tab goes away. Without Web Locks, quiet for
+// LIVE_WINDOW_MS is the fallback test.
+const LOCK_PREFIX = "ditto-dictation-recording:"
+const liveLocks = new Map<string, () => void>()
+
+function lockManager(): LockManager | null {
+  try {
+    return typeof navigator !== "undefined" && navigator.locks
+      ? navigator.locks
+      : null
+  } catch {
+    return null
+  }
+}
+
+function holdLiveLock(id: string): void {
+  const locks = lockManager()
+  if (!locks || liveLocks.has(id)) return
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  liveLocks.set(id, release)
+  void locks
+    .request(LOCK_PREFIX + id, { mode: "exclusive" }, () => held)
+    .catch(() => {})
+}
+
+function releaseLiveLock(id: string): void {
+  liveLocks.get(id)?.()
+  liveLocks.delete(id)
+}
+
+/** Recordings some tab is still capturing; null without Web Locks. */
+async function liveRecordingIds(): Promise<Set<string> | null> {
+  const locks = lockManager()
+  if (!locks) return null
+  try {
+    const snapshot = await locks.query()
+    const ids = new Set<string>()
+    for (const lock of snapshot.held ?? []) {
+      if (lock.name?.startsWith(LOCK_PREFIX)) {
+        ids.add(lock.name.slice(LOCK_PREFIX.length))
+      }
+    }
+    return ids
+  } catch {
+    return null
+  }
+}
+
 export interface RecordingList {
   recordings: StoredRecording[]
   /** When a recording hidden as live becomes offerable; null if none. */
@@ -225,6 +279,7 @@ export async function createRecording(
     await run<void>("readwrite", (recordings) => {
       recordings.put(record)
     })
+    holdLiveLock(record.id)
     return record.id
   } catch (err) {
     console.warn("[dictation] local recording copy unavailable", err)
@@ -279,6 +334,7 @@ export async function markStopped(
   id: string,
   options: { truncated?: boolean } = {}
 ): Promise<void> {
+  releaseLiveLock(id)
   if (!hasIndexedDB()) return
   try {
     await run<void>("readwrite", (recordings) => {
@@ -365,6 +421,7 @@ export async function loadRecordingPcm(
 
 export async function deleteRecording(id: string): Promise<void> {
   released.add(id)
+  releaseLiveLock(id)
   if (!hasIndexedDB()) return
   try {
     await run<void>("readwrite", (recordings, chunks) => {
@@ -388,6 +445,7 @@ export async function listRecordings(
   const empty: RecordingList = { recordings: [], recheckAt: null }
   if (!uid || !hasIndexedDB()) return empty
   const now = options.now ?? Date.now()
+  const live = await liveRecordingIds()
   try {
     return await run<RecordingList>("readwrite", (recordings, chunks, done) => {
       done(empty)
@@ -396,7 +454,12 @@ export async function listRecordings(
         const kept: StoredRecording[] = []
         let recheckAt: number | null = null
         for (const record of req.result as StoredRecording[]) {
-          if (options.exclude?.has(record.id) || released.has(record.id)) {
+          if (options.exclude?.has(record.id)) continue
+          if (released.has(record.id)) {
+            // Its delete may have failed: finish it here rather than leave
+            // a hidden copy behind until it expires.
+            recordings.delete(record.id)
+            deleteChunks(chunks, record.id)
             continue
           }
           const expired = now - record.updatedAt > MAX_AGE_MS
@@ -406,12 +469,15 @@ export async function listRecordings(
             deleteChunks(chunks, record.id)
             continue
           }
-          if (
-            record.state === "recording" &&
-            now - record.updatedAt < LIVE_WINDOW_MS
-          ) {
-            // Possibly live in another tab: look again once it goes quiet.
-            const at = record.updatedAt + LIVE_WINDOW_MS
+          const stillLive = live
+            ? live.has(record.id)
+            : record.state === "recording" &&
+              now - record.updatedAt < LIVE_WINDOW_MS
+          if (stillLive) {
+            // Being captured in another tab: look again later.
+            const at = live
+              ? now + LIVE_WINDOW_MS
+              : record.updatedAt + LIVE_WINDOW_MS
             recheckAt = recheckAt === null ? at : Math.min(recheckAt, at)
             continue
           }
@@ -454,5 +520,7 @@ export async function deleteRecordingsForUser(uid: string): Promise<void> {
 export function resetRecordingStoreForTests(): void {
   dbPromise = null
   released.clear()
+  for (const release of liveLocks.values()) release()
+  liveLocks.clear()
   revokedUntil.clear()
 }

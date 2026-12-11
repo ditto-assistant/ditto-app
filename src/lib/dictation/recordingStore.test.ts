@@ -1,5 +1,5 @@
 import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   appendChunk,
   createRecording,
@@ -191,6 +191,64 @@ describe("recordingStore", () => {
     expect(await getRecording(live!)).toBeNull()
     // Other accounts are unaffected.
     expect(await createRecording("uid-b", 16000, T0)).not.toBeNull()
+  })
+
+  it("finishes a released recording's delete if the first one failed", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(10, 1), T0)
+    await markStopped(id!)
+    // Released (hidden), but its delete never ran.
+    markReleased(id!)
+    await listRecordings("uid-a", { now: T0 + 60_000 })
+    expect(await getRecording(id!)).toBeNull()
+  })
+
+  describe("with Web Locks", () => {
+    const held = new Set<string>()
+    beforeEach(() => {
+      held.clear()
+      Object.defineProperty(globalThis.navigator, "locks", {
+        configurable: true,
+        value: {
+          request: (
+            name: string,
+            _options: unknown,
+            callback: () => Promise<void>
+          ) => {
+            held.add(name)
+            return callback().finally(() => held.delete(name))
+          },
+          query: async () => ({
+            held: [...held].map((name) => ({ name })),
+            pending: [],
+          }),
+        },
+      })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(globalThis.navigator, "locks")
+    })
+
+    it("never offers a recording another tab is still capturing, however quiet", async () => {
+      const id = await createRecording("uid-a", 16000, T0)
+      await appendChunk(id!, 0, pcm(10, 1), T0)
+      // Long after the quiet window: a throttled background tab.
+      const later = await listRecordings("uid-a", { now: T0 + 600_000 })
+      expect(later.recordings).toEqual([])
+      expect(later.recheckAt).not.toBeNull()
+      await markStopped(id!)
+      const stopped = await listRecordings("uid-a", { now: T0 + 600_000 })
+      expect(stopped.recordings.map((r) => r.id)).toEqual([id])
+    })
+
+    it("offers a crashed tab's recording at once, without waiting out the window", async () => {
+      const id = await createRecording("uid-a", 16000, T0)
+      await appendChunk(id!, 0, pcm(10, 1), T0)
+      // The tab died: its lock is gone, the record still says "recording".
+      held.clear()
+      const now = await listRecordings("uid-a", { now: T0 + 1_000 })
+      expect(now.recordings.map((r) => r.id)).toEqual([id])
+    })
   })
 
   it("degrades to no-ops without IndexedDB", async () => {
