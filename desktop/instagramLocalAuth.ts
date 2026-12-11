@@ -315,6 +315,9 @@ export class InstagramLocalSessionManager {
               break
             }
             signedInWithoutHandle = true
+          } else {
+            // Signed out again (or back on login/2FA): a timeout is the truth.
+            signedInWithoutHandle = false
           }
         } catch (err) {
           if (

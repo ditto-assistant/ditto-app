@@ -195,6 +195,42 @@ describe("InstagramLocalSessionManager", () => {
     expect(calls).toBe(3)
   })
 
+  it("reports a timeout, not a missing handle, when the person signs out again before the deadline", async () => {
+    const dir = makeTempDir()
+    let calls = 0
+    const driver: InstagramDriverLike = {
+      openLoginTab: vi.fn(async () => ({ targetId: "t1" })),
+      openHomeTab: vi.fn(async () => ({ targetId: "t1" })),
+      probeSession: vi.fn(async () => {
+        calls += 1
+        return calls === 1
+          ? {
+              signedIn: true,
+              onLoginOrChallenge: false,
+              username: "",
+              displayName: "",
+              currentUrl: "https://www.instagram.com/accounts/onetap/",
+            }
+          : {
+              signedIn: false,
+              onLoginOrChallenge: true,
+              username: "",
+              displayName: "",
+              currentUrl: "https://www.instagram.com/accounts/login/",
+            }
+      }),
+      clearOriginSession: vi.fn(async () => true),
+    }
+    const manager = new InstagramLocalSessionManager({
+      store: new InstagramLocalStateStore(dir),
+      driver,
+      pollIntervalMs: 1,
+      signInTimeoutMs: 100,
+    })
+
+    await expect(manager.connect()).rejects.toMatchObject({ code: "timeout" })
+  })
+
   it("maps a CDP command failure after Chrome launched to failed (not the install-Chrome error) and logs it", async () => {
     const store = new InstagramLocalStateStore(makeTempDir())
     const logError = vi.fn()
