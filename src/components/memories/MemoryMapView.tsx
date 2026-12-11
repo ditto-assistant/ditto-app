@@ -12,6 +12,7 @@ import {
 } from "solid-js"
 import Graph from "graphology"
 import Sigma from "sigma"
+import type { CameraState } from "sigma/types"
 import forceAtlas2 from "graphology-layout-forceatlas2"
 import noverlap from "graphology-layout-noverlap"
 import { NodeBorderProgram } from "@sigma/node-border"
@@ -68,6 +69,7 @@ import {
   type RegionSummary,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
+import { fitToSafeArea, overlayInsets, type FitPoint } from "./map/fitView"
 import { buildTerritory, type Territory } from "./map/territory"
 
 type LayoutMode = "force" | "radial"
@@ -409,6 +411,8 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   let regionCoherence: number[] = []
   let drawTerritory: (() => void) | undefined
   let teardownTerritory: (() => void) | undefined
+  // Camera that fits the mounted map below/above the floating controls.
+  let computeFitCamera: (() => CameraState | null) | undefined
   // Mirror of selected()?.id read by the reducers for a persistent focus+context
   // spotlight on the open subject (and its neighbors).
   let selectedNodeId: string | undefined
@@ -425,6 +429,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
     teardownTerritory?.()
     teardownTerritory = undefined
     drawTerritory = undefined
+    computeFitCamera = undefined
     territory = null
     hoveredRegion = undefined
     sigma?.kill()
@@ -1307,6 +1312,73 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
       })
       .filter((a): a is NonNullable<typeof a> => a !== null)
 
+    // The camera that shows the whole map inside the unobstructed part of the
+    // stage. Used on open and by "Reset view" instead of Sigma's own reset,
+    // which ignores the floating controls and everything drawn past a node's
+    // center (DITTO-3827). Recomputed each time so a resize is respected.
+    computeFitCamera = () => {
+      if (!sigma || el.clientWidth === 0 || el.clientHeight === 0) return null
+      const mySigma = sigma
+      const reference = { x: 0.5, y: 0.5, ratio: 1, angle: 0 }
+      const project = (x: number, y: number) =>
+        mySigma.graphToViewport({ x, y }, { cameraState: reference })
+      const points: FitPoint[] = []
+      graph.forEachNode((_node, attrs) => {
+        const p = project(attrs.x as number, attrs.y as number)
+        const r = ((attrs.size as number | undefined) ?? 6) + 6
+        points.push({ x: p.x, y: p.y, rx: r, ry: r })
+      })
+      if (territory) {
+        for (const polys of territory.fills.values()) {
+          for (const poly of polys) {
+            for (const [x, y] of poly) {
+              const p = project(x, y)
+              points.push({ x: p.x, y: p.y, rx: 2, ry: 2 })
+            }
+          }
+        }
+      }
+      for (const a of anchors) {
+        const p = project(a.gx, a.gy)
+        // Pill width estimate for text-sm with padding; it is centered on the
+        // anchor, so half of it reaches past each side.
+        points.push({
+          x: p.x,
+          y: p.y,
+          rx: Math.min(140, a.label.length * 3.8 + 14),
+          ry: 18,
+        })
+      }
+      const stage = el.parentElement ?? el
+      const fit = fitToSafeArea(
+        points,
+        el.clientWidth,
+        el.clientHeight,
+        overlayInsets(stage, compactViewport ? 12 : 20)
+      )
+      if (!fit) return null
+      const ratio = Math.min(4, Math.max(0.08, 1 / fit.scale))
+      const framed = mySigma.viewportToFramedGraph(fit.center, {
+        cameraState: reference,
+      })
+      const centered = { x: framed.x, y: framed.y, ratio, angle: 0 }
+      const atTarget = mySigma.viewportToFramedGraph(fit.target, {
+        cameraState: centered,
+      })
+      return {
+        x: framed.x + (framed.x - atTarget.x),
+        y: framed.y + (framed.y - atTarget.y),
+        ratio,
+        angle: 0,
+      }
+    }
+    const initialCamera = computeFitCamera()
+    if (initialCamera) {
+      sigma.getCamera().setState(initialCamera)
+      // Level of detail counts zoom from the opening view.
+      baseRatio = initialCamera.ratio
+    }
+
     const syncRegionLabels = () => {
       if (!sigma) return
       setRegionLabels(
@@ -1360,7 +1432,12 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
     if (!camera) return
     if (dir === "in") camera.animatedZoom(1.5)
     else if (dir === "out") camera.animatedUnzoom(1.5)
-    else camera.animatedReset({ duration: prefersReducedMotion() ? 0 : 300 })
+    else {
+      const duration = prefersReducedMotion() ? 0 : 300
+      const fit = computeFitCamera?.()
+      if (fit) camera.animate(fit, { duration })
+      else camera.animatedReset({ duration })
+    }
   }
 
   // The map draws a bounded set of subjects (one cluster, or the strongest
@@ -1912,7 +1989,10 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   </div>
                 </Show>
                 {/* Top-left controls: edge filter + layout toggle */}
-                <div class="memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5">
+                <div
+                  data-map-overlay="top"
+                  class="memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5"
+                >
                   <div
                     role="group"
                     aria-label={t(msg("Filter connections"))}
@@ -2036,6 +2116,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 <Show when={progressiveOn() && !query().trim()}>
                   <div
                     aria-live="polite"
+                    data-map-overlay="top"
                     class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
                   >
                     <T>
@@ -2048,7 +2129,10 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
                 {/* Collapsible legend. The wrapper is click-through except for
                     its interactive controls. */}
-                <div class="memory-map-legend pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+                <div
+                  data-map-overlay="bottom"
+                  class="memory-map-legend pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5"
+                >
                   <button
                     type="button"
                     onClick={() => setLegendOpen((v) => !v)}
