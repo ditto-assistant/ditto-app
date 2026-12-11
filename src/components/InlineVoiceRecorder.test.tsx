@@ -420,6 +420,24 @@ describe("InlineVoiceRecorder", () => {
     expect(onDictationComplete).toHaveBeenCalledWith("Kept transcript")
   })
 
+  it("shows the low-confidence transcript when the composer is not receiving live text", async () => {
+    dictationStatusSignal[1]("post-recording")
+    dictationLowConfidenceSignal[1](true)
+    dictationLiveTextSignal[1]("only a few words")
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByTestId("dictation-low-confidence-preview")
+    ).toHaveTextContent("only a few words")
+  })
+
   it("aborts live dictation when AI data consent is denied", async () => {
     mockEnsureAIDataConsent.mockResolvedValue(false)
     const onCancel = vi.fn()

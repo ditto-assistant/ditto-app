@@ -469,6 +469,16 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
                 {dictation.error()}
               </p>
             </Show>
+            {/* Without onLiveText the composer never received the text, so
+                show it here before the person decides to keep it. */}
+            <Show when={dictation.lowConfidence() && !props.onLiveText}>
+              <p
+                class="text-sm text-foreground whitespace-pre-wrap break-words"
+                data-testid="dictation-low-confidence-preview"
+              >
+                {dictation.liveText()}
+              </p>
+            </Show>
 
             <div class="flex items-center justify-center gap-2 w-full">
               <Show when={dictation.lowConfidence()}>

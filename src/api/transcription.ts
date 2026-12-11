@@ -8,11 +8,11 @@ const TranscriptionResponseSchema = z.object({
   text: z.string(),
   // Set only when the backend's voice_transcription_fallback flag is on.
   // Advisory only; an unknown value must never reject a good transcript.
-  provider: z.string().optional(),
-  fallbackReason: z.string().optional(),
+  provider: z.string().optional().catch(undefined),
+  fallbackReason: z.string().optional().catch(undefined),
   // The text looks implausibly short for the recording: keep the audio and
   // let the person decide instead of auto-sending it.
-  lowConfidence: z.boolean().optional(),
+  lowConfidence: z.boolean().optional().catch(undefined),
 })
 
 function isTranscriptionEmptyBody(errorText: string): boolean {
