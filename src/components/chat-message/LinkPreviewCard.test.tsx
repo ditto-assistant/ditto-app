@@ -780,6 +780,97 @@ describe("inline chat links", () => {
     })
   })
 
+  it("tries the preview's favicon even after the URL-derived ones failed", async () => {
+    const url = "https://app.example.org/page"
+    let resolve!: (value: unknown) => void
+    fetchDittoAPIMock.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
+    const { container } = render(() => <LinkPreviewCard url={url} />)
+    const icon = () =>
+      container.querySelector<HTMLImageElement>("img.link-preview-favicon")
+    expect(icon()?.getAttribute("src")).toBe(
+      "https://app.example.org/favicon.ico"
+    )
+    fireEvent.error(icon()!)
+    await waitFor(() =>
+      expect(icon()?.getAttribute("src")).toBe(
+        "https://example.org/favicon.ico"
+      )
+    )
+    fireEvent.error(icon()!)
+    await waitFor(() => expect(icon()).toBeNull())
+    resolve({
+      ok: {
+        url,
+        domain: "app.example.org",
+        title: "App",
+        favicon: "https://cdn.example.org/icon.png",
+        fetched: true,
+      },
+    })
+    await waitFor(() =>
+      expect(icon()?.getAttribute("src")).toBe(
+        "https://cdn.example.org/icon.png"
+      )
+    )
+  })
+
+  it("describes an open link by its card and keeps a screen-tall link's card on screen", async () => {
+    expect(
+      placeInlineLinkPreview(
+        { left: 20, top: -200, bottom: 900 },
+        { width: 390, height: 800 }
+      )
+    ).toEqual({ left: 8, width: 374, maxHeight: 784, top: 708 })
+
+    const url = "https://docs.example.com/described"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: {
+        url,
+        domain: "docs.example.com",
+        title: "Described",
+        fetched: true,
+      },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer
+        linkPreviews
+      >{`See [this](${url}) now.`}</MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+    fireEvent.pointerOver(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(400)
+    const card = screen.getByTestId("inline-link-preview")
+    expect(link.getAttribute("aria-describedby")).toBe(card.id)
+    fireEvent.keyDown(document, { key: "Escape" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(link.hasAttribute("aria-describedby")).toBe(false)
+  })
+
+  it("suppresses the link menu during a pending long press", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {"Hold [this](https://docs.example.com/menu) down."}
+      </MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+    fireEvent.pointerDown(link, {
+      pointerType: "touch",
+      clientX: 1,
+      clientY: 1,
+    })
+    const menu = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    link.dispatchEvent(menu)
+    expect(menu.defaultPrevented).toBe(true)
+  })
+
   it("does not fall back to a registry suffix's favicon", () => {
     expect(parentDomainFaviconUrl("https://gemini.google.com/app")).toBe(
       "https://google.com/favicon.ico"

@@ -16,6 +16,8 @@ const MAX_WIDTH_PX = 380
 // Used to choose above or below before the card has measured itself; the
 // card is re-placed with its real height once it renders.
 const ESTIMATED_HEIGHT_PX = 84
+// Less room than this on both sides and the card overlays the link instead.
+const MIN_USABLE_HEIGHT_PX = 56
 
 export const INLINE_LINK_SELECTOR = "a.chat-inline-link[data-inline-link-url]"
 
@@ -53,6 +55,23 @@ export function placeInlineLinkPreview(
   const roomBelow =
     viewport.height - rect.bottom - ANCHOR_GAP_PX - VIEWPORT_GUTTER_PX
   const roomAbove = rect.top - ANCHOR_GAP_PX - VIEWPORT_GUTTER_PX
+  // A link taller than the screen leaves no usable room on either side:
+  // overlay it, pinned inside the viewport.
+  if (Math.max(roomBelow, roomAbove) < MIN_USABLE_HEIGHT_PX) {
+    const maxHeight = viewport.height - VIEWPORT_GUTTER_PX * 2
+    return {
+      left,
+      width,
+      maxHeight,
+      top: Math.max(
+        VIEWPORT_GUTTER_PX,
+        Math.min(
+          rect.bottom + ANCHOR_GAP_PX,
+          viewport.height - VIEWPORT_GUTTER_PX - Math.min(height, maxHeight)
+        )
+      ),
+    }
+  }
   const below = roomBelow >= height || roomBelow >= roomAbove
   if (below) {
     return {
@@ -69,6 +88,8 @@ export function placeInlineLinkPreview(
     bottom: viewport.height - rect.top + ANCHOR_GAP_PX,
   }
 }
+
+let popoverIds = 0
 
 const linkFromTarget = (target: EventTarget | null) =>
   target instanceof Element
@@ -88,10 +109,12 @@ export function InlineLinkPreviewPopover(props: {
   const [open, setOpen] = createSignal<OpenLink | null>(null)
   const [placement, setPlacement] = createSignal<Placement | null>(null)
   let panel: HTMLDivElement | undefined
+  const panelId = `inline-link-preview-${++popoverIds}`
   let openTimer: ReturnType<typeof setTimeout> | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
   let longPressTimer: ReturnType<typeof setTimeout> | undefined
   let pressOrigin: { x: number; y: number } | null = null
+  let pressAnchor: HTMLAnchorElement | null = null
   let swallowClickOn: HTMLAnchorElement | null = null
   // The link Escape just returned focus to: that focus must not reopen it.
   let refocusedAnchor: HTMLAnchorElement | null = null
@@ -108,6 +131,7 @@ export function InlineLinkPreviewPopover(props: {
     if (longPressTimer) clearTimeout(longPressTimer)
     longPressTimer = undefined
     pressOrigin = null
+    pressAnchor = null
   }
 
   const place = (anchor: HTMLAnchorElement, height?: number) =>
@@ -126,6 +150,11 @@ export function InlineLinkPreviewPopover(props: {
     const url = anchor.dataset.inlineLinkUrl
     if (!url || !anchor.isConnected) return false
     place(anchor)
+    const previous = open()?.anchor
+    if (previous && previous !== anchor)
+      previous.removeAttribute("aria-describedby")
+    // The card is portaled to <body>; this keeps it announced with its link.
+    anchor.setAttribute("aria-describedby", panelId)
     setOpen({ anchor, url, label: anchor.dataset.linkPreviewLabel })
     return true
   }
@@ -158,6 +187,7 @@ export function InlineLinkPreviewPopover(props: {
     clearCloseTimer()
     resizeObserver?.disconnect()
     resizeObserver = undefined
+    open()?.anchor.removeAttribute("aria-describedby")
     setOpen(null)
   }
 
@@ -227,9 +257,11 @@ export function InlineLinkPreviewPopover(props: {
       if (!anchor) return
       clearLongPress()
       pressOrigin = { x: event.clientX, y: event.clientY }
+      pressAnchor = anchor
       longPressTimer = setTimeout(() => {
         longPressTimer = undefined
         pressOrigin = null
+        pressAnchor = null
         if (!show(anchor)) return
         swallowClickOn = anchor
         triggerHaptic(HapticPattern.Light)
@@ -255,9 +287,11 @@ export function InlineLinkPreviewPopover(props: {
       swallowClickOn = null
     }
 
-    // Suppress the system link menu on a long press; the card replaces it.
+    // Suppress the system link menu on a long press, including one the
+    // browser raises before the timer fires; the card replaces it.
     const onContextMenu = (event: MouseEvent) => {
-      if (swallowClickOn && linkFromTarget(event.target) === swallowClickOn)
+      const anchor = linkFromTarget(event.target)
+      if (anchor && (anchor === swallowClickOn || anchor === pressAnchor))
         event.preventDefault()
     }
 
@@ -360,6 +394,7 @@ export function InlineLinkPreviewPopover(props: {
   })
 
   onCleanup(() => {
+    open()?.anchor.removeAttribute("aria-describedby")
     clearOpenTimer()
     clearCloseTimer()
     clearLongPress()
@@ -373,6 +408,7 @@ export function InlineLinkPreviewPopover(props: {
           <div
             ref={observePanel}
             class="inline-link-preview-popover"
+            id={panelId}
             data-testid="inline-link-preview"
             role="group"
             aria-label={link().label ?? link().url}

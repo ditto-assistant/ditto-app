@@ -47,9 +47,16 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     LinkPreviewData | null | undefined
   >(initialCached())
   const [imageFailed, setImageFailed] = createSignal(false)
-  // 0: the site's favicon, 1: its parent domain's, 2: none (globe).
-  const [faviconAttempt, setFaviconAttempt] = createSignal(0)
-  const nextFavicon = () => setFaviconAttempt((attempt) => attempt + 1)
+  // Favicon URLs that failed to load. Keyed by URL rather than by attempt,
+  // so a favicon that arrives with the preview is still tried after the
+  // URL-derived ones failed while it was loading.
+  const [failedFavicons, setFailedFavicons] = createSignal<readonly string[]>(
+    []
+  )
+  const markFaviconFailed = (event: Event) => {
+    const src = (event.currentTarget as HTMLImageElement).getAttribute("src")
+    if (src) setFailedFavicons((failed) => [...failed, src])
+  }
   const [copied, setCopied] = createSignal(false)
 
   let copyResetTimer: ReturnType<typeof setTimeout> | undefined
@@ -71,7 +78,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     }),
     ({ rawUrl, isStreaming, customFetcher }) => {
       setImageFailed(false)
-      setFaviconAttempt(0)
+      setFailedFavicons([])
 
       if (!customFetcher) {
         const cached = getCachedLinkPreview(rawUrl)
@@ -159,12 +166,15 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
   })
 
   const faviconUrl = createMemo(() => {
-    const first = preview()?.favicon || fallback().faviconUrl
-    const parent = parentDomainFaviconUrl(props.url)
-    // The parent is a second try only when it is a different URL.
-    const candidates = parent && parent !== first ? [first, parent] : [first]
-    const candidate = candidates[faviconAttempt()]
-    return isSafePreviewMediaUrl(candidate) ? candidate : undefined
+    const failed = failedFavicons()
+    // The site's own icon, then its parent domain's; none left is the globe.
+    return [
+      preview()?.favicon || fallback().faviconUrl,
+      parentDomainFaviconUrl(props.url),
+    ].find(
+      (candidate): candidate is string =>
+        isSafePreviewMediaUrl(candidate) && !failed.includes(candidate!)
+    )
   })
 
   const previewState = createMemo(() => {
@@ -268,7 +278,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
                     alt=""
                     loading="lazy"
                     referrerpolicy="no-referrer"
-                    onError={nextFavicon}
+                    onError={markFaviconFailed}
                   />
                 )}
               </Show>
@@ -322,7 +332,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
                   alt=""
                   loading="lazy"
                   referrerpolicy="no-referrer"
-                  onError={nextFavicon}
+                  onError={markFaviconFailed}
                 />
               )}
             </Show>
