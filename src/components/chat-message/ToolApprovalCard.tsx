@@ -90,6 +90,7 @@ import {
   emailSendConfirmed,
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
+import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
@@ -242,6 +243,21 @@ const GITHUB_REVIEW_FIELDS = [
   ["commit", msg("Commit")],
   ["event", msg("Review action")],
   ["body", msg("Message")],
+] as const
+
+// A chat app's sending permission change (DITTO-3802): the server sends the
+// change in words (channelprivileges.CardFields), never the account binding
+// or state fingerprint. Labelled here so the card reads the same in chat, in
+// Settings and on the Approvals page, where no envelope carries labels.
+const CHANNEL_PRIVILEGE_TOOL = "propose_channel_privilege_change"
+const CHANNEL_PRIVILEGE_FIELDS = [
+  ["channel", msg("Chat app")],
+  ["current_permission", msg("Now")],
+  ["new_permission", msg("Change to")],
+  ["what_it_means", msg("What it means")],
+  ["recipients", msg("Allowlisted chats")],
+  ["automation_account", msg("Automation account")],
+  ["reason_given_by_ditto", msg("Ditto's reason")],
 ] as const
 
 function displayValue(value: unknown): string | null {
@@ -669,11 +685,16 @@ export const ToolApprovalCard: Component<{
   const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
-  // Approve stays disabled until the server's copy replaces it.
+  // Approve stays disabled until the server's copy replaces it. A GitHub
+  // review or a sending permission change shows nothing until then: unverified
+  // values would read as the account's current and proposed settings.
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
-    if (props.proposal.spec.toolName === "personal_github_submit_review")
+    if (
+      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
+    )
       return {}
     return props.proposal.spec.arguments ?? {}
   })
@@ -716,6 +737,17 @@ export const ToolApprovalCard: Component<{
   const rows = createMemo(() => {
     if (isGitHubReview()) {
       return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
+    // The server row is authoritative once loaded; the envelope may be a
+    // lookalike (as isGitHubReview and isXWrite).
+    if (
+      (row()?.toolName ?? props.proposal.spec.toolName) ===
+      CHANNEL_PRIVILEGE_TOOL
+    ) {
+      return CHANNEL_PRIVILEGE_FIELDS.flatMap(([key, label]) => {
         const value = displayValue(args()[key])
         return value ? [{ key, label: t(label), value }] : []
       })
@@ -843,7 +875,9 @@ export const ToolApprovalCard: Component<{
   // card can cause (an allowlist; never the wire text), then from the
   // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
-    const refusal = sendEditRefusalText(t, getErrorCode(error))
+    const refusal =
+      sendEditRefusalText(t, getErrorCode(error)) ??
+      channelPrivilegeRefusalText(t, getErrorCode(error))
     if (refusal) return refusal
     switch (getErrorStatus(error)) {
       case 400:

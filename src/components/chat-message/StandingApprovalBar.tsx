@@ -201,8 +201,17 @@ export const StandingApprovalBar: Component<{
     return Boolean(serverStanding?.active || activeGrantId())
   }
 
-  const isExcluded = () =>
-    Boolean(multiLevelActive() && props.standing()?.excluded)
+  // Multi-level ladders exclude by category. Outside them the server excludes
+  // only with a reason to show: a chat app's sending permission decides the
+  // send, so no Always allow is offered (DITTO-3839). An active grant keeps
+  // its own UI, so it can still be revoked while the permission pauses it.
+  const isExcluded = () => {
+    const s = props.standing()
+    return Boolean(
+      s?.excluded &&
+      (multiLevelActive() || (s.excludedReason?.trim() && !isActive()))
+    )
+  }
 
   const isVisible = () => {
     const s = props.standing()
