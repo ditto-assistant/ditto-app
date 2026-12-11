@@ -1017,8 +1017,8 @@ export function useSidebarContextMenus() {
                 kind: "item" as const,
                 id: "toggle-thread-mute",
                 label: activelyMuted
-                  ? t(msg("Unmute thread"))
-                  : t(msg("Mute thread")),
+                  ? t(msg("Unmute chat"))
+                  : t(msg("Mute chat")),
                 icon: () =>
                   activelyMuted ? <Volume2 size={15} /> : <BellOff size={15} />,
                 onSelect: async () => {

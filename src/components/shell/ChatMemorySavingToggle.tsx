@@ -135,7 +135,7 @@ export default function ChatMemorySavingToggle() {
       <Show when={canMuteCurrent()}>
         <SettingsRow
           class="chat-thread-mute"
-          title={t(msg("Mute thread"))}
+          title={t(msg("Mute chat"))}
           description={
             activeMuteRecord()
               ? t(
@@ -146,7 +146,7 @@ export default function ChatMemorySavingToggle() {
                 )
               : t(
                   msg(
-                    "Silence this thread so it stops producing memories, while-you-were-away summaries, and alerts."
+                    "Silence this chat so it stops producing memories, while-you-were-away summaries, and alerts."
                   )
                 )
           }
@@ -158,7 +158,7 @@ export default function ChatMemorySavingToggle() {
                   <button
                     type="button"
                     disabled={muteActions.isMuting()}
-                    class="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    class="chat-thread-mute__action inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
                     onClick={() => muteCurrent()}
                   >
                     <BellOff size={12} aria-hidden="true" />
@@ -169,7 +169,7 @@ export default function ChatMemorySavingToggle() {
                   <button
                     type="button"
                     disabled={muteActions.isMuting()}
-                    class="rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    class="chat-thread-mute__action rounded border border-border px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                     onClick={() => muteCurrent(24)}
                   >
                     <T>Snooze 24h</T>
@@ -181,7 +181,7 @@ export default function ChatMemorySavingToggle() {
                 <button
                   type="button"
                   disabled={muteActions.isUnmuting()}
-                  class="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  class="chat-thread-mute__action inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
                   onClick={() => {
                     void muteActions.unmute(record().sessionId).catch(() => {})
                   }}

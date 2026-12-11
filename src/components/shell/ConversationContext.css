@@ -72,6 +72,13 @@
   + .conversation-context:not(:empty) {
   margin-top: 16px;
 }
+/* Sized here, not with text-xs: the shell's `:where(button) { font: inherit }`
+   comes later at the same specificity and would make these 16px. Matches the
+   panel's other compact buttons (Open, Configure). */
+.chat-thread-mute .chat-thread-mute__action {
+  font-size: 12px;
+  line-height: 1.4;
+}
 .conversation-context section + section {
   margin-top: 24px;
 }
