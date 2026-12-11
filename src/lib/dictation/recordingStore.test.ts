@@ -182,6 +182,17 @@ describe("recordingStore", () => {
     expect((await load(b!, "uid-b"))?.chunks).toHaveLength(1)
   })
 
+  it("a recorder still writing after sign-out cannot recreate that account's audio", async () => {
+    const live = await createRecording("uid-a", 16000, T0)
+    await appendChunk(live!, 0, pcm(10, 1), T0)
+    await deleteRecordingsForUser("uid-a")
+    expect(await appendChunk(live!, 1, pcm(10, 1), T0)).toBe(false)
+    expect(await createRecording("uid-a", 16000, T0)).toBeNull()
+    expect(await getRecording(live!)).toBeNull()
+    // Other accounts are unaffected.
+    expect(await createRecording("uid-b", 16000, T0)).not.toBeNull()
+  })
+
   it("degrades to no-ops without IndexedDB", async () => {
     Object.defineProperty(globalThis, "indexedDB", {
       configurable: true,

@@ -151,14 +151,25 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
 
   // The text is in the composer now, so the recording's safety copies can go.
   // Text that never gets here (the recorder closed first) keeps its copy.
-  function deliverFinalText(finalText: string) {
-    notifyIfTruncated()
-    if (props.onDictationComplete) {
-      props.onDictationComplete(finalText)
-    } else {
-      props.onTranscribe(finalText)
+  // Delivering usually closes this recorder synchronously, which runs the
+  // hook's cleanup, so the recording is detached first and discarded only
+  // once delivery returned.
+  function deliverFinalText(
+    finalText: string,
+    deliver: (text: string) => void = (text) => {
+      if (props.onDictationComplete) props.onDictationComplete(text)
+      else props.onTranscribe(text)
     }
-    dictation.releaseRecording()
+  ) {
+    notifyIfTruncated()
+    const recording = dictation.detachRecording()
+    try {
+      deliver(finalText)
+    } catch (err) {
+      recording.keep()
+      throw err
+    }
+    recording.discard()
   }
 
   const isFinalizing = () => dictation.status() === "finalizing"
@@ -190,15 +201,11 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     if (disposed) return
     setPendingAction(null)
     if (finalText !== null) {
-      notifyIfTruncated()
-      if (props.onDictationSend) {
-        props.onDictationSend(finalText)
-      } else if (props.onDictationComplete) {
-        props.onDictationComplete(finalText)
-      } else {
-        props.onTranscribe(finalText)
-      }
-      dictation.releaseRecording()
+      deliverFinalText(finalText, (text) => {
+        if (props.onDictationSend) props.onDictationSend(text)
+        else if (props.onDictationComplete) props.onDictationComplete(text)
+        else props.onTranscribe(text)
+      })
     }
   }
 

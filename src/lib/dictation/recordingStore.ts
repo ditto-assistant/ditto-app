@@ -104,6 +104,20 @@ let dbPromise: Promise<IDBDatabase> | null = null
 // listRecordings never offers them back.
 const released = new Set<string>()
 
+// Accounts whose copies were just deleted on sign-out. A recorder that is
+// still writing its tail must not recreate audio for them; the window only
+// needs to outlast those last writes.
+const REVOKE_WINDOW_MS = 60_000
+const revokedUntil = new Map<string, number>()
+
+function isRevoked(uid: string, now: number = Date.now()): boolean {
+  const until = revokedUntil.get(uid)
+  if (until === undefined) return false
+  if (now < until) return true
+  revokedUntil.delete(uid)
+  return false
+}
+
 /** Hide a recording from listRecordings now, ahead of its async delete. */
 export function markReleased(id: string): void {
   released.add(id)
@@ -196,7 +210,7 @@ export async function createRecording(
   sampleRate: number,
   now: number = Date.now()
 ): Promise<string | null> {
-  if (!uid || !hasIndexedDB()) return null
+  if (!uid || !hasIndexedDB() || isRevoked(uid)) return null
   const record: StoredRecording = {
     id: newRecordingId(),
     uid,
@@ -238,6 +252,12 @@ export async function appendChunk(
       get.onsuccess = () => {
         const record = get.result as StoredRecording | undefined
         if (!record) return
+        if (isRevoked(record.uid)) {
+          // Signed out mid-recording: drop the record rather than extend it.
+          recordings.delete(id)
+          deleteChunks(chunks, id)
+          return
+        }
         done(true)
         const copy = pcm.slice().buffer
         chunks.put({ id, seq, pcm: copy } satisfies StoredChunk)
@@ -411,7 +431,9 @@ export async function listRecordings(
 
 /** Removes every local copy for an account, e.g. on sign-out. */
 export async function deleteRecordingsForUser(uid: string): Promise<void> {
-  if (!uid || !hasIndexedDB()) return
+  if (!uid) return
+  revokedUntil.set(uid, Date.now() + REVOKE_WINDOW_MS)
+  if (!hasIndexedDB()) return
   try {
     await run<void>("readwrite", (recordings, chunks) => {
       const req = recordings.index(BY_UID).getAllKeys(uid)
@@ -432,4 +454,5 @@ export async function deleteRecordingsForUser(uid: string): Promise<void> {
 export function resetRecordingStoreForTests(): void {
   dbPromise = null
   released.clear()
+  revokedUntil.clear()
 }

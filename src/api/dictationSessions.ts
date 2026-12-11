@@ -109,10 +109,14 @@ export async function uploadDictationChunk(
   }
 }
 
+/** Bounds the server-side transcription; on timeout the caller uses the WAV. */
+export const SESSION_TRANSCRIBE_TIMEOUT_MS = 90_000
+
 export async function transcribeDictationSession(
   sessionId: string,
   chunkCount: number,
-  languages: readonly string[] = getSpeechLanguages()
+  languages: readonly string[] = getSpeechLanguages(),
+  signal: AbortSignal = AbortSignal.timeout(SESSION_TRANSCRIBE_TIMEOUT_MS)
 ): Promise<Result<TranscriptionResponse>> {
   try {
     const response = await fetchWithDittoHeaders(
@@ -121,6 +125,7 @@ export async function transcribeDictationSession(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ chunkCount, languages: [...languages] }),
+        signal,
       }
     )
     if (!response.ok) {

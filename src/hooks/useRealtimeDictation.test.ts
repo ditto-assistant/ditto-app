@@ -996,6 +996,19 @@ describe("useRealtimeDictation", () => {
       expect(state.discarded).toBe(1)
     })
 
+    it("a detached recording is discarded even if delivery closed the recorder", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation, dispose } = await startWithKeeper(keeper)
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "done" } })
+      expect(await dictation.stop()).toBe("Draft done")
+      const recording = dictation.detachRecording()
+      // Delivery unmounts the recorder: its cleanup no longer owns the copy.
+      dispose()
+      expect(state.serverReleased).toBe(0)
+      recording.discard()
+      expect(state.discarded).toBe(1)
+    })
+
     it("keeps the copy when the text never lands (recorder closed first)", async () => {
       const { keeper, state } = makeKeeper()
       const { dictation, dispose } = await startWithKeeper(keeper)
@@ -1122,6 +1135,23 @@ describe("useRealtimeDictation", () => {
       mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "second try" } })
       expect(await dictation.retryBatchTranscribe()).toBe("Draft second try")
       expect(mockTranscribeSession).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not upload the WAV for a session transcription that was cancelled", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      const pending = Promise.withResolvers<{ err: Error }>()
+      const requested = Promise.withResolvers<void>()
+      mockTranscribeSession.mockImplementationOnce(() => {
+        requested.resolve()
+        return pending.promise
+      })
+      const stopping = dictation.stop()
+      await requested.promise
+      dictation.cancel()
+      pending.resolve({ err: new Error("Transcription failed (HTTP 502)") })
+      expect(await stopping).toBeNull()
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
     })
 
     it("treats no words from the session as the answer, without a WAV retry", async () => {

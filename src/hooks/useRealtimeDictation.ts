@@ -115,6 +115,12 @@ export interface UseRealtimeDictationReturn {
    * return text without releasing, so text that never lands keeps its copy.
    */
   releaseRecording: () => void
+  /**
+   * Takes the recording out of the hook before its text is delivered, so a
+   * delivery that closes the recorder (and runs its cleanup) cannot keep it.
+   * Call discard() once delivery returned, or keep() if it threw.
+   */
+  detachRecording: () => { discard: () => void; keep: () => void }
 }
 
 const MINI_BAR_COUNT = 5
@@ -122,7 +128,9 @@ const EMPTY_BARS = [12, 12, 12, 12, 12]
 const WAVEFORM_MAX_BARS = 56
 const WAVEFORM_TICK_MS = 85
 const DEFAULT_COMMIT_TIMEOUT_MS = 1500
-const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 300 // 5 minutes at 16 kHz mono
+// 10 minutes at 16 kHz mono (19.2 MB): the same cap as the device and server
+// copies, so whichever copy is transcribed or attached is the same recording.
+const MAX_FALLBACK_SAMPLES = DICTATION_SAMPLE_RATE * 600
 const DEFAULT_MAX_PRE_SESSION_CHUNKS = 64
 const DEFAULT_UPLOAD_DRAIN_TIMEOUT_MS = 10_000
 export const RECORDING_GONE_ERROR =
@@ -217,7 +225,8 @@ export function useRealtimeDictation(
   // is an answer; any other failure (missing chunks, 5xx, network) falls back
   // to the WAV the client holds, and later retries go straight to the WAV.
   const batchTranscribe = async (
-    audioFile: File
+    audioFile: File,
+    seq: number
   ): Promise<{
     result: Awaited<ReturnType<typeof transcribeAudio>>
     usedSession: boolean
@@ -228,6 +237,9 @@ export function useRealtimeDictation(
         session.sessionId,
         session.chunkCount
       )
+      // Superseded (cancelled, restarted): the caller discards the result,
+      // so do not touch shared state or upload the WAV for nothing.
+      if (seq !== sessionSeq) return { result, usedSession: true }
       if (!result.err || isTranscriptionEmptyError(result.err)) {
         return { result, usedSession: true }
       }
@@ -639,7 +651,7 @@ export function useRealtimeDictation(
     if (batchBaseTranscript === null) batchBaseTranscript = transcriptRef
     const base = batchBaseTranscript
 
-    const batch = await batchTranscribe(audioFile)
+    const batch = await batchTranscribe(audioFile, seq)
     const result = batch.result
     const truncated = batch.usedSession ? sessionTruncated : wasTruncated
     if (seq !== sessionSeq) return null
@@ -859,6 +871,20 @@ export function useRealtimeDictation(
     releaseSafekeeping()
   }
 
+  const detachRecording = () => {
+    const keeper = safekeeper
+    safekeeper = null
+    uploadedSession = null
+    return {
+      discard: () => keeper?.discard(),
+      keep: () => {
+        if (!keeper) return
+        void keeper.finish()
+        keeper.releaseServerCopy()
+      },
+    }
+  }
+
   const restore = async (
     recordingId: string,
     baseText = ""
@@ -956,6 +982,7 @@ export function useRealtimeDictation(
     getFallbackAudioFile: fallbackAudioFile,
     restore,
     releaseRecording,
+    detachRecording,
   }
 }
 

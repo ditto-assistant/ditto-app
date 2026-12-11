@@ -91,9 +91,15 @@ const mockDictation = {
   getFallbackAudioFile: vi.fn(() => mockWavFile),
   restore: vi.fn(async (): Promise<string | null> => "Recovered words"),
   releaseRecording: vi.fn(),
+  detachRecording: vi.fn(() => ({
+    discard: mockRecordingDiscard,
+    keep: mockRecordingKeep,
+  })),
 }
 
 const mockCreateSafekeeper = vi.fn(() => null)
+const mockRecordingDiscard = vi.fn()
+const mockRecordingKeep = vi.fn()
 
 vi.mock("@/hooks/useVoiceRecorder", () => ({
   useVoiceRecorder: () => mockRecorder,
@@ -244,7 +250,7 @@ describe("InlineVoiceRecorder", () => {
     })
     expect(onAttachAudio).not.toHaveBeenCalled()
     // The text is in the composer, so the recording's copies go.
-    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
+    expect(mockRecordingDiscard).toHaveBeenCalledOnce()
   })
 
   it("hands the recorder a safety-copy factory for every dictation", async () => {
@@ -302,7 +308,31 @@ describe("InlineVoiceRecorder", () => {
       expect(onTranscribe).toHaveBeenCalledWith("Recovered words")
     )
     expect(mockDictation.restore).toHaveBeenCalledWith("rec-9", "")
-    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
+    expect(mockRecordingDiscard).toHaveBeenCalledOnce()
+  })
+
+  it("detaches the recording before delivery so a closing recorder cannot keep it", async () => {
+    const order: string[] = []
+    mockDictation.detachRecording.mockImplementationOnce(() => {
+      order.push("detach")
+      return {
+        discard: vi.fn(() => {
+          order.push("discard")
+        }),
+        keep: mockRecordingKeep,
+      }
+    })
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        recoverRecordingId="rec-order"
+        onAttachAudio={vi.fn()}
+        onTranscribe={() => order.push("deliver")}
+        onCancel={vi.fn()}
+      />
+    ))
+    await vi.waitFor(() => expect(order).toContain("discard"))
+    expect(order).toEqual(["detach", "deliver", "discard"])
   })
 
   it("starts the microphone on Try Again after a failed recovery", async () => {
@@ -518,7 +548,7 @@ describe("InlineVoiceRecorder", () => {
     fireEvent.click(keep)
     expect(mockDictation.acceptTranscript).toHaveBeenCalledOnce()
     expect(onDictationComplete).toHaveBeenCalledWith("Kept transcript")
-    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
+    expect(mockRecordingDiscard).toHaveBeenCalledOnce()
   })
 
   it("shows the low-confidence transcript when the composer is not receiving live text", async () => {
