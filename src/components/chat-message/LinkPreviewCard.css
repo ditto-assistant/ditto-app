@@ -199,3 +199,88 @@
 .link-preview-state-loading .link-preview-title {
   opacity: 0.85;
 }
+
+/* Links in chat prose: the site's favicon before subtle underlined text.
+   The full preview card opens on hover, focus or long press. */
+.markdown-content a.chat-inline-link[data-inline-link-url] {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+  -webkit-touch-callout: none;
+}
+
+.markdown-content a.chat-inline-link[data-inline-link-url]:hover {
+  opacity: 1;
+}
+
+.chat-inline-link-label {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklab, currentColor 38%, transparent);
+  transition: text-decoration-color 0.15s ease;
+}
+
+.markdown-content
+  a.chat-inline-link[data-inline-link-url]:hover
+  .chat-inline-link-label,
+.markdown-content
+  a.chat-inline-link[data-inline-link-url]:focus-visible
+  .chat-inline-link-label {
+  text-decoration-color: currentColor;
+}
+
+.markdown-content a.chat-inline-link[data-inline-link-url]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.chat-inline-link-lead {
+  white-space: nowrap;
+}
+
+.chat-inline-link-favicon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.3em;
+  vertical-align: -0.14em;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.chat-inline-link-favicon.is-broken {
+  display: none;
+}
+
+.inline-link-preview-popover {
+  position: fixed;
+  z-index: 60;
+  max-width: calc(100vw - 16px);
+  animation: inline-link-preview-in 0.12s ease-out;
+}
+
+.inline-link-preview-popover .link-preview-card-wrap {
+  max-width: 100%;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+@keyframes inline-link-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inline-link-preview-popover {
+    animation: none;
+  }
+}

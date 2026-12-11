@@ -18,6 +18,7 @@ import {
   buildCompactLinkFallback,
   isCustomLinkLabel,
   isSafePreviewMediaUrl,
+  parentDomainFaviconUrl,
 } from "@/lib/linkPreview"
 import { toast } from "@/lib/toast"
 import "./LinkPreviewCard.css"
@@ -46,7 +47,9 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     LinkPreviewData | null | undefined
   >(initialCached())
   const [imageFailed, setImageFailed] = createSignal(false)
-  const [faviconFailed, setFaviconFailed] = createSignal(false)
+  // 0: the site's favicon, 1: its parent domain's, 2: none (globe).
+  const [faviconAttempt, setFaviconAttempt] = createSignal(0)
+  const nextFavicon = () => setFaviconAttempt((attempt) => attempt + 1)
   const [copied, setCopied] = createSignal(false)
 
   let copyResetTimer: ReturnType<typeof setTimeout> | undefined
@@ -68,7 +71,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     }),
     ({ rawUrl, isStreaming, customFetcher }) => {
       setImageFailed(false)
-      setFaviconFailed(false)
+      setFaviconAttempt(0)
 
       if (!customFetcher) {
         const cached = getCachedLinkPreview(rawUrl)
@@ -156,8 +159,12 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
   })
 
   const faviconUrl = createMemo(() => {
-    if (faviconFailed()) return undefined
-    const candidate = preview()?.favicon || fallback().faviconUrl
+    const attempt = faviconAttempt()
+    if (attempt > 1) return undefined
+    const candidate =
+      attempt === 0
+        ? preview()?.favicon || fallback().faviconUrl
+        : parentDomainFaviconUrl(props.url)
     return isSafePreviewMediaUrl(candidate) ? candidate : undefined
   })
 
@@ -262,7 +269,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
                     alt=""
                     loading="lazy"
                     referrerpolicy="no-referrer"
-                    onError={() => setFaviconFailed(true)}
+                    onError={nextFavicon}
                   />
                 )}
               </Show>
@@ -316,7 +323,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
                   alt=""
                   loading="lazy"
                   referrerpolicy="no-referrer"
-                  onError={() => setFaviconFailed(true)}
+                  onError={nextFavicon}
                 />
               )}
             </Show>

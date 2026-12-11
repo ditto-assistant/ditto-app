@@ -244,6 +244,28 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     return aboutMe.text
   }
 
+  // Chat links: favicon links inside prose, and a link alone in its
+  // paragraph as a full preview card.
+  if (inputText.toLowerCase().includes("link previews")) {
+    const text = [
+      "These are the ones I'd try first:",
+      "",
+      "- [Gemini Tasks](https://gemini.google.com/tasks): free in the US since Nov 17. [The Verge](https://www.theverge.com/ai-agents-week) liked it but found it unsettling.",
+      "- [Ditto](https://heyditto.ai/): the [privacy policy](https://heyditto.ai/privacy) openly says there's no end-to-end encryption yet. See https://github.com/ditto-assistant for the code.",
+      "",
+      "The full review:",
+      "",
+      "https://www.theverge.com/ai-agents-week",
+    ].join("\n")
+    for (const chunk of streamChunks(text)) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      opts.textCallback?.(chunk)
+    }
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
   const genUICard = simulatorGenUIForPrompt(inputText)
   if (genUICard) {
     await new Promise((resolve) => setTimeout(resolve, 400))

@@ -364,6 +364,24 @@ export function buildDefaultFaviconUrl(rawHref: string): string | undefined {
   }
 }
 
+/**
+ * A subdomain's parent site icon, for hosts like gemini.google.com that serve
+ * no /favicon.ico of their own. Undefined for a two-label host.
+ */
+export function parentDomainFaviconUrl(rawHref: string): string | undefined {
+  try {
+    const labels = new URL(rawHref.trim()).hostname
+      .toLowerCase()
+      .replace(/\.$/, "")
+      .split(".")
+    if (labels.length < 3) return undefined
+    const candidate = `https://${labels.slice(1).join(".")}/favicon.ico`
+    return isSafePreviewMediaUrl(candidate) ? candidate : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** True when `label` is meaningful custom text rather than a raw URL echo. */
 export function isCustomLinkLabel(
   label: string | undefined,
