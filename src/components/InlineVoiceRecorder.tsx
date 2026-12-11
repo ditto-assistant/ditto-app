@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArrowUp,
   AudioWaveform,
+  Check,
   Loader2,
   PenLine,
   Square,
@@ -185,12 +186,31 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
     }
   }
 
+  const handleKeepTranscript = () => {
+    const finalText = dictation.acceptTranscript()
+    if (finalText === null) return
+    track("compose", {
+      action: "keep_low_confidence",
+      context: "voice_dictation",
+    })
+    notifyIfTruncated()
+    if (props.onDictationComplete) {
+      props.onDictationComplete(finalText)
+    } else {
+      props.onTranscribe(finalText)
+    }
+  }
+
   const handleAttachFallbackAudio = () => {
     const file = dictation.getFallbackAudioFile()
     if (file) {
-      const committedText = renderDictationTranscript(
-        clearPartialTranscript(dictation.transcript())
-      ).stableText
+      // Sending the recording replaces tentative low-confidence text; only
+      // text the person already had (or live-committed) goes with it.
+      const committedText = dictation.lowConfidence()
+        ? dictation.discardBatchText()
+        : renderDictationTranscript(
+            clearPartialTranscript(dictation.transcript())
+          ).stableText
       dictation.cancel()
       props.onRestoreText?.(committedText)
       props.onAttachAudio(file)
@@ -453,8 +473,35 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
                 {dictation.error()}
               </p>
             </Show>
+            {/* Without onLiveText the composer never received the text, so
+                show it here before the person decides to keep it. */}
+            <Show when={dictation.lowConfidence() && !props.onLiveText}>
+              <p
+                class="text-sm text-foreground whitespace-pre-wrap break-words"
+                data-testid="dictation-low-confidence-preview"
+                role="status"
+                aria-live="polite"
+              >
+                {dictation.liveText()}
+              </p>
+            </Show>
 
             <div class="flex items-center justify-center gap-2 w-full">
+              <Show when={dictation.lowConfidence()}>
+                <Button
+                  variant="ghost"
+                  class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                  onClick={handleKeepTranscript}
+                  data-testid="dictation-keep-transcript"
+                  aria-label={t(msg("Keep text"))}
+                  onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                >
+                  <Check class="h-4 w-4" />
+                  <span class="text-sm font-medium">
+                    <T>Keep text</T>
+                  </span>
+                </Button>
+              </Show>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button

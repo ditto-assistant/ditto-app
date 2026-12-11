@@ -25,6 +25,11 @@ import {
   renderDictationTranscript,
 } from "@/lib/dictation/transcriptMerge"
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
+import {
+  isTranscriptionEmptyError,
+  LOW_CONFIDENCE_WARNING,
+  NO_SPEECH_ERROR,
+} from "@/lib/dictation/transcriptionErrors"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   classifyMicrophoneError,
@@ -63,12 +68,22 @@ export interface UseRealtimeDictationReturn {
   fallbackNotice: Accessor<string | null>
   truncationWarning: Accessor<string | null>
   error: Accessor<string | null>
+  /** The batch transcript looks too short for the recording; audio is kept. */
+  lowConfidence: Accessor<boolean>
   permissionError: Accessor<MicrophoneErrorInfo | null>
   fallbackAudioFile: Accessor<File | null>
   start: (baseText?: string) => Promise<void>
   stop: () => Promise<string | null>
   cancel: () => string
   retryBatchTranscribe: () => Promise<string | null>
+  /** Keep a low-confidence transcript as the final text. */
+  acceptTranscript: () => string | null
+  /**
+   * Drop tentative batch text, e.g. before sending the recording instead.
+   * Returns the committed text that remains, read from the hook's own ref so
+   * callers need not wait for the transcript signal to settle.
+   */
+  discardBatchText: () => string
   getFallbackAudioFile: () => File | null
 }
 
@@ -101,6 +116,7 @@ export function useRealtimeDictation(
     null
   )
   const [error, setError] = createSignal<string | null>(null)
+  const [lowConfidence, setLowConfidence] = createSignal(false)
   const [permissionError, setPermissionError] =
     createSignal<MicrophoneErrorInfo | null>(null)
   const [fallbackAudioFile, setFallbackAudioFile] = createSignal<File | null>(
@@ -132,6 +148,9 @@ export function useRealtimeDictation(
   let uncommittedPcmSamples = 0
   let uncommittedPcmTruncated = false
   let commitTransportFailed = false
+  // Transcript before batch text was merged in, so a retry after a
+  // low-confidence result replaces that text instead of appending it again.
+  let batchBaseTranscript: DictationTranscriptState | null = null
 
   const updateStatus = (nextStatus: RealtimeDictationStatus) => {
     statusRef = nextStatus
@@ -275,6 +294,8 @@ export function useRealtimeDictation(
     uncommittedPcmSamples = 0
     uncommittedPcmTruncated = false
     commitTransportFailed = false
+    batchBaseTranscript = null
+    setLowConfidence(false)
     setError(null)
     setPermissionError(null)
     setFallbackNotice(null)
@@ -518,24 +539,46 @@ export function useRealtimeDictation(
     wasTruncated: boolean
   ): Promise<string | null> => {
     setError(null)
+    setLowConfidence(false)
     updateStatus("finalizing")
+    if (batchBaseTranscript === null) batchBaseTranscript = transcriptRef
+    const base = batchBaseTranscript
 
     const result = await transcribeAudio(audioFile)
     if (seq !== sessionSeq) return null
 
     if (result.err) {
+      // Never drop the recording: keep it for retry or to send as audio, and
+      // say what happened. A low-confidence transcript from an earlier attempt
+      // stays visible and can still be kept.
+      setLowConfidence(transcriptRef !== base)
       setFallbackAudioFile(audioFile)
       setError(
-        `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
+        isTranscriptionEmptyError(result.err)
+          ? NO_SPEECH_ERROR
+          : `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
       )
       updateStatus("post-recording")
       return null
     }
 
     const batchText = result.ok?.text?.trim() ?? ""
-    const merged = applyCommittedTranscript(transcriptRef, batchText)
+    const merged = applyCommittedTranscript(base, batchText)
     const rendered = renderDictationTranscript(merged)
     emitLiveText(merged)
+    if (result.ok?.lowConfidence) {
+      // Show the text but do not hand it to send; the person keeps it,
+      // retries, or sends the recording itself.
+      setFallbackAudioFile(audioFile)
+      setLowConfidence(true)
+      // Keep the truncation signal: keeping this text must still warn that
+      // part of the recording was cut off.
+      setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
+      setError(LOW_CONFIDENCE_WARNING)
+      updateStatus("post-recording")
+      return null
+    }
+    batchBaseTranscript = null
     setFallbackAudioFile(null)
     setFallbackNotice(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
     setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
@@ -624,11 +667,35 @@ export function useRealtimeDictation(
   const retryBatchTranscribe = async (): Promise<string | null> => {
     const file = fallbackAudioFile()
     if (!file || statusRef !== "post-recording") return null
-    const hasCommitted = transcriptRef.committedSegments.length > 0
+    const hasCommitted =
+      (batchBaseTranscript ?? transcriptRef).committedSegments.length > 0
     const bufferTruncated = hasCommitted
       ? uncommittedPcmTruncated
       : allPcmTruncated
     return runBatchTranscription(file, sessionSeq, bufferTruncated)
+  }
+
+  const acceptTranscript = (): string | null => {
+    if (statusRef !== "post-recording" || !lowConfidence()) return null
+    const finalized = finalizeDictationTranscript(transcriptRef)
+    emitLiveText(finalized.state)
+    batchBaseTranscript = null
+    setLowConfidence(false)
+    setFallbackAudioFile(null)
+    setFallbackNotice(null)
+    // truncationWarning stays set so the recorder can still announce it.
+    setError(null)
+    updateStatus("idle")
+    return finalized.text
+  }
+
+  const discardBatchText = (): string => {
+    if (batchBaseTranscript && transcriptRef !== batchBaseTranscript) {
+      emitLiveText(batchBaseTranscript)
+    }
+    setLowConfidence(false)
+    return renderDictationTranscript(clearPartialTranscript(transcriptRef))
+      .stableText
   }
 
   const cancel = (): string => {
@@ -643,6 +710,8 @@ export function useRealtimeDictation(
     uncommittedPcmSamples = 0
     uncommittedPcmTruncated = false
     commitTransportFailed = false
+    batchBaseTranscript = null
+    setLowConfidence(false)
     setRecordingTime(0)
     waveformBuffer = []
     peakLevelSinceLastTick = 0
@@ -674,12 +743,15 @@ export function useRealtimeDictation(
     fallbackNotice,
     truncationWarning,
     error,
+    lowConfidence,
     permissionError,
     fallbackAudioFile,
     start,
     stop,
     cancel,
     retryBatchTranscribe,
+    acceptTranscript,
+    discardBatchText,
     getFallbackAudioFile: fallbackAudioFile,
   }
 }
