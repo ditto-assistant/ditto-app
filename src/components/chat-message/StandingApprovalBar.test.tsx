@@ -532,6 +532,35 @@ describe("StandingApprovalBar", () => {
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 
+  // DITTO-3839: a chat app's sending permission decides its sends, so the
+  // server excludes Always allow with a reason even without multi-level.
+  it("explains a sending-permission exclusion outside multi-level and offers no Always approve", () => {
+    api.multiLevelFlag = false
+    renderBar(
+      {
+        eligible: false,
+        active: false,
+        excluded: true,
+        excludedReason:
+          "Telegram's sending permission is Ask every time, and it decides these sends, so Always allow isn't offered.",
+        outbound: true,
+        appName: "Telegram",
+      },
+      vi.fn()
+    )
+
+    expect(
+      screen.getByText(/sending permission is Ask every time/i)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
+  })
+
+  it("stays hidden outside multi-level for an exclusion with no reason", () => {
+    api.multiLevelFlag = false
+    renderBar({ eligible: false, active: false, excluded: true }, vi.fn())
+    expect(document.querySelector("[data-standing-approval-bar]")).toBeNull()
+  })
+
   it("preserves hyphenated human target labels like 2024-Q4-reports-archive while hiding dashed base64url file IDs", () => {
     renderBar(
       {
