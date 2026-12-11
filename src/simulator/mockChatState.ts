@@ -2,6 +2,10 @@ import {
   AGENT_HANDOFF_THREAD_ID,
   agentHandoffConversation,
 } from "./agentHandoffFixture"
+import {
+  CHAT_OVERFLOW_THREAD_ID,
+  chatOverflowConversation,
+} from "./chatOverflowFixture"
 import { peerMessageFixture } from "./peerMessageFixture"
 import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -694,6 +698,20 @@ export const simulatorSessions: Session[] = [
     threadKind: "normal",
     createdAt: "2026-04-30T02:39:00.000Z",
     updatedAt: "2026-04-30T02:44:00.000Z",
+  },
+  {
+    // Long URLs, file names, code and nested agent-message cards that must
+    // never push the chat (or the MCP audit dialog) sideways.
+    id: CHAT_OVERFLOW_THREAD_ID,
+    type: "chat",
+    title: "Source Checker QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T03:08:00.000Z",
+    updatedAt: "2026-04-30T03:12:00.000Z",
   },
   {
     // FB-128: Travel chat with a Main Agent A2A mention handoff turn and a
@@ -1863,6 +1881,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
   [AGENT_HANDOFF_THREAD_ID, agentHandoffConversation()],
+  [CHAT_OVERFLOW_THREAD_ID, chatOverflowConversation()],
   [
     "sim-cross-agent-reply",
     [

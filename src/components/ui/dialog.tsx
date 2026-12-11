@@ -220,8 +220,12 @@ function DialogContent(
         data-modal-root="true"
         data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
         aria-modal={context.modal() ? "true" : "false"}
+        // One column that never grows past the drawer: with the implicit
+        // `auto` track, a grid item's min-content (an unwrapped code line,
+        // a wide table) sized the track, so the whole body widened and the
+        // dialog scrolled sideways. Long content scrolls in its own box.
         class={cn(
-          "top-drawer-dialog z-50 grid w-full gap-4 p-6 sm:max-w-lg",
+          "top-drawer-dialog z-50 grid w-full grid-cols-[minmax(0,1fr)] gap-4 p-6 sm:max-w-lg",
           local.class
         )}
         {...rest}

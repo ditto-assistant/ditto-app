@@ -1,4 +1,5 @@
 import { agentHandoffApprovalRow } from "./agentHandoffFixture"
+import { chatOverflowApprovalRow } from "./chatOverflowFixture"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -3574,11 +3575,11 @@ const handleSimulatorRequest = (
     method === "GET" &&
     path.startsWith("/api/v5/tool-approvals/sim-agent-handoff-")
   ) {
-    const row = agentHandoffApprovalRow(
-      decodeURIComponent(
-        path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
-      )
+    const approvalId = decodeURIComponent(
+      path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
     )
+    const row =
+      agentHandoffApprovalRow(approvalId) ?? chatOverflowApprovalRow(approvalId)
     if (row) return { handled: true, status: 200, body: row }
   }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
