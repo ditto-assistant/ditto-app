@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ChatFeedErrorBoundary,
   OptionalLazyBoundary,
-  resetStaleReadRetry,
 } from "./ChatFeedErrorBoundary"
 
 const mocks = vi.hoisted(() => ({
@@ -45,7 +44,6 @@ describe("ChatFeedErrorBoundary", () => {
     vi.clearAllMocks()
     sessionStorage.clear()
     mocks.recoverFromBrokenBuild.mockReturnValue(true)
-    resetStaleReadRetry()
     delete window.__dittoResetCachedBuild
     vi.spyOn(console, "error").mockImplementation(() => {})
     vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -233,6 +231,39 @@ describe("ChatFeedErrorBoundary", () => {
       context: "stale_read_retry",
       error_type: "Error",
     })
+  })
+
+  it("gives each feed its own redraw after a stale branch read", async () => {
+    const reads = { first: 1, second: 1 }
+    const Feed = (props: { name: "first" | "second" }) => (
+      <>
+        {(() => {
+          if (reads[props.name] > 0) {
+            reads[props.name] -= 1
+            throw "Stale read from <Show>."
+          }
+          return <p data-testid={`healthy-${props.name}`}>{props.name}</p>
+        })()}
+      </>
+    )
+
+    render(() => (
+      <>
+        <ChatFeedErrorBoundary resetKey="personal:main:chat">
+          <Feed name="first" />
+        </ChatFeedErrorBoundary>
+        <ChatFeedErrorBoundary resetKey="personal:main:chat">
+          <Feed name="second" />
+        </ChatFeedErrorBoundary>
+      </>
+    ))
+
+    await screen.findByTestId("healthy-first")
+    await screen.findByTestId("healthy-second")
+    expect(screen.queryByText("Something went wrong")).toBeNull()
+    expect(
+      events().filter((event) => event.context === "stale_read_retry")
+    ).toHaveLength(2)
   })
 
   it("shows the error screen when a stale branch read keeps coming back", async () => {

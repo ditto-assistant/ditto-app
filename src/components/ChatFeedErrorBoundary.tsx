@@ -116,14 +116,14 @@ export function isStaleBranchRead(error: Error): boolean {
   return /^Stale read from <\w+>\.$/.test(error.message)
 }
 
-// One silent retry per window: a stale read that keeps coming back is a real
-// fault, and gets the error screen instead of a render loop.
+// One silent retry per boundary per window: a stale read that keeps coming
+// back is a real fault, and gets the error screen instead of a render loop.
+// Each boundary keeps its own window, so a redraw in one feed never uses up
+// another's retry.
 const STALE_READ_RETRY_WINDOW_MS = 5_000
-let lastStaleReadRetryAt = Number.NEGATIVE_INFINITY
 
-/** Test seam. */
-export function resetStaleReadRetry(): void {
-  lastStaleReadRetryAt = Number.NEGATIVE_INFINITY
+interface StaleReadRetry {
+  lastAt: number
 }
 
 const ChatFeedFallback: Component<{
@@ -132,16 +132,19 @@ const ChatFeedFallback: Component<{
   resetKey?: string
   /** Set once a silent redraw has already been tried for this error. */
   redrawn?: boolean
+  /** The owning boundary's retry window. */
+  staleRetry: StaleReadRetry
 }> = (props) => {
   const error = untrack(() => props.error)
   const outdated = isOutdatedChunkError(error)
+  const staleRetry = untrack(() => props.staleRetry)
   if (
     !untrack(() => props.redrawn) &&
     !outdated &&
     isStaleBranchRead(error) &&
-    Date.now() - lastStaleReadRetryAt > STALE_READ_RETRY_WINDOW_MS
+    Date.now() - staleRetry.lastAt > STALE_READ_RETRY_WINDOW_MS
   ) {
-    lastStaleReadRetryAt = Date.now()
+    staleRetry.lastAt = Date.now()
     console.warn("[ChatFeedErrorBoundary] redrawing after a stale read", error)
     track("error", {
       component: "ChatFeed",
@@ -170,6 +173,7 @@ const ChatFeedFallback: Component<{
           error={props.error}
           reset={props.reset}
           resetKey={props.resetKey}
+          staleRetry={staleRetry}
           redrawn
         />
       </Show>
@@ -283,6 +287,7 @@ const ChatFeedFallback: Component<{
 export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
   props
 ) => {
+  const staleRetry: StaleReadRetry = { lastAt: Number.NEGATIVE_INFINITY }
   return (
     <Errored
       fallback={(error, reset) => (
@@ -290,6 +295,7 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
           error={normalizeError(error())}
           reset={reset}
           resetKey={props.resetKey}
+          staleRetry={staleRetry}
         />
       )}
     >
