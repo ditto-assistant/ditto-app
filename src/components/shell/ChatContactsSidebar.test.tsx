@@ -545,6 +545,12 @@ describe("ChatContactsSidebar", () => {
     )
     expect(mocks.scopedAgentId).toBe("research")
     expect(mocks.openThread).not.toHaveBeenCalled()
+    // The agent's own avatar, not the Ditto app mark Main Ditto uses.
+    const mark = screen
+      .getByRole("region", { name: "Research details" })
+      .querySelector(".chat-contact-mark")
+    expect(mark?.querySelector(".agent-avatar")).not.toBeNull()
+    expect(mark?.querySelector("[data-v2-app-mark]")).toBeNull()
   })
 
   it.each([
