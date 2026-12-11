@@ -23,6 +23,8 @@ import fs from "node:fs"
 import path from "node:path"
 import {
   InstagramCdpError,
+  type InstagramNativeScheduleInput,
+  type InstagramNativeScheduleResult,
   type InstagramPublishPostInput,
   type InstagramPublishPostResult,
 } from "./instagramCdpDriver"
@@ -47,6 +49,7 @@ import {
   type ValidatedLocalImage,
   verifyStagedImageIntegrity,
 } from "./instagramScheduleStore"
+import { INSTAGRAM_NATIVE_MIN_LEAD_MS } from "./instagramNativeSchedule"
 
 export const INSTAGRAM_WRITE_CHANNEL = "desktop:instagram-write"
 export const INSTAGRAM_SCHEDULE_EVENT_CHANNEL =
@@ -91,6 +94,10 @@ export interface InstagramWriteReceipt {
   readonly scheduledPostId?: string
   readonly scheduledFor?: string
   readonly cancelled?: boolean
+  /** Who publishes a scheduled post: Instagram itself, or this computer. */
+  readonly heldBy?: "instagram" | "this_computer"
+  /** Instagram ignored the schedule and published immediately. */
+  readonly publishedNow?: boolean
 }
 
 export type InstagramWriteProposalOutcome =
@@ -193,6 +200,10 @@ function sanitizeReceipt(raw: Record<string, unknown>): InstagramWriteReceipt {
       ? { scheduledFor: raw.scheduledFor }
       : {}),
     ...(typeof raw.cancelled === "boolean" ? { cancelled: raw.cancelled } : {}),
+    ...(raw.heldBy === "instagram" || raw.heldBy === "this_computer"
+      ? { heldBy: raw.heldBy }
+      : {}),
+    ...(raw.publishedNow === true ? { publishedNow: true } : {}),
   }
 }
 
@@ -326,6 +337,10 @@ export interface InstagramPublisherLike {
   publishPost(
     input: InstagramPublishPostInput
   ): Promise<InstagramPublishPostResult>
+  /** Instagram-held scheduling (`instagram_native_schedule`). Optional. */
+  scheduleNative?(
+    input: InstagramNativeScheduleInput
+  ): Promise<InstagramNativeScheduleResult>
 }
 
 export interface InstagramWriteServiceOptions {
@@ -457,6 +472,7 @@ export class InstagramWriteService {
   private disposed = false
   private sessionGeneration = 0
   private featureEnabled: boolean
+  private nativeScheduleEnabled = false
 
   constructor(options: InstagramWriteServiceOptions) {
     this.authManager = options.authManager
@@ -483,6 +499,19 @@ export class InstagramWriteService {
    * When re-enabled, any overdue scheduled posts past `MISSED_GRACE_WINDOW_MS`
    * are marked `missed` before arming timers so stale posts never burst out.
    */
+  /**
+   * Main-process-verified `instagram_native_schedule`. When on, new schedules
+   * first ask Instagram to hold the post and fall back to this computer's
+   * scheduler only when Instagram created nothing.
+   */
+  setNativeScheduleEnabled(enabled: boolean): void {
+    this.nativeScheduleEnabled = enabled === true
+  }
+
+  isNativeScheduleEnabled(): boolean {
+    return this.nativeScheduleEnabled
+  }
+
   setFeatureEnabled(enabled: boolean): void {
     const next = enabled === true
     if (this.featureEnabled === next) return
@@ -870,6 +899,13 @@ export class InstagramWriteService {
         true
       )
     }
+    if (rec.status === "scheduled_on_instagram") {
+      throw new InstagramWriteServiceError(
+        "already_executed",
+        "Instagram is holding this post. Cancel it from your scheduled content in the Instagram app.",
+        true
+      )
+    }
     if (!options.skipConfirm) {
       await this.authorizeInMainProcess(
         {
@@ -1057,6 +1093,157 @@ export class InstagramWriteService {
       return failed
     } finally {
       this.publishingScheduleIds.delete(rec.id)
+    }
+  }
+
+  /**
+   * Asks Instagram to hold a just-approved schedule
+   * (`instagram_native_schedule`). `record` is already persisted as
+   * `publishing`. Only an outcome where Instagram created nothing falls back
+   * to this computer's scheduler; an unconfirmed configure is never retried.
+   */
+  private async scheduleOnInstagram(
+    record: InstagramScheduledPostRecord,
+    ctx: {
+      readonly scheduledMs: number
+      readonly expectedUsername: string
+      readonly signal: AbortSignal
+      readonly markDispatched: () => void
+    }
+  ): Promise<InstagramWriteReceipt> {
+    const generation = this.sessionGeneration
+    const base = {
+      action: "schedule_post" as const,
+      scheduledPostId: record.id,
+      scheduledFor: record.scheduledFor,
+      mediaCount: record.mediaFiles.length,
+      isCarousel: record.isCarousel,
+    }
+    const settle = (
+      patch: Partial<InstagramScheduledPostRecord>,
+      options: { cleanupMedia?: boolean } = {}
+    ): void => {
+      // Ditto sign-out cleared the store mid-call; do not resurrect it.
+      if (generation !== this.sessionGeneration) return
+      const { errorMessage: _drop, ...rest } = record
+      this.persistRecordOrDefer(
+        {
+          ...rest,
+          ...patch,
+          updatedAt: new Date(this.now()).toISOString(),
+        },
+        `Failed to persist Instagram-held schedule status for ${record.id}`
+      )
+      if (options.cleanupMedia) {
+        this.scheduleStore.cleanupStagedMedia(record.id)
+      }
+      this.emitScheduleChange()
+    }
+
+    let dispatched = false
+    let result: InstagramNativeScheduleResult
+    this.publishingScheduleIds.add(record.id)
+    try {
+      result = await this.publisher.scheduleNative!({
+        media: record.mediaFiles.map((m) => ({
+          path: m.path,
+          mimeType: m.mimeType,
+        })),
+        caption: record.caption,
+        scheduledForMs: ctx.scheduledMs,
+        expectedUsername: ctx.expectedUsername,
+        signal: ctx.signal,
+        onBeforeConfigure: () => {
+          dispatched = true
+          ctx.markDispatched()
+        },
+      })
+    } catch (err) {
+      if (dispatched) {
+        result = { outcome: "uncertain" }
+      } else {
+        const mapped = this.mapError(err)
+        if (
+          mapped.code === "cancelled" ||
+          mapped.code === "stopped" ||
+          mapped.code === "session_expired" ||
+          mapped.code === "account_mismatch" ||
+          mapped.code === "not_connected"
+        ) {
+          // Nothing reached Instagram, and a local schedule would hit the
+          // same problem at publish time. Tell the person now.
+          settle(
+            { status: "cancelled", errorMessage: mapped.message },
+            { cleanupMedia: true }
+          )
+          throw mapped
+        }
+        this.logError(
+          `Instagram-held scheduling unavailable for ${record.id}; scheduling on this computer`,
+          err
+        )
+        result = { outcome: "not_created", reason: mapped.code }
+      }
+    } finally {
+      this.publishingScheduleIds.delete(record.id)
+    }
+
+    switch (result.outcome) {
+      case "scheduled":
+        settle(
+          {
+            status: "scheduled_on_instagram",
+            ...(result.mediaId ? { postId: result.mediaId } : {}),
+            ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+          },
+          { cleanupMedia: true }
+        )
+        return {
+          ...base,
+          heldBy: "instagram",
+          ...(result.mediaId ? { postId: result.mediaId } : {}),
+          ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+        }
+      case "published_immediately": {
+        const publishedAt = new Date(this.now()).toISOString()
+        settle(
+          {
+            status: "published",
+            publishedAt,
+            ...(result.mediaId ? { postId: result.mediaId } : {}),
+            ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+            errorMessage:
+              "Instagram published this post right away instead of holding it until the scheduled time.",
+          },
+          { cleanupMedia: true }
+        )
+        return {
+          ...base,
+          heldBy: "instagram",
+          publishedNow: true,
+          ...(result.mediaId ? { postId: result.mediaId } : {}),
+          ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+        }
+      }
+      case "not_created":
+        if (generation !== this.sessionGeneration) {
+          // Sign-out cleared the store mid-call; no local schedule remains.
+          throw new InstagramWriteServiceError(
+            "cancelled",
+            "Signing out of Ditto cancelled this schedule before it was saved.",
+            // Instagram created nothing, so the proposal may be approved again.
+            true
+          )
+        }
+        settle({ status: "scheduled" })
+        this.armNextTimer()
+        return { ...base, heldBy: "this_computer" }
+      case "uncertain": {
+        const message =
+          "Ditto asked Instagram to hold this post but could not confirm it. Check your scheduled content in the Instagram app before trying again."
+        settle({ status: "uncertain", errorMessage: message })
+        throw new InstagramWriteServiceError("outcome_uncertain", message)
+      }
     }
   }
 
@@ -1356,7 +1543,7 @@ export class InstagramWriteService {
         scheduledFor: scheduledIso,
         timezone: request.timezone,
       })
-      await this.authManager.verifyWriteAuthorization({
+      const verified = await this.authManager.verifyWriteAuthorization({
         userApproved,
         presenceReason: "schedule an Instagram post from Ditto",
       })
@@ -1384,10 +1571,20 @@ export class InstagramWriteService {
       )
       const nowIso = new Date(this.now()).toISOString()
       const status = this.authManager.status()
+      // A post Instagram holds publishes without Ditto, so it cannot ask for
+      // Touch ID at publish time. Keep it on this computer when the person
+      // requires presence for every Instagram write.
+      const tryNative =
+        this.nativeScheduleEnabled &&
+        typeof this.publisher.scheduleNative === "function" &&
+        !this.authManager.getSessionPolicy().requireUserPresence &&
+        scheduledMs >= this.now() + INSTAGRAM_NATIVE_MIN_LEAD_MS
       const record: InstagramScheduledPostRecord = {
         id: scheduleId,
         proposalId: request.proposalId?.trim() || scheduleId,
-        status: "scheduled",
+        // `publishing` while Instagram is asked to hold it: a crash here is
+        // recovered as `uncertain` on restart, never as a second attempt.
+        status: tryNative ? "publishing" : "scheduled",
         scheduledFor: scheduledIso,
         ...(request.timezone?.trim()
           ? { timezone: request.timezone.trim() }
@@ -1404,6 +1601,14 @@ export class InstagramWriteService {
       }
       this.scheduleStore.upsert(record)
       this.emitScheduleChange()
+      if (tryNative) {
+        return this.scheduleOnInstagram(record, {
+          scheduledMs,
+          expectedUsername,
+          signal: verified.signal,
+          markDispatched,
+        })
+      }
       this.armNextTimer()
       return {
         action: "schedule_post",
@@ -1411,6 +1616,7 @@ export class InstagramWriteService {
         scheduledFor: scheduledIso,
         mediaCount: staged.length,
         isCarousel,
+        heldBy: "this_computer",
       }
     }
 
@@ -1492,13 +1698,25 @@ export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
   }
 }
 
+export interface InstagramCloudFlagState {
+  /** `instagram_local_auth && instagram_write_tools`. */
+  readonly enabled: boolean
+  /** `instagram_native_schedule`, only meaningful when `enabled`. */
+  readonly nativeSchedule: boolean
+}
+
+const FLAGS_OFF: InstagramCloudFlagState = {
+  enabled: false,
+  nativeSchedule: false,
+}
+
 export async function verifyInstagramCloudFeatureFlags(input: {
   readonly apiBaseUrl?: string
   readonly bearerToken?: string
-}): Promise<boolean> {
-  if (!input.apiBaseUrl || !input.bearerToken?.trim()) return false
+}): Promise<InstagramCloudFlagState> {
+  if (!input.apiBaseUrl || !input.bearerToken?.trim()) return FLAGS_OFF
   const origin = isAllowedDittoFeatureApiOrigin(input.apiBaseUrl)
-  if (!origin) return false
+  if (!origin) return FLAGS_OFF
   try {
     const url = new URL("/api/v5/features", origin.origin).toString()
     const res = await fetch(url, {
@@ -1509,16 +1727,20 @@ export async function verifyInstagramCloudFeatureFlags(input: {
       },
       signal: AbortSignal.timeout(8_000),
     })
-    if (!res.ok) return false
+    if (!res.ok) return FLAGS_OFF
     const body = (await res.json()) as {
       features?: Record<string, unknown>
     } | null
-    return (
+    const enabled =
       body?.features?.instagram_local_auth === true &&
       body?.features?.instagram_write_tools === true
-    )
+    return {
+      enabled,
+      nativeSchedule:
+        enabled && body?.features?.instagram_native_schedule === true,
+    }
   } catch {
-    return false
+    return FLAGS_OFF
   }
 }
 
@@ -1533,7 +1755,7 @@ export interface RegisterInstagramWriteServiceOptions {
   readonly verifyFeatureFlags?: (input: {
     readonly apiBaseUrl?: string
     readonly bearerToken?: string
-  }) => Promise<boolean>
+  }) => Promise<boolean | InstagramCloudFlagState>
 }
 
 export function registerInstagramWriteService(
@@ -1678,6 +1900,7 @@ export function registerInstagramWriteService(
                   : { enabled: false }
             if (parsed.enabled !== true) {
               service.setFeatureEnabled(false)
+              service.setNativeScheduleEnabled(false)
               return { ok: true, enabled: false }
             }
             // Authoritative main-process verification: never trust renderer
@@ -1693,8 +1916,15 @@ export function registerInstagramWriteService(
                   ? parsed.bearerToken
                   : undefined,
             })
+            const flags: InstagramCloudFlagState =
+              typeof verified === "boolean"
+                ? { enabled: verified, nativeSchedule: false }
+                : verified
             if (gen === flagSyncGeneration) {
-              service.setFeatureEnabled(verified)
+              service.setFeatureEnabled(flags.enabled)
+              service.setNativeScheduleEnabled(
+                flags.enabled && flags.nativeSchedule
+              )
             }
             return { ok: true, enabled: service.isFeatureEnabled() }
           }

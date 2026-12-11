@@ -628,7 +628,9 @@ export const InstagramLocalAuthPanel: Component<
                             : t("Single image")}
                         </Badge>
                         <Badge variant="outline" class="text-[10px]">
-                          {post.status}
+                          {post.status === "scheduled_on_instagram"
+                            ? t("held by Instagram")
+                            : post.status}
                         </Badge>
                         <span class="text-muted-foreground">
                           {formatScheduledTime(
@@ -693,6 +695,15 @@ export const InstagramLocalAuthPanel: Component<
                     </Show>
                     <Show when={post.errorMessage}>
                       <p class="mt-1 text-destructive">{post.errorMessage}</p>
+                    </Show>
+                    <Show when={post.status === "scheduled_on_instagram"}>
+                      <p class="mt-1 text-muted-foreground">
+                        <T>
+                          Instagram publishes this even if this computer is off.
+                          To cancel it, open your scheduled content in the
+                          Instagram app.
+                        </T>
+                      </p>
                     </Show>
                     <Show
                       when={
