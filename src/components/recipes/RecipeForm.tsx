@@ -108,6 +108,7 @@ import {
   decisionGuardProblem,
   decisionGuardValues,
   decisionSchemaProblem,
+  isStarterDecisionSchema,
   starterDecisionSchema,
 } from "./decisionSchema"
 import type { JSX } from "@solidjs/web"
@@ -1586,7 +1587,12 @@ export const RecipeForm: Component<{
           step.outputSchema = starterDecisionSchema()
         if (!step.outputKey.trim()) step.outputKey = "decision"
       } else if (k === "kind" && v !== "decision" && prevKind === "decision") {
-        state.steps[idx].outputSchema = null
+        // An AI step keeps an answer shape it was given; the starter one this
+        // editor seeded, left as it was, would only make it answer in fields
+        // nobody asked for.
+        const step = state.steps[idx]
+        if (v !== "agentic" || isStarterDecisionSchema(step.outputSchema))
+          step.outputSchema = null
       }
       if (k === "kind" && v === "fanout") {
         const cur = state.steps[idx].control ?? {}

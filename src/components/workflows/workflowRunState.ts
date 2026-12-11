@@ -90,7 +90,11 @@ export function needsApproval(s: WorkflowRunState): boolean {
  * is "found nothing", so the row says which.
  */
 export function lastRunDecision(s: WorkflowRunState): DecisionOutcome | null {
-  return decisionOutcome({ status: s.status, outcomeReason: s.outcomeReason })
+  return decisionOutcome({
+    status: s.status,
+    outcome: s.outcome,
+    outcomeReason: s.outcomeReason,
+  })
 }
 
 /** The last run completed but found nothing: the row says so, not "Completed". */

@@ -1,4 +1,8 @@
-import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
+import {
+  OUTCOME_DECISION_NO_ACTION,
+  RecipeSchema,
+  type RecipeWriteSpec,
+} from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
 import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
@@ -467,7 +471,7 @@ function seedRecipes(userId: string) {
         lastRunAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
         lastRunStatus: "completed",
         lastRunOutcome: "empty",
-        lastRunOutcomeReason: "decision_no_action",
+        lastRunOutcomeReason: OUTCOME_DECISION_NO_ACTION,
         warnings: decisionRecipeWarnings,
       })
       persist()

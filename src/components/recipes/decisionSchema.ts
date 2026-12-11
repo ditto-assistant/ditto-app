@@ -49,6 +49,15 @@ export function starterDecisionSchema(): JSONObject {
   }
 }
 
+/** Whether a schema is still exactly the one a new decision starts with. */
+export function isStarterDecisionSchema(schema: unknown): boolean {
+  try {
+    return JSON.stringify(schema) === JSON.stringify(starterDecisionSchema())
+  } catch {
+    return false
+  }
+}
+
 /** The fields of a decision's outputSchema, in the order it lists them. */
 export function decisionFieldsOf(schema: unknown): DecisionField[] {
   if (!isObject(schema) || !isObject(schema.properties)) return []
@@ -63,13 +72,20 @@ export function decisionFieldsOf(schema: unknown): DecisionField[] {
       description,
       ...extra
     } = prop as JSONObject & { enum?: unknown }
+    const kind = asString(type) || "string"
+    // Only a text field's allowed values are edited here. Any other field
+    // keeps its enum as written (numbers stay numbers) through a save.
+    const editsValues = kind === "string"
     return {
       name,
-      type: asString(type) || "string",
-      enum: Array.isArray(values) ? values.map(asString) : [],
+      type: kind,
+      enum: editsValues && Array.isArray(values) ? values.map(asString) : [],
       description: asString(description),
       required: required.has(name),
-      extra,
+      extra:
+        !editsValues && Array.isArray(values)
+          ? { ...extra, enum: values }
+          : extra,
     }
   })
 }
@@ -92,6 +108,8 @@ export function decisionSchemaOf(
     const name = f.name.trim()
     if (!name || name in properties) continue
     const prop: JSONObject = { ...f.extra, type: f.type || "string" }
+    // A field made text or yes/no here drops values kept from another type.
+    if (f.type === "string" || f.type === "boolean") delete prop.enum
     const values = f.enum.map((v) => v.trim()).filter(Boolean)
     if (f.type === "string" && values.length > 0) prop.enum = values
     if (f.description.trim()) prop.description = f.description.trim()

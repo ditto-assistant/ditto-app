@@ -554,24 +554,20 @@ describe("decision steps and outcomes", () => {
   })
 
   it("tells no usable decision from a decision that nothing needed doing", () => {
+    const done = (outcomeReason: string, outcome: "ok" | "empty" = "empty") =>
+      decisionOutcome({ status: "completed", outcome, outcomeReason })
+    expect(done("decision_unusable")).toBe("unusable")
+    expect(done("decision_no_action")).toBe("no_action")
+    // Any other reason is not about a decision.
+    expect(done("empty_output")).toBeNull()
+    // A run with a result is not explained by its decision.
+    expect(done("decision_unusable", "ok")).toBeNull()
     expect(
       decisionOutcome({
-        status: "completed",
+        status: "running",
+        outcome: "empty",
         outcomeReason: "decision_unusable",
       })
-    ).toBe("unusable")
-    expect(
-      decisionOutcome({
-        status: "completed",
-        outcomeReason: "decision_no_action",
-      })
-    ).toBe("no_action")
-    // Any other reason is not about a decision.
-    expect(
-      decisionOutcome({ status: "completed", outcomeReason: "empty_output" })
-    ).toBeNull()
-    expect(
-      decisionOutcome({ status: "running", outcomeReason: "decision_unusable" })
     ).toBeNull()
   })
 

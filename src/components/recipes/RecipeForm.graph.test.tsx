@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { flush } from "solid-js"
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -683,6 +684,37 @@ describe("decision steps", () => {
       allowedTools: [],
       autoApproveTools: [],
     })
+  })
+
+  it("gives an AI step back its own answer shape, but not the starter one", () => {
+    const typed = mount({
+      name: "Pricing",
+      steps: [
+        {
+          name: "Compare",
+          kind: "agentic",
+          goal: "Compare plans.",
+          outputSchema: triageSchema,
+        },
+      ],
+    })
+    const type = () => screen.getAllByLabelText("Type").at(-1)!
+    fireEvent.change(type(), { target: { value: "decision" } })
+    flush()
+    fireEvent.change(type(), { target: { value: "agentic" } })
+    flush()
+    expect(typed.spec().steps[0].outputSchema).toEqual(triageSchema)
+    cleanup()
+
+    const plain = mount({
+      name: "Plain",
+      steps: [{ name: "Ask", kind: "agentic", goal: "Is it worth it?" }],
+    })
+    fireEvent.change(type(), { target: { value: "decision" } })
+    flush()
+    fireEvent.change(type(), { target: { value: "agentic" } })
+    flush()
+    expect(plain.spec().steps[0].outputSchema).toBeUndefined()
   })
 
   it("starts a step turned into a decision with an answer to fill in", () => {

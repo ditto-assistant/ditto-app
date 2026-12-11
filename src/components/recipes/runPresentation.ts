@@ -858,18 +858,20 @@ export interface RunDecision {
 }
 
 /**
- * What a completed run's decision step did, when that shaped the run: the
- * backend's outcome reason when it recorded one, else (a run detail from an
- * older backend) the step runs themselves. A failed decision step in a
- * completed run had no usable answer: it took no branch rather than fail the
- * run. A completed decision that was the last step to run chose a path with
- * nothing on it, which leaves the run with nothing to show.
+ * What a completed run's decision step did, when that is why the run has
+ * nothing to show: the backend's outcome reason when it recorded one, else (a
+ * run detail from an older backend) the step runs themselves. A failed
+ * decision step in a completed run had no usable answer: it took no branch
+ * rather than fail the run. A completed decision that was the last step to
+ * run chose a path with nothing on it. A run with a result is left alone: a
+ * failed decision on one path does not explain what another path produced,
+ * and its own step row already says why it failed.
  */
 export function runDecision(
   run: Pick<RecipeRun, "status" | "outcome" | "outcomeReason">,
   steps: RecipeStepRun[]
 ): RunDecision | null {
-  if (run.status !== "completed") return null
+  if (run.status !== "completed" || !foundNothing(run)) return null
   const decisions = steps.filter((s) => s.kind === "decision")
   const failed = decisions.find((s) => s.status === "failed") ?? null
   const ran = steps.filter((s) => s.status !== "skipped")
@@ -878,8 +880,7 @@ export function runDecision(
     last?.kind === "decision" && last.status === "completed" ? last : null
   const recorded = decisionOutcome(run)
   const outcome: DecisionOutcome | null =
-    recorded ??
-    (failed ? "unusable" : chose && foundNothing(run) ? "no_action" : null)
+    recorded ?? (failed ? "unusable" : chose ? "no_action" : null)
   if (!outcome) return null
   const step = outcome === "unusable" ? failed : (chose ?? null)
   return {

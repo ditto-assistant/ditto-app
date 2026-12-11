@@ -132,14 +132,16 @@ export const OutcomeReasonSchema = z.string().nullish().catch(undefined)
 /**
  * What a completed run's decision step did, when that is why it has nothing
  * to show: "unusable" (no usable decision, so nothing that depended on it ran)
- * or "no_action" (it decided nothing needed doing). Null otherwise.
+ * or "no_action" (it decided nothing needed doing). Null otherwise, and for a
+ * run that has a result: the decision is then not why it looks as it does.
  */
 export type DecisionOutcome = "unusable" | "no_action"
 export function decisionOutcome(run: {
   status?: string | null
+  outcome?: RunOutcome
   outcomeReason?: string | null
 }): DecisionOutcome | null {
-  if (run.status !== "completed") return null
+  if (run.status !== "completed" || run.outcome !== "empty") return null
   switch (run.outcomeReason) {
     case OUTCOME_DECISION_UNUSABLE:
       return "unusable"

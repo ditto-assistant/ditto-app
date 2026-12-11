@@ -948,6 +948,13 @@ describe("runDecision", () => {
     expect(
       runDecision(done(), [decided, step({ id: "f", output: "" })])
     ).toBeNull()
+    // A failed decision on one path doesn't explain another path's result.
+    expect(
+      runDecision(done({ outcome: "ok" }), [
+        failed,
+        step({ id: "f", output: "the digest" }),
+      ])
+    ).toBeNull()
   })
 
   it("says nothing about a run that has not completed", () => {

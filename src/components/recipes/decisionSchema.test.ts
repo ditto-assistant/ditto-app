@@ -59,6 +59,22 @@ describe("decision answer fields", () => {
     ])
   })
 
+  it("keeps the values of a field type it doesn't edit, as written", () => {
+    const schema = {
+      type: "object",
+      properties: { priority: { type: "integer", enum: [1, 2, 3] } },
+      required: ["priority"],
+    }
+    const fields = decisionFieldsOf(schema)
+    expect(fields[0].enum).toEqual([])
+    expect(decisionSchemaOf(fields, schema)).toEqual(schema)
+    // Made a text field, it answers in the text values it is given instead.
+    expect(
+      decisionSchemaOf([{ ...fields[0], type: "string", enum: ["high"] }])
+        .properties
+    ).toEqual({ priority: { type: "string", enum: ["high"] } })
+  })
+
   it("keeps allowed values only on a text field", () => {
     const [field] = decisionFieldsOf(triage).slice(2)
     const schema = decisionSchemaOf([{ ...field, type: "boolean" }])

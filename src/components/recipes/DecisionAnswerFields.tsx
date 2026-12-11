@@ -138,7 +138,9 @@ export const DecisionAnswerFields: Component<{
                   placeholder="e.g. worth_acting"
                   onInput={(e) =>
                     update(row().id, {
-                      name: e.currentTarget.value.replace(/\s+/g, "_"),
+                      // A branch reads "<outputKey>.<field>", so a dot
+                      // would read as a nested field.
+                      name: e.currentTarget.value.replace(/[\s.]+/g, "_"),
                     })
                   }
                 />

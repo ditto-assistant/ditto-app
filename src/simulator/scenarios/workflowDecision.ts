@@ -152,7 +152,7 @@ function finishedRun(
     inputTokens: 2400,
     outputTokens: 80,
     costMillicents: 120,
-    currentStep: 1,
+    currentStep: 3,
     stepRuns: [
       {
         id: `${id}-1`,

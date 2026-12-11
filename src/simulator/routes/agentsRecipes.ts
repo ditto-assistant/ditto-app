@@ -36,6 +36,7 @@ import {
   wqReviewFromAnswers,
 } from "../scenarios/workflowQuestions"
 import {
+  DECISION_RECIPE_ID,
   decisionRuns,
   isWorkflowDecisionScenario,
 } from "../scenarios/workflowDecision"
@@ -763,6 +764,8 @@ function seedDocsRun() {
  */
 function seedDecisionRuns() {
   if (!isWorkflowDecisionScenario()) return
+  ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
+  if (!findSimulatorRecipe(DECISION_RECIPE_ID)) return
   for (const run of decisionRuns()) {
     if (runs.some((r) => r.id === run.id)) continue
     runs.push(run)
