@@ -1984,8 +1984,9 @@ export function enqueueChatMessageREST(
             withDesktopObsidianMetadata(
               withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
               getAPIBaseURL()
-            ),
-            ownerUid
+            )
+            // Not ownerUid: on a shared agent that is the agent's owner, not
+            // the signed-in sender whose Desktop published these accounts.
           ),
         },
       }

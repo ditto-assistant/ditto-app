@@ -168,6 +168,71 @@ describe("XLocalChatAccountsController", () => {
     await waitFor(() => expect(appsBarXEntries()).toEqual([]))
   })
 
+  it("never lets a status read that started before a Settings disconnect restore the account", async () => {
+    const desktop = installDesktop(true)
+    setUidSignal("uid-1")
+    setTestFlags({ [FLAG_X_LOCAL_CONNECTED_ACCOUNTS]: true })
+    render(() => <XLocalChatAccountsController />)
+    await waitFor(() => expect(appsBarXEntries()).toHaveLength(1))
+
+    // A focus read is in flight and will answer "connected"...
+    let answer!: (value: { ok: true; value: DesktopXLocalStatus }) => void
+    desktop.status.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        })
+    )
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() => expect(answer).toBeTypeOf("function"))
+
+    // ...when Settings disconnects and publishes the fresh status.
+    desktop.setConnected(false)
+    noteXLocalStatusForChat({
+      ...desktopStatus(false),
+      supported: true,
+      platform: "desktop",
+    })
+    expect(appsBarXEntries()).toEqual([])
+
+    answer({ ok: true, value: desktopStatus(true) })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(appsBarXEntries()).toEqual([])
+    expect(xLocalChatAccounts("uid-1")).toEqual([])
+  })
+
+  it("publishes the newest of two overlapping reads", async () => {
+    const desktop = installDesktop(false)
+    setUidSignal("uid-1")
+    setTestFlags({ [FLAG_X_LOCAL_CONNECTED_ACCOUNTS]: true })
+    render(() => <XLocalChatAccountsController />)
+    await waitFor(() => expect(desktop.status).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+
+    const answers: ((value: {
+      ok: true
+      value: DesktopXLocalStatus
+    }) => void)[] = []
+    desktop.status.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve)
+        })
+    )
+    window.dispatchEvent(new Event("focus"))
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() => expect(answers).toHaveLength(2))
+
+    // The newer read answers first; the older one must not overwrite it.
+    answers[1]({ ok: true, value: desktopStatus(true) })
+    await waitFor(() => expect(appsBarXEntries()).toHaveLength(1))
+    answers[0]({ ok: true, value: desktopStatus(false) })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(appsBarXEntries()).toHaveLength(1)
+  })
+
   it("clears on sign-out", async () => {
     installDesktop(true)
     setUidSignal("uid-1")

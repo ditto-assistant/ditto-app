@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { xLocalConnectedAccountHints } from "@/lib/xLocalAuth"
-import { localXMentionOptions } from "@/lib/localXMentionOption"
+import { resolveContextMentionDisplay } from "@/lib/contextMentionPresentation"
+import {
+  LOCAL_X_MENTION_ID,
+  localXMentionOptions,
+} from "@/lib/localXMentionOption"
 import {
   clearXLocalChatAccounts,
   publishXLocalChatAccounts,
@@ -48,7 +52,7 @@ describe("xLocalConnectedAccountHints", () => {
       })
     ).toEqual([
       { app: "x", id: "11", username: "peyton", name: "Peyton" },
-      { app: "x", id: "42", username: "id:42" },
+      { app: "x", id: "42" },
     ])
   })
 })
@@ -93,5 +97,14 @@ describe("Desktop X accounts in chat", () => {
         "uid-1"
       )
     ).toBeUndefined()
+  })
+})
+
+describe("a sent @X mention", () => {
+  it("keeps the picker's X label and icon", () => {
+    const display = resolveContextMentionDisplay("app", LOCAL_X_MENTION_ID)
+    const generic = resolveContextMentionDisplay("app", "not-a-known-app")
+    expect(display.label).toBe("X")
+    expect(display.iconMarkup).not.toBe(generic.iconMarkup)
   })
 })

@@ -7,6 +7,7 @@ import {
   clearXLocalChatAccounts,
   publishXLocalChatAccounts,
   setXLocalChatAccountsOwner,
+  xLocalChatAccountsRevision,
 } from "./xLocalChatAccounts"
 
 /**
@@ -29,11 +30,18 @@ export default function XLocalChatAccountsController() {
       }
       setXLocalChatAccountsOwner(uid)
       let disposed = false
+      let latestRead = 0
       const refresh = () => {
+        const read = ++latestRead
+        const startedAt = xLocalChatAccountsRevision()
         void xLocalAuthClient.status().then((res) => {
           // An account switch or sign-out while the bridge answered must not
           // publish the previous account's reading.
           if (disposed || auth.user()?.uid !== uid) return
+          // Nor may a reading older than a later read, or than a Settings
+          // connect or disconnect published while this one was in flight.
+          if (read !== latestRead || xLocalChatAccountsRevision() !== startedAt)
+            return
           // A failed read is not "disconnected": keep what was published.
           if (!res.ok) return
           publishXLocalChatAccounts(uid, xLocalConnectedAccountHints(res.value))

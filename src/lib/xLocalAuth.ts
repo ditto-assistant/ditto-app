@@ -145,7 +145,10 @@ export function xLocalConnectedAccountHints(
     hints.push({
       app: "x",
       id,
-      ...(account.username ? { username: account.username } : {}),
+      // A twid fallback connection has an "id:<n>" placeholder, not a handle.
+      ...(account.username && xPlaceholderAccountId(account.username) === null
+        ? { username: account.username }
+        : {}),
       ...(account.name ? { name: account.name } : {}),
     })
   }

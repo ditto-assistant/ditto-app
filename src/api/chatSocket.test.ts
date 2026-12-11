@@ -29,6 +29,10 @@ import {
   clearDesktopMusicLease,
   setDesktopMusicLease,
 } from "@/desktop/desktopMusicTools"
+import {
+  clearXLocalChatAccounts,
+  publishXLocalChatAccounts,
+} from "@/desktop/xLocalChatAccounts"
 
 const mocks = vi.hoisted(() => ({
   fetchDittoAPI: vi.fn(),
@@ -1642,6 +1646,29 @@ describe("REST fallbacks", () => {
     const endpoint = mocks.fetchDittoAPIOrThrow.mock
       .calls[0]?.[0] as () => string
     expect(endpoint()).toBe("/api/v5/agents/thread-1/chat/messages?kg=")
+  })
+
+  it("sends the signed-in sender's Desktop X accounts on a shared agent's REST turn", () => {
+    publishXLocalChatAccounts("u1", [
+      { app: "x", id: "11", username: "peyton" },
+    ])
+    try {
+      // ownerUid names the shared agent's owner, not the sender.
+      enqueueChatMessageREST(
+        "thread-1",
+        { clientMessageID: "client-shared", content: "hi" },
+        "",
+        "agent-owner"
+      )
+      const body = mocks.fetchDittoAPIOrThrow.mock.calls[0]?.[2]?.body as {
+        metadata?: { localConnectedAccounts?: unknown }
+      }
+      expect(body.metadata?.localConnectedAccounts).toEqual([
+        { app: "x", id: "11", username: "peyton" },
+      ])
+    } finally {
+      clearXLocalChatAccounts()
+    }
   })
 
   it("returns queue summaries from the REST endpoint", async () => {

@@ -24,11 +24,21 @@ type Published = {
 // next flush. The signal is a version tick that makes reactive readers (the
 // composer's @ Apps list) recompute.
 let published: Published | undefined
+// Counts every publication and clear, so a status read that started before a
+// newer one (a Settings disconnect while the read was in flight) can tell it
+// is stale.
+let revision = 0
 const [version, setVersion] = createSignal(0)
 
 function setPublished(next: Published | undefined): void {
   published = next
+  revision += 1
   setVersion((value) => value + 1)
+}
+
+/** Changes whenever what chat sees is published or cleared. */
+export function xLocalChatAccountsRevision(): number {
+  return revision
 }
 
 // The signed-in Ditto account the controller publishes for, while the flag is
