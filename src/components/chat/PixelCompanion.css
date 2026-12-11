@@ -54,8 +54,20 @@
   left: 0;
   top: 0;
   width: 100%;
-  transition: transform 0.5s cubic-bezier(0.3, 1.45, 0.55, 1);
+  transition:
+    transform 0.5s cubic-bezier(0.3, 1.45, 0.55, 1),
+    translate 0.32s ease;
   will-change: transform;
+}
+
+/* While the reader is scrolled into history, bubbles pass over the composer
+   right where Pixel stands. Sink to a crown-and-eyes peek so they stay
+   readable, and rise again at the live edge or when the composer is in use
+   (DITTO-3713). `translate` composes with the rig's inline transform. */
+.chat-feed-container:has([data-away-from-latest="true"])
+  .pixel-companion-clip:not([data-pixel-engaged])
+  .pixel-companion-rig {
+  translate: 0 var(--px-tuck, 0px);
 }
 
 .pixel-companion-rig.is-slow {

@@ -65,6 +65,11 @@ const RISE = {
   out: 105,
 } as const
 
+// How much of the head stays above the rim while the reader is scrolled into
+// history: just the crown and the top of the eyes, so right-aligned bubbles
+// passing over the composer are not hidden behind Pixel (DITTO-3713).
+const TUCKED_RISE = 46
+
 /**
  * Pixel — Ditto's realtime emotive companion anchored to the top-right edge of
  * the chat composer. Combines live Jev-classified `chat.emote` frames streamed
@@ -331,6 +336,15 @@ export function PixelCompanion(props: PixelCompanionProps) {
       (stagePhase() !== "burrowed" && riseAmount() >= RISE.out - 8)
   )
 
+  // Extra drop applied by PixelCompanion.css (via `translate`, which composes
+  // with the rig's inline transform) only while the feed is away from the
+  // latest turn and nobody is talking to Pixel.
+  const tuckDistance = createMemo(() => {
+    const k = size() / 124
+    return `${(Math.max(0, riseAmount() - TUCKED_RISE) * k).toFixed(2)}px`
+  })
+  const isEngaged = () => props.composerFocused || !!props.liveState
+
   const rigTranslateY = createMemo(() => {
     const w = size()
     const clipH = w * 1.4
@@ -501,6 +515,8 @@ export function PixelCompanion(props: PixelCompanionProps) {
         data-pixel-stage={stagePhase()}
         data-pixel-agent={stageKey()}
         data-pixel-shape={displayShape()}
+        data-pixel-engaged={isEngaged() ? "true" : undefined}
+        style={{ "--px-tuck": tuckDistance() }}
         aria-hidden="true"
       >
         <div
