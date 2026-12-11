@@ -37,7 +37,7 @@ function inventory(
   return {
     version: 1,
     collectedAt: "2026-12-11T15:00:00.000Z",
-    heyditto: { version: "3.38.0", source: "desktop" },
+    heyditto: { version: "3.39.0", source: "desktop" },
     profile: "default",
     defaultInference: "cliproxy",
     router: { available: true, endpoint: "my-endpoint" },
@@ -120,7 +120,7 @@ function makeStatus(
     machineName: "Mac-mini",
     connected: true,
     cliAvailable: true,
-    cliVersion: "3.38.0",
+    cliVersion: "3.39.0",
     inventoryState: "off",
     inventory: null,
     sessions: [],
@@ -412,5 +412,64 @@ describe("DesktopSessionStart", () => {
     expect(
       screen.queryByRole("button", { name: "Stop Claude Code session" })
     ).toBeNull()
+  })
+
+  it("puts the saved permission back when changing it fails", async () => {
+    const { api } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+      })
+    )
+    api.setPermissionMode.mockResolvedValueOnce({
+      ok: false,
+      code: "session-start-failed",
+    } as never)
+    mount()
+    const select = (await screen.findByRole("combobox", {
+      name: "What sessions started by Ditto may do without asking",
+    })) as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    fireEvent.change(select, { target: { value: "bypass" } })
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Couldn't change this setting. Try again."
+      )
+    )
+    expect(select.value).toBe("default")
+
+    api.setPermissionMode.mockRejectedValueOnce(new Error("ipc closed"))
+    fireEvent.change(select, { target: { value: "acceptEdits" } })
+    await waitFor(() => expect(api.setPermissionMode).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(select.value).toBe("default"))
+  })
+
+  it("drops a stop result after the account changes", async () => {
+    const { api } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        sessions: [session()],
+      })
+    )
+    let answer: (value: unknown) => void = () => {}
+    api.stop.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        }) as never
+    )
+    mount()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop Claude Code session" })
+    )
+    await waitFor(() => expect(api.stop).toHaveBeenCalled())
+    setMockUser({ uid: "u-2" })
+    answer({ ok: true, value: { stopped: false } })
+    await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-2"))
+    await Promise.resolve()
+    expect(toastError).not.toHaveBeenCalled()
   })
 })

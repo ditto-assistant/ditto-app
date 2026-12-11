@@ -27,7 +27,7 @@
         "@codemirror/view": "^6.43.4",
         "@earendil-works/pi-coding-agent": "1.0.0",
         "@effect/platform-node": "4.0.5",
-        "@heyditto/cli": "3.37.0",
+        "@heyditto/cli": "3.39.0",
         "@hugeicons/core-free-icons": "4.2.3",
         "@kobalte/core": "2.0.0-alpha.4",
         "@lezer/highlight": "^1.2.3",
@@ -765,7 +765,7 @@
 
     "@grpc/proto-loader": ["@grpc/proto-loader@0.7.15", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.2.5", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-tMXdRCfYVixjuFK+Hk0Q1s38gV9zDiDJfWL3h1rv4Qc39oILCu1TRTDt7+fGUI8K4G1Fj125Hx/ru3azECWTyQ=="],
 
-    "@heyditto/cli": ["@heyditto/cli@3.37.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "@polkadot/keyring": "14.0.3", "@polkadot/util": "14.0.3", "@polkadot/util-crypto": "14.0.3", "commander": "^15.0.0", "semver": "^7.8.5", "smol-toml": "^1.8.0", "tar": "^7.5.22" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "heyditto": "dist/entry.js" } }, "sha512-Xb8dAiAcojVHWTp7iS/BsuzUMdz8QMrnhpn0gyGlacmGIAHjT44fZIJt86JypPucQbs/oftbxY15Xgc2Lxpu2w=="],
+    "@heyditto/cli": ["@heyditto/cli@3.39.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "@polkadot/keyring": "14.0.3", "@polkadot/util": "14.0.3", "@polkadot/util-crypto": "14.0.3", "commander": "^15.0.0", "semver": "^7.8.5", "smol-toml": "^1.8.0", "tar": "^7.5.22" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "heyditto": "dist/entry.js" } }, "sha512-x/Fzp467CWv3GzXHTFTBJbnki4r6JSKeSMT1wPo++Sih3G50zKKeU4/gVIpO3bNKKWzcdlFtty0BGl/ihmEvUg=="],
 
     "@heyditto/sim-renders": ["@heyditto/sim-renders@workspace:packages/sim-renders"],
 

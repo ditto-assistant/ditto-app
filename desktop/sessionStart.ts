@@ -385,7 +385,11 @@ export function registerSessionStart(
         if (uid !== options.activeUid())
           return { ok: false, code: "account-mismatch" }
         getSettings().setEnabled(uid, enabled)
-        await getHost().settingsChanged()
+        const sessionHost = getHost()
+        // Turning it off stops what Ditto started here: once off, this
+        // account can no longer see or stop those sessions from Settings.
+        if (!enabled) sessionHost.stopAll()
+        await sessionHost.settingsChanged()
         return { ok: true, value: status(uid) }
       }
       case "refresh": {

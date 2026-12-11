@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { SessionStartHost } = require("../src/session-start.cjs");
+const { OutputTail, SessionStartHost } = require("../src/session-start.cjs");
 
 const FAKE = path.join(__dirname, "fixtures/fake-heyditto.cjs");
 const KEY = "ditto-test-host-key-0123456789";
@@ -475,4 +475,63 @@ test("Stop on Windows ends the session's whole process tree", async (t) => {
     ["/pid", "4242", "/T"],
     ["/pid", "4242", "/T", "/F"],
   ]);
+});
+
+test("liveness and Stop follow the POSIX process group, not just its leader", async (t) => {
+  const probes = [];
+  let groupAlive = true;
+  const { host, requestId } = trackedHost(t, {
+    platform: "linux",
+    kill: (pid, signal) => {
+      if (signal === 0) {
+        probes.push(pid);
+        if (groupAlive) return true;
+        throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      }
+      // The leader already exited; its tools still run in the group.
+      if (signal === "SIGTERM") return true;
+      groupAlive = false;
+      return true;
+    },
+  });
+  host.poll();
+  assert.equal(host.status().sessions[0].status, "running");
+  assert.ok(probes.every((pid) => pid === -4242), "probes target the group");
+  assert.equal(host.stop(requestId), true);
+  await waitFor(() => host.status().sessions[0].status === "ended", "the group to end");
+  assert.equal(groupAlive, false, "Stop escalated to SIGKILL while the group lived");
+});
+
+test("Stop on Windows doesn't wait for taskkill, and a failed taskkill is retryable", async (t) => {
+  let release;
+  const { host, requestId } = trackedHost(t, {
+    platform: "win32",
+    kill: () => true,
+    taskkill: () =>
+      new Promise((_resolve, reject) => {
+        release = () => reject(Object.assign(new Error("Access is denied."), { code: 1 }));
+      }),
+  });
+  assert.equal(host.stop(requestId), true);
+  assert.equal(host.status().sessions[0].status, "stopping");
+  await waitFor(() => typeof release === "function", "taskkill to run");
+  release();
+  await waitFor(() => host.status().sessions[0].status === "running", "Stop to be undone");
+  assert.equal(host.status().sessions[0].stoppable, true);
+});
+
+test("output keeps a bounded tail without copying it per chunk", () => {
+  const tail = new OutputTail(10);
+  let all = "";
+  for (let index = 0; index < 1000; index++) {
+    tail.push(`line ${index}\n`);
+    all += `line ${index}\n`;
+  }
+  assert.equal(tail.toString(), all.slice(-10));
+  assert.ok(tail.chunks.length <= 3, "only the chunks the tail needs are kept");
+  const whole = new OutputTail(100);
+  whole.push("a");
+  whole.push("");
+  whole.push("b");
+  assert.equal(whole.toString(), "ab");
 });

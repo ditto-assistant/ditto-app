@@ -99,6 +99,33 @@ function lastJsonLine(text) {
 }
 
 /**
+ * The last `limit` characters of a stream, kept as chunks so a noisy child
+ * costs no more than one join at the end (no copy per chunk once full).
+ */
+class OutputTail {
+  constructor(limit) {
+    this.limit = limit;
+    this.chunks = [];
+    this.length = 0;
+  }
+
+  push(chunk) {
+    const text = String(chunk);
+    if (!text) return;
+    this.chunks.push(text);
+    this.length += text.length;
+    // Drop whole chunks that fall entirely outside the tail.
+    while (this.chunks.length > 1 && this.length - this.chunks[0].length >= this.limit)
+      this.length -= this.chunks.shift().length;
+  }
+
+  toString() {
+    const text = this.chunks.join("");
+    return text.length > this.limit ? text.slice(-this.limit) : text;
+  }
+}
+
+/**
  * Successful starts survive a Desktop restart, so a redelivered request id
  * never starts a second session. Refusals are not stored: the same request
  * may succeed once the person changes something.
@@ -175,12 +202,16 @@ class SessionStartHost {
     spawn = childProcess.spawn,
     kill = (pid, signal) => process.kill(pid, signal),
     // Windows has no process groups: stop the session's whole process tree.
+    // Asynchronous, so a slow taskkill never blocks Electron's main loop.
     taskkill = (args) =>
-      childProcess.execFileSync("taskkill", args, {
-        stdio: "ignore",
-        windowsHide: true,
-        timeout: 10_000,
-      }),
+      new Promise((resolve, reject) =>
+        childProcess.execFile(
+          "taskkill",
+          args,
+          { windowsHide: true, timeout: 10_000 },
+          (error) => (error ? reject(error) : resolve()),
+        ),
+      ),
     now = Date.now,
     timers = { setInterval, clearInterval, setTimeout, clearTimeout },
     log = () => {},
@@ -334,8 +365,8 @@ class SessionStartHost {
         reject(error);
         return;
       }
-      let stdout = "";
-      let stderr = "";
+      const stdout = new OutputTail(MAX_STDOUT);
+      const stderr = new OutputTail(8000);
       const timer = this.timers.setTimeout(() => {
         try {
           child.kill("SIGKILL");
@@ -347,10 +378,10 @@ class SessionStartHost {
       child.stderr.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
         // Keep the tail: the result is the last line.
-        stdout = (stdout + chunk).slice(-MAX_STDOUT);
+        stdout.push(chunk);
       });
       child.stderr.on("data", (chunk) => {
-        stderr = (stderr + chunk).slice(-8000);
+        stderr.push(chunk);
       });
       child.stdin.on("error", () => {});
       child.stdin.end(stdin ?? "");
@@ -360,7 +391,7 @@ class SessionStartHost {
       });
       child.once("close", (code) => {
         this.timers.clearTimeout(timer);
-        resolve({ code, stdout, stderr });
+        resolve({ code, stdout: stdout.toString(), stderr: stderr.toString() });
       });
     });
   }
@@ -643,9 +674,12 @@ class SessionStartHost {
     this.onChange();
   }
 
+  /** Whether the session's process group (POSIX) or process (Windows) lives. */
   alive(pid) {
     try {
-      this.kill(pid, 0);
+      // heyditto starts each session detached as its own process group; the
+      // harness and its tools may outlive the group leader.
+      this.kill(this.platform === "win32" ? pid : -pid, 0);
       return true;
     } catch (error) {
       return error?.code === "EPERM";
@@ -680,16 +714,25 @@ class SessionStartHost {
     if (changed) this.onChange();
   }
 
+  /**
+   * Signals the session's process group (POSIX, synchronous; throws on
+   * failure) or its process tree (Windows; returns a promise).
+   */
   signal(pid, signal) {
-    try {
-      // heyditto starts each session detached, as its own process group, so
-      // the harness and its tools stop with it.
-      if (this.platform !== "win32") this.kill(-pid, signal);
-      else this.taskkill(["/pid", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])]);
-    } catch (error) {
+    const tolerate = (error) => {
       if (error?.code === "ESRCH" || !this.alive(pid)) return;
       throw error;
+    };
+    if (this.platform === "win32")
+      return Promise.resolve()
+        .then(() => this.taskkill(["/pid", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])]))
+        .catch(tolerate);
+    try {
+      this.kill(-pid, signal);
+    } catch (error) {
+      tolerate(error);
     }
+    return null;
   }
 
   /** Stops one session started here. False when it is not running or not stoppable. */
@@ -703,20 +746,24 @@ class SessionStartHost {
       this.log("Could not stop a coding session", error);
       this.onChange();
     };
+    let pending;
     try {
-      this.signal(pid, "SIGTERM");
+      pending = this.signal(pid, "SIGTERM");
     } catch (error) {
       failed(error);
       return false;
     }
     session.status = "stopping";
+    pending?.catch(failed);
     const timer = this.timers.setTimeout(() => {
+      let escalation = null;
       try {
-        if (this.alive(pid)) this.signal(pid, "SIGKILL");
+        if (this.alive(pid)) escalation = this.signal(pid, "SIGKILL");
       } catch (error) {
         failed(error);
       }
-      this.poll();
+      if (escalation) escalation.catch(failed).finally(() => this.poll());
+      else this.poll();
     }, this.stopGraceMs);
     timer?.unref?.();
     this.onChange();
@@ -761,4 +808,4 @@ class SessionStartHost {
   }
 }
 
-module.exports = { SessionStartHost, inventoryFingerprint };
+module.exports = { OutputTail, SessionStartHost, inventoryFingerprint };

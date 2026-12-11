@@ -200,31 +200,49 @@ export default function DesktopSessionStart() {
     }
     try {
       const result = await api.stop(account, session.requestId)
+      // Another account is showing now; this answer isn't theirs.
+      if (uid() !== account) return
       if (!result?.ok || !result.value.stopped)
         toast.error(
           t(msg("Couldn't stop this session. It may have already ended."))
         )
     } catch {
-      toast.error(
-        t(msg("Couldn't stop this session. It may have already ended."))
-      )
+      if (uid() === account)
+        toast.error(
+          t(msg("Couldn't stop this session. It may have already ended."))
+        )
     } finally {
       setStopping(null)
     }
   }
 
-  const changeMode = async (mode: DesktopSessionStartPermissionMode) => {
+  const changeMode = async (select: HTMLSelectElement) => {
+    const mode = select.value as DesktopSessionStartPermissionMode
+    // The native select already shows the new choice; put back the saved
+    // mode when saving it didn't work.
+    const showSavedMode = () => {
+      select.value = status()?.permissionMode ?? "default"
+    }
     const account = uid()
-    if (!api || !account || busy()) return
+    if (!api || !account || busy()) {
+      showSavedMode()
+      return
+    }
     setBusy(true)
     setFailed(null)
     try {
       const result = await api.setPermissionMode(account, mode)
       if (uid() !== account) return
       if (result?.ok) setStatus(result.value)
-      else setFailed(result?.code === "account-mismatch" ? "account" : "toggle")
+      else {
+        setFailed(result?.code === "account-mismatch" ? "account" : "toggle")
+        showSavedMode()
+      }
     } catch {
-      if (uid() === account) setFailed("toggle")
+      if (uid() === account) {
+        setFailed("toggle")
+        showSavedMode()
+      }
     } finally {
       setBusy(false)
     }
@@ -316,12 +334,7 @@ export default function DesktopSessionStart() {
                   data-testid="desktop-session-start-permission"
                   value={status()?.permissionMode ?? "default"}
                   disabled={busy()}
-                  onChange={(event) =>
-                    void changeMode(
-                      event.currentTarget
-                        .value as DesktopSessionStartPermissionMode
-                    )
-                  }
+                  onChange={(event) => void changeMode(event.currentTarget)}
                 >
                   <option value="default">{t(msg("Ask first"))}</option>
                   <option value="acceptEdits">

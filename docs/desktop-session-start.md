@@ -145,16 +145,26 @@ as its first turn; from then on it is an ordinary Remote Control session.
 Settings lists sessions Desktop started (harness, project, route, model,
 title, when, status) with **Stop**, only to the active, opted-in account. The
 CLI's result includes the session's `pid` (Desktop drops it before forwarding
-the result). Desktop checks it every 15 seconds. Stop signals the session's
-process group on macOS and Linux, or runs `taskkill /T` on its process tree on
-Windows (SIGTERM, then SIGKILL or `taskkill /T /F` after 3 seconds). A signal
-that fails leaves the session running so Stop can be tried again. A result
-without a `pid` is listed as **Started**: Desktop can't watch or stop it, and
-it holds no slot.
+the result). heyditto starts each session detached as its own process group.
+Desktop checks every 15 seconds whether the group is still alive
+(`kill(-pid, 0)`), so the harness and its tools are tracked even after the
+group leader exits. Stop signals the group on macOS and Linux. On Windows it
+runs `taskkill /T` on the process tree asynchronously, so a slow taskkill
+never blocks the main process. SIGTERM comes first; after 3 seconds Desktop
+escalates to SIGKILL (or `taskkill /T /F`) if the group is still alive. A
+signal that fails leaves the session running so Stop can be tried again. A
+result without a `pid` is listed as **Started**: Desktop can't watch or stop
+it, and it holds no slot.
 
 Sessions stop with Desktop, the same as Remote Control: on quit, sign-out, an
-account switch and unlinking this computer. They run with that account's host
-key, so they do not outlive its other services.
+account switch and unlinking this computer. Turning "Let Ditto start coding
+sessions on this computer" off also stops them: once off, that account can no
+longer see or stop them from Settings. They run with that account's host key,
+so they do not outlive its other services.
+
+Output from heyditto is kept as a bounded tail (the last 4 MiB of stdout and
+8,000 characters of stderr), held as chunks and joined once, so noisy output
+costs no repeated copying.
 
 Keys are never logged. Diagnostics keep at most the last 500 characters of
 the CLI's stderr, with the key redacted.

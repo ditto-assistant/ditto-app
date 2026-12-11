@@ -301,4 +301,11 @@ describe("registerSessionStart", () => {
     await call("set-enabled", OWNER, true)
     expect(host.options.permissionCap()).toBe("default")
   })
+  it("stops sessions started here when the account turns session starts off", async () => {
+    await call("set-enabled", OWNER, true)
+    expect(host.stopAll).not.toHaveBeenCalled()
+    await call("set-enabled", OWNER, false)
+    expect(host.stopAll).toHaveBeenCalledTimes(1)
+    expect(host.settingsChanged).toHaveBeenCalledTimes(2)
+  })
 })
