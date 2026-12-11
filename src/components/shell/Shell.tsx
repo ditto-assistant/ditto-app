@@ -2083,6 +2083,10 @@ function ShellHeader(props: {
             aria-controls={
               props.isDesktop ? "desktop-context-pane" : "mobile-sidebar"
             }
+            // A dialog opened from the app menu outlives its trigger (the
+            // menu closes as the dialog opens), so this is where its focus
+            // returns (DITTO-3830).
+            data-modal-return-focus-default="true"
             onClick={(event) =>
               props.isDesktop
                 ? props.onToggleDesktopSidebar()

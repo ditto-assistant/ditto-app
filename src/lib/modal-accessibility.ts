@@ -154,11 +154,15 @@ function isElementVisibleForFocus(
 }
 
 function getDefaultReturnFocusTarget() {
-  const fallback = document.querySelector<HTMLElement>(
+  // Several layouts can declare one (a hidden desktop shell, say); take the
+  // first one a person can actually see.
+  const candidates = document.querySelectorAll<HTMLElement>(
     "[data-modal-return-focus-default='true']"
   )
-
-  return fallback && isElementVisibleForFocus(fallback) ? fallback : null
+  for (const candidate of candidates) {
+    if (isElementVisibleForFocus(candidate)) return candidate
+  }
+  return null
 }
 
 function getActiveModalRoots() {
