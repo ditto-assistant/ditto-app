@@ -7818,6 +7818,32 @@ describe("concurrent turns in one thread", () => {
     expect(outputOf("other-pair")).toEqual(expected)
   })
 
+  it("keeps drawing a turn's reasoning after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "First", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Second", "", newer)
+    flush()
+    get().appendRemoteReasoning("main", "Thinking ", "", otherDevice)
+    get().appendRemoteReasoning("main", "it through.", "", otherDevice)
+    get().completeRemoteReasoning("main", "", otherDevice)
+    flush()
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === "remote-other-turn")?.output
+    ).toEqual([
+      {
+        type: "reasoning",
+        content: "Thinking it through.",
+        isStreaming: false,
+      },
+    ])
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
+  })
+
   it("ignores text for a stream it never saw", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

@@ -4801,10 +4801,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const retired = findRetiredRemoteStream(identity)
       if (!retired) return
       // The snapshot's parts are shared with the cached row: copy before
-      // changing them.
-      const output = (retired.snapshot.output ?? []).map((part) =>
-        structuredClone(part)
-      )
+      // changing them. Frames only change a part's own fields and its tool
+      // call or response, so a copy that deep is enough.
+      const output = (retired.snapshot.output ?? []).map((part) => ({
+        ...part,
+        ...(part.toolCall ? { toolCall: { ...part.toolCall } } : {}),
+        ...(part.toolCallResponse
+          ? { toolCallResponse: { ...part.toolCallResponse } }
+          : {}),
+      }))
       apply(output, false)
       retired.snapshot = {
         ...retired.snapshot,
@@ -4853,12 +4858,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     identity?: RemoteStreamIdentity
   ) => {
     if (!delta) return
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
-        appendReasoningOutput(state.output, delta)
-      },
+      (output) => appendReasoningOutput(output, delta),
       graphID,
       identity
     )
@@ -4886,12 +4888,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
-    mutateStream(
+    mutateRemoteOutput(
       sessionId,
-      (state) => {
-        if (!state.pendingMessageId) return
-        completeReasoningOutput(state.output)
-      },
+      (output) => completeReasoningOutput(output),
       graphID,
       identity
     )
