@@ -321,6 +321,15 @@ const [pendingActions, setPendingActions, latestPendingActions] = storeSignal<
 const runtimes = new Map<string, NotificationRuntime>()
 const presentationIds = new Map<string, string>()
 const suppressedPeeks = new Set<string>()
+/**
+ * When each server-backed row reached this client outside a list fetch: a
+ * realtime frame, or an error this client filed and promoted to its server id.
+ * A list REQUESTED before that moment cannot contain the row, so a wholesale
+ * replace from it must not delete the row and its toast mid-read (DITTO-3823:
+ * "Couldn't open that chat" vanished as the inbox refreshed). A list
+ * requested afterwards is authoritative either way.
+ */
+const serverArrivals = new Map<string, number>()
 const scopeCleanups = new Set<() => void>()
 let peekTimeout: ReturnType<typeof setTimeout> | undefined
 let peekPaused = false
@@ -573,6 +582,7 @@ export function replaceNotificationIdentity(
   }
   const previous = latestEntries().get(oldId)
   const runtime = runtimes.get(oldId)
+  if (next.serverId) serverArrivals.set(next.id, Date.now())
   pausePeekClock()
   presentationIds.set(next.id, presentationIds.get(oldId) ?? oldId)
   presentationIds.delete(oldId)
@@ -612,6 +622,7 @@ function resetLocalFeedback(): void {
   runtimes.clear()
   presentationIds.clear()
   suppressedPeeks.clear()
+  serverArrivals.clear()
   setPeekQueue([])
   setPendingActions(new Set<PendingNotificationAction>())
   for (const cleanup of scopeCleanups) cleanup()
@@ -799,6 +810,8 @@ function upsertNotificationImpl(entry: Notification): void {
       previous.title !== entry.title ||
       previous.body !== entry.body ||
       previous.feedback?.status !== entry.feedback?.status)
+  // A row that reached us outside a list fetch; see serverArrivals.
+  if (entry.serverId && !previous) serverArrivals.set(entry.id, Date.now())
   // Arriving for the thread on screen: record it (so it is still in the
   // history) but never as unread. The read is pushed to the server too, so the
   // badge doesn't light up on the user's other devices either.
@@ -871,6 +884,7 @@ function removeNotificationImpl(id: string): void {
   const wasActive = latestPeekQueue()[0] === id
   runtimes.delete(id)
   presentationIds.delete(id)
+  serverArrivals.delete(id)
   setPendingActions(
     (current) =>
       new Set([...current].filter((operation) => operation.id !== id))
@@ -949,16 +963,32 @@ export function markNotificationSeen(id: string): void {
  * a read made on another device converges on the next fetch instead of leaving
  * a ghost row behind forever.
  */
-export function replaceServerNotifications(rows: Notification[]): void {
-  untrack(() => replaceServerNotificationsImpl(rows))
+export function replaceServerNotifications(
+  rows: Notification[],
+  options: {
+    /** When the list was requested; rows that arrived later are kept. */
+    requestedAt?: number
+  } = {}
+): void {
+  untrack(() => replaceServerNotificationsImpl(rows, options.requestedAt))
 }
 
-function replaceServerNotificationsImpl(rows: Notification[]): void {
+function replaceServerNotificationsImpl(
+  rows: Notification[],
+  // No request time: the caller vouches the list is current.
+  requestedAt = Number.POSITIVE_INFINITY
+): void {
   const previousPeek = latestPeekQueue()[0]
+  const listed = new Set(rows.map((row) => row.id))
+  for (const [id, arrivedAt] of serverArrivals) {
+    // Strictly before: a row that arrived in the same millisecond the list
+    // was requested may not be in it, so wait for the next list.
+    if (listed.has(id) || arrivedAt < requestedAt) serverArrivals.delete(id)
+  }
   setEntries((current) => {
     const next = new Map<string, Notification>()
     for (const [id, entry] of current) {
-      if (!entry.serverId) next.set(id, entry)
+      if (!entry.serverId || serverArrivals.has(id)) next.set(id, entry)
     }
     for (const row of rows) {
       const localFeedback = runtimes.has(row.id)
