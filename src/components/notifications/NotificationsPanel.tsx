@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Bot,
   Check,
+  CircleAlert,
   CircleCheck,
   FolderTree,
   Info,
@@ -91,7 +92,7 @@ import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
 
-const kindIcon = (entry: Notification) => {
+export const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
   // A failure reads as a failure regardless of which family it came from —
   // "your agent task failed" should not wear the same neutral robot as
@@ -106,8 +107,11 @@ const kindIcon = (entry: Notification) => {
   }
   if (entry.feedback?.status === "success") return Check
   switch (entry.kind) {
+    // A Gen UI row only exists while its card is unanswered (ChatFeed removes
+    // it once the card completes), so it always means "waiting on you". A
+    // Check read as already done, like "Ditto updated" rows.
     case "gen_ui":
-      return Check
+      return CircleAlert
     case "agent_job":
       return Bot
     case "workflow":
