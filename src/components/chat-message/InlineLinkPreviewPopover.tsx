@@ -156,6 +156,7 @@ export function InlineLinkPreviewPopover(props: {
     // The card is portaled to <body>; this keeps it announced with its link.
     anchor.setAttribute("aria-describedby", panelId)
     setOpen({ anchor, url, label: anchor.dataset.linkPreviewLabel })
+    attachGlobals()
     return true
   }
 
@@ -188,7 +189,66 @@ export function InlineLinkPreviewPopover(props: {
     resizeObserver?.disconnect()
     resizeObserver = undefined
     open()?.anchor.removeAttribute("aria-describedby")
+    detachGlobals()
     setOpen(null)
+  }
+
+  // Page-wide listeners exist only while a card is open, so a long chat
+  // does not carry one set per message. Anything that moves the link away
+  // from the card, or a press elsewhere, closes it.
+  const onOutsidePointerDown = (event: PointerEvent) => {
+    if (!open()) return
+    const target = event.target
+    if (target instanceof Node && panel?.contains(target)) return
+    if (linkFromTarget(target) === open()?.anchor) return
+    hide()
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    // From a focused link, ArrowDown moves into the card so Copy is
+    // reachable from the keyboard.
+    if (
+      event.key === "ArrowDown" &&
+      open() &&
+      document.activeElement === open()?.anchor
+    ) {
+      const first = panel?.querySelector<HTMLElement>("a, button")
+      if (first) {
+        event.preventDefault()
+        first.focus()
+      }
+      return
+    }
+    if (event.key !== "Escape" || !open()) return
+    const anchor = open()?.anchor
+    // Read before hiding: the panel leaves the DOM with the card.
+    const focusInPanel = !!panel?.contains(document.activeElement)
+    hide()
+    if (anchor && focusInPanel) {
+      refocusedAnchor = anchor
+      anchor.focus()
+    }
+  }
+  const onScroll = (event: Event) => {
+    if (!open()) return
+    if (event.target instanceof Node && panel?.contains(event.target)) return
+    hide()
+  }
+  let globalsAttached = false
+  const attachGlobals = () => {
+    if (globalsAttached) return
+    globalsAttached = true
+    document.addEventListener("pointerdown", onOutsidePointerDown, true)
+    document.addEventListener("keydown", onKeyDown)
+    window.addEventListener("scroll", onScroll, true)
+    window.addEventListener("resize", hide)
+  }
+  const detachGlobals = () => {
+    if (!globalsAttached) return
+    globalsAttached = false
+    document.removeEventListener("pointerdown", onOutsidePointerDown, true)
+    document.removeEventListener("keydown", onKeyDown)
+    window.removeEventListener("scroll", onScroll, true)
+    window.removeEventListener("resize", hide)
   }
 
   const scheduleHide = () => {
@@ -330,50 +390,6 @@ export function InlineLinkPreviewPopover(props: {
     container.addEventListener("contextmenu", onContextMenu)
     container.addEventListener("error", onImageError, true)
 
-    // Anything that moves the link away from the card, or a press elsewhere,
-    // closes it.
-    const onOutsidePointerDown = (event: PointerEvent) => {
-      if (!open()) return
-      const target = event.target
-      if (target instanceof Node && panel?.contains(target)) return
-      if (linkFromTarget(target) === open()?.anchor) return
-      hide()
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      // From a focused link, ArrowDown moves into the card so Copy is
-      // reachable from the keyboard.
-      if (
-        event.key === "ArrowDown" &&
-        open() &&
-        document.activeElement === open()?.anchor
-      ) {
-        const first = panel?.querySelector<HTMLElement>("a, button")
-        if (first) {
-          event.preventDefault()
-          first.focus()
-        }
-        return
-      }
-      if (event.key !== "Escape" || !open()) return
-      const anchor = open()?.anchor
-      // Read before hiding: the panel leaves the DOM with the card.
-      const focusInPanel = !!panel?.contains(document.activeElement)
-      hide()
-      if (anchor && focusInPanel) {
-        refocusedAnchor = anchor
-        anchor.focus()
-      }
-    }
-    const onScroll = (event: Event) => {
-      if (!open()) return
-      if (event.target instanceof Node && panel?.contains(event.target)) return
-      hide()
-    }
-    document.addEventListener("pointerdown", onOutsidePointerDown, true)
-    document.addEventListener("keydown", onKeyDown)
-    window.addEventListener("scroll", onScroll, true)
-    window.addEventListener("resize", hide)
-
     return () => {
       container.removeEventListener("pointerover", onPointerOver)
       container.removeEventListener("pointerout", onPointerOut)
@@ -386,15 +402,12 @@ export function InlineLinkPreviewPopover(props: {
       container.removeEventListener("click", onClickCapture, true)
       container.removeEventListener("contextmenu", onContextMenu)
       container.removeEventListener("error", onImageError, true)
-      document.removeEventListener("pointerdown", onOutsidePointerDown, true)
-      document.removeEventListener("keydown", onKeyDown)
-      window.removeEventListener("scroll", onScroll, true)
-      window.removeEventListener("resize", hide)
     }
   })
 
   onCleanup(() => {
     open()?.anchor.removeAttribute("aria-describedby")
+    detachGlobals()
     clearOpenTimer()
     clearCloseTimer()
     clearLongPress()

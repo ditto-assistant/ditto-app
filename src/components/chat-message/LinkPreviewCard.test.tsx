@@ -871,6 +871,44 @@ describe("inline chat links", () => {
     expect(menu.defaultPrevented).toBe(true)
   })
 
+  it("adds page-wide listeners only while a card is open", async () => {
+    const url = "https://docs.example.com/listeners"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: {
+        url,
+        domain: "docs.example.com",
+        title: "Listeners",
+        fetched: true,
+      },
+    })
+    const added = vi.spyOn(window, "addEventListener")
+    const removed = vi.spyOn(window, "removeEventListener")
+    const scrollAdds = () =>
+      added.mock.calls.filter(([type]) => type === "scroll").length
+    const scrollRemoves = () =>
+      removed.mock.calls.filter(([type]) => type === "scroll").length
+    try {
+      vi.useFakeTimers()
+      const { container } = render(() => (
+        <MarkdownRenderer linkPreviews>
+          {`One [link](${url}) here.\n\nAnother [link](${url}) there.`}
+        </MarkdownRenderer>
+      ))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(scrollAdds()).toBe(0)
+      const link = container.querySelector("a.chat-inline-link")!
+      fireEvent.pointerOver(link, { pointerType: "mouse" })
+      await vi.advanceTimersByTimeAsync(400)
+      expect(scrollAdds()).toBe(1)
+      fireEvent.keyDown(document, { key: "Escape" })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(scrollRemoves()).toBe(1)
+    } finally {
+      added.mockRestore()
+      removed.mockRestore()
+    }
+  })
+
   it("does not fall back to a registry suffix's favicon", () => {
     expect(parentDomainFaviconUrl("https://gemini.google.com/app")).toBe(
       "https://google.com/favicon.ico"
