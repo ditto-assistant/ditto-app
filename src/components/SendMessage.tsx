@@ -1992,6 +1992,7 @@ export default function SendMessage(props: SendMessageProps) {
     isThreadWaiting,
     isAnyThreadWaiting,
     isAnyThreadWaitingInAnyGraph,
+    registerComposerSocketHandler,
     setDepartingPrompt,
   } = useComposeContext()
   // Temporary Chat attachments belong to one temporary chat (DITTO-834,
@@ -4555,6 +4556,7 @@ export default function SendMessage(props: SendMessageProps) {
     (client) => {
       if (!client) return
       let disposed = false
+      const releaseComposerSocketHandler = registerComposerSocketHandler?.()
       const pendingSyncStatusChecks = new Set<string>()
       const syncCheckGeneration = new Map<string, number>()
       const bumpSyncCheckGeneration = (sessionID: string, graphID: string) => {
@@ -4845,6 +4847,7 @@ export default function SendMessage(props: SendMessageProps) {
       return () => {
         disposed = true
         pendingSyncStatusChecks.clear()
+        releaseComposerSocketHandler?.()
         dispose()
       }
     }
@@ -4910,21 +4913,30 @@ export default function SendMessage(props: SendMessageProps) {
       // Reset state when stream completes (for streams detected via polling)
       // Local streams handle completion via SSE callback, but this also fires
       // which is fine - idempotent state reset
-      if (
-        !status.isStreaming &&
-        untrack(isWaitingForResponse) &&
-        !untrack(isLocalStreamActive)
-      ) {
-        setIsWaitingForResponse(false)
-        // This branch is a NON-local completion (the stream ran on another
-        // device, or a local SSE that never delivered its finalize). The new
-        // message is therefore NOT in this device's cache, so we DO need to
-        // refresh — otherwise the feed is stale until a reopen/other device
-        // (the long-standing "missing my latest message" bug). This is safe
-        // for scroll now: ChatFeed keys rows by stable message id, so a
-        // refetch reuses existing DOM nodes and only adds the new message
-        // rather than recreating the whole list.
-        void refetchConversationHistory()
+      if (!status.isStreaming && !untrack(isLocalStreamActive)) {
+        const activeSession = untrack(activeAgentId)
+        const activeGraph = untrack(activeKgID)
+        const threadWasWaiting =
+          untrack(() => isThreadWaiting(activeSession, activeGraph)) &&
+          !untrack(() => isSessionStreaming(activeSession, activeGraph))
+        const globalWasWaiting = untrack(isWaitingForResponse)
+        if (threadWasWaiting) {
+          setThreadWaiting(activeSession, false, undefined, activeGraph)
+        }
+        if (globalWasWaiting) {
+          setIsWaitingForResponse(false)
+        }
+        if (threadWasWaiting || globalWasWaiting) {
+          // This branch is a NON-local completion (the stream ran on another
+          // device, or a local SSE that never delivered its finalize). The new
+          // message is therefore NOT in this device's cache, so we DO need to
+          // refresh — otherwise the feed is stale until a reopen/other device
+          // (the long-standing "missing my latest message" bug). This is safe
+          // for scroll now: ChatFeed keys rows by stable message id, so a
+          // refetch reuses existing DOM nodes and only adds the new message
+          // rather than recreating the whole list.
+          void refetchConversationHistory()
+        }
       }
     }
   )

@@ -9561,6 +9561,50 @@ describe("SendMessage", () => {
       emitSocketEvent({ type: "keepalive" })
       expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
     })
+
+    it("clears stale per-thread waiting when fallback stream-status polling reports idle", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const key = ["stream-status", SELF_UID, "", "social"]
+      let resolveStatus: (v: { isStreaming: boolean }) => void = () => {}
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      mockActiveThreadId[1]("social")
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ social: true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      await waitFor(() => expect(resolveStatus).not.toBeUndefined())
+      resolveStatus({ isStreaming: false })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "social",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      client.clear()
+    })
   })
 
   describe("stop generation", () => {

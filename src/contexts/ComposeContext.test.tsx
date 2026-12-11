@@ -3,8 +3,69 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
+
+const socketMock = vi.hoisted(() => {
+  const listeners = new Set<(event: ChatSocketEvent) => void>()
+  let enabled = false
+  const client: Partial<ChatSocketClient> = {
+    onEvent: (listener: (event: ChatSocketEvent) => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+  return {
+    enable: () => {
+      enabled = true
+    },
+    disable: () => {
+      enabled = false
+      listeners.clear()
+    },
+    emit: (event: ChatSocketEvent) => {
+      for (const listener of [...listeners]) listener(event)
+    },
+    client: () => (enabled ? (client as ChatSocketClient) : null),
+  }
+})
+
+const llmMock = vi.hoisted(() => ({
+  getStreamStatus: vi.fn(
+    async (
+      _uid: string,
+      _scope?: { sessionId?: string; kgID?: string }
+    ): Promise<{ isStreaming: boolean }> => ({ isStreaming: false })
+  ),
+}))
+
+const conversationMock = vi.hoisted(() => ({
+  isSessionStreaming: vi.fn(() => false),
+}))
+
+vi.mock("@/contexts/ChatSocketContext", () => ({
+  useOptionalChatSocket: () => ({
+    client: socketMock.client,
+    status: () => "open",
+    supports: () => true,
+  }),
+}))
+
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useOptionalConversationHistory: () => ({
+    isSessionStreaming: conversationMock.isSessionStreaming,
+  }),
+}))
+
+vi.mock("@/api/LLM", () => ({
+  getStreamStatus: (
+    uid: string,
+    scope?: { sessionId?: string; kgID?: string }
+  ) => llmMock.getStreamStatus(uid, scope),
+}))
 
 const promptStorageMock = vi.hoisted(() => ({
   agentId: (() => "main") as () => string,
@@ -77,6 +138,11 @@ function renderComposeProvider() {
 
 beforeEach(() => {
   sessionStorage.clear()
+  socketMock.disable()
+  llmMock.getStreamStatus.mockReset()
+  llmMock.getStreamStatus.mockResolvedValue({ isStreaming: false })
+  conversationMock.isSessionStreaming.mockReset()
+  conversationMock.isSessionStreaming.mockReturnValue(false)
   promptStorageMock.agentId = () => "main"
   promptStorageMock.scopeKey = () => '["main",""]'
   promptStorageMock.hydration = undefined
@@ -702,5 +768,129 @@ describe("ComposeProvider graph-scoped thread waiting", () => {
     setKgID(COMPANY)
     flush()
     expect(compose().isThreadWaiting("main")).toBe(true)
+  })
+})
+
+describe("ComposeProvider unmounted-composer WebSocket waiting sync", () => {
+  afterEach(() => cleanup())
+
+  it("clears per-thread and global waiting on stream.done while SendMessage is unmounted (Settings open)", () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+    expect(compose().isThreadWaiting("social", "")).toBe(true)
+    expect(compose().isWaitingForResponse()).toBe(true)
+
+    // Settings > Apps unmounts SendMessage; stream.done lands while unmounted.
+    socketMock.emit({
+      type: "stream.done",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+  })
+
+  it("clears waiting on terminal queue message and resume.miss while SendMessage is unmounted", () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "message",
+      status: "completed",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+      messageID: "m-1",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "resume.miss",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+  })
+
+  it("reconciles waiting threads on user-level sync.required while SendMessage is unmounted", async () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    llmMock.getStreamStatus.mockResolvedValueOnce({ isStreaming: false })
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() => {
+      expect(llmMock.getStreamStatus).toHaveBeenCalledWith("user-a", {
+        sessionId: "social",
+        kgID: "",
+      })
+      expect(compose().isThreadWaiting("social", "")).toBe(false)
+      expect(compose().isWaitingForResponse()).toBe(false)
+    })
+  })
+
+  it("defers socket waiting updates while SendMessage is mounted", () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    const compose = renderComposeProvider()
+    const release = compose().registerComposerSocketHandler?.()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    flush()
+
+    socketMock.emit({
+      type: "stream.done",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    // While SendMessage owns the socket handler, ComposeProvider does not touch it.
+    expect(compose().isThreadWaiting("social", "")).toBe(true)
+
+    // Once SendMessage unmounts (for example Settings opens), ComposeProvider resumes.
+    release?.()
+    socketMock.emit({
+      type: "stream.done",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
   })
 })
