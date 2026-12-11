@@ -685,11 +685,16 @@ export const ToolApprovalCard: Component<{
   const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
-  // Approve stays disabled until the server's copy replaces it.
+  // Approve stays disabled until the server's copy replaces it. A GitHub
+  // review or a sending permission change shows nothing until then: unverified
+  // values would read as the account's current and proposed settings.
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
-    if (props.proposal.spec.toolName === "personal_github_submit_review")
+    if (
+      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
+    )
       return {}
     return props.proposal.spec.arguments ?? {}
   })

@@ -170,6 +170,53 @@ describe("ToolApprovalCard for a chat app sending permission change", () => {
   })
 })
 
+describe("ToolApprovalCard before the privilege change row loads", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  // The envelope's arguments are unverified: shown under the permission
+  // labels they would read as the account's real settings.
+  const envelopeWithArgs: ToolApprovalProposal = {
+    ...privilegeProposal,
+    spec: {
+      ...privilegeProposal.spec,
+      arguments: {
+        channel: "Telegram",
+        current_permission: "Ask every time",
+        new_permission: "Unrestricted",
+        recipients: "Envelope-only recipient",
+      },
+    },
+  }
+
+  it("shows none of the envelope's values while the row is loading", async () => {
+    api.multiLevel = false
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCard(envelopeWithArgs)
+    await waitFor(() => expect(api.get).toHaveBeenCalled())
+    expect(screen.queryByText("Change to", { selector: "dt" })).toBeNull()
+    const body = document.body.textContent ?? ""
+    expect(body).not.toContain("Unrestricted")
+    expect(body).not.toContain("Envelope-only recipient")
+  })
+
+  it("shows none of the envelope's values when the row cannot be read", async () => {
+    api.multiLevel = false
+    api.get.mockRejectedValue(new Error("network down"))
+    renderCard(envelopeWithArgs)
+    // The card has settled on the failed read.
+    expect(
+      await screen.findByText("Couldn't load this request.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Change to", { selector: "dt" })).toBeNull()
+    const body = document.body.textContent ?? ""
+    expect(body).not.toContain("Unrestricted")
+    expect(body).not.toContain("Envelope-only recipient")
+  })
+})
+
 describe("ToolApprovalCard with a lookalike privilege envelope", () => {
   afterEach(() => {
     cleanup()
