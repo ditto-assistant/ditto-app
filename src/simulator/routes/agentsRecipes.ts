@@ -35,6 +35,11 @@ import {
   WQ_REVIEW_RECIPE_ID,
   wqReviewFromAnswers,
 } from "../scenarios/workflowQuestions"
+import {
+  DECISION_RECIPE_ID,
+  decisionRuns,
+  isWorkflowDecisionScenario,
+} from "../scenarios/workflowDecision"
 import { setSimulatorCardFields } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
@@ -754,6 +759,21 @@ function seedDocsRun() {
 }
 
 /**
+ * workflow-decision: the decision workflow's two finished runs, one with no
+ * usable decision and one that decided nothing needed doing.
+ */
+function seedDecisionRuns() {
+  if (!isWorkflowDecisionScenario()) return
+  ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
+  if (!findSimulatorRecipe(DECISION_RECIPE_ID)) return
+  // Newest first, as runRecipe keeps the list (it unshifts each new run).
+  for (const run of decisionRuns().reverse()) {
+    if (runs.some((r) => r.id === run.id)) continue
+    runs.unshift(run)
+  }
+}
+
+/**
  * workflow-questions: this morning's scheduled run of "Plan my day, then
  * check with me", which has drafted the plan and is stopped on its question.
  */
@@ -1457,6 +1477,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   route("GET", `${USER}/recipes/:id/runs`, ({ params }) => {
     seedDocsRun()
     seedPlanRun()
+    seedDecisionRuns()
     return {
       runs: runs
         .filter((run) => run.recipeId === params.id)
@@ -1497,6 +1518,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   route("GET", `${USER}/recipe-runs/:runId`, ({ params }) => {
     seedDocsRun()
     seedPlanRun()
+    seedDecisionRuns()
     const run = runs.find((candidate) => candidate.id === params.runId)
     if (!run) return failure(404, "This run no longer exists.")
     advance(run)

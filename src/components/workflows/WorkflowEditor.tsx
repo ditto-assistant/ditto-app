@@ -136,6 +136,7 @@ import {
   synthesizeRecipe,
   synthesizeRecipeFromThread,
   type UnmetNeed,
+  WARNING_DECISION_EVENT_AUTO_APPROVE,
   type WorkflowBrief,
   type WorkflowOutputRouting,
   type WorkflowOwner,
@@ -1183,6 +1184,26 @@ export const WorkflowEditor: Component<{
     })
   }
 
+  // The save went through, and the backend found a risk worth saying at once:
+  // a decision that reads the triggering event can choose a path that acts
+  // without asking. The workflow's page keeps showing it.
+  const warnIfSteerable = (
+    warnings: { kind: string; message: string }[] | null | undefined
+  ) => {
+    const steerable = (warnings ?? []).filter(
+      (w) => w.kind === WARNING_DECISION_EVENT_AUTO_APPROVE
+    )
+    if (steerable.length === 0) return
+    toast.warning(
+      t(
+        msg(
+          "Saved. The event that starts this workflow can steer a decision into acting without asking."
+        )
+      ),
+      { description: steerable[0].message }
+    )
+  }
+
   const stepFilled = (s: WFStep) =>
     s.type === "ask"
       ? (s.control?.questions?.length ?? 0) > 0
@@ -1978,10 +1999,12 @@ export const WorkflowEditor: Component<{
       } else if (recipeId) {
         const saved = await updateRecipe.mutate({ id: recipeId, spec })
         if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
+        warnIfSteerable(saved?.warnings)
       } else {
         const saved = await createRecipe.mutate({ ...spec, idempotencyKey })
         recipeId = saved.id
         if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
+        warnIfSteerable(saved?.warnings)
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)

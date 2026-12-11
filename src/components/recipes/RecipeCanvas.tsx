@@ -9,6 +9,7 @@ import {
   Layers,
   MessageCircleQuestion,
   Plus,
+  Scale,
   Sparkles,
   Workflow,
   X,
@@ -122,6 +123,7 @@ const KIND_ACCENT: Record<NodeKind, string> = {
   fanout: "hsl(271 70% 62%)",
   subrecipe: "hsl(199 89% 55%)",
   ask: "hsl(330 70% 60%)",
+  decision: "hsl(25 90% 56%)",
 }
 const KIND_LABEL: Record<NodeKind, string> = {
   agentic: msg("AI"),
@@ -130,6 +132,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   fanout: msg("Fan out"),
   subrecipe: msg("Sub-workflow"),
   ask: msg("Question"),
+  decision: msg("Decision"),
 }
 const KIND_ICON: Record<
   NodeKind,
@@ -141,6 +144,7 @@ const KIND_ICON: Record<
   fanout: Layers,
   subrecipe: Workflow,
   ask: MessageCircleQuestion,
+  decision: Scale,
 }
 
 const EDGE_KIND_LABEL: Record<EdgeKind, string> = {
@@ -1447,6 +1451,9 @@ function recipeStepSummary(
       return stepDescription(s, t)
     case "router":
       return t(msg("Routes to the branches below"))
+    case "decision":
+      // The question it asks; its branches are drawn below it.
+      return goalWithInputLabels(stepDescription(s, t), inputs)
     case "fanout":
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":

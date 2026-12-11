@@ -9,6 +9,7 @@ import {
   isFirstCompletedRun,
   outputToMarkdown,
   reconnectTarget,
+  runDecision,
   runFailure,
   type SavedFile,
   selectResultStep,
@@ -81,10 +82,18 @@ export const InlineRunStatus: Component<{
   // reset what the person has typed, and a later question starts clean.
   const question = createMemo(() => pendingQuestion(data()))
   const answer = useAnswerRecipeRun()
+  // What its decision step did, when that is why the run looks as it does:
+  // no usable answer, or an answer that nothing needed doing. Said in place
+  // of "found nothing", which would send the person off to fix a workflow
+  // that worked.
+  const decision = createMemo(() => {
+    const r = data()
+    return r ? runDecision(r, steps()) : null
+  })
   // Completed, but with nothing to show: said so, never "Done".
   const empty = () => {
     const r = data()
-    return !!r && foundNothing(r)
+    return !!r && foundNothing(r) && !decision()
   }
   // Only an empty run asks whether it was the first: a first run with
   // nothing to show reads as a fault ("Fix it"), a later one as a quiet week.
@@ -178,10 +187,43 @@ export const InlineRunStatus: Component<{
                   <Show
                     when={empty()}
                     fallback={
-                      <>
-                        <Check size={14} class="shrink-0 text-primary" />
-                        <T>Done</T>
-                      </>
+                      <Show
+                        when={decision()?.outcome}
+                        fallback={
+                          <>
+                            <Check size={14} class="shrink-0 text-primary" />
+                            <T>Done</T>
+                          </>
+                        }
+                      >
+                        {(outcome) => (
+                          <Show
+                            when={outcome() === "unusable"}
+                            fallback={
+                              <>
+                                <Check
+                                  size={14}
+                                  class="shrink-0 text-muted-foreground"
+                                />
+                                <span
+                                  class="truncate"
+                                  data-run-decision="no_action"
+                                >
+                                  <T>Finished. Nothing needed doing.</T>
+                                </span>
+                              </>
+                            }
+                          >
+                            <AlertTriangle
+                              size={14}
+                              class="shrink-0 text-[var(--app-warning,var(--muted-foreground))]"
+                            />
+                            <span class="truncate" data-run-decision="unusable">
+                              <T>No usable decision, so nothing ran</T>
+                            </span>
+                          </Show>
+                        )}
+                      </Show>
                     }
                   >
                     <Show
@@ -269,7 +311,11 @@ export const InlineRunStatus: Component<{
         </Show>
         {/* Only a run that finished has a result: an earlier step's output
           under a failure would read as what the run produced. */}
-        <Show when={status() === "completed" && !empty() && result()}>
+        {/* A run that found nothing has no result to show, whatever its
+            decision step answered. */}
+        <Show
+          when={status() === "completed" && !foundNothing(data()!) && result()}
+        >
           <div class="mt-2 max-h-72 overflow-y-auto text-sm">
             <MarkdownRenderer>{result()}</MarkdownRenderer>
           </div>

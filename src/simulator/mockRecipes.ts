@@ -1,4 +1,8 @@
-import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
+import {
+  OUTCOME_DECISION_NO_ACTION,
+  RecipeSchema,
+  type RecipeWriteSpec,
+} from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
 import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
@@ -17,6 +21,12 @@ import {
   wqReviewRecipe,
 } from "./scenarios/workflowQuestions"
 import { simulatorScenario } from "./simulatorScenario"
+import {
+  DECISION_RECIPE_ID,
+  decisionRecipe,
+  decisionRecipeWarnings,
+  isWorkflowDecisionScenario,
+} from "./scenarios/workflowDecision"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
 const SEEDED_USERS_KEY = `${STORAGE_KEY}-seeded-users`
@@ -446,6 +456,25 @@ function seedRecipes(userId: string) {
     if (isWorkflowQuestionsScenario()) {
       writeRecipe(userId, WQ_REVIEW_RECIPE_ID, wqReviewRecipe, timestamp)
       writeRecipe(userId, WQ_PLAN_RECIPE_ID, wqPlanRecipe, timestamp)
+    }
+    // workflow-decision: a workflow with a decision step whose last run
+    // decided nothing needed doing (see scenarios/workflowDecision.ts).
+    if (isWorkflowDecisionScenario()) {
+      const saved = writeRecipe(
+        userId,
+        DECISION_RECIPE_ID,
+        decisionRecipe,
+        timestamp
+      )
+      recipes.set(saved.id, {
+        ...saved,
+        lastRunAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+        lastRunStatus: "completed",
+        lastRunOutcome: "empty",
+        lastRunOutcomeReason: OUTCOME_DECISION_NO_ACTION,
+        warnings: decisionRecipeWarnings,
+      })
+      persist()
     }
   }
 }

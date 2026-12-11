@@ -1,7 +1,11 @@
 import {
+  type DecisionOutcome,
+  decisionOutcome,
   FAILURE_APP_RECONNECT,
+  FAILURE_DECISION_INVALID,
   FAILURE_OUTPUT_FORMAT,
   FAILURE_WALLET_RESERVED,
+  foundNothing,
   type Recipe,
   type RecipeProposedAction,
   type RecipeRun,
@@ -425,7 +429,8 @@ const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""
 /**
  * The result a person came for: the output of the last step that produced
  * one. Routers and skipped steps are passed over — a router's "output" is its
- * branch decision, not the workflow's answer.
+ * branch decision, not the workflow's answer. So is a decision step that took
+ * a branch: its answer chose the path, and the path made the result.
  */
 export function selectFinalOutput(
   steps: RecipeStepRun[]
@@ -433,6 +438,7 @@ export function selectFinalOutput(
   for (let i = steps.length - 1; i >= 0; i--) {
     const sr = steps[i]
     if (sr.status === "skipped" || sr.kind === "router") continue
+    if (sr.kind === "decision" && sr.edgeTaken) continue
     if (hasOutput(sr)) return sr
   }
   return null
@@ -830,7 +836,59 @@ export function runFailure(
  */
 export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
   failure.code === FAILURE_OUTPUT_FORMAT ||
-  failure.code === FAILURE_WALLET_RESERVED
+  failure.code === FAILURE_WALLET_RESERVED ||
+  failure.code === FAILURE_DECISION_INVALID
+
+// --- A run whose decision step decided what happened ------------------------
+
+export interface RunDecision {
+  /**
+   * "unusable": the decision had no usable answer, so nothing that depended
+   * on it ran. "no_action": it answered, and the path it chose had nothing
+   * to do.
+   */
+  outcome: DecisionOutcome
+  /** The decision step's run, when the step runs are attached. */
+  step: RecipeStepRun | null
+  /**
+   * For "unusable": the backend's plain reason (the step's failureReason),
+   * or "" when it has none.
+   */
+  reason: string
+}
+
+/**
+ * What a completed run's decision step did, when that is why the run has
+ * nothing to show: the backend's outcome reason when it recorded one, else (a
+ * run detail from an older backend) the step runs themselves. A failed
+ * decision step in a completed run had no usable answer: it took no branch
+ * rather than fail the run. A completed decision that was the last step to
+ * run chose a path with nothing on it. A run with a result is left alone: a
+ * failed decision on one path does not explain what another path produced,
+ * and its own step row already says why it failed.
+ */
+export function runDecision(
+  run: Pick<RecipeRun, "status" | "outcome" | "outcomeReason">,
+  steps: RecipeStepRun[]
+): RunDecision | null {
+  if (run.status !== "completed" || !foundNothing(run)) return null
+  const decisions = steps.filter((s) => s.kind === "decision")
+  const failed = decisions.find((s) => s.status === "failed") ?? null
+  const ran = steps.filter((s) => s.status !== "skipped")
+  const last = ran[ran.length - 1]
+  const chose =
+    last?.kind === "decision" && last.status === "completed" ? last : null
+  const recorded = decisionOutcome(run)
+  const outcome: DecisionOutcome | null =
+    recorded ?? (failed ? "unusable" : chose ? "no_action" : null)
+  if (!outcome) return null
+  const step = outcome === "unusable" ? failed : (chose ?? null)
+  return {
+    outcome,
+    step,
+    reason: outcome === "unusable" ? (failed?.failureReason ?? "").trim() : "",
+  }
+}
 
 // The backend stores a reconnect failure as
 // "app_reconnect_required[<connection>:<app>:<need>]: <message> (reference <ref>)",
