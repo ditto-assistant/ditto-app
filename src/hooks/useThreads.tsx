@@ -68,6 +68,7 @@ import {
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
+import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -701,6 +702,7 @@ export function ThreadProvider(props: {
       // without an origin (a link, a row, a deep link to another space's
       // chat) and one resolved in this space still say why.
       if (origin?.id === unreadable.id && origin.kgID !== activeKgID()) return
+      noteUnreadableThreadReported(unreadable.id)
       notifyError(unreadable.error, t, {
         operation: t(msg("Couldn't open that chat")),
         where: "Chat",
