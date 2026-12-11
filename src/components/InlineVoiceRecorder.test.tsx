@@ -90,6 +90,7 @@ const mockDictation = {
   discardBatchText: vi.fn((): string => "Draft before batch"),
   getFallbackAudioFile: vi.fn(() => mockWavFile),
   restore: vi.fn(async (): Promise<string | null> => "Recovered words"),
+  releaseRecording: vi.fn(),
 }
 
 const mockCreateSafekeeper = vi.fn(() => null)
@@ -279,6 +280,26 @@ describe("InlineVoiceRecorder", () => {
     await vi.waitFor(() =>
       expect(onDictationComplete).toHaveBeenCalledWith("Recovered words")
     )
+  })
+
+  it("starts the microphone on Try Again after a failed recovery", async () => {
+    mockDictation.restore.mockResolvedValueOnce(null)
+    dictationStatusSignal[1]("error")
+    dictationErrorSignal[1]("That recording is no longer on this device.")
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        recoverRecordingId="rec-gone"
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+    await vi.waitFor(() => expect(mockDictation.restore).toHaveBeenCalled())
+    fireEvent.click(screen.getByLabelText("Try microphone again"))
+    await vi.waitFor(() => expect(mockDictation.start).toHaveBeenCalled())
+    expect(mockDictation.restore).toHaveBeenCalledTimes(1)
   })
 
   it("renders both Stop and Send Now buttons with scrolling waveform and sends immediately on Send Now", async () => {
@@ -511,6 +532,8 @@ describe("InlineVoiceRecorder", () => {
     expect(mockDictation.discardBatchText).toHaveBeenCalledOnce()
     expect(onRestoreText).toHaveBeenCalledWith("Draft before batch")
     expect(onAttachAudio).toHaveBeenCalledWith(mockWavFile)
+    // The recording leaves as audio, so its safety copies are released.
+    expect(mockDictation.releaseRecording).toHaveBeenCalledOnce()
   })
 
   it("aborts live dictation when AI data consent is denied", async () => {

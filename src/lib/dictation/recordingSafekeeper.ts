@@ -23,6 +23,7 @@ import type { Result } from "@/types/common"
 export const SAFEKEEP_CHUNK_SAMPLES = DICTATION_SAMPLE_RATE * 3
 /** Matches the backend's 10 minute session limit. */
 export const SAFEKEEP_MAX_SAMPLES = DICTATION_SAMPLE_RATE * 600
+const CHUNK_BYTES = SAFEKEEP_CHUNK_SAMPLES * 2
 const UPLOAD_RETRY_DELAYS_MS = [500, 1500] as const
 
 export interface SafekeeperDeps {
@@ -34,7 +35,9 @@ export interface SafekeeperDeps {
     | "deleteRecording"
     | "markReleased"
   >
-  createSession: (sampleRate: number) => Promise<Result<{ sessionId: string }>>
+  createSession: (
+    sampleRate: number
+  ) => Promise<Result<{ sessionId: string; chunkMaxBytes?: number }>>
   uploadChunk: (
     sessionId: string,
     seq: number,
@@ -75,6 +78,9 @@ export class RecordingSafekeeper {
   private uploadChain: Promise<void>
   private sessionId: string | null = null
   private uploadFailed: boolean
+  // A failed device write ends the device copy there, so a recovered
+  // recording is always a gap-free prefix rather than audio with holes.
+  private localFailed = false
   private finished = false
   private discarded = false
 
@@ -96,8 +102,14 @@ export class RecordingSafekeeper {
         ? deps
             .createSession(DICTATION_SAMPLE_RATE)
             .then((result) => {
-              if (result.ok) this.sessionId = result.ok.sessionId
-              else this.uploadFailed = true
+              const max = result.ok?.chunkMaxBytes
+              if (!result.ok || (max !== undefined && max < CHUNK_BYTES)) {
+                // A server that cannot take our chunk size cannot assemble
+                // the recording; the WAV path covers it.
+                this.uploadFailed = true
+              } else {
+                this.sessionId = result.ok.sessionId
+              }
             })
             .catch(() => {
               this.uploadFailed = true
@@ -164,8 +176,13 @@ export class RecordingSafekeeper {
   private emit(chunk: Int16Array): void {
     const seq = this.nextSeq++
     this.localChain = this.localChain.then(async () => {
-      if (this.localId && !this.discarded) {
-        await this.deps.store.appendChunk(this.localId, seq, chunk)
+      if (this.localId && !this.discarded && !this.localFailed) {
+        const saved = await this.deps.store.appendChunk(
+          this.localId,
+          seq,
+          chunk
+        )
+        if (!saved) this.localFailed = true
       }
     })
     this.uploadChain = this.uploadChain.then(() => this.upload(seq, chunk))
@@ -240,6 +257,11 @@ export class RecordingSafekeeper {
     void this.uploadChain.then(() =>
       this.sessionId ? deps.deleteSession(this.sessionId) : undefined
     )
+  }
+
+  /** The capture ran past SAFEKEEP_MAX_SAMPLES, so the copies are cut short. */
+  get truncated(): boolean {
+    return this.totalSamples >= SAFEKEEP_MAX_SAMPLES
   }
 
   get recordingId(): string | null {

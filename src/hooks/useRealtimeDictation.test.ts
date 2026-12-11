@@ -926,12 +926,16 @@ describe("useRealtimeDictation", () => {
         discard: () => {
           state.discarded += 1
         },
+        truncated: false,
         recordingId: "rec-1",
       } as unknown as RecordingSafekeeper
       return { keeper, state }
     }
 
-    const startWithKeeper = async (keeper: RecordingSafekeeper) => {
+    const startWithKeeper = async (
+      keeper: RecordingSafekeeper,
+      extra: { maxFallbackSamples?: number } = {}
+    ) => {
       mockRequestRealtimeToken.mockResolvedValueOnce({
         err: new Error("Realtime transcription unavailable"),
       })
@@ -942,6 +946,7 @@ describe("useRealtimeDictation", () => {
           onLiveText: () => {},
           createSafekeeper: () => keeper,
           uploadDrainTimeoutMs: 50,
+          ...extra,
         })
         dispose = rootDispose
       })
@@ -1003,11 +1008,76 @@ describe("useRealtimeDictation", () => {
       expect(state.discarded).toBe(0)
     })
 
-    it("discards the copy on cancel", async () => {
+    it("discards the copy when recording is cancelled", async () => {
       const { keeper, state } = makeKeeper()
       const { dictation } = await startWithKeeper(keeper)
       dictation.cancel()
       expect(state.discarded).toBe(1)
+    })
+
+    it("keeps the device copy when a failed transcription is discarded", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new Error("Temporary server error"),
+      })
+      await dictation.stop()
+      flush()
+      expect(dictation.status()).toBe("post-recording")
+      dictation.cancel()
+      expect(state.discarded).toBe(0)
+    })
+
+    it("releases the copy when the recording is attached as audio", async () => {
+      const { keeper, state } = makeKeeper()
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new Error("Temporary server error"),
+      })
+      await dictation.stop()
+      dictation.releaseRecording()
+      dictation.cancel()
+      expect(state.discarded).toBe(1)
+    })
+
+    it("falls back to the WAV on any session failure, and retries use the WAV", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeSession.mockResolvedValueOnce({
+        err: new Error("Transcription failed (HTTP 502)"),
+      })
+      mockTranscribeAudio.mockResolvedValueOnce({
+        err: new Error("Temporary server error"),
+      })
+      expect(await dictation.stop()).toBeNull()
+      expect(mockTranscribeAudio).toHaveBeenCalledTimes(1)
+      mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "second try" } })
+      expect(await dictation.retryBatchTranscribe()).toBe("Draft second try")
+      expect(mockTranscribeSession).toHaveBeenCalledTimes(1)
+    })
+
+    it("treats no words from the session as the answer, without a WAV retry", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeSession.mockResolvedValueOnce({
+        err: new TranscriptionEmptyError(),
+      })
+      expect(await dictation.stop()).toBeNull()
+      flush()
+      expect(dictation.error()).toBe(NO_SPEECH_ERROR)
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
+
+    it("does not warn of truncation when the full server copy was transcribed", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      // A tiny WAV buffer: the in-memory copy truncates, the server's did not.
+      const { dictation } = await startWithKeeper(keeper, {
+        maxFallbackSamples: 200,
+      })
+      emitMicFrame(0.25, 4800)
+      mockTranscribeSession.mockResolvedValueOnce({ ok: { text: "whole" } })
+      expect(await dictation.stop()).toBe("Draft whole")
+      expect(dictation.truncationWarning()).toBeNull()
     })
 
     it("transcribes the uploaded session instead of re-sending the WAV", async () => {

@@ -134,6 +134,31 @@ describe("RecordingSafekeeper", () => {
     expect(local).toHaveLength(1)
   })
 
+  it("skips the server copy when the server cannot take our chunk size", async () => {
+    const { deps, local } = fakeDeps({
+      createSession: vi.fn(async () => ({
+        ok: { sessionId: "sess-1", chunkMaxBytes: 65536 },
+      })),
+    })
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: true, deps })
+    keeper.push(new Int16Array(N))
+    await keeper.finish()
+    expect(await keeper.uploadedSession(1000)).toBeNull()
+    expect(deps.uploadChunk).not.toHaveBeenCalled()
+    expect(local).toHaveLength(1)
+  })
+
+  it("ends the device copy at the first failed write, so it never has gaps", async () => {
+    let calls = 0
+    const { deps } = fakeDeps()
+    deps.store.appendChunk = vi.fn(async () => ++calls !== 2)
+    const keeper = RecordingSafekeeper.begin({ uid: "u", upload: false, deps })
+    keeper.push(new Int16Array(N * 4))
+    await keeper.finish()
+    // Chunk 0 saved, chunk 1 failed, chunks 2 and 3 never attempted.
+    expect(deps.store.appendChunk).toHaveBeenCalledTimes(2)
+  })
+
   it("does not wait on a slow upload past the timeout", async () => {
     const { deps } = fakeDeps({
       uploadChunk: vi.fn(() => new Promise<never>(() => {})),

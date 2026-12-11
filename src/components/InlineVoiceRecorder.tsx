@@ -93,6 +93,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   >(null)
 
   let disposed = false
+  let recoveryAttempted = false
   onCleanup(() => {
     disposed = true
   })
@@ -107,8 +108,11 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       props.onCancel()
       return
     }
-    const recoverId = props.recoverRecordingId
+    // Recover once: if the saved recording is gone, Try Again starts the
+    // microphone rather than repeating the same failed restore.
+    const recoverId = recoveryAttempted ? undefined : props.recoverRecordingId
     if (recoverId) {
+      recoveryAttempted = true
       track("compose", {
         action: "recover_recording",
         context: "voice_dictation",
@@ -235,6 +239,8 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
         : renderDictationTranscript(
             clearPartialTranscript(dictation.transcript())
           ).stableText
+      // The recording goes with the message, so its safety copies go.
+      dictation.releaseRecording()
       dictation.cancel()
       props.onRestoreText?.(committedText)
       props.onAttachAudio(file)

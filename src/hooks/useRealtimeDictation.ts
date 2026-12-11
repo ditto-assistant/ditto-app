@@ -107,6 +107,8 @@ export interface UseRealtimeDictationReturn {
    * it, landing in the same post-recording state a failed attempt would.
    */
   restore: (recordingId: string, baseText?: string) => Promise<string | null>
+  /** The recording left as audio (attached to the message): drop the copies. */
+  releaseRecording: () => void
 }
 
 const MINI_BAR_COUNT = 5
@@ -181,6 +183,9 @@ export function useRealtimeDictation(
   // backend session to transcribe instead of uploading the WAV.
   let safekeeper: RecordingSafekeeper | null = null
   let uploadedSession: UploadedSession | null = null
+  // Whether the server copy was cut at its own (10 min) cap; the WAV's cap is
+  // separate, so truncation follows whichever copy was transcribed.
+  let sessionTruncated = false
 
   const releaseSafekeeping = () => {
     safekeeper?.discard()
@@ -188,19 +193,30 @@ export function useRealtimeDictation(
     uploadedSession = null
   }
 
-  // The session path transcribes the whole recording server-side; anything it
-  // cannot assemble falls back to the WAV the client holds.
-  const batchTranscribe = async (audioFile: File) => {
+  // The session path transcribes the whole recording server-side. "No words"
+  // is an answer; any other failure (missing chunks, 5xx, network) falls back
+  // to the WAV the client holds, and later retries go straight to the WAV.
+  const batchTranscribe = async (
+    audioFile: File
+  ): Promise<{
+    result: Awaited<ReturnType<typeof transcribeAudio>>
+    usedSession: boolean
+  }> => {
     const session = uploadedSession
     if (session) {
       const result = await transcribeDictationSession(
         session.sessionId,
         session.chunkCount
       )
-      if (!(result.err instanceof DictationChunksMissingError)) return result
+      if (!result.err || isTranscriptionEmptyError(result.err)) {
+        return { result, usedSession: true }
+      }
+      if (!(result.err instanceof DictationChunksMissingError)) {
+        console.warn("[dictation] session transcription failed; using WAV")
+      }
       uploadedSession = null
     }
-    return transcribeAudio(audioFile)
+    return { result: await transcribeAudio(audioFile), usedSession: false }
   }
 
   const updateStatus = (nextStatus: RealtimeDictationStatus) => {
@@ -350,6 +366,7 @@ export function useRealtimeDictation(
     // released or deliberately kept for recovery; never delete it here.
     safekeeper = null
     uploadedSession = null
+    sessionTruncated = false
     setLowConfidence(false)
     setError(null)
     setPermissionError(null)
@@ -603,7 +620,9 @@ export function useRealtimeDictation(
     if (batchBaseTranscript === null) batchBaseTranscript = transcriptRef
     const base = batchBaseTranscript
 
-    const result = await batchTranscribe(audioFile)
+    const batch = await batchTranscribe(audioFile)
+    const result = batch.result
+    const truncated = batch.usedSession ? sessionTruncated : wasTruncated
     if (seq !== sessionSeq) return null
 
     if (result.err) {
@@ -632,7 +651,7 @@ export function useRealtimeDictation(
       setLowConfidence(true)
       // Keep the truncation signal: keeping this text must still warn that
       // part of the recording was cut off.
-      setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
+      setTruncationWarning(truncated ? FALLBACK_TRUNCATION_WARNING : null)
       setError(LOW_CONFIDENCE_WARNING)
       updateStatus("post-recording")
       return null
@@ -640,8 +659,8 @@ export function useRealtimeDictation(
     batchBaseTranscript = null
     releaseSafekeeping()
     setFallbackAudioFile(null)
-    setFallbackNotice(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
-    setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
+    setFallbackNotice(truncated ? FALLBACK_TRUNCATION_WARNING : null)
+    setTruncationWarning(truncated ? FALLBACK_TRUNCATION_WARNING : null)
     setError(null)
     updateStatus("idle")
     return rendered.fullText
@@ -735,6 +754,7 @@ export function useRealtimeDictation(
       uploadedSession = await keeper.uploadedSession(
         options.uploadDrainTimeoutMs ?? DEFAULT_UPLOAD_DRAIN_TIMEOUT_MS
       )
+      sessionTruncated = keeper.truncated
       if (seq !== sessionSeq) return null
     }
     return runBatchTranscription(wavFile, seq, bufferTruncated)
@@ -779,9 +799,17 @@ export function useRealtimeDictation(
     sessionSeq += 1
     stopRealtimeTransport()
     stopAudioCapture()
-    // Cancel is the person throwing the recording away (or attaching it as
-    // audio, which hands it to the composer): the safety copy goes too.
-    releaseSafekeeping()
+    // Cancelling while recording throws the recording away. Discarding a
+    // recording whose transcription failed (post-recording) keeps the device
+    // copy: it is the only record of those words, and the composer offers it
+    // back with a confirmed delete. Attaching it as audio calls
+    // releaseRecording() first.
+    if (statusRef === "post-recording") {
+      safekeeper = null
+      uploadedSession = null
+    } else {
+      releaseSafekeeping()
+    }
     const original = baseTextRef
     allPcmChunks = []
     allPcmSamples = 0
@@ -804,6 +832,10 @@ export function useRealtimeDictation(
     updateTranscript(createDictationTranscript(original))
     updateStatus("idle")
     return original
+  }
+
+  const releaseRecording = () => {
+    releaseSafekeeping()
   }
 
   const restore = async (
@@ -841,6 +873,7 @@ export function useRealtimeDictation(
     setRecordingTime(Math.round(allPcmSamples / DICTATION_SAMPLE_RATE))
     safekeeper = RecordingSafekeeper.adopt(recordingId)
     uploadedSession = null
+    sessionTruncated = false
     const wavFile = encodePcm16ChunksToWavFile(pcm, DICTATION_SAMPLE_RATE)
     setFallbackAudioFile(wavFile)
     setFallbackNotice(RECOVERED_NOTICE)
@@ -879,6 +912,7 @@ export function useRealtimeDictation(
     discardBatchText,
     getFallbackAudioFile: fallbackAudioFile,
     restore,
+    releaseRecording,
   }
 }
 

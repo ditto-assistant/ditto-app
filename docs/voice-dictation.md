@@ -22,11 +22,16 @@ of captured 16 kHz PCM is also kept by `RecordingSafekeeper`
 
 | Copy | Where | When it is written | When it is deleted |
 | --- | --- | --- | --- |
-| Device | IndexedDB `ditto-dictation-recordings` (`recordingStore.ts`), scoped to the signed-in uid | Always, while recording; the tail on stop or unmount | When the text reaches the composer, on Discard or Audio, on sign-out, or after 7 days |
+| Device | IndexedDB `ditto-dictation-recordings` (`recordingStore.ts`), scoped to the signed-in uid | Always, while recording; the tail on stop or unmount. A failed write ends the copy there, so it is always a gap-free prefix | When the text reaches the composer, on Cancel while recording, on Audio, on sign-out, or after 7 days |
 | Backend | A dictation session (`src/api/dictationSessions.ts`), behind the backend flag `dictation_audio_upload` | Each chunk as it is captured, retried twice | On the same events (best effort), or by the backend after 24 h |
 
 - A failed or low-confidence transcription keeps both copies. So does
-  unmounting the recorder mid-recording or after a failure.
+  unmounting the recorder mid-recording or after a failure, and so does
+  **Discard** after a failed transcription: the person never got text, so the
+  composer offers the recording back and deleting it there asks first.
+- Any session failure other than "no words" (missing chunks, 5xx, network)
+  falls back to the WAV, and retries go straight to the WAV. A server that
+  advertises a `chunkMaxBytes` below 96,000 gets no uploads.
 - When a recording is left behind, the composer shows **Unsent voice
   recording … saved on this device** (`DictationRecoveryNotice`). **Recover**
   re-opens it in the recorder and transcribes it, landing in the usual
