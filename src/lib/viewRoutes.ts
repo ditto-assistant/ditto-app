@@ -181,12 +181,30 @@ export function isKnownViewPath(
   pathname: string,
   options?: { appPageUrls?: boolean }
 ): boolean {
-  const head = pathname.replace(/^\/+|\/+$/g, "").split("/")[0] ?? ""
+  const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
+  const head = segments[0] ?? ""
   if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
+    return false
+  }
+  // Memory views have no per-item URL (the subject viewer is not part of the
+  // contract), so /files/memories/<topic> is a stale or hand-made link. Show
+  // not-found rather than quietly opening the list over it (DITTO-3823).
+  if (
+    head === "files" &&
+    FILES_MEMORY_VIEW_SEGMENTS.has(segments[1] ?? "") &&
+    segments.length > 2
+  ) {
     return false
   }
   return VIEW_PATH_HEADS.has(head)
 }
+
+const FILES_MEMORY_VIEW_SEGMENTS = new Set([
+  "memories",
+  "graph",
+  "insights",
+  "about-you",
+])
 
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
 export function parsePathToView(

@@ -321,6 +321,15 @@ const [pendingActions, setPendingActions, latestPendingActions] = storeSignal<
 const runtimes = new Map<string, NotificationRuntime>()
 const presentationIds = new Map<string, string>()
 const suppressedPeeks = new Set<string>()
+/**
+ * Rows this client just filed and promoted to their server id, with when.
+ * A list fetched before the row was stored does not contain it yet, and a
+ * wholesale replace would delete the row and its toast mid-read (DITTO-3823:
+ * "Couldn't open that chat" vanished as the inbox refreshed). Keep such a row
+ * until a list includes it or the grace window passes.
+ */
+const recentlyFiled = new Map<string, number>()
+const RECENTLY_FILED_GRACE_MS = 15_000
 const scopeCleanups = new Set<() => void>()
 let peekTimeout: ReturnType<typeof setTimeout> | undefined
 let peekPaused = false
@@ -573,6 +582,7 @@ export function replaceNotificationIdentity(
   }
   const previous = latestEntries().get(oldId)
   const runtime = runtimes.get(oldId)
+  if (next.serverId) recentlyFiled.set(next.id, Date.now())
   pausePeekClock()
   presentationIds.set(next.id, presentationIds.get(oldId) ?? oldId)
   presentationIds.delete(oldId)
@@ -612,6 +622,7 @@ function resetLocalFeedback(): void {
   runtimes.clear()
   presentationIds.clear()
   suppressedPeeks.clear()
+  recentlyFiled.clear()
   setPeekQueue([])
   setPendingActions(new Set<PendingNotificationAction>())
   for (const cleanup of scopeCleanups) cleanup()
@@ -871,6 +882,7 @@ function removeNotificationImpl(id: string): void {
   const wasActive = latestPeekQueue()[0] === id
   runtimes.delete(id)
   presentationIds.delete(id)
+  recentlyFiled.delete(id)
   setPendingActions(
     (current) =>
       new Set([...current].filter((operation) => operation.id !== id))
@@ -955,10 +967,16 @@ export function replaceServerNotifications(rows: Notification[]): void {
 
 function replaceServerNotificationsImpl(rows: Notification[]): void {
   const previousPeek = latestPeekQueue()[0]
+  const now = Date.now()
+  const listed = new Set(rows.map((row) => row.id))
+  for (const [id, filedAt] of recentlyFiled) {
+    if (listed.has(id) || now - filedAt > RECENTLY_FILED_GRACE_MS)
+      recentlyFiled.delete(id)
+  }
   setEntries((current) => {
     const next = new Map<string, Notification>()
     for (const [id, entry] of current) {
-      if (!entry.serverId) next.set(id, entry)
+      if (!entry.serverId || recentlyFiled.has(id)) next.set(id, entry)
     }
     for (const row of rows) {
       const localFeedback = runtimes.has(row.id)

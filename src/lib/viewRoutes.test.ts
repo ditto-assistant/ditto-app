@@ -74,6 +74,22 @@ describe("known view paths", () => {
     expect(isKnownViewPath(path)).toBe(true)
   })
 
+  it.each([
+    "/files/memories/qa-missing-topic",
+    "/files/memories/a/b",
+    "/files/graph/x",
+    "/files/about-you/x",
+  ])("does not own the memory sub-path %s (DITTO-3823)", (path) => {
+    expect(isKnownViewPath(path)).toBe(false)
+  })
+
+  it.each(["/files/memories", "/files/memories/", "/files/all", "/files"])(
+    "still owns %s",
+    (path) => {
+      expect(isKnownViewPath(path)).toBe(true)
+    }
+  )
+
   it.each(["/nope", "/nonexistent-xyz", "/home", "/connect"])(
     "does not own %s (DITTO-1771)",
     (path) => {
