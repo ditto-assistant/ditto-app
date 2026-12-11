@@ -1442,112 +1442,145 @@ vi.mock("@/components/ui/card", () => ({
   ),
 }))
 
-vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-menu">{props.children}</div>
-  ),
-  DropdownMenuContent: (props: {
-    children: JSX.Element
-    onCloseAutoFocus?: (event: Event) => void
-  }) => (
-    <div
-      data-testid="dropdown-content"
-      onClick={() =>
-        props.onCloseAutoFocus?.(
-          new Event("closeAutoFocus", { cancelable: true })
-        )
-      }
-    >
-      {props.children}
-    </div>
-  ),
-  DropdownMenuGroup: (props: { children: JSX.Element }) => (
-    <div role="group">{props.children}</div>
-  ),
-  DropdownMenuLabel: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
-  ),
-  DropdownMenuSeparator: () => <hr />,
-  DropdownMenuCheckboxItem: (props: {
-    children: JSX.Element
-    checked?: boolean
-    onChange?: (checked: boolean) => void
-  }) => (
-    <button
-      role="menuitemcheckbox"
-      aria-checked={
-        props.checked === undefined
-          ? undefined
-          : props.checked
-            ? "true"
-            : "false"
-      }
-      onClick={() => props.onChange?.(!props.checked)}
-    >
-      {props.children}
-    </button>
-  ),
-  DropdownMenuSub: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
-  ),
-  DropdownMenuSubContent: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-subcontent">{props.children}</div>
-  ),
-  DropdownMenuSubTrigger: (props: {
-    children: JSX.Element
-    class?: string
-  }) => <button class={props.class}>{props.children}</button>,
-  DropdownMenuItem: (props: {
-    children: JSX.Element
-    onClick?: () => void
-    onSelect?: () => void
-    onPointerDown?: () => void
-    disabled?: boolean
-    class?: string
-  }) => (
-    <button
-      data-testid="dropdown-item"
-      disabled={props.disabled}
-      onClick={() => {
-        props.onClick?.()
-        props.onSelect?.()
-      }}
-    >
-      {props.children}
-    </button>
-  ),
-  DropdownMenuTrigger: (props: {
-    children: JSX.Element
-    asChild?: boolean
-    ref?: JSX.Ref<HTMLButtonElement>
-    disabled?: boolean
-    "aria-label"?: string
-    "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
-    class?: string
-    onClick?: () => void
-    onPointerDown?: () => void
-  }) => {
-    return (
+vi.mock("@/components/ui/dropdown-menu", async () => {
+  const { createContext, useContext } = await import("solid-js")
+  const RadioGroupContext = createContext<{
+    value: () => string | undefined
+    onChange?: (value: string) => void
+  }>()
+  return {
+    DropdownMenuRadioGroup: (props: {
+      children: JSX.Element
+      value?: string
+      onChange?: (value: string) => void
+    }) => (
+      <RadioGroupContext
+        value={{ value: () => props.value, onChange: props.onChange }}
+      >
+        <div role="group">{props.children}</div>
+      </RadioGroupContext>
+    ),
+    DropdownMenuRadioItem: (props: {
+      children: JSX.Element
+      value: string
+    }) => {
+      const group = useContext(RadioGroupContext)
+      return (
+        <button
+          role="menuitemradio"
+          aria-checked={group?.value() === props.value ? "true" : "false"}
+          onClick={() => group?.onChange?.(props.value)}
+        >
+          {props.children}
+        </button>
+      )
+    },
+    DropdownMenu: (props: { children: JSX.Element }) => (
+      <div data-testid="dropdown-menu">{props.children}</div>
+    ),
+    DropdownMenuContent: (props: {
+      children: JSX.Element
+      onCloseAutoFocus?: (event: Event) => void
+    }) => (
+      <div
+        data-testid="dropdown-content"
+        onClick={() =>
+          props.onCloseAutoFocus?.(
+            new Event("closeAutoFocus", { cancelable: true })
+          )
+        }
+      >
+        {props.children}
+      </div>
+    ),
+    DropdownMenuGroup: (props: { children: JSX.Element }) => (
+      <div role="group">{props.children}</div>
+    ),
+    DropdownMenuLabel: (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    ),
+    DropdownMenuSeparator: () => <hr />,
+    DropdownMenuCheckboxItem: (props: {
+      children: JSX.Element
+      checked?: boolean
+      onChange?: (checked: boolean) => void
+    }) => (
       <button
-        ref={props.ref}
-        disabled={props.disabled}
-        aria-label={props["aria-label"]}
-        aria-pressed={
-          props["aria-pressed"] === undefined
+        role="menuitemcheckbox"
+        aria-checked={
+          props.checked === undefined
             ? undefined
-            : String(props["aria-pressed"]) === "true"
+            : props.checked
               ? "true"
               : "false"
         }
-        class={props.class}
-        onClick={props.onClick}
-        onPointerDown={props.onPointerDown}
+        onClick={() => props.onChange?.(!props.checked)}
       >
         {props.children}
       </button>
-    )
-  },
-}))
+    ),
+    DropdownMenuSub: (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    ),
+    DropdownMenuSubContent: (props: { children: JSX.Element }) => (
+      <div data-testid="dropdown-subcontent">{props.children}</div>
+    ),
+    DropdownMenuSubTrigger: (props: {
+      children: JSX.Element
+      class?: string
+    }) => <button class={props.class}>{props.children}</button>,
+    DropdownMenuItem: (props: {
+      children: JSX.Element
+      onClick?: () => void
+      onSelect?: () => void
+      onPointerDown?: () => void
+      disabled?: boolean
+      class?: string
+    }) => (
+      <button
+        data-testid="dropdown-item"
+        disabled={props.disabled}
+        onClick={() => {
+          props.onClick?.()
+          props.onSelect?.()
+        }}
+      >
+        {props.children}
+      </button>
+    ),
+    DropdownMenuTrigger: (props: {
+      children: JSX.Element
+      asChild?: boolean
+      ref?: JSX.Ref<HTMLButtonElement>
+      disabled?: boolean
+      "aria-label"?: string
+      "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
+      class?: string
+      onClick?: () => void
+      onPointerDown?: () => void
+    }) => {
+      return (
+        <button
+          ref={props.ref}
+          disabled={props.disabled}
+          aria-label={props["aria-label"]}
+          aria-pressed={
+            props["aria-pressed"] === undefined
+              ? undefined
+              : String(props["aria-pressed"]) === "true"
+                ? "true"
+                : "false"
+          }
+          class={props.class}
+          onClick={props.onClick}
+          onPointerDown={props.onPointerDown}
+        >
+          {props.children}
+        </button>
+      )
+    },
+  }
+})
 
 const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
 
@@ -1856,6 +1889,7 @@ import {
 } from "@/components/code/codeComposer"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestCode } from "@/hooks/useHomeScreen"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import type { JSX } from "@solidjs/web"
 
 // ============================================================================
@@ -1917,21 +1951,25 @@ function renderSendMessage(inFeed = false) {
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() =>
-    inFeed ? (
-      <div class="chat-feed-container">
+  // DictationRecoveryNotice asks for confirmation before discarding a
+  // recording, so the composer needs the app's confirmation provider.
+  const result = render(() => (
+    <ConfirmationDialogProvider>
+      {inFeed ? (
+        <div class="chat-feed-container">
+          <SendMessage
+            onCameraOpen={onCameraOpen}
+            onImageCapture={onImageCapture}
+          />
+        </div>
+      ) : (
         <SendMessage
           onCameraOpen={onCameraOpen}
           onImageCapture={onImageCapture}
         />
-      </div>
-    ) : (
-      <SendMessage
-        onCameraOpen={onCameraOpen}
-        onImageCapture={onImageCapture}
-      />
-    )
-  )
+      )}
+    </ConfirmationDialogProvider>
+  ))
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -3476,7 +3514,12 @@ describe("SendMessage", () => {
           <main>
             <Loading fallback={<div data-testid="composer-fallback" />}>
               <div>
-                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+                <ConfirmationDialogProvider>
+                  <SendMessage
+                    onCameraOpen={vi.fn()}
+                    onImageCapture={vi.fn()}
+                  />
+                </ConfirmationDialogProvider>
               </div>
             </Loading>
           </main>
@@ -3537,7 +3580,9 @@ describe("SendMessage", () => {
       )
       composerBilling.read = billing
       render(() => (
-        <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+        <ConfirmationDialogProvider>
+          <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+        </ConfirmationDialogProvider>
       ))
       const label = "Fusion mode: 2 models. Switch model"
       await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
@@ -3601,7 +3646,9 @@ describe("SendMessage", () => {
         const view = render(() => (
           <Loading fallback={<div data-testid="composer-fallback" />}>
             <div>
-              <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+              <ConfirmationDialogProvider>
+                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+              </ConfirmationDialogProvider>
             </div>
           </Loading>
         ))
@@ -7842,6 +7889,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(textarea).toHaveAttribute("aria-label", "Message Ditto")
       expect(
         screen.queryByTestId("composer-interrupt-cue")
       ).not.toBeInTheDocument()
@@ -16776,6 +16824,14 @@ describe("local card submission", () => {
       )
     )
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("names the agent, not Ditto, in the composer's accessible name", () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    expect(textarea).toHaveAttribute("placeholder", "Message Research")
+    expect(textarea).toHaveAttribute("aria-label", "Message Research")
   })
 
   it("creates a chat under the deliberately selected agent before sending", async () => {

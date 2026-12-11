@@ -11234,10 +11234,14 @@ export default function SendMessage(props: SendMessageProps) {
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
+                  // The bot's name is fixed for the chat, so it belongs in the
+                  // label: "Message Ditto" in an agent's chat misdirects.
                   aria-label={
                     codeComposerActive()
                       ? t(msg("Describe the code task"))
-                      : t(msg("Message Ditto"))
+                      : activeBotName()
+                        ? t(msg("Message {{name}}"), { name: activeBotName() })
+                        : t(msg("Message Ditto"))
                   }
                   autofocus={shouldUseMobileAutofocus()}
                   aria-keyshortcuts={shortcutAriaKeyShortcuts(
