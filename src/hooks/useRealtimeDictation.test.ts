@@ -358,6 +358,36 @@ describe("useRealtimeDictation", () => {
       expect(dictation.getFallbackAudioFile()).toBeNull()
     })
 
+    it("keeping a low-confidence transcript of a truncated recording still warns", async () => {
+      mockRequestRealtimeToken.mockResolvedValueOnce({
+        err: new Error("offline"),
+      })
+      let dictation!: UseRealtimeDictationReturn
+      let dispose!: () => void
+      createRoot((rootDispose) => {
+        dictation = useRealtimeDictation({ maxFallbackSamples: 200 })
+        dispose = rootDispose
+      })
+      onTestFinished(() => {
+        dispose()
+        mockTranscribeAudio.mockReset()
+      })
+      await dictation.start("")
+      emitMicFrame(0.2, 480)
+      emitMicFrame(0.2, 480) // exceeds the 200-sample cap -> truncated
+
+      mockTranscribeAudio.mockResolvedValueOnce({
+        ok: { text: "Retained portion", lowConfidence: true },
+      })
+      expect(await dictation.stop()).toBeNull()
+      flush()
+      expect(dictation.truncationWarning()).toContain("exceeded its buffer")
+
+      expect(dictation.acceptTranscript()).toBe("Retained portion")
+      flush()
+      expect(dictation.truncationWarning()).toContain("exceeded its buffer")
+    })
+
     it("a failed retry keeps the low-confidence text and the audio", async () => {
       const { dictation, liveUpdates } = await startFallbackSession()
       mockTranscribeAudio.mockResolvedValueOnce({

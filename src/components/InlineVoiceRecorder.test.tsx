@@ -52,6 +52,7 @@ let dictationFallbackNoticeSignal: ReturnType<
   typeof createSignal<string | null>
 >
 let dictationErrorSignal: ReturnType<typeof createSignal<string | null>>
+let dictationLowConfidenceSignal: ReturnType<typeof createSignal<boolean>>
 let dictationPermissionErrorSignal: ReturnType<
   typeof createSignal<typeof mockPermissionError>
 >
@@ -75,6 +76,7 @@ const mockDictation = {
   fallbackNotice: () => dictationFallbackNoticeSignal[0](),
   truncationWarning: () => null,
   error: () => dictationErrorSignal[0](),
+  lowConfidence: () => dictationLowConfidenceSignal[0](),
   permissionError: () => dictationPermissionErrorSignal[0](),
   fallbackAudioFile: () => mockWavFile,
   start: vi.fn(async () => {}),
@@ -83,6 +85,7 @@ const mockDictation = {
   retryBatchTranscribe: vi.fn(
     async (): Promise<string | null> => "Retried transcript"
   ),
+  acceptTranscript: vi.fn((): string | null => "Kept transcript"),
   getFallbackAudioFile: vi.fn(() => mockWavFile),
 }
 
@@ -145,6 +148,7 @@ vi.mock("lucide-solid", () => ({
   AlertCircle: () => <span />,
   ArrowUp: () => <span />,
   AudioWaveform: () => <span />,
+  Check: () => <span />,
   Loader2: () => <span />,
   PenLine: () => <span />,
   Square: () => <span />,
@@ -173,6 +177,7 @@ describe("InlineVoiceRecorder", () => {
     dictationLiveTextSignal = createSignal("")
     dictationFallbackNoticeSignal = createSignal<string | null>(null)
     dictationErrorSignal = createSignal<string | null>(null)
+    dictationLowConfidenceSignal = createSignal(false)
     dictationPermissionErrorSignal =
       createSignal<typeof mockPermissionError>(null)
     mockDictation.stop.mockResolvedValue("Plan my afternoon")
@@ -379,6 +384,40 @@ describe("InlineVoiceRecorder", () => {
       expect(mockDictation.retryBatchTranscribe).toHaveBeenCalledOnce()
       expect(onDictationComplete).toHaveBeenCalledWith("Retried transcript")
     })
+  })
+
+  it("offers Keep text only for a low-confidence transcript and completes with it", async () => {
+    dictationStatusSignal[1]("post-recording")
+    dictationErrorSignal[1]("Transcription failed. Your audio has been saved.")
+    const onDictationComplete = vi.fn()
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onLiveText={vi.fn()}
+        onDictationComplete={onDictationComplete}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(screen.queryByTestId("dictation-keep-transcript")).toBeNull()
+
+    dictationLowConfidenceSignal[1](true)
+    dictationErrorSignal[1](
+      "This transcript looks shorter than your recording."
+    )
+    flush()
+
+    const keep = screen.getByTestId("dictation-keep-transcript")
+    expect(keep).toHaveAccessibleName("Keep text")
+    // Audio and retry stay available alongside it: nothing is lost.
+    expect(screen.getByLabelText("Attach audio recording")).toBeInTheDocument()
+    expect(screen.getByLabelText("Transcribe to text")).toBeInTheDocument()
+
+    fireEvent.click(keep)
+    expect(mockDictation.acceptTranscript).toHaveBeenCalledOnce()
+    expect(onDictationComplete).toHaveBeenCalledWith("Kept transcript")
   })
 
   it("aborts live dictation when AI data consent is denied", async () => {

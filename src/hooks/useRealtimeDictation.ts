@@ -565,6 +565,9 @@ export function useRealtimeDictation(
       // retries, or sends the recording itself.
       setFallbackAudioFile(audioFile)
       setLowConfidence(true)
+      // Keep the truncation signal: keeping this text must still warn that
+      // part of the recording was cut off.
+      setTruncationWarning(wasTruncated ? FALLBACK_TRUNCATION_WARNING : null)
       setError(LOW_CONFIDENCE_WARNING)
       updateStatus("post-recording")
       return null
@@ -674,6 +677,7 @@ export function useRealtimeDictation(
     setLowConfidence(false)
     setFallbackAudioFile(null)
     setFallbackNotice(null)
+    // truncationWarning stays set so the recorder can still announce it.
     setError(null)
     updateStatus("idle")
     return finalized.text

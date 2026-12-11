@@ -16,5 +16,9 @@ export function isTranscriptionEmptyError(error: unknown): boolean {
 export const NO_SPEECH_ERROR =
   "No words were recognized. Your recording is saved: try again or send it as audio."
 
+/** For recorders that do not show the transcript before inserting it. */
+export const LOW_CONFIDENCE_RECORDING_WARNING =
+  "This transcription may be incomplete. Your recording is saved: try again or send it as audio."
+
 export const LOW_CONFIDENCE_WARNING =
   "This transcript looks shorter than your recording. Your recording is saved: keep the text, try again, or send it as audio."

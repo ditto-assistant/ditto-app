@@ -2,6 +2,7 @@ import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  LOW_CONFIDENCE_RECORDING_WARNING,
   NO_SPEECH_ERROR,
   TranscriptionEmptyError,
 } from "@/lib/dictation/transcriptionErrors"
@@ -162,6 +163,33 @@ describe("useVoiceRecorder", () => {
     expect(result).toBeNull()
     expect(recorder.phase().state).toBe("post-recording")
     expect(recorder.error()).toBe(NO_SPEECH_ERROR)
+    expect(recorder.getAudioFile()).toBeInstanceOf(File)
+
+    dispose?.()
+  })
+
+  it("keeps audio instead of inserting a low-confidence transcript", async () => {
+    let recorder: UseVoiceRecorderReturn | undefined
+    let dispose: (() => void) | undefined
+    createRoot((rootDispose) => {
+      recorder = useVoiceRecorder()
+      dispose = rootDispose
+    })
+    if (!recorder) throw new Error("Failed to initialize recorder")
+
+    await recorder.startRecording()
+    recorder.stopRecording()
+    flush()
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      ok: { text: "a few words", lowConfidence: true },
+    })
+    const result = await recorder.transcribe()
+    flush()
+
+    expect(result).toBeNull()
+    expect(recorder.phase().state).toBe("post-recording")
+    expect(recorder.error()).toBe(LOW_CONFIDENCE_RECORDING_WARNING)
     expect(recorder.getAudioFile()).toBeInstanceOf(File)
 
     dispose?.()

@@ -4,11 +4,11 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
 import type { Result } from "@/types/common"
 
-
 const TranscriptionResponseSchema = z.object({
   text: z.string(),
   // Set only when the backend's voice_transcription_fallback flag is on.
-  provider: z.enum(["primary", "fallback"]).optional(),
+  // Advisory only; an unknown value must never reject a good transcript.
+  provider: z.string().optional(),
   fallbackReason: z.string().optional(),
   // The text looks implausibly short for the recording: keep the audio and
   // let the person decide instead of auto-sending it.

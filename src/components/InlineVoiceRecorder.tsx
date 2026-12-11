@@ -189,7 +189,11 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
   const handleKeepTranscript = () => {
     const finalText = dictation.acceptTranscript()
     if (finalText === null) return
-    track("compose", { action: "keep_low_confidence", context: "voice_dictation" })
+    track("compose", {
+      action: "keep_low_confidence",
+      context: "voice_dictation",
+    })
+    notifyIfTruncated()
     if (props.onDictationComplete) {
       props.onDictationComplete(finalText)
     } else {
@@ -473,7 +477,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
                   class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                   onClick={handleKeepTranscript}
                   data-testid="dictation-keep-transcript"
-                  aria-label={t(msg("Keep transcript"))}
+                  aria-label={t(msg("Keep text"))}
                   onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 >
                   <Check class="h-4 w-4" />
