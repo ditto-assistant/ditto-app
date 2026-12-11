@@ -216,7 +216,9 @@ export default function ViewUrlSync() {
   // Decided once, at mount: a later sign-in restore (account switch, token
   // refresh) must not replay the link over where the person has gone since.
   const preAuthView =
-    untrack(auth.isLoading) && !window.__dittoInitialViewHydrated
+    untrack(auth.isLoading) &&
+    !simulatorDrivesSurfaces() &&
+    !window.__dittoInitialViewHydrated
       ? preAuthPageView(window.location.pathname, window.location.search)
       : null
   if (preAuthView) {
