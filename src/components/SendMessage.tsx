@@ -210,6 +210,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -1127,22 +1129,6 @@ export default function SendMessage(props: SendMessageProps) {
         <DropdownMenuLabel>
           <T>Chats in other Spaces</T>
         </DropdownMenuLabel>
-        <DropdownMenuItem
-          class="min-h-11"
-          onSelect={() =>
-            setChatAppRecallPreference({ mode: "all", providers: [] })
-          }
-        >
-          <T>Use all connected chats</T>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          class="min-h-11"
-          onSelect={() =>
-            setChatAppRecallPreference({ mode: "none", providers: [] })
-          }
-        >
-          <T>Don't use chats elsewhere</T>
-        </DropdownMenuItem>
         <Show
           when={chatApps().length > 0}
           fallback={
@@ -1151,6 +1137,23 @@ export default function SendMessage(props: SendMessageProps) {
             </DropdownMenuItem>
           }
         >
+          {/* "custom" (some chats picked below) leaves both modes unchecked;
+              the per-chat checkboxes show that selection. */}
+          <DropdownMenuRadioGroup
+            value={chatAppRecall().mode}
+            onChange={(mode) => {
+              if (mode === "all" || mode === "none") {
+                setChatAppRecallPreference({ mode, providers: [] })
+              }
+            }}
+          >
+            <DropdownMenuRadioItem class="min-h-11" value="all" closeOnSelect>
+              <T>Use all connected chats</T>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem class="min-h-11" value="none" closeOnSelect>
+              <T>Don't use chats elsewhere</T>
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <For each={chatApps()}>
             {(app) => (
