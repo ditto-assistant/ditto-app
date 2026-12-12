@@ -6,7 +6,10 @@ import {
   getNotification,
   isNotificationPending,
   isNotificationUnread,
+  needsYouList,
+  notificationsPopoverOpen,
   resetNotificationsForTest,
+  toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { NotificationList } from "./NotificationsPanel"
@@ -86,6 +89,27 @@ describe("V2 notification tool approvals", () => {
       screen.getByRole("button", { name: /don't run notion__delete_page/i })
     ).toBeTruthy()
   })
+
+  it.each([true, false])(
+    "acknowledges the title in place without visiting /approvals (pending %s)",
+    (pending) => {
+      seedApproval({
+        approvalId: pending ? "approval-1" : undefined,
+        actionable: pending,
+        href: "/approvals?id=approval-1",
+      })
+      toggleNotificationsPopover(true)
+      flush()
+      render(() => <NotificationList compact />)
+      fireEvent.click(screen.getByText("Approval needed: Delete page"))
+      flush()
+      expect(isNotificationUnread("srv:notification-1")).toBe(false)
+      expect(notificationsPopoverOpen()).toBe(true)
+      expect(needsYouList()).toHaveLength(pending ? 1 : 0)
+      expect(mocks.approve).not.toHaveBeenCalled()
+      expect(mocks.reject).not.toHaveBeenCalled()
+    }
+  )
 
   it("allows the call through the approval id, not the notification id", async () => {
     mocks.approve.mockResolvedValue({ id: "approval-1", status: "applied" })

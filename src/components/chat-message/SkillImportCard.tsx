@@ -1,0 +1,312 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  type Component,
+  createSignal,
+  For,
+  latest,
+  onSettled,
+  Show,
+  snapshot,
+} from "solid-js"
+import { z } from "zod"
+import {
+  AgentSkillsSchema,
+  agentSkillsUrl,
+  saveAgentSkills,
+} from "@/api/agentSkills"
+import { BookOpen } from "@/components/shell/AppIcons"
+import {
+  ActionRow,
+  cardBox,
+  cardTitle,
+  helperText,
+  PrimaryAction,
+  SecondaryAction,
+} from "@/components/workflows/WorkflowActions"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT, Var } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { notifyError } from "@/lib/errors"
+import { latestQueryData } from "@/lib/queryData"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { cn } from "@/lib/utils"
+import { WorkflowCard } from "./WorkflowCard"
+
+const saved = z.object({
+  kind: z.literal("skill_imported"),
+  status: z.literal("created"),
+  name: z.string().trim().min(1),
+  source: z.string().trim().min(1),
+  invocation: z.string().trim().min(1),
+  limitations: z.array(z.string()).nullish(),
+  kgId: z.string().min(1),
+  agentId: z.literal("main"),
+})
+
+export const SkillImportSchema = z.discriminatedUnion("type", [
+  saved.extend({
+    type: z.literal("skill"),
+    revision: z.number().int().positive(),
+  }),
+  saved.extend({
+    type: z.literal("workflow"),
+    recipeId: z.string().min(1),
+  }),
+])
+
+type Receipt = z.infer<typeof SkillImportSchema>
+
+// Keep this exact match in sync with streamSkillImport's plain-text answer.
+// If the server adds anything to it, the extra guidance must remain visible.
+export function skillImportFallback(receipt: Receipt) {
+  const answer =
+    receipt.type === "workflow"
+      ? `Workflow saved. To start it here, say “${receipt.invocation}”.`
+      : `Skill saved. Type \`${receipt.invocation}\` followed by your input to try it here.`
+  return receipt.limitations?.length
+    ? answer + "\n\n" + receipt.limitations.join(" ")
+    : answer
+}
+
+// Display remote provenance as text. A source isn't a trusted navigation
+// target, and query parameters, fragments and credentials don't belong here.
+function sourceLabel(source: string) {
+  try {
+    const url = new URL(source)
+    if (url.protocol === "https:" || url.protocol === "http:")
+      return url.host + url.pathname
+  } catch {
+    // A pasted skill or a file name.
+  }
+  return source
+}
+
+const ImportDetails: Component<{ receipt: Receipt }> = (props) => (
+  <div class="mt-1 space-y-1 wrap-anywhere">
+    <div class={cn(helperText, "break-all")}>
+      <T>
+        From <Var>{sourceLabel(props.receipt.source)}</Var>
+      </T>
+    </div>
+    <For each={props.receipt.limitations ?? []}>
+      {(line) => <div class="text-sm">{line}</div>}
+    </For>
+  </div>
+)
+
+export const SkillImportCard: Component<{ receipt: Receipt }> = (props) => {
+  const client = useQueryClient()
+  const graph = useActiveGraphState()
+  const { user } = useAuth()
+  const receipt = props.receipt
+  // The importer is limited to the caller's personal Main. The receipt
+  // carries a concrete graph ID even though its request alias is empty.
+  const inScope = () =>
+    !!user() &&
+    graph().ready &&
+    graph().canWrite &&
+    graph().kgID === "" &&
+    receipt.kgId === `user_memories_${user()?.uid}`
+
+  if (receipt.type === "skill") {
+    return <SavedSkill receipt={receipt} inScope={inScope} />
+  }
+  // The composer and workflow card share the recipes listing. A just-saved
+  // item cannot be found in a list fetched before the import.
+  onSettled(() => {
+    if (inScope())
+      void client.invalidateQueries({
+        queryKey: ["recipes", "", user()?.uid],
+      })
+  })
+  return (
+    <Show
+      when={inScope()}
+      fallback={
+        <div class={cn("my-2 wrap-anywhere", cardBox)}>
+          <p class={helperText}>
+            <T>Workflow saved</T>
+          </p>
+          <h3 class={cardTitle}>{receipt.name}</h3>
+          <ImportDetails receipt={receipt} />
+          <p class="mt-2 text-sm">{receipt.invocation}</p>
+        </div>
+      }
+    >
+      <WorkflowCard
+        card={{
+          kind: "workflow_card",
+          recipeId: receipt.recipeId,
+          name: receipt.name,
+          state: "manual",
+          kgId: "",
+        }}
+        applied="created"
+        importDetails={<ImportDetails receipt={receipt} />}
+        importInvocation={receipt.invocation}
+      />
+    </Show>
+  )
+}
+
+class StaleSkillImportError extends Error {
+  readonly code = "conflict"
+}
+
+const SavedSkill: Component<{
+  receipt: Extract<Receipt, { type: "skill" }>
+  inScope: () => boolean
+}> = (props) => {
+  const t = useT()
+  const client = useQueryClient()
+  const { user, isCurrentPrincipal } = useAuth()
+  const receipt = props.receipt
+  const agent = receipt.agentId
+  const catalog = useDittoQuery({
+    queryKey: ["agentSkills", agent, ""],
+    url: agentSkillsUrl(agent),
+    schema: AgentSkillsSchema,
+    enabled: props.inScope,
+    retry: false,
+    staleTime: 0,
+  })
+  // The slash picker reads skills through the current thread. Several
+  // threads can belong to the same agent.
+  const refreshThreads = () =>
+    client.invalidateQueries({
+      queryKey: ["threadSkills"],
+      predicate: ({ queryKey }) =>
+        queryKey[2] === "" && queryKey[3] === user()?.uid,
+    })
+  onSettled(() => {
+    if (props.inScope()) void refreshThreads()
+  })
+
+  const view = () => {
+    if (!props.inScope() || !catalog.isSuccess) return
+    const data = latestQueryData(catalog)
+    if (!data || data.scope.agentId !== agent) return
+    // Legacy Personal Main uses an empty storage alias too. Check the
+    // owner as well as the concrete id on this chat's receipt.
+    if (data.scope.userId !== user()?.uid) return
+    if (data.scope.kgId && data.scope.kgId !== receipt.kgId) return
+    return data
+  }
+  const removed = () => {
+    const data = view()
+    return (
+      data &&
+      data.revision > receipt.revision &&
+      !data.skills.some((skill) => skill.name === receipt.name)
+    )
+  }
+  const canUndo = () => {
+    const data = view()
+    return (
+      data &&
+      !catalog.isFetching &&
+      data.revision === receipt.revision &&
+      data.skills.some((skill) => skill.name === receipt.name)
+    )
+  }
+
+  // A pending refetch can keep the old account on screen during a switch.
+  // Recheck both the latest scope and Firebase before writing or notifying.
+  const stillInScope = () =>
+    latest(() => props.inScope() && isCurrentPrincipal())
+  const [undone, setUndone] = createSignal(false)
+  const undo = useMutation(() => ({
+    mutationFn: async () => {
+      const principal = user()
+      const current = view()
+      if (!principal || !current || !canUndo() || !stillInScope())
+        throw new StaleSkillImportError("Skill catalog changed before undo")
+      // PUT is revision-checked by the server, including changes between
+      // this read and the write. Never retry an undo on a newer catalog.
+      const next = snapshot(current)
+      return saveAgentSkills(
+        agent,
+        "",
+        {
+          ...next,
+          skills: next.skills.filter((skill) => skill.name !== receipt.name),
+        },
+        principal
+      )
+    },
+    onSuccess: () => {
+      if (!stillInScope()) return
+      setUndone(true)
+      void client.invalidateQueries({
+        queryKey: ["agentSkills", agent, "", user()?.uid],
+      })
+      void refreshThreads()
+    },
+    onError: (error) => {
+      if (!stillInScope()) return
+      // A read started before this conflict may still return the old revision.
+      void catalog.refetch()
+      notifyError(error, t, {
+        operation:
+          error instanceof StaleSkillImportError
+            ? t(msg("Couldn't verify the saved version of this skill"))
+            : t(msg("Couldn't undo the skill import")),
+        where: "Chat › import a skill",
+      })
+    },
+  }))
+  const [copied, setCopied] = createSignal<boolean>()
+  return (
+    <div class={cn("my-2 flex items-start gap-3 wrap-anywhere", cardBox)}>
+      <BookOpen
+        size={18}
+        class="mt-0.5 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <div class="min-w-0 flex-1">
+        <div class={helperText} role="status">
+          <Show when={undone() || removed()} fallback={<T>Skill saved</T>}>
+            <T>Skill removed</T>
+          </Show>
+        </div>
+        <h3 class={cardTitle}>{receipt.name}</h3>
+        <ImportDetails receipt={receipt} />
+        <Show when={!undone() && !removed()}>
+          <div class="mt-3 text-sm">
+            <T>Try it here</T>{" "}
+            <code class="select-all rounded bg-muted px-1.5 py-0.5">
+              {receipt.invocation}
+            </code>
+          </div>
+          <ActionRow class="mt-3" aria-live="polite">
+            <PrimaryAction
+              onClick={async () =>
+                setCopied(await copyTextToClipboard(receipt.invocation))
+              }
+            >
+              <Show when={copied()} fallback={<T>Copy command</T>}>
+                <T>Copied</T>
+              </Show>
+            </PrimaryAction>
+            <Show when={canUndo()}>
+              <SecondaryAction
+                disabled={undo.isPending}
+                onClick={() => void undo.mutate().catch(() => {})}
+              >
+                <Show when={undo.isPending} fallback={<T>Undo import</T>}>
+                  <T>Undoing…</T>
+                </Show>
+              </SecondaryAction>
+            </Show>
+            <Show when={copied() === false}>
+              <p class={helperText}>
+                <T>Select the command above to copy it.</T>
+              </p>
+            </Show>
+          </ActionRow>
+        </Show>
+      </div>
+    </div>
+  )
+}

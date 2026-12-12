@@ -144,6 +144,15 @@ export type Notification = {
   fileSuggestionTarget?: { kgID: string }
   /** Read is independent of whether an underlying decision has been resolved. */
   read?: boolean
+  /** Live decision state, independent of the alert's read or dismiss state. */
+  actionable?: boolean
+  /** Set only for a live ask matched to the exact waiting step by the inbox. */
+  workflowQuestion?: {
+    recipeId: string
+    runId: string
+    stepRunId: string
+    pairId?: string
+  }
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
   /** Local feedback uses the same drawer as durable events. */
@@ -784,12 +793,15 @@ export function setVisibleThread(
 
 /**
  * True when this entry announces something the user is already watching, so it
- * should land already-read rather than lighting the bell. Today that is only a
- * finished turn on the open thread: everything else (a friend request, a
- * finished agent task) is worth a badge even while you are in the app.
+ * should land already-read rather than lighting the bell. A question on the
+ * visible authoring thread still needs an answer even if the alert is read.
  */
 function isAlreadyWitnessed(entry: Notification): boolean {
-  if (entry.serverKind !== "turn_completed") return false
+  if (
+    entry.serverKind !== "turn_completed" &&
+    entry.serverKind !== "workflow_needs_you"
+  )
+    return false
   return isVisibleNotificationThread(entry.threadKey)
 }
 
@@ -828,7 +840,7 @@ function upsertNotificationImpl(entry: Notification): void {
       return nextSeen
     })
     persistSeen()
-    if (entry.serverId) readSync?.([entry.serverId])
+    if (entry.serverId && !entry.read) readSync?.([entry.serverId])
     return
   }
   const existing = latestEntries().get(entry.id)
@@ -908,6 +920,36 @@ export const notificationList = createMemo<Notification[]>(() =>
     .sort((a, b) => b.timestamp - a.timestamp)
 )
 
+/** Never infer a decision from warning severity, unread state, or a link. */
+export function needsYou(entry: Notification): boolean {
+  if (entry.done) return false
+  if (entry.kind === "tool_approval") return !!entry.approvalId
+  if (entry.kind === "gen_ui") return !!entry.cardUI
+  return entry.actionable === true
+}
+
+export const needsYouList = createMemo(() =>
+  notificationList().filter(needsYou)
+)
+
+/** Acknowledging an alert never discards an open decision. Socket alerts can
+ * arrive before the authoritative inbox and the caller's approval queue. */
+export function canDismissNotification(entry: Notification): boolean {
+  return (
+    !needsYou(entry) &&
+    !entry.serverId?.startsWith("pending:") &&
+    !(
+      entry.actionable === undefined &&
+      !entry.done &&
+      (entry.kind === "tool_approval" ||
+        entry.serverKind === "workflow_needs_you")
+    ) &&
+    entry.action !== "apply_update" &&
+    !!(entry.serverId || entry.error || entry.feedback) &&
+    entry.feedback?.dismissible !== false
+  )
+}
+
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
 export function isNotificationUnread(id: string): boolean {
   const entry = entries().get(id)
@@ -939,7 +981,10 @@ export function markAllNotificationsSeen(): void {
   // is per-browser, so without this the badge would come back on every other
   // device the user owns.
   const serverIds = entries
-    .filter((entry) => entry.serverId && !entry.read)
+    .filter(
+      (entry) =>
+        entry.serverId && !entry.read && !entry.serverId.startsWith("pending:")
+    )
     .map((entry) => entry.serverId as string)
   if (serverIds.length > 0) readSync?.(serverIds)
 }
@@ -954,7 +999,8 @@ export function markNotificationSeen(id: string): void {
     return next
   })
   persistSeen()
-  if (entry?.serverId) readSync?.([entry.serverId])
+  if (entry?.serverId && !entry.read && !entry.serverId.startsWith("pending:"))
+    readSync?.([entry.serverId])
 }
 
 /**
@@ -1012,7 +1058,12 @@ function replaceServerNotificationsImpl(
   for (const id of runtimes.keys()) {
     if (!latestEntries().has(id)) runtimes.delete(id)
   }
-  setPeekQueue((queue) => queue.filter((id) => latestEntries().has(id)))
+  setPeekQueue((queue) =>
+    queue.filter((id) => {
+      const entry = latestEntries().get(id)
+      return entry && !entry.done && entry.actionable !== false
+    })
+  )
   if (previousPeek !== latestPeekQueue()[0]) startPeekTimer(true)
   // Rows the server already considers read must not light up the badge. Seed
   // them into the seen set so a reload doesn't resurrect a cleared count.
@@ -1081,6 +1132,14 @@ export function ingestSocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
+    // A redelivery must never overwrite the inbox's authoritative step,
+    // resolution, or validated chat destination with an older socket payload.
+    if (
+      serverId &&
+      serverKind === "workflow_needs_you" &&
+      getNotification(`srv:${serverId}`)
+    )
+      return
     const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,

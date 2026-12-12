@@ -119,7 +119,7 @@ export function isViewedTurnCompletion(
   sessionId: string
 ): boolean {
   return (
-    kind === "turn_completed" &&
+    (kind === "turn_completed" || kind === "workflow_needs_you") &&
     !!sessionId &&
     isVisibleNotificationThread(`${graphId}:${sessionId}`)
   )

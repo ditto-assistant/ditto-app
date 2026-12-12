@@ -32,6 +32,7 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({

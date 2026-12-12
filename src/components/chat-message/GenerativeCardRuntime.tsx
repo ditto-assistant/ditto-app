@@ -53,6 +53,7 @@ import {
   WorkflowActionProposalSchema,
 } from "./WorkflowActionProposalCard"
 import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
+import { SkillImportCard, SkillImportSchema } from "./SkillImportCard"
 import {
   WorkflowAuthoringStartedCard,
   WorkflowAuthoringStartedSchema,
@@ -286,6 +287,13 @@ const CARD_ADAPTERS = [
       />
     )
   ),
+  // Only a server-stamped save may offer controls on a person's catalog.
+  defineCardAdapter(
+    "skill_imported",
+    SkillImportSchema,
+    (receipt) => <SkillImportCard receipt={receipt} />,
+    (_, context) => context.originToolName === "import_skill"
+  ),
   // list_workflow_templates: pick a template and set it up in place.
   defineCardAdapter(
     "workflow_template_list",
@@ -494,6 +502,13 @@ export function generativeCardMetadata(
         eyebrow: "DITTO",
         title: textField(record, "title") ?? "Answer",
         status: "Shown",
+        complete: true,
+      }
+    case "skill_imported":
+      return {
+        eyebrow: record.type === "workflow" ? "WORKFLOW" : "SKILL",
+        title: textField(record, "name") ?? "Import",
+        status: "Saved",
         complete: true,
       }
     // A saved workflow, not a decision: it never asks for attention.
