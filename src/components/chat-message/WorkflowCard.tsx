@@ -37,7 +37,7 @@ import {
   useRecipesList,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
@@ -87,6 +87,7 @@ export const WorkflowCard: Component<{
   card: WorkflowCardData
   /** Source and limitations of a workflow imported in this chat. */
   importDetails?: JSX.Element
+  importInvocation?: string
   // Set when a proposal card became this card by being applied, so the
   // heading says what just happened instead of a bare "Workflow".
   applied?: "created" | "updated"
@@ -412,7 +413,14 @@ export const WorkflowCard: Component<{
                 <T>Paused</T> · <T>won't run until you resume it</T>
               </Show>
               <Show when={state() === "manual"}>
-                <T>Runs when you start it</T>
+                <Show
+                  when={props.importInvocation && name() === props.card.name}
+                  fallback={<T>Runs when you start it</T>}
+                >
+                  <T>
+                    Say “<Var>{props.importInvocation}</Var>”
+                  </T>
+                </Show>
               </Show>
             </p>
             <Show when={description()}>

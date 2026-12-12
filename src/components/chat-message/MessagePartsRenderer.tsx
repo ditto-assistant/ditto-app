@@ -10,6 +10,8 @@ import {
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
@@ -161,6 +163,7 @@ import {
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
+import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
 import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
@@ -1342,10 +1345,45 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
     return null
   })
+  const { user } = useAuth()
+  // The import dispatcher sends a single text part right after its receipt.
+  // Keep the original parts for search and copy, and keep the text whenever
+  // the card isn't the active user's complete personal Main result.
+  const isImportFallback = (part: ContentV2, index: number) => {
+    if (!props.compactAssistant || part.type !== "text") return false
+    const previous = props.parts[index - 1]
+    const result = previous?.toolCallResponse
+    if (
+      previous?.type !== "tool_result" ||
+      result?.originToolName !== "import_skill" ||
+      !result.output ||
+      previous.deferred ||
+      previous.truncated ||
+      part.deferred ||
+      part.truncated ||
+      isOversizedToolResult(result.output) ||
+      props.kgID ||
+      props.feed?.address.graph ||
+      activeGraphAlias() !== "main"
+    )
+      return false
+    const record = parseStructuredRecord(result.output)
+    if (!record || getToolResultError(record, t, result.originToolName))
+      return false
+    const saved = SkillImportSchema.safeParse(record)
+    const uid = user()?.uid
+    return (
+      !!uid &&
+      saved.success &&
+      saved.data.kgId === `user_memories_${uid}` &&
+      part.content === skillImportFallback(saved.data)
+    )
+  }
   const nonImageParts = createMemo(() =>
     props.parts.filter(
-      (p) =>
+      (p, index) =>
         p.type !== "image" &&
+        !isImportFallback(p, index) &&
         !(
           p.type === "text" &&
           homeAnswer() !== null &&

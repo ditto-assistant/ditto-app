@@ -57,6 +57,18 @@ export const SkillImportSchema = z.discriminatedUnion("type", [
 
 type Receipt = z.infer<typeof SkillImportSchema>
 
+// Keep this exact match in sync with streamSkillImport's plain-text answer.
+// If the server adds anything to it, the extra guidance must remain visible.
+export function skillImportFallback(receipt: Receipt) {
+  const answer =
+    receipt.type === "workflow"
+      ? `Workflow saved. To start it here, say “${receipt.invocation}”.`
+      : `Skill saved. Type \`${receipt.invocation}\` followed by your input to try it here.`
+  return receipt.limitations?.length
+    ? answer + "\n\n" + receipt.limitations.join(" ")
+    : answer
+}
+
 // Display remote provenance as text. A source isn't a trusted navigation
 // target, and query parameters, fragments and credentials don't belong here.
 function sourceLabel(source: string) {
@@ -132,6 +144,7 @@ export const SkillImportCard: Component<{ receipt: Receipt }> = (props) => {
         }}
         applied="created"
         importDetails={<ImportDetails receipt={receipt} />}
+        importInvocation={receipt.invocation}
       />
     </Show>
   )
