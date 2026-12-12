@@ -7,6 +7,7 @@ import {
   createOAuthAuthorize,
   denyOAuthAuthorize,
   getConsentProfile,
+  getConsentContext,
   isNavigableOAuthRedirect,
   OAuthAuthorizeResponseSchema,
   OAuthGrantSchema,
@@ -201,6 +202,16 @@ describe("API functions", () => {
   // createOAuthAuthorize
   // --------------------------------------------------------------------------
 
+  it("encodes both connector request parameters for consent context", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { isApp: true } })
+    await getConsentContext("sample app", undefined, {
+      required_connectors: "google_analytics",
+      optional_connectors: "google_search_console",
+    })
+    expect(mockFetchDittoAPI.mock.calls.at(-1)?.[0]).toContain(
+      "client_id=sample%20app&required_connectors=google_analytics&optional_connectors=google_search_console"
+    )
+  })
   describe("createOAuthAuthorize", () => {
     it("pins authorization to the account displayed when consent is submitted", async () => {
       const shownUser = { uid: "shown-account" } as User

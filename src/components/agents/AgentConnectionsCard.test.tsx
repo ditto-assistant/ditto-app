@@ -154,8 +154,11 @@ describe("Apps connected to your memory: loading and recovery", () => {
     expect(screen.getByText("aaaaaaaa")).toBeVisible()
     expect(screen.getByText("bbbbbbbb")).toBeVisible()
     expect(
-      screen.getAllByRole("button", { name: "Stop sharing" })
-    ).toHaveLength(2)
+      screen.getByRole("button", { name: /Stop sharing account aaaaaaaa with/ })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: /Stop sharing account bbbbbbbb with/ })
+    ).toBeVisible()
     expect(screen.queryByText(/Writes into/)).toBeNull()
   })
 

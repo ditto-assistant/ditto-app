@@ -1115,7 +1115,8 @@ describe("OAuth consent link hardening", () => {
   it("requires an explicit account choice even for a trusted app and sends only selected handles", async () => {
     mocks.params.scope = "openid email profile offline_access"
     mocks.params.required_connectors = "google_analytics"
-    mocks.params.optional_connectors = "google_search_console"
+    mocks.params.optional_connectors =
+      "google_analytics,google_search_console,google_search_console"
     mocks.context = {
       isApp: true,
       allowed: true,

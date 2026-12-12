@@ -284,7 +284,9 @@ const AgentConnectionsCard: Component = () => {
 
   const confirmUnshare = (id: string, name: string) => {
     showConfirmationDialog({
-      title: t(msg("Stop sharing reports")),
+      title: t(msg("Stop sharing reports for account {{account}}"), {
+        account: id.slice(0, 8),
+      }),
       content: t(
         msg(
           'Stop sharing this account with "{{name}}"? You will stay signed in.'
@@ -545,6 +547,10 @@ const AgentConnectionsCard: Component = () => {
                     <Button
                       size="sm"
                       variant="outline"
+                      aria-label={t(
+                        msg("Stop sharing account {{account}} with {{name}}"),
+                        { account: account.id.slice(0, 8), name: row.name }
+                      )}
                       onClick={() => confirmUnshare(account.id, row.name)}
                     >
                       <T>Stop sharing</T>

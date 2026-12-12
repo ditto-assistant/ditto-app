@@ -203,7 +203,8 @@ export async function getConsentContext(
     query.set("required_connectors", connectors.required_connectors)
   if (connectors?.optional_connectors)
     query.set("optional_connectors", connectors.optional_connectors)
-  const suffix = query.size ? "&" + query.toString() : ""
+  const encoded = query.toString()
+  const suffix = encoded ? "&" + encoded : ""
   const res = await fetchDittoAPI(
     consentAPIURL(
       `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientId)}${suffix}`,

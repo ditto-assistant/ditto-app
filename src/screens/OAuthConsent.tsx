@@ -226,21 +226,32 @@ export default function OAuthConsent() {
   const partnerConsent = () => isPartnerGuideScope(scope())
   const retiredPartner = () => isRetiredPartnerRequest(scope(), resource())
 
+  // Direct links can contain repeated providers. One provider means one
+  // decision. Required always wins over optional.
+  const requestedProviders = (field?: string | string[]) => [
+    ...new Set(
+      (Array.isArray(field) ? field : [field ?? ""])
+        .flatMap((value) => value.split(","))
+        .filter(Boolean)
+    ),
+  ]
+  const required = createMemo(() =>
+    requestedProviders(searchParams.required_connectors)
+  )
+  const optional = createMemo(() =>
+    requestedProviders(searchParams.optional_connectors).filter(
+      (provider) => !required().includes(provider)
+    )
+  )
+  const providers = createMemo(() => [...required(), ...optional()])
+  const connectorRequest = () => ({
+    required_connectors: required().join(",") || undefined,
+    optional_connectors: optional().join(",") || undefined,
+  })
+  const sharing = () => providers().length > 0
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
   // organization trusts the app. Re-keyed on the account so a switch asks again.
-  const connectorRequest = () => ({
-    required_connectors: searchParams.required_connectors,
-    optional_connectors: searchParams.optional_connectors,
-  })
-  const requestedProviders = (field?: string) =>
-    typeof field === "string" && field ? field.split(",") : []
-  const required = () => requestedProviders(searchParams.required_connectors)
-  const providers = createMemo(() => [
-    ...required(),
-    ...requestedProviders(searchParams.optional_connectors),
-  ])
-  const sharing = () => providers().length > 0
   const contextQuery = useQuery(() => ({
     queryKey: [
       "oauth-consent-context",
