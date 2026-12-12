@@ -4,7 +4,7 @@ Epic: `DITTO-3253` · Issue: `DITTO-3260` (P4d)
 Extension source: `extensions/ditto-companion/`  
 Reproducible packager: build the Chrome renderer, then run `node scripts/build-ditto-companion-extension.mjs --verify`
 
-> **Status: Ready for owner review — NOT published.** Publishing requires Omni Aura's Chrome Web Store developer account and Peyton's approval.
+The Chrome Web Store item ID is `mfomnbkcgpacpknanlcfhbcofpcjjhoh`.
 
 ---
 
@@ -25,50 +25,41 @@ _(125 characters)_
 
 ### Detailed Description
 
-> **HeyDitto** brings Ditto directly into Chrome's native side panel alongside your tabs — click the HeyDitto toolbar icon to open Ditto chat without switching windows.
+> Open HeyDitto from the Chrome toolbar to chat alongside your tabs. The extension includes the sidebar interface and connects to HeyDitto for sign-in and chat.
 >
-> Use Ditto chat in Chrome on its own. Connect **Ditto Desktop** and **Ditto Browser** for live controls on your computer.
+> Connect Ditto Desktop and open Ditto Browser to see when your agent is active. HeyDitto groups agent tabs, shows their status on the toolbar, and gives you Take over, Hand back, and STOP controls.
 >
-> - **Ditto Chat in Chrome's Side Panel:** Ask Ditto questions and follow along with your tasks in Chrome's built-in side panel (`https://app.heyditto.ai`).
-> - **Live Agent Tab Indicators:** Automatically groups tabs driven by your Ditto agent into a labeled **"Ditto"** tab group and updates the toolbar badge so you always know when Ditto is active, paused, or stopped.
-> - **Instant Human Control:** One-click **Take over**, **Hand back**, and **STOP** controls talk directly to Ditto Desktop on your computer over Chrome Native Messaging.
-> - **Minimal Permissions:** HeyDitto uses `sidePanel`, `tabGroups`, and `nativeMessaging` to display chat, show agent status, and relay controls.
->
-> The side panel shares your Ditto web session within the same Chrome profile. When you sign in or chat there, the web app processes account information, messages, and usage data under the Ditto Privacy Policy. Agent status and control messages stay on your device.
+> When you sign in by email, open the link in the Chrome profile that requested it. HeyDitto handles your account information, chats, and usage data under the Ditto Privacy Policy. The sidebar exchanges agent status and control commands with Ditto Desktop on your device.
 
 ---
 
 ## 2. Single-Purpose Description (CWS Review Form)
 
-> HeyDitto displays Ditto chat (`https://app.heyditto.ai`) in Chrome's native side panel and provides local agent-status indicators (tab group and toolbar badge) plus Take over / Hand back / STOP controls via Native Messaging to Ditto Desktop.
+> HeyDitto provides Ditto chat in Chrome's side panel. When connected to Ditto Desktop, it shows which Ditto Browser tabs the agent is using and lets the user take over, hand back, or stop the session.
 
 ---
 
 ## 3. Permissions Justification (CWS Review Form)
 
-HeyDitto uses three Chrome APIs and has access to one website.
+| Permission                                                        | Why it is required                                                                                                                                   |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sidePanel`                                                       | Opens the packaged HeyDitto chat interface in Chrome's side panel when the user clicks the toolbar icon.                                             |
+| `tabGroups`                                                       | Uses tab identifiers supplied by Ditto Desktop to group agent tabs and display their control state.                                                  |
+| `nativeMessaging`                                                 | Receives agent state and tab identifiers from Ditto Desktop's local host and relays the user's Take over, Hand back, and STOP commands to that host. |
+| `https://app.heyditto.ai/*`                                       | A packaged content script runs on the dedicated email sign-in return page to send the requested link back to the originating Chrome profile.         |
+| `https://api.heyditto.ai/*`                                       | Connects the packaged interface to Ditto's account and chat APIs.                                                                                    |
+| `identitytoolkit.googleapis.com` and `securetoken.googleapis.com` | Verifies the user's Firebase sign-in and refreshes the resulting session.                                                                            |
+| `firebaseinstallations.googleapis.com`                            | Registers the Firebase installation for the packaged renderer.                                                                                       |
 
-| Permission                  | Why it is required                                                                                                                                                                                                                                                                                                             | What it does NOT access                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `sidePanel`                 | Displays Ditto chat (`https://app.heyditto.ai/?surface=chrome-sidepanel`) inside Chrome's native side panel (`sidepanel.html`) and opens the panel when the user clicks the extension icon.                                                                                                                                    | Cannot read or inject scripts into other tabs.                                             |
-| `tabGroups`                 | Groups tabs that Ditto Desktop reports as active agent tabs into a visible `"Ditto"` tab group and updates its color/label when the user takes over, pauses, or stops the agent.                                                                                                                                               | Uses tab IDs to group tabs.                                                                |
-| `nativeMessaging`           | Connects to Ditto Desktop's local Native Messaging host (`ai.omniaura.ditto.companion`) registered by Ditto Desktop for this extension to receive agent control state, active-tab indices, and local metadata such as task labels and the computer identifier and send user-initiated Take over, Hand back, and STOP commands. | Never transmits cookies, webpage DOM/HTML/text, browsing URLs, or credentials.             |
-| `https://app.heyditto.ai/*` | Lets the web app embedded in the side panel use its first-party sign-in session in the same Chrome profile. This lets email sign-in links opened in a regular tab sign the user into the side panel.                                                                                                                           | Access is limited to the Ditto web app origin. Extension scripts use `connect-src 'none'`. |
-
-### Permissions explicitly NOT requested
-
-- **No `debugger`** — core automation runs over Ditto Desktop's `--remote-debugging-pipe` in its isolated profile, never via `chrome.debugger`.
-- The extension requests no `scripting`, `activeTab`, `tabs`, or `cookies` permission. The only host permission is `https://app.heyditto.ai/*`.
-- **No `externally_connectable`** — web origins (including `*.heyditto.ai`) cannot message the extension or access Native Messaging.
-- **Strict extension CSP:** `script-src 'self'; object-src 'self'; frame-src https://app.heyditto.ai; connect-src 'none'`.
+The Chrome Web Store package includes the HTML, JavaScript, styles, and assets for the sidebar and email-link content script. Select **No, I am not using remote code** in the review form. Network requests exchange data with HeyDitto and Firebase.
 
 ---
 
 ## 4. Privacy & Data Usage Disclosure (CWS Privacy Tab)
 
-- **Ditto web app:** The separate `https://app.heyditto.ai` frame handles sign-in, chats, and related usage data under the [Ditto Privacy Policy](https://heyditto.ai/privacy). The frame runs the hosted app in its own origin and has no access to extension APIs or the native host.
-- **Local Native Messaging:** The extension exchanges agent status, task labels, computer identifiers, active-tab indices, and control actions with Ditto Desktop on the same device. The extension's own scripts use `connect-src 'none'`.
-- **Store disclosure:** Describe the hosted sign-in and chat and the local activity metadata. Google's disclosure rules also cover local data handling. See [the Chrome Web Store User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq).
+- **Packaged sidebar:** The renderer handles account details, authentication, conversations, and related usage data under the [Ditto Privacy Policy](https://heyditto.ai/privacy).
+- **Local Native Messaging:** The extension exchanges agent status, task labels, computer identifiers, active-tab indices, and control actions with Ditto Desktop on the same device.
+- **Store disclosure:** Include authentication, chat, usage, and any applicable local activity data in the form. Google's disclosure rules cover local data handling. See [the Chrome Web Store User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq).
 - **Limited Use certification:**
   - Data is not sold to third parties.
   - Data is not used or transferred for purposes unrelated to the item's single purpose.
@@ -92,9 +83,8 @@ HeyDitto uses three Chrome APIs and has access to one website.
    - Upload store graphics (128×128 icon from `extensions/ditto-companion/icons/icon-128.png` + 1280×800 side-panel screenshot).
    - Record the **32-character Chrome Web Store Extension ID** assigned to the item (visible in the dashboard URL immediately after upload, even while in Draft).
 3. **Submit for CWS review** (recommend `Unlisted` first for internal dogfooding, then `Public` when `local_computers` launches).
-4. **Pin the published Extension ID in Ditto Desktop and Hosting CSP (`DITTO-3656`):**
-   - Set `PUBLISHED_COMPANION_EXTENSION_ID` in `desktop/runtime/src/browser-companion-bridge.cjs` to the 32-character CWS ID in a small follow-up PR.
-   - In the same follow-up PR, tighten `Content-Security-Policy: frame-ancestors 'self' chrome-extension:` in `firebase.json`, `firebase.v2.json`, and `public/_headers` to `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>` (keep `X-Frame-Options` absent so Chrome does not block the side-panel iframe).
+4. **Send the item ID for DITTO-3656.**
+   - DITTO-3656 owns the published extension ID default in Ditto Desktop and the remaining hosted app frame allowlist. The packaged extension loads the sidebar from its own Chrome extension origin.
    - Until that PR merges, developers and QA can configure a local unpacked extension ID via the `DITTO_COMPANION_EXTENSION_ID` environment variable or the **Developer / unpacked extension ID** field inside **Settings › On this computer › Local browser**.
 
 ## Automated releases
