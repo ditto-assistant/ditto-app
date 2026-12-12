@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { existsSync, rmSync, writeFileSync } from "node:fs"
 import type { AddressInfo } from "node:net"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { WebSocketServer } from "ws"
 import {
@@ -151,9 +151,11 @@ describe("findInstalledChromiumBrowsers", () => {
 
   it("discovers per-user ~/Applications installs for Vivaldi, Canary, and Chromium on macOS", () => {
     const installed = new Set([
-      "/Users/tester/Applications/Chromium.app/Contents/MacOS/Chromium",
-      "/Users/tester/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
-      "/Users/tester/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+      join("/Users/tester/Applications/Chromium.app/Contents/MacOS/Chromium"),
+      join("/Users/tester/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"),
+      join(
+        "/Users/tester/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
+      ),
     ])
     expect(
       findInstalledChromiumBrowsers({
@@ -162,9 +164,11 @@ describe("findInstalledChromiumBrowsers", () => {
         fileExists: (p) => installed.has(p),
       })
     ).toEqual([
-      "/Users/tester/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
-      "/Users/tester/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-      "/Users/tester/Applications/Chromium.app/Contents/MacOS/Chromium",
+      join("/Users/tester/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"),
+      join(
+        "/Users/tester/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
+      ),
+      join("/Users/tester/Applications/Chromium.app/Contents/MacOS/Chromium"),
     ])
   })
 
@@ -197,14 +201,17 @@ describe("findInstalledChromiumBrowsers", () => {
   })
 
   it("finds installed Chromium browsers on Linux PATH", () => {
-    const installed = new Set(["/usr/bin/google-chrome", "/usr/bin/chromium"])
+    const installed = new Set([
+      join("/usr/bin/google-chrome"),
+      join("/usr/bin/chromium"),
+    ])
     expect(
       findInstalledChromiumBrowsers({
         platform: "linux",
-        env: { PATH: "/usr/local/bin:/usr/bin" },
+        env: { PATH: ["/usr/local/bin", "/usr/bin"].join(delimiter) },
         fileExists: (p) => installed.has(p),
       })
-    ).toEqual(["/usr/bin/google-chrome", "/usr/bin/chromium"])
+    ).toEqual([join("/usr/bin/google-chrome"), join("/usr/bin/chromium")])
   })
 })
 

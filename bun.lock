@@ -183,6 +183,7 @@
     },
   },
   "patchedDependencies": {
+    "app-builder-lib@26.8.1": "patches/app-builder-lib@26.8.1.patch",
     "@solidjs/signals@2.0.0-rc.19": "patches/@solidjs%2Fsignals@2.0.0-rc.19.patch",
     "lucide-solid@0.564.0": "patches/lucide-solid@0.564.0.patch",
     "solid-js@2.0.0-rc.19": "patches/solid-js@2.0.0-rc.19.patch",

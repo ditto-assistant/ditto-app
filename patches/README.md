@@ -178,3 +178,11 @@ for cleanup in both runtime variants. Escape uses an owned document listener
 rather than the keyboard primitive's window listener: consumer handlers can
 stop propagation before a surrounding route's window listener sees the event.
 Remove these hunks once upstream handles deferred refs and Escape ownership.
+
+## Windows installer folder lookup
+
+The app-builder-lib 26.8.1 patch backports [electron-builder #9769](https://github.com/electron-userland/electron-builder/commit/a356198ec7c54c7795659342bff36d9a5162cd93).
+The previous NSIS template could crash during silent installation while
+reading the per-user program folder. Drop this patch when the pinned template
+includes the bounded copy and balanced register restoration. Verify the
+packaged app, silent install, installed app launch and uninstall on Windows.

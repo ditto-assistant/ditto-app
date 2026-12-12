@@ -16,6 +16,42 @@ const {
 const { ChannelRuntime } = require("../channel-host.cjs")
 const { startChannelAgent } = require("../src/channel-agent.cjs")
 
+function removeTree(dir) {
+  fs.rmSync(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 50,
+  })
+}
+
+// node:test runs after hooks in registration order. A directory delete
+// registered before its owner closes still sees the SQLite file locked on
+// Windows. Record cleanups as resources are created and run them in reverse
+// so every handle closes before its directory is removed.
+function deferCleanup(t) {
+  const steps = []
+  t.after(async () => {
+    const errors = []
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      try {
+        await steps[i]()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length > 0) throw new AggregateError(errors, "cleanup failed")
+  })
+  return {
+    close(fn) {
+      steps.push(fn)
+    },
+    dir(directory) {
+      steps.push(() => removeTree(directory))
+    },
+  }
+}
+
 function encodeVarint(value) {
   const bytes = []
   let v = value
@@ -340,7 +376,7 @@ test("snappyDecompress and decodeIdbValueWrapper decode Snappy+Blink+V8 payloads
 
 test("LocalSlackReader resolves active WAL blob, ignores stale blobs, formats mrkdwn/BlockKit/attachments, and links local downloads", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-"))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  t.after(() => removeTree(root))
   const { slackDir, downloadFile } = createSyntheticSlackFixture(root)
 
   const manifest = readSlackIndexedDbManifest(
@@ -407,7 +443,33 @@ test("LocalSlackReader resolves active WAL blob, ignores stale blobs, formats mr
   assert.equal(downloadedFiles[0].downloadedOnDisk, true)
 })
 
-test("LocalSlackReader reports macOS permission_denied cleanly when directory is unreadable", (t) => {
+test("Windows Slack permission denial does not mention macOS", (t) => {
+  if (process.platform === "win32" || (typeof process.getuid === "function" && process.getuid() === 0)) {
+    return
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-win-deny-"))
+  const slackDir = path.join(root, "Slack")
+  fs.mkdirSync(slackDir, { mode: 0o000 })
+  t.after(() => {
+    try {
+      fs.chmodSync(slackDir, 0o700)
+    } catch {
+      // Ignore cleanup errors.
+    }
+    removeTree(root)
+  })
+  const reader = new LocalSlackReader({
+    platform: "win32",
+    homeDir: root,
+    env: { APPDATA: root },
+  })
+  const probe = reader.probeLocation()
+  assert.equal(probe.state, "permission_denied")
+  assert.match(probe.detail, /Windows/)
+  assert.doesNotMatch(probe.detail, /macOS|Full Disk Access/i)
+})
+
+test("LocalSlackReader reports macOS permission_denied cleanly when directory is unreadable", { skip: process.platform === "win32" }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-perm-"))
   const lockedDir = path.join(root, "Slack")
   fs.mkdirSync(lockedDir, { mode: 0o000 })
@@ -417,7 +479,7 @@ test("LocalSlackReader reports macOS permission_denied cleanly when directory is
     } catch {
       // Ignore cleanup errors.
     }
-    fs.rmSync(root, { recursive: true, force: true })
+    removeTree(root)
   })
 
   // Running as root ignores chmod 000; skip only when UID === 0.
@@ -432,8 +494,9 @@ test("LocalSlackReader reports macOS permission_denied cleanly when directory is
 })
 
 test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sends", async (t) => {
+  const cleanup = deferCleanup(t)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-host-"))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  cleanup.dir(root)
   const { slackDir } = createSyntheticSlackFixture(root)
 
   const runtime = new ChannelRuntime({
@@ -441,7 +504,7 @@ test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sen
     binaryDir: path.join(root, "bin"),
     slackDataDirs: [slackDir],
   })
-  t.after(async () => runtime.close())
+  cleanup.close(() => runtime.close())
 
   const status = await runtime.call("status", "slack")
   assert.equal(status.connected, true)
@@ -466,7 +529,7 @@ test("ChannelRuntime + channel-agent expose read-only local Slack and refuse sen
     channelRuntime: runtime,
     services: ["slack"],
   })
-  t.after(() => bridge.close())
+  cleanup.close(() => bridge.close())
 
   const callBridge = async (body) => {
     const res = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
@@ -501,7 +564,7 @@ test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest s
   assert.throws(() => snappyDecompress(Buffer.from([0x80, 0x80, 0x80, 0x20, 0x00, 0x41])))
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-hardened-"))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  t.after(() => removeTree(root))
   const { slackDir } = createSyntheticSlackFixture(root)
 
   // Multi-byte KeyPrefix (dbId=300, storeId=260) + newer blob for same workspace T0DEMO0001.
@@ -565,8 +628,9 @@ test("LocalSlackReader hardens Snappy bounds, multi-byte IDB KeyPrefix, newest s
 
 test("Slack channel-agent strips localPath while preserving attachment metadata and sizes, and packets confine Slack downloads to explicit/default approved roots", async (t) => {
   const { createKnowledgePacket } = require("../src/packets.cjs")
+  const cleanup = deferCleanup(t)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-pkt-"))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  cleanup.dir(root)
   const customDownloadDir = path.join(root, "custom-slack-saves")
   const { slackDir } = createSyntheticSlackFixture(root, { downloadDir: customDownloadDir })
 
@@ -577,10 +641,10 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
     slackDataDirs: [slackDir],
     slackDownloadDirs: [customDownloadDir],
   })
-  t.after(async () => runtime.close())
+  cleanup.close(() => runtime.close())
 
   const bridge = await startChannelAgent({ channelRuntime: runtime, services: ["slack"] })
-  t.after(() => bridge.close())
+  cleanup.close(() => bridge.close())
 
   const callBridge = async (body) => {
     const res = await fetch(`http://127.0.0.1:${bridge.port}/channel`, {
@@ -625,14 +689,14 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
 
   // Sibling Downloads/ next to a custom Slack data dir is NOT implicitly approved.
   const siblingRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-sibling-"))
-  t.after(() => fs.rmSync(siblingRoot, { recursive: true, force: true }))
+  cleanup.dir(siblingRoot)
   const { slackDir: siblingSlackDir } = createSyntheticSlackFixture(siblingRoot)
   const unconfiguredRuntime = new ChannelRuntime({
     home: path.join(siblingRoot, "state"),
     binaryDir: path.join(siblingRoot, "bin"),
     slackDataDirs: [siblingSlackDir],
   })
-  t.after(async () => unconfiguredRuntime.close())
+  cleanup.close(() => unconfiguredRuntime.close())
   const siblingPacket = await unconfiguredRuntime.call("packet", "slack", "C0ENG00001", "T0DEMO0001")
   const siblingManifest = JSON.parse(
     fs.readFileSync(path.join(siblingPacket.folder, "manifest.json"), "utf8")
@@ -643,7 +707,7 @@ test("Slack channel-agent strips localPath while preserving attachment metadata 
   // Default App Store Slack candidate approves its container Data/Downloads directory
   // while still rejecting arbitrary outside files.
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-slack-appstore-"))
-  t.after(() => fs.rmSync(fakeHome, { recursive: true, force: true }))
+  cleanup.dir(fakeHome)
   const appStoreDownloads = path.join(
     fakeHome,
     "Library",

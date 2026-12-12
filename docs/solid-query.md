@@ -194,4 +194,3 @@ prevents suspension, and it masks `isError`. Use only when empty-on-error is
 intentional (e.g. a badge); omit it on content surfaces that need error UI.
 Read optional collection/entity data via `queryData(query) ?? []` or
 `queryData(query)?.name`, respectively, whether or not a fallback is configured.
-
