@@ -50,6 +50,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DittoNativeHttpStreamPlugin.class);
         registerPlugin(DittoAppSettingsPlugin.class);
+        registerPlugin(DittoInstallReferrerPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
         // DittoMobileEgressPlugin is intentionally not registered: the Android

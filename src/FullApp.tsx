@@ -41,6 +41,7 @@ import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { useAuth } from "@/hooks/useAuth"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { isDesktopApp } from "@/lib/platform"
+import PlayInstallReferrerConsent from "@/components/PlayInstallReferrerConsent"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
@@ -802,6 +803,7 @@ const FullApp = () => {
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
                               <WakeWordController />
+                              <PlayInstallReferrerConsent />
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
