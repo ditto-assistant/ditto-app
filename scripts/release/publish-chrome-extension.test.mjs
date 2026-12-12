@@ -12,6 +12,33 @@ process.argv = ["node", "fixture", fileURLToPath(import.meta.url), version]
 process.env.CHROME_WEB_STORE_PUBLISHER_ID = "fixture"
 process.env.CHROME_WEB_STORE_ACCESS_TOKEN = "fixture"
 
+test("the first Unlisted review only reads store status", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(url.endsWith(":fetchStatus"))
+    assert.equal(options.method ?? "GET", "GET")
+    return Response.json({
+      itemId,
+      submittedItemRevisionStatus: {
+        state: "PENDING_REVIEW",
+        distributionChannels: [{ crxVersion: "3.323.0" }],
+      },
+    })
+  })
+  await import("./publish-chrome-extension.mjs?first-review")
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test("a draft still requires the first dashboard submission", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ itemId })
+  )
+  await assert.rejects(
+    import("./publish-chrome-extension.mjs?draft"),
+    /first Unlisted release/
+  )
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
 test("an approved staged release stays on hold", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () =>
     Response.json({
