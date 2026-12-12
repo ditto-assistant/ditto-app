@@ -515,6 +515,10 @@ describe("ContextMenuProvider", () => {
       expect(
         armedItem.querySelector(".ditto-context-menu__confirm-check")
       ).not.toBeNull()
+      // Live status region stays outside role="menu" (valid ARIA children) and announces the prompt.
+      const statusEl = screen.getByTestId("ditto-context-menu-status")
+      expect(menuEl.contains(statusEl)).toBe(false)
+      expect(statusEl).toHaveTextContent("Confirm delete?")
 
       // First Escape disarms without closing the menu; second Escape closes.
       fireEvent.keyDown(menuEl, { key: "Escape" })
@@ -523,6 +527,7 @@ describe("ContextMenuProvider", () => {
       expect(
         screen.getByRole("menuitem", { name: "Delete" })
       ).not.toHaveAttribute("data-confirming")
+      expect(statusEl).toHaveTextContent("")
 
       // Timeout automatically disarms after 3000ms.
       fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))

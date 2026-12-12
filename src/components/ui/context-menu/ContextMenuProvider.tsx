@@ -914,13 +914,18 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                   )
                 }}
               </For>
-              <span class="sr-only" role="status" aria-live="polite">
-                {armedAnnouncement()}
-              </span>
             </div>
           </Portal>
         )}
       </Show>
+      <span
+        class="sr-only"
+        role="status"
+        aria-live="polite"
+        data-testid="ditto-context-menu-status"
+      >
+        {armedAnnouncement()}
+      </span>
     </ContextMenuContext>
   )
 }

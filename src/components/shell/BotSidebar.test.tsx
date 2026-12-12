@@ -2083,12 +2083,18 @@ describe("BotSidebar", () => {
       expect(mocks.removeSection).not.toHaveBeenCalled()
       expect(removeBtn).toHaveAttribute("data-confirming", "true")
       expect(removeBtn).toHaveAccessibleName("Confirm delete section Work")
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        /Confirm delete section Work/
+      )
 
       // Disarms automatically after 3 seconds.
       vi.advanceTimersByTime(3_000)
       flush()
       expect(removeBtn).not.toHaveAttribute("data-confirming")
       expect(removeBtn).toHaveAccessibleName("Delete section Work")
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        ""
+      )
 
       // Two clicks within the window delete the section directly.
       fireEvent.click(removeBtn)

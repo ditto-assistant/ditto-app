@@ -515,6 +515,19 @@ export default function BotSidebar(props: {
   const sectionDeleteConfirm = useInlineActionConfirm(
     () => kgID() || "personal"
   )
+  const armedSectionDeleteLabel = createMemo(() => {
+    for (const section of sections.sections()) {
+      if (sectionDeleteConfirm.isArmed(section.id)) {
+        return t(
+          msg(
+            "Confirm delete section {{name}}. Press again to delete, or press Escape to cancel."
+          ),
+          { name: section.name }
+        )
+      }
+    }
+    return ""
+  })
   let autoRequests = 0
   let lastLoaded = 0
   let lastKgID: string | undefined
@@ -1641,6 +1654,14 @@ export default function BotSidebar(props: {
           </Show>
         </Match>
       </Switch>
+      <span
+        class="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="bot-section-delete-status"
+      >
+        {armedSectionDeleteLabel()}
+      </span>
     </div>
   )
 }
