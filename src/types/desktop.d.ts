@@ -435,7 +435,19 @@ export interface DesktopSessionStartHarness {
 }
 
 /** The machine inventory the bundled heyditto reports (HostInventory v1). */
+export interface DesktopFleetGrant {
+  orgId: string
+  workflowId: string
+  projectPath: string
+}
+
 export interface DesktopSessionStartInventory {
+  fleet?: {
+    orgId: string
+    workflowId: string
+    project: string
+    quotaRemainingPercent: number
+  }
   version: 1
   collectedAt: string
   heyditto: { version: string; source: "cli" | "desktop" }
@@ -466,6 +478,7 @@ export interface DesktopSessionStartSession {
 }
 
 export interface DesktopSessionStartStatus {
+  fleetGrant?: DesktopFleetGrant | null
   /** This account turned it on for this computer. */
   enabled: boolean
   /** The most permissive mode Ditto may start sessions with here. */
@@ -485,6 +498,10 @@ export type DesktopSessionStartReply<T> =
   | { ok: false; code: string }
 
 export interface DittoDesktopSessionStartAPI {
+  setFleetGrant?(
+    uid: string,
+    grant: DesktopFleetGrant | null
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
   status(
     uid: string
   ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>

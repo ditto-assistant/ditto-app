@@ -12,7 +12,7 @@
  * - `desktop:session-start` IPC for the trusted app renderer, and a
  *   `desktop:session-start-event` push when anything it shows changed.
  */
-import { BrowserWindow, ipcMain } from "electron"
+import { BrowserWindow, dialog, ipcMain } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import {
@@ -25,8 +25,9 @@ import {
   writeFileSync,
 } from "node:fs"
 import { hostname } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
 import type {
+  DesktopFleetGrant,
   DesktopSessionStartInventory,
   DesktopSessionStartPermissionMode,
   DesktopSessionStartSession,
@@ -72,6 +73,7 @@ export interface SessionStartHostLike {
 export type SessionStartHostConstructor = new (options: {
   isEnabled: () => boolean
   projects: () => string[]
+  fleetGrant: () => DesktopFleetGrant | null
   permissionCap: () => DesktopSessionStartPermissionMode
   stateFile: string
   log: (message: string, error?: unknown) => void
@@ -84,6 +86,7 @@ interface SessionStartSettingsState {
   readonly v: 1
   /** One-way hashes of the accounts that turned session starts on. */
   readonly accounts: readonly string[]
+  readonly fleet?: Readonly<Record<string, DesktopFleetGrant>>
   /**
    * The most permissive mode each account lets Ditto start sessions with.
    * Absent: "default" (sessions ask before acting).
@@ -102,6 +105,26 @@ function isPermissionMode(
   )
 }
 
+function parseGrant(value: unknown): DesktopFleetGrant | null {
+  if (!value || typeof value !== "object") return null
+  const { orgId, workflowId, projectPath } = value as Partial<DesktopFleetGrant>
+  if (
+    typeof orgId !== "string" ||
+    !UUID.test(orgId) ||
+    typeof workflowId !== "string" ||
+    !UUID.test(workflowId) ||
+    typeof projectPath !== "string" ||
+    !isAbsolute(projectPath) ||
+    /[\r\n]/.test(projectPath)
+  )
+    return null
+  return {
+    orgId: orgId.toLowerCase(),
+    workflowId: workflowId.toLowerCase(),
+    projectPath,
+  }
+}
+
 function parseSettings(value: unknown): SessionStartSettingsState | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
@@ -116,7 +139,13 @@ function parseSettings(value: unknown): SessionStartSettingsState | null {
     for (const [hash, mode] of Object.entries(record.modes))
       if (kept.includes(hash) && isPermissionMode(mode) && mode !== "default")
         modes[hash] = mode
-  return { v: 1, accounts: kept, modes }
+  const fleet: Record<string, DesktopFleetGrant> = {}
+  if (record.fleet && typeof record.fleet === "object")
+    for (const [hash, raw] of Object.entries(record.fleet)) {
+      const grant = parseGrant(raw)
+      if (kept.includes(hash) && grant) fleet[hash] = grant
+    }
+  return { v: 1, accounts: kept, modes, fleet }
 }
 
 /** Per-account opt-in, default off. Unreadable state reads as off. */
@@ -163,7 +192,12 @@ export class SessionStartSettings {
         ([entry]) => accounts.includes(entry) && (enabled || entry !== hash)
       )
     )
-    const next: SessionStartSettingsState = { v: 1, accounts, modes }
+    const fleet = Object.fromEntries(
+      Object.entries(this.read().fleet ?? {}).filter(([entry]) =>
+        accounts.includes(entry)
+      )
+    )
+    const next: SessionStartSettingsState = { v: 1, accounts, modes, fleet }
     this.write(next)
     this.cached = next
     return enabled
@@ -194,6 +228,22 @@ export class SessionStartSettings {
     this.write(next)
     this.cached = next
     return mode
+  }
+
+  fleetGrant(uid: string | null): DesktopFleetGrant | null {
+    if (!uid || !this.isEnabled(uid)) return null
+    return this.read().fleet?.[hashDesktopAccountUid(uid)] ?? null
+  }
+
+  setFleetGrant(uid: string, grant: DesktopFleetGrant | null) {
+    if (!this.isEnabled(uid)) throw new Error("Enable coding sessions first.")
+    const hash = hashDesktopAccountUid(uid)
+    const fleet = { ...this.read().fleet }
+    if (grant) fleet[hash] = grant
+    else delete fleet[hash]
+    const next = { ...this.read(), fleet }
+    this.write(next)
+    this.cached = next
   }
 
   private write(state: SessionStartSettingsState): void {
@@ -333,6 +383,7 @@ export function registerSessionStart(
             return []
           }
         },
+        fleetGrant: () => getSettings().fleetGrant(options.activeUid()),
         permissionCap: () => {
           try {
             return getSettings().permissionMode(options.activeUid())
@@ -363,11 +414,14 @@ export function registerSessionStart(
   // Another account never sees the host's sessions, projects or inventory.
   const status = (uid: string) => {
     if (!mine(uid)) return toSessionStartView(null, false)
-    return toSessionStartView(
-      host ? host.status() : null,
-      true,
-      getSettings().permissionMode(uid)
-    )
+    return {
+      ...toSessionStartView(
+        host ? host.status() : null,
+        true,
+        getSettings().permissionMode(uid)
+      ),
+      fleetGrant: getSettings().fleetGrant(uid),
+    }
   }
 
   const perform = async (method: unknown, args: unknown[]): Promise<Reply> => {
@@ -396,6 +450,42 @@ export function registerSessionStart(
         const [uid] = args
         if (!isAccountId(uid)) return invalid
         if (mine(uid)) await getHost().refresh({ force: true })
+        return { ok: true, value: status(uid) }
+      }
+      case "set-fleet-grant": {
+        const [uid, raw] = args
+        if (!isAccountId(uid)) return invalid
+        if (!mine(uid)) return { ok: false, code: "account-mismatch" }
+        const grant = parseGrant(raw)
+        if (raw !== null && !grant) return invalid
+        if (grant) {
+          const matches = () =>
+            getHost()
+              .status()
+              .inventory?.projects.some(
+                (p) => p.git && p.path === grant.projectPath
+              )
+          if (!matches()) return invalid
+          const answer = await dialog.showMessageBox({
+            type: "warning",
+            buttons: ["Cancel", "Allow workflow"],
+            defaultId: 0,
+            cancelId: 0,
+            message:
+              "Allow this organization workflow to start Codex on this computer?",
+            detail: [
+              "Organization " + grant.orgId,
+              "Workflow " + grant.workflowId,
+              "Project " + grant.projectPath,
+              "Anyone who can edit this workflow could submit code tasks. Tasks run as you with your local CLIProxy subscription. Ditto receives capacity and remaining quota. Worktrees do not isolate your files.",
+            ].join("\n\n"),
+          })
+          if (answer.response !== 1 || !mine(uid) || !matches())
+            return { ok: false, code: "cancelled" }
+        }
+        getSettings().setFleetGrant(uid, grant)
+        await getHost().settingsChanged()
+        broadcast()
         return { ok: true, value: status(uid) }
       }
       case "set-permission-mode": {

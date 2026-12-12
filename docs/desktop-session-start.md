@@ -184,3 +184,29 @@ Tests: `desktop/runtime/tests/session-start.node-test.cjs` (with
 `fixtures/fake-heyditto.cjs`), `desktop/runtime/tests/devices.node-test.cjs`,
 `desktop/sessionStart.test.ts`, `DesktopSessionStart.test.tsx` and
 `scripts/tests/desktop-heyditto-cli.test.mjs`.
+
+## Organization workflow access
+
+Every device starts with fleet access off. Enable personal coding sessions
+first. In **Settings → Local computer → Organization workflow access**, enter
+the organization's UUID and workflow UUID, choose a Git project and select
+**Review access**. The native Desktop confirmation displays both IDs and the
+absolute project path. Only approve workflows whose editors you trust.
+
+Each local account has one grant per device. This lets the selected workflow
+start Codex with the person's CLIProxy subscription. The session uses the
+default permission mode even if personal sessions allow more. It must use a
+new worktree with no workflow-supplied endpoint or model. A worktree does
+not isolate the user's files.
+
+Configure a dedicated subscription-only CLIProxy v8 instance and follow the
+[CLI fleet instructions](https://github.com/ditto-assistant/ditto-cli/blob/main/docs/remote-session-start.md#volunteer-a-machine-for-one-organization-workflow)
+for the private local quota settings file. The bundled CLI uses recent
+observations from the loopback proxy. The machine shares its remaining quota
+percentage and available CPU and memory with Ditto. Authentication data
+stays local. If the settings file is missing or no recent observation exists,
+the host stays out of rotation.
+
+**Revoke workflow access** blocks new fleet sessions. Use **Stop** to end
+running sessions. Turning off personal coding sessions also removes this
+account's grant. Repeat enrollment separately on each machine.

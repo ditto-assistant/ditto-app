@@ -24,6 +24,7 @@ function setup(
   const host = new SessionStartHost({
     isEnabled: () => state.enabled,
     projects: () => state.projects,
+    fleetGrant: () => state.grant ?? null,
     permissionCap: () => state.cap,
     ...(stateFile ? { stateFile: stateFile(root) } : {}),
     execPath: process.execPath,
@@ -594,4 +595,27 @@ test("a failed Windows SIGTERM cancels the SIGKILL escalation", async (t) => {
   for (const callback of pending.values()) callback();
   assert.deepEqual(calls, [["/pid", "4242", "/T"]]);
   assert.equal(host.status().sessions[0].status, "running");
+});
+
+test("fleet starts respect device consent and forward a distinct frame to the bundled CLI", async (t) => {
+  const { host, attachment, state, projectDir, calls } = setup(t);
+  host.attach(attachment, {});
+  await host.refresh({ force: true });
+  const fleet = { orgId: randomUUID(), workflowId: randomUUID() };
+  const request = (extra = {}) =>
+    frame({ type: "session.fleet.start", harness: "codex", inference: "cliproxy", worktree: true, fleet, ...extra });
+  assert.equal((await host.start(request())).ok, false);
+  state.grant = { ...fleet, projectPath: projectDir };
+  await host.settingsChanged();
+  for (const change of [{ worktree: false }, { permissionMode: "bypass" }, { fleet: undefined },
+    { inference: "router" }, { fleet: { ...fleet, orgId: randomUUID() } }, { project: "another" }]) {
+    assert.equal((await host.start(request(change))).ok, false);
+  }
+  assert.equal((await host.start(request())).ok, true);
+  const launched = calls().filter(c => c.command === "host start");
+  assert.equal(launched.length, 1);
+  assert.equal(launched[0].frame.type, "session.fleet.start");
+  assert.deepEqual(launched[0].frame.fleet, fleet);
+  state.grant = null;
+  assert.equal((await host.start(request())).ok, false);
 });

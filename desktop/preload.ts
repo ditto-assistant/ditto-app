@@ -384,6 +384,13 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   // "Let Ditto start coding sessions on this computer". Channel names repeat
   // sessionStart.ts: preload must not import main code.
   sessionStart: {
+    setFleetGrant: (uid: string, grant: unknown) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-fleet-grant",
+        uid,
+        grant
+      ),
     status: (uid: string) =>
       ipcRenderer.invoke("desktop:session-start", "status", uid),
     setEnabled: (uid: string, enabled: boolean) =>
