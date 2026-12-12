@@ -1285,6 +1285,13 @@ export default function BotSidebar(props: {
                           {...sectionDeleteConfirm.props(group().id, () => {
                             const sidebar =
                               document.activeElement?.closest(".bot-sidebar")
+                            const section =
+                              document.activeElement?.closest(
+                                ".bot-heading"
+                              )?.parentElement
+                            const nextSection = section?.nextElementSibling
+                            const previousSection =
+                              section?.previousElementSibling
                             void Promise.resolve(
                               sections.remove(group().id)
                             ).finally(() => {
@@ -1297,11 +1304,19 @@ export default function BotSidebar(props: {
                                 ) {
                                   return
                                 }
-                                sidebar
-                                  .querySelector<HTMLButtonElement>(
-                                    ".bot-heading button:not(.bot-section-remove), .bot-row__main"
+                                const headingButton =
+                                  ".bot-heading button:not(.bot-section-remove)"
+                                const target =
+                                  nextSection?.querySelector<HTMLButtonElement>(
+                                    headingButton
+                                  ) ??
+                                  previousSection?.querySelector<HTMLButtonElement>(
+                                    headingButton
+                                  ) ??
+                                  sidebar.querySelector<HTMLButtonElement>(
+                                    `${headingButton}, .bot-row__main`
                                   )
-                                  ?.focus({ preventScroll: true })
+                                target?.focus({ preventScroll: true })
                               })
                             })
                           })}

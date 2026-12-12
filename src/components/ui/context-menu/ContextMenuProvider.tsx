@@ -185,17 +185,25 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   let openSeq = 0
   let reclampFrame: number | undefined
   let armedTimer: ReturnType<typeof setTimeout> | undefined
+  let confirmingPressKey: string | null = null
+  let pendingExpiredArmKey: string | null = null
 
-  const clearArmed = () => {
+  const clearArmed = (options?: { reclamp?: boolean }) => {
+    const hadArmed = armedKey() !== null
     if (armedTimer !== undefined) {
       clearTimeout(armedTimer)
       armedTimer = undefined
     }
+    confirmingPressKey = null
+    pendingExpiredArmKey = null
     setArmedKey(null)
     setArmedAnnouncement("")
+    if (hadArmed && options?.reclamp !== false && menu()) {
+      scheduleReclamp()
+    }
   }
 
-  onCleanup(clearArmed)
+  onCleanup(() => clearArmed({ reclamp: false }))
 
   const resolveConfirmConfig = (
     entry: ContextMenuItemEntry
@@ -284,7 +292,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   const close = (options?: { restoreFocus?: boolean }) => {
     const current = menu()
     if (!current) return
-    clearArmed()
+    clearArmed({ reclamp: false })
     if (reclampFrame !== undefined) {
       cancelAnimationFrame(reclampFrame)
       reclampFrame = undefined
@@ -315,7 +323,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         : document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null
-    clearArmed()
+    clearArmed({ reclamp: false })
     setPosition(point)
     setActiveKey(null)
     setExpandedSubmenus(EMPTY_SUBMENU_SET)
@@ -400,21 +408,25 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     if (entry.disabled) return
     const confirmConfig = resolveConfirmConfig(entry)
     if (confirmConfig && armedKey() !== key) {
-      clearArmed()
+      clearArmed({ reclamp: false })
       setArmedKey(key)
       setActiveKey(key)
       setArmedAnnouncement(confirmConfig.label)
       armedTimer = setTimeout(() => {
         armedTimer = undefined
-        if (armedKey() === key) {
-          setArmedKey(null)
-          setArmedAnnouncement("")
+        if (armedKey() !== key) return
+        // If a pointer press is already down on this armed item, let the
+        // in-progress click confirm instead of disarming mid-click.
+        if (confirmingPressKey === key) {
+          pendingExpiredArmKey = key
+          return
         }
+        clearArmed()
       }, confirmConfig.timeoutMs)
       scheduleReclamp()
       return
     }
-    clearArmed()
+    clearArmed({ reclamp: false })
     close({ restoreFocus: true })
     try {
       void Promise.resolve(entry.onSelect()).catch((error) => {
@@ -469,11 +481,14 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
 
       const onPointerDown = (event: PointerEvent) => {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
-          if (armedKey() !== null) {
+          const currentArmed = armedKey()
+          if (currentArmed !== null) {
             const armedEl = menuRef.querySelector<HTMLElement>(
               '[data-confirming="true"]'
             )
-            if (!armedEl || !armedEl.contains(event.target)) {
+            if (armedEl && armedEl.contains(event.target)) {
+              confirmingPressKey = currentArmed
+            } else {
               clearArmed()
             }
           }
@@ -489,6 +504,31 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           return
         }
         close({ restoreFocus: true })
+      }
+
+      const onPointerRelease = (event: PointerEvent) => {
+        const pressedKey = confirmingPressKey
+        if (pressedKey === null) return
+        confirmingPressKey = null
+        if (pendingExpiredArmKey !== pressedKey) return
+        const armedEl = menuRef?.querySelector<HTMLElement>(
+          '[data-confirming="true"]'
+        )
+        const releasedOnArmed =
+          event.type === "pointerup" &&
+          event.target instanceof Node &&
+          !!armedEl?.contains(event.target)
+        if (!releasedOnArmed) {
+          clearArmed()
+        } else {
+          // If the browser does not follow pointerup with click, disarm on
+          // the next tick once any synchronous click has run.
+          queueMicrotask(() => {
+            if (pendingExpiredArmKey === pressedKey) {
+              clearArmed()
+            }
+          })
+        }
       }
 
       const onWindowContextMenu = (event: MouseEvent) => {
@@ -510,6 +550,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       const onWindowBlur = () => close()
 
       window.addEventListener("pointerdown", onPointerDown, true)
+      window.addEventListener("pointerup", onPointerRelease, true)
+      window.addEventListener("pointercancel", onPointerRelease, true)
       window.addEventListener("contextmenu", onWindowContextMenu, true)
       window.addEventListener("scroll", onWindowScroll, true)
       window.addEventListener("resize", onWindowResize)
@@ -518,6 +560,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       return () => {
         cancelAnimationFrame(frame)
         window.removeEventListener("pointerdown", onPointerDown, true)
+        window.removeEventListener("pointerup", onPointerRelease, true)
+        window.removeEventListener("pointercancel", onPointerRelease, true)
         window.removeEventListener("contextmenu", onWindowContextMenu, true)
         window.removeEventListener("scroll", onWindowScroll, true)
         window.removeEventListener("resize", onWindowResize)
@@ -715,10 +759,16 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           isNested && "ditto-context-menu__item--nested"
         )}
         onPointerEnter={() => {
-          if (!entry.disabled && activeKey() !== key) setActiveKey(key)
+          if (!entry.disabled) {
+            if (armedKey() !== null && armedKey() !== key) clearArmed()
+            if (activeKey() !== key) setActiveKey(key)
+          }
         }}
         onPointerMove={() => {
-          if (!entry.disabled && activeKey() !== key) setActiveKey(key)
+          if (!entry.disabled) {
+            if (armedKey() !== null && armedKey() !== key) clearArmed()
+            if (activeKey() !== key) setActiveKey(key)
+          }
         }}
         onClick={(event) => {
           event.preventDefault()

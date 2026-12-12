@@ -568,6 +568,37 @@ describe("ContextMenuProvider", () => {
       flush()
       expect(onCopy).toHaveBeenCalledTimes(1)
       expect(onDelete).toHaveBeenCalledTimes(1)
+
+      // Hovering another enabled item disarms the armed item.
+      fireEvent.contextMenu(trigger, { clientX: 80, clientY: 90 })
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toHaveAttribute("data-confirming", "true")
+      fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Copy" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+
+      // A pointer press started before timeout expiry still confirms if
+      // the timeout ticks before pointerup/click completes.
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      const armedForHold = screen.getByRole("menuitem", {
+        name: "Confirm delete?",
+      })
+      fireEvent.pointerDown(armedForHold)
+      vi.advanceTimersByTime(3_500)
+      flush()
+      expect(armedForHold).toHaveAttribute("data-confirming", "true")
+      fireEvent.pointerUp(armedForHold)
+      fireEvent.click(armedForHold)
+      flush()
+      expect(onDelete).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

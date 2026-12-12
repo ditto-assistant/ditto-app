@@ -69,6 +69,8 @@ function buildChatDeepLink(threadId: string | null): string {
   return `${origin}${path}`
 }
 
+const archivingThreadIds = new Set<string>()
+
 /**
  * Shared right-click context menu builders for sidebar surfaces:
  * - Launcher / Apps hub ("Mark all apps read", "Mark everything read", quick links)
@@ -99,7 +101,6 @@ export function useSidebarContextMenus() {
 
   let editRequest: AbortController | undefined
   let disposed = false
-  const archivingThreadIds = new Set<string>()
 
   const cancelEditAgent = () => {
     editRequest?.abort()

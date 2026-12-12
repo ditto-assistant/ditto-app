@@ -926,4 +926,85 @@ describe("useSidebarContextMenus", () => {
       )
     )
   })
+
+  it("shares the in-flight chat archive guard across separate menu hook instances", async () => {
+    let resolveArchive!: () => void
+    updateThread.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveArchive = resolve
+        })
+    )
+    const queryClient = new QueryClient()
+    const archivableChat: Session = {
+      ...sampleConnectorSession,
+      id: "chat-shared-guard",
+      type: "chat",
+      threadKind: "normal",
+      title: "Shared guard chat",
+      metadata: {},
+    }
+
+    function DualInstanceHarness() {
+      const firstMenus = useSidebarContextMenus()
+      const secondMenus = useSidebarContextMenus()
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="first-menu-btn"
+            onContextMenu={(e) =>
+              firstMenus.openThreadContextMenu(e, archivableChat)
+            }
+          >
+            First
+          </button>
+          <button
+            type="button"
+            data-testid="second-menu-btn"
+            onContextMenu={(e) =>
+              secondMenus.openThreadContextMenu(e, archivableChat)
+            }
+          >
+            Second
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <DualInstanceHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.contextMenu(screen.getByTestId("first-menu-btn"), {
+      clientX: 40,
+      clientY: 160,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }))
+    flush()
+    expect(updateThread).toHaveBeenCalledTimes(1)
+
+    fireEvent.contextMenu(screen.getByTestId("second-menu-btn"), {
+      clientX: 40,
+      clientY: 200,
+    })
+    flush()
+    const secondArchive = screen.getByRole("menuitem", { name: "Archive" })
+    expect(secondArchive).toBeDisabled()
+    fireEvent.click(secondArchive)
+    flush()
+    expect(updateThread).toHaveBeenCalledTimes(1)
+
+    resolveArchive()
+    await Promise.resolve()
+    await Promise.resolve()
+  })
 })
