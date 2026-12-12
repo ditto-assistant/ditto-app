@@ -47,12 +47,18 @@ export function clearPendingAgentThread() {
  * Not a server thread id: these drafts live in the local mirror only. A Main
  * draft (Home) sends into Main and keeps sharing Main's draft.
  */
+export const NEW_THREAD_DRAFT_PREFIX = "__new_thread__:"
+
 export const newThreadDraftAgentID = (
   pending: PendingAgentThread | null = pendingAgentThread()
 ): string | null =>
   pending && !pending.main && !pending.continueMain
-    ? `__new_thread__:${pending.agentId}`
+    ? `${NEW_THREAD_DRAFT_PREFIX}${pending.agentId}`
     : null
+
+export const isNewThreadDraftAgentID = (
+  id: string | null | undefined
+): boolean => typeof id === "string" && id.startsWith(NEW_THREAD_DRAFT_PREFIX)
 
 /**
  * Personal Main's feed has settled with no pairs. ConversationProvider already

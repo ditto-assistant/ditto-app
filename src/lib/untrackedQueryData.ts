@@ -141,3 +141,72 @@ export function useQueryCacheRevision(
   })
   return revision
 }
+
+/**
+ * Wraps a Solid Query result so `.data` reads synchronously from the
+ * QueryClient cache instead of Solid Query's suspense-backed data projection.
+ *
+ * In solid-query v6, `.data` (and `queryData(query)`) yields a pending
+ * projection during any background refetch, mount-time revalidation, or poll.
+ * Under Solid 2, a `<Switch>`, `<Show>`, or `<Loading>` transition that reads
+ * such a query (for example returning from Settings > Apps or revealing loaded
+ * messages from `<ConversationSkeleton />`) stays frozen on the skeleton until
+ * that unrelated connector or metadata fetch settles.
+ *
+ * Reading the cache keyed by `queryKey()` with `dataUpdatedAt` and
+ * `useQueryCacheRevision` preserves reactive updates (including same-ms
+ * writes, key switches, and cache removals) while never throwing
+ * `NotReadyError` or blocking chats when a connector is slow, pending,
+ * polling, or errored.
+ */
+export function withCachedQueryData<
+  TData,
+  TQuery extends {
+    readonly data: TData | undefined
+    readonly dataUpdatedAt: number
+    readonly isPlaceholderData: boolean
+    readonly isPending: boolean
+    readonly fetchStatus: string
+  },
+>(
+  query: TQuery,
+  queryKey: Accessor<QueryKey>,
+  options?: {
+    placeholderData?: Accessor<TData | undefined>
+  }
+): TQuery {
+  const queryClient = useQueryClient()
+  // Store the latest resolved key in a plain variable so QueryCache listeners
+  // (which can fire synchronously inside Solid 2 effect callbacks) never invoke
+  // reactive prop getters without an ambient owner. `revision()` is private to
+  // this Proxy and is only tracked after `lastKey` has been populated below.
+  let lastKey: QueryKey | undefined
+  const revision = useQueryCacheRevision(() => lastKey ?? [])
+  return new Proxy(query, {
+    get(target, property, receiver) {
+      if (property === "data") {
+        const key = queryKey()
+        lastKey = key
+        void target.dataUpdatedAt
+        void revision()
+        const entry = queryClient
+          .getQueryCache()
+          .find({ queryKey: key, exact: true })
+        if (entry) {
+          if (entry.state.data !== undefined) return entry.state.data as TData
+          if (target.isPlaceholderData && options?.placeholderData) {
+            return options.placeholderData()
+          }
+          return undefined
+        }
+        if (target.isPlaceholderData && options?.placeholderData) {
+          return options.placeholderData()
+        }
+        return !target.isPending && target.fetchStatus !== "fetching"
+          ? untrackedSettled(() => target.data)
+          : undefined
+      }
+      return Reflect.get(target, property, receiver)
+    },
+  })
+}

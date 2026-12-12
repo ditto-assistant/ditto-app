@@ -3307,7 +3307,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const existing = pendingCommandMessages.get(commandScopeKey)
     if (!existing?.some((message) => message.id === pendingMessageId)) return
     // A slot still streaming this turn finishes the way stream.done would,
-    // so its buffered output and render key go with the rename.
+    // so its buffered output and render key go with the rename. Commit any
+    // same-task stream.start write before matching against the slot.
+    flush()
     const slot = latestStoreSnapshot(
       () =>
         streamingStore.bySession[
@@ -5806,8 +5808,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     if (!turnID) return
     clearRunningCommandTurn(sessionId, graphID, turnID)
-    const slot =
-      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    // Commit any same-task stream.start/placeholder write before matching so a
+    // one-task reconnect burst cannot miss and latch the streaming slot.
+    flush()
+    const key = getConversationStreamKey(sessionId, graphID)
+    const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
     const clearedPlaceholder =
       slot?.pendingMessageId?.startsWith("remote-") &&
       !slot.remoteStreamID &&
@@ -5833,7 +5838,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (bubble.answeringStreamID || bubble.answeringTurnID) return
     const live = clearedPlaceholder
       ? undefined
-      : streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+      : latestStoreSnapshot(() => streamingStore.bySession[key])
     // A stream that took this bubble over is still answering it.
     if (
       live?.pendingMessageId === pendingMessageId ||
@@ -5850,8 +5855,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
+    // Commit any same-task stream.start write before matching so a one-task
+    // stream.start + resume.miss replay cannot miss and latch the slot.
+    flush()
     const key = getConversationStreamKey(sessionId, graphID)
-    const slot = streamingStore.bySession[key]
+    const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
     if (!remoteStreamMatches(slot, identity)) return
     const pendingMessageId = slot?.pendingMessageId ?? ""
     const output = slot?.output

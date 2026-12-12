@@ -81,6 +81,7 @@ import { useAuth } from "@/hooks/useAuth"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
+  withCachedQueryData,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isRequestCancelledError, toUserFacingError } from "@/lib/errors"
@@ -119,7 +120,8 @@ const isRetryableConnectorQueryError = (error: unknown): boolean => {
  * degrades to its "no connection" state instead of blanking the thread.
  */
 export function useConnectorConnections(enabled?: Accessor<boolean>) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: "connector-connections",
     url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
     schema: ConnectionListSchema,
@@ -128,6 +130,10 @@ export function useConnectorConnections(enabled?: Accessor<boolean>) {
     enabled,
     staleTime: 60 * 1000,
   })
+  return withCachedQueryData(query, () => [
+    "connector-connections",
+    user()?.uid,
+  ])
 }
 
 /** Strip the transport prefix off a Ditto error for user-facing toasts. */

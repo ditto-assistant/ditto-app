@@ -35,6 +35,7 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import type { Result } from "@/types/common"
 
 function tryUseMultiLevelFeature(): Accessor<boolean> {
@@ -804,8 +805,9 @@ const ProposalStandingApprovalBarInner: Component<{
     return trimmed
   }
 
-  const grantsQuery = useQuery(() => ({
-    queryKey: standingApprovalsQueryKey(auth.user()?.uid),
+  const grantsQueryKey = () => standingApprovalsQueryKey(auth.user()?.uid)
+  const rawGrantsQuery = useQuery(() => ({
+    queryKey: grantsQueryKey(),
     enabled: Boolean(auth.user()?.uid && props.eligible() && toolKey()),
     staleTime: 30_000,
     queryFn: async () => {
@@ -814,6 +816,7 @@ const ProposalStandingApprovalBarInner: Component<{
       return res.ok
     },
   }))
+  const grantsQuery = withCachedQueryData(rawGrantsQuery, grantsQueryKey)
 
   const matchingGrant = createMemo(() => {
     const key = toolKey()
