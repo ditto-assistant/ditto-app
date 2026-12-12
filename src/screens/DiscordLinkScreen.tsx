@@ -1,9 +1,13 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, MessageSquare, XCircle } from "lucide-solid"
-import { createSignal, Match, Show, Switch } from "solid-js"
-// The identity-link endpoint is provider-agnostic (POST /api/v2/identity-links/
-// consume); it lives in api/slack.ts because Slack shipped first.
-import { consumeIdentityLink } from "@/api/slack"
+import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
+// The identity-link endpoints are provider-agnostic (POST /api/v2/identity-links/
+// {peek,consume}); they live in api/slack.ts because Slack shipped first.
+import {
+  consumeIdentityLink,
+  type IdentityLinkContext,
+  peekIdentityLink,
+} from "@/api/slack"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -13,16 +17,9 @@ import { msg, T, useT } from "@/i18n"
 type LinkState = "idle" | "linking" | "success" | "error"
 
 // DiscordLinkScreen is the landing page for a Discord identity-link URL
-// (/connect/discord-link?token=…). The bot sends this link privately (ephemeral,
-// so no one else in the server can see it) when an unlinked user runs /ditto, so
-// their Ditto account can be tied to their Discord identity and the bot answers
-// from THEIR memories instead of the installer's. The route is wrapped in
-// AuthenticatedRoute, so a signed-out visitor is bounced to login (preserving
-// this URL) and returns here to finish linking.
-//
-// Linking waits for an explicit button press: with several accounts signed in
-// on this device, the user first confirms (or switches) which Ditto account the
-// Discord identity is tied to.
+// (/connect/discord-link?token=…). Before linking, it peeks the token to show
+// the Discord server and external user ID and disables linking when the active
+// Ditto account is not authorized for that server install (P1-1 / DITTO-3914).
 export default function DiscordLinkScreen() {
   const t = useT()
   const [searchParams] = useSearchParams()
@@ -37,12 +34,54 @@ export default function DiscordLinkScreen() {
   const [state, setState] = createSignal<LinkState>("idle")
   const [errMsg, setErrMsg] = createSignal("")
   const [accountChangePending, setAccountChangePending] = createSignal(false)
+  const [peekInfo, setPeekInfo] = createSignal<IdentityLinkContext | null>(null)
+  const [peekLoading, setPeekLoading] = createSignal(false)
+  const [peekErr, setPeekErr] = createSignal("")
+
+  createEffect(
+    () =>
+      [
+        token(),
+        user()?.uid ?? "",
+        isLoading(),
+        accountChangePending(),
+      ] as const,
+    ([rawToken, uid, authLoading, switching]) => {
+      if (!rawToken || !uid || authLoading || switching) return
+      let cancelled = false
+      setPeekLoading(true)
+      setPeekErr("")
+      void peekIdentityLink(rawToken)
+        .then((info) => {
+          if (!cancelled) setPeekInfo(info)
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setPeekInfo(null)
+            setPeekErr(
+              err instanceof Error
+                ? err.message
+                : t(msg("This link is invalid, expired, or already used."))
+            )
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setPeekLoading(false)
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+  )
 
   const canLink = () =>
     state() === "idle" &&
     !isLoading() &&
     !!user()?.uid &&
-    !accountChangePending()
+    !accountChangePending() &&
+    !peekLoading() &&
+    !peekErr() &&
+    (peekInfo()?.authorized ?? false)
 
   const link = async () => {
     if (!canLink()) return
@@ -106,20 +145,54 @@ export default function DiscordLinkScreen() {
                 disabled={state() === "linking"}
                 onBeforeSwitch={() => {
                   setErrMsg("")
+                  setPeekErr("")
+                  setPeekInfo(null)
                   setState("idle")
                 }}
                 onPendingChange={setAccountChangePending}
               />
 
+              <Show when={peekInfo()}>
+                {(info) => (
+                  <div class="rounded-md border border-border bg-muted/40 p-3 text-sm space-y-1">
+                    <div class="flex justify-between gap-2">
+                      <span class="text-muted-foreground">
+                        <T>Server</T>
+                      </span>
+                      <span class="font-medium truncate">
+                        {info().teamName || info().teamId}
+                      </span>
+                    </div>
+                    <div class="flex justify-between gap-2">
+                      <span class="text-muted-foreground">
+                        <T>Discord user</T>
+                      </span>
+                      <span class="font-mono text-xs truncate">
+                        {info().externalUserId}
+                      </span>
+                    </div>
+                    <Show when={!info().authorized}>
+                      <p class="pt-2 text-xs text-destructive">
+                        <T>
+                          This Ditto account does not belong to this server's
+                          workspace. Switch to an authorized account or close
+                          this page if you did not request this link.
+                        </T>
+                      </p>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
               <Show
-                when={state() === "error"}
+                when={state() === "error" || !!peekErr()}
                 fallback={
                   <div class="space-y-3">
                     <p class="text-sm text-muted-foreground">
                       <T>
-                        Your Discord identity will be tied to this Ditto
-                        account. Switch accounts first if this isn't the one you
-                        want.
+                        Confirm the server and user above before linking.
+                        Messages from that Discord user will run against this
+                        Ditto account.
                       </T>
                     </p>
                     <Button
@@ -128,11 +201,11 @@ export default function DiscordLinkScreen() {
                       onClick={() => void link()}
                     >
                       <Show
-                        when={state() === "linking"}
+                        when={state() === "linking" || peekLoading()}
                         fallback={<T>Link Discord to this account</T>}
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
-                        <T>Linking…</T>
+                        <T>{peekLoading() ? "Checking link…" : "Linking…"}</T>
                       </Show>
                     </Button>
                   </div>
@@ -140,7 +213,9 @@ export default function DiscordLinkScreen() {
               >
                 <div class="flex flex-col items-center gap-3 py-4 text-center">
                   <XCircle class="h-10 w-10 text-destructive" />
-                  <p class="text-sm text-muted-foreground">{errMsg()}</p>
+                  <p class="text-sm text-muted-foreground">
+                    {errMsg() || peekErr()}
+                  </p>
                   <Button variant="outline" onClick={() => navigate("/")}>
                     <T>Back to Ditto</T>
                   </Button>

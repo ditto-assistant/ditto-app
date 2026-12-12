@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest"
+import {
+  extractExternalImageHost,
+  isFirstPartyAutoLoadImageSrc,
+} from "./trustedImageUrl"
+
+describe("trustedImageUrl (P2-5)", () => {
+  it("auto-loads first-party Ditto hosts, relative URLs, blob, and raster data URIs", () => {
+    for (const url of [
+      "/assets/logo.png",
+      "./pic.webp",
+      "https://cdn.heyditto.ai/pic.png",
+      "https://api.heyditto.ai/v1/files/123",
+      "https://omniaura.ai/img.png",
+      "https://firebasestorage.googleapis.com/v0/b/ditto-app-prod/o/img.png",
+      "blob:https://app.heyditto.ai/abc",
+      "data:image/png;base64,iVBORw0KGgo=",
+    ]) {
+      expect(isFirstPartyAutoLoadImageSrc(url), url).toBe(true)
+    }
+  })
+
+  it("defers third-party remote hosts and rejects svg/javascript schemes", () => {
+    for (const url of [
+      "https://attacker.example/pixel.png?secret=123",
+      "https://heyditto.ai.attacker.example/pic.png",
+      "https://storage.googleapis.com/attacker-bucket/leak.png",
+      "https://firebasestorage.googleapis.com/v0/b/evil-project/o/leak.png",
+      "http://cdn.heyditto.ai/pic.png",
+      "//attacker.example/pic.png",
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      "javascript:alert(1)",
+    ]) {
+      expect(isFirstPartyAutoLoadImageSrc(url), url).toBe(false)
+    }
+  })
+
+  it("extracts hostname for click-to-load labels", () => {
+    expect(extractExternalImageHost("https://img.example.com/a/b.png")).toBe(
+      "img.example.com"
+    )
+    expect(extractExternalImageHost("not-a-url")).toBe("external host")
+  })
+})

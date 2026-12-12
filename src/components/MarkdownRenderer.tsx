@@ -21,6 +21,10 @@ import {
   spliceTableRows,
 } from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
+import {
+  extractExternalImageHost,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -877,9 +881,18 @@ marked.use({
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
       const escapedAlt = text ? escapeHtmlAttribute(text) : ""
       const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+      // Defer third-party remote images behind click-to-load (P2-5 / DITTO-3914)
+      // so prompt-injected markdown images cannot exfiltrate data on render.
+      if (!isFirstPartyAutoLoadImageSrc(href ?? "")) {
+        const escapedHost = escapeHtml(extractExternalImageHost(href ?? ""))
+        const label = escapedAlt
+          ? `Load external image "${escapedAlt}" (${escapedHost})`
+          : `Load external image (${escapedHost})`
+        return `<div class="image-container markdown-external-image-gate"><button type="button" class="markdown-load-external-image inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/60" data-external-image-src="${escapedHref}" data-external-image-alt="${escapedAlt}"${escapedTitle}>${label}</button></div>`
+      }
       // The `loaded` class is added by a delegated listener, not an inline
       // handler, so rendered markdown never needs inline script.
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" referrerpolicy="no-referrer" /></div>`
     },
   },
 })
@@ -1347,6 +1360,34 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
+
+    // Explicit click-to-load gate for third-party markdown images (P2-5)
+    const loadImageButton = target.closest(
+      ".markdown-load-external-image"
+    ) as HTMLButtonElement | null
+    if (loadImageButton && loadImageButton.dataset.externalImageSrc) {
+      e.preventDefault()
+      e.stopPropagation()
+      const src = loadImageButton.dataset.externalImageSrc
+      if (isSafeImageSrc(src)) {
+        const img = document.createElement("img")
+        img.src = src
+        img.alt = loadImageButton.dataset.externalImageAlt ?? ""
+        if (loadImageButton.title) img.title = loadImageButton.title
+        img.className = "markdown-image"
+        img.loading = "lazy"
+        img.referrerPolicy = "no-referrer"
+        img.setAttribute("referrerpolicy", "no-referrer")
+        const container = loadImageButton.closest(".image-container")
+        if (container) {
+          container.classList.remove("markdown-external-image-gate")
+          container.replaceChildren(img)
+        } else {
+          loadImageButton.replaceWith(img)
+        }
+      }
+      return
+    }
 
     // Check for artifact link button
     const artifactButton = target.closest(
