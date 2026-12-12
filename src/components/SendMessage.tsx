@@ -1352,6 +1352,8 @@ export default function SendMessage(props: SendMessageProps) {
   const historyScope = () => historyChat?.scope() ?? null
   const historyBlocked = () =>
     t(msg("Open a private Main chat in your Personal Space to import history."))
+  const separateHistory = () =>
+    t(msg("Import history and skills in separate messages."))
   const incompleteHistory = () =>
     t(
       msg(
@@ -6337,24 +6339,26 @@ export default function SendMessage(props: SendMessageProps) {
       if (intent) {
         const reason = !historyScope()
           ? historyBlocked()
-          : intent.incomplete
-            ? incompleteHistory()
-            : images().length ||
-                audios().length ||
-                documents().length ||
-                replyingTo() ||
-                composerMentions().length
-              ? t(
-                  msg(
-                    "Import history separately from other attachments, mentions and replies."
+          : mentionsSkillImport(submittedMessageText)
+            ? separateHistory()
+            : intent.incomplete
+              ? incompleteHistory()
+              : images().length ||
+                  audios().length ||
+                  documents().length ||
+                  replyingTo() ||
+                  composerMentions().length
+                ? t(
+                    msg(
+                      "Import history separately from other attachments, mentions and replies."
+                    )
                   )
-                )
-              : !historyChat.present(
-                    intent,
-                    intent.file ? "" : submittedMessageText.trim()
-                  )
-                ? historyBusy()
-                : null
+                : !historyChat.present(
+                      intent,
+                      intent.file ? "" : submittedMessageText.trim()
+                    )
+                  ? historyBusy()
+                  : null
         if (reason) {
           toast.info(reason)
           return { status: "blocked", reason }
@@ -10697,6 +10701,12 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (consentHold() || !historyScope()) {
           toast.info(historyBlocked())
+          return
+        }
+        // Commands in an export are inert. If the surrounding request
+        // asks for a skill, block both routes rather than send private JSON.
+        if (mentionsSkillImport(text) || mentionsSkillImport(composerText())) {
+          toast.info(separateHistory())
           return
         }
         const pasted = historyImportIntent(text)

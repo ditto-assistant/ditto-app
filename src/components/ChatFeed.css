@@ -347,7 +347,7 @@ html
   margin-bottom: max(
     var(--chat-feed-bottom-reserve, 72px),
     var(--app-mobile-bottom-clearance, 0px),
-    calc(72px + var(--composer-growth, 0px))
+    calc(124px + var(--composer-growth, 0px))
   );
 }
 

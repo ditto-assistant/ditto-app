@@ -99,8 +99,12 @@ export async function prepareHistoryImportFile(
 export function historyImportIntent(text: string): HistoryImportIntent | null {
   const pasted = pasteSource(text)
   if (pasted) {
-    const data = extractPastedJSON(text, true)
-    if (!data || jsonSource(data.slice(0, probeBytes)) !== pasted) {
+    const data = extractPastedJSON(
+      text,
+      true,
+      (candidate) => jsonSource(candidate.slice(0, probeBytes)) === pasted
+    )
+    if (!data) {
       return { vendor: pasted, incomplete: true }
     }
     const parts =

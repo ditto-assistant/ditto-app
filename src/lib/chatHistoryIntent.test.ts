@@ -96,6 +96,28 @@ describe("pasted export boundaries", () => {
     }
   )
 
+  it("prefers the fenced Settings export over examples in the preamble", () => {
+    const json =
+      '{"vendor":"paste","memories":[{"prompt":"question","response":"answer"}]}'
+    const text =
+      'Use {curly} or {"memories":[]}, then import\n```json\n' + json + "\n```"
+    expect(extractPastedJSON(text)).toBe(json)
+    expect(extractPastedJSON("malformed input")).toBe("malformed input")
+  })
+
+  it("skips unrelated complete snippets without merging them into the export", async () => {
+    const examples = '{"a":1}\n'.repeat(128)
+    const json = '{"vendor":"paste","memories":[{"prompt":"q","response":"a"}]}'
+    expect(extractPastedJSON(examples + json, true)).toBe(json)
+    const intent = historyImportIntent(examples + json)
+    expect(intent?.vendor).toBe("paste")
+    expect(await intent?.file?.text()).toBe(json)
+    expect(historyImportIntent(examples + json.slice(0, -1))).toEqual({
+      vendor: "paste",
+      incomplete: true,
+    })
+  })
+
   it("keeps Settings objects and whole arrays, including private text with delimiters", () => {
     const memory = { prompt: 'p " ] }', response: "```json { } ```" }
     for (const data of [

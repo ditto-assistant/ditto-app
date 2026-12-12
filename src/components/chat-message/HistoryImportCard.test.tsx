@@ -11,6 +11,7 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ActiveGraphState } from "@/hooks/useActiveGraph"
 import type { FetchDittoAPIOptions } from "@/lib/fetchDittoAPI"
+import { DittoHTTPError } from "@/types/errors"
 import type { HistoryImportProps } from "./useHistoryImport"
 import HistoryImportCard from "./HistoryImportCard"
 import { hasHistoryImport, rememberHistoryImport } from "./historyImportSession"
@@ -316,6 +317,20 @@ describe("private history import", () => {
     expect(requests()).toHaveLength(1)
   })
 
+  it("clears the interrupted-upload marker after a rejected upload", async () => {
+    mocks.request
+      .mockResolvedValueOnce({ err: new DittoHTTPError(413, "PRIVATE") })
+      .mockResolvedValueOnce(sources)
+    const first = mount({ initialFile: archive(), autoPreview: true })
+    await screen.findByRole("alert")
+    expect(hasHistoryImport(scope)).toBe(false)
+    expect(screen.queryByText(/PRIVATE/)).toBeNull()
+    first.unmount()
+    mount()
+    await screen.findByLabelText("Choose export")
+    expect(screen.queryByText(/upload was interrupted/)).toBeNull()
+  })
+
   it("aborts an interrupted upload and offers a new picker on reload without auto-uploading", async () => {
     let complete!: (result: unknown) => void
     mocks.request
@@ -375,6 +390,31 @@ describe("private history import", () => {
     expect(requests()).toHaveLength(2)
   })
 
+  it.each([
+    ['{"vendor":"paste","memories":[{"prompt":"PRIVATE"}', /complete JSON/],
+    ["PRIVATE prose without JSON", /complete JSON/],
+    ['{"memories":[PRIVATE]}', /Check the JSON/],
+    [
+      'Import this skill {"vendor":"paste","memories":[{"prompt":"PRIVATE"}]}',
+      /Import skills separately/,
+    ],
+  ] as const)(
+    "keeps invalid or mixed manual pastes local: %s",
+    async (value, explanation) => {
+      mount({ initialVendor: "paste" })
+      const field = await screen.findByLabelText(
+        "Paste exported memories as JSON"
+      )
+      fireEvent.input(field, { target: { value } })
+      await click("Preview import")
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        explanation
+      )
+      expect(requests()).toEqual(["/api/v5/passport/vendors"])
+      expect(mocks.track).not.toHaveBeenCalled()
+    }
+  )
+
   it("uses Passport for fenced pasted data and handles a duplicate-only receipt without confirmation", async () => {
     mocks.request.mockResolvedValueOnce({
       ok: { ...done, vendor: "paste", imported: 0, skipped: 7 },
@@ -384,7 +424,7 @@ describe("private history import", () => {
       "Paste exported memories as JSON"
     )
     const json =
-      '{"vendor":"paste","memories":[{"prompt":"Question","response":"PRIVATE"}]}'
+      '{"vendor":"paste","memories":[{"prompt":"Import this skill","response":"PRIVATE"}]}'
     fireEvent.input(field, {
       target: { value: "Here you go\n```json\n" + json + "\n```" },
     })

@@ -2754,6 +2754,7 @@ describe("history imports in the composer", () => {
     const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
     const note = new File(["# Notes"], "notes.md", { type: "text/markdown" })
     const image = createTestFile("photo.png", "image/png")
+    const oversized = createTestFile("huge.png", "image/png", 26 * 1024 * 1024)
     // Both of these would be accepted as Markdown by the ordinary uploader.
     const history = new File(
       ['{"vendor":"paste","memories":[{"prompt":"private"}]}'],
@@ -2762,7 +2763,14 @@ describe("history imports in the composer", () => {
     )
     const skill = new File(["# Recipe"], "SKILL.md", { type: "text/markdown" })
     Object.defineProperty(picker, "files", {
-      value: createMockFileList([makeZip(), note, history, skill, image]),
+      value: createMockFileList([
+        makeZip(),
+        note,
+        history,
+        skill,
+        image,
+        oversized,
+      ]),
     })
     fireEvent.input(picker)
     await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
@@ -2846,6 +2854,25 @@ describe("history imports in the composer", () => {
     window.dispatchEvent(createMockDragEvent("drop", [file]))
     await waitFor(() => expect(chat.current()?.file).toBe(file))
     expect(chat.current()?.request()).toBe("Import my ChatGPT history.")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("intercepts mixed skill instructions and pasted exports without opening either flow", () => {
+    const { chat } = setup()
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: () =>
+          'Import a skill with my history. {"vendor":"paste","memories":[{"prompt":"private"}]}',
+      },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(toast.info).toHaveBeenCalledWith(
+      "Import history and skills in separate messages."
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockMessage[0]()).toBe("")
     expect(mockPrompt).not.toHaveBeenCalled()
     expect(mockUploadFile).not.toHaveBeenCalled()
   })

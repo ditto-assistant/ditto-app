@@ -1,40 +1,72 @@
+/** Return the offset after one complete document, ignoring quoted delimiters. */
+function documentEnd(body: string, start: number): number {
+  let depth = 0
+  let quoted = false
+  for (let i = start; i < body.length; i++) {
+    const char = body[i]
+    if (quoted && char === "\\") {
+      i++
+    } else if (char === '"') {
+      quoted = !quoted
+    } else if (!quoted) {
+      if (char === "{" || char === "[") depth++
+      if (char !== "}" && char !== "]") continue
+      if (--depth !== 0) continue
+      return char === (body[start] === "[" ? "]" : "}") ? i + 1 : -1
+    }
+  }
+  return -1
+}
+
 /**
- * Pull a complete JSON object or array out of a fenced reply or surrounding
- * prose. Brackets in headings and code fences inside exported chat strings
- * are not document boundaries. Leave validation to the Passport adapter.
+ * Settings prefers a fenced export and leaves malformed input to Passport.
+ * Chat accepts only a complete document matching the recognized source. Scan
+ * disjoint spans so repeated JSON examples cannot trigger a quadratic rescan.
  */
 export function extractPastedJSON(
   raw: string,
-  requireComplete = false
+  requireComplete = false,
+  accepts?: (candidate: string) => boolean
 ): string {
   const body = raw.trim()
-  const start = body.search(/\{(?=\s*["}])|\[(?=\s*[{\]])/)
-  if (start >= 0) {
-    let depth = 0
-    let quoted = false
-    for (let i = start; i < body.length; i++) {
-      const char = body[i]
-      if (quoted && char === "\\") {
-        i++
-      } else if (char === '"') {
-        quoted = !quoted
-      } else if (!quoted) {
-        if (char === "{" || char === "[") depth++
-        if (char !== "}" && char !== "]") continue
-        if (--depth !== 0) continue
-        if (char !== (body[start] === "[" ? "]" : "}")) break
-        // A Claude Code transcript can be several JSONL records.
-        let next = i + 1
-        while (next < body.length && /\s/.test(body[next])) next++
-        if (char === "}" && body[next] === "{") {
-          i = next - 1
-          continue
+  const opening = /\{(?=\s*["}])|\[(?=\s*[{\]])/g
+  const closeFence = /\s*```/y
+  let first = ""
+  let memories = ""
+  while (opening.lastIndex < body.length) {
+    const previous = opening.lastIndex
+    const match = opening.exec(body)
+    if (!match) break
+    const start = match.index
+    const end = documentEnd(body, start)
+    if (end < 0) break
+    opening.lastIndex = end
+    const candidate = body.slice(start, end)
+    if (accepts) {
+      if (!accepts(candidate)) continue
+      // A Claude Code transcript may have several JSONL records. Only
+      // combine records after identifying the first as part of a transcript.
+      if (body[start] === "{" && /"sessionId"\s*:/.test(candidate)) {
+        const record = /[ \t]*\r?\n\s*(?=\{)/y
+        record.lastIndex = end
+        let last = end
+        while (record.exec(body)) {
+          last = documentEnd(body, record.lastIndex)
+          if (last < 0) return ""
+          record.lastIndex = last
         }
-        return body.slice(start, i + 1)
+        return body.slice(start, last)
       }
+      return candidate
     }
+    closeFence.lastIndex = end
+    if (
+      /```(?:json)?\s*$/i.test(body.slice(previous, start)) &&
+      closeFence.test(body)
+    )
+      return candidate
+    if (!memories && /"memories"\s*:\s*\[/.test(candidate)) memories = candidate
+    first ||= candidate
   }
-  // Settings submits malformed input to its normal parser for feedback.
-  // Chat instead keeps recognized partial exports out of the composer.
-  return requireComplete ? "" : body
+  return memories || first || (requireComplete ? "" : body)
 }

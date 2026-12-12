@@ -29,6 +29,7 @@ import { analyticsSizeBucket } from "@/lib/analyticsLabels"
 import {
   detectHistoryFile,
   isSkillFile,
+  mentionsSkillImport,
   prepareHistoryImportFile,
 } from "@/lib/chatHistoryIntent"
 import { toUserFacingError } from "@/lib/errors"
@@ -126,6 +127,9 @@ export function useHistoryImport(props: HistoryImportProps) {
     return operation.signal
   }
   function failed(error: unknown, next: "retry" | "pick" | "error") {
+    // A returned upload failure is settled. Preserve the interrupted marker
+    // only when the card went away before the request resolved.
+    if (next === "pick" && !jobID) rememberHistoryImport(scope, null)
     const safe = toUserFacingError(error, t)
     const explanation =
       safe.status === 429
@@ -331,7 +335,26 @@ export function useHistoryImport(props: HistoryImportProps) {
     const provider = vendor()
     if (!provider || !available(provider)) return
     attemptedAutoPreview = true
-    const text = provider === "paste" && extractPastedJSON(paste())
+    const raw = provider === "paste" ? paste() : ""
+    const text = raw && extractPastedJSON(raw, true)
+    if (raw && !text) {
+      setMessage(
+        t(
+          msg(
+            "The export looks incomplete. Choose the original file or paste the complete JSON."
+          )
+        )
+      )
+      return
+    }
+    // A skill request in the preamble is an instruction. The contents of
+    // a conversation inside the JSON are always data.
+    if (text && mentionsSkillImport(raw.slice(0, raw.indexOf(text)))) {
+      setMessage(
+        t(msg("Import skills separately. Paste only the history export here."))
+      )
+      return
+    }
     let payload = text
       ? new File([text], "paste.json", { type: "application/json" })
       : file()
@@ -339,6 +362,16 @@ export function useHistoryImport(props: HistoryImportProps) {
     if (payload.size > MAX_PASSPORT_UPLOAD_BYTES) {
       setMessage(t(msg("Choose a smaller export. The upload limit is 200 MB.")))
       return
+    }
+    if (text) {
+      try {
+        JSON.parse(text)
+      } catch {
+        setMessage(
+          t(msg("Check the JSON and paste the complete export again."))
+        )
+        return
+      }
     }
     const signal = begin("uploading")
     const request = { user: actor, signal }
