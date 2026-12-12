@@ -1,6 +1,8 @@
 name: Release HeyDitto for Chrome
 
 on:
+  schedule:
+    - cron: "17 */6 * * *"
   workflow_call:
     inputs:
       version:
@@ -29,26 +31,34 @@ permissions:
 
 jobs:
   package:
-    if: github.repository == 'ditto-assistant/ditto-app' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ditto-assistant/ditto-app' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     steps:
       - name: Validate the stable app release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            VERSION=${tag#v}
+          fi
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" |
             jq -e --arg tag "v$VERSION" '.tag_name == $tag and .draft == false and .prerelease == false'
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$GITHUB_EVENT_NAME" != schedule ]; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA"
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: refs/tags/v${{ steps.release.outputs.version }}
           persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -76,7 +86,7 @@ jobs:
 
       - name: Test and verify the extension package
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           node --test desktop/runtime/tests/browser-companion.node-test.cjs
@@ -89,12 +99,12 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: heyditto-chrome-${{ inputs.version }}
+          name: heyditto-chrome-${{ steps.release.outputs.version }}
           path: dist/extension/
           if-no-files-found: error
 
   submit:
-    if: inputs.dry_run == false && vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true'
+    if: inputs.dry_run != true && vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true'
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -105,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: refs/tags/v${{ inputs.version }}
+          ref: refs/tags/v${{ needs.package.outputs.version }}
           persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -114,12 +124,12 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: heyditto-chrome-${{ inputs.version }}
+          name: heyditto-chrome-${{ needs.package.outputs.version }}
           path: dist/extension
 
       - name: Verify the release ZIP
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.package.outputs.version }}
         run: |
           cd dist/extension
           sha256sum -c "ditto-companion-$VERSION.zip.sha256"
@@ -138,7 +148,7 @@ jobs:
 
       - name: Submit the existing HeyDitto item for review
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.package.outputs.version }}
           CHROME_WEB_STORE_PUBLISHER_ID: ${{ vars.CHROME_WEB_STORE_PUBLISHER_ID }}
           CHROME_WEB_STORE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: node scripts/release/publish-chrome-extension.mjs "dist/extension/ditto-companion-$VERSION.zip" "$VERSION"

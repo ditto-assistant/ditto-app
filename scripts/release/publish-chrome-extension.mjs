@@ -43,6 +43,21 @@ async function request(url, options = {}) {
   return payload
 }
 
+function isAtLeastRelease(chromeVersion) {
+  if (typeof chromeVersion !== "string") return false
+  const publishedParts = chromeVersion.split(".").map(Number)
+  const releaseParts = version.split(".").map(Number)
+  for (
+    let index = 0;
+    index < Math.max(publishedParts.length, releaseParts.length);
+    index++
+  ) {
+    const difference = (publishedParts[index] ?? 0) - (releaseParts[index] ?? 0)
+    if (difference !== 0) return difference > 0
+  }
+  return true
+}
+
 function containsVersion(revision) {
   return revision?.distributionChannels?.some(
     (channel) => channel.crxVersion === version
@@ -64,15 +79,18 @@ if (!status.publishedItemRevisionStatus) {
 }
 
 const submitted = status.submittedItemRevisionStatus
-if (
-  containsVersion(status.publishedItemRevisionStatus) ||
-  (containsVersion(submitted) && submitted.state === "PENDING_REVIEW")
-) {
-  console.log(`HeyDitto ${version} is already published or in review.`)
+const publishedChannels =
+  status.publishedItemRevisionStatus.distributionChannels ?? []
+if (publishedChannels.some((channel) => isAtLeastRelease(channel.crxVersion))) {
+  console.log(`HeyDitto ${version} or a newer version is already published.`)
+} else if (submitted?.state === "PENDING_REVIEW") {
+  console.log(
+    `Chrome Web Store review is in progress. The scheduled run will check again.`
+  )
 } else {
-  if (submitted && !["CANCELLED", "REJECTED"].includes(submitted.state)) {
+  if (submitted?.state === "STAGED" || containsVersion(submitted)) {
     throw new Error(
-      `The store has an existing submission (${submitted.state}).`
+      `The existing store submission (${submitted.state}) requires publisher attention.`
     )
   }
 
@@ -90,7 +108,12 @@ if (
   for (let poll = 0; poll < 24 && uploadState === "IN_PROGRESS"; poll++) {
     await delay(5000)
     const progress = await request(`${revisionUrl}:fetchStatus`)
-    uploadState = progress.lastAsyncUploadState ?? uploadState
+    if (
+      progress.lastAsyncUploadState &&
+      progress.lastAsyncUploadState !== "NOT_FOUND"
+    ) {
+      uploadState = progress.lastAsyncUploadState
+    }
   }
   if (uploadState !== "SUCCEEDED") {
     throw new Error(`Chrome Web Store upload did not succeed (${uploadState}).`)

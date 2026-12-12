@@ -122,3 +122,6 @@ requires one manual publication after setting or changing visibility. Enable the
 and after validating a dry run against a stable app tag. Later app releases
 invoke the workflow automatically and go through Google's normal review at the
 item's existing visibility.
+
+When Google is reviewing an update, the publisher leaves that review in place.
+A scheduled run checks the latest stable ditto-app release again every six hours.

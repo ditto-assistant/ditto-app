@@ -101,7 +101,7 @@ function render(state) {
     )
   } else if (!desktopOnline) {
     showNotice(
-      "Open Ditto Desktop and enable the Companion native host to see live agent status and Take over controls.",
+      "Open Ditto Desktop and enable its Chrome connection to see live agent status and Take over controls.",
       "warn",
       true
     )
