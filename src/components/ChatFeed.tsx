@@ -302,6 +302,7 @@ import { GenUICardModal } from "@/components/shell/GenUICardModal"
 import { openCardModal, openCardModalID } from "@/components/shell/cardModal"
 import { NotificationsSurface } from "@/components/notifications/NotificationsPanel"
 import {
+  getNotification,
   ingestSocketNotification,
   removeNotification,
   setNotificationScope,
@@ -1865,6 +1866,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       >["answers"]
       for (const { uiId, label, response } of answers) {
         registerGenUIAnswer(uiId, { label, response })
+        // A cached card has no new notice batch when its answer arrives.
+        const id = `genui:${uiId}`
+        if (getNotification(id)) removeNotification(id)
       }
     }
   )
