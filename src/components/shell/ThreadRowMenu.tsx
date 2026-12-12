@@ -1,15 +1,6 @@
 import { createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,9 +23,8 @@ import type { JSX } from "@solidjs/web"
  * it, matching FileRowMenu, so the row stays a single tab stop and the menu
  * gets its own.
  *
- * Archiving asks first. It removes a chat from the sidebar, and the row menu
- * sits directly under the pointer while scrolling a long list — an undo toast
- * alone puts the burden of noticing on the user, and it expires.
+ * Archiving is reversible (chats stay in Archive and an Undo toast is shown),
+ * so it runs immediately without a confirmation dialog.
  *
  * Rename and Pin live here because this menu is now the ONLY per-chat menu in
  * the app. Retiring the legacy shell (#2178) deleted TopBar and
@@ -88,7 +78,6 @@ export default function ThreadRowMenu(props: {
     pinWriteSequence,
   } = useThreads()
   const modal = useModal()
-  const [confirming, setConfirming] = createSignal(false)
   const [archiving, setArchiving] = createSignal(false)
   const [localPinError, setLocalPinError] = createSignal<string | undefined>()
   const [localPinErrorTimer, setLocalPinErrorTimer] = createSignal<
@@ -208,10 +197,7 @@ export default function ThreadRowMenu(props: {
       // conversation that is no longer in the list.
       if (activeThreadId() === props.session.id) setActiveThreadId(null)
       track("threads", { action: "archive", entry: "v2_sidebar" })
-      setConfirming(false)
       props.onArchived?.()
-      // Undo stays even with the confirm step: confirming that you meant to
-      // archive is not the same as being right about which chat.
       toast.success(t(msg("Chat archived")), {
         duration: 8_000,
         action: {
@@ -265,7 +251,10 @@ export default function ThreadRowMenu(props: {
           <Show
             when={props.session.status === "archived"}
             fallback={
-              <DropdownMenuItem onClick={() => setConfirming(true)}>
+              <DropdownMenuItem
+                disabled={archiving()}
+                onClick={() => void archive()}
+              >
                 <T>Archive</T>
               </DropdownMenuItem>
             }
@@ -289,45 +278,6 @@ export default function ThreadRowMenu(props: {
             {message()}
           </p>
         )}
-      </Show>
-
-      <Show when={confirming()}>
-        <Dialog
-          open={confirming()}
-          onOpenChange={(open) => {
-            if (!archiving()) setConfirming(open)
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                <T>Archive this chat?</T>
-              </DialogTitle>
-              <DialogDescription>
-                {t(
-                  msg(
-                    `“{{title}}” leaves your sidebar. Its messages and memories stay, and you can restore it from Archived.`
-                  ),
-                  { title: title() }
-                )}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter class="flex-row gap-2 sm:flex-row">
-              <Button
-                variant="outline"
-                disabled={archiving()}
-                onClick={() => setConfirming(false)}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button disabled={archiving()} onClick={() => void archive()}>
-                <Show when={archiving()} fallback={<T>Archive</T>}>
-                  <T>Archiving…</T>
-                </Show>
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
       </Show>
     </>
   )

@@ -8,6 +8,7 @@ export {
 export { shouldAllowNativeContextMenu } from "./guard"
 export { clampContextMenuPosition } from "./position"
 export type {
+  ContextMenuConfirmOptions,
   ContextMenuEntry,
   ContextMenuHeaderEntry,
   ContextMenuItemEntry,

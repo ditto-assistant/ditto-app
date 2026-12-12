@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { ArrowRightLeft, BellOff, EyeOff, Volume2 } from "lucide-solid"
+import { Archive, ArrowRightLeft, BellOff, EyeOff, Volume2 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
@@ -31,7 +31,6 @@ import {
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -90,7 +89,6 @@ export function useSidebarContextMenus() {
     threads: ReturnType<typeof useThreads>
     surfaces: ReturnType<typeof useSurfaceCoordinator>
     modal: ReturnType<typeof useModal>
-    confirm: ReturnType<typeof useConfirmationDialog>
     threadsFolded: ReturnType<typeof useFeature>
     threadMuteEnabled: ReturnType<typeof useFeature>
     auth: ReturnType<typeof useAuth>
@@ -101,6 +99,7 @@ export function useSidebarContextMenus() {
 
   let editRequest: AbortController | undefined
   let disposed = false
+  const archivingThreadIds = new Set<string>()
 
   const cancelEditAgent = () => {
     editRequest?.abort()
@@ -131,7 +130,6 @@ export function useSidebarContextMenus() {
         threads: useThreads(),
         surfaces: useSurfaceCoordinator(),
         modal: useModal(),
-        confirm: useConfirmationDialog(),
         threadsFolded: useFeature(FLAG_FOLD_THREADS),
         threadMuteEnabled: useFeature(FLAG_THREAD_MUTE),
         auth,
@@ -831,8 +829,7 @@ export function useSidebarContextMenus() {
               kind: "item" as const,
               id: "archive-agent",
               label: t(msg("Archive agent")),
-              icon: () => <BrandIcon name="trash" />,
-              danger: true,
+              icon: () => <Archive size={15} />,
               onSelect: () => options.onArchive?.(),
             },
           ]
@@ -890,48 +887,38 @@ export function useSidebarContextMenus() {
       }
     }
 
-    const archiveThread = () => {
+    const archiveThread = async () => {
+      if (archivingThreadIds.has(session.id)) return
+      archivingThreadIds.add(session.id)
       const wasPinned = Boolean(session.pinned)
-      deps.confirm.showConfirmationDialog({
-        title: t(msg("Archive this chat?")),
-        content: () =>
-          t(
-            msg(
-              "“{{title}}” leaves your sidebar. Its messages and memories stay, and you can restore it from Archived."
-            ),
-            { title }
-          ),
-        confirmLabel: t(msg("Archive")),
-        variant: "destructive",
-        onConfirm: async () => {
-          try {
-            await deps.threads.updateThread(session.id, {
-              status: "archived",
-              pinned: false,
-            })
-            if (deps.threads.activeThreadId() === session.id) {
-              deps.threads.setActiveThreadId(null)
-            }
-            toast.success(t(msg("Chat archived")), {
-              duration: 8_000,
-              action: {
-                label: t(msg("Undo")),
-                onClick: () => {
-                  void deps.threads
-                    .updateThread(session.id, {
-                      status: "active",
-                      pinned: wasPinned,
-                    })
-                    .then(() => toast.success(t(msg("Chat restored"))))
-                    .catch(() => toast.error(t(msg("Failed to restore chat"))))
-                },
-              },
-            })
-          } catch {
-            toast.error(t(msg("Failed to archive chat")))
-          }
-        },
-      })
+      try {
+        await deps.threads.updateThread(session.id, {
+          status: "archived",
+          pinned: false,
+        })
+        if (deps.threads.activeThreadId() === session.id) {
+          deps.threads.setActiveThreadId(null)
+        }
+        toast.success(t(msg("Chat archived")), {
+          duration: 8_000,
+          action: {
+            label: t(msg("Undo")),
+            onClick: () => {
+              void deps.threads
+                .updateThread(session.id, {
+                  status: "active",
+                  pinned: wasPinned,
+                })
+                .then(() => toast.success(t(msg("Chat restored"))))
+                .catch(() => toast.error(t(msg("Failed to restore chat"))))
+            },
+          },
+        })
+      } catch {
+        toast.error(t(msg("Failed to archive chat")))
+      } finally {
+        archivingThreadIds.delete(session.id)
+      }
     }
 
     const entries: ContextMenuEntry[] = [
@@ -1117,8 +1104,7 @@ export function useSidebarContextMenus() {
               kind: "item" as const,
               id: "archive-thread",
               label: t(msg("Archive")),
-              icon: () => <BrandIcon name="trash" />,
-              danger: true,
+              icon: () => <Archive size={15} />,
               onSelect: archiveThread,
             },
           ]

@@ -5,12 +5,14 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   useContext,
 } from "solid-js"
 import { Portal } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
 import { Check, ChevronRight } from "@/components/shell/AppIcons"
+import { INLINE_ACTION_CONFIRM_TIMEOUT_MS } from "@/hooks/useInlineActionConfirm"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
@@ -175,11 +177,39 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   const [menu, setMenu] = createSignal<OpenMenuState | null>(null)
   const [position, setPosition] = createSignal<ContextMenuPoint>({ x: 0, y: 0 })
   const [activeKey, setActiveKey] = createSignal<string | null>(null)
+  const [armedKey, setArmedKey] = createSignal<string | null>(null)
+  const [armedAnnouncement, setArmedAnnouncement] = createSignal("")
   const [expandedSubmenus, setExpandedSubmenus] =
     createSignal<ReadonlySet<string>>(EMPTY_SUBMENU_SET)
   let menuRef: HTMLDivElement | undefined
   let openSeq = 0
   let reclampFrame: number | undefined
+  let armedTimer: ReturnType<typeof setTimeout> | undefined
+
+  const clearArmed = () => {
+    if (armedTimer !== undefined) {
+      clearTimeout(armedTimer)
+      armedTimer = undefined
+    }
+    setArmedKey(null)
+    setArmedAnnouncement("")
+  }
+
+  onCleanup(clearArmed)
+
+  const resolveConfirmConfig = (
+    entry: ContextMenuItemEntry
+  ): { label: string; timeoutMs: number } | null => {
+    if (!entry.confirm) return null
+    const opts = entry.confirm === true ? {} : entry.confirm
+    const label =
+      opts.label ??
+      t(msg("Confirm {{label}}?"), {
+        label: entry.label.trim().toLowerCase(),
+      })
+    const timeoutMs = opts.timeoutMs ?? INLINE_ACTION_CONFIRM_TIMEOUT_MS
+    return { label, timeoutMs }
+  }
 
   const itemKey = (id: string, parentSubmenuId?: string) =>
     parentSubmenuId ? `sub:${parentSubmenuId}:${id}` : `item:${id}`
@@ -254,6 +284,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   const close = (options?: { restoreFocus?: boolean }) => {
     const current = menu()
     if (!current) return
+    clearArmed()
     if (reclampFrame !== undefined) {
       cancelAnimationFrame(reclampFrame)
       reclampFrame = undefined
@@ -284,6 +315,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         : document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null
+    clearArmed()
     setPosition(point)
     setActiveKey(null)
     setExpandedSubmenus(EMPTY_SUBMENU_SET)
@@ -364,8 +396,25 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const activateItem = (entry: ContextMenuItemEntry) => {
+  const activateItem = (entry: ContextMenuItemEntry, key: string) => {
     if (entry.disabled) return
+    const confirmConfig = resolveConfirmConfig(entry)
+    if (confirmConfig && armedKey() !== key) {
+      clearArmed()
+      setArmedKey(key)
+      setActiveKey(key)
+      setArmedAnnouncement(confirmConfig.label)
+      armedTimer = setTimeout(() => {
+        armedTimer = undefined
+        if (armedKey() === key) {
+          setArmedKey(null)
+          setArmedAnnouncement("")
+        }
+      }, confirmConfig.timeoutMs)
+      scheduleReclamp()
+      return
+    }
+    clearArmed()
     close({ restoreFocus: true })
     try {
       void Promise.resolve(entry.onSelect()).catch((error) => {
@@ -377,6 +426,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   }
 
   const toggleSubmenu = (submenuId: string, expand?: boolean): boolean => {
+    clearArmed()
     let nextExpanded = false
     setExpandedSubmenus((prev) => {
       const next = new Set(prev)
@@ -394,6 +444,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     `ditto-context-menu-${menuId}-${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`
 
   const selectKeyWithKeyboard = (key: string) => {
+    if (armedKey() !== null && armedKey() !== key) {
+      clearArmed()
+    }
     setActiveKey(key)
     const activeEl = menuRef?.querySelector<HTMLElement>(
       `[data-context-menu-key="${CSS.escape ? CSS.escape(key) : key}"]`
@@ -416,6 +469,14 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
 
       const onPointerDown = (event: PointerEvent) => {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
+          if (armedKey() !== null) {
+            const armedEl = menuRef.querySelector<HTMLElement>(
+              '[data-confirming="true"]'
+            )
+            if (!armedEl || !armedEl.contains(event.target)) {
+              clearArmed()
+            }
+          }
           return
         }
         // Let the trigger button's own click handler toggle the menu closed
@@ -473,6 +534,10 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
+      if (armedKey() !== null) {
+        clearArmed()
+        return
+      }
       const currentKey = activeKey()
       const currentPos = currentKey
         ? targets.findIndex((target) => target.key === currentKey)
@@ -575,7 +640,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       if (target.kind === "submenu") {
         toggleSubmenu(target.entry.id)
       } else if (!target.entry.disabled) {
-        activateItem(target.entry)
+        activateItem(target.entry, target.key)
       }
       return
     }
@@ -621,6 +686,12 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     isNested = false
   ) => {
     const isCheckbox = entry.checked !== undefined
+    const isConfirming = () => Boolean(entry.confirm) && armedKey() === key
+    const confirmLabel = () => {
+      if (!isConfirming()) return undefined
+      return resolveConfirmConfig(entry)?.label
+    }
+    const visibleLabel = () => confirmLabel() ?? entry.label
     return (
       <button
         id={domIdForKey(menuId, key)}
@@ -630,6 +701,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           isCheckbox ? (entry.checked ? "true" : "false") : undefined
         }
         aria-disabled={entry.disabled ? "true" : undefined}
+        aria-label={confirmLabel()}
         disabled={entry.disabled}
         tabindex="-1"
         data-context-menu-item={entry.id}
@@ -637,6 +709,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         data-context-menu-index={index}
         data-active={activeKey() === key ? "true" : undefined}
         data-danger={entry.danger ? "true" : undefined}
+        data-confirming={isConfirming() ? "true" : undefined}
         class={cn(
           "ditto-context-menu__item",
           isNested && "ditto-context-menu__item--nested"
@@ -650,7 +723,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          activateItem(entry)
+          activateItem(entry, key)
         }}
       >
         <Show when={entry.icon}>
@@ -660,13 +733,18 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
             </span>
           )}
         </Show>
-        <span class="ditto-context-menu__label">{entry.label}</span>
-        <Show when={entry.shortcut}>
+        <span class="ditto-context-menu__label">{visibleLabel()}</span>
+        <Show when={!isConfirming() && entry.shortcut}>
           {(shortcut) => (
             <span class="ditto-context-menu__shortcut">{shortcut()}</span>
           )}
         </Show>
-        <Show when={isCheckbox}>
+        <Show when={isConfirming()}>
+          <span class="ditto-context-menu__confirm-check" aria-hidden="true">
+            <Check size={12} />
+          </span>
+        </Show>
+        <Show when={!isConfirming() && isCheckbox}>
           <span class="ditto-context-menu__check" aria-hidden="true">
             <Show when={entry.checked}>
               <Check size={14} />
@@ -836,6 +914,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                   )
                 }}
               </For>
+              <span class="sr-only" role="status" aria-live="polite">
+                {armedAnnouncement()}
+              </span>
             </div>
           </Portal>
         )}

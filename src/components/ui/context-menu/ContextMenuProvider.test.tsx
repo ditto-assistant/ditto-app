@@ -446,4 +446,125 @@ describe("ContextMenuProvider", () => {
     flush()
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
+
+  it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", () => {
+    vi.useFakeTimers()
+    try {
+      const onDelete = vi.fn()
+      const onCopy = vi.fn()
+
+      function ConfirmHarness() {
+        const ctx = useContextMenu()
+        return (
+          <button
+            type="button"
+            data-testid="confirm-trigger"
+            onContextMenu={(event) =>
+              ctx.openFromEvent(
+                event,
+                [
+                  {
+                    kind: "item",
+                    id: "copy",
+                    label: "Copy",
+                    onSelect: onCopy,
+                  },
+                  {
+                    kind: "item",
+                    id: "delete",
+                    label: "Delete",
+                    danger: true,
+                    confirm: { label: "Confirm delete?" },
+                    onSelect: onDelete,
+                  },
+                ],
+                { ariaLabel: "Row actions" }
+              )
+            }
+          >
+            Row
+          </button>
+        )
+      }
+
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <ConfirmHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+
+      const trigger = screen.getByTestId("confirm-trigger")
+      fireEvent.contextMenu(trigger, { clientX: 80, clientY: 90 })
+      flush()
+
+      // First click arms in place without closing the menu or executing.
+      const deleteItem = screen.getByRole("menuitem", { name: "Delete" })
+      fireEvent.click(deleteItem)
+      flush()
+
+      expect(onDelete).not.toHaveBeenCalled()
+      const menuEl = screen.getByRole("menu", { name: "Row actions" })
+      expect(menuEl).toBeVisible()
+      const armedItem = screen.getByRole("menuitem", {
+        name: "Confirm delete?",
+      })
+      expect(armedItem).toHaveAttribute("data-confirming", "true")
+      expect(
+        armedItem.querySelector(".ditto-context-menu__confirm-check")
+      ).not.toBeNull()
+
+      // First Escape disarms without closing the menu; second Escape closes.
+      fireEvent.keyDown(menuEl, { key: "Escape" })
+      flush()
+      expect(screen.getByRole("menu", { name: "Row actions" })).toBeVisible()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+
+      // Timeout automatically disarms after 3000ms.
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toHaveAttribute("data-confirming", "true")
+      vi.advanceTimersByTime(3_000)
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+      expect(onDelete).not.toHaveBeenCalled()
+
+      // Second click while armed executes onSelect and closes the menu.
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Confirm delete?" }))
+      flush()
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+
+      // Keyboard navigation away from an armed item disarms it cleanly.
+      fireEvent.contextMenu(trigger, { clientX: 80, clientY: 90 })
+      flush()
+      const reopened = screen.getByRole("menu", { name: "Row actions" })
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toHaveAttribute("data-confirming", "true")
+      fireEvent.keyDown(reopened, { key: "ArrowUp" })
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+      fireEvent.keyDown(reopened, { key: "Enter" })
+      flush()
+      expect(onCopy).toHaveBeenCalledTimes(1)
+      expect(onDelete).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -1,0 +1,171 @@
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+
+/** Default auto-disarm window for inline two-step confirmations (matches T3 Code). */
+export const INLINE_ACTION_CONFIRM_TIMEOUT_MS = 3_000
+
+interface ArmedAction {
+  readonly scopeKey: string
+  readonly action: string
+  readonly element: HTMLElement | null
+  readonly cleanup: () => void
+}
+
+export interface InlineActionConfirmOptions {
+  /** Auto-disarm timeout in milliseconds (defaults to 3000ms). */
+  timeoutMs?: number
+}
+
+export interface InlineActionConfirmController {
+  /** Whether the given action is currently armed in the active scope. */
+  isArmed: (action: string) => boolean
+  /** Explicitly disarm any armed action. */
+  disarm: () => void
+  /**
+   * Event handlers for an inline confirmation button (first click arms for the
+   * timeout window; second click on the same element runs `onConfirm`).
+   */
+  props: (
+    action: string,
+    onConfirm: () => void | Promise<void>
+  ) => {
+    onClick: (event: MouseEvent & { currentTarget: HTMLElement }) => void
+    onBlur: () => void
+  }
+}
+
+/**
+ * Two-step inline confirmation for sensitive/destructive actions (ported from
+ * T3 Code's `useInlineActionConfirm`).
+ *
+ * First click arms the action in place for a short timeout (3s by default) so
+ * the trigger can transform into a confirm/check state without opening a modal
+ * or top banner. Clicking again while armed executes `onConfirm`; Escape,
+ * clicking outside, blurring, changing scope, or letting the timer expire
+ * disarms cleanly.
+ */
+export function useInlineActionConfirm(
+  scopeKey: Accessor<string> | string,
+  options?: InlineActionConfirmOptions
+): InlineActionConfirmController {
+  const resolveScope = () =>
+    typeof scopeKey === "function" ? scopeKey() : scopeKey
+  const timeoutMs = options?.timeoutMs ?? INLINE_ACTION_CONFIRM_TIMEOUT_MS
+  const [armed, setArmed] = createSignal<ArmedAction | null>(null)
+
+  const disarmEntry = (expected?: ArmedAction): void => {
+    const current = armed()
+    if (!current) return
+    if (expected !== undefined && current !== expected) return
+    current.cleanup()
+    setArmed(null)
+  }
+
+  createEffect(resolveScope, (currentScope) => {
+    const current = armed()
+    if (current && current.scopeKey !== currentScope) {
+      disarmEntry(current)
+    }
+  })
+
+  onCleanup(() => disarmEntry())
+
+  const arm = (action: string, element: HTMLElement | null): void => {
+    disarmEntry()
+    const currentScope = resolveScope()
+    const controller = new AbortController()
+    const { signal } = controller
+    const doc =
+      element?.ownerDocument ??
+      (typeof document !== "undefined" ? document : undefined)
+    const view =
+      doc?.defaultView ?? (typeof window !== "undefined" ? window : undefined)
+    let cleaned = false
+    let entry: ArmedAction
+
+    const release = () => {
+      disarmEntry(entry)
+    }
+
+    if (element && doc) {
+      doc.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (event.target instanceof Node && !element.contains(event.target)) {
+            release()
+          }
+        },
+        { capture: true, signal }
+      )
+    }
+
+    if (view) {
+      view.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key !== "Escape") return
+          event.preventDefault()
+          event.stopPropagation()
+          release()
+        },
+        { capture: true, signal }
+      )
+      view.addEventListener("blur", release, { signal })
+    }
+
+    const timerHost = view ?? globalThis
+    const timeout = timerHost.setTimeout(release, timeoutMs)
+
+    entry = {
+      scopeKey: currentScope,
+      action,
+      element,
+      cleanup: () => {
+        if (cleaned) return
+        cleaned = true
+        controller.abort()
+        timerHost.clearTimeout(timeout)
+      },
+    }
+
+    setArmed(entry)
+  }
+
+  const isArmed = (action: string): boolean => {
+    const current = armed()
+    return (
+      current !== null &&
+      current.scopeKey === resolveScope() &&
+      current.action === action
+    )
+  }
+
+  return {
+    isArmed,
+    disarm: () => disarmEntry(),
+    props: (action: string, onConfirm: () => void | Promise<void>) => ({
+      onClick: (event: MouseEvent & { currentTarget: HTMLElement }) => {
+        const current = armed()
+        if (
+          current !== null &&
+          current.scopeKey === resolveScope() &&
+          current.action === action &&
+          current.element === event.currentTarget
+        ) {
+          disarmEntry(current)
+          try {
+            void Promise.resolve(onConfirm()).catch((error) => {
+              console.error("Inline confirm action failed:", error)
+            })
+          } catch (error) {
+            console.error("Inline confirm action failed:", error)
+          }
+        } else {
+          arm(action, event.currentTarget)
+        }
+      },
+      onBlur: () => {
+        if (isArmed(action)) disarmEntry()
+      },
+    }),
+  }
+}
