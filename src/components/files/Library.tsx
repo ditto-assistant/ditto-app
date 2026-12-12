@@ -382,7 +382,9 @@ function LibraryTrash() {
   const [kg, setKg] = createSignal("")
   createEffect(
     () => (active().ready && active().canWrite ? active().kgID : ""),
-    (next) => setKg((previous) => (previous === next ? previous : ""))
+    (next) => {
+      setKg((previous) => (previous === next ? previous : ""))
+    }
   )
   return (
     <Show when={active().ready && active().canWrite && active().kgID}>
