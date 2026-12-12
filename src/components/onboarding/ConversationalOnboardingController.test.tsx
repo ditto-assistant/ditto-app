@@ -418,6 +418,46 @@ describe("the landing context a website sign-up brings (DITTO-3132)", () => {
     flush()
   })
 
+  it.each(["xad-16k-s2", "xad-16k-s5"])(
+    "preserves the first %s touch until consent even with storage blocked",
+    async (creative) => {
+      const deny = () => {
+        throw new Error("blocked")
+      }
+      const get = vi
+        .spyOn(Storage.prototype, "getItem")
+        .mockImplementation(deny)
+      const set = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(deny)
+      try {
+        const tags = {
+          utm_campaign: "dec26_crew",
+          utm_source: "x",
+          utm_medium: "paid_social",
+          utm_content: creative,
+        }
+        rememberLanding("u1", { ...tags, twclid: "ignored" })
+        rememberLanding("u1", { landing: "home" })
+        rememberLanding("u1", { ...tags, utm_content: "other" })
+        expect(readLanding("u2")).toBeNull()
+        const view = mount()
+        expect(sendLanding).not.toHaveBeenCalled()
+        setAgreed(true)
+        flush()
+        expect(sendLanding).toHaveBeenCalledExactlyOnceWith(
+          { acquisition: tags },
+          "u1"
+        )
+        await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+        view.unmount()
+      } finally {
+        set.mockRestore()
+        get.mockRestore()
+      }
+    }
+  )
+
   it("is sent once, after consent, for its own account", async () => {
     rememberLanding("u1", { landing: "home", referrer: "heyditto.ai" })
     const view = mount()
