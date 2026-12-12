@@ -22,6 +22,11 @@ import {
 } from "@/lib/chatCardState"
 import { composioActionProposalQueryKey } from "@/components/chat-message/ComposioActionApprovalCard"
 import { clearGenUIAnswers, genUIAnswerFor } from "@/lib/genUIAnswers"
+import {
+  __resetDeletedRecipes,
+  isRecipeDeleted,
+  markRecipeDeleted,
+} from "@/lib/deletedRecipes"
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   refreshAgentDirectoryHeads: vi.fn(async () => {}),
@@ -679,5 +684,30 @@ describe("chatCardState realtime mirroring and history hydration", () => {
       qc
     )
     expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it("preserves an existing session deletion marker when a delayed applied workflow frame arrives", () => {
+    __resetDeletedRecipes()
+    const qc = new QueryClient()
+    const cardId = "workflow-authoring:8fb9bdee-de57-4463-cc98-b17698b73780"
+    const cardKey = chatCardStateKey(cardId)
+    markRecipeDeleted(UID, "recipe-already-deleted")
+
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        cardKey,
+        kind: "recipe_proposal",
+        cardId,
+        status: "applied",
+        decidedByUid: UID,
+        recipeId: "recipe-already-deleted",
+        updatedAt: "2026-12-12T13:00:00.000Z",
+      }),
+      UID,
+      qc
+    )
+
+    expect(isRecipeDeleted(UID, "recipe-already-deleted")).toBe(true)
+    __resetDeletedRecipes()
   })
 })

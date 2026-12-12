@@ -206,21 +206,46 @@ export const WorkflowCard: Component<{
   const listed = createMemo(() =>
     latestQueryData(recipes)?.recipes.find((r) => r.id === props.card.recipeId)
   )
+  // Latch verification once the active workspace's list has settled fresh
+  // without this workflow. Keeping useRecipe enabled across subsequent 30s
+  // list polls avoids both dropping a fetched cross-space recipe's live
+  // inputSchema while the list refetches and re-triggering a terminal 403.
+  const [probingScope, setProbingScope] = createSignal("")
+  const listSettledAbsent = createMemo(
+    () =>
+      recipes.isSuccess && !recipes.isFetching && !recipes.isStale && !listed()
+  )
+  createEffect(
+    () => ({
+      scope: recipeScope(),
+      listed: !!listed(),
+      absent: listSettledAbsent(),
+    }),
+    ({ scope, listed: isListed, absent }) => {
+      if (isListed) {
+        setProbingScope((prev) => (prev === scope ? "" : prev))
+        return
+      }
+      if (absent) setProbingScope(scope)
+    }
+  )
   // Absence from the active workspace's cached list is NOT proof of deletion:
   // the list can be stale or refetching right after Save/Import, or this card
   // can belong to another workspace. Only once the list has settled fresh
   // without the workflow do we verify via GET /recipes/{id}; only an
   // authoritative 404 (or an explicit delete event) marks the card deleted.
   const verifyRecipeId = createMemo(() => {
+    const scope = recipeScope()
     if (
       deletedHere() ||
       deletedBySession() ||
-      confirmedDeletedScope() === recipeScope()
+      confirmedDeletedScope() === scope ||
+      listed()
     )
       return undefined
-    if (!recipes.isSuccess || recipes.isFetching || recipes.isStale)
-      return undefined
-    return listed() ? undefined : props.card.recipeId
+    return probingScope() === scope || listSettledAbsent()
+      ? props.card.recipeId
+      : undefined
   })
   const recipeQuery = useRecipe(verifyRecipeId)
   const fetchedRecipe = createMemo(() => {

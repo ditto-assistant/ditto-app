@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
+import type { InputParam } from "@/api/recipes"
 import { useDeleteRecipe } from "@/hooks/useRecipes"
 import {
   applyChatCardRealtimeEvent,
@@ -480,7 +481,9 @@ describe("WorkflowCard post-save deleted flicker races", () => {
     client.setQueryData(["recipes", "", "u1"], { recipes: [] })
     client.setQueryData(["automations", "", "u1"], { automations: [] })
 
-    const detailGate = Promise.withResolvers<typeof createdRecipe>()
+    const detailGate = Promise.withResolvers<
+      Omit<typeof createdRecipe, "inputSchema"> & { inputSchema: InputParam[] }
+    >()
     api.fetchDittoAPI.mockImplementation(async (url: string) => {
       if (url === RECIPES_PATH) return { ok: { recipes: [] } }
       if (url === AUTOMATIONS_PATH) return { ok: { automations: [] } }
@@ -518,15 +521,54 @@ describe("WorkflowCard post-save deleted flicker races", () => {
     expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
     expect(screen.getByText(/Active/)).toBeInTheDocument()
 
-    // Backend confirms the workflow exists (200 OK).
+    // Backend confirms the workflow exists (200 OK) with a required input.
+    const listPollGate = Promise.withResolvers<{ ok: { recipes: [] } }>()
+    api.fetchDittoAPI.mockImplementation(async (url: string) => {
+      if (url === RECIPES_PATH) return listPollGate.promise
+      if (url === AUTOMATIONS_PATH) return { ok: { automations: [] } }
+      throw new Error(`Unexpected fetchDittoAPI: ${url}`)
+    })
     detailGate.resolve({
       ...createdRecipe,
       kgId: "app_other_space_u1",
       name: "Morning plan (updated)",
+      inputSchema: [
+        {
+          name: "topic",
+          label: "Focus topic",
+          type: "string" as const,
+          required: true,
+          description: "",
+        },
+      ],
     })
     await screen.findByText("Morning plan (updated)")
     expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
     expect(screen.getByRole("button", { name: /Open/ })).toBeInTheDocument()
+    expect(
+      (screen.getByRole("button", { name: /Run now/ }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+
+    // Subsequent recipes list staleness/refetch must NOT suspend useRecipe or
+    // drop the live cross-space recipe's name/required input schema.
+    void client.invalidateQueries({ queryKey: ["recipes"] })
+    flush()
+    expect(screen.getByText("Morning plan (updated)")).toBeInTheDocument()
+    expect(
+      (screen.getByRole("button", { name: /Run now/ }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+
+    listPollGate.resolve({ ok: { recipes: [] } })
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: ["recipes"] })).toBe(0)
+    )
+    expect(screen.getByText("Morning plan (updated)")).toBeInTheDocument()
+    expect(
+      (screen.getByRole("button", { name: /Run now/ }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
   })
 
   it("does not mark deleted on non-404 errors (403 / 503) from GET /recipes/{id}", async () => {
@@ -564,6 +606,22 @@ describe("WorkflowCard post-save deleted flicker races", () => {
     flush()
     expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
     expect(screen.getByText(/Active/)).toBeInTheDocument()
+    const detailCallsBeforePoll = api.fetchDittoAPIOrThrow.mock.calls.filter(
+      ([u]) => u === `/api/v2/users/u1/recipes/${createdRecipe.id}`
+    ).length
+    expect(detailCallsBeforePoll).toBe(1)
+
+    // A later recipes list refresh must NOT re-trigger GET /recipes/{id} after a 403.
+    await client.invalidateQueries({ queryKey: ["recipes"] })
+    await waitFor(() =>
+      expect(client.isFetching({ queryKey: ["recipes"] })).toBe(0)
+    )
+    flush()
+    expect(
+      api.fetchDittoAPIOrThrow.mock.calls.filter(
+        ([u]) => u === `/api/v2/users/u1/recipes/${createdRecipe.id}`
+      )
+    ).toHaveLength(1)
     first.unmount()
 
     // Also verify a transient 503 (while retrying) never marks deleted.
@@ -602,7 +660,9 @@ describe("WorkflowCard post-save deleted flicker races", () => {
     client.setQueryData(["recipes", "", "u1"], { recipes: [] })
     client.setQueryData(["automations", "", "u1"], { automations: [] })
 
-    const detailGate = Promise.withResolvers<typeof createdRecipe>()
+    const detailGate = Promise.withResolvers<
+      Omit<typeof createdRecipe, "inputSchema"> & { inputSchema: InputParam[] }
+    >()
     const pollGate = Promise.withResolvers<{ ok: { recipes: [] } }>()
 
     api.fetchDittoAPI.mockImplementation(async (url: string) => {

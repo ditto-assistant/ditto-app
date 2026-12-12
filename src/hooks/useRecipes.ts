@@ -401,6 +401,8 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
         // Seed the single-recipe cache with the authoritative saved record so
         // mounted cards never wait on or misread a stale list refetch.
         queryClient.setQueryData(["recipe", r.id, uid], r)
+      } else {
+        queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       if (spec.idempotencyKey && uid) {

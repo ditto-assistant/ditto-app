@@ -14,7 +14,6 @@ import {
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { featuresQueryKey } from "@/hooks/useFeatures"
 import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
-import { clearRecipeDeleted } from "@/lib/deletedRecipes"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import { clearGenUIDraft } from "@/lib/genUIDrafts"
 import type { ChatCardStatusRead } from "@/api/recipes"
@@ -700,7 +699,8 @@ export function applyChatCardRealtimeEvent(
     // Live workflow saves (including chat.card.updated frames emitted before
     // the authoring HTTP response finishes) invalidate workflow/schedule lists
     // immediately so newly mounted WorkflowCards don't sit on stale caches.
-    if (state.recipeId) clearRecipeDeleted(uid, state.recipeId)
+    // Do not clear an existing deletion marker: a delayed applied frame can
+    // arrive after the user already deleted that workflow in this session.
     void queryClient.invalidateQueries({ queryKey: ["recipes"] })
     void queryClient.invalidateQueries({ queryKey: ["automations"] })
     if (state.recipeId) {
