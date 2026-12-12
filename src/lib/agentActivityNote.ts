@@ -1,6 +1,7 @@
 import type { ContentV2, Memory } from "@/api/getMemories"
 import { isUnresolvedInteractiveResult } from "@/lib/interactiveToolResults"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import { SYSTEM_NOTIFICATION_ORIGIN } from "@/lib/systemNotificationEvent"
 
 /**
  * Machine-to-machine traffic in a human transcript (DITTO-2089). An exchange
@@ -111,6 +112,15 @@ export const agentActivityNoteKind = (
   message: Memory,
   live: { pending: boolean; output?: readonly ContentV2[] }
 ): AgentActivityNoteKind | null => {
+  // A workflow question is a one-sided system pair, so the feed also
+  // marks it agentSaved. Keep it out of both saved-memory notes and
+  // collapsed groups. ChatFeed still checks the owner, Space and thread.
+  if (
+    message.messageOrigin === SYSTEM_NOTIFICATION_ORIGIN &&
+    message.source === "notification" &&
+    message.metadata?.workflowQuestion
+  )
+    return null
   if (message.messageOrigin === AGENT_EXCHANGE_ORIGIN) {
     // Server-projected mention follow-ups (including historical turns saved
     // before MentionDelivery cleared message_origin) belong inline in the

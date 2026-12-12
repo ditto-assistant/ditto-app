@@ -286,6 +286,8 @@ export function seedPlanQuestionChat(userId: string, now = Date.now()) {
       authorUID: userId,
       messageOrigin: "system_notification",
       source: "notification",
+      // The conversations feed marks this one-sided system pair as saved.
+      agentSaved: true,
       input: [{ type: "text", content: "Workflow question" }],
       metadata: {
         workflowQuestion: {

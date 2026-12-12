@@ -8,6 +8,7 @@ import {
 } from "../routes/agentsRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
+import { agentActivityNoteKind } from "@/lib/agentActivityNote"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
 import { simulatorConversationsBySession } from "../mockChatState"
 import { persistSocketNotification } from "./notifications"
@@ -48,6 +49,8 @@ describe("workflow-questions plan run", () => {
     seedPlanQuestionChat(SIMULATOR_USER_ID)
     const chat = simulatorConversationsBySession.get(WQ_PLAN_SESSION_ID)!
     expect(chat).toHaveLength(2)
+    expect(chat[0].agentSaved).toBe(true)
+    expect(agentActivityNoteKind(chat[0], { pending: false })).toBeNull()
     const alert = planQuestionNotificationFrame(SIMULATOR_USER_ID).data
     expect(
       workflowQuestionFor(chat[0], {
