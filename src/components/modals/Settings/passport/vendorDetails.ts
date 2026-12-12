@@ -128,7 +128,7 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
   },
   apple_notes: {
     hint: "Choose a Markdown or text note, folder or ZIP.",
-    accept: noteAccept,
+    accept: noteAccept + ",text/plain",
     instructions:
       "In Notes on Mac, select a note and use File → Export To → Markdown. Choose the .md file, or save several notes in one folder and choose it here.",
     enabled: true,

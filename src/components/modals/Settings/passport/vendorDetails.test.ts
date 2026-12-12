@@ -29,6 +29,21 @@ describe("vendorDetails", () => {
       ).toBe(false)
     }
   )
+  it("keeps extensionless Apple Notes text exports selectable", () => {
+    const { accept } = VENDOR_DETAILS.apple_notes
+    expect(
+      fileMatchesAccept(
+        new File(["memo"], "Note", { type: "text/plain" }),
+        accept
+      )
+    ).toBe(true)
+    expect(
+      fileMatchesAccept(
+        new File([], "Note", { type: "application/pdf" }),
+        accept
+      )
+    ).toBe(false)
+  })
   it("accepts extracted Gemini activity JSON and the Takeout ZIP, not standalone HTML", () => {
     const { accept } = VENDOR_DETAILS.gemini
     expect(fileMatchesAccept(new File([], "MyActivity.json"), accept)).toBe(

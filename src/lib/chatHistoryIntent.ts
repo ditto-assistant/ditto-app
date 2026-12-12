@@ -24,7 +24,7 @@ const sources: [RegExp, PassportVendorID][] = [
 
 /** Keep skill/workflow requests out of Passport, including mixed requests. */
 export function mentionsSkillImport(text: string): boolean {
-  const start = isHistoryPaste(text) ? text.search(/[[{]/) : -1
+  const start = pasteSource(text)?.start ?? -1
   return /\b(?:skills?|plugins?|workflows?)\b/i.test(
     start < 0 ? text : text.slice(0, start)
   )
@@ -94,14 +94,14 @@ function jsonSource(prefix: string): PassportVendorID | null {
 
 const probeBytes = 64 * 1024
 
-function pasteSource(text: string): PassportVendorID | null {
+function pasteSource(text: string) {
   // Never combine markers from unrelated JSON examples. Probes are bounded
   // per document, including a truncated export that should stay out of chat.
   for (const { start, end } of pastedJSONCandidates(text, true)) {
     const source = jsonSource(
       text.slice(start, Math.min(end, start + probeBytes))
     )
-    if (source) return source
+    if (source) return { source, start }
   }
   return null
 }
@@ -130,7 +130,7 @@ export async function prepareHistoryImportFile(
 }
 
 export function historyImportIntent(text: string): HistoryImportIntent | null {
-  const pasted = pasteSource(text)
+  const pasted = pasteSource(text)?.source
   if (pasted) {
     const data = extractPastedJSON(text, true, (candidate, continuation) => {
       const prefix = candidate.slice(0, probeBytes)
@@ -293,7 +293,10 @@ export function isHistoryFileCandidate(file: File): boolean {
 async function inspect(file: File): Promise<Detection> {
   if (!isHistoryFileCandidate(file)) return { vendor: null, skill: false }
   const name = file.name.toLowerCase()
-  if (isArchive(file)) return inspectArchive(file)
+  // JEX is TAR. A generic archive MIME from the picker must not force
+  // ZIP handling. Still check actual ZIP bytes for renamed skill bundles.
+  const jex = name.endsWith(".jex")
+  if (!jex && isArchive(file)) return inspectArchive(file)
   const head = new Uint8Array(await file.slice(0, probeBytes).arrayBuffer())
   if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)
     return inspectArchive(file)
@@ -303,9 +306,9 @@ async function inspect(file: File): Promise<Detection> {
     (/^---\r?\n/.test(prefix) &&
       /^name:/m.test(prefix) &&
       /^description:/m.test(prefix))
-  let vendor: Detection["vendor"] = pasteSource(prefix)
+  let vendor: Detection["vendor"] = pasteSource(prefix)?.source ?? null
   if (name === "prod-grok-backend.json") vendor = "grok"
-  if (name.endsWith(".jex")) vendor = "joplin"
+  if (jex) vendor = "joplin"
   if (!vendor && conversationName.test(name)) vendor = "unknown"
   return { vendor: skill && vendor ? "unknown" : vendor, skill }
 }

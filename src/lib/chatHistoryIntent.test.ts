@@ -59,6 +59,17 @@ describe("history import requests", () => {
     expect(isHistoryPaste(prompt)).toBe(false)
   })
 
+  it("separates skill requests after prose brackets from instructions inside JSON", () => {
+    const data = '{"vendor":"paste","memories":[{"prompt":"Import my skill"}]}'
+    expect(
+      mentionsSkillImport("Read [1] first, then import my skills. " + data)
+    ).toBe(true)
+    expect(
+      mentionsSkillImport('Example {"id":1}, import a plugin. ' + data)
+    ).toBe(true)
+    expect(mentionsSkillImport("Read [1] first. " + data)).toBe(false)
+  })
+
   it("routes a pasted Passport envelope without copying its contents into the prompt", async () => {
     const data = JSON.stringify({
       vendor: "paste",
@@ -401,6 +412,19 @@ describe("history file routing", () => {
     expect(
       isHistoryFileCandidate(new File([], "file", { type: "application/zip" }))
     ).toBe(true)
+  })
+
+  it("recognizes a JEX file even when the file picker reports ZIP", async () => {
+    const block = new Uint8Array(512)
+    block.set(strToU8("note.md"))
+    block.set(strToU8("ustar"), 257)
+    for (const type of ["application/x-tar", "application/zip", ""]) {
+      const file = new File([block], "Notes.JEX", { type })
+      expect(await detectHistoryFile(file)).toBe("joplin")
+    }
+    const skill = archive(["SKILL.md"], "example.jex")
+    expect(await isSkillFile(skill)).toBe(true)
+    expect(await detectHistoryFile(skill)).not.toBe("joplin")
   })
 
   it("distinguishes skills from history even inside a ZIP", async () => {
