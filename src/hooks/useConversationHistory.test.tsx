@@ -4681,6 +4681,57 @@ describe("remote stream ingestion", () => {
     expect(get().isSessionStreaming("main", "")).toBe(false)
   })
 
+  it("clears a remote stream when start and resume.miss arrive in one task", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = {
+      streamID: "stream-miss-burst",
+      turnID: "turn-miss-burst",
+    }
+    get().startRemoteStream("main", "queued digest", "", identity)
+    get().clearRemoteStream("main", "", identity)
+    flush()
+
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().streamingAssistant()).toBeFalsy()
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
+  it("settles an unstarted remote placeholder when start and canceled message arrive in one task", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "", "", { turnID: "turn-cancel-burst" })
+    get().settleUnstartedRemoteStream("main", "", "turn-cancel-burst", {
+      canceled: true,
+      canceledQueueRow: true,
+    })
+    flush()
+
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().streamingAssistant()).toBeFalsy()
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
+  it("adopts a queued turn pair when start and completed message with resultPairID arrive in one task", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "check social" }],
+      "main",
+      "turn-adopt-burst"
+    )
+    get().startRemoteStream("main", "working", "", {
+      streamID: "stream-adopt-burst",
+      turnID: "turn-adopt-burst",
+    })
+    get().adoptQueuedTurnPair("main", "", "turn-adopt-burst", "pair-adopted-1")
+    flush()
+
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().streamingAssistant()).toBeFalsy()
+    expect(get().isSessionStreaming("main", "")).toBe(false)
+  })
+
   it("finalizes from stream frames held behind a pending read", async () => {
     // DITTO-2041: on a reconnect the replayed frames land while another read
     // is pending. A view that reads the live reply beside that read holds the

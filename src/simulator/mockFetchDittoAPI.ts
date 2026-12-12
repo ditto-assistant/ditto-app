@@ -855,6 +855,14 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] = [
     minPlanTier: -1,
     overrides: [],
   },
+  {
+    key: "personal_pr_inbox",
+    description: "Conversational personal GitHub PR review inbox in Code mode",
+    enabled: true,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
 ]
 
 // A populated notification inbox so the bell, the popover, the full surface

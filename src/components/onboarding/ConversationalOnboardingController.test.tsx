@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
-import { readLanding, rememberLanding } from "@/lib/landingNote"
+import { forgetLanding, readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
@@ -417,6 +417,62 @@ describe("the landing context a website sign-up brings (DITTO-3132)", () => {
     setAgreed(false)
     flush()
   })
+
+  it("keeps first touch across small backward clock corrections", () => {
+    const now = Date.now()
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+    try {
+      rememberLanding("u1", { utm_campaign: "first" })
+      clock.mockReturnValue(now - 30_000)
+      rememberLanding("u1", { utm_campaign: "second" })
+      expect(readLanding("u1")?.utm_campaign).toBe("first")
+      clock.mockReturnValue(now - 61_000)
+      expect(readLanding("u1")).toBeNull()
+    } finally {
+      clock.mockRestore()
+      forgetLanding("u1")
+    }
+  })
+
+  it.each(["xad-16k-s2", "xad-16k-s5"])(
+    "preserves the first %s touch until consent even with storage blocked",
+    async (creative) => {
+      const deny = () => {
+        throw new Error("blocked")
+      }
+      const get = vi
+        .spyOn(Storage.prototype, "getItem")
+        .mockImplementation(deny)
+      const set = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(deny)
+      try {
+        const tags = {
+          utm_campaign: "dec26_crew",
+          utm_source: "x",
+          utm_medium: "paid_social",
+          utm_content: creative,
+        }
+        rememberLanding("u1", { ...tags, twclid: "ignored" })
+        rememberLanding("u1", { landing: "home" })
+        rememberLanding("u1", { ...tags, utm_content: "other" })
+        expect(readLanding("u2")).toBeNull()
+        const view = mount()
+        expect(sendLanding).not.toHaveBeenCalled()
+        setAgreed(true)
+        flush()
+        expect(sendLanding).toHaveBeenCalledExactlyOnceWith(
+          { acquisition: tags },
+          "u1"
+        )
+        await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+        view.unmount()
+      } finally {
+        set.mockRestore()
+        get.mockRestore()
+      }
+    }
+  )
 
   it("is sent once, after consent, for its own account", async () => {
     rememberLanding("u1", { landing: "home", referrer: "heyditto.ai" })

@@ -43,6 +43,10 @@ import {
   setSimulatorGitHubConnected,
 } from "../simulatorGitHub"
 import {
+  simulatorConversationsBySession,
+  simulatorSessions,
+} from "../mockChatState"
+import {
   setSimulatorComposioAlias,
   setSimulatorComposioDefault,
 } from "./connectionsAppsState"
@@ -139,6 +143,298 @@ const commandNameTaken = () =>
     409
   )
 
+interface SimulatorPersonalPR {
+  id: number
+  threadId: string
+  owner: string
+  repo: string
+  number: number
+  title: string
+  body: string
+  state: "open" | "closed" | "merged"
+  draft: boolean
+  author: { login: string; avatarUrl?: string }
+  baseRef: string
+  headRef: string
+  headSha: string
+  additions: number
+  deletions: number
+  changedFiles: number
+  commits: number
+  comments: number
+  reviewComments: number
+  labels: Array<{ name: string; color?: string }>
+  updatedAt: string
+  mergedAt?: string
+  kind: "review-requested" | "authored"
+  initialConversation?: "active" | "archived"
+}
+
+const SIMULATOR_PERSONAL_PRS: SimulatorPersonalPR[] = [
+  {
+    id: 4412,
+    threadId: "sim-pr-omniaura-ditto-app-4412",
+    owner: "omniaura",
+    repo: "ditto-app",
+    number: 4412,
+    title: "Keep PR review threads framed inside Code mode with live metadata",
+    body: "Rebuilds the personal GitHub PR review flow end to end:\n- Adds a live PR context header bar (status, branch arrows, diffstat, head SHA, refresh, and GitHub link)\n- Keeps PR threads under the Code rail and lists active PR chats in the Code sidebar\n- Adds inline review comment support on the approval card",
+    state: "open",
+    draft: false,
+    author: { login: "maya-rivera" },
+    baseRef: "main",
+    headRef: "feat/pr-review-chat",
+    headSha: "8c3f9a12b4e7d0c5f6a1234567890abcdef12345",
+    additions: 482,
+    deletions: 94,
+    changedFiles: 14,
+    commits: 6,
+    comments: 4,
+    reviewComments: 7,
+    labels: [
+      { name: "code-mode", color: "0e8a16" },
+      { name: "ux", color: "1d76db" },
+    ],
+    updatedAt: new Date(Date.now() - 25 * 60_000).toISOString(),
+    kind: "review-requested",
+    initialConversation: "active",
+  },
+  {
+    id: 1908,
+    threadId: "sim-pr-omniaura-backend-1908",
+    owner: "omniaura",
+    repo: "backend",
+    number: 1908,
+    title:
+      "Enforce head-SHA revalidation before posting inline GitHub review comments",
+    body: "Validates path safety, line bounds, side enum, and UTF-8 byte limits before preparing a personal GitHub review proposal. Revalidates account binding and head SHA before writing.",
+    state: "open",
+    draft: true,
+    author: { login: "sam-chen" },
+    baseRef: "main",
+    headRef: "fix/pr-inline-review-bounds",
+    headSha: "f41d2e89c0ab34567890fedcba0987654321abcd",
+    additions: 215,
+    deletions: 18,
+    changedFiles: 5,
+    commits: 3,
+    comments: 2,
+    reviewComments: 1,
+    labels: [{ name: "security", color: "b60205" }],
+    updatedAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+    kind: "review-requested",
+  },
+  {
+    id: 4399,
+    threadId: "sim-pr-omniaura-ditto-app-4399",
+    owner: "omniaura",
+    repo: "ditto-app",
+    number: 4399,
+    title: "Preserve composer drafts across service-worker reloads",
+    body: "Persists in-progress draft text keyed by thread ID so an unconsented app refresh never wipes a half-written message.",
+    state: "open",
+    draft: false,
+    author: { login: "ditto-assistant" },
+    baseRef: "main",
+    headRef: "feat/durable-composer-drafts",
+    headSha: "3a9b1c2d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b",
+    additions: 134,
+    deletions: 41,
+    changedFiles: 4,
+    commits: 2,
+    comments: 1,
+    reviewComments: 0,
+    labels: [{ name: "reliability", color: "5319e7" }],
+    updatedAt: new Date(Date.now() - 5 * 3600_000).toISOString(),
+    kind: "authored",
+  },
+  {
+    id: 1882,
+    threadId: "sim-pr-omniaura-backend-1882",
+    owner: "omniaura",
+    repo: "backend",
+    number: 1882,
+    title: "Stream tool approval resolution events over WebSocket v2",
+    body: "Broadcasts tool approval state transitions immediately so multi-tab sessions stay in sync.",
+    state: "merged",
+    draft: false,
+    author: { login: "jared-k" },
+    baseRef: "main",
+    headRef: "feat/ws-approval-events",
+    headSha: "99aabbccddeeff00112233445566778899aabbcc",
+    additions: 168,
+    deletions: 29,
+    changedFiles: 6,
+    commits: 4,
+    comments: 5,
+    reviewComments: 3,
+    labels: [{ name: "backend", color: "0052cc" }],
+    updatedAt: new Date(Date.now() - 2 * 86400_000).toISOString(),
+    mergedAt: new Date(Date.now() - 2 * 86400_000).toISOString(),
+    kind: "review-requested",
+    initialConversation: "active",
+  },
+  {
+    id: 1850,
+    threadId: "sim-pr-omniaura-infra-1850",
+    owner: "omniaura",
+    repo: "infra",
+    number: 1850,
+    title: "Retire legacy staging-12 preview DNS records",
+    body: "Cleans up unused Cloudflare records after preview-1 migration.",
+    state: "closed",
+    draft: false,
+    author: { login: "ditto-assistant" },
+    baseRef: "main",
+    headRef: "chore/retire-staging-12",
+    headSha: "11223344556677889900aabbccddeeff00112233",
+    additions: 4,
+    deletions: 62,
+    changedFiles: 2,
+    commits: 1,
+    comments: 0,
+    reviewComments: 0,
+    labels: [{ name: "infra", color: "fbca04" }],
+    updatedAt: new Date(Date.now() - 6 * 86400_000).toISOString(),
+    kind: "authored",
+    initialConversation: "archived",
+  },
+]
+
+const openedSimulatorPRThreads = new Map<string, SimulatorPersonalPR>()
+
+const SIMULATOR_PR_REPO_IDS: Record<string, number> = {
+  "omniaura/ditto-app": 101,
+  "omniaura/backend": 102,
+  "omniaura/infra": 103,
+  "omniaura/brand-kit": 104,
+  "mayarivera/dotfiles": 105,
+}
+
+function simulatorRepositoryId(owner: string, repo: string): number {
+  const fullName = `${owner}/${repo}`
+  const known = SIMULATOR_PR_REPO_IDS[fullName]
+  if (known !== undefined) return known
+  let hash = 200
+  for (let i = 0; i < fullName.length; i += 1) {
+    hash = (hash * 31 + fullName.charCodeAt(i)) % 900_000
+  }
+  return 1000 + Math.abs(hash)
+}
+
+function ensureSimulatorPRSession(
+  pr: SimulatorPersonalPR,
+  threadId = pr.threadId,
+  initialStatus: "active" | "archived" = "active",
+  restoreIfArchived = false
+) {
+  openedSimulatorPRThreads.set(threadId, pr)
+  const existing = simulatorSessions.find((s) => s.id === threadId)
+  if (existing) {
+    if (restoreIfArchived && existing.status === "archived") {
+      existing.status = "active"
+    }
+    return existing
+  }
+  const now = pr.updatedAt
+  const session = {
+    id: threadId,
+    type: "chat" as const,
+    title: `Pull request #${pr.number}`,
+    status: initialStatus,
+    pinned: false,
+    metadata: { personalPR: true },
+    agentId: threadId,
+    threadKind: "main" as const,
+    createdAt: now,
+    updatedAt: now,
+  }
+  simulatorSessions.unshift(session)
+  if (!simulatorConversationsBySession.has(threadId)) {
+    simulatorConversationsBySession.set(threadId, [])
+  }
+  return session
+}
+
+function seedDefaultPRConversations() {
+  for (const pr of SIMULATOR_PERSONAL_PRS) {
+    if (pr.initialConversation && !openedSimulatorPRThreads.has(pr.threadId)) {
+      ensureSimulatorPRSession(pr, pr.threadId, pr.initialConversation)
+    }
+  }
+}
+
+function toSimulatorPRListItem(pr: SimulatorPersonalPR) {
+  return {
+    id: pr.id,
+    number: pr.number,
+    title: pr.title,
+    repository: `${pr.owner}/${pr.repo}`,
+    url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`,
+    updatedAt: pr.updatedAt,
+    draft: pr.draft,
+    author: pr.author,
+    comments: pr.comments,
+    labels: pr.labels,
+  }
+}
+
+function toSimulatorPRDetail(pr: SimulatorPersonalPR) {
+  return {
+    repository: `${pr.owner}/${pr.repo}`,
+    repositoryId: simulatorRepositoryId(pr.owner, pr.repo),
+    number: pr.number,
+    title: pr.title,
+    body: pr.body,
+    url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`,
+    state: pr.state === "merged" ? "closed" : pr.state,
+    draft: pr.draft,
+    author: pr.author,
+    baseRef: pr.baseRef,
+    baseSha: "0000000000000000000000000000000000000000",
+    headRef: pr.headRef,
+    headSha: pr.headSha,
+    additions: pr.additions,
+    deletions: pr.deletions,
+    changedFiles: pr.changedFiles,
+    commits: pr.commits,
+    comments: pr.comments,
+    reviewComments: pr.reviewComments,
+    labels: pr.labels,
+    updatedAt: pr.updatedAt,
+    ...(pr.mergedAt ? { mergedAt: pr.mergedAt } : {}),
+  }
+}
+
+function simulatorPRThreadId(
+  owner: string,
+  repo: string,
+  num: number,
+  isNew = false
+): string {
+  return `sim-pr-${owner.length}-${owner}-${repo}-${num}${isNew ? "-new" : ""}`
+}
+
+function parseSimulatorPRNumber(raw: string): number | null {
+  if (!/^[1-9]\d*$/.test(raw)) return null
+  const num = Number.parseInt(raw, 10)
+  return Number.isSafeInteger(num) && num > 0 ? num : null
+}
+
+function findSimulatorPR(owner: string, repo: string, num: number) {
+  return SIMULATOR_PERSONAL_PRS.find(
+    (pr) => pr.owner === owner && pr.repo === repo && pr.number === num
+  )
+}
+
+function simulatorPRActor() {
+  const conn = getSimulatorGitHubStatus().connection
+  return {
+    id: conn?.githubUserId ?? 1,
+    login: conn?.githubLogin ?? "ditto-assistant",
+  }
+}
+
 export const appConnectionRoutes: SimulatorRoute[] = [
   // --- GitHub ---------------------------------------------------------------
   route("GET", "/api/v2/users/:userId/github/auth-url", () => {
@@ -169,36 +465,160 @@ export const appConnectionRoutes: SimulatorRoute[] = [
     const installation = getSimulatorDittoCodeInstallation()
     return installation ?? failure(409, "Connect GitHub first")
   }),
-  route("GET", "/api/v2/users/:userId/github/pull-requests", () => ({
-    items: [],
-    totalCount: 0,
-    incomplete: false,
-    hasMore: false,
-  })),
+  route("GET", "/api/v2/users/:userId/github/pull-requests", ({ query }) => {
+    const kind =
+      query.get("kind") === "authored" ? "authored" : "review-requested"
+    const items = SIMULATOR_PERSONAL_PRS.filter(
+      (pr) => pr.state === "open" && pr.kind === kind
+    ).map(toSimulatorPRListItem)
+    return {
+      items,
+      totalCount: items.length,
+      incomplete: false,
+      hasMore: false,
+    }
+  }),
   route(
     "GET",
     "/api/v2/users/:userId/github/pull-request-conversations",
-    () => ({
-      items: [],
-      unavailable: 0,
-      hasMore: false,
-    })
+    ({ query }) => {
+      seedDefaultPRConversations()
+      const wantArchived =
+        query.get("status") === "archived" || query.get("archived") === "true"
+      const items = [...openedSimulatorPRThreads.entries()]
+        .filter(([threadId]) => {
+          const session = simulatorSessions.find((s) => s.id === threadId)
+          if (!session) return false
+          return wantArchived
+            ? session.status === "archived"
+            : session.status !== "archived"
+        })
+        .map(([threadId, pr]) => ({
+          threadId,
+          repository: `${pr.owner}/${pr.repo}`,
+          repositoryId: simulatorRepositoryId(pr.owner, pr.repo),
+          number: pr.number,
+          title: pr.title,
+          url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`,
+          state: pr.state === "merged" ? "closed" : pr.state,
+          mergedAt: pr.mergedAt ?? null,
+          draft: pr.draft,
+          author: pr.author,
+          baseRef: pr.baseRef,
+          headRef: pr.headRef,
+          headSha: pr.headSha,
+          additions: pr.additions,
+          deletions: pr.deletions,
+          changedFiles: pr.changedFiles,
+          labels: pr.labels,
+          updatedAt: pr.updatedAt,
+        }))
+      return {
+        items,
+        unavailable: 0,
+        hasMore: false,
+      }
+    }
+  ),
+  route(
+    "GET",
+    "/api/v2/users/:userId/github/pull-request-conversations/:threadId",
+    ({ params }) => {
+      seedDefaultPRConversations()
+      const pr = openedSimulatorPRThreads.get(params.threadId)
+      if (!pr) return failure(404, "Pull request conversation not found")
+      return {
+        threadId: params.threadId,
+        actor: simulatorPRActor(),
+        pullRequest: toSimulatorPRDetail(pr),
+      }
+    }
   ),
   route(
     "POST",
     "/api/v2/users/:userId/github/repos/:owner/:repo/pulls/:number/conversation",
-    ({ params }) => ({
-      threadId: `sim-pr-${params.owner}-${params.repo}-${params.number}`,
-      actor: { id: 1, login: "demo-user" },
-    })
+    ({ params }) => {
+      const prNum = parseSimulatorPRNumber(params.number)
+      if (prNum === null) return failure(400, "Invalid pull request number")
+      const matched = findSimulatorPR(params.owner, params.repo, prNum)
+      const pr: SimulatorPersonalPR = matched ?? {
+        id: prNum,
+        threadId: simulatorPRThreadId(params.owner, params.repo, prNum),
+        owner: params.owner,
+        repo: params.repo,
+        number: prNum,
+        title: `Pull request #${params.number}`,
+        body: "",
+        state: "open",
+        draft: false,
+        author: { login: "ditto-assistant" },
+        baseRef: "main",
+        headRef: `pr-${params.number}`,
+        headSha: "1234567890abcdef1234567890abcdef12345678",
+        additions: 12,
+        deletions: 4,
+        changedFiles: 2,
+        commits: 1,
+        comments: 0,
+        reviewComments: 0,
+        labels: [],
+        updatedAt: new Date().toISOString(),
+        kind: "review-requested",
+      }
+      ensureSimulatorPRSession(pr, pr.threadId, "active", true)
+      return {
+        threadId: pr.threadId,
+        actor: simulatorPRActor(),
+        pullRequest: toSimulatorPRDetail(pr),
+      }
+    }
   ),
   route(
     "POST",
     "/api/v2/users/:userId/github/repos/:owner/:repo/pulls/:number/conversation/start-new",
-    ({ params }) => ({
-      threadId: `sim-pr-${params.owner}-${params.repo}-${params.number}-new`,
-      actor: { id: 1, login: "demo-user" },
-    })
+    ({ params }) => {
+      const prNum = parseSimulatorPRNumber(params.number)
+      if (prNum === null) return failure(400, "Invalid pull request number")
+      const matched = findSimulatorPR(params.owner, params.repo, prNum)
+      const threadId = simulatorPRThreadId(
+        params.owner,
+        params.repo,
+        prNum,
+        true
+      )
+      const pr: SimulatorPersonalPR = matched
+        ? { ...matched, threadId }
+        : {
+            id: prNum,
+            threadId,
+            owner: params.owner,
+            repo: params.repo,
+            number: prNum,
+            title: `Pull request #${params.number}`,
+            body: "",
+            state: "open",
+            draft: false,
+            author: { login: "ditto-assistant" },
+            baseRef: "main",
+            headRef: `pr-${params.number}`,
+            headSha: "1234567890abcdef1234567890abcdef12345678",
+            additions: 12,
+            deletions: 4,
+            changedFiles: 2,
+            commits: 1,
+            comments: 0,
+            reviewComments: 0,
+            labels: [],
+            updatedAt: new Date().toISOString(),
+            kind: "review-requested",
+          }
+      ensureSimulatorPRSession(pr, threadId, "active")
+      return {
+        threadId,
+        actor: simulatorPRActor(),
+        pullRequest: toSimulatorPRDetail(pr),
+      }
+    }
   ),
 
   // --- Slack bot install ------------------------------------------------------

@@ -406,7 +406,12 @@ import {
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeComposerHarness } from "@/components/code/CodeComposerHarness"
 import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
-import { activeCodeThreadId, rememberCodeThread } from "@/lib/codeThreads"
+import {
+  activeCodeThreadId,
+  codeThreadJobId,
+  rememberCodeThread,
+} from "@/lib/codeThreads"
+import { probeCodeThreadActivity } from "@/lib/codeThreadActivity"
 import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
 import {
   cancellationWasConfirmed,
@@ -1992,6 +1997,7 @@ export default function SendMessage(props: SendMessageProps) {
     isThreadWaiting,
     isAnyThreadWaiting,
     isAnyThreadWaitingInAnyGraph,
+    registerComposerSocketHandler,
     setDepartingPrompt,
   } = useComposeContext()
   // Temporary Chat attachments belong to one temporary chat (DITTO-834,
@@ -4555,6 +4561,7 @@ export default function SendMessage(props: SendMessageProps) {
     (client) => {
       if (!client) return
       let disposed = false
+      const releaseComposerSocketHandler = registerComposerSocketHandler?.()
       const pendingSyncStatusChecks = new Set<string>()
       const syncCheckGeneration = new Map<string, number>()
       const bumpSyncCheckGeneration = (sessionID: string, graphID: string) => {
@@ -4802,6 +4809,29 @@ export default function SendMessage(props: SendMessageProps) {
                   ) {
                     return
                   }
+                  if (
+                    activeCodeThreadId() === syncSessionID ||
+                    !!codeThreadJobId(syncSessionID)
+                  ) {
+                    const probe = await probeCodeThreadActivity(
+                      uid,
+                      syncSessionID,
+                      syncGraphID
+                    )
+                    if (
+                      probe.state !== "idle" ||
+                      disposed ||
+                      authUser()?.uid !== uid ||
+                      (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+                      submittingTokenSeq !== checkSubmitSeq ||
+                      isSessionStreaming(syncSessionID, syncGraphID) ||
+                      isLocalStreamFor(syncSessionID, syncGraphID) ||
+                      isArtifactAssistantStreamActive() ||
+                      queueHasOtherRunningRow(syncSessionID, syncGraphID)
+                    ) {
+                      return
+                    }
+                  }
                   setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
                   flush()
                   clearGlobalWaitingIfIdle()
@@ -4845,6 +4875,7 @@ export default function SendMessage(props: SendMessageProps) {
       return () => {
         disposed = true
         pendingSyncStatusChecks.clear()
+        releaseComposerSocketHandler?.()
         dispose()
       }
     }
@@ -4883,6 +4914,33 @@ export default function SendMessage(props: SendMessageProps) {
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
   }))
 
+  /** Resolve the run that is active now; a remembered job can already be finished. */
+  const activeCodeThreadRun = async (
+    uid: string,
+    threadId: string,
+    kg = activeKgID()
+  ): Promise<string | undefined> => {
+    if (!threadId) return undefined
+    const jobs: Awaited<ReturnType<typeof listAgentJobs>>["jobs"] = []
+    for (let offset = 0; ; offset += 50) {
+      const page = await listAgentJobs(uid, { limit: 50, offset, kg })
+      jobs.push(...page.jobs)
+      // A count can change while a task starts or finishes. An exhausted
+      // page, rather than that count, closes the current lookup.
+      if (page.jobs.length < 50) break
+    }
+    const active = jobs
+      .filter(
+        (job) =>
+          job.threadId === threadId &&
+          (job.status === "pending" || job.status === "running")
+      )
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+    if (!active) return undefined
+    rememberCodeThread(threadId, active.id, active.createdAt)
+    return active.id
+  }
+
   // Sync stream status from backend polling
   // - Detects streams started on other devices
   // - Handles completion for streams detected via polling
@@ -4910,51 +4968,91 @@ export default function SendMessage(props: SendMessageProps) {
       // Reset state when stream completes (for streams detected via polling)
       // Local streams handle completion via SSE callback, but this also fires
       // which is fine - idempotent state reset
-      if (
-        !status.isStreaming &&
-        untrack(isWaitingForResponse) &&
-        !untrack(isLocalStreamActive)
-      ) {
-        setIsWaitingForResponse(false)
-        // This branch is a NON-local completion (the stream ran on another
-        // device, or a local SSE that never delivered its finalize). The new
-        // message is therefore NOT in this device's cache, so we DO need to
-        // refresh — otherwise the feed is stale until a reopen/other device
-        // (the long-standing "missing my latest message" bug). This is safe
-        // for scroll now: ChatFeed keys rows by stable message id, so a
-        // refetch reuses existing DOM nodes and only adds the new message
-        // rather than recreating the whole list.
-        void refetchConversationHistory()
+      if (!status.isStreaming && !untrack(isLocalStreamActive)) {
+        const activeSession = untrack(activeAgentId)
+        const activeGraph = untrack(activeKgID)
+        const threadWasWaiting =
+          untrack(() => isThreadWaiting(activeSession, activeGraph)) &&
+          !untrack(() => isSessionStreaming(activeSession, activeGraph))
+        const globalWasWaiting = untrack(isWaitingForResponse)
+        if (!threadWasWaiting && !globalWasWaiting) return
+
+        const settlePolledCompletion = () => {
+          const settledThread =
+            untrack(() => isThreadWaiting(activeSession, activeGraph)) &&
+            !untrack(() => isSessionStreaming(activeSession, activeGraph))
+          const settledGlobal = untrack(isWaitingForResponse)
+          if (settledThread) {
+            setThreadWaiting(activeSession, false, undefined, activeGraph)
+          }
+          if (settledGlobal) {
+            setIsWaitingForResponse(false)
+          }
+          if (settledThread || settledGlobal) {
+            // This branch is a NON-local completion (the stream ran on another
+            // device, or a local SSE that never delivered its finalize). The new
+            // message is therefore NOT in this device's cache, so we DO need to
+            // refresh; otherwise the feed is stale until a reopen/other device
+            // (the long-standing "missing my latest message" bug). This is safe
+            // for scroll now: ChatFeed keys rows by stable message id, so a
+            // refetch reuses existing DOM nodes and only adds the new message
+            // rather than recreating the whole list.
+            void refetchConversationHistory()
+          }
+        }
+
+        // A Code thread runs an agent job without a conversation stream, so
+        // getStreamStatus reports isStreaming: false while the job is active.
+        // Confirm no queue row or pending/running agent job remains before
+        // settling waiting state under a degraded socket.
+        if (untrack(codeThreadComposerActive)) {
+          const uid = untrack(() => authUser()?.uid ?? "")
+          if (
+            !uid ||
+            untrack(activeRunningMessages).length > 0 ||
+            untrack(activeQueuedRows).length > 0
+          ) {
+            return
+          }
+          let cancelled = false
+          const checkSubmitSeq = submittingTokenSeq
+          void (async () => {
+            try {
+              const probe = await probeCodeThreadActivity(
+                uid,
+                activeSession,
+                activeGraph
+              )
+              if (
+                cancelled ||
+                probe.state !== "idle" ||
+                untrack(() => authUser()?.uid ?? "") !== uid ||
+                untrack(activeAgentId) !== activeSession ||
+                untrack(activeKgID) !== activeGraph ||
+                !untrack(codeThreadComposerActive) ||
+                submittingTokenSeq !== checkSubmitSeq ||
+                untrack(isLocalStreamActive) ||
+                isArtifactAssistantStreamActive() ||
+                untrack(() => isSessionStreaming(activeSession, activeGraph)) ||
+                untrack(activeRunningMessages).length > 0 ||
+                untrack(activeQueuedRows).length > 0
+              ) {
+                return
+              }
+              settlePolledCompletion()
+            } catch {
+              // Keep waiting state intact if job-status lookup fails while degraded.
+            }
+          })()
+          return () => {
+            cancelled = true
+          }
+        }
+
+        settlePolledCompletion()
       }
     }
   )
-
-  /** Resolve the run that is active now; a remembered job can already be finished. */
-  const activeCodeThreadRun = async (
-    uid: string,
-    threadId: string
-  ): Promise<string | undefined> => {
-    if (!threadId) return undefined
-    const jobs: Awaited<ReturnType<typeof listAgentJobs>>["jobs"] = []
-    const kg = activeKgID()
-    for (let offset = 0; ; offset += 50) {
-      const page = await listAgentJobs(uid, { limit: 50, offset, kg })
-      jobs.push(...page.jobs)
-      // A count can change while a task starts or finishes. An exhausted
-      // page, rather than that count, closes the current lookup.
-      if (page.jobs.length < 50) break
-    }
-    const active = jobs
-      .filter(
-        (job) =>
-          job.threadId === threadId &&
-          (job.status === "pending" || job.status === "running")
-      )
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
-    if (!active) return undefined
-    rememberCodeThread(threadId, active.id, active.createdAt)
-    return active.id
-  }
 
   // A message deleted while still saving (ditto-app#4064): cancel its turn
   // without the composer's Stop UI. A turn that already finished nacks; its

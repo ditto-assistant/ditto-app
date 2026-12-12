@@ -712,9 +712,60 @@ export const ToolApprovalCard: Component<{
     isGitHubReview() &&
     row()?.error ===
       "This review was not sent. Check the pull request and connection, then request a new approval."
+  const githubReviewComments = createMemo(() => {
+    if (!isGitHubReview()) return []
+    const raw = args().comments
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return []
+      const item = entry as Record<string, unknown>
+      if (
+        typeof item.path !== "string" ||
+        !item.path.trim() ||
+        typeof item.line !== "number" ||
+        !Number.isSafeInteger(item.line) ||
+        item.line < 1 ||
+        typeof item.body !== "string" ||
+        !item.body.trim()
+      ) {
+        return []
+      }
+      const side =
+        item.side === "LEFT" || item.side === "RIGHT" ? item.side : "RIGHT"
+      return [{ path: item.path, line: item.line, side, body: item.body }]
+    })
+  })
+  const githubReviewUrl = createMemo(() => {
+    if (!isGitHubReview()) return null
+    const value = args()
+    if (
+      typeof value.repository !== "string" ||
+      typeof value.pullRequest !== "number" ||
+      !Number.isSafeInteger(value.pullRequest) ||
+      value.pullRequest < 1
+    ) {
+      return null
+    }
+    const parts = value.repository.split("/")
+    if (
+      parts.length !== 2 ||
+      parts.some(
+        (seg) =>
+          !seg || seg === "." || seg === ".." || !/^[A-Za-z0-9_.-]+$/.test(seg)
+      )
+    ) {
+      return null
+    }
+    return `https://github.com/${parts[0]}/${parts[1]}/pull/${value.pullRequest}`
+  })
   const githubReviewDetailsComplete = () => {
     if (!isGitHubReview()) return true
     const value = args()
+    const rawComments = value.comments
+    const commentsValid =
+      rawComments === undefined ||
+      (Array.isArray(rawComments) &&
+        rawComments.length === githubReviewComments().length)
     return (
       typeof value.actor === "string" &&
       !!value.actor.trim() &&
@@ -727,7 +778,8 @@ export const ToolApprovalCard: Component<{
       /^[0-9a-f]{40}$/.test(value.commit) &&
       typeof value.event === "string" &&
       ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(value.event) &&
-      typeof value.body === "string"
+      typeof value.body === "string" &&
+      commentsValid
     )
   }
 
@@ -1590,6 +1642,53 @@ export const ToolApprovalCard: Component<{
           </dl>
         </Show>
 
+        <Show when={isGitHubReview() && githubReviewComments().length > 0}>
+          <div
+            class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+            data-testid="github-review-inline-comments"
+          >
+            <p class="font-medium text-muted-foreground">
+              {githubReviewComments().length === 1
+                ? t(msg("1 inline comment"))
+                : t(msg("{{count}} inline comments"), {
+                    count: githubReviewComments().length,
+                  })}
+            </p>
+            <ul class="space-y-1.5">
+              <For each={githubReviewComments()}>
+                {(comment) => (
+                  <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                    <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {comment.path}:{comment.line}
+                      <Show when={comment.side === "LEFT"}>{" (base)"}</Show>
+                    </div>
+                    <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {comment.body}
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
+
+        <Show
+          when={isGitHubReview() && state() === "applied" && githubReviewUrl()}
+        >
+          {(url) => (
+            <div class="mt-2">
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                <T>View pull request on GitHub</T>
+              </a>
+            </div>
+          )}
+        </Show>
+
         <details
           class={
             rows().length > 0
@@ -1761,6 +1860,59 @@ export const ToolApprovalCard: Component<{
                     )}
                   </For>
                 </dl>
+              </Show>
+
+              <Show
+                when={isGitHubReview() && githubReviewComments().length > 0}
+              >
+                <div
+                  class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+                  data-testid="github-review-inline-comments"
+                >
+                  <p class="font-medium text-muted-foreground">
+                    {githubReviewComments().length === 1
+                      ? t(msg("1 inline comment"))
+                      : t(msg("{{count}} inline comments"), {
+                          count: githubReviewComments().length,
+                        })}
+                  </p>
+                  <ul class="space-y-1.5">
+                    <For each={githubReviewComments()}>
+                      {(comment) => (
+                        <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                          <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {comment.path}:{comment.line}
+                            <Show when={comment.side === "LEFT"}>
+                              {" (base)"}
+                            </Show>
+                          </div>
+                          <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                            {comment.body}
+                          </p>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+
+              <Show
+                when={
+                  isGitHubReview() && state() === "applied" && githubReviewUrl()
+                }
+              >
+                {(url) => (
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      <T>View pull request on GitHub</T>
+                    </a>
+                  </p>
+                )}
               </Show>
 
               <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
