@@ -73,7 +73,7 @@ describe("Library subject navigation", () => {
   })
 
   it.each(["pending-subject", "subject-1"])(
-    "keeps ingesting subject %s on the Library surface",
+    "opens ingesting subject %s from the Library surface",
     async (pendingId) => {
       requestFiles()
       flush()
@@ -93,7 +93,7 @@ describe("Library subject navigation", () => {
         })
       )
       flush()
-      expect(mainSurface()).toBe("files")
+      expect(mainSurface()).toBe("memories")
       flush()
       expect(activeSubjectData()?.id).toBe(pendingId)
       ingestion.pending = false

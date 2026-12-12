@@ -458,8 +458,12 @@ const SubjectList: Component<{
                             pairCount: subject().pairCount,
                             privacy: subject().privacy,
                           }
-                          if (props.fileTray && !subject().pending)
-                            requestSubjectView(target)
+                          // The Library tray renders no subject detail, so a
+                          // click there must open the Memories surface. That
+                          // holds for an ingesting subject too: it and its
+                          // memories already exist, only its atlas edges are
+                          // still being built (DITTO-3868).
+                          if (props.fileTray) requestSubjectView(target)
                           else setActiveSubject(target)
                         }}
                         aria-current={isSelected() ? "page" : undefined}
