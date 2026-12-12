@@ -15,9 +15,10 @@
  * failConnectorReactionIntent(scope, 1) // → { acknowledged: false, rollback: row as it was before the tap }
  * ```
  *
- * Why would a reaction flicker or lie? `useConnectorMessages.tsx:769-866`
- * draws the tap at once, then writes every HTTP response, refetched page and
- * socket frame (`ChatSocketContext.tsx:363`) through this module. Those
+ * Why would a reaction flicker or lie? The hook (`useConnectorMessages.tsx`,
+ * `prepareReaction` to `runReaction`) draws the tap at once, then writes
+ * every HTTP response, refetched page and socket frame
+ * (`ChatSocketContext.tsx`) through this module. Those
  * arrive in any order: a refetch can carry a row read before the tap, an
  * older tap's response can land after a newer tap. If one of them is written
  * as it came, the reaction the user just chose disappears, comes back, or
@@ -34,9 +35,14 @@
  *
  * Laws. From the moment a tap lands until its 15 s pass or its own request
  * fails, the reaction the user sees as theirs is that tap's choice, whatever
- * arrives (newest choice). When the newest request fails before any row
- * showed its choice, the row goes back to what it was before that tap, and
- * the failure of an older request changes nothing (rollback). Once every
+ * arrives (newest choice). A row confirms a tap when it shows the tap's
+ * choice and is the tap's own response, or when no earlier tap asked for that
+ * choice and the user did not hold it when the tap landed; any other row
+ * showing the choice may come from an earlier request. When the newest
+ * request fails before any row confirmed it, the row goes back to what it
+ * was before that tap, and the failure of an older request changes nothing
+ * (rollback); when the provider rejected it and does not hold its choice,
+ * the user is told (rejection reported). Once every
  * request is answered, every timer has fired and a fresh refetch arrives,
  * the row is the provider's (settles). The row drawn for a tap is the row
  * the provider holds once it applies that tap (optimistic row). An HTTP
@@ -55,9 +61,9 @@
  * rows each response, frame and refetch carries and ends every history by
  * answering everything, firing every timer and refetching. The model reads
  * only those rows and taps. The driver runs the module the way the hook does
- * (`useConnectorMessages.tsx:769-866`): it draws the tap, writes non-null
+ * (`prepareReaction` to `runReaction`): it draws the tap, writes non-null
  * reconciled rows, applies a rollback, shows a failure toast unless the
- * failure was acknowledged, and refetches when a timer's expiry says so. It
+ * failure was confirmed, and refetches when a timer's expiry says so. It
  * observes the visible reactions, the toast and the refetch after every
  * event.
  *
@@ -77,14 +83,11 @@
  * (optimistic row on Discord, DITTO-3892); the protocol laws model one
  * reaction per person only.
  *
- * One known defect keeps one law out of this file until it is fixed; its
- * Jira issue carries the law that fails on this base. A row counts as
- * acknowledging a tap whenever it shows the tap's choice, whichever request
- * produced it: after add, clear, add, a frame from the first add
- * acknowledges the third, so when the provider rejects the third no failure
- * is shown and the reaction stays drawn for up to 15 s (DITTO-3893). The
- * model already says when that failure is owed (`Owed.toast`); no law
- * checks it yet.
+ * Before DITTO-3893, any row showing a tap's choice confirmed it, whichever
+ * request produced it: after add, clear, add, a frame from the first add
+ * confirmed the third, so when the provider rejected the third no failure
+ * was shown and the reaction stayed drawn for up to 15 s. The rejection
+ * reported law is the one that caught it.
  */
 import fc from "fast-check"
 import { differs, oracleProperty, pass } from "@tanstack/oracles"
@@ -389,7 +392,7 @@ oracleProperty({
     statement:
       "On a chat where each person holds one reaction, for every row and every tap, the row drawn the moment the tap lands draws the same pills as the row the provider holds once it applies that tap: the chosen key as the user's own (or none for a clear), the user's previous reaction given back, other people's counts unchanged, and a GroupMe key stored as a custom key.",
     authority:
-      "src/lib/connectorReactionReconciliation.ts:56-84 (the optimistic row) and :86-113 (beginConnectorReactionIntent applies it); src/lib/connectorReactionIdentity.ts:33 (custom identity must survive canonical acknowledgements and optimistic rows); .agents/skills/connector-reaction-reconciliation/SKILL.md (apply the newest intent optimistically). The provider's storage is backend pkg/services/chatconnect (custom keys in customEmojiId).",
+      "src/lib/connectorReactionReconciliation.ts optimisticConnectorReactions (the optimistic row) and beginConnectorReactionIntent (applies it); src/lib/connectorReactionIdentity.ts:33 (custom identity must survive canonical acknowledgements and optimistic rows); .agents/skills/connector-reaction-reconciliation/SKILL.md (apply the newest intent optimistically). The provider's storage is backend pkg/services/chatconnect (custom keys in customEmojiId).",
     limits:
       "One reaction per person: Discord's toggle and several reactions per person are not generated here. Pills are compared, not the order of reactions or the emoji text of a custom key.",
   },
@@ -667,7 +670,7 @@ function resolve(history: History): Plan {
       row: r.http ?? null,
       holds: ownKey(versions.at(-1)!),
     })
-    // The hook invalidates the query after a failure (useConnectorMessages.tsx:844).
+    // The hook invalidates the query after a failure (useConnectorMessages.tsx failReaction).
     if (!r.http) startRefetch()
   }
   const arrive = (pick: number, last = false) => {
@@ -695,7 +698,7 @@ function resolve(history: History): Plan {
     if (due.length === 0) return
     for (const t of due) t.fired = true
     steps.push({ kind: "timer", due: due.map((t) => t.request) })
-    // The newest tap's timer invalidates the query (useConnectorMessages.tsx:788-799).
+    // The newest tap's timer invalidates the query (useConnectorMessages.tsx prepareReaction).
     if (due.some((t) => t.request === requests.length - 1)) startRefetch()
   }
 
@@ -818,11 +821,28 @@ function projectThrough(
 const checkpointBefore = (index: number) =>
   index === 0 ? "start" : `step ${index - 1}`
 
+// Whether a row other than a tap's own HTTP response can prove the provider
+// applied that tap. On a one-reaction provider the user's own key in any row
+// is the starting one or the key of a request the provider applied, so a row
+// showing the tap's key proves it only when no earlier tap asked for that key
+// and the user did not start with it (DITTO-3893).
+function confirmableTaps(plan: Plan): boolean[] {
+  const asked = new Set([ownKey(plan.start)])
+  const confirmable: boolean[] = []
+  for (const step of plan.steps) {
+    if (step.kind !== "tap") continue
+    confirmable[step.request] = !asked.has(step.key)
+    asked.add(step.key)
+  }
+  return confirmable
+}
+
 function model(plan: Plan): Owed[] {
+  const confirmable = confirmableTaps(plan)
   let newest = -1
   let key = ""
   // `live`: the newest tap's choice while it must show; `gone`: no tap
-  // projects rows any more (its 15 s passed, or it failed unacknowledged).
+  // projects rows any more (its 15 s passed, or it failed unconfirmed).
   let live: string | null = null
   let gone = true
   let liveUntil = 0
@@ -845,9 +865,12 @@ function model(plan: Plan): Owed[] {
       settled: null,
       refresh: null,
     }
-    const sees = (rows: readonly ConnectorReaction[]) => {
+    // A row confirms the newest tap when it shows the tap's key and is the
+    // tap's own response, or could only have come from the tap.
+    const sees = (rows: readonly ConnectorReaction[], response: boolean) => {
       if (gone) return
-      if (ownKey(rows) === key) acknowledged = true
+      if (ownKey(rows) === key && (response || confirmable[newest]))
+        acknowledged = true
       if (live !== null) owed.projected = pills(projectThrough(rows, key))
     }
     switch (step.kind) {
@@ -865,12 +888,12 @@ function model(plan: Plan): Owed[] {
         break
       case "http":
         if (step.row) {
-          if (step.request === newest && !gone) sees(step.row)
+          if (step.request === newest && !gone) sees(step.row, true)
           else owed.unchanged = checkpointBefore(index)
         } else if (step.request !== newest) {
           owed.sameAs = checkpointBefore(index)
         } else if (clock < liveUntil) {
-          // An acknowledged tap stays through its failure until its 15 s.
+          // A confirmed tap stays through its failure until its 15 s.
           if (!acknowledged) {
             owed.sameAs = tapAt[step.request]!
             live = null
@@ -884,7 +907,7 @@ function model(plan: Plan): Owed[] {
       case "socket":
       case "refetch":
         if (gone) owed.asCame = pills(step.row)
-        else sees(step.row)
+        else sees(step.row, false)
         if (newest >= 0 && clock >= liveUntil && !timerFired) lateRow = true
         break
       case "tick":
@@ -993,7 +1016,7 @@ function driver(
               break
             case "timer":
               // The hook refetches when the timer's expiry returns true
-              // (useConnectorMessages.tsx:788-799).
+              // (useConnectorMessages.tsx prepareReaction).
               refreshed = step.due.filter((request) =>
                 expireConnectorReactionIntent(SCOPE, sequences[request]!, clock)
               )
@@ -1083,6 +1106,9 @@ const expiryRefresh = check("expiry refresh", (owed, seen) =>
 const settles = check("settles", (owed, seen) =>
   owed.settled === null ? null : [seen.visible, owed.settled]
 )
+const rejectionReported = check("rejection reported", (owed, seen) =>
+  owed.toast ? [seen.toast, true] : null
+)
 
 // Reach: the orderings the laws depend on, read from the plan.
 const STATES = {
@@ -1091,7 +1117,10 @@ const STATES = {
   stalePreMutationResponse:
     "the newest tap's response carries the row before it",
   repeatedFrame: "a socket frame arrives twice",
-  acknowledgedThenLost: "a row shows the newest tap, then its response is lost",
+  acknowledgedThenLost:
+    "a row confirms the newest tap, then its response is lost",
+  unconfirmedMatch:
+    "a row shows the newest tap's choice, which an earlier request asked for",
   rejectedRollback: "the newest tap is rejected before any row shows it",
   olderFailure: "an older tap fails after a newer tap",
   expired: "the newest tap expires before its last row arrives",
@@ -1107,6 +1136,7 @@ const STATES = {
 function reached(plan: Plan): string[] {
   const states = new Set<string>()
   const owed = model(plan)
+  const confirmable = confirmableTaps(plan)
   let newest = -1
   let taps = 0
   let answered = 0
@@ -1166,8 +1196,10 @@ function reached(plan: Plan): string[] {
         if (
           owed[index]!.live !== null &&
           ownKey(step.row) === owed[index]!.live
-        )
-          acknowledged = true
+        ) {
+          if (confirmable[newest]) acknowledged = true
+          else states.add(STATES.unconfirmedMatch)
+        }
         break
       case "refetch":
         if (step.startedBeforeTap > 0 && owed[index]!.live !== null)
@@ -1177,8 +1209,10 @@ function reached(plan: Plan): string[] {
         if (
           owed[index]!.live !== null &&
           ownKey(step.row) === owed[index]!.live
-        )
-          acknowledged = true
+        ) {
+          if (confirmable[newest]) acknowledged = true
+          else states.add(STATES.unconfirmedMatch)
+        }
         break
       case "tick":
         clock = step.clock
@@ -1372,7 +1406,7 @@ const constructed = {
   },
   rapidToggle: {
     name: STATES.rapidToggle,
-    enters: [STATES.rapidToggle],
+    enters: [STATES.rapidToggle, STATES.unconfirmedMatch],
     build: (): History => ({
       others: [],
       mine: -1,
@@ -1417,11 +1451,11 @@ oracleProperty({
   id: "connector-reactions.newest-choice",
   law: {
     statement:
-      "For every ordering of responses, socket frames, repeated frames, stale refetches, other people's reactions and time, from the moment a tap lands until its 15 s pass, or until its own request fails before any row showed its choice, the reaction the user sees as theirs is that tap's choice (none for a clear), and a row that arrives in that time is drawn as it came apart from the user's own reaction.",
+      "For every ordering of responses, socket frames, repeated frames, stale refetches, other people's reactions and time, from the moment a tap lands until its 15 s pass, or until its own request fails before any row confirmed it, the reaction the user sees as theirs is that tap's choice (none for a clear), and a row that arrives in that time is drawn as it came apart from the user's own reaction. A row confirms the tap when it shows the tap's choice and is the tap's own HTTP response, or when no earlier tap asked for that choice and the user did not hold it when the tap landed.",
     authority:
-      "src/lib/connectorReactionReconciliation.ts:115-118 (an incoming row is projected through the newest intent; an out-of-order HTTP response must not touch the cache), :153-158 (a duplicate stale socket frame or refetch cannot undo the acknowledgement onscreen) and :178-181 (an acknowledged intent is kept through an HTTP failure until the TTL); .agents/skills/connector-reaction-reconciliation/SKILL.md (keep the newest local reaction intent visible while provider-backed projections converge; none is automatically newer because of its transport; begin add, matching socket acknowledgement, HTTP transport failure, stale refetch, stale socket keeps the add visible).",
+      "src/lib/connectorReactionReconciliation.ts reconcileConnectorReactionMessage (an incoming row is projected through the newest intent; an out-of-order HTTP response must not touch the cache; a duplicate stale socket frame or refetch cannot undo the acknowledgement onscreen; only an unambiguous row or the tap's own response confirms it, DITTO-3893) and failConnectorReactionIntent (a confirmed intent is kept through an HTTP failure until the TTL); .agents/skills/connector-reaction-reconciliation/SKILL.md (keep the newest local reaction intent visible while provider-backed projections converge; none is automatically newer because of its transport; begin add, matching socket acknowledgement, HTTP transport failure, stale refetch, stale socket keeps the add visible).",
     limits:
-      "One reaction per person (Telegram, Slack, GroupMe as the module models them). The hook's glue is replayed, not mounted. After an unacknowledged failure of the newest request, nothing is claimed by this law.",
+      "One reaction per person (Telegram, Slack, GroupMe as the module models them). The hook's glue is replayed, not mounted. After an unconfirmed failure of the newest request, nothing is claimed by this law.",
   },
   owns: [
     "src/lib/connectorReactionReconciliation.ts#beginConnectorReactionIntent",
@@ -1436,6 +1470,7 @@ oracleProperty({
       STATES.repeatedFrame,
       STATES.acknowledgedThenLost,
       STATES.rapidToggle,
+      STATES.unconfirmedMatch,
       STATES.othersReact,
     ],
     [
@@ -1468,11 +1503,11 @@ oracleProperty({
   id: "connector-reactions.rollback",
   law: {
     statement:
-      "When the newest tap's request fails before any row showed its choice, the reactions go back to what they were just before that tap; when an older tap's request fails, the reactions do not change.",
+      "When the newest tap's request fails before any row confirmed it, the reactions go back to what they were just before that tap; when an older tap's request fails, the reactions do not change.",
     authority:
-      "src/lib/connectorReactionReconciliation.ts:170-194 (failConnectorReactionIntent rolls back the unacknowledged newest intent to its previous reactions and ignores any other sequence); .agents/skills/connector-reaction-reconciliation/SKILL.md (on an unacknowledged failure of the newest intent, clear it and roll back to its captured previous state; do not let an older failed mutation roll back a newer intent).",
+      "src/lib/connectorReactionReconciliation.ts failConnectorReactionIntent (rolls back the unconfirmed newest intent to its previous reactions and ignores any other sequence); .agents/skills/connector-reaction-reconciliation/SKILL.md (on an unacknowledged failure of the newest intent, clear it and roll back to its captured previous state; do not let an older failed mutation roll back a newer intent).",
     limits:
-      "One reaction per person. A row showing the tap's choice counts as acknowledgement whichever request produced it, as the module's contract says; that this can hide a rejection is a known defect (see the file's limits).",
+      "One reaction per person. A row other than the tap's own response confirms it only when no earlier tap asked for the same choice and the user did not hold it when the tap landed (the newest choice law states this rule).",
   },
   owns: [
     "src/lib/connectorReactionReconciliation.ts#beginConnectorReactionIntent",
@@ -1504,9 +1539,9 @@ oracleProperty({
   id: "connector-reactions.stale-responses",
   law: {
     statement:
-      "An HTTP response for any tap but the newest live one never changes the reactions; once no tap is live (the newest tap's 15 s have passed, or its request failed before any row showed its choice), socket frames and refetches are shown as they came.",
+      "An HTTP response for any tap but the newest live one never changes the reactions; once no tap is live (the newest tap's 15 s have passed, or its request failed before any row confirmed it), socket frames and refetches are shown as they came.",
     authority:
-      "src/lib/connectorReactionReconciliation.ts:115-118 (an out-of-order HTTP response must not touch the cache), :132-143 (once an intent has expired or failed, its mutation response is never authoritative; only a fresh read or a socket frame may settle the canonical state) and :144-151 (a delayed copy of the mutation response must not become the post-timeout authority); .agents/skills/connector-reaction-reconciliation/SKILL.md (ignore mutation responses older than the newest intent; do not promote the original delayed mutation response to post-expiry authority).",
+      "src/lib/connectorReactionReconciliation.ts reconcileConnectorReactionMessage (an out-of-order HTTP response must not touch the cache; once an intent has expired or failed, its mutation response is never authoritative; only a fresh read or a socket frame may settle the canonical state; a delayed copy of the mutation response must not become the post-timeout authority); .agents/skills/connector-reaction-reconciliation/SKILL.md (ignore mutation responses older than the newest intent; do not promote the original delayed mutation response to post-expiry authority).",
     limits:
       "One reaction per person. An HTTP failure that arrives after a tap's 15 s and before its timer fires is not judged. Whether the expiry timer asks for a fresh read is not observed: every history refetches after the newest tap's timer. The hook's glue is replayed, not mounted.",
   },
@@ -1554,9 +1589,9 @@ oracleProperty({
   id: "connector-reactions.expiry-refresh",
   law: {
     statement:
-      "When the newest tap's 15 s timer fires, a fresh read is requested if that tap did not fail before any row showed its choice and no socket frame or refetch arrived after its 15 s; an older tap's timer never requests one.",
+      "When the newest tap's 15 s timer fires, a fresh read is requested if that tap did not fail before any row confirmed it and no socket frame or refetch arrived after its 15 s; an older tap's timer never requests one.",
     authority:
-      "src/hooks/useConnectorMessages.tsx:788-799 (the timer invalidates the query when expireConnectorReactionIntent returns true); src/lib/connectorReactionReconciliation.ts:196-208 (expiry of the intent it was set for requests a refresh); .agents/skills/connector-reaction-reconciliation/SKILL.md (at expiry, remove the intent and request a fresh authoritative GET).",
+      "src/hooks/useConnectorMessages.tsx prepareReaction (the timer invalidates the query when expireConnectorReactionIntent returns true); src/lib/connectorReactionReconciliation.ts expireConnectorReactionIntent (expiry of the intent it was set for requests a refresh); .agents/skills/connector-reaction-reconciliation/SKILL.md (at expiry, remove the intent and request a fresh authoritative GET).",
     limits:
       "When a socket frame or refetch arrives after the 15 s and before the timer, whether a fresh read is still requested is not decided. One reaction per person. The hook's glue is replayed, not mounted.",
   },
@@ -1598,7 +1633,7 @@ oracleProperty({
     statement:
       "Once every request is answered, every socket frame delivered, every 15 s timer fired and a fresh refetch arrives, the reactions shown are the provider's.",
     authority:
-      "src/lib/connectorReactionReconciliation.ts:132-151 and :196-208 (an expired intent stops masking canonical rows; the expiry requests a fresh read); .agents/skills/connector-reaction-reconciliation/SKILL.md (use a bounded TTL rather than an indefinite optimistic overlay; at expiry, remove the intent and request a fresh authoritative GET).",
+      "src/lib/connectorReactionReconciliation.ts reconcileConnectorReactionMessage and expireConnectorReactionIntent (an expired intent stops masking canonical rows; the expiry requests a fresh read); .agents/skills/connector-reaction-reconciliation/SKILL.md (use a bounded TTL rather than an indefinite optimistic overlay; at expiry, remove the intent and request a fresh authoritative GET).",
     limits:
       "One reaction per person. The hook's glue is replayed, not mounted.",
   },
@@ -1612,6 +1647,7 @@ oracleProperty({
       STATES.expiredBeforeTimer,
       STATES.acknowledgedThenLost,
       STATES.rapidToggle,
+      STATES.unconfirmedMatch,
     ],
     [
       constructed.expired,
@@ -1636,6 +1672,45 @@ oracleProperty({
           { ...last, value: { ...(last.value as Seen), visible: [] } },
         ]
       },
+    },
+  ],
+})
+
+oracleProperty({
+  id: "connector-reactions.rejection-reported",
+  law: {
+    statement:
+      "When the provider rejects the newest tap's request and does not hold that tap's choice, the user is shown a failure.",
+    authority:
+      "src/hooks/useConnectorMessages.tsx failReaction (a failure toast unless the failure was confirmed); src/lib/connectorReactionReconciliation.ts failConnectorReactionIntent (only a confirmed intent survives an HTTP failure) and the confirmation rule of the newest choice law. DITTO-3893.",
+    limits:
+      "One reaction per person. A request the provider applied but whose response was lost may be reported either way. The toast is the hook's glue, replayed here, not mounted.",
+  },
+  owns: [
+    "src/lib/connectorReactionReconciliation.ts#beginConnectorReactionIntent",
+    "src/lib/connectorReactionReconciliation.ts#reconcileConnectorReactionMessage",
+    "src/lib/connectorReactionReconciliation.ts#failConnectorReactionIntent",
+  ],
+  histories: histories(
+    [
+      STATES.rejectedRollback,
+      STATES.olderFailure,
+      STATES.rapidToggle,
+      STATES.unconfirmedMatch,
+    ],
+    [constructed.rejected, constructed.rapidToggle]
+  ),
+  resolve,
+  model,
+  reached,
+  driver,
+  check: rejectionReported,
+  calibrations: [
+    {
+      name: "a rejection is swallowed",
+      law: "rejection reported",
+      history: { constructed: constructed.rejected.name },
+      corrupt: corruptStep("step 2", (seen) => ({ ...seen, toast: false })),
     },
   ],
 })

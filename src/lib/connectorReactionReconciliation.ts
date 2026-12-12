@@ -35,10 +35,20 @@ interface ReactionIntent {
   previous: ConnectorReaction[]
   expiresAt: number
   acknowledged: boolean
+  /**
+   * Whether a socket frame or refetch that shows `desired` proves the
+   * provider applied this tap. It does not when an earlier request asked for
+   * the same reactions or the row already showed them when the tap landed:
+   * such a row may come from that request or that moment, so only this tap's
+   * own HTTP response confirms it (DITTO-3893).
+   */
+  confirmable: boolean
 }
 
 const intents = new Map<string, ReactionIntent>()
 const latestSequences = new Map<string, number>()
+/** Per message: what the user held when each tap landed and what each asked for. */
+const seenOwnStates = new Map<string, Set<string>>()
 
 const scopeKey = (scope: ConnectorReactionScope) =>
   `${scope.uid}\u0000${scope.sessionID}\u0000${scope.messageID}`
@@ -193,14 +203,22 @@ export function beginConnectorReactionIntent(
           toggledOwn(message.reactions, emoji)
         )
       : optimisticConnectorReactions(message.reactions, emoji)
+  const desired = mode === "toggle" ? ownState(mode, reactions) : emoji
+  const held = ownState(mode, message.reactions)
+  const seen = seenOwnStates.get(key) ?? new Set<string>()
+  seenOwnStates.set(key, seen)
+  const confirmable = desired !== held && !seen.has(desired)
+  seen.add(held)
+  seen.add(desired)
   const intent: ReactionIntent = {
     sequence,
     requestID,
     mode,
-    desired: mode === "toggle" ? ownState(mode, reactions) : emoji,
+    desired,
     previous: message.reactions.map((reaction) => ({ ...reaction })),
     expiresAt: now + CONNECTOR_REACTION_INTENT_TTL_MS,
     acknowledged: false,
+    confirmable,
   }
   intents.set(key, intent)
   log(scope, intent, "optimistic", "pending", now)
@@ -246,6 +264,12 @@ export function reconcileConnectorReactionMessage(
     return message
   }
   if (ownState(intent.mode, message.reactions) === intent.desired) {
+    // The tap's own response always confirms it; another row only when no
+    // other request or earlier row could have shown the same reactions.
+    if (source !== "http" && !intent.confirmable) {
+      log(scope, intent, source, "matched-unconfirmed", now)
+      return message
+    }
     // Keep a short-lived confirmed intent until the bounded TTL. A duplicate
     // stale socket frame or refetch cannot undo the acknowledgement onscreen.
     intent.acknowledged = true
@@ -264,10 +288,10 @@ export function failConnectorReactionIntent(
   const key = scopeKey(scope)
   const intent = intents.get(key)
   if (!intent || intent.sequence !== sequence) return null
-  // A matching socket frame proves the provider accepted the reaction even if
-  // the HTTP response was lost. Keep that acknowledged intent until the
-  // existing TTL so the invalidation triggered by the transport error cannot
-  // let an older refetch or socket projection flicker it away.
+  // A confirming row proves the provider accepted the reaction even if the
+  // HTTP response was lost. Keep that acknowledged intent until the existing
+  // TTL so the invalidation triggered by the transport error cannot let an
+  // older refetch or socket projection flicker it away.
   if (!intent.acknowledged) intents.delete(key)
   log(
     scope,
@@ -299,4 +323,5 @@ export function expireConnectorReactionIntent(
 export function resetConnectorReactionReconciliationForTests(): void {
   intents.clear()
   latestSequences.clear()
+  seenOwnStates.clear()
 }

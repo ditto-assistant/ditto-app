@@ -414,6 +414,126 @@ describe("connector reaction reconciliation", () => {
     ).toEqual([])
   })
 
+  describe("confirmation (DITTO-3893)", () => {
+    it("does not let an earlier request's row confirm a repeated choice", () => {
+      const add = beginConnectorReactionIntent(
+        scope,
+        message([]),
+        "👍",
+        "request-add",
+        1_000
+      )
+      const clear = beginConnectorReactionIntent(
+        scope,
+        add.message,
+        "",
+        "request-clear",
+        1_010
+      )
+      const again = beginConnectorReactionIntent(
+        scope,
+        clear.message,
+        "👍",
+        "request-again",
+        1_020
+      )
+      // A frame from the first add shows the choice but proves nothing.
+      expect(
+        reconcileConnectorReactionMessage(
+          scope,
+          message(mine("👍")),
+          "socket",
+          undefined,
+          1_030
+        )?.reactions
+      ).toEqual(mine("👍"))
+      expect(failConnectorReactionIntent(scope, again.sequence, 1_040)).toEqual(
+        { acknowledged: false, rollback: [] }
+      )
+    })
+
+    it("does not let the row from before the tap confirm it", () => {
+      const pending = beginConnectorReactionIntent(
+        scope,
+        message(mine("👍")),
+        "👍",
+        "request-same",
+        1_000
+      )
+      reconcileConnectorReactionMessage(
+        scope,
+        message(mine("👍")),
+        "refetch",
+        undefined,
+        1_100
+      )
+      expect(
+        failConnectorReactionIntent(scope, pending.sequence, 1_200)
+      ).toEqual({ acknowledged: false, rollback: mine("👍") })
+    })
+
+    it("lets the tap's own response confirm a repeated choice", () => {
+      const add = beginConnectorReactionIntent(
+        scope,
+        message([]),
+        "👍",
+        "request-add",
+        1_000
+      )
+      const clear = beginConnectorReactionIntent(
+        scope,
+        add.message,
+        "",
+        "request-clear",
+        1_010
+      )
+      const again = beginConnectorReactionIntent(
+        scope,
+        clear.message,
+        "👍",
+        "request-again",
+        1_020
+      )
+      reconcileConnectorReactionMessage(
+        scope,
+        message(mine("👍")),
+        "http",
+        again.sequence,
+        1_030
+      )
+      // Confirmed: a stale refetch keeps the choice.
+      expect(
+        reconcileConnectorReactionMessage(
+          scope,
+          message([]),
+          "refetch",
+          undefined,
+          1_040
+        )?.reactions
+      ).toEqual(mine("👍"))
+    })
+
+    it("lets a row confirm a choice nothing else asked for", () => {
+      const pending = beginConnectorReactionIntent(
+        scope,
+        message(mine("👍")),
+        "❤️",
+        "request-heart",
+        1_000
+      )
+      reconcileConnectorReactionMessage(
+        scope,
+        message(mine("❤️")),
+        "socket",
+        undefined,
+        1_100
+      )
+      expect(
+        failConnectorReactionIntent(scope, pending.sequence, 1_200)
+      ).toEqual({ acknowledged: true, rollback: null })
+    })
+  })
+
   describe("toggle mode (Discord: a tap toggles one of several, DITTO-3892)", () => {
     const discord = { ...scope, sessionID: "external:discord-desktop:chan-1" }
     const thumbs = { emoji: "👍", customEmojiId: "", count: 1, byMe: true }
