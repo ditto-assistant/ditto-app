@@ -15,7 +15,7 @@ diff --git a/templates/nsis/multiUser.nsh b/templates/nsis/multiUser.nsh
        ${If} $1 == 0
 -        System::Call '*$2(&w${NSIS_MAX_STRLEN} .s)'
 -        StrCpy $0 $1
-+        System::Call 'KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})p'
++        System::Call 'KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})p.r1'
 +      ${endif}
 +      # SHGetKnownFolderPath may return allocated memory even on failure
 +      ${If} $2 != 0
