@@ -1,0 +1,69 @@
+// @samples vcsl
+// "Front Porch": score for "Your first session with Ditto"
+// (onboarding-first-session). Soft bossa nova: warm, unhurried, welcoming.
+// F major, 4/4, 120 bpm. One cycle = one bar = 2 s, so bar N (from 1) starts
+// at (N-1) * 2 s of the final video (the logo intro starts at 0 s).
+// Nylon guitar comp, acoustic bass, a soft kick under the bass, VCSL (CC0)
+// shaker, clave and cabasa, and a vibraphone line for the payoff.
+//
+// Cut (build/timeline.json): intro 0-3.4, s1 3.4, s2 10.3, s3 20.2,
+// s4 27.9 (the inbox findings), s5 36.2, outro 42.9-48.3.
+// Bars: 1-2 guitar alone under the logo, 3-5 bass and shaker join,
+// 6-13 full groove, 14-21 payoff lift (vibes), 22-24 coda, rings out.
+setcpm(120 / 4)
+
+const BARS = 32
+const bars = (...ranges) =>
+  '<' + Array.from({ length: BARS }, (_, i) => (ranges.some(([a, b]) => i + 1 >= a && i + 1 <= b) ? 1 : 0)).join(' ') + '>'
+
+const prog = "<F^9 D9 Gm9 C13>"
+const progCoda = "<F^9 Bb^9 F^9 F^9>"
+
+// Nylon guitar: the bossa comp, thumb and fingers split.
+const guitar = (p, mask, g) => chord(p).anchor("a4").voicing()
+  .struct("x ~ ~ x ~ ~ x ~ ~ ~ x ~ ~ x ~ ~")
+  .s("gm_acoustic_guitar_nylon")
+  .velocity("0.9 0.55 0.7 0.6 0.75 0.6").velocity(perlin.range(0.8, 1).slow(4))
+  .late("<0 0.008 0.004 0.011>")
+  .attack(0.005).release(0.9).lpf(3400).hpf(180).pan(0.42).room(0.3)
+  .gain(g).mask(mask).orbit(2)
+
+// Acoustic bass: root, fifth, fifth, root with the and-of-four push.
+const bassLine = "<[f2 ~ ~ c3 c3 ~ ~ f2] [d2 ~ ~ a2 a2 ~ ~ d2] [g2 ~ ~ d3 d3 ~ ~ g2] [c2 ~ ~ g2 g2 ~ ~ c2]>"
+const bassCoda = "<[f2 ~ ~ c3 c3 ~ ~ f2] [bb1 ~ ~ f2 f2 ~ ~ bb1] [f2 ~ ~ c3 c3 ~ ~ ~] [f2 ~ ~ ~ ~ ~ ~ ~]>"
+const bass = (line, mask, g) => note(line).s("gm_acoustic_bass")
+  .velocity("1 0.7 0.8 0.75").release(0.5).lpf(1800)
+  .gain(g).mask(mask).orbit(1)
+
+const melody = "<[a4 ~ c5 ~ d5 ~ ~ ~] [c5 ~ a4 ~ fs4 ~ ~ ~] [bb4 ~ a4 g4 ~ ~ f4 ~] [e4 ~ ~ ~ g4 ~ ~ ~] [a4 ~ c5 ~ f5 ~ ~ e5] [d5 ~ c5 ~ a4 ~ ~ ~] [bb4 ~ d5 ~ c5 ~ bb4 ~] [a4 ~ ~ ~ ~ ~ ~ ~]>"
+
+stack(
+  // Guitar alone under the logo, then the whole way through, softer in the coda.
+  guitar(prog, bars([1, 21]), 0.5),
+  guitar(progCoda, bars([22, 24]), 0.4),
+
+  // Bass and the kick that doubles it.
+  bass(bassLine, bars([3, 21]), 0.62),
+  bass(bassCoda, bars([22, 24]), 0.5),
+  s("bassdrum1").struct("x ~ ~ x x ~ ~ x").n(2).lpf(900)
+    .velocity("0.9 0.5 0.7 0.5").gain(0.42).mask(bars([6, 21])).orbit(1),
+
+  // Shaker 16ths with a lilt; cabasa on the backbeat.
+  s("shaker_small*16").n("<0 3 5 7>")
+    .velocity("0.7 0.35 0.5 0.35").velocity(perlin.range(0.8, 1).fast(2))
+    .late("0 0.006 0.003 0.007").hpf(3000).pan(0.62).gain(0.3)
+    .mask(bars([3, 23])).orbit(3),
+  s("~ cabasa ~ cabasa").n(1).hpf(2500).pan(0.7).gain(0.22)
+    .mask(bars([6, 21])).orbit(3),
+
+  // Bossa clave over two bars (3-2), as a soft cross-stick.
+  s("<[clave ~ ~ clave ~ ~ clave ~ ~ ~ clave ~ ~ clave ~ ~] [~ ~ clave ~ ~ clave ~ ~ clave ~ ~ ~ ~ ~ ~ ~]>")
+    .n(2).lpf(4200).pan(0.35).gain(0.2).mask(bars([6, 21])).orbit(3),
+
+  // The payoff: a vibraphone line over the findings, ringing into the coda.
+  note(melody).s("gm_vibraphone").velocity(0.8).release(1.4)
+    .room(0.45).pan(0.6).gain(0.34).mask(bars([14, 21])).orbit(4),
+  note("<[a4 ~ ~ ~ c5 ~ ~ ~] [d5 ~ ~ ~ ~ ~ ~ ~] [c5 ~ ~ ~ a4 ~ ~ ~] [f4 ~ ~ ~ ~ ~ ~ ~]>")
+    .s("gm_vibraphone").velocity(0.7).release(2.4).room(0.55).pan(0.6)
+    .gain(0.3).mask(bars([22, 24])).orbit(4)
+)

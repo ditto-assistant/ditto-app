@@ -170,6 +170,13 @@ Before re-recording one, pick its voice and score (see [Voice](#voice) and
 - `memory-graph`: browse memories as a topic graph, open a source, delete an
   outdated memory and see the answer change (`?demo` persona,
   `src/simulator/demoMemoryPersona.ts`).
+- `connect-google-workspace`: a new account that skipped setup connects
+  Google Workspace from Settings, Connectors (every service starts ticked; one
+  is unticked), consents once per service in a local Google render, then asks
+  Ditto about the week (`?scenario=empty`, production onboarding flags, the
+  `__dittoSimulator.connectComposioApps` control and the prompt-keyed reply in
+  `src/simulator/streams/googleWorkspaceDemo.ts`). It has `tts`, `music` and
+  `sfx` blocks; its score is `music/crisp-setup.strudel`.
 - `workflows-as-code`: a workflow in a repo as TOML and TypeScript, checked
   with tsc and applied with the CLI, then run and updated in the app. App-window
   frames; the recorder applies it with `__dittoSimulator.applyWorkflow`
