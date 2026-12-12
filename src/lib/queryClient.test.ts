@@ -170,6 +170,25 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
+  it("does not persist OAuth account choices or grant handles", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    try {
+      client.setQueryData(["oauth-consent-context", "client", "uid"], {
+        connectorChoices: [{ label: "Owner" }],
+      })
+      client.setQueryData(["oauthGrants", "uid"], {
+        grants: [{ connectorAccounts: [{ id: "private" }] }],
+      })
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries
+      ).toEqual([])
+    } finally {
+      client.clear()
+    }
+  })
+
   // The persister re-serializes the whole cache after every cache event, so a
   // multi-megabyte recipe run or tool catalog made every polling tick a long
   // main-thread task. Those roots stay in memory but never reach IndexedDB.

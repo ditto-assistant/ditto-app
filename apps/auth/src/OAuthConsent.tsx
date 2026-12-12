@@ -52,6 +52,10 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
   const valid = () => validOAuthFormParams(props.page)
   const canApprove = () =>
     !capability().retiredPartner &&
+    !capability().invalidReports &&
+    !capability().reports.some(
+      (group) => group.required && !group.accounts.length
+    ) &&
     valid() &&
     props.page.session?.canAccess &&
     capability().contextReady &&
@@ -219,6 +223,7 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                 canApprove() &&
                 !props.page.error &&
                 !props.page.result &&
+                capability().reports.length === 0 &&
                 skipsConsent(context(), capability().scope)
                   ? "true"
                   : undefined
@@ -367,6 +372,88 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                   </fieldset>
                 </Show>
 
+                <Show when={capability().reports.length > 0}>
+                  <section class="space-y-3 rounded-lg border border-border p-4">
+                    <h3 class="text-sm font-medium">
+                      <T>Share reports from your accounts</T>
+                    </h3>
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        For up to 30 days this app can read reports across all
+                        sites and properties available to the accounts you
+                        select. It can share reports with agents you authorize
+                        in the app. It can't change data or see your Google
+                        credentials. Each report request the app sends to Google
+                        uses your personal Ditto credits, even if the report
+                        fails. Revoke access any time in Settings → Agents.
+                      </T>
+                    </p>
+                    <Show
+                      when={!capability().invalidReports}
+                      fallback={
+                        <p role="alert">
+                          <T>
+                            Unsupported report request. Deny and try again from
+                            the app.
+                          </T>
+                        </p>
+                      }
+                    >
+                      <For each={capability().reports}>
+                        {(group) => (
+                          <fieldset class="space-y-1">
+                            <legend class="text-sm font-medium">
+                              <Show
+                                when={group.provider === "google_analytics"}
+                                fallback={
+                                  <T>Search Console · daily performance</T>
+                                }
+                              >
+                                <T>Google Analytics · event counts</T>
+                              </Show>
+                              {" · "}
+                              <Show
+                                when={group.required}
+                                fallback={<T>Optional</T>}
+                              >
+                                <T>Required</T>
+                              </Show>
+                            </legend>
+                            <Show
+                              when={group.required && group.accounts.length > 0}
+                            >
+                              <p class="text-xs">
+                                <T>Select at least one account.</T>
+                              </p>
+                            </Show>
+                            <For
+                              each={group.accounts}
+                              fallback={
+                                <p class="text-sm text-muted-foreground">
+                                  <T>
+                                    No eligible accounts available for this app.
+                                  </T>
+                                </p>
+                              }
+                            >
+                              {(option) => (
+                                <label class="flex min-h-11 items-center gap-3 break-all text-sm">
+                                  <input
+                                    type="checkbox"
+                                    name="connector_choice"
+                                    value={option.choice}
+                                    class="h-4 w-4 shrink-0 accent-primary"
+                                  />
+                                  <bdi>{option.label}</bdi>
+                                </label>
+                              )}
+                            </For>
+                          </fieldset>
+                        )}
+                      </For>
+                    </Show>
+                  </section>
+                </Show>
                 <Show when={capability().chatAppsOffered}>
                   <fieldset
                     class="space-y-2 rounded-lg border border-border p-3"
