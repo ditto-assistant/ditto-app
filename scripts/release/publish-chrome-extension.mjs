@@ -31,13 +31,15 @@ async function request(url, options = {}) {
     },
     signal: AbortSignal.timeout(90_000),
   })
-  const payload = await response.json()
+  // Proxies can return an empty response or HTML. Keep the HTTP status
+  // without printing an untrusted response body to the Actions log.
+  const payload = await response.json().catch(() => null)
   if (!response.ok) {
     throw new Error(
-      `Chrome Web Store ${response.status}: ${payload.error?.message ?? "request failed"}`
+      `Chrome Web Store ${response.status}: ${payload?.error?.message ?? "request failed"}`
     )
   }
-  if (payload.itemId !== item) {
+  if (payload?.itemId !== item) {
     throw new Error("Chrome Web Store returned an unexpected item ID.")
   }
   return payload

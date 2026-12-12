@@ -24,6 +24,8 @@ on:
       - "ios/**"
       - "capacitor.config.*"
       - "desktop/**"
+      - "extensions/ditto-companion/**"
+      - ".github/workflows/chrome-web-store-release.yml"
       - "electron.vite.config.*"
       - "electron-builder.*"
       - "release.config.js"
@@ -236,7 +238,7 @@ jobs:
   chrome_web_store_release:
     # Tags created by semantic-release using GITHUB_TOKEN do not emit a
     # second workflow run. This call is tied to the same successful release.
-    needs: [release, build_and_deploy]
+    needs: release
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release.outputs.new_version != '' }}
     uses: ./.github/workflows/chrome-web-store-release.yml
     permissions:

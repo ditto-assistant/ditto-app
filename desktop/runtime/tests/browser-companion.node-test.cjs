@@ -928,3 +928,32 @@ test("companion bridge handles split UTF-8 chunks, concurrent register, cached a
 
   sock.destroy();
 });
+
+test("Chrome email return scrubs the code for success, rejection and a closed panel", async () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, "../../../extensions/ditto-companion/chrome-email-return.js"),
+    "utf8",
+  );
+  const pathname = "/chrome-email-sign-in.html";
+  for (const outcome of ["success", "rejected", "closed", "no-state"]) {
+    const href = `https://auth.heyditto.ai${pathname}?oobCode=fixture${outcome === "no-state" ? "" : "&state=request"}`;
+    const status = {};
+    const replacements = [];
+    const messages = [];
+    require("node:vm").runInNewContext(source, {
+      URL,
+      location: { href },
+      history: { replaceState: (_, __, value) => replacements.push(value) },
+      document: { getElementById: () => status },
+      chrome: { runtime: { sendMessage: async (message) => {
+        messages.push(message.href);
+        if (outcome === "closed") throw new Error("no receiver");
+        return outcome === "success";
+      } } },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(messages, outcome === "no-state" ? [] : [href]);
+    assert.deepEqual(replacements, [pathname]);
+    assert.match(status.textContent, outcome === "success" ? /Return to/ : /Request a new link/);
+  }
+});
