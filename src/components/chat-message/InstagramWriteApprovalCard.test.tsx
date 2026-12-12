@@ -504,8 +504,11 @@ describe("InstagramWriteApprovalCard", () => {
       await waitFor(() => {
         expect(
           screen.getByTestId("instagram-write-error").textContent
-        ).toContain("Token refresh failed")
+        ).toContain("Could not load attached Ditto images automatically.")
       })
+      expect(
+        screen.getByTestId("instagram-write-error").textContent
+      ).not.toContain("Token refresh failed")
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(unhandled).toEqual([])
       expect(stageArtifactMedia).not.toHaveBeenCalled()

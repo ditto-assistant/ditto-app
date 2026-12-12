@@ -317,12 +317,12 @@ export const InstagramWriteApprovalCard: Component<{
         )
       }
     } catch (err) {
+      // Technical detail stays in the console; the card shows fixed copy.
+      console.warn("[InstagramWriteApprovalCard] artifact staging failed", err)
       if (spec().proposalId === currentProposalId) {
         setStagedProposalId(currentProposalId)
         setErrorMsg(
-          err instanceof Error && err.message
-            ? err.message
-            : t(msg("Could not load attached Ditto images automatically."))
+          t(msg("Could not load attached Ditto images automatically."))
         )
       }
     } finally {
