@@ -36,6 +36,10 @@ on:
       release_version:
         description: "Published semantic version (required for a stable release)"
         required: false
+      verify_only:
+        description: "Build and verify artifacts without creating, modifying or publishing releases"
+        type: boolean
+        default: false
       signed_update_qa:
         description: "Run isolated signed upgrade QA instead of creating a release"
         type: boolean
@@ -263,6 +267,7 @@ jobs:
         run: echo "zip_sha256=$(shasum -a 256 "release/desktop/Ditto-$VERSION-mac-arm64.zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Packaged default-deny smoke
+        timeout-minutes: 3
         run: |
           DITTO_DESKTOP_EXECUTABLE="$PWD/release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto" \
             node scripts/tests/desktop-computer-live-smoke.mjs
@@ -276,9 +281,11 @@ jobs:
             release/desktop/Ditto-*-mac-arm64.zip
             release/desktop/SHA256SUMS.txt
             release/desktop/latest-mac.yml
+          compression-level: 0 # DMG, ZIP and NSIS are already compressed
           retention-days: 14
 
       - name: Create draft release on the download host
+        if: ${{ !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -326,7 +333,7 @@ jobs:
 
   dispatch_publisher:
     needs: [build, attach-windows-release]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') && needs.build.result == 'success' && (inputs.platform == 'macos' || needs.attach-windows-release.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.verify_only && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') && needs.build.result == 'success' && (inputs.platform == 'macos' || needs.attach-windows-release.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -554,11 +561,12 @@ jobs:
             release/desktop/Ditto-*-win-x64.exe
             release/desktop/SHA256SUMS-win.txt
             release/desktop/latest.yml
+          compression-level: 0 # DMG, ZIP and NSIS are already compressed
           retention-days: 14
 
   attach-windows-release:
     needs: [build, build-windows]
-    if: ${{ !cancelled() && !inputs.signed_update_qa && needs.build-windows.result == 'success' && (inputs.platform == 'windows' || (inputs.platform == 'all' && needs.build.result == 'success')) }}
+    if: ${{ !cancelled() && !inputs.verify_only && !inputs.signed_update_qa && needs.build-windows.result == 'success' && (inputs.platform == 'windows' || (inputs.platform == 'all' && needs.build.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -8,6 +8,7 @@ import { strict as assert } from "node:assert"
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { probeWithoutConsent } from "./desktop-release-consent.mjs"
 import { chromium } from "playwright"
 
 const executable = process.env.DITTO_DESKTOP_EXECUTABLE
@@ -185,32 +186,7 @@ try {
   assert.equal(result.unknown, undefined, "no Node require in the renderer")
   // Flag on: the host loads from the asar, but consent is still absent. This
   // never prepares the helper, so no TCC prompt and no window can appear.
-  const available = await page.evaluate(async () => {
-    const bridge = window.dittoDesktop.computerLive
-    const events = []
-    const stop = bridge.onEvent((event) => events.push(event))
-    const on = await bridge.setAvailable(true)
-    // Flag on, no consent: the host refuses before any computer session or
-    // helper exists.
-    const denied = {
-      sessionStart: await bridge.computerSessionStart(),
-      capture: await bridge.captureScreen({ maxWidth: 64 }),
-      frontmost: await bridge.frontmost(),
-      tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
-    }
-    const revoked = await bridge.revoke()
-    const off = await bridge.setAvailable(false)
-    const after = await bridge.liveToggle()
-    // Host exists now, but the flag is off again.
-    const afterOff = {
-      sessionStart: await bridge.computerSessionStart(),
-      capture: await bridge.captureScreen({ maxWidth: 64 }),
-      frontmost: await bridge.frontmost(),
-      tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
-    }
-    stop()
-    return { on, denied, revoked, off, after, afterOff, events }
-  })
+  const available = await page.evaluate(probeWithoutConsent)
   assert.equal(available.on.ok, true, JSON.stringify(available.on))
   assert.equal(available.on.value.available, true)
   assert.equal(
