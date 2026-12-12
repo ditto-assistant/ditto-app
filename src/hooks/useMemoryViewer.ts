@@ -1,4 +1,6 @@
 import { createStore } from "solid-js"
+import { getActiveAuth } from "@/lib/firebase"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   fetchMemoryByPairID,
@@ -33,7 +35,7 @@ function cachedMemory(key: string) {
   return hit.memory
 }
 
-export function useMemoryViewer() {
+export function useMemoryViewer(onRecalled?: (source?: string) => void) {
   const t = useT()
   const [loadingIds, setLoadingIds] = createStore<Record<string, boolean>>({})
   const isLoading = (pairID: string) => loadingIds[pairID] ?? false
@@ -55,10 +57,12 @@ export function useMemoryViewer() {
       toast.error(t(msg("Wait for the workspace to finish loading.")))
       return
     }
-    const cacheKey = `${kg}|${pairID}`
+    const uid = getActiveAuth().currentUser?.uid
+    const cacheKey = JSON.stringify([uid, kg, pairID])
     const cached = cachedMemory(cacheKey)
     if (cached) {
       setPendingMemory(cached)
+      onRecalled?.(cached.source)
       return
     }
     setLoadingIds((draft) => {
@@ -66,13 +70,24 @@ export function useMemoryViewer() {
     })
     try {
       const memoryResult = await fetchMemoryByPairID(pairID, kg)
+      if (
+        getActiveAuth().currentUser?.uid !== uid ||
+        (graph === undefined && activeKgID() !== kg)
+      )
+        return
       memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
+      onRecalled?.(memoryResult.source)
     } catch (error) {
-      console.error(`Failed to load memory: ${error}`)
-      toast.error(
-        t(msg("Failed to load memory: {{error}}"), { error: String(error) })
-      )
+      if (
+        getActiveAuth().currentUser?.uid === uid &&
+        (graph !== undefined || activeKgID() === kg)
+      ) {
+        notifyError(error, t, {
+          operation: t(msg("Couldn’t open this memory")),
+          where: "Memory viewer",
+        })
+      }
     } finally {
       setLoadingIds((draft) => {
         draft[pairID] = false

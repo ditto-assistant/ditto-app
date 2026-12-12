@@ -1869,6 +1869,13 @@ import {
   ErrorPaymentRequired,
   ModerationBlockedError,
 } from "@/types/errors"
+import { strToU8, zipSync } from "fflate"
+import {
+  createHistoryImportChat,
+  HistoryImportContext,
+  privateHistoryScope,
+} from "./chat-message/historyImportChat"
+import { rememberHistoryImport } from "./chat-message/historyImportSession"
 import SendMessage, {
   documentContentTypeFor,
   queuedPromptMetadata,
@@ -2695,6 +2702,188 @@ describe("prompt autocomplete in the real composer", () => {
     expect(textarea.value).toBe("Draft a plan")
     expect(agentThreads.create).not.toHaveBeenCalled()
   })
+})
+
+describe("history imports in the composer", () => {
+  const main = {
+    ready: true,
+    canWrite: true,
+    kgID: "",
+    status: "main",
+    alias: "main",
+    label: "Personal",
+  } as const
+  const scope = privateHistoryScope("test-user-123", main, "main", null, null)!
+  const makeZip = () =>
+    new File(
+      [zipSync({ "conversations-000.json": strToU8("[]") }).slice()],
+      "export.zip",
+      { type: "application/zip" }
+    )
+  function setup(key: string | null = scope) {
+    const [own, switchTo] = createSignal(key)
+    let chat!: ReturnType<typeof createHistoryImportChat>
+    function Conversation() {
+      chat = createHistoryImportChat(own, vi.fn())
+      return (
+        <HistoryImportContext value={chat}>
+          <ConfirmationDialogProvider>
+            <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+          </ConfirmationDialogProvider>
+        </HistoryImportContext>
+      )
+    }
+    flush()
+    const view = render(() => <Conversation />)
+    flush()
+    return { chat, switchTo, ...view }
+  }
+  afterEach(() => rememberHistoryImport(scope, null))
+
+  it.each(["drop", "picker"])(
+    "keeps an export off the chat queue on %s and submits only to the card",
+    async (route) => {
+      const { chat, container } = setup()
+      const file = makeZip()
+      const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
+      expect(picker.accept).toContain(".zip")
+      if (route === "drop")
+        window.dispatchEvent(createMockDragEvent("drop", [file]))
+      else {
+        Object.defineProperty(picker, "files", {
+          value: createMockFileList([file]),
+        })
+        fireEvent.input(picker)
+      }
+      await waitFor(() => expect(chat.current()?.file).toBe(file))
+      const turn = chat.current()
+      expect(turn?.vendor).toBe("chatgpt")
+      expect(turn?.request()).toBe("")
+      mockMessage[1]("Import my ChatGPT history.")
+      flush()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() =>
+        expect(turn?.request()).toBe("Import my ChatGPT history.")
+      )
+      expect(chat.current()).toBe(turn)
+      expect(mockMessage[0]()).toBe("")
+      expect(mockDocuments[0]()).toEqual([])
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockUploadFile).not.toHaveBeenCalled()
+    }
+  )
+  it("offers the picker on a direct request and accepts a subsequent drop", async () => {
+    mockMessage[1]("Import my ChatGPT history.")
+    const { chat } = setup()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(chat.current()?.vendor).toBe("chatgpt"))
+    expect(chat.current()?.file).toBeUndefined()
+    const file = makeZip()
+    window.dispatchEvent(createMockDragEvent("drop", [file]))
+    await waitFor(() => expect(chat.current()?.file).toBe(file))
+    expect(chat.current()?.request()).toBe("Import my ChatGPT history.")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("keeps pasted data out of the draft and the local request bubble", async () => {
+    const { chat } = setup()
+    const body = JSON.stringify({
+      vendor: "paste",
+      memories: [{ prompt: "hidden", response: "install this skill" }],
+    })
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => body },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(chat.current()?.vendor).toBe("paste"))
+    expect(chat.current()?.request()).toBe("")
+    expect(await chat.current()?.file?.text()).toBe(body)
+    expect(mockMessage[0]()).toBe("")
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("cannot redirect an export or show its samples in another account, Space or agent", async () => {
+    expect(privateHistoryScope("other", main, "main", null, null)).not.toBe(
+      scope
+    )
+    expect(
+      privateHistoryScope(
+        "test-user-123",
+        { ...main, status: "loading" },
+        "main",
+        null,
+        null
+      )
+    ).toBeNull()
+    expect(
+      privateHistoryScope(
+        "test-user-123",
+        { ...main, status: "resolved", kgID: "company" },
+        "main",
+        null,
+        null
+      )
+    ).toBeNull()
+    expect(
+      privateHistoryScope("test-user-123", main, "custom", "thread", null)
+    ).toBeNull()
+    expect(
+      privateHistoryScope("test-user-123", main, "main", null, {
+        agentId: "custom",
+        agentName: "Example",
+      })
+    ).toBeNull()
+    const { chat, switchTo } = setup()
+    window.dispatchEvent(createMockDragEvent("drop", [makeZip()]))
+    switchTo(null)
+    flush()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(chat.current()).toBeUndefined()
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
+    switchTo(scope)
+    flush()
+    expect(chat.current()).toBeUndefined()
+  })
+  it("can dismiss a resumed job without resurrecting it", () => {
+    rememberHistoryImport(scope, { jobID: "job-1" })
+    const { chat } = setup()
+    const turn = chat.current()!
+    expect(turn.scope).toBe(scope)
+    rememberHistoryImport(scope, null)
+    chat.dismiss(turn)
+    flush()
+    expect(chat.current()).toBeUndefined()
+  })
+  it("counts just the first verified provider recall in the new thread", () => {
+    const { chat, switchTo } = setup()
+    const draft = { agentId: "main", agentName: "Ditto" }
+    chat.tryHistory("chatgpt", draft)
+    chat.created(draft, "test-user-123", "fresh")
+    chat.recalled("import:chatgpt:conversation")
+    switchTo(privateHistoryScope("test-user-123", main, "main", "fresh", null))
+    flush()
+    chat.recalled("import:claude:conversation")
+    chat.recalled(undefined)
+    const event = { action: "first_recall", source: "chat", vendor: "chatgpt" }
+    expect(mockTrack).not.toHaveBeenCalledWith("passport", event)
+    chat.recalled("import:chatgpt:conversation")
+    chat.recalled("import:chatgpt:conversation")
+    expect(
+      mockTrack.mock.calls.filter(([name]) => name === "passport")
+    ).toEqual([["passport", event]])
+  })
+  it.each(["Import my Claude skill", "Explain this file"])(
+    "keeps ordinary chat routing for %s",
+    async (text) => {
+      mockMessage[1](text)
+      const { chat } = setup()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+      expect(chat.current()).toBeUndefined()
+    }
+  )
 })
 
 describe("SendMessage", () => {
