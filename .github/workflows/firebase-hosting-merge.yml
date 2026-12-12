@@ -237,13 +237,15 @@ jobs:
     # Tags created by semantic-release using GITHUB_TOKEN do not emit a
     # second workflow run. This call is tied to the same successful release.
     needs: [release, build_and_deploy]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true' && needs.release.outputs.new_version != '' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release.outputs.new_version != '' }}
     uses: ./.github/workflows/chrome-web-store-release.yml
     permissions:
       contents: read
       id-token: write
     with:
       version: ${{ needs.release.outputs.new_version }}
+      # Produce the first Unlisted ZIP from the actual release commit too.
+      dry_run: ${{ vars.CHROME_WEB_STORE_AUTOMATION_ENABLED != 'true' }}
     secrets: inherit
 
   build_and_deploy:

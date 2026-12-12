@@ -70,12 +70,8 @@ The Chrome Web Store package includes the HTML, JavaScript, styles, and assets f
 ## 5. Activation Steps for Peyton (Chrome Web Store Publication)
 
 1. **Build or download the reproducible archive:**
-   - Download the `heyditto-chrome-extension` artifact from the `Package HeyDitto Chrome Extension` GitHub Actions workflow on `main`, **or** run locally:
-     ```bash
-     bun x vite build --mode chrome-extension --outDir build/chrome-renderer
-     node scripts/build-ditto-companion-extension.mjs --verify
-     ```
-   - Verify the SHA-256 matches the `dist/ditto-companion-*.zip.sha256` file for the candidate version.
+   - For the first Unlisted submission, download `heyditto-chrome-X.Y.Z` from the app deployment that cut tag `vX.Y.Z`. You can also dispatch `Release HeyDitto for Chrome` on main with that stable version and dry run enabled.
+   - Verify the included SHA-256 checksum and confirm the version in the ZIP's root manifest matches the app tag. Use the release artifact for submission. The separate `heyditto-chrome-extension` QA artifact can contain unmerged code with the latest stable version.
 2. **Upload under Omni Aura's Chrome Web Store Developer account:**
    - Sign in to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) under Omni Aura's publisher account ($5 one-time registration if not already active).
    - Open the existing item and upload the verified ZIP from its **Package** tab. The Chrome Web Store assigns the item ID at the first upload, before review.
@@ -100,7 +96,14 @@ Deploy the return page through the [standalone auth release](auth-release.md)
 before submitting the extension. Verify the served auth route and complete a
 fresh email-link sign-in with the packaged sidebar.
 
-The workflow packages the app release version and verifies the ZIP before the
+The first Unlisted release jumps directly to the stable app version. Each new
+semantic release supplies the same X.Y.Z to the sidebar and the Chrome manifest.
+The packager reads the version emitted by Vite and rejects mismatches with the
+requested tag. Local builds default to the app's package.json version. The raw
+unpacked development manifest has no role in release numbering.
+
+The workflow builds the ZIP even while automatic submission is disabled.
+Once enabled, the workflow verifies the ZIP before the
 publisher job gets a short-lived Google access token. The GitHub
 `chrome-web-store` environment supplies `CHROME_WEB_STORE_PUBLISHER_ID`,
 `CHROME_WEB_STORE_WORKLOAD_IDENTITY_PROVIDER`, and

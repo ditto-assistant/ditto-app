@@ -61,11 +61,22 @@ jobs:
         with:
           bun-version: 1.3.14
 
+      - name: Resolve the stable app version for QA
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
       - name: Install runtime dependencies
         run: bun install --frozen-lockfile
 
       - name: Build the packaged HeyDitto renderer
         env:
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
           VITE_DITTO_BACKEND_ALIAS: production
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -78,7 +89,9 @@ jobs:
         run: bun x vite build --mode chrome-extension --outDir build/chrome-renderer
 
       - name: Build and verify the reproducible Chrome Web Store ZIP
-        run: node scripts/build-ditto-companion-extension.mjs --verify --out-dir dist/extension
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/build-ditto-companion-extension.mjs --verify --version "$VERSION" --out-dir dist/extension
 
       - name: Run companion extension & native-messaging contract tests
         run: node --test desktop/runtime/tests/browser-companion.node-test.cjs

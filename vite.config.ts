@@ -202,6 +202,23 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    mode === "chrome-extension" && {
+      name: "heyditto-chrome-version",
+      generateBundle() {
+        // Pass the renderer's build version to the packager even when the
+        // package.json release-notes update is still pending.
+        const version = loadEnv(
+          mode,
+          process.cwd(),
+          "VITE_APP_VERSION"
+        ).VITE_APP_VERSION
+        this.emitFile({
+          type: "asset",
+          fileName: "chrome-app-version.txt",
+          source: version || packageVersion,
+        })
+      },
+    },
     payWithTaoLazyChunks(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse

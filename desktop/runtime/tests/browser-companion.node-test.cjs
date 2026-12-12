@@ -510,6 +510,13 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
   assert.equal(fs.existsSync(r1.zipPath), true);
   assert.equal(fs.existsSync(r1.shaPath), true);
 
+  for (const version of ["0.0.0", "01.0.0", "3.65536.0", "3.1.0-beta"]) {
+    assert.throws(
+      () => mod.packageCompanionExtension({ outDir: tmpOut, version }),
+      /Invalid extension version/,
+    );
+  }
+
   // Manifest validator refuses debugger permission or externally_connectable.
   assert.throws(
     () =>
@@ -614,6 +621,7 @@ test("Chrome Web Store package contains only the root manifest.json", async (t) 
   fs.mkdirSync(rendererPage, { recursive: true });
   fs.mkdirSync(wavegrids, { recursive: true });
   fs.writeFileSync(path.join(rendererPage, "renderer.html"), "<!doctype html>");
+  fs.writeFileSync(path.join(rendererDir, "chrome-app-version.txt"), "3.323.0");
   fs.writeFileSync(path.join(rendererDir, "assets/main-test.js"), "export {}");
   fs.writeFileSync(path.join(wavegrids, "manifest.json"), "{}");
   fs.writeFileSync(path.join(wavegrids, "example.png"), "poster");
@@ -623,7 +631,15 @@ test("Chrome Web Store package contains only the root manifest.json", async (t) 
     rendererDir,
   };
   const result = mod.packageCompanionExtension(options);
+  assert.equal(result.version, "3.323.0");
+  assert.equal(result.zipName, "ditto-companion-3.323.0.zip");
+  assert.equal(mod.packageCompanionExtension({ ...options, version: "3.323.0" }).sha256, result.sha256);
+  assert.throws(
+    () => mod.packageCompanionExtension({ ...options, version: "3.324.0" }),
+    /Renderer version 3\.323\.0 does not match requested release/,
+  );
   const archive = fs.readFileSync(result.zipPath);
+  assert.equal(archive.includes("chrome-app-version.txt"), false);
   assert.equal(archive.includes("assets/brand-kit/wavegrids/manifest.json"), false);
   assert.equal(archive.includes("assets/brand-kit/wavegrids/example.png"), true);
 

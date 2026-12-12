@@ -73,6 +73,7 @@ jobs:
 
       - name: Build the packaged sidebar
         env:
+          VITE_APP_VERSION: ${{ steps.release.outputs.version }}
           VITE_DITTO_BACKEND_ALIAS: production
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -94,6 +95,8 @@ jobs:
             --renderer-dir build/chrome-renderer --version "$VERSION" --out-dir dist/extension
           cd dist/extension
           sha256sum -c "ditto-companion-$VERSION.zip.sha256"
+          unzip -p "ditto-companion-$VERSION.zip" manifest.json |
+            jq -e --arg version "$VERSION" '.version == $version and (.version_name // .version) == $version'
           unzip -p "ditto-companion-$VERSION.zip" sidepanel.html |
             grep -F 'src="/extensions/ditto-companion/renderer.html"' >/dev/null
 

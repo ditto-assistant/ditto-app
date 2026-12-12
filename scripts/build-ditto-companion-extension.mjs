@@ -154,7 +154,11 @@ export function validateCompanionManifest(
   }
   if (
     typeof manifest.version !== "string" ||
-    !/^\d+\.\d+\.\d+$/.test(manifest.version)
+    !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(
+      manifest.version
+    ) ||
+    manifest.version === "0.0.0" ||
+    manifest.version.split(".").some((part) => Number(part) > 65535)
   ) {
     throw new Error(`Invalid extension version "${manifest.version}".`)
   }
@@ -304,6 +308,7 @@ export function validateExtensionSourceInvariants(entries) {
 
 const RENDERER_PAGE = "extensions/ditto-companion/renderer.html"
 const RENDERER_PUBLIC_METADATA = new Set([
+  "chrome-app-version.txt",
   "_headers",
   "_redirects",
   "robots.txt",
@@ -412,7 +417,20 @@ export function packageCompanionExtension({
 } = {}) {
   const manifestPath = join(extensionDir, "manifest.json")
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
-  if (version !== undefined) manifest.version = version
+  if (rendererDir) {
+    const builtVersion = readFileSync(
+      join(rendererDir, "chrome-app-version.txt"),
+      "utf8"
+    ).trim()
+    if (version !== undefined && version !== builtVersion) {
+      throw new Error(
+        `Renderer version ${builtVersion} does not match requested release ${version}.`
+      )
+    }
+    manifest.version = builtVersion
+  } else if (version !== undefined) {
+    manifest.version = version
+  }
   validateCompanionManifest(manifest, extensionDir)
   const entries = packageFiles(extensionDir, manifest, rendererDir)
   const nestedManifest = entries.find(({ name }) =>
