@@ -93,7 +93,7 @@ describe("pixelCompanionPreference", () => {
     })
   })
 
-  it("does not count Pixel as seen under a hidden or inert ancestor", () => {
+  it("does not count Pixel as seen while hidden, faded or under an inert ancestor", () => {
     const stage = document.createElement("div")
     const pixel = document.createElement("div")
     stage.append(pixel)
@@ -108,6 +108,15 @@ describe("pixelCompanionPreference", () => {
     stage.setAttribute("inert", "")
     expect(pixelCompanionOnScreen(pixel)).toBe(false)
     stage.removeAttribute("inert")
+
+    // Tucked away by the composer: still laid out, but faded or hidden.
+    stage.style.opacity = "0"
+    expect(pixelCompanionOnScreen(pixel)).toBe(false)
+    stage.style.opacity = ""
+    stage.style.visibility = "hidden"
+    expect(pixelCompanionOnScreen(pixel)).toBe(false)
+    stage.style.visibility = ""
+    expect(pixelCompanionOnScreen(pixel)).toBe(true)
 
     pixel.getClientRects = () => [] as unknown as DOMRectList
     expect(pixelCompanionOnScreen(pixel)).toBe(false)

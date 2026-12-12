@@ -91,7 +91,8 @@
 
 /* The X that hides Pixel. It rides on the rig, so it rises and burrows with
    Pixel's head, and stays quiet until pointed at or focused. The visible chip
-   is 22px; ::before widens the touch target to 44px. */
+   is 22px; ::before widens the touch target to 44px. It rests at full
+   opacity so the X keeps 3:1 non-text contrast; hover and focus darken it. */
 .pixel-companion-dismiss {
   position: absolute;
   top: calc(var(--px-w) * 0.02);
@@ -106,12 +107,9 @@
   border-radius: 999px;
   background: var(--app-surface, var(--card));
   color: var(--app-muted, var(--muted-foreground));
-  opacity: 0.55;
   pointer-events: auto;
   cursor: pointer;
-  transition:
-    opacity 0.15s ease,
-    color 0.15s ease;
+  transition: color 0.15s ease;
 }
 
 .pixel-companion-dismiss::before {
@@ -122,20 +120,12 @@
 
 .pixel-companion-dismiss:hover,
 .pixel-companion-dismiss:focus-visible {
-  opacity: 1;
   color: var(--app-ink, var(--foreground));
 }
 
 .pixel-companion-dismiss:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-}
-
-/* Phones have no hover: keep the X readable without one. */
-@media (hover: none) {
-  .pixel-companion-dismiss {
-    opacity: 0.8;
-  }
 }
 
 .pixel-companion-host {

@@ -75,13 +75,21 @@ export function pixelCompanionShownRecorded(): boolean {
 
 /**
  * Whether someone can see Pixel right now: it has a box, the tab is in front,
- * and no ancestor is hidden from people (the phone's directory keeps the chat
- * stage mounted underneath with `aria-hidden`/`inert`).
+ * nothing fades or hides it (the composer tucks Pixel away with opacity 0 and
+ * Jump to latest with visibility: hidden, both keeping its box), and no
+ * ancestor is hidden from people (the phone's directory keeps the chat stage
+ * mounted underneath with `aria-hidden`/`inert`).
  */
 export function pixelCompanionOnScreen(el: Element): boolean {
   try {
     if (document.visibilityState === "hidden") return false
     if (el.getClientRects().length === 0) return false
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const style = window.getComputedStyle(node)
+      if (Number(style.opacity) === 0 || style.visibility !== "visible") {
+        return false
+      }
+    }
     return !el.closest('[aria-hidden="true"], [inert]')
   } catch {
     return false
