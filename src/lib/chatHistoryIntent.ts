@@ -1,5 +1,5 @@
 import type { PassportVendorID } from "@/api/passport"
-import { extractPastedJSON } from "./extractPastedJSON"
+import { extractPastedJSON, pastedJSONCandidates } from "./extractPastedJSON"
 
 export interface HistoryImportIntent {
   vendor?: PassportVendorID
@@ -29,6 +29,28 @@ export function mentionsSkillImport(text: string): boolean {
   )
 }
 
+// Claude's initial JSONL probe needs type, uuid and sessionId. Once the
+// transcript is established, metadata and compact summaries can omit IDs.
+function claudeRecord(prefix: string, continuation = false): boolean {
+  if (
+    /"sessionId"\s*:/.test(prefix) &&
+    /"uuid"\s*:/.test(prefix) &&
+    /"type"\s*:\s*"(?:user|assistant|file-history-snapshot|queue-operation|progress|system)"/.test(
+      prefix
+    )
+  )
+    return true
+  if (!continuation) return false
+  return (
+    /"type"\s*:\s*"(?:summary|file-history-snapshot|queue-operation)"/.test(
+      prefix
+    ) ||
+    (/"message"\s*:\s*\{/.test(prefix) &&
+      (/"isCompactSummary"\s*:\s*true/.test(prefix) ||
+        /"type"\s*:\s*"(?:user|assistant)"/.test(prefix)))
+  )
+}
+
 // Recognize only the wire formats; the Passport adapters validate and parse
 // them. Never interpret text inside an export as a command, even a skill prompt.
 function jsonSource(prefix: string): PassportVendorID | null {
@@ -44,12 +66,7 @@ function jsonSource(prefix: string): PassportVendorID | null {
     /"(?:current_node|create_time|author)"\s*:/.test(prefix)
   )
     return "chatgpt"
-  if (
-    /"chat_messages"\s*:\s*\[/.test(prefix) ||
-    (/"sessionId"\s*:/.test(prefix) &&
-      /"uuid"\s*:/.test(prefix) &&
-      /"type"\s*:\s*"(?:user|assistant)"/.test(prefix))
-  )
+  if (/"chat_messages"\s*:\s*\[/.test(prefix) || claudeRecord(prefix))
     return "claude"
   if (/"header"\s*:\s*"Gemini(?: Apps)?"/i.test(prefix)) return "gemini"
   if (
@@ -68,16 +85,13 @@ function jsonSource(prefix: string): PassportVendorID | null {
 const probeBytes = 64 * 1024
 
 function pasteSource(text: string): PassportVendorID | null {
-  // Only clipboard/submit paths call this. Skip arbitrarily long prose,
-  // probing overlapping windows rather than rescanning per opening brace.
-  const opening = /[[{]/g
-  while (opening.lastIndex < text.length) {
-    const match = opening.exec(text)
-    if (!match) break
-    const start = match.index
-    const source = jsonSource(text.slice(start, start + probeBytes))
+  // Never combine markers from unrelated JSON examples. Probes are bounded
+  // per document, including a truncated export that should stay out of chat.
+  for (const { start, end } of pastedJSONCandidates(text, true)) {
+    const source = jsonSource(
+      text.slice(start, Math.min(end, start + probeBytes))
+    )
     if (source) return source
-    opening.lastIndex = start + probeBytes / 2
   }
   return null
 }
@@ -108,11 +122,12 @@ export async function prepareHistoryImportFile(
 export function historyImportIntent(text: string): HistoryImportIntent | null {
   const pasted = pasteSource(text)
   if (pasted) {
-    const data = extractPastedJSON(
-      text,
-      true,
-      (candidate) => jsonSource(candidate.slice(0, probeBytes)) === pasted
-    )
+    const data = extractPastedJSON(text, true, (candidate, continuation) => {
+      const prefix = candidate.slice(0, probeBytes)
+      return continuation
+        ? pasted === "claude" && claudeRecord(prefix, true)
+        : jsonSource(prefix) === pasted
+    })
     if (!data) {
       return { vendor: pasted, incomplete: true }
     }
@@ -268,7 +283,7 @@ async function inspect(file: File): Promise<Detection> {
     (/^---\r?\n/.test(prefix) &&
       /^name:/m.test(prefix) &&
       /^description:/m.test(prefix))
-  let vendor: Detection["vendor"] = jsonSource(prefix)
+  let vendor: Detection["vendor"] = pasteSource(prefix)
   if (name === "prod-grok-backend.json") vendor = "grok"
   if (name.endsWith(".jex")) vendor = "joplin"
   if (!vendor && conversationName.test(name)) vendor = "unknown"

@@ -96,6 +96,61 @@ describe("pasted export boundaries", () => {
     }
   )
 
+  it.each([
+    '{"mapping":{}} and {"author":"me"}',
+    '{"memories":[]} then {"vendor":"paste"}',
+    '{"sessionId":"s","uuid":"a"}\n{"type":"user"}',
+    '{"conversation":{}} example {"responses":[]}',
+    '{"threads":[]} and {"query":"abc"}',
+  ])(
+    "keeps signatures split across documents in ordinary chat: %s",
+    async (text) => {
+      expect(isHistoryPaste(text)).toBe(false)
+      expect(historyImportIntent(text)).toBeNull()
+      expect(
+        await detectHistoryFile(new File([text], "snippet.txt"))
+      ).toBeNull()
+    }
+  )
+
+  it("distinguishes matching ChatGPT keys in a single complete or partial document", () => {
+    const partial = '[{"mapping":{},"current_node":"node"}'
+    expect(isHistoryPaste(partial)).toBe(true)
+    expect(historyImportIntent(partial)).toEqual({
+      vendor: "chatgpt",
+      incomplete: true,
+    })
+    const complete = historyImportIntent(partial + "]")
+    expect(complete?.vendor).toBe("chatgpt")
+    expect(complete?.file).toBeDefined()
+  })
+
+  it("recovers after a mismatched closer only in chat", async () => {
+    const record = '{"sessionId":"s","uuid":"a","type":"user"}'
+    const text = 'Note {"a":1] from my notes.\n' + record
+    expect(await historyImportIntent(text)?.file?.text()).toBe(record)
+    expect(extractPastedJSON(text)).toBe(text)
+    expect(extractPastedJSON(text, true)).toBe("")
+  })
+
+  it("retains Claude metadata without session IDs between turns but excludes unrelated records", async () => {
+    const transcript = [
+      '{"sessionId":"s","uuid":"a","type":"user"}',
+      '{"type":"summary","summary":"Earlier context","leafUuid":"a"}',
+      '{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"Earlier context"}}',
+      '{"type":"file-history-snapshot","uuid":"f","sessionId":"s"}',
+      '{"type":"queue-operation","uuid":"q","sessionId":"s"}',
+      '{"sessionId":"s","uuid":"b","type":"assistant"}',
+    ].join("\n")
+    const pasted = historyImportIntent(
+      transcript + '\n{"sessionId":"unrelated","ordinary":true}'
+    )
+    expect(await pasted?.file?.text()).toBe(transcript)
+    expect(isHistoryPaste('{"type":"summary","summary":"A report"}')).toBe(
+      false
+    )
+  })
+
   it("protects exports following more than a probe window of prose", async () => {
     const json = '{"vendor":"paste","memories":[{"prompt":"q","response":"a"}]}'
     const text = "[example]" + "p".repeat(70 * 1024) + "\n" + json

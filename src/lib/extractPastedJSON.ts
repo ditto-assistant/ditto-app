@@ -28,10 +28,37 @@ function documentBoundary(
       }
       if (char !== "}" && char !== "]") continue
       if (--depth !== 0) continue
-      return char === (body[start] === "[" ? "]" : "}") ? { end: i + 1 } : null
+      if (char === (body[start] === "[" ? "]" : "}")) return { end: i + 1 }
+      return recover ? { restart: i + 1 } : null
     }
   }
   return null
+}
+
+// Source detection and extraction must agree on document boundaries.
+// A partial candidate can quarantine an export, but can never be uploaded.
+export function* pastedJSONCandidates(body: string, recover: boolean) {
+  const opening = /\{(?=\s*["}])|\[(?=\s*[{\]])/g
+  while (opening.lastIndex < body.length) {
+    const previous = opening.lastIndex
+    const match = opening.exec(body)
+    if (!match) break
+    const start = match.index
+    const boundary = documentBoundary(body, start, recover)
+    const end =
+      boundary === null
+        ? body.length
+        : "end" in boundary
+          ? boundary.end
+          : boundary.restart
+    yield {
+      previous,
+      start,
+      end,
+      complete: boundary !== null && "end" in boundary,
+    }
+    opening.lastIndex = end
+  }
 }
 
 /**
@@ -42,26 +69,17 @@ function documentBoundary(
 export function extractPastedJSON(
   raw: string,
   requireComplete = false,
-  accepts?: (candidate: string) => boolean
+  accepts?: (candidate: string, continuation?: boolean) => boolean
 ): string {
   const body = raw.trim()
-  const opening = /\{(?=\s*["}])|\[(?=\s*[{\]])/g
   const closeFence = /\s*```/y
   let first = ""
   let memories = ""
-  while (opening.lastIndex < body.length) {
-    const previous = opening.lastIndex
-    const match = opening.exec(body)
-    if (!match) break
-    const start = match.index
-    const boundary = documentBoundary(body, start, !!accepts)
-    if (!boundary) break
-    if ("restart" in boundary) {
-      opening.lastIndex = boundary.restart
-      continue
-    }
-    const { end } = boundary
-    opening.lastIndex = end
+  for (const { previous, start, end, complete } of pastedJSONCandidates(
+    body,
+    !!accepts
+  )) {
+    if (!complete) continue
     const candidate = body.slice(start, end)
     if (accepts) {
       if (!accepts(candidate)) continue
@@ -75,8 +93,7 @@ export function extractPastedJSON(
           const next = documentBoundary(body, record.lastIndex)
           if (!next || !("end" in next)) return ""
           const continuation = body.slice(record.lastIndex, next.end)
-          if (!accepts(continuation) || !/"sessionId"\s*:/.test(continuation))
-            break
+          if (!accepts(continuation, true)) break
           last = next.end
           record.lastIndex = last
         }

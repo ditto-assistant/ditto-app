@@ -127,10 +127,18 @@ export function useHistoryImport(props: HistoryImportProps) {
     return operation.signal
   }
   function failed(error: unknown, next: "retry" | "pick" | "error") {
-    // A returned upload failure is settled. Preserve the interrupted marker
-    // only when the card went away before the request resolved.
-    if (next === "pick" && !jobID) rememberHistoryImport(scope, null)
     const safe = toUserFacingError(error, t)
+    // A rejection is definitive. A dropped connection (whether thrown or
+    // returned) or a lost server response might have left an upload behind.
+    if (
+      next === "pick" &&
+      !jobID &&
+      safe.status &&
+      safe.status >= 400 &&
+      safe.status < 500 &&
+      safe.status !== 408
+    )
+      rememberHistoryImport(scope, null)
     const explanation =
       safe.status === 429
         ? t(

@@ -331,6 +331,23 @@ describe("private history import", () => {
     expect(screen.queryByText(/upload was interrupted/)).toBeNull()
   })
 
+  it.each(["throw", "return"])(
+    "keeps the interrupted marker after a lost upload response (%s)",
+    async (mode) => {
+      const error = new TypeError("Failed to fetch")
+      if (mode === "throw") mocks.request.mockRejectedValueOnce(error)
+      else mocks.request.mockResolvedValueOnce({ err: error })
+      mocks.request.mockResolvedValueOnce(sources)
+      const first = mount({ initialFile: archive(), autoPreview: true })
+      await screen.findByRole("alert")
+      expect(hasHistoryImport(scope)).toBe(true)
+      first.unmount()
+      mount()
+      await screen.findByText(/upload was interrupted/)
+      expect(requests()).toHaveLength(3)
+    }
+  )
+
   it("aborts an interrupted upload and offers a new picker on reload without auto-uploading", async () => {
     let complete!: (result: unknown) => void
     mocks.request

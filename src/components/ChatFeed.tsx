@@ -1634,6 +1634,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !showComposer() ||
       (mainSurface() !== "chat" && mainSurface() !== "new-chat") ||
       activeGroupChatId() ||
+      activePersonalPRThread() ||
       activeCodeTask() ||
       activeConnectorSession()
     )
