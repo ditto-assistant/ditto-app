@@ -413,4 +413,112 @@ describe("connector reaction reconciliation", () => {
       )?.reactions
     ).toEqual([])
   })
+
+  describe("toggle mode (Discord: a tap toggles one of several, DITTO-3892)", () => {
+    const discord = { ...scope, sessionID: "external:discord-desktop:chan-1" }
+    const thumbs = { emoji: "👍", customEmojiId: "", count: 1, byMe: true }
+    const heart = { emoji: "❤️", customEmojiId: "", count: 1, byMe: true }
+    const party = {
+      emoji: ":party:",
+      customEmojiId: "discord:party:123456789012345678",
+      count: 1,
+      byMe: true,
+    }
+
+    it("removes a tapped own reaction and keeps it removed through a stale refetch", () => {
+      const pending = beginConnectorReactionIntent(
+        discord,
+        message([thumbs, heart]),
+        "👍",
+        "request-remove",
+        1_000,
+        "toggle"
+      )
+      expect(pending.message.reactions).toEqual([heart])
+      // A refetch read before the provider applied the tap.
+      expect(
+        reconcileConnectorReactionMessage(
+          discord,
+          message([thumbs, heart]),
+          "refetch",
+          undefined,
+          1_100
+        )?.reactions
+      ).toEqual([heart])
+      // The provider's answer confirms the tap.
+      expect(
+        reconcileConnectorReactionMessage(
+          discord,
+          message([heart]),
+          "http",
+          pending.sequence,
+          1_200
+        )?.reactions
+      ).toEqual([heart])
+      expect(
+        failConnectorReactionIntent(discord, pending.sequence, 1_300)
+      ).toEqual({ acknowledged: true, rollback: null })
+    })
+
+    it("adds beside the user's other reactions and stores a custom key as custom", () => {
+      const pending = beginConnectorReactionIntent(
+        discord,
+        message([thumbs]),
+        party.customEmojiId,
+        "request-add",
+        1_000,
+        "toggle"
+      )
+      expect(pending.message.reactions).toEqual([thumbs, party])
+      // A row that shows only the older reaction is drawn with the tap applied.
+      expect(
+        reconcileConnectorReactionMessage(
+          discord,
+          message([thumbs]),
+          "socket",
+          undefined,
+          1_100
+        )?.reactions
+      ).toEqual([thumbs, party])
+      // A row holding a different set does not confirm the tap.
+      expect(
+        reconcileConnectorReactionMessage(
+          discord,
+          message([party]),
+          "socket",
+          undefined,
+          1_200
+        )?.reactions
+      ).toEqual([party, thumbs])
+      expect(
+        failConnectorReactionIntent(discord, pending.sequence, 1_300)
+      ).toEqual({ acknowledged: false, rollback: [thumbs] })
+    })
+
+    it("removes the first reaction the user holds for an empty key", () => {
+      const pending = beginConnectorReactionIntent(
+        discord,
+        message([{ ...thumbs, count: 3 }, heart]),
+        "",
+        "request-clear",
+        1_000,
+        "toggle"
+      )
+      expect(pending.message.reactions).toEqual([
+        { ...thumbs, count: 2, byMe: false },
+        heart,
+      ])
+    })
+
+    it("leaves replace mode drawing one reaction per person", () => {
+      const pending = beginConnectorReactionIntent(
+        scope,
+        message([thumbs]),
+        "❤️",
+        "request-replace",
+        1_000
+      )
+      expect(pending.message.reactions).toEqual([heart])
+    })
+  })
 })

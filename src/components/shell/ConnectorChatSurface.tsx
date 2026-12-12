@@ -175,6 +175,7 @@ import {
   parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
+import type { ConnectorReactionMode } from "@/lib/connectorReactionReconciliation"
 import {
   type ConnectorPlatform,
   normalizePlatformMarkup,
@@ -1348,6 +1349,22 @@ function groupConnectorAttachments(
   return groups
 }
 
+/**
+ * Discord lets a person hold several reactions on a message, and a reaction
+ * request toggles one of them (backend `reactDesktopDiscordMessage`), so a
+ * pill sends its key both ways. Everywhere else a person holds one reaction:
+ * a key replaces it and "" clears it.
+ */
+const connectorReactionMode = (
+  platform: ConnectorPlatform | undefined,
+  messageId: string
+): ConnectorReactionMode =>
+  platform === "discord" ||
+  (isLocalSessionID(messageId) &&
+    messageId.startsWith(localSessionID("discord", "")))
+    ? "toggle"
+    : "replace"
+
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
@@ -1454,12 +1471,10 @@ const ReactionPills: Component<{
                 const messageId = props.message.messageId ?? ""
                 if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isDiscord =
-                    props.platform === "discord" ||
-                    (isLocalSessionID(messageId) &&
-                      messageId.startsWith(localSessionID("discord", "")))
                   props.onReact(
-                    reaction.byMe && !isDiscord
+                    reaction.byMe &&
+                      connectorReactionMode(props.platform, messageId) ===
+                        "replace"
                       ? ""
                       : connectorReactionIdentity(reaction)
                   )
@@ -5563,7 +5578,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       props.session.metadata?.connectorThreadKind ||
       props.session.metadata?.threadKind,
     onReply: beginReply,
-    onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onReact: (message, emoji) =>
+      thread.react(
+        message.messageId,
+        emoji,
+        connectorReactionMode(platform(), message.messageId)
+      ),
     onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
