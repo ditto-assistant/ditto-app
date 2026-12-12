@@ -1147,7 +1147,7 @@ describe("OAuth consent link hardening", () => {
     mocks.params.scope = "openid email profile offline_access"
     mocks.params.required_connectors = "google_analytics"
     mocks.params.optional_connectors =
-      "google_analytics,google_search_console,google_search_console"
+      "google_analytics, google_search_console, google_search_console "
     mocks.context = {
       isApp: true,
       allowed: true,
@@ -1155,6 +1155,16 @@ describe("OAuth consent link hardening", () => {
       external: false,
       trusted: true,
       connectorChoices: [
+        {
+          provider: "google_analytics",
+          choice: "collision",
+          label: "Ambiguous GA",
+        },
+        {
+          provider: "google_search_console",
+          choice: "collision",
+          label: "Ambiguous Search",
+        },
         { provider: "google_analytics", choice: "one", label: "Main" },
         { provider: "google_analytics", choice: "two", label: "Secondary" },
         {
@@ -1171,6 +1181,7 @@ describe("OAuth consent link hardening", () => {
       const second = screen.getByRole("checkbox", { name: "Secondary" })
       const optional = screen.getByRole("checkbox", { name: "Search account" })
       expect(mocks.authorize).not.toHaveBeenCalled()
+      expect(screen.queryByRole("checkbox", { name: /Ambiguous/ })).toBeNull()
       expect(main).not.toBeChecked()
       expect(optional).not.toBeChecked()
       expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()

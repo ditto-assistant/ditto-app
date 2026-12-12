@@ -22,8 +22,6 @@ export type ConnectorRequest = {
   optional_connectors?: string
 }
 
-const ConnectorProvider = z.enum(["google_analytics", "google_search_console"])
-
 export type OAuthAuthorizeRequest = ConnectorRequest & {
   connector_choices?: string[]
   /** A bounded authorization (1 hour to 30 days). Never sent with never_expires. */
@@ -167,7 +165,7 @@ export const ConsentContextSchema = z.object({
   connectorChoices: z
     .array(
       z.object({
-        provider: ConnectorProvider,
+        provider: z.string(),
         choice: z.string(),
         label: z.string(),
       })

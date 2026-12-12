@@ -144,20 +144,24 @@ describe("Apps connected to your memory: loading and recovery", () => {
             scope: "openid",
             connectorAccounts: [
               { provider: "google_analytics", id: "aaaaaaaa-1111" },
-              { provider: "google_analytics", id: "bbbbbbbb-2222" },
+              { provider: "google_analytics", id: "aaaaaaaa-2222" },
             ],
           },
         ],
       },
     })
     render(() => <AgentConnectionsCard />)
-    expect(screen.getByText("aaaaaaaa")).toBeVisible()
-    expect(screen.getByText("bbbbbbbb")).toBeVisible()
+    expect(screen.getByText("aaaaaaaa-1111")).toBeVisible()
+    expect(screen.getByText("aaaaaaaa-2222")).toBeVisible()
     expect(
-      screen.getByRole("button", { name: /Stop sharing account aaaaaaaa with/ })
+      screen.getByRole("button", {
+        name: /Stop sharing account aaaaaaaa-1111 with/,
+      })
     ).toBeVisible()
     expect(
-      screen.getByRole("button", { name: /Stop sharing account bbbbbbbb with/ })
+      screen.getByRole("button", {
+        name: /Stop sharing account aaaaaaaa-2222 with/,
+      })
     ).toBeVisible()
     expect(screen.queryByText(/Writes into/)).toBeNull()
   })

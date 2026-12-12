@@ -232,6 +232,7 @@ export default function OAuthConsent() {
     ...new Set(
       (Array.isArray(field) ? field : [field ?? ""])
         .flatMap((value) => value.split(","))
+        .map((provider) => provider.trim())
         .filter(Boolean)
     ),
   ]
@@ -481,11 +482,18 @@ export default function OAuthConsent() {
     },
     { defer: true }
   )
+  // The server binds each choice to a provider and account. A repeated
+  // handle is ambiguous, so do not offer either copy.
+  const uniqueChoices = createMemo(() => {
+    const choices = consentContext()?.connectorChoices ?? []
+    const counts = new Map<string, number>()
+    for (const { choice } of choices)
+      counts.set(choice, (counts.get(choice) ?? 0) + 1)
+    return choices.filter((c) => c.choice && counts.get(c.choice) === 1)
+  })
   const offeredAccounts = (provider: string) =>
     sharing() && consentContext()?.allowed && consentContext()?.isApp
-      ? (consentContext()?.connectorChoices ?? []).filter(
-          (c) => c.provider === provider
-        )
+      ? uniqueChoices().filter((c) => c.provider === provider)
       : []
   const selectedAccounts = () =>
     providers()
@@ -1331,7 +1339,9 @@ export default function OAuthConsent() {
                         </T>
                       </p>
                     </Show>
-                    <Show when={!retiredPartner() && sharing()}>
+                    <Show
+                      when={!retiredPartner() && sharing() && !contextLoading()}
+                    >
                       <section class="space-y-3 rounded-lg border border-border p-4">
                         <h3 class="text-sm font-medium">
                           <T>Share reports from your accounts</T>

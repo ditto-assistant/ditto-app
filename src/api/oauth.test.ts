@@ -53,6 +53,15 @@ function makeOAuthAuthorizeRequest() {
 // ============================================================================
 
 describe("ConsentContextSchema", () => {
+  it("preserves consent policy when a future connector is present", () => {
+    const denied = ConsentContextSchema.parse({
+      allowed: false,
+      connectorChoices: [
+        { provider: "future", choice: "one", label: "Future" },
+      ],
+    })
+    expect(denied.allowed).toBe(false)
+  })
   it("keeps whether the client can link accounts, absent on older backends", () => {
     expect(
       ConsentContextSchema.parse({ isApp: false, canLinkAccounts: false })

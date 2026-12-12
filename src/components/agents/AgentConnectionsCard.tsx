@@ -282,10 +282,18 @@ const AgentConnectionsCard: Component = () => {
     setEditing(null)
   }
 
-  const confirmUnshare = (id: string, name: string) => {
+  const reportHandle = (row: ConnectionRow, id: string) => {
+    const prefix = id.slice(0, 8)
+    return row.grant?.connectorAccounts?.some(
+      (other) => other.id !== id && other.id.startsWith(prefix)
+    )
+      ? id
+      : prefix
+  }
+  const confirmUnshare = (id: string, name: string, handle: string) => {
     showConfirmationDialog({
       title: t(msg("Stop sharing reports for account {{account}}"), {
-        account: id.slice(0, 8),
+        account: handle,
       }),
       content: t(
         msg(
@@ -553,16 +561,27 @@ const AgentConnectionsCard: Component = () => {
                         <T>Google Analytics</T>
                       </Show>
                       {" · "}
-                      <code>{account.id.slice(0, 8)}</code>
+                      <code class="break-all">
+                        {reportHandle(row, account.id)}
+                      </code>
                     </span>
                     <Button
                       size="sm"
                       variant="outline"
                       aria-label={t(
                         msg("Stop sharing account {{account}} with {{name}}"),
-                        { account: account.id.slice(0, 8), name: row.name }
+                        {
+                          account: reportHandle(row, account.id),
+                          name: row.name,
+                        }
                       )}
-                      onClick={() => confirmUnshare(account.id, row.name)}
+                      onClick={() =>
+                        confirmUnshare(
+                          account.id,
+                          row.name,
+                          reportHandle(row, account.id)
+                        )
+                      }
                     >
                       <T>Stop sharing</T>
                     </Button>
