@@ -4322,11 +4322,13 @@ export default function SendMessage(props: SendMessageProps) {
   // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
   // Pixel's X: hide it on this device, record the dismissal, and offer Undo
-  // plus the way back in Settings.
+  // plus the way back in Settings → General → Appearance.
   const dismissPixelCompanion = () => {
     setPixelCompanionEnabled(false, "composer")
     toast(t(msg("Pixel hidden")), {
-      description: t(msg("Turn it back on in Settings → Preferences.")),
+      description: t(
+        msg("Turn it back on in Settings → General → Appearance.")
+      ),
       action: {
         label: t(msg("Undo")),
         onClick: () => setPixelCompanionEnabled(true, "undo"),

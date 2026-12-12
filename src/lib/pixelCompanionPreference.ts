@@ -5,7 +5,8 @@ import { track } from "@/lib/analytics"
  * Whether Pixel, the animated companion over the chat composer, is shown.
  *
  * People can dismiss Pixel with its X button and turn it back on in Settings →
- * Preferences. The choice is saved on this device, like interface motion.
+ * General → Appearance ("Show Pixel"). The choice is saved on this device,
+ * like interface motion.
  *
  * Every dismissal and re-enable is a product analytics event (`pixel`), and
  * the first time Pixel appears in a page load is a `shown` event, so the
