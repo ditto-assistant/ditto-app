@@ -4,6 +4,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
+import { rememberCodeThread } from "@/lib/codeThreads"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
@@ -42,6 +43,12 @@ const llmMock = vi.hoisted(() => ({
   ),
 }))
 
+const agentJobsMock = vi.hoisted(() => ({
+  listAgentJobs: vi.fn(async () => ({
+    jobs: [] as Array<Record<string, unknown>>,
+  })),
+}))
+
 const conversationMock = vi.hoisted(() => ({
   isSessionStreaming: vi.fn(() => false),
 }))
@@ -65,6 +72,11 @@ vi.mock("@/api/LLM", () => ({
     uid: string,
     scope?: { sessionId?: string; kgID?: string }
   ) => llmMock.getStreamStatus(uid, scope),
+}))
+
+vi.mock("@/api/agentJobs", () => ({
+  listAgentJobs: (...args: unknown[]) =>
+    (agentJobsMock.listAgentJobs as (...a: unknown[]) => unknown)(...args),
 }))
 
 const promptStorageMock = vi.hoisted(() => ({
@@ -141,6 +153,8 @@ beforeEach(() => {
   socketMock.disable()
   llmMock.getStreamStatus.mockReset()
   llmMock.getStreamStatus.mockResolvedValue({ isStreaming: false })
+  agentJobsMock.listAgentJobs.mockReset()
+  agentJobsMock.listAgentJobs.mockResolvedValue({ jobs: [] })
   conversationMock.isSessionStreaming.mockReset()
   conversationMock.isSessionStreaming.mockReturnValue(false)
   promptStorageMock.agentId = () => "main"
@@ -997,5 +1011,51 @@ describe("ComposeProvider unmounted-composer WebSocket waiting sync", () => {
     expect(compose().isThreadWaiting("social", "")).toBe(true)
     expect(compose().isWaitingForResponse()).toBe(true)
     release?.()
+  })
+
+  it("reconciles remembered Code threads on sync.required based on live active-job status", async () => {
+    socketMock.enable()
+    const thread = "code-unmounted-sync"
+    rememberCodeThread(thread, "job-code-1", "2026-12-11T22:00:00Z")
+    promptStorageMock.agentId = () => thread
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting(thread, true, thread, "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    // While a Code job is running, sync.required preserves waiting state.
+    agentJobsMock.listAgentJobs.mockResolvedValueOnce({
+      jobs: [
+        {
+          id: "job-code-1",
+          threadId: thread,
+          status: "running",
+          createdAt: "2026-12-11T22:00:00Z",
+        },
+      ],
+    })
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() =>
+      expect(agentJobsMock.listAgentJobs).toHaveBeenCalledTimes(1)
+    )
+    expect(compose().isThreadWaiting(thread, "")).toBe(true)
+    expect(compose().isWaitingForResponse()).toBe(true)
+
+    // Once no running or pending job remains, sync.required clears waiting.
+    agentJobsMock.listAgentJobs.mockResolvedValue({ jobs: [] })
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() => {
+      expect(compose().isThreadWaiting(thread, "")).toBe(false)
+      expect(compose().isWaitingForResponse()).toBe(false)
+    })
   })
 })

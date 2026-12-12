@@ -406,7 +406,12 @@ import {
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeComposerHarness } from "@/components/code/CodeComposerHarness"
 import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
-import { activeCodeThreadId, rememberCodeThread } from "@/lib/codeThreads"
+import {
+  activeCodeThreadId,
+  codeThreadJobId,
+  rememberCodeThread,
+} from "@/lib/codeThreads"
+import { probeCodeThreadActivity } from "@/lib/codeThreadActivity"
 import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
 import {
   cancellationWasConfirmed,
@@ -4804,6 +4809,29 @@ export default function SendMessage(props: SendMessageProps) {
                   ) {
                     return
                   }
+                  if (
+                    activeCodeThreadId() === syncSessionID ||
+                    !!codeThreadJobId(syncSessionID)
+                  ) {
+                    const probe = await probeCodeThreadActivity(
+                      uid,
+                      syncSessionID,
+                      syncGraphID
+                    )
+                    if (
+                      probe.state !== "idle" ||
+                      disposed ||
+                      authUser()?.uid !== uid ||
+                      (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+                      submittingTokenSeq !== checkSubmitSeq ||
+                      isSessionStreaming(syncSessionID, syncGraphID) ||
+                      isLocalStreamFor(syncSessionID, syncGraphID) ||
+                      isArtifactAssistantStreamActive() ||
+                      queueHasOtherRunningRow(syncSessionID, syncGraphID)
+                    ) {
+                      return
+                    }
+                  }
                   setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
                   flush()
                   clearGlobalWaitingIfIdle()
@@ -4990,14 +5018,14 @@ export default function SendMessage(props: SendMessageProps) {
           const checkSubmitSeq = submittingTokenSeq
           void (async () => {
             try {
-              const activeJobId = await activeCodeThreadRun(
+              const probe = await probeCodeThreadActivity(
                 uid,
                 activeSession,
                 activeGraph
               )
               if (
                 cancelled ||
-                activeJobId ||
+                probe.state !== "idle" ||
                 untrack(() => authUser()?.uid ?? "") !== uid ||
                 untrack(activeAgentId) !== activeSession ||
                 untrack(activeKgID) !== activeGraph ||

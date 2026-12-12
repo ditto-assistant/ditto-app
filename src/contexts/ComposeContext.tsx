@@ -22,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
+import { probeCodeThreadActivity } from "@/lib/codeThreadActivity"
 import {
   chatQueueKey,
   type ChatQueueState,
@@ -755,8 +756,6 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         if (
           !uid ||
           !syncSessionID ||
-          activeCodeThreadId() === syncSessionID ||
-          !!codeThreadJobId(syncSessionID) ||
           conversation?.isSessionStreaming(syncSessionID, syncGraphID) ||
           isArtifactAssistantStreamActive() ||
           queueHasOtherRunningRow(syncSessionID, syncGraphID)
@@ -787,6 +786,29 @@ export function ComposeProvider(props: { children: JSX.Element }) {
               queueHasOtherRunningRow(syncSessionID, syncGraphID)
             ) {
               return
+            }
+            if (
+              activeCodeThreadId() === syncSessionID ||
+              !!codeThreadJobId(syncSessionID)
+            ) {
+              const probe = await probeCodeThreadActivity(
+                uid,
+                syncSessionID,
+                syncGraphID
+              )
+              if (
+                probe.state !== "idle" ||
+                disposed ||
+                mountedComposerSocketHandlers > 0 ||
+                composerHandlerMountSeq !== checkMountSeq ||
+                user()?.uid !== uid ||
+                (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+                conversation?.isSessionStreaming(syncSessionID, syncGraphID) ||
+                isArtifactAssistantStreamActive() ||
+                queueHasOtherRunningRow(syncSessionID, syncGraphID)
+              ) {
+                return
+              }
             }
             setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
             flush()
