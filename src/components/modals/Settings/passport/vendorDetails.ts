@@ -143,7 +143,7 @@ export function isVendorEnabled(id: PassportVendorID): boolean {
 /**
  * Canonical dropdown order. The backend lists vendors in Go map-iteration
  * order, which is randomized per request, so we sort the response against this
- * fixed order client-side. "Paste into any LLM" leads because it's the
+ * fixed order client-side. "Paste memory JSON" leads because it's the
  * universal path — it works with any assistant, not just the ones that ship a
  * dedicated export adapter. Unknown ids (a future backend adapter) sort last,
  * preserving the "Phase 3 vendors appear automatically" behaviour.

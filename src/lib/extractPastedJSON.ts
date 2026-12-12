@@ -9,9 +9,10 @@ function documentBoundary(
   for (let i = start; i < body.length; i++) {
     const char = body[i]
     // A literal newline cannot occur inside a JSON string.
-    if (recover && char === "\n") quoted = false
+    if (recover && (char === "\n" || char === "\r")) quoted = false
     if (quoted && char === "\\") {
-      i++
+      // Let recovery see a literal line break after a stray backslash.
+      if (!recover || (body[i + 1] !== "\n" && body[i + 1] !== "\r")) i++
     } else if (char === '"') {
       quoted = !quoted
     } else if (!quoted) {

@@ -2749,6 +2749,15 @@ describe("history imports in the composer", () => {
     expect(event.defaultPrevented).toBe(true)
   }
 
+  it("keeps plain clipboard text with an attached export", async () => {
+    const { chat } = setup()
+    const file = makeZip()
+    pasteFiles([file], "Import my ChatGPT history.")
+    await waitFor(() => expect(chat.current()?.file).toBe(file))
+    expect(mockMessage[0]()).toBe("Import my ChatGPT history.")
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+
   it("asks for history and files separately when both are on the clipboard", () => {
     const { chat } = setup()
     pasteFiles(

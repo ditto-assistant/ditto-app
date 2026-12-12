@@ -141,9 +141,18 @@ export function historyImportIntent(text: string): HistoryImportIntent | null {
     if (!data) {
       return { vendor: pasted, incomplete: true }
     }
-    const parts =
-      pasted === "chatgpt" && data.startsWith("{") ? ["[", data, "]"] : [data]
-    const file = new File(parts, "history.json", { type: "application/json" })
+    let body = data
+    if (pasted === "chatgpt" && data.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(data)
+        body = Array.isArray(parsed.conversations)
+          ? JSON.stringify(parsed.conversations)
+          : "[" + data + "]"
+      } catch {
+        return { vendor: pasted, incomplete: true }
+      }
+    }
+    const file = new File([body], "history.json", { type: "application/json" })
     if (pasted === "chatgpt" || pasted === "gemini")
       pastedArchives.set(file, pasted)
     return { vendor: pasted, file }

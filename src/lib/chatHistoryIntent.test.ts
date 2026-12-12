@@ -238,6 +238,22 @@ describe("pasted export boundaries", () => {
     }
   })
 
+  it("unwraps pasted ChatGPT conversations and preserves single records", async () => {
+    const record = { mapping: {}, current_node: "n" }
+    for (const data of [record, { conversations: [record, record] }]) {
+      const file = historyImportIntent(JSON.stringify(data))?.file
+      expect(file).toBeDefined()
+      expect(JSON.parse(await file!.text())).toEqual(
+        "conversations" in data ? data.conversations : [record]
+      )
+    }
+  })
+  it("recovers after a backslash before a literal newline", async () => {
+    const json = '{"vendor":"paste","memories":[{"prompt":"hello"}]}'
+    const input = '{"broken":"example' + "\\\n" + json
+    expect(await historyImportIntent(input)?.file?.text()).toBe(json)
+  })
+
   it.each([
     ["chatgpt", "conversations.json", '[{"mapping":{},"current_node":"n"}]'],
     [

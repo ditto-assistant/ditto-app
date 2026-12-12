@@ -10726,6 +10726,18 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         if (files.length) {
+          // The rich editor delegates file pastes. Keep accompanying plain
+          // text at the selection, without putting an export in the draft.
+          if (text) {
+            const before = composerText()
+            const start = textarea.selectionStart ?? before.length
+            const end = textarea.selectionEnd ?? start
+            setComposerText(before.slice(0, start) + text + before.slice(end))
+            scheduleMentionTextareaFocus({
+              force: true,
+              caretPosition: start + text.length,
+            })
+          }
           void routePickedFiles(files, "picker")
           return
         }

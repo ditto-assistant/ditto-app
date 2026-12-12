@@ -6,6 +6,7 @@ import {
   fetchMemoryByPairID,
   fetchMemoryBySourcePairID,
 } from "@/api/getSingleMemory"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { msg, useT } from "@/i18n"
@@ -62,13 +63,20 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
       toast.error(t(msg("Sign in to open this memory.")))
       return
     }
-    if (kg === undefined) {
+    if (kind === "pair" && kg === undefined) {
       toast.error(t(msg("Wait for the workspace to finish loading.")))
       return
     }
-    const cacheKey = JSON.stringify([uid, kg, kind, pairID])
+    // The source endpoint has no graph parameter. While the graph resolves, bind
+    // the request to the original route and skip the graph-scoped cache.
+    const alias = kg === undefined ? activeGraphAlias() : undefined
+    const sameSpace = () =>
+      graph !== undefined ||
+      (kg === undefined ? activeGraphAlias() === alias : activeKgID() === kg)
+    const cacheKey =
+      kg === undefined ? null : JSON.stringify([uid, kg, kind, pairID])
     const loadingKey = kind === "source" ? sourceLoadingKey(pairID) : pairID
-    const cached = cachedMemory(cacheKey)
+    const cached = cacheKey && cachedMemory(cacheKey)
     if (cached) {
       setPendingMemory(cached)
       if (kind === "pair") onRecalled?.(cached.source)
@@ -85,7 +93,7 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
       if (getActiveAuth().currentUser?.uid !== uid) return
       // A source lookup has no graph parameter, but a pending viewer belongs
       // to the Space that requested it. Never open its contents in another.
-      if (graph === undefined && activeKgID() !== kg) {
+      if (!sameSpace()) {
         toast.info(
           t(
             msg(
@@ -95,14 +103,12 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
         )
         return
       }
-      memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
+      if (cacheKey)
+        memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
       if (kind === "pair") onRecalled?.(memoryResult.source)
     } catch (error) {
-      if (
-        getActiveAuth().currentUser?.uid === uid &&
-        (graph !== undefined || activeKgID() === kg)
-      ) {
+      if (getActiveAuth().currentUser?.uid === uid && sameSpace()) {
         notifyError(error, t, {
           operation: t(msg("Couldn’t open this memory")),
           where: "Memory viewer",

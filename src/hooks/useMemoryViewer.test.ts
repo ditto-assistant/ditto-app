@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useMemoryViewer } from "./useMemoryViewer"
 
 const auth = { currentUser: { uid: "a" } }
-let graph = ""
+let graph: string | undefined = ""
+let alias = "main"
+vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => alias }))
 const open = vi.fn()
 const readSource = vi.fn()
 const readRecalled = vi.fn()
@@ -22,7 +24,31 @@ describe("memory viewer isolation", () => {
   beforeEach(() => {
     auth.currentUser = { uid: "a" }
     graph = ""
+    alias = "main"
     vi.clearAllMocks()
+  })
+  it("opens a source while its Space resolves, but never reads a pair from an unresolved Space", async () => {
+    graph = undefined
+    alias = "workspace"
+    const viewer = useMemoryViewer()
+    await viewer.viewMemory("unresolved")
+    expect(readRecalled).not.toHaveBeenCalled()
+    readSource.mockResolvedValueOnce({ id: "ready" })
+    const pending = viewer.viewMemoryBySourcePairID("resolving")
+    graph = "kg1"
+    await pending
+    expect(open).toHaveBeenCalledWith({ id: "ready" })
+  })
+  it("rejects a source when the unresolved Space changes", async () => {
+    graph = undefined
+    alias = "first"
+    const viewer = useMemoryViewer()
+    readSource.mockResolvedValueOnce({ id: "previous" })
+    const pending = viewer.viewMemoryBySourcePairID("loading")
+    alias = "second"
+    await pending
+    expect(readSource).toHaveBeenCalledWith("loading")
+    expect(open).not.toHaveBeenCalled()
   })
   it.each(["source", "recall"] as const)(
     "reuses a %s memory only within its account and Space",
