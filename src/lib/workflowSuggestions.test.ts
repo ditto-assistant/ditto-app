@@ -298,6 +298,7 @@ describe("the Details-row save action follows the work a turn did", () => {
 
   it("is not offered on a turn that only made, showed or looked things up", () => {
     for (const name of [
+      "import_skill",
       "create_workflow",
       "show_workflow",
       "update_workflow",
@@ -312,6 +313,24 @@ describe("the Details-row save action follows the work a turn did", () => {
   it("is not offered on a turn that only asked a question, under either name", () => {
     for (const name of ["ask_user", "AskUserQuestion"])
       expect(turnDidRepeatableWork([call(name), text])).toBe(false)
+  })
+
+  it("does not offer to save a Code Mode import again", () => {
+    expect(
+      turnDidRepeatableWork([
+        call("run_code"),
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "code:run:1",
+            originToolName: "import_skill",
+            output: "{}",
+          },
+        },
+      ])
+    ).toBe(false)
+    expect(turnDidRepeatableWork([call("run_code")])).toBe(true)
   })
 
   it("is offered on a turn that called a tool worth repeating", () => {

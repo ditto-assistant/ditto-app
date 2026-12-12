@@ -21,6 +21,7 @@ export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
   "recipe_run_proposal",
   "recipe_update_proposal",
   "settings_proposal",
+  "skill_imported",
   "ui_action",
   "tool_approval_proposal",
   "workflow_action_proposal",

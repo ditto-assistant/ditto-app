@@ -12,6 +12,7 @@ import {
   Show,
 } from "solid-js"
 import { z } from "zod"
+import type { JSX } from "@solidjs/web"
 import { deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
@@ -84,6 +85,8 @@ export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
 
 export const WorkflowCard: Component<{
   card: WorkflowCardData
+  /** Source and limitations of a workflow imported in this chat. */
+  importDetails?: JSX.Element
   // Set when a proposal card became this card by being applied, so the
   // heading says what just happened instead of a bare "Workflow".
   applied?: "created" | "updated"
@@ -342,7 +345,7 @@ export const WorkflowCard: Component<{
   }
 
   return (
-    <div class={cn("my-2", cardBox)}>
+    <div class={cn("my-2 wrap-anywhere", cardBox)}>
       <div class="flex items-start gap-3">
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
@@ -386,6 +389,7 @@ export const WorkflowCard: Component<{
             </Show>
           </p>
           <h3 class={cardTitle}>{name()}</h3>
+          {props.importDetails}
           <Show when={props.change && editStands() && !undone()}>
             <p class="mt-1 text-sm" data-workflow-change>
               {props.change}

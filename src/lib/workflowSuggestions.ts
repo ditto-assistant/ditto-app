@@ -128,6 +128,7 @@ export function detailsRowSaveSource(
 // Tools that manage workflows, look up what Ditto can do, or only explain or
 // ask: calling one is not work a workflow would repeat.
 const NOT_REPEATABLE_TOOLS = new Set([
+  "import_skill",
   "create_workflow",
   "update_workflow",
   "run_workflow",
@@ -150,6 +151,14 @@ const NOT_REPEATABLE_TOOLS = new Set([
  * one tool that is not about workflows themselves.
  */
 export function turnDidRepeatableWork(output: Memory["output"]): boolean {
+  // In Code Mode the call is run_code. Only its server-stamped receipt
+  // identifies the import; never infer one from generated script text.
+  if (
+    output?.some(
+      (part) => part.toolCallResponse?.originToolName === "import_skill"
+    )
+  )
+    return false
   return (output ?? []).some((part) => {
     const name = part.toolCall?.name
     // A question to the person is recorded under either name, by where the

@@ -732,6 +732,68 @@ describe("MessagePartsRenderer activity grouping", () => {
   )
 
   it.each([
+    ["direct", "import_skill", "import-1", true],
+    ["Code Mode", "import_skill", "code:run-import:1", true],
+    ["generated payload", "run_code", "run-import", false],
+    ["another tool", "read_file", "read-file", false],
+  ] as const)(
+    "renders a saved skill only with server provenance (%s)",
+    (_, origin, id, trusted) => {
+      const receipt = {
+        kind: "skill_imported",
+        status: "created",
+        type: "skill",
+        name: "weekly-report",
+        source: "SKILL.md",
+        kgId: "user_memories_user-1",
+        agentId: "main",
+        revision: 1,
+        invocation: "/weekly-report",
+        limitations: ["No scripts were installed."],
+        originToolName: "import_skill",
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: id.startsWith("code:") ? "run-import" : id,
+            name: id.startsWith("code:") ? "run_code" : origin,
+            args: "{}",
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id,
+            originToolName: origin,
+            output: JSON.stringify(receipt),
+          },
+        },
+      ]
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={parts.map((part) => ContentV2Schema.parse(part))}
+          keyPrefix="skill-import"
+          compactAssistant
+          hideToolDetails
+        />
+      ))
+      const cards = container.querySelectorAll(
+        '[data-generative-card-kind="skill_imported"]'
+      )
+      expect(cards).toHaveLength(trusted ? 1 : 0)
+      if (!trusted) return
+      expect(cards[0].closest('[data-chat-card="activity"]')).toBeNull()
+      expect(cards[0]).toHaveTextContent("Skill saved")
+      expect(cards[0]).toHaveTextContent("SKILL.md")
+      expect(cards[0]).toHaveTextContent("/weekly-report")
+      expect(cards[0]).toHaveTextContent("No scripts were installed.")
+    }
+  )
+
+  it.each([
     [true, "code:run-billing:1"],
     [false, "code:run-billing:1"],
     [true, "run-billing"],

@@ -834,6 +834,39 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["Log today's session"] },
   },
   {
+    id: "skill-import-card",
+    covers: ["card:skill_imported"],
+    note: "A saved skill remains usable in chat after reloading its tool result.",
+    items: [
+      pair(
+        "qa-skill-import",
+        "Import this skill",
+        tool(
+          "qa-import",
+          "import_skill",
+          {},
+          {
+            kind: "skill_imported",
+            status: "created",
+            type: "skill",
+            name: "weekly-report",
+            source: "SKILL.md",
+            invocation: "/weekly-report",
+            agentId: "main",
+            kgId: "user_memories_sim-user-001",
+            revision: 1,
+          }
+        )
+      ),
+    ],
+    expect: {
+      rows: 1,
+      asUI: ["Skill saved", "SKILL.md", "Copy command"],
+      text: ["From SKILL.md", "/weekly-report"],
+      selector: ['[data-generative-card-kind="skill_imported"]'],
+    },
+  },
+  {
     id: "billing-control-card",
     covers: ["card:billing_control"],
     note: "The manage_billing gen-UI card (billing_control), only shown for that tool.",

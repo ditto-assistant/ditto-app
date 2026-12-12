@@ -560,6 +560,11 @@ const TOOL_META: Record<
     activeLabel: "Preparing the next screen...",
     doneLabel: "Prepared the next screen",
   },
+  import_skill: {
+    icon: BookOpen,
+    activeLabel: msg("Importing a skill…"),
+    doneLabel: msg("Checked the skill"),
+  },
   // Workflow tools. Without these the generic renderer treats a built-in as an
   // MCP tool and shows formatToolName() with a plug icon — which surfaced the
   // retired vocabulary verbatim ("List Automations") and mislabelled the tool's
