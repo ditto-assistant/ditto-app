@@ -21,6 +21,10 @@ const resource = `publishers/${publisher}/items/${item}`
 const revisionUrl = `https://chromewebstore.googleapis.com/v2/${resource}`
 const uploadUrl = `https://chromewebstore.googleapis.com/upload/v2/${resource}:upload`
 
+// Share one deadline across status, upload, polling and publication. Leave
+// two minutes of the ten-minute job and token lifetime for setup and cleanup.
+const deadline = AbortSignal.timeout(8 * 60_000)
+
 async function request(url, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -29,7 +33,7 @@ async function request(url, options = {}) {
       Authorization: `Bearer ${accessToken}`,
       ...options.headers,
     },
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.any([deadline, AbortSignal.timeout(90_000)]),
   })
   // Proxies can return an empty response or HTML. Keep the HTTP status
   // without printing an untrusted response body to the Actions log.
@@ -90,6 +94,8 @@ if (publishedChannels.some((channel) => isAtLeastRelease(channel.crxVersion))) {
     `Chrome Web Store review is in progress. The scheduled run will check again.`
   )
 } else {
+  // STAGED means an approved, intentionally deferred publication, not a ZIP
+  // that was uploaded without submission. Never override a manual hold.
   if (submitted?.state === "STAGED" || containsVersion(submitted)) {
     throw new Error(
       `The existing store submission (${submitted.state}) requires publisher attention.`
@@ -108,7 +114,7 @@ if (publishedChannels.some((channel) => isAtLeastRelease(channel.crxVersion))) {
   }
   let uploadState = uploaded.uploadState
   for (let poll = 0; poll < 24 && uploadState === "IN_PROGRESS"; poll++) {
-    await delay(5000)
+    await delay(5000, undefined, { signal: deadline })
     const progress = await request(`${revisionUrl}:fetchStatus`)
     if (
       progress.lastAsyncUploadState &&

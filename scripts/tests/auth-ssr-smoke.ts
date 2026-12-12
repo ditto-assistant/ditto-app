@@ -788,8 +788,16 @@ try {
         !response.headers.has("set-cookie"),
         "the return page sets no session cookies"
       )
+      const head = await fetch(authOrigin + path, { method: "HEAD" })
+      check(
+        head.status === 200 && head.headers.get("cache-control") === "no-store",
+        "HEAD returns the same uncached status"
+      )
       const post = await fetch(authOrigin + path, { method: "POST" })
-      check(post.status === 405, "the return path accepts GET only")
+      check(
+        post.status === 405 && post.headers.get("allow") === "GET, HEAD",
+        "the return path accepts GET and HEAD only"
+      )
       check(
         calls.length === backendRequests,
         "the return path does not call the Ditto API"

@@ -15,12 +15,16 @@ if (
           : "Request a new link in the HeyDitto sidebar and keep it open while you sign in."
   }
   if (url.searchParams.has("state")) {
-    chrome.runtime
-      .sendMessage({
-        type: "heyditto.chrome-email-link",
-        href: url.href,
-      })
-      .then(finish, () => finish(false))
+    try {
+      chrome.runtime
+        .sendMessage({
+          type: "heyditto.chrome-email-link",
+          href: url.href,
+        })
+        .then(finish, () => finish(false))
+    } catch {
+      finish(false)
+    }
   } else {
     finish(false)
   }

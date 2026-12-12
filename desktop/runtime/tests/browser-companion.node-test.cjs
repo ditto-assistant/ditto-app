@@ -935,7 +935,7 @@ test("Chrome email return scrubs the code for success, rejection and a closed pa
     "utf8",
   );
   const pathname = "/chrome-email-sign-in.html";
-  for (const outcome of ["success", "rejected", "closed", "no-state"]) {
+  for (const outcome of ["success", "rejected", "closed", "invalidated", "no-state"]) {
     const href = `https://auth.heyditto.ai${pathname}?oobCode=fixture${outcome === "no-state" ? "" : "&state=request"}`;
     const status = {};
     const replacements = [];
@@ -945,10 +945,11 @@ test("Chrome email return scrubs the code for success, rejection and a closed pa
       location: { href },
       history: { replaceState: (_, __, value) => replacements.push(value) },
       document: { getElementById: () => status },
-      chrome: { runtime: { sendMessage: async (message) => {
+      chrome: { runtime: { sendMessage(message) {
         messages.push(message.href);
-        if (outcome === "closed") throw new Error("no receiver");
-        return outcome === "success";
+        if (outcome === "invalidated") throw new Error("context invalidated");
+        if (outcome === "closed") return Promise.reject(new Error("no receiver"));
+        return Promise.resolve(outcome === "success");
       } } },
     });
     await new Promise((resolve) => setImmediate(resolve));

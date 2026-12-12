@@ -178,11 +178,17 @@ jobs:
       - name: Identify the new release at this commit
         id: new_release
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -euo pipefail
           tag_sha=$(git rev-list -n 1 "refs/tags/v$VERSION" 2>/dev/null || true)
-          if [ "$tag_sha" = "$GITHUB_SHA" ]; then
+          [ "$tag_sha" = "$GITHUB_SHA" ] || exit 0
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" |
+            jq -e --arg tag "v$VERSION" '.tag_name == $tag and .draft == false and .prerelease == false'; then
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not verify the published app release v$VERSION. Skipping Chrome packaging."
           fi
 
   desktop_release:

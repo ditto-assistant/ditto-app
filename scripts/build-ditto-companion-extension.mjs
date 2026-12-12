@@ -396,7 +396,7 @@ function packageFiles(extensionDir, manifest, rendererDir) {
       const html = data.toString("utf8")
       const remoteApp =
         'src="https://app.heyditto.ai/?surface=chrome-sidepanel"'
-      if (!html.includes(remoteApp)) {
+      if (html.split(remoteApp).length !== 2) {
         throw new Error(
           "Expected the side panel to have a single Ditto app frame."
         )

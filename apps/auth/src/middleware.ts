@@ -166,9 +166,10 @@ export default async function authMiddleware(
     }
     if (event.request.method === "GET")
       return new Response(chromeEmailSignInHTML, { headers })
+    if (event.request.method === "HEAD") return new Response(null, { headers })
     return new Response(null, {
       status: 405,
-      headers: { ...headers, Allow: "GET" },
+      headers: { ...headers, Allow: "GET, HEAD" },
     })
   }
   const finish = (response: Response) => authResponse(context, response)
