@@ -1,0 +1,33 @@
+name: Feature Request
+description: Suggest an improvement or new capability for Ditto App
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Area
+      options:
+        - Desktop (macOS / Windows)
+        - Web App (PWA)
+        - Mobile (iOS / Android)
+        - Local Chat Connectors (Discord / Telegram / Google Messages / Slack)
+        - Cloud Computers & Local Relay
+        - Memory & Spaces
+        - Coding Agents & CLI Integration
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Goal
+      description: What workflow or pain point are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you'd like this to work in Ditto.
+    validations:
+      required: true
