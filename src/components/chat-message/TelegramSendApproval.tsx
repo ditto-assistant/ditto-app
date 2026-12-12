@@ -229,7 +229,9 @@ export const TelegramSendApproval: Component<{
     (maxBytes() > 0 && sendBytes(value()) >= Math.floor(maxBytes() * 0.8))
 
   const canEdit = () =>
-    props.state() === "pending" && !!props.presentation()?.editable
+    props.state() === "pending" &&
+    !invalidPreview() &&
+    !!props.presentation()?.editable
   const decided = () =>
     props.state() === "applied" ||
     props.state() === "rejected" ||
@@ -703,7 +705,7 @@ export const TelegramSendApproval: Component<{
             <p role="alert" class="mt-2 text-sm text-destructive">
               <T>
                 Anyone with the link can view this copy. The link could not be
-                verified. Request a fresh preview before sending.
+                verified. Choose “Don't send” and ask for a new draft.
               </T>
             </p>
           </Show>

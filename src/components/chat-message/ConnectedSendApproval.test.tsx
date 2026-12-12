@@ -212,6 +212,10 @@ describe("a held WhatsApp or Slack message", () => {
     ).toBeTruthy()
     expect(screen.queryByRole("link", { name: "Preview page" })).toBeNull()
     expect(sendButton().hasAttribute("disabled")).toBe(true)
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.getByText(/ask for a new draft/)).toBeTruthy()
+    const discard = screen.getByRole("button", { name: "Don't send" })
+    expect(discard.hasAttribute("disabled")).toBe(false)
   })
 
   it("renders a held Google Messages send as an editable message card", async () => {
