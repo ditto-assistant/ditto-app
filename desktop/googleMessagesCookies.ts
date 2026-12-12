@@ -20,26 +20,6 @@ export const GOOGLE_MESSAGES_REQUIRED_COOKIES = [
   "OSID",
 ] as const
 
-const OPTIONAL_COOKIES: ReadonlySet<string> = new Set([
-  "LSID",
-  "SIDCC",
-  "NID",
-  "CONSENT",
-  "SOCS",
-  "__Secure-1PSID",
-  "__Secure-3PSID",
-  "__Secure-1PAPISID",
-  "__Secure-3PAPISID",
-  "__Secure-1PSIDTS",
-  "__Secure-3PSIDTS",
-  "__Secure-1PSIDCC",
-  "__Secure-3PSIDCC",
-  "__Secure-OSID",
-  "__Host-GAPS",
-  "__Host-1PLSID",
-  "__Host-3PLSID",
-])
-
 /** Subset of Electron's `Cookie` that this module reads. */
 export interface BrowserCookie {
   readonly name: string
@@ -57,13 +37,13 @@ export interface GoogleMessagesCookieSelection {
 }
 
 function normalizeDomain(domain: string): string {
-  return domain.trim().replace(/^\./, "").toLowerCase()
+  return domain.trim().toLowerCase()
 }
 
 function isWantedCookie(name: string): boolean {
   return (
     (GOOGLE_MESSAGES_REQUIRED_COOKIES as readonly string[]).includes(name) ||
-    OPTIONAL_COOKIES.has(name)
+    name === "__Secure-1PSIDTS"
   )
 }
 
@@ -78,36 +58,27 @@ function isSafeCookieValue(value: string): boolean {
 }
 
 /**
- * Picks only Google auth cookies out of a session's cookie list.
- *
- * `OSID` must come from `messages.google.com` so an `OSID` set on another
- * Google subdomain during sign-in cannot prematurely complete pairing before
- * Messages for web has loaded. For all other Google auth cookies, a
- * `messages.google.com` cookie takes precedence over a broader `.google.com`
- * cookie if both exist.
+ * Match the cookie fields in mautrix-gmessages pkg/connector/login.go.
+ * The bridge flattens domains into one map and signs the device lookup on
+ * clients6.google.com with SAPISID. A Messages-only value cannot replace
+ * the shared account value. Only OSID comes from Messages itself.
  */
 export function selectGoogleMessagesCookies(
   cookies: Iterable<BrowserCookie>
 ): GoogleMessagesCookieSelection {
   const selected: Record<string, string> = {}
-  const fromMessagesHost = new Set<string>()
 
   for (const cookie of cookies) {
     if (!isWantedCookie(cookie.name) || !isSafeCookieValue(cookie.value)) {
       continue
     }
-    // A host-only cookie belonging to another Google product is never
-    // eligible, even when it appears first in the browser's cookie list.
     const domain = normalizeDomain(cookie.domain ?? "")
-    const isMessages = domain === "messages.google.com"
-    if (!isMessages && domain !== "google.com") continue
-    if (cookie.name === "OSID" && !isMessages) continue
-
-    if (cookie.name in selected) {
-      if (!isMessages || fromMessagesHost.has(cookie.name)) continue
-    }
+    const allowed =
+      cookie.name === "OSID"
+        ? domain === "messages.google.com" || domain === ".messages.google.com"
+        : domain === ".google.com"
+    if (!allowed || cookie.name in selected) continue
     selected[cookie.name] = cookie.value
-    if (isMessages) fromMessagesHost.add(cookie.name)
   }
 
   const missing = GOOGLE_MESSAGES_REQUIRED_COOKIES.filter(
