@@ -8814,28 +8814,6 @@ export default function SendMessage(props: SendMessageProps) {
     return stopListening
   })
 
-  const handleImageUpload = (
-    event: Event & { currentTarget: HTMLInputElement }
-  ) => {
-    if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      event.currentTarget.value = ""
-      return
-    }
-    if (rejectUnsupportedImageInput()) {
-      event.currentTarget.value = ""
-      return
-    }
-    const files = event.currentTarget.files
-    if (!files || files.length === 0) return
-
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "image" })
-      setImages((prev) => [...prev, ...validFiles])
-    }
-  }
-
   const attachmentCapabilities = (): AttachmentRoutingCapabilities => ({
     supportsImageInput: supportsImageInput(),
     supportsFileInput: supportsFileInput(),
@@ -8938,7 +8916,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handleDocumentUpload = async (
+  const handlePickedFiles = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     if (accountTransitionMasked() || !isCurrentPrincipal()) {
@@ -8948,37 +8926,13 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Route by real file type, NOT by the fact that this is the document
-    // picker. Android's system picker ignores our `accept` filter, so users
-    // routinely pick screenshots here; those belong in the image lane.
+    // Android pickers can ignore accept. Route every selection by file type.
     const routing = routeAttachmentFiles(
       Array.from(files),
       attachmentCapabilities(),
       (message) => toast.error(message)
     )
     await commitAttachmentRouting(routing, "picker")
-  }
-
-  const handleAudioUpload = (
-    event: Event & { currentTarget: HTMLInputElement }
-  ) => {
-    if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      event.currentTarget.value = ""
-      return
-    }
-    if (rejectUnsupportedAudioInput()) {
-      event.currentTarget.value = ""
-      return
-    }
-    const files = event.currentTarget.files
-    if (!files || files.length === 0) return
-
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio" })
-      setAudios((prev) => [...prev, ...validFiles])
-    }
   }
 
   // Helper to reset file input value (enables re-attaching the same file)
@@ -12572,7 +12526,7 @@ export default function SendMessage(props: SendMessageProps) {
                   accept="image/*"
                   style={{ display: "none" }}
                   disabled={!!imageInputDisabledReason()}
-                  onInput={handleImageUpload}
+                  onInput={(event) => void handlePickedFiles(event)}
                   aria-label={t(msg("Upload image"))}
                 />
                 <input
@@ -12582,7 +12536,7 @@ export default function SendMessage(props: SendMessageProps) {
                   accept={documentAccept()}
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
-                  onInput={(event) => void handleDocumentUpload(event)}
+                  onInput={(event) => void handlePickedFiles(event)}
                   aria-label={t(msg("Upload document"))}
                 />
                 <input
@@ -12592,7 +12546,7 @@ export default function SendMessage(props: SendMessageProps) {
                   accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
                   style={{ display: "none" }}
                   disabled={!!audioInputDisabledReason()}
-                  onInput={handleAudioUpload}
+                  onInput={(event) => void handlePickedFiles(event)}
                   aria-label={t(msg("Upload audio"))}
                 />
               </Loading>
