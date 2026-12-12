@@ -3181,6 +3181,48 @@ describe("FilePreview", () => {
     expect(readFileDraft(scope)?.content).toBe("Recoverable work")
   })
 
+  it("opens, copies and revokes an unlisted link without publishing the file", async () => {
+    const url = "https://share.example.test/s/approved-copy"
+    mocks.share.data = {
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      shareId: "approved-copy",
+      published: true,
+      visibility: "unlisted",
+      publicUrl: url,
+    }
+    const clipboard = await import("@/lib/clipboard")
+    const copy = vi
+      .spyOn(clipboard, "copyTextToClipboard")
+      .mockResolvedValue(true)
+    try {
+      renderPreview()
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      expect(screen.getByText(/Unlisted · Anyone/)).toBeVisible()
+      expect(screen.getByRole("button", { name: /^Public/ })).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      )
+      expect(
+        screen.getByText("List this file on your public profile")
+      ).toBeVisible()
+      expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
+        "href",
+        url
+      )
+      await fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
+      expect(copy).toHaveBeenCalledWith(url)
+      await fireEvent.click(screen.getByRole("button", { name: /^Private/ }))
+      expect(mocks.unpublishShare).toHaveBeenCalledWith({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+      })
+      expect(mocks.publishShare).not.toHaveBeenCalled()
+    } finally {
+      copy.mockRestore()
+    }
+  })
+
   it("opens Share in a compact anchored popover without a full-column sheet or backdrop", async () => {
     renderPreview()
     const shareButton = screen.getByRole("button", { name: "Share" })

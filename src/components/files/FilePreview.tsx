@@ -3490,7 +3490,10 @@ function FileShare(props: {
     options.push({
       id: "public",
       label: t(msg("Public")),
-      detail: t(msg("Anyone with the link")),
+      detail:
+        currentVisibility() === "unlisted"
+          ? t(msg("List this file on your public profile"))
+          : t(msg("Anyone with the link")),
     })
     return options
   })

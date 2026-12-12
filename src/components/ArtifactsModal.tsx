@@ -3143,7 +3143,7 @@ const HippiusBucketArtifactViewer: Component<{
         agentId: artifact.agentId,
         artifactId: artifact.id,
       })
-      toast.success(t(msg("Public link turned off")))
+      toast.success(t(msg("Share link turned off")))
     } catch (error) {
       console.error("Failed to unpublish Hippius artifact:", error)
       toast.error(getErrorMessage(error))
@@ -7781,7 +7781,7 @@ ${instruction}`
       })
       if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
-      toast.success(t(msg("Public link turned off")))
+      toast.success(t(msg("Share link turned off")))
       track("artifacts", {
         action: "unpublish",
         type: artifact.artifactType,
@@ -8797,10 +8797,7 @@ ${instruction}`
                                       unpublishArtifact(artifact)
                                     }
                                     onCopyLink={(url) =>
-                                      void handleCopy(
-                                        url,
-                                        t(msg("Public link"))
-                                      )
+                                      void handleCopy(url, t(msg("Share link")))
                                     }
                                   />
                                 </Show>
@@ -8931,7 +8928,7 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                               onClick={() =>
-                                void handleCopy(url(), t(msg("Public link")))
+                                void handleCopy(url(), t(msg("Share link")))
                               }
                               aria-label={t(msg("Copy link"))}
                             >
@@ -9342,7 +9339,7 @@ ${instruction}`
                                     unpublishArtifact(artifact)
                                   }
                                   onCopyLink={(url) =>
-                                    void handleCopy(url, t(msg("Public link")))
+                                    void handleCopy(url, t(msg("Share link")))
                                   }
                                 />
                                 <Show when={selectedPublicUrl()}>
@@ -9354,7 +9351,7 @@ ${instruction}`
                                       onClick={() =>
                                         void handleCopy(
                                           url(),
-                                          t(msg("Public link"))
+                                          t(msg("Share link"))
                                         )
                                       }
                                     >

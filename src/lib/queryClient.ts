@@ -252,6 +252,8 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "openRouterModels",
   "modelsV5",
   "agent-artifacts",
+  // The approval preview contains the complete unpublished HTML source.
+  "page-link-preview",
   "memory-search",
   "memory-graph",
   "memory-facts",

@@ -371,7 +371,11 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             class={triggerClass()}
             disabled={!props.canPublish || props.busy}
             onClick={() => props.onCopyLink(props.publicUrl)}
-            aria-label={t(msg("Copy public link"))}
+            aria-label={
+              props.visibility === "unlisted"
+                ? t(msg("Copy unlisted link"))
+                : t(msg("Copy share link"))
+            }
           >
             {triggerContent()}
           </Button>
@@ -397,7 +401,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => void publishAs("public")}>
               <Globe class="h-4 w-4" />
-              <T>Public</T>
+              <Show
+                when={props.visibility === "unlisted"}
+                fallback={<T>Public</T>}
+              >
+                <T>Publish on my profile</T>
+              </Show>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void publishAs("friends")}>
               <Users class="h-4 w-4" />
