@@ -214,3 +214,29 @@ test("verification-only builds guard every release write", async () => {
   ])
     assert.match(target.if, /!inputs\.verify_only/)
 })
+
+test("Windows Azure signing pins main and verifies publisher and timestamp", async () => {
+  const { parse } = await import("yaml")
+  const job = parse(
+    readFileSync(".github/workflows/desktop-release.yml", "utf8")
+  ).jobs["build-windows"]
+  const login = job.steps.find((step) => step.id === "azure")
+  const checkout = job.steps.find((step) =>
+    step.uses?.startsWith("actions/checkout@")
+  )
+  const verify = job.steps.find(
+    (step) => step.name === "Verify Windows artifacts and signatures"
+  )
+  assert.equal(job.permissions["id-token"], "write")
+  assert.match(
+    job.environment,
+    /inputs.signed .*'windows-signing' .*'windows-build'/
+  )
+  assert.match(login.uses, /^azure\/login@[a-f0-9]{40}$/)
+  assert.equal(login.if, job.steps[0].if)
+  assert.match(job.steps[0].run, /GITHUB_REF -cne 'refs\/heads\/main'/)
+  assert.match(checkout.with.ref, /github.sha \|\| inputs.ref/)
+  assert.doesNotMatch(JSON.stringify(job), /AZURE_CLIENT_SECRET/)
+  assert.match(verify.run, /publisher -cne \$env:EXPECTED_PUBLISHER/)
+  assert.match(verify.run, /TimeStamperCertificate/)
+})

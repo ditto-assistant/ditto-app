@@ -27,3 +27,17 @@ diff --git a/templates/nsis/multiUser.nsh b/templates/nsis/multiUser.nsh
        StrCpy $INSTDIR "$0\${APP_FILENAME}"
      ${endif}
  
+diff --git a/out/codeSign/windowsSignAzureManager.js b/out/codeSign/windowsSignAzureManager.js
+--- a/out/codeSign/windowsSignAzureManager.js
++++ b/out/codeSign/windowsSignAzureManager.js
+@@ -39,6 +39,10 @@
+         // Preemptively check env vars once during initialization
+         // Options: https://learn.microsoft.com/en-us/dotnet/api/azure.identity.environmentcredential?view=azure-dotnet#definition
+         builder_util_1.log.info(null, "verifying env vars for authenticating to Microsoft Entra ID");
++        // With azure/login, TrustedSigning authenticates through Azure CLI.
++        if (process.env.WIN_AZURE_USE_CLI === "true") {
++            return;
++        }
+         this.verifyRequiredEnvVars();
+         if (!(this.verifyPrincipleSecretEnv() || this.verifyPrincipleCertificateEnv() || this.verifyUsernamePasswordEnv())) {
+             throw new builder_util_1.InvalidConfigurationError(`Unable to find valid azure env configuration for signing. Missing field(s) can be debugged via "DEBUG=electron-builder". Please refer to: https://learn.microsoft.com/en-us/dotnet/api/azure.identity.environmentcredential?view=azure-dotnet#definition`);
