@@ -23,6 +23,7 @@ export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_APP_PAGE_URLS = "app_page_urls"
 export const FLAG_DISCORD = "discord"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
+export const FLAG_YOUTUBE_GRACEFUL_FALLBACK = "youtube_graceful_fallback"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
 // its main chat, which asks for the Terms and AI-processing consent as chat

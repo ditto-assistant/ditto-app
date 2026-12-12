@@ -23,6 +23,8 @@ const MEDIA_TYPES = new Set([
   "application/pdf",
   "text/markdown",
   "text/csv",
+  "application/x-subrip",
+  "text/vtt",
   "audio/wav",
   "audio/mp3",
   "audio/webm",
