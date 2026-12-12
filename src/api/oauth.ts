@@ -79,7 +79,7 @@ export type OAuthAuthorizeRequest = ConnectorRequest & {
 /** One inbound MCP OAuth grant (a Claude Desktop / Cursor connection). */
 export const OAuthGrantSchema = z.object({
   connectorAccounts: z
-    .array(z.object({ provider: ConnectorProvider, id: z.string() }))
+    .array(z.object({ provider: z.string(), id: z.string() }))
     .optional(),
   id: z.string(),
   clientId: z.string().default(""),

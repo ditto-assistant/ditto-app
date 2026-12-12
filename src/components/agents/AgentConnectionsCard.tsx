@@ -297,11 +297,16 @@ const AgentConnectionsCard: Component = () => {
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: async () => {
-        const result = await revokeConnectorAccount(id)
-        if (result.err || !("ok" in result))
+        try {
+          const result = await revokeConnectorAccount(id)
+          if (result.err || !("ok" in result))
+            toast.error(t(msg("Failed to revoke connection")))
+          else toast.success(t(msg("Report sharing stopped")))
+        } catch {
           toast.error(t(msg("Failed to revoke connection")))
-        else toast.success(t(msg("Report sharing stopped")))
-        void grantsQuery.refetch()
+        } finally {
+          void grantsQuery.refetch()
+        }
       },
     })
   }
@@ -537,7 +542,13 @@ const AgentConnectionsCard: Component = () => {
                     <span>
                       <Show
                         when={account.provider === "google_analytics"}
-                        fallback={<T>Search Console</T>}
+                        fallback={
+                          account.provider === "google_search_console" ? (
+                            <T>Search Console</T>
+                          ) : (
+                            <T>Shared account</T>
+                          )
+                        }
                       >
                         <T>Google Analytics</T>
                       </Show>

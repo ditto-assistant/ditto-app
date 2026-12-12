@@ -248,7 +248,19 @@ export default function OAuthConsent() {
     required_connectors: required().join(",") || undefined,
     optional_connectors: optional().join(",") || undefined,
   })
-  const sharing = () => providers().length > 0
+  const hasConnectorRequest = () => providers().length > 0
+  const sharing = () =>
+    hasConnectorRequest() &&
+    signInOnly() &&
+    !partnerConsent() &&
+    scope().split(/\s+/).includes("openid") &&
+    providers().every(
+      (provider) =>
+        provider === "google_analytics" || provider === "google_search_console"
+    )
+  // Agent and partner grants are a separate audience. Never silently
+  // downgrade a required report to a normal sign-in.
+  const incompatibleReportRequest = () => required().length > 0 && !sharing()
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
   // organization trusts the app. Re-keyed on the account so a switch asks again.
@@ -297,7 +309,7 @@ export default function OAuthConsent() {
   const ownerName = () =>
     consentContext()?.ownerName || profile()?.ownerName || ""
   const trustedSkip = () =>
-    !sharing() && skipsConsent(consentContext(), scope())
+    !hasConnectorRequest() && skipsConsent(consentContext(), scope())
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
@@ -470,10 +482,7 @@ export default function OAuthConsent() {
     { defer: true }
   )
   const offeredAccounts = (provider: string) =>
-    signInOnly() &&
-    !partnerConsent() &&
-    consentContext()?.allowed &&
-    consentContext()?.isApp
+    sharing() && consentContext()?.allowed && consentContext()?.isApp
       ? (consentContext()?.connectorChoices ?? []).filter(
           (c) => c.provider === provider
         )
@@ -482,7 +491,12 @@ export default function OAuthConsent() {
     providers()
       .flatMap((provider) => offeredAccounts(provider).map((c) => c.choice))
       .filter((choice) => checkedAccounts().includes(choice))
+  const missingProvider = () =>
+    sharing() &&
+    !contextLoading() &&
+    required().some((provider) => offeredAccounts(provider).length === 0)
   const connectorReady = () =>
+    !incompatibleReportRequest() &&
     required().every((provider) =>
       offeredAccounts(provider).some((account) =>
         checkedAccounts().includes(account.choice)
@@ -640,10 +654,9 @@ export default function OAuthConsent() {
     if (cancelRequested) return
 
     if (result.err) {
-      if (sharing()) {
-        setCheckedAccounts([])
-        void contextQuery.refetch()
-      }
+      // Keep valid choices on transient failures. A changed identity
+      // produces a different opaque handle and will no longer be submitted.
+      if (sharing()) void contextQuery.refetch()
       // A chat app was disconnected or reconnected as another account since
       // the screen showed it: reload the list and let the person pick again.
       if (getErrorCode(result.err) === CHAT_SELECTION_CHANGED) {
@@ -1307,6 +1320,17 @@ export default function OAuthConsent() {
                         </For>
                       </fieldset>
                     </Show>
+                    <Show
+                      when={!retiredPartner() && incompatibleReportRequest()}
+                    >
+                      <p role="alert" class="text-sm text-destructive">
+                        <T>
+                          This request cannot share reports. Cancel and ask the
+                          app to request access separately through Sign in with
+                          Ditto.
+                        </T>
+                      </p>
+                    </Show>
                     <Show when={!retiredPartner() && sharing()}>
                       <section class="space-y-3 rounded-lg border border-border p-4">
                         <h3 class="text-sm font-medium">
@@ -1380,7 +1404,24 @@ export default function OAuthConsent() {
                             </fieldset>
                           )}
                         </For>
-                        <Show when={!connectorReady()}>
+                        <Show when={missingProvider()}>
+                          <p role="alert" class="text-sm text-destructive">
+                            <T>
+                              A required service is unavailable. Check that your
+                              account is connected and the app has approval.
+                              Retry or cancel this sign-in.
+                            </T>
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy() || contextQuery.isFetching}
+                            onClick={() => void contextQuery.refetch()}
+                          >
+                            <T>Retry accounts</T>
+                          </Button>
+                        </Show>
+                        <Show when={!missingProvider() && !connectorReady()}>
                           <p class="text-xs">
                             <T>
                               Select at least one account for each required
@@ -1775,23 +1816,25 @@ export default function OAuthConsent() {
                       </p>
                     </Show>
                     <div class="flex gap-3">
-                      <Button
-                        class="flex-1 min-h-11"
-                        onClick={handleAllow}
-                        disabled={
-                          retiredPartner() ||
-                          busy() ||
-                          !request() ||
-                          !selectionReady() ||
-                          contextLoading()
-                        }
-                      >
-                        {consentState() === "authorizing" ? (
-                          <T>Authorizing...</T>
-                        ) : (
-                          <T>Continue</T>
-                        )}
-                      </Button>
+                      <Show when={!incompatibleReportRequest()}>
+                        <Button
+                          class="flex-1 min-h-11"
+                          onClick={handleAllow}
+                          disabled={
+                            retiredPartner() ||
+                            busy() ||
+                            !request() ||
+                            !selectionReady() ||
+                            contextLoading()
+                          }
+                        >
+                          {consentState() === "authorizing" ? (
+                            <T>Authorizing...</T>
+                          ) : (
+                            <T>Continue</T>
+                          )}
+                        </Button>
+                      </Show>
                       <Button
                         variant="outline"
                         class="flex-1 min-h-11"
