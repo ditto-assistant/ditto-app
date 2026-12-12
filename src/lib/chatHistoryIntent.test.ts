@@ -1,5 +1,8 @@
-import { strToU8, zipSync } from "fflate"
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
 import { describe, expect, it, vi } from "vitest"
+import { fileMatchesAccept } from "@/components/modals/Settings/passport/accept"
+import { VENDOR_DETAILS } from "@/components/modals/Settings/passport/vendorDetails"
+import { extractPastedJSON } from "./extractPastedJSON"
 import {
   detectHistoryFile,
   historyImportIntent,
@@ -7,6 +10,7 @@ import {
   isHistoryPaste,
   isSkillFile,
   mentionsSkillImport,
+  prepareHistoryImportFile,
 } from "./chatHistoryIntent"
 
 function archive(names: string[], filename = "download.zip"): File {
@@ -76,6 +80,98 @@ describe("history import requests", () => {
     expect(isHistoryPaste('{"vendor":"paste","memories":[')).toBe(true)
     expect(isHistoryPaste('{"memories":[{"id":1}]}')).toBe(false)
   })
+})
+
+describe("pasted export boundaries", () => {
+  it.each([
+    ['Here is my export [draft]\n{"chat_messages":[', "claude"],
+    ['[{"mapping":{},"current_node":"x"}', "chatgpt"],
+    ['{"vendor":"paste","memories":[{"prompt":"p"}]', "paste"],
+    ['{"header":"Gemini Apps"', "gemini"],
+  ] as const)(
+    "quarantines incomplete %s without synthesizing a file",
+    (text, vendor) => {
+      expect(isHistoryPaste(text)).toBe(true)
+      expect(historyImportIntent(text)).toEqual({ vendor, incomplete: true })
+    }
+  )
+
+  it("keeps Settings objects and whole arrays, including private text with delimiters", () => {
+    const memory = { prompt: 'p " ] }', response: "```json { } ```" }
+    for (const data of [
+      { vendor: "paste", memories: [memory] },
+      [memory, memory],
+    ]) {
+      const json = JSON.stringify(data)
+      const text =
+        "Here is your export [attached below]\n```json\n" +
+        json +
+        "\n```\n[done]"
+      expect(extractPastedJSON(text)).toBe(json)
+    }
+  })
+
+  it.each([
+    ["chatgpt", "conversations.json", '[{"mapping":{},"current_node":"n"}]'],
+    [
+      "gemini",
+      "Takeout/My Activity/Gemini Apps/MyActivity.json",
+      '[{"header":"Gemini Apps","title":"Prompted hello"}]',
+    ],
+  ] as const)(
+    "packages only synthesized %s pastes for the existing ZIP adapter",
+    async (vendor, entry, json) => {
+      const intent = historyImportIntent(
+        "My export [attached below]\n" + json + "\n[done]"
+      )
+      if (!intent?.file) throw new Error("Expected an export file")
+      expect(intent.vendor).toBe(vendor)
+      const archive = await prepareHistoryImportFile(intent.file, vendor)
+      expect(fileMatchesAccept(archive, VENDOR_DETAILS[vendor].accept)).toBe(
+        true
+      )
+      expect(await detectHistoryFile(archive)).toBe(vendor)
+      const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()))
+      expect(Object.keys(entries)).toEqual([entry])
+      expect(strFromU8(entries[entry])).toBe(json)
+      const picked = new File([json], "history.json", {
+        type: "application/json",
+      })
+      expect(await prepareHistoryImportFile(picked, vendor)).toBe(picked)
+      expect(fileMatchesAccept(picked, VENDOR_DETAILS[vendor].accept)).toBe(
+        false
+      )
+    }
+  )
+
+  it.each([
+    [
+      "paste",
+      '{"vendor":"paste","memories":[{"prompt":"test","response":"ok"}]}',
+    ],
+    ["claude", '[{"chat_messages":[{"sender":"human","text":"test"}]}]'],
+    [
+      "claude",
+      '{"sessionId":"s","uuid":"a","type":"user"}\n{"sessionId":"s","uuid":"b","type":"assistant"}',
+    ],
+    ["grok", '[{"conversation":{"id":"1"},"responses":[]}]'],
+    [
+      "perplexity",
+      '{"threads":[{"entries":[{"query":"test","answer":"ok"}]}]}',
+    ],
+  ] as const)(
+    "retains accepted %s documents byte-for-byte",
+    async (vendor, json) => {
+      const intent = historyImportIntent(json)
+      if (!intent?.file) throw new Error("Expected an export file")
+      expect(intent.vendor).toBe(vendor)
+      const payload = await prepareHistoryImportFile(intent.file, vendor)
+      expect(fileMatchesAccept(payload, VENDOR_DETAILS[vendor].accept)).toBe(
+        true
+      )
+      expect(await payload.text()).toBe(json)
+    }
+  )
 })
 
 describe("history file routing", () => {

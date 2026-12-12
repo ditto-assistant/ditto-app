@@ -13,7 +13,7 @@ export default function HistoryImportTurn(props: {
     <Show when={props.chat.current()} keyed>
       {(item) => (
         <div
-          class="mx-auto w-full min-w-0 max-w-2xl px-3 py-4 sm:px-5"
+          class="history-import-turn mx-auto w-full min-w-0 max-w-2xl px-3 py-4 sm:px-5"
           data-testid="history-import-turn"
         >
           <Show when={item.request()}>

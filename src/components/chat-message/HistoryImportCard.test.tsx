@@ -6,14 +6,14 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { strToU8, zipSync } from "fflate"
+import { strToU8, unzipSync, zipSync } from "fflate"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ActiveGraphState } from "@/hooks/useActiveGraph"
 import type { FetchDittoAPIOptions } from "@/lib/fetchDittoAPI"
 import type { HistoryImportProps } from "./useHistoryImport"
 import HistoryImportCard from "./HistoryImportCard"
-import { hasHistoryImport } from "./historyImportSession"
+import { hasHistoryImport, rememberHistoryImport } from "./historyImportSession"
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -63,6 +63,7 @@ const sources = {
   ok: [
     { id: "chatgpt", label: "ChatGPT" },
     { id: "paste", label: "Paste" },
+    { id: "claude", label: "Claude" },
   ],
 }
 const preview = {
@@ -140,7 +141,9 @@ describe("private history import", () => {
     })
     expect(opts(1).user?.uid).toBe("one")
     expect(mocks.consumed).toHaveBeenCalledOnce()
-    expect(screen.getByText(/redacted possible secrets/)).toBeTruthy()
+    expect(
+      screen.getByText(/redacted possible secrets in 1 memory\./)
+    ).toBeTruthy()
     expect(screen.getByText(/saved permanently/)).toBeTruthy()
     fireEvent.click(screen.getByText("Autumn project"))
     expect(screen.getByText("<img src=x> private sample")).toBeTruthy()
@@ -255,6 +258,43 @@ describe("private history import", () => {
     expect(requests()).toEqual(["/api/v5/passport/vendors"])
   })
 
+  it("prepares a size-limited Claude folder locally and previews only supported files", async () => {
+    mocks.request.mockResolvedValueOnce({
+      ok: { ...preview, vendor: "claude" },
+    })
+    mount()
+    const source = await screen.findByRole("combobox")
+    expect(screen.queryByLabelText("Choose folder")).toBeNull()
+    fireEvent.change(source, { target: { value: "claude" } })
+    const picker = await screen.findByLabelText("Choose folder")
+    const huge = new File(["x"], "large.jsonl")
+    Object.defineProperty(huge, "size", { value: 200 * 1024 * 1024 + 1 })
+    const read = vi.spyOn(huge, "arrayBuffer")
+    fireEvent.change(picker, { target: { files: [huge] } })
+    await screen.findByText(/Choose a smaller folder/)
+    expect(read).not.toHaveBeenCalled()
+
+    const transcript = new File(["{}"], "session.jsonl")
+    Object.defineProperty(transcript, "webkitRelativePath", {
+      value: "Project/session.jsonl",
+    })
+    const files = [
+      transcript,
+      new File(["private"], "notes.md"),
+      new File(["{}"], ".hidden.json"),
+    ]
+    fireEvent.change(picker, { target: { files } })
+    await screen.findByText("history.zip")
+    expect(requests()).toEqual(["/api/v5/passport/vendors"])
+    await click("Preview import")
+    await screen.findByText("Review your history")
+    expect(requests()[1]).toBe("/api/v5/passport/import?vendor=claude")
+    const zipped = (opts(1).body as FormData).get("file") as File
+    const entries = unzipSync(new Uint8Array(await zipped.arrayBuffer()))
+    expect(Object.keys(entries)).toEqual(["Project/session.jsonl"])
+    expect(JSON.stringify(mocks.track.mock.calls)).not.toContain("Project")
+  })
+
   it("stops before reading a file above the Passport limit", async () => {
     const file = archive()
     Object.defineProperty(file, "size", { value: 200 * 1024 * 1024 + 1 })
@@ -299,12 +339,32 @@ describe("private history import", () => {
     expect(mocks.dismiss).toHaveBeenCalledOnce()
   })
 
+  it("stops an uncertain status check without claiming a write was cancelled", async () => {
+    rememberHistoryImport(scope, { jobID: preview.id })
+    mocks.request
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce({ ok: done })
+    mount()
+    await click("Stop checking")
+    expect(opts(1).signal?.aborted).toBe(true)
+    expect(screen.queryByText(/No memories were saved/)).toBeNull()
+    await click("Retry")
+    await screen.findByText("Import complete")
+    expect(requests()).toEqual(["/api/v5/passport/vendors", base, base])
+  })
+
   it("shows failed job counts without rendering the parser's error or offering a commit", async () => {
     mocks.request.mockResolvedValueOnce({
-      ok: { ...preview, status: "error", errors: 1, error: "PRIVATE REPORT" },
+      ok: {
+        ...preview,
+        status: "error",
+        errors: 1,
+        error: "passport: parse failed: PRIVATE REPORT",
+      },
     })
     mount({ initialFile: archive(), autoPreview: true })
     await screen.findByText("Import failed")
+    expect(screen.getByRole("alert").textContent).toContain("couldn’t read")
     expect(screen.queryByText(/PRIVATE REPORT/)).toBeNull()
     expect(
       screen.queryByRole("button", { name: "Import 7 memories" })

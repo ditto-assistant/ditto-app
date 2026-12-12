@@ -4,6 +4,7 @@ import { extractPastedJSON } from "./extractPastedJSON"
 export interface HistoryImportIntent {
   vendor?: PassportVendorID
   file?: File
+  incomplete?: true
 }
 
 const sources: [RegExp, PassportVendorID][] = [
@@ -76,20 +77,38 @@ export function isHistoryPaste(text: string): boolean {
   return pasteSource(text) !== null
 }
 
+// The chat card accepts the same files as Settings. ChatGPT requires a
+// ZIP containing a conversations array, and the Gemini picker expects a
+// Takeout ZIP. Only wrap JSON synthesized by this clipboard path, never a
+// user-picked file that failed the vendor's accept check.
+const pastedArchives = new WeakMap<File, "chatgpt" | "gemini">()
+
+export async function prepareHistoryImportFile(
+  file: File,
+  vendor: PassportVendorID
+): Promise<File> {
+  if (pastedArchives.get(file) !== vendor) return file
+  const { zipFilesToFile } = await import("./zipFolder")
+  const entry =
+    vendor === "chatgpt"
+      ? "conversations.json"
+      : "Takeout/My Activity/Gemini Apps/MyActivity.json"
+  return zipFilesToFile([new File([file], entry)], "history.zip")
+}
+
 export function historyImportIntent(text: string): HistoryImportIntent | null {
   const pasted = pasteSource(text)
   if (pasted) {
-    const data =
-      pasted === "paste"
-        ? extractPastedJSON(text)
-        : text.slice(
-            text.search(/[[{]/),
-            Math.max(text.lastIndexOf("}"), text.lastIndexOf("]")) + 1
-          )
-    return {
-      vendor: pasted,
-      file: new File([data], "history.json", { type: "application/json" }),
+    const data = extractPastedJSON(text, true)
+    if (!data || jsonSource(data.slice(0, probeBytes)) !== pasted) {
+      return { vendor: pasted, incomplete: true }
     }
+    const parts =
+      pasted === "chatgpt" && data.startsWith("{") ? ["[", data, "]"] : [data]
+    const file = new File(parts, "history.json", { type: "application/json" })
+    if (pasted === "chatgpt" || pasted === "gemini")
+      pastedArchives.set(file, pasted)
+    return { vendor: pasted, file }
   }
   if (text.length > 512 || mentionsSkillImport(text)) return null
   const request = text

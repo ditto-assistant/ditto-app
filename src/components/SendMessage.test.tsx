@@ -2740,6 +2740,70 @@ describe("history imports in the composer", () => {
   }
   afterEach(() => rememberHistoryImport(scope, null))
 
+  function pasteFiles(files: File[]) {
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { files: createMockFileList(files), getData: () => "" },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+  }
+
+  it("queues only the ordinary files in a mixed picker selection", async () => {
+    const { chat, container } = setup()
+    const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
+    const note = new File(["# Notes"], "notes.md", { type: "text/markdown" })
+    const image = createTestFile("photo.png", "image/png")
+    // Both of these would be accepted as Markdown by the ordinary uploader.
+    const history = new File(
+      ['{"vendor":"paste","memories":[{"prompt":"private"}]}'],
+      "history.md",
+      { type: "text/markdown" }
+    )
+    const skill = new File(["# Recipe"], "SKILL.md", { type: "text/markdown" })
+    Object.defineProperty(picker, "files", {
+      value: createMockFileList([makeZip(), note, history, skill, image]),
+    })
+    fireEvent.input(picker)
+    await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+    expect(mockUploadFile.mock.calls[0]![0]).toBe(note)
+    expect(mockImages[0]()).toEqual([image])
+    expect(mockDocuments[0]()).toHaveLength(1)
+    expect(mockDocuments[0]()[0]).toBe(note)
+    expect(chat.current()).toBeUndefined()
+    expect(toast.info).toHaveBeenCalledWith(
+      "Choose one history export separately from skills and other files."
+    )
+  })
+
+  it("keeps pasted Markdown usable outside a private Main chat", async () => {
+    const { chat } = setup(null)
+    const note = new File(["# Notes"], "notes.md", { type: "text/markdown" })
+    pasteFiles([note])
+    await waitFor(() => expect(mockDocuments[0]()[0]).toBe(note))
+    pasteFiles([makeZip()])
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "Open a private Main chat in your Personal Space to import history."
+      )
+    )
+    expect(mockDocuments[0]()).toHaveLength(1)
+    expect(mockUploadFile).toHaveBeenCalledOnce()
+    expect(mockUploadFile.mock.calls[0]![0]).toBe(note)
+    expect(chat.current()).toBeUndefined()
+  })
+
+  it("blocks even ordinary Markdown pastes during an account change", () => {
+    setup(null)
+    mockPrincipalCurrent[1](false)
+    pasteFiles([new File(["# Notes"], "notes.md", { type: "text/markdown" })])
+    expect(toast.info).toHaveBeenCalledWith(
+      "The account or chat changed. Choose the files again to attach them."
+    )
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+
   it.each(["drop", "picker"])(
     "keeps an export off the chat queue on %s and submits only to the card",
     async (route) => {
@@ -2835,16 +2899,56 @@ describe("history imports in the composer", () => {
       })
     ).toBeNull()
     const { chat, switchTo } = setup()
-    window.dispatchEvent(createMockDragEvent("drop", [makeZip()]))
+    window.dispatchEvent(
+      createMockDragEvent("drop", [
+        makeZip(),
+        createTestFile("private.pdf", "application/pdf"),
+      ])
+    )
     switchTo(null)
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "The account or chat changed. Choose the files again to attach them."
+      )
+    )
     expect(chat.current()).toBeUndefined()
     expect(mockDocuments[0]()).toEqual([])
     expect(mockUploadFile).not.toHaveBeenCalled()
     switchTo(scope)
     flush()
     expect(chat.current()).toBeUndefined()
+  })
+  it("preserves a different import request in the composer while a job is staged", async () => {
+    rememberHistoryImport(scope, { jobID: "job-1" })
+    const text = "Import my Claude history."
+    mockMessage[1](text)
+    const { chat } = setup()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        expect.stringMatching(/Finish or dismiss/)
+      )
+    )
+    expect(mockMessage[0]()).toBe(text)
+    expect(chat.current()?.request()).toBe("")
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+  it("keeps an incomplete pasted export out of the editor and the model", () => {
+    const { chat } = setup()
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => '[{"mapping":{"node":{"author":' },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(toast.info).toHaveBeenCalledWith(
+      expect.stringMatching(/looks incomplete/)
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockMessage[0]()).toBe("")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockUploadFile).not.toHaveBeenCalled()
   })
   it("can dismiss a resumed job without resurrecting it", () => {
     rememberHistoryImport(scope, { jobID: "job-1" })

@@ -1352,6 +1352,12 @@ export default function SendMessage(props: SendMessageProps) {
   const historyScope = () => historyChat?.scope() ?? null
   const historyBlocked = () =>
     t(msg("Open a private Main chat in your Personal Space to import history."))
+  const incompleteHistory = () =>
+    t(
+      msg(
+        "The export looks incomplete. Choose the original file or paste the complete JSON."
+      )
+    )
   const historyBusy = () =>
     t(
       msg(
@@ -6331,22 +6337,24 @@ export default function SendMessage(props: SendMessageProps) {
       if (intent) {
         const reason = !historyScope()
           ? historyBlocked()
-          : images().length ||
-              audios().length ||
-              documents().length ||
-              replyingTo() ||
-              composerMentions().length
-            ? t(
-                msg(
-                  "Import history separately from other attachments, mentions and replies."
+          : intent.incomplete
+            ? incompleteHistory()
+            : images().length ||
+                audios().length ||
+                documents().length ||
+                replyingTo() ||
+                composerMentions().length
+              ? t(
+                  msg(
+                    "Import history separately from other attachments, mentions and replies."
+                  )
                 )
-              )
-            : !historyChat.present(
-                  intent,
-                  intent.file ? "" : submittedMessageText.trim()
-                )
-              ? historyBusy()
-              : null
+              : !historyChat.present(
+                    intent,
+                    intent.file ? "" : submittedMessageText.trim()
+                  )
+                ? historyBusy()
+                : null
         if (reason) {
           toast.info(reason)
           return { status: "blocked", reason }
@@ -8993,32 +9001,43 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const staleFileSelection = () =>
+    toast.info(
+      t(
+        msg(
+          "The account or chat changed. Choose the files again to attach them."
+        )
+      )
+    )
+
   // The ordinary attachment queue starts uploading on selection, before
   // Send. Divert exports here, before size validation or any queue writes.
   const routePickedFiles = async (files: File[], source: "picker" | "drop") => {
+    let ordinaryFiles = files
     if (historyChat && files.some(isHistoryFileCandidate)) {
       const account = activeComposerAccountScope()
       const scope = historyScope()
       const draft = composerScopeKey()
       const types = await Promise.all(files.map(detectHistoryFile))
       const index = types.findIndex((type) => type !== null)
-      const skill = index >= 0 && (await isSkillFile(files[index]))
+      const skills = index >= 0 ? await Promise.all(files.map(isSkillFile)) : []
       if (
+        composerDisposed ||
         !isCurrentPrincipal() ||
         accountTransitionMasked() ||
         account !== activeComposerAccountScope() ||
         draft !== composerScopeKey() ||
         scope !== historyScope()
-      )
+      ) {
+        staleFileSelection()
         return
+      }
       if (index >= 0) {
         if (!scope || consentHold()) {
           toast.info(historyBlocked())
-          return
-        }
-        if (
+        } else if (
           files.length !== 1 ||
-          skill ||
+          skills[index] ||
           mentionsSkillImport(composerText())
         ) {
           toast.info(
@@ -9028,22 +9047,26 @@ export default function SendMessage(props: SendMessageProps) {
               )
             )
           )
+        } else {
+          const detected = types[index]
+          if (
+            !historyChat.present({
+              file: files[index],
+              vendor: detected && detected !== "unknown" ? detected : undefined,
+            })
+          ) {
+            toast.info(historyBusy())
+          }
           return
         }
-        const detected = types[index]
-        if (
-          !historyChat.present({
-            file: files[index],
-            vendor: detected && detected !== "unknown" ? detected : undefined,
-          })
-        ) {
-          toast.info(historyBusy())
-        }
-        return
+        // A mixed selection can contain several exports or a SKILL.md.
+        // Keep only ordinary attachments, in the order the user chose them.
+        ordinaryFiles = files.filter((_, i) => types[i] === null && !skills[i])
+        if (!ordinaryFiles.length) return
       }
     }
     const routing = routeAttachmentFiles(
-      files,
+      ordinaryFiles,
       attachmentCapabilities(),
       (message) => toast.error(message)
     )
@@ -10663,20 +10686,24 @@ export default function SendMessage(props: SendMessageProps) {
         if (!isHistoryPaste(text) && !files.some(isHistoryFileCandidate)) return
         event.preventDefault()
         event.stopImmediatePropagation()
-        if (
-          !composerFieldBelongsToActiveAccount() ||
-          !isCurrentPrincipal() ||
-          consentHold() ||
-          !historyScope()
-        ) {
-          toast.info(historyBlocked())
+        if (!composerFieldBelongsToActiveAccount() || !isCurrentPrincipal()) {
+          if (files.length) staleFileSelection()
+          else toast.info(t(msg("Wait for account switching to finish")))
           return
         }
         if (files.length) {
           void routePickedFiles(files, "picker")
           return
         }
+        if (consentHold() || !historyScope()) {
+          toast.info(historyBlocked())
+          return
+        }
         const pasted = historyImportIntent(text)
+        if (pasted?.incomplete) {
+          toast.info(incompleteHistory())
+          return
+        }
         if (pasted?.file && !historyChat.present(pasted))
           toast.info(historyBusy())
       },

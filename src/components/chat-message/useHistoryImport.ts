@@ -26,9 +26,18 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { analyticsSizeBucket } from "@/lib/analyticsLabels"
-import { detectHistoryFile, isSkillFile } from "@/lib/chatHistoryIntent"
+import {
+  detectHistoryFile,
+  isSkillFile,
+  prepareHistoryImportFile,
+} from "@/lib/chatHistoryIntent"
 import { toUserFacingError } from "@/lib/errors"
 import { extractPastedJSON } from "@/lib/extractPastedJSON"
+import {
+  filterNoteFiles,
+  zipFilesToFile,
+  type ZipProgress,
+} from "@/lib/zipFolder"
 import { isTerminalPollError } from "@/types/errors"
 import {
   readHistoryImport,
@@ -50,6 +59,7 @@ export interface HistoryImportProps {
 type Phase =
   | "loading"
   | "pick"
+  | "packing"
   | "uploading"
   | "checking"
   | "parsing"
@@ -101,6 +111,7 @@ export function useHistoryImport(props: HistoryImportProps) {
   const [vendor, setVendor] = createSignal<PassportVendorID | undefined>(
     initialVendor ?? (untrack(file) ? undefined : "chatgpt")
   )
+  const [packing, setPacking] = createSignal<ZipProgress>()
   const [paste, setPaste] = createSignal("")
   const [credential, setCredential] = createSignal("")
   const [job, setJob] = createSignal<PassportJob>()
@@ -150,6 +161,28 @@ export function useHistoryImport(props: HistoryImportProps) {
     // Passport can correct a ChatGPT/Claude mismatch after parsing.
     setVendor(value.vendor)
     setJob(value)
+    // Parser errors can contain filenames or private input. Translate
+    // server categories, never echo nested errors or untrusted excerpts.
+    if (value.status === "error") {
+      const reason = value.error ?? ""
+      setMessage(
+        reason === "job timed out"
+          ? t(msg("This import timed out."))
+          : reason.includes("This export is too large")
+            ? t(
+                msg(
+                  "The expanded archive is too large. Split it into smaller exports."
+                )
+              )
+            : reason.includes("parse failed")
+              ? t(
+                  msg(
+                    "Ditto couldn’t read this export. Check the source and use an unchanged export."
+                  )
+                )
+              : t(msg("Ditto couldn’t finish this import."))
+      )
+    }
     setPhase(value.status)
   }
 
@@ -240,6 +273,45 @@ export function useHistoryImport(props: HistoryImportProps) {
     setMessage("")
   }
 
+  async function chooseFolder(files: File[]) {
+    const provider = vendor()
+    if (!current() || stage !== "pick" || !provider || !available(provider))
+      return
+    const details = VENDOR_DETAILS[provider]
+    if (!details.supportsFolder || !files.length) return
+    attemptedAutoPreview = true
+    setFile(undefined)
+    const notes = filterNoteFiles(files, details.folderExtensions)
+    if (!notes.length) {
+      setMessage(t(msg("No supported import files found in that folder.")))
+      return
+    }
+    if (
+      notes.reduce((sum, note) => sum + note.size, 0) >
+      MAX_PASSPORT_UPLOAD_BYTES
+    ) {
+      setMessage(t(msg("Choose a smaller folder. The upload limit is 200 MB.")))
+      return
+    }
+
+    const signal = begin("packing")
+    setPacking({ filesRead: 0, totalFiles: notes.length })
+    try {
+      const archive = await zipFilesToFile(notes, "history.zip", (progress) => {
+        // Break out between file reads if this card lost its authority.
+        if (!valid(signal)) throw new DOMException("Cancelled", "AbortError")
+        setPacking(progress)
+      })
+      if (valid(signal)) setFile(archive)
+    } catch {
+      // Zipping errors can include private paths.
+      if (valid(signal))
+        setMessage(t(msg("Choose a different folder or a ZIP export.")))
+    } finally {
+      if (valid(signal)) setPhase("pick")
+    }
+  }
+
   function choosePaste(text: string) {
     if (!current() || stage !== "pick") return
     setFile(undefined)
@@ -268,24 +340,34 @@ export function useHistoryImport(props: HistoryImportProps) {
       setMessage(t(msg("Choose a smaller export. The upload limit is 200 MB.")))
       return
     }
-    if (
-      !payload.size ||
-      !fileMatchesAccept(payload, VENDOR_DETAILS[provider].accept)
-    ) {
-      setMessage(
-        provider === "chatgpt"
-          ? t(
-              msg(
-                "Choose the original ZIP from ChatGPT, including conversations.json."
-              )
-            )
-          : t(msg("Choose a file that matches the source."))
-      )
-      return
-    }
     const signal = begin("uploading")
     const request = { user: actor, signal }
     try {
+      payload = await prepareHistoryImportFile(payload, provider)
+      if (!valid(signal)) return
+      if (payload.size > MAX_PASSPORT_UPLOAD_BYTES) {
+        setMessage(
+          t(msg("Choose a smaller export. The upload limit is 200 MB."))
+        )
+        setPhase("pick")
+        return
+      }
+      if (
+        !payload.size ||
+        !fileMatchesAccept(payload, VENDOR_DETAILS[provider].accept)
+      ) {
+        setMessage(
+          provider === "chatgpt"
+            ? t(
+                msg(
+                  "Choose the original ZIP from ChatGPT, including conversations.json."
+                )
+              )
+            : t(msg("Choose a file that matches the source."))
+        )
+        setPhase("pick")
+        return
+      }
       if (await isSkillFile(payload)) {
         if (valid(signal)) {
           setMessage(
@@ -413,6 +495,15 @@ export function useHistoryImport(props: HistoryImportProps) {
     if (!current() || stage === "committing" || stage === "done") return
     if (!jobID) return dismiss()
     operation?.abort()
+    if (stage === "checking") {
+      // A previous commit may have succeeded. Stopping observation is
+      // different from cancelling an unconfirmed preview.
+      setMessage(
+        t(msg("Status check stopped. Retry to see the latest import status."))
+      )
+      setPhase("retry")
+      return
+    }
     rememberHistoryImport(scope, { jobID, cancelled: true })
     setJob(undefined)
     setPhase("cancelled")
@@ -465,6 +556,8 @@ export function useHistoryImport(props: HistoryImportProps) {
     vendors,
     file,
     chooseFile,
+    chooseFolder,
+    packing,
     paste,
     choosePaste,
     credential,

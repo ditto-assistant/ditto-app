@@ -12,19 +12,28 @@ function Samples(props: { job: PassportJob }) {
   return (
     <div class="space-y-2">
       <p class="font-medium">
-        {t(msg("{{sessions}} sessions · {{memories}} memories"), {
-          sessions: props.job.counts.sessions,
-          memories: props.job.counts.memories,
-        })}
+        {props.job.counts.sessions === 1
+          ? t(msg("1 session"))
+          : t(msg("{{count}} sessions"), { count: props.job.counts.sessions })}
+        {" · "}
+        {props.job.counts.memories === 1
+          ? t(msg("1 memory"))
+          : t(msg("{{count}} memories"), { count: props.job.counts.memories })}
       </p>
       <Show when={props.job.counts.flagged > 0}>
         <p class="text-muted-foreground">
-          {t(
-            msg(
-              "Ditto redacted possible secrets in {{count}} memories. Review the samples before importing."
-            ),
-            { count: props.job.counts.flagged }
-          )}
+          {props.job.counts.flagged === 1
+            ? t(
+                msg(
+                  "Ditto redacted possible secrets in 1 memory. Review the samples before importing."
+                )
+              )
+            : t(
+                msg(
+                  "Ditto redacted possible secrets in {{count}} memories. Review the samples before importing."
+                ),
+                { count: props.job.counts.flagged }
+              )}
         </p>
       </Show>
       <Show when={props.job.sample.length > 0}>
@@ -75,16 +84,15 @@ function Totals(props: { job: PassportJob }) {
   const t = useT()
   return (
     <p>
-      {t(
-        msg(
-          "{{imported}} imported · {{skipped}} duplicates skipped · {{errors}} errors"
-        ),
-        {
-          imported: props.job.imported,
-          skipped: props.job.skipped,
-          errors: props.job.errors,
-        }
-      )}
+      {t(msg("{{count}} imported"), { count: props.job.imported })}
+      {" · "}
+      {props.job.skipped === 1
+        ? t(msg("1 duplicate skipped"))
+        : t(msg("{{count}} duplicates skipped"), { count: props.job.skipped })}
+      {" · "}
+      {props.job.errors === 1
+        ? t(msg("1 error"))
+        : t(msg("{{count}} errors"), { count: props.job.errors })}
     </p>
   )
 }
@@ -96,6 +104,11 @@ export default function HistoryImportCard(props: HistoryImportProps) {
   const source = () => card.vendors().find((v) => v.id === vendor())
   const title = () => {
     switch (phase()) {
+      case "packing":
+        return t(msg("Preparing folder · {{read}} of {{total}} files"), {
+          read: card.packing()?.filesRead ?? 0,
+          total: card.packing()?.totalFiles ?? 0,
+        })
       case "uploading":
         return t(msg("Uploading for preview…"))
       case "parsing":
@@ -123,11 +136,18 @@ export default function HistoryImportCard(props: HistoryImportProps) {
     }
   }
   const busy = () =>
-    ["loading", "checking", "uploading", "parsing", "committing"].includes(
+    [
+      "loading",
+      "checking",
+      "packing",
+      "uploading",
+      "parsing",
+      "committing",
+    ].includes(phase())
+  const canCancel = () =>
+    ["pick", "packing", "uploading", "parsing", "preview_ready"].includes(
       phase()
     )
-  const canCancel = () =>
-    ["pick", "uploading", "parsing", "preview_ready"].includes(phase())
   const canPreview = () =>
     !!source() && (!!file() || (vendor() === "paste" && !!card.paste().trim()))
 
@@ -250,6 +270,26 @@ export default function HistoryImportCard(props: HistoryImportProps) {
                     />
                     {file() ? t(msg("Change file")) : t(msg("Choose export"))}
                   </label>
+                  <Show when={VENDOR_DETAILS[id()].supportsFolder}>
+                    <label class="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-border px-2 py-2 font-medium focus-within:ring-2 focus-within:ring-ring">
+                      <input
+                        class="sr-only"
+                        type="file"
+                        multiple
+                        ref={(element) =>
+                          element.setAttribute("webkitdirectory", "")
+                        }
+                        onChange={(event) => {
+                          const files = Array.from(
+                            event.currentTarget.files ?? []
+                          )
+                          event.currentTarget.value = ""
+                          void card.chooseFolder(files)
+                        }}
+                      />
+                      <T>Choose folder</T>
+                    </label>
+                  </Show>
                   <Show when={file()}>
                     {(selected) => (
                       <p class="text-muted-foreground [overflow-wrap:anywhere]">
@@ -362,6 +402,11 @@ export default function HistoryImportCard(props: HistoryImportProps) {
               </Button>
             </Match>
           </Switch>
+          <Show when={phase() === "checking"}>
+            <Button variant="outline" class="min-h-11" onClick={card.cancel}>
+              <T>Stop checking</T>
+            </Button>
+          </Show>
           <Show when={canCancel()}>
             <Button variant="outline" class="min-h-11" onClick={card.cancel}>
               <T>Cancel</T>

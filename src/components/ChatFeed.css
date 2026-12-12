@@ -334,6 +334,23 @@ body.kb-open
   margin-inline: auto;
 }
 
+/* A native history turn follows the timeline, even when Main is empty.
+   Move the floating composer's clearance to the last item in the feed. */
+html
+  .product-shell
+  .chat-scroll-content
+  > .messages-list:has(+ .history-import-turn) {
+  padding-bottom: 0;
+}
+
+.history-import-turn {
+  margin-bottom: max(
+    var(--chat-feed-bottom-reserve, 72px),
+    var(--app-mobile-bottom-clearance, 0px),
+    calc(72px + var(--composer-growth, 0px))
+  );
+}
+
 /* Only turns may anchor the scroll. Day dividers and the conversation-start
    and moved-from markers ride the oldest edge: loading older messages from
    the same day moves the divider above them, and an anchor on it scrolls the

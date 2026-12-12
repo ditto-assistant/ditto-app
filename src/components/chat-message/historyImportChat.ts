@@ -76,12 +76,19 @@ export function createHistoryImportChat(
     const key = scope()
     if (!key) return false
     const before = current()
+    // Reveal a running or resumable job without consuming a new prompt.
+    // Returning false preserves the draft for the next import.
     if (
       before &&
-      (hasHistoryImport(key) || (before.request() && before.file))
+      (hasHistoryImport(key) ||
+        (before.request() && before.file) ||
+        (before.vendor &&
+          input.vendor &&
+          before.vendor !== input.vendor &&
+          (before.file || before.request())))
     ) {
       reveal()
-      return !input.file
+      return !input.file && before.request() === prompt
     }
     if (before && !input.file && before.file) {
       before.setRequest(prompt)

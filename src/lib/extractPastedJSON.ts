@@ -1,21 +1,40 @@
 /**
- * LLMs routinely wrap their reply in a ```json fence or add a sentence of
- * preamble despite being told not to. Pull the JSON object out of whatever the
- * user pasted so an export from any platform still uploads cleanly, instead of
- * failing on a stray code fence or "Here's your export:" line.
+ * Pull a complete JSON object or array out of a fenced reply or surrounding
+ * prose. Brackets in headings and code fences inside exported chat strings
+ * are not document boundaries. Leave validation to the Passport adapter.
  */
-export function extractPastedJSON(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ""
-  // Prefer the contents of a fenced code block if one is present.
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  const body = (fenced ? fenced[1] : trimmed).trim()
-  // Otherwise fall back to the outermost { ... } span, dropping any prose
-  // before or after it.
-  const start = body.indexOf("{")
-  const end = body.lastIndexOf("}")
-  if (start !== -1 && end > start) {
-    return body.slice(start, end + 1)
+export function extractPastedJSON(
+  raw: string,
+  requireComplete = false
+): string {
+  const body = raw.trim()
+  const start = body.search(/\{(?=\s*["}])|\[(?=\s*[{\]])/)
+  if (start >= 0) {
+    let depth = 0
+    let quoted = false
+    for (let i = start; i < body.length; i++) {
+      const char = body[i]
+      if (quoted && char === "\\") {
+        i++
+      } else if (char === '"') {
+        quoted = !quoted
+      } else if (!quoted) {
+        if (char === "{" || char === "[") depth++
+        if (char !== "}" && char !== "]") continue
+        if (--depth !== 0) continue
+        if (char !== (body[start] === "[" ? "]" : "}")) break
+        // A Claude Code transcript can be several JSONL records.
+        let next = i + 1
+        while (next < body.length && /\s/.test(body[next])) next++
+        if (char === "}" && body[next] === "{") {
+          i = next - 1
+          continue
+        }
+        return body.slice(start, i + 1)
+      }
+    }
   }
-  return body
+  // Settings submits malformed input to its normal parser for feedback.
+  // Chat instead keeps recognized partial exports out of the composer.
+  return requireComplete ? "" : body
 }
