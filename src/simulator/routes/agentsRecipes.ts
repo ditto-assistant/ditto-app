@@ -1494,10 +1494,19 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   // output, and the run carries on from the next step.
   route("POST", `${USER}/recipe-runs/:runId/answer`, ({ params, body }) => {
     const run = runs.find((candidate) => candidate.id === params.runId)
-    const waiting = run?.stepRuns.find((s) => s.status === "awaiting_input")
+    // The runner parks at one ask at a time. As in AnswerRunStep, a
+    // legacy answer without an ID is safe only on the first question.
+    const waiting = run?.stepRuns.find(
+      (s) =>
+        s.kind === "ask" && s.status === "awaiting_input" && s.output == null
+    )
     if (!run || !waiting || run.status !== "awaiting_input")
       return failure(400, "This workflow run is not waiting for an answer.")
-    if (body.stepRunId !== undefined && body.stepRunId !== waiting.id)
+    const stale =
+      body.stepRunId === undefined
+        ? run.stepRuns.some((s) => s.kind === "ask" && s.id !== waiting.id)
+        : body.stepRunId !== waiting.id
+    if (stale)
       return failure(409, "This question is no longer waiting for an answer.")
     // Answers are given by question name; a list answers nothing.
     if (Array.isArray(body.answers))

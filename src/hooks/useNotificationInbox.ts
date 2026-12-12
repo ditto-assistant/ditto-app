@@ -614,10 +614,19 @@ export function refreshNotificationInbox(): void {
  * which is otherwise a presentational component that renders standalone in
  * tests. The module-level `queryClient` handles the invalidate without one.
  */
-export function dismissInboxNotification(serverId: string): void {
-  const entry = getNotification(`srv:${serverId}`)
-  if (!entry || !canDismissNotification(entry)) return
-  removeNotification(`srv:${serverId}`)
+export function dismissInboxNotification(rendered: Notification): void {
+  const { serverId, id } = rendered
+  if (
+    !serverId ||
+    id !== `srv:${serverId}` ||
+    !canDismissNotification(rendered)
+  )
+    return
+  // The same-account click can outlive its page of history. Honor that
+  // dismissal unless a newer row now protects a live decision.
+  const current = getNotification(id)
+  if (current && !canDismissNotification(current)) return
+  removeNotification(id)
   void dismissNotification(serverId)
     .catch((error) => {
       // The row is already gone from the UI. A failed DELETE means the next

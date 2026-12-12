@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   needsYouList,
   notificationList,
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   setNotificationScope,
+  toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import {
@@ -137,6 +139,30 @@ describe("V2 notification navigation", () => {
       runId: "run-1",
     })
     expect(needsYouList()).toHaveLength(1)
+  })
+
+  it("closes the drawer for a resolved question that still has a thread", () => {
+    const thread = { graphId: "", sessionId: "author" }
+    upsertNotification({
+      id: "srv:resolved",
+      kind: "workflow",
+      serverKind: "workflow_needs_you",
+      title: "Weekly brief",
+      body: "",
+      timestamp: Date.now(),
+      actionable: false,
+      workflowQuestion: { recipeId: "weekly", runId: "run", stepRunId: "step" },
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace])
+    toggleNotificationsPopover(true)
+    flush()
+    render(() => <NotificationList compact />)
+    fireEvent.click(screen.getByRole("button", { name: /Weekly brief/ }))
+    flush()
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+    expect(notificationsPopoverOpen()).toBe(false)
   })
 
   it("opens a live friend request in the app and leaves history intact", () => {

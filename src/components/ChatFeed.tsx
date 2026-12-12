@@ -115,7 +115,6 @@ import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
   browserOpen,
-  consumeRequestedThreadForScope,
   mainSurface,
   requestedThread,
   type RequestedThread,
@@ -190,6 +189,10 @@ import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  consumeChatThreadRequest,
+  deferQuestionJump,
+} from "@/components/workflows/workflowQuestionNavigation"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
 import { WorkflowQuestionCard } from "@/components/workflows/WorkflowQuestionCard"
 import {
@@ -1145,9 +1148,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (target) setMainSurface(target.surface)
   }
 
-  const [questionJump, setQuestionJump] = createSignal<RequestedThread | null>(
-    null
-  )
+  const [questionJump, setQuestionJump] =
+    createSignal<ReturnType<typeof deferQuestionJump>>(null)
   // A notification row asked for a conversation. ChatFeed is where that can be
   // honoured: it holds the thread context and the active graph, neither of
   // which a module-level row handler can reach.
@@ -1157,9 +1159,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       // Scoped to the active graph: a session id only means something inside the
       // graph it came from, so a request for another graph waits rather than
       // opening the wrong conversation.
-      const target = consumeRequestedThreadForScope(kgID)
-      if (!target || (target.question && target.question.uid !== uid)) return
-      setQuestionJump(target.question ? target : null)
+      const target = consumeChatThreadRequest(kgID, uid)
+      if (!target) return
+      setQuestionJump(deferQuestionJump(target, feedKey()))
       // Leave the notifications surface if it is covering the transcript,
       // otherwise the thread opens behind it and nothing appears to happen.
       if (cardSurfaceView() === "cards") showChat()
@@ -1958,11 +1960,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           !switchingThread(),
       ] as const,
     ([target, scope, ready]) => {
-      if (!target?.question || !ready) return
-      const question = target.question
-      if (scope !== `${question.uid}:${target.graphId}:${target.sessionId}`)
-        return
+      if (!target) return
+      const action = target.action(scope, ready)
+      if (action === "wait") return
       setQuestionJump(null)
+      if (action === "cancel") return
+      const question = target.question
       void waitForPaintFrame().then(() => {
         if (scope === feedKey() && transcriptShown())
           void jumpToReplyTarget({

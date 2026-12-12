@@ -74,6 +74,7 @@ export const InlineRunStatus: Component<{
     )
       return
     if (r?.id && r.id !== props.runId) return
+    if (r?.recipeId && r.recipeId !== props.recipeId) return
     if (r && props.delivery && !matchesWorkflowQuestion(props.delivery, r))
       return
     return r

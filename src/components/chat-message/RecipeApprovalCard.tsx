@@ -208,6 +208,7 @@ export const RecipeApprovalProposalSchema = z.object({
   // The run the applied card's Run now started last, written into the stored
   // card, so a reloaded card still follows and opens it.
   lastRunId: z.string().nullable().optional(),
+  overlappingRunIds: z.string().nullish().catch(undefined),
   // Set when the card came from a template (use_workflow_template): the card
   // re-resolves it once the person connects an app it needs.
   templateId: z.string().nullable().optional(),
@@ -1774,6 +1775,7 @@ export const RecipeApprovalCard: Component<{
     return {
       kind: "workflow_card",
       recipeId: saved.recipeId,
+      overlappingRunIds: props.proposal.overlappingRunIds,
       automationId: saved.automationId,
       name: spec().name,
       kgId: workflowKgId(),

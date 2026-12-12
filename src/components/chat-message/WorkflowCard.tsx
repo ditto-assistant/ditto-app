@@ -14,6 +14,7 @@ import {
 import { z } from "zod"
 import { deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
+import { ACTIVE_RUN_STATUSES } from "@/components/recipes/runPresentation"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import {
   ActionRow,
@@ -40,7 +41,7 @@ import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
-import type { InputParam } from "@/api/recipes"
+import type { InputParam, RecipeRun } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { inputsToCollect, parseInput } from "./workflowInputs"
 import { GenUIField } from "./GenUIFields"
@@ -78,9 +79,26 @@ export const WorkflowCardSchema = z.object({
   // The run this card's Run now started last, written into the stored card,
   // so a reloaded card still follows and opens it (DITTO-1227).
   lastRunId: z.string().nullish(),
+  overlappingRunIds: z.string().nullish().catch(undefined),
 })
 
 export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
+
+// Tool-card stamps are strings. A malformed sibling list must not hide the
+// primary run or turn an arbitrary string into an API path.
+function overlappingRuns(raw?: string | null): string[] {
+  if (!raw) return []
+  try {
+    const ids: unknown = JSON.parse(raw)
+    return Array.isArray(ids)
+      ? ids.filter(
+          (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,180}$/.test(id)
+        )
+      : []
+  } catch {
+    return []
+  }
+}
 
 export const WorkflowCard: Component<{
   card: WorkflowCardData
@@ -111,19 +129,49 @@ export const WorkflowCard: Component<{
   const setEnabled = useSetAutomationEnabled()
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
-  const storedRunId = () => props.lastRunId || props.card.lastRunId || ""
-  const [localRun, setLocalRun] = createSignal<{
-    id: string
-    previous: string
-  }>()
-  const runId = () => {
-    const stored = storedRunId()
-    const local = localRun()
-    return local?.previous === stored ? local.id : stored
-  }
-  const [starting, setStarting] = createSignal(false)
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const scope = () =>
+    JSON.stringify([
+      user()?.uid,
+      props.card.kgId,
+      props.card.recipeId,
+      props.toolCallId,
+    ])
+  const storedRunId = () => props.lastRunId || props.card.lastRunId || ""
+  const siblings = createMemo(() =>
+    overlappingRuns(props.card.overlappingRunIds)
+  )
+  const [localRun, setLocalRun] = createSignal<{
+    id: string
+    scope: string
+    previous: string
+    siblings: string[]
+  }>()
+  // A server stamp wins, including one where this start was overtaken by a
+  // newer launch in another tab and is already an older sibling.
+  const unstamped = () => {
+    const local = localRun()
+    const latest = storedRunId()
+    if (
+      local?.scope !== scope() ||
+      local.id === latest ||
+      siblings().includes(local.id)
+    )
+      return
+    // A delayed stamp for the previous local launch can arrive first.
+    if (local.previous === latest || local.siblings.includes(latest))
+      return local
+  }
+  const runId = () => unstamped()?.id ?? storedRunId()
+  const runIds = createMemo(() => {
+    const latest = runId()
+    if (!latest) return []
+    const older = new Set(unstamped()?.siblings ?? siblings())
+    older.delete(latest)
+    return [...older, latest]
+  })
+  const [starting, setStarting] = createSignal(false)
   const delRecipe = useDeleteRecipe()
   const [editing, setEditing] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
@@ -243,7 +291,9 @@ export const WorkflowCard: Component<{
     toCollect().some((p) => runInputs()[p.name] === undefined)
 
   const onRun = async () => {
-    if (missingInputs()) return
+    if (starting() || missingInputs()) return
+    const source = scope()
+    const previous = runIds()
     setStarting(true)
     try {
       const inputs = runInputs()
@@ -253,7 +303,25 @@ export const WorkflowCard: Component<{
         ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
         savedCardToolCallId: props.toolCallId,
       })
-      setLocalRun({ id: run.id, previous: storedRunId() })
+      if (source !== scope()) return
+      // Keep already-mounted questions and their drafts until the updated
+      // card arrives. A just-started run may still be loading its first poll.
+      const active = previous.filter((id) => {
+        const cached = queryClient.getQueryData<RecipeRun>([
+          "recipe-run",
+          id,
+          user()?.uid,
+        ])
+        return cached
+          ? ACTIVE_RUN_STATUSES.has(cached.status)
+          : runIds().includes(id)
+      })
+      setLocalRun({
+        id: run.id,
+        previous: storedRunId(),
+        scope: source,
+        siblings: active,
+      })
     } catch {
       // The hook already reported the error with its reference.
     } finally {
@@ -552,11 +620,11 @@ export const WorkflowCard: Component<{
               </ActionRow>
             </Show>
 
-            <Show when={runId()}>
+            <For each={runIds()}>
               {(id) => (
-                <InlineRunStatus recipeId={props.card.recipeId} runId={id()} />
+                <InlineRunStatus recipeId={props.card.recipeId} runId={id} />
               )}
-            </Show>
+            </For>
 
             {/* Its own boundaries: loading the editor must not suspend the
                 chat, and an editor that fails to load must not take the

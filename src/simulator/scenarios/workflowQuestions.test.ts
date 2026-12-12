@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { handleSimulatorRoutes } from "../routes"
-import { conditionHolds } from "../routes/agentsRecipes"
+import { writeSimulatorRecipe } from "../mockRecipes"
+import {
+  conditionHolds,
+  startSimulatorRecipeRun,
+} from "../routes/agentsRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
@@ -8,6 +12,7 @@ import { simulatorConversationsBySession } from "../mockChatState"
 import {
   planQuestionNotificationFrame,
   seedPlanQuestionChat,
+  wqPlanRecipe,
   WQ_PLAN_RUN_ID,
   WQ_PLAN_SESSION_ID,
   WQ_PLAN_STEP_ID,
@@ -49,6 +54,27 @@ describe("workflow-questions plan run", () => {
         sessionId: alert.agentId,
       })
     ).toMatchObject({ runId: alert.resourceId, stepRunId: alert.stepRunId })
+  })
+
+  it("requires the current step after a run has asked twice", () => {
+    const id = "sim-two-questions"
+    const ask = wqPlanRecipe.steps.find((step) => step.kind === "ask")!
+    writeSimulatorRecipe(SIMULATOR_USER_ID, id, {
+      name: "Check twice",
+      steps: [ask, { ...ask, key: "confirm", outputKey: "confirmation" }],
+    })
+    const run = startSimulatorRecipeRun(id)!
+    const path = `/api/v2/users/${SIMULATOR_USER_ID}/recipe-runs/${run.id}/answer`
+    const first = run.stepRuns[0].id
+    const answers = { keep: true }
+    expect(call(path, "POST", { answers }).body.status).toBe("awaiting_input")
+    const second = run.stepRuns[1].id
+    expect(call(path, "POST", { answers }).status).toBe(409)
+    expect(call(path, "POST", { stepRunId: first, answers }).status).toBe(409)
+    expect(run.stepRuns[1].output).toBeUndefined()
+    expect(call(path, "POST", { stepRunId: second, answers }).body.status).toBe(
+      "completed"
+    )
   })
 
   it("skips its conditional delivery step when the plan is not kept", () => {

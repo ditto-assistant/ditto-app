@@ -662,8 +662,7 @@ export const NotificationList: Component<{
     }
     // A stale workspace should leave a workflow's inline answer available.
     // Close the drawer only once we know its chat can be opened.
-    if (!entry.workflowQuestion || !entry.thread)
-      toggleNotificationsPopover(false)
+    if (!entry.thread) toggleNotificationsPopover(false)
     // Reading a row IS acknowledging it — for a server-backed entry this also
     // POSTs the durable read, so the badge clears on every device, not just here.
     markNotificationSeen(entry.id)
@@ -762,9 +761,9 @@ export const NotificationList: Component<{
         ? { ...thread, graphId: "" }
         : thread
       const openThread = () => {
+        toggleNotificationsPopover(false)
         const question = entry.workflowQuestion
         if (question && needsYou(entry)) {
-          toggleNotificationsPopover(false)
           requestWorkflowQuestion(
             target,
             question.runId,
@@ -922,6 +921,7 @@ export const NotificationList: Component<{
       <ul class="notifications-list">
         <For each={rows()} keyed={(row) => row.id}>
           {(entry) => {
+            const revision = getNotificationScopeRevision()
             const detailId = createUniqueId()
             const expanded = () =>
               !!entry().error && expandedErrorId() === entry().id
@@ -1085,11 +1085,11 @@ export const NotificationList: Component<{
                     class="notification-dismiss"
                     disabled={isNotificationPending(entry().id)}
                     aria-label={`Dismiss: ${entry().title}`}
-                    onClick={() =>
-                      entry().serverId
-                        ? props.onDismiss?.(entry())
-                        : removeNotification(entry().id)
-                    }
+                    onClick={() => {
+                      if (revision !== getNotificationScopeRevision()) return
+                      if (entry().serverId) props.onDismiss?.(entry())
+                      else removeNotification(entry().id)
+                    }}
                   >
                     <X aria-hidden="true" />
                   </button>
@@ -1243,9 +1243,7 @@ export const NotificationsPopover: Component<{
           <NotificationList
             compact
             active={active()}
-            onDismiss={(entry) =>
-              entry.serverId && dismissInboxNotification(entry.serverId)
-            }
+            onDismiss={dismissInboxNotification}
           />
         </Loading>
       </Show>
@@ -1346,9 +1344,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
                   msg("Your updates, questions and approvals will appear here.")
                 )
           }
-          onDismiss={(entry) =>
-            entry.serverId && dismissInboxNotification(entry.serverId)
-          }
+          onDismiss={dismissInboxNotification}
         />
       </div>
     </section>
