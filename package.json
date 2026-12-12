@@ -150,7 +150,7 @@
     "test:desktop-native": "node scripts/build-desktop-provider-runtime.mjs --fixtures && node --test desktop/runtime/tests/*.node-test.cjs",
     "test:desktop-policy": "vitest run --config vitest.desktop.config.ts",
     "test:oracles": "vitest run --config vitest.oracle.config.ts",
-    "gaps:oracles": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/lib/messageRenderKeys.ts --seed 20261211",
+    "gaps:oracles": "oracle-gaps --package . --config vitest.oracle.config.ts --source src/lib/messageRenderKeys.ts,src/lib/connectorReactionReconciliation.ts,src/lib/persistedCacheSerializer.ts --seed 20261211",
     "desktop:build:channels": "node scripts/desktop/build-local-channels.mjs",
     "desktop:build:grok": "node scripts/desktop/bundle-grok.mjs",
     "desktop:build:memory-harness": "node scripts/desktop/build-memory-harness.mjs",
