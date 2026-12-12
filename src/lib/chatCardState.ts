@@ -14,6 +14,7 @@ import {
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { featuresQueryKey } from "@/hooks/useFeatures"
 import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
+import { clearRecipeDeleted } from "@/lib/deletedRecipes"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import { clearGenUIDraft } from "@/lib/genUIDrafts"
 import type { ChatCardStatusRead } from "@/api/recipes"
@@ -685,6 +686,29 @@ export function applyChatCardRealtimeEvent(
   )
   patchCardStateIntoQueryCaches(queryClient, uid, state)
   patchConversationFeedCaches(queryClient, uid, state)
+  const isWorkflowSaveCard =
+    state.kind === "recipe_proposal" ||
+    state.kind === "recipe_update_proposal" ||
+    state.cardId.startsWith("workflow-authoring:")
+  if (
+    isWorkflowSaveCard &&
+    state.status === "applied" &&
+    (existing?.status !== "applied" ||
+      existing?.recipeId !== state.recipeId ||
+      existing?.automationId !== state.automationId)
+  ) {
+    // Live workflow saves (including chat.card.updated frames emitted before
+    // the authoring HTTP response finishes) invalidate workflow/schedule lists
+    // immediately so newly mounted WorkflowCards don't sit on stale caches.
+    if (state.recipeId) clearRecipeDeleted(uid, state.recipeId)
+    void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    void queryClient.invalidateQueries({ queryKey: ["automations"] })
+    if (state.recipeId) {
+      void queryClient.invalidateQueries({
+        queryKey: ["recipe", state.recipeId],
+      })
+    }
+  }
   if (
     (state.kind === "tool_approval_proposal" ||
       state.kind === "composio_action_proposal") &&

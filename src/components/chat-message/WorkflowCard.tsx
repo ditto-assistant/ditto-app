@@ -1,8 +1,9 @@
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { Loader2, Workflow } from "@/components/shell/AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   Errored,
@@ -35,10 +36,12 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import {
   useDeleteRecipe,
+  useRecipe,
   useRecipesList,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
 import { msg, T, useT, Var } from "@/i18n"
+import { isRecipeDeleted } from "@/lib/deletedRecipes"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
@@ -188,20 +191,94 @@ export const WorkflowCard: Component<{
   // schedule may exist unseen, so the card can't be edited as one without.
   const [rereadingSchedules, setRereadingSchedules] = createSignal(false)
   // This card deleted the workflow: it says so before the list is re-read.
-  const [deletedHere, setDeletedHere] = createSignal(false)
+  // Scoped to the current user + recipe so card reuse never carries a stale
+  // deletion flag across workflows or accounts.
+  const recipeScope = () => `${user()?.uid ?? ""}:${props.card.recipeId}`
+  const [deletedHereScope, setDeletedHereScope] = createSignal("")
+  const deletedHere = () => deletedHereScope() === recipeScope()
+  const deletedBySession = () =>
+    isRecipeDeleted(user()?.uid, props.card.recipeId)
+  // Latches an authoritative 404 confirmation for this user + recipe so later
+  // background polls of the workflows list never flicker the card back to live.
+  const [confirmedDeletedScope, setConfirmedDeletedScope] = createSignal("")
+
+  // The workflow in the active workspace's list, when listed.
+  const listed = createMemo(() =>
+    latestQueryData(recipes)?.recipes.find((r) => r.id === props.card.recipeId)
+  )
+  // Absence from the active workspace's cached list is NOT proof of deletion:
+  // the list can be stale or refetching right after Save/Import, or this card
+  // can belong to another workspace. Only once the list has settled fresh
+  // without the workflow do we verify via GET /recipes/{id}; only an
+  // authoritative 404 (or an explicit delete event) marks the card deleted.
+  const verifyRecipeId = createMemo(() => {
+    if (
+      deletedHere() ||
+      deletedBySession() ||
+      confirmedDeletedScope() === recipeScope()
+    )
+      return undefined
+    if (!recipes.isSuccess || recipes.isFetching || recipes.isStale)
+      return undefined
+    return listed() ? undefined : props.card.recipeId
+  })
+  const recipeQuery = useRecipe(verifyRecipeId)
+  const fetchedRecipe = createMemo(() => {
+    const r = latestQueryData(recipeQuery)
+    return r && r.id === props.card.recipeId ? r : undefined
+  })
+  // If a workflow that was present in the list disappears on a later fresh
+  // refresh (e.g. deleted in another tab), invalidate any cached single-recipe
+  // entry so the 404 verification asks the server instead of trusting cache.
+  let lastListedScope = ""
+  createEffect(
+    () => ({
+      scope: recipeScope(),
+      id: props.card.recipeId,
+      ready: recipes.isSuccess && !recipes.isFetching && !recipes.isStale,
+      present: !!listed(),
+    }),
+    ({ scope, id, ready, present }) => {
+      if (!ready) return
+      if (present) {
+        lastListedScope = scope
+        setConfirmedDeletedScope((prev) => (prev === scope ? "" : prev))
+        return
+      }
+      if (lastListedScope === scope) {
+        lastListedScope = ""
+        void queryClient.invalidateQueries({ queryKey: ["recipe", id] })
+      }
+    }
+  )
+  const verifiedNotFound = createMemo(
+    () =>
+      !!verifyRecipeId() &&
+      !recipeQuery.isFetching &&
+      recipeQuery.isError &&
+      hasErrorStatus(recipeQuery.error, 404)
+  )
+  createEffect(
+    () => ({
+      scope: recipeScope(),
+      notFound: verifiedNotFound(),
+    }),
+    ({ scope, notFound }) => {
+      if (notFound) setConfirmedDeletedScope(scope)
+    }
+  )
 
   // Deleted since the card was drawn: nothing left to run, open or pause.
-  const deleted = createMemo(() => {
-    // From this card a moment ago: the list may not have caught up.
-    if (deletedHere()) return true
-    const list = queryData(recipes)?.recipes
-    return !!list && !list.some((r) => r.id === props.card.recipeId)
-  })
-  // The saved workflow as it is now; a rename or a new description since the
-  // card was drawn shows here, the snapshot only until the list has loaded.
-  const saved = createMemo(() =>
-    queryData(recipes)?.recipes.find((r) => r.id === props.card.recipeId)
+  const deleted = createMemo(
+    () =>
+      deletedHere() ||
+      deletedBySession() ||
+      (!listed() &&
+        (confirmedDeletedScope() === recipeScope() || verifiedNotFound()))
   )
+  // The saved workflow as it is now; a rename or a new description since the
+  // card was drawn shows here, the snapshot only until the workflow has loaded.
+  const saved = createMemo(() => listed() ?? fetchedRecipe())
   const name = () => saved()?.name || props.card.name
   const description = () =>
     saved() ? saved()!.description : props.card.description
@@ -210,7 +287,7 @@ export const WorkflowCard: Component<{
   const schedule = createMemo(() => {
     // Removed from this card a moment ago: the list may not have caught up.
     const removed = removedSchedules()
-    return queryData(automations)?.automations.find(
+    return latestQueryData(automations)?.automations.find(
       (a) =>
         !removed.includes(a.id) &&
         (a.id === props.card.automationId ||
@@ -374,7 +451,7 @@ export const WorkflowCard: Component<{
           .finally(() => setRereadingSchedules(false))
       }
       await delRecipe.mutate(props.card.recipeId)
-      setDeletedHere(true)
+      setDeletedHereScope(recipeScope())
     } catch {
       // The hook already reported the error with its reference.
     } finally {

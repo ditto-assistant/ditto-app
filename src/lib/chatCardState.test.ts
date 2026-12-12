@@ -631,4 +631,53 @@ describe("chatCardState realtime mirroring and history hydration", () => {
       }
     }
   })
+
+  it("invalidates recipes, automations, and single recipe once on live applied workflow authoring frames, not on history hydration", () => {
+    const qc = new QueryClient()
+    const invalidate = vi.spyOn(qc, "invalidateQueries")
+    const cardId = "workflow-authoring:7fa8acdd-cd46-4352-bb87-a06587a6267f"
+    const cardKey = chatCardStateKey(cardId)
+
+    // History hydration of an already-applied card must NOT trigger refetches.
+    hydrateChatCardStates(qc, UID, {
+      [cardKey]: {
+        cardKey,
+        kind: "recipe_proposal",
+        cardId,
+        status: "pending",
+        decidedByUid: UID,
+      },
+    })
+    expect(invalidate).not.toHaveBeenCalled()
+
+    // Live WebSocket frame transitioning to applied invalidates workflow lists.
+    const appliedPayload = {
+      cardKey,
+      kind: "recipe_proposal",
+      cardId,
+      status: "applied",
+      decidedByUid: UID,
+      recipeId: "recipe-new-1",
+      automationId: "auto-new-1",
+      updatedAt: "2026-12-12T13:00:00.000Z",
+    }
+    applyChatCardRealtimeEvent(wsEvent(appliedPayload), UID, qc)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["recipes"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["automations"] })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["recipe", "recipe-new-1"],
+    })
+
+    // Duplicate frame with the same recipe/automation must not re-invalidate.
+    invalidate.mockClear()
+    applyChatCardRealtimeEvent(
+      wsEvent({
+        ...appliedPayload,
+        updatedAt: "2026-12-12T13:00:01.000Z",
+      }),
+      UID,
+      qc
+    )
+    expect(invalidate).not.toHaveBeenCalled()
+  })
 })

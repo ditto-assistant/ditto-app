@@ -58,6 +58,13 @@ vi.mock("@/hooks/useChatCardDecision", () => ({
 
 vi.mock("@/hooks/useRecipes", () => ({
   useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
   useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
   useRecipesList: () => ({ isSuccess: true, data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutate: mocks.createRecipe }),

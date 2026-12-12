@@ -3,6 +3,8 @@ import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { __resetDeletedRecipes, markRecipeDeleted } from "@/lib/deletedRecipes"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -40,6 +42,26 @@ const mocks = vi.hoisted(() => ({
         }>
       }>
     | undefined,
+  recipe: undefined as
+    | {
+        id: string
+        name?: string
+        description?: string
+        inputSchema?: Array<{
+          name: string
+          label?: string
+          type: string
+          kind?: string
+          options?: Array<{ value: string; label?: string }>
+          allowOther?: boolean
+          required: boolean
+          default?: unknown
+          description: string
+        }>
+      }
+    | undefined,
+  recipeError: null as Error | null,
+  recipeFetching: false,
 }))
 
 vi.mock("@/hooks/useAutomations", () => ({
@@ -80,6 +102,23 @@ vi.mock("./WorkflowEditDialog", () => ({
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutate: mocks.runNow }),
   useDeleteRecipe: () => ({ mutate: mocks.deleteRecipe }),
+  useRecipe: (id: () => string | undefined) => ({
+    get isSuccess() {
+      return !!id() && !mocks.recipeError && mocks.recipe !== undefined
+    },
+    get isError() {
+      return !!id() && mocks.recipeError !== null
+    },
+    get isFetching() {
+      return !!id() && mocks.recipeFetching
+    },
+    get error() {
+      return id() ? mocks.recipeError : null
+    },
+    get data() {
+      return id() ? mocks.recipe : undefined
+    },
+  }),
   useRecipesList: () => ({
     isSuccess: true,
     get data() {
@@ -134,6 +173,10 @@ describe("WorkflowCard", () => {
     mocks.user = { uid: "u1" }
     mocks.automations = [schedule(true)]
     mocks.recipes = [{ id: "r1" }]
+    mocks.recipe = undefined
+    mocks.recipeError = null
+    mocks.recipeFetching = false
+    __resetDeletedRecipes()
   })
 
   it("offers Run now, Open and Pause for an active workflow", () => {
@@ -422,7 +465,46 @@ describe("WorkflowCard", () => {
 
   it("says so when the workflow was deleted after the card was drawn", () => {
     mocks.recipes = []
+    mocks.recipeError = new DittoHTTPError(404, "Workflow not found")
     renderCard()
+    expect(screen.getByText("This workflow has been deleted.")).toBeTruthy()
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("does not say deleted when absent from the list while verification is pending or non-404", () => {
+    mocks.recipes = []
+    mocks.recipeFetching = true
+    const first = render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowCard
+          card={WorkflowCardSchema.parse({
+            kind: "workflow_card",
+            recipeId: "r1",
+            automationId: "a1",
+            name: "Pending Promises",
+            kgId: "",
+            schedule: "every weekday at 8:00 AM",
+            state: "active",
+          })}
+        />
+      </QueryClientProvider>
+    ))
+    expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
+    expect(screen.getByText(/Active/)).toBeTruthy()
+    first.unmount()
+
+    mocks.recipeFetching = false
+    mocks.recipeError = new DittoHTTPError(503, "Unavailable")
+    renderCard()
+    expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
+    expect(screen.getByText(/Active/)).toBeTruthy()
+  })
+
+  it("marks the workflow deleted immediately on a session delete event", () => {
+    renderCard()
+    expect(screen.getByText(/Active/)).toBeTruthy()
+    markRecipeDeleted("u1", "r1")
+    flush()
     expect(screen.getByText("This workflow has been deleted.")).toBeTruthy()
     expect(screen.queryByRole("button")).toBeNull()
   })

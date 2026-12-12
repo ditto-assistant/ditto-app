@@ -1799,7 +1799,11 @@ export const RecipeApprovalCard: Component<{
       name: spec().name,
       kgId: workflowKgId(),
       description: spec().description || undefined,
-      schedule: s?.summary,
+      schedule: s
+        ? (cronSummary(s) ??
+          s.summary ??
+          (s.runMode === "event" ? t(msg("When an event arrives")) : undefined))
+        : undefined,
       state: saved.automationId || s ? "active" : "manual",
     }
   })

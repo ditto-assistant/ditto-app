@@ -35,6 +35,13 @@ vi.mock("@/hooks/useAutomations", () => ({
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutate: mocks.run }),
   useDeleteRecipe: () => ({}),
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
   useRecipesList: () => ({
     isSuccess: true,
     data: { recipes: [{ id: "r1", name: "Weekly report" }] },
