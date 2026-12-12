@@ -835,7 +835,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
   },
   {
     id: "skill-import-card",
-    covers: ["card:skill_imported"],
+    covers: ["card:skill_imported", "tool:import_skill"],
     note: "A saved skill remains usable in chat after reloading its tool result.",
     items: [
       pair(
