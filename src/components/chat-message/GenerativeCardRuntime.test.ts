@@ -244,6 +244,7 @@ describe("GenerativeCardRuntime", () => {
       "workflow_authoring_proposal",
       "recipe_proposal",
       "feedback_proposal",
+      "skill_imported",
       "workflow_template_list",
       "recipe_run_proposal",
       "workflow_guide",

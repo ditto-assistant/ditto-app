@@ -12,6 +12,7 @@ import {
   Show,
 } from "solid-js"
 import { z } from "zod"
+import type { JSX } from "@solidjs/web"
 import { deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
 import { ACTIVE_RUN_STATUSES } from "@/components/recipes/runPresentation"
@@ -37,7 +38,7 @@ import {
   useRecipesList,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
@@ -102,6 +103,9 @@ function overlappingRuns(raw?: string | null): string[] {
 
 export const WorkflowCard: Component<{
   card: WorkflowCardData
+  /** Source and limitations of a workflow imported in this chat. */
+  importDetails?: JSX.Element
+  importInvocation?: string
   // Set when a proposal card became this card by being applied, so the
   // heading says what just happened instead of a bare "Workflow".
   applied?: "created" | "updated"
@@ -410,7 +414,7 @@ export const WorkflowCard: Component<{
   }
 
   return (
-    <div class={cn("my-2", cardBox)}>
+    <div class={cn("my-2 wrap-anywhere", cardBox)}>
       <div class="flex items-start gap-3">
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
@@ -454,6 +458,7 @@ export const WorkflowCard: Component<{
             </Show>
           </p>
           <h3 class={cardTitle}>{name()}</h3>
+          {props.importDetails}
           <Show when={props.change && editStands() && !undone()}>
             <p class="mt-1 text-sm" data-workflow-change>
               {props.change}
@@ -476,7 +481,14 @@ export const WorkflowCard: Component<{
                 <T>Paused</T> · <T>won't run until you resume it</T>
               </Show>
               <Show when={state() === "manual"}>
-                <T>Runs when you start it</T>
+                <Show
+                  when={props.importInvocation && name() === props.card.name}
+                  fallback={<T>Runs when you start it</T>}
+                >
+                  <T>
+                    Say “<Var>{props.importInvocation}</Var>”
+                  </T>
+                </Show>
               </Show>
             </p>
             <Show when={description()}>
