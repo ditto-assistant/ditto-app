@@ -3,6 +3,7 @@ import type {
   DesktopInstagramPickedMediaFile,
   DesktopInstagramProposalStatus,
   DesktopInstagramScheduledPost,
+  DesktopInstagramStageArtifactMediaRequest,
   DesktopInstagramWriteReceipt,
   DesktopInstagramWriteRequest,
 } from "@/types/desktop"
@@ -28,6 +29,7 @@ export const INSTAGRAM_CAPTION_MAX_LENGTH = 2_200
 export const INSTAGRAM_MAX_CAROUSEL_ITEMS = 10
 
 const SAFE_INSTAGRAM_WEB_HOSTS = new Set(["instagram.com", "www.instagram.com"])
+const SAFE_ARTIFACT_SEGMENT_RE = /^[A-Za-z0-9._:@-]{1,128}$/
 
 export function isSafeInstagramWebUrl(raw?: string | null): boolean {
   if (!raw) return false
@@ -39,6 +41,95 @@ export function isSafeInstagramWebUrl(raw?: string | null): boolean {
     )
   } catch {
     return false
+  }
+}
+
+export function parseDittoArtifactUri(
+  raw?: string | null
+): { readonly agentId: string; readonly artifactId: string } | null {
+  const trimmed = (raw ?? "").trim()
+  if (!trimmed || !trimmed.toLowerCase().startsWith("ditto://")) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (
+      parsed.protocol !== "ditto:" ||
+      parsed.hostname.toLowerCase() !== "artifact" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.port !== "" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    ) {
+      return null
+    }
+    const parts = parsed.pathname.replace(/^\/+/, "").split("/")
+    if (parts.length !== 2) return null
+    const agentId = decodeURIComponent(parts[0]).trim()
+    const artifactId = decodeURIComponent(parts[1]).trim()
+    if (
+      !SAFE_ARTIFACT_SEGMENT_RE.test(agentId) ||
+      !SAFE_ARTIFACT_SEGMENT_RE.test(artifactId) ||
+      agentId === "." ||
+      agentId === ".." ||
+      artifactId === "." ||
+      artifactId === ".." ||
+      agentId.includes("/") ||
+      artifactId.includes("/")
+    ) {
+      return null
+    }
+    return { agentId, artifactId }
+  } catch {
+    return null
+  }
+}
+
+export function resolveInstagramAttachmentArtifactRef(
+  attachment: InstagramWriteMediaAttachment
+): {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+} | null {
+  const fromUri =
+    parseDittoArtifactUri(attachment.artifactUri) ??
+    parseDittoArtifactUri(attachment.artifactId)
+  if (fromUri) {
+    return {
+      // The URI names both halves; never pair its artifact with another agent.
+      agentId: fromUri.agentId,
+      artifactId: fromUri.artifactId,
+      ...(extractKgFromContentPath(attachment.contentPath)
+        ? { kg: extractKgFromContentPath(attachment.contentPath) }
+        : {}),
+    }
+  }
+  const id = attachment.artifactId?.trim() ?? ""
+  if (!id || !SAFE_ARTIFACT_SEGMENT_RE.test(id) || id === "." || id === "..") {
+    return null
+  }
+  const agentId = attachment.agentId?.trim() || "main"
+  if (
+    !SAFE_ARTIFACT_SEGMENT_RE.test(agentId) ||
+    agentId === "." ||
+    agentId === ".."
+  ) {
+    return null
+  }
+  const kg = extractKgFromContentPath(attachment.contentPath)
+  return { agentId, artifactId: id, ...(kg ? { kg } : {}) }
+}
+
+function extractKgFromContentPath(contentPath?: string): string | undefined {
+  if (!contentPath) return undefined
+  const idx = contentPath.indexOf("?")
+  if (idx < 0) return undefined
+  try {
+    const params = new URLSearchParams(contentPath.slice(idx + 1))
+    const kg = params.get("kg")?.trim()
+    return kg || undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -55,6 +146,10 @@ export const InstagramWriteMediaAttachmentSchema = z.object({
   sizeBytes: z.number().optional(),
   altText: z.string().optional(),
   artifactId: z.string().optional(),
+  agentId: z.string().optional(),
+  artifactUri: z.string().optional(),
+  contentPath: z.string().optional(),
+  path: z.string().optional(),
 })
 export type InstagramWriteMediaAttachment = z.infer<
   typeof InstagramWriteMediaAttachmentSchema
@@ -148,6 +243,7 @@ export type InstagramWriteErrorCode =
   | "not_connected"
   | "session_expired"
   | "account_mismatch"
+  | "disallowed_host"
   | "feature_disabled"
   | "approval_required"
   | "already_executed"
@@ -204,6 +300,12 @@ export interface InstagramWriteBridgeAdapter {
     | { ok: false; code: string; message?: string }
   >
   pickMediaFiles?(): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
+  stageArtifactMedia?(
+    request: DesktopInstagramStageArtifactMediaRequest
+  ): Promise<
     | { ok: true; files: DesktopInstagramPickedMediaFile[] }
     | { ok: false; code: string; message?: string }
   >
@@ -303,6 +405,18 @@ export function defaultDesktopInstagramWriteAdapter(): InstagramWriteBridgeAdapt
       }
       return bridge.pickMediaFiles()
     },
+    async stageArtifactMedia(
+      request: DesktopInstagramStageArtifactMediaRequest
+    ) {
+      const bridge =
+        typeof window !== "undefined"
+          ? window.dittoDesktop?.instagramWrite
+          : null
+      if (!bridge?.stageArtifactMedia) {
+        return { ok: false, code: "requires_desktop" }
+      }
+      return bridge.stageArtifactMedia(request)
+    },
     onScheduleChange(callback) {
       const bridge =
         typeof window !== "undefined"
@@ -320,6 +434,7 @@ function mapErrorCode(raw: string): InstagramWriteErrorCode {
     case "not_connected":
     case "session_expired":
     case "account_mismatch":
+    case "disallowed_host":
     case "feature_disabled":
     case "approval_required":
     case "already_executed":
@@ -350,6 +465,8 @@ function defaultMessageForCode(code: InstagramWriteErrorCode): string {
       return "Your Instagram session in Ditto Desktop Chrome was signed out. Sign in on instagram.com in Ditto Desktop and try again."
     case "account_mismatch":
       return "The active Instagram account in Ditto Desktop Chrome does not match the approved account. Switch back to the approved account or reconnect Instagram in Settings → Apps."
+    case "disallowed_host":
+      return "Refused a disallowed host for this Instagram action."
     case "feature_disabled":
       return "Local Instagram posting is currently disabled on this account."
     case "approval_required":

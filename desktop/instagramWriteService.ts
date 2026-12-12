@@ -38,8 +38,10 @@ import {
   INSTAGRAM_LOCAL_DIR,
 } from "./instagramLocalState"
 import {
+  detectImageMimeFromMagic,
   FileInstagramScheduleStore,
   INSTAGRAM_MAX_CAROUSEL_ITEMS,
+  INSTAGRAM_MAX_IMAGE_BYTES,
   type InstagramScheduledPostRecord,
   type InstagramScheduledPostSummary,
   type InstagramScheduleStore,
@@ -119,6 +121,22 @@ export interface InstagramPickedMediaFile {
   readonly fileName: string
   readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
   readonly sizeBytes: number
+  readonly altText?: string
+  readonly artifactId?: string
+}
+
+export interface InstagramStageArtifactMediaItem {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+  readonly name?: string
+  readonly altText?: string
+}
+
+export interface InstagramStageArtifactMediaRequest {
+  readonly apiBaseUrl: string
+  readonly bearerToken: string
+  readonly items: readonly InstagramStageArtifactMediaItem[]
 }
 
 export interface InstagramWriteConfirmationSummary {
@@ -136,6 +154,7 @@ export interface InstagramWriteConfirmationSummary {
 
 export type InstagramWriteServiceErrorCode =
   | InstagramLocalAuthErrorCode
+  | "disallowed_host"
   | "invalid_request"
   | "already_executed"
   | "outcome_uncertain"
@@ -359,6 +378,8 @@ export interface InstagramWriteServiceOptions {
   readonly ledger?: InstagramWriteProposalLedger
   readonly scheduleStore?: InstagramScheduleStore
   readonly allowedMediaRoots?: readonly string[]
+  readonly stagedArtifactsDir?: string
+  readonly fetchFn?: typeof fetch
   readonly initialFeatureEnabled?: boolean
   readonly onScheduleChange?: (
     posts: readonly InstagramScheduledPostSummary[]
@@ -372,6 +393,7 @@ const PRE_DISPATCH_ERRORS = new Set<InstagramWriteServiceErrorCode>([
   "not_connected",
   "stopped",
   "unavailable",
+  "disallowed_host",
   "user_presence_denied",
   "user_presence_unavailable",
   "invalid_request",
@@ -455,6 +477,8 @@ export class InstagramWriteService {
   private readonly ledger: InstagramWriteProposalLedger
   private readonly scheduleStore: InstagramScheduleStore
   private readonly allowedMediaRoots: readonly string[]
+  private readonly stagedArtifactsDir: string | null
+  private readonly fetchFn: typeof fetch
   private readonly onScheduleChange?: (
     posts: readonly InstagramScheduledPostSummary[]
   ) => void
@@ -482,6 +506,12 @@ export class InstagramWriteService {
     this.scheduleStore =
       options.scheduleStore ?? new MemoryInstagramScheduleStore()
     this.allowedMediaRoots = options.allowedMediaRoots ?? []
+    this.stagedArtifactsDir =
+      options.stagedArtifactsDir ??
+      (this.allowedMediaRoots[0]
+        ? path.join(this.allowedMediaRoots[0], "staged-artifacts")
+        : null)
+    this.fetchFn = options.fetchFn ?? fetch
     this.featureEnabled = options.initialFeatureEnabled ?? true
     this.onScheduleChange = options.onScheduleChange
     this.logError = options.logError ?? (() => undefined)
@@ -691,6 +721,13 @@ export class InstagramWriteService {
     this.scheduleStore.clearAll()
     this.pendingStatusWrites.clear()
     this.userPickedPaths.clear()
+    if (this.stagedArtifactsDir) {
+      try {
+        fs.rmSync(this.stagedArtifactsDir, { recursive: true, force: true })
+      } catch {
+        // Best-effort cleanup of staged artifact images on sign-out.
+      }
+    }
     this.emitScheduleChange()
   }
 
@@ -1030,6 +1067,9 @@ export class InstagramWriteService {
         onBeforeShareClick: () => {
           shareDispatched = true
         },
+        onShareNotClicked: () => {
+          shareDispatched = false
+        },
         signal,
       })
 
@@ -1303,6 +1343,7 @@ export class InstagramWriteService {
     }
     if (err instanceof InstagramCdpError) {
       const codeMap: Record<string, InstagramWriteServiceErrorCode> = {
+        disallowed_host: "disallowed_host",
         session_expired: "session_expired",
         account_mismatch: "account_mismatch",
         not_connected: "not_connected",
@@ -1414,17 +1455,26 @@ export class InstagramWriteService {
 
     let dispatched = false
     try {
-      const result = await this.executeInner(request, () => {
-        dispatched = true
-        if (proposalId) {
-          this.ledger.record({
-            proposalId,
-            outcome: "uncertain",
-            executedAt: new Date(this.now()).toISOString(),
-            receipt: { action: request.action },
-          })
+      const result = await this.executeInner(
+        request,
+        () => {
+          dispatched = true
+          if (proposalId) {
+            this.ledger.record({
+              proposalId,
+              outcome: "uncertain",
+              executedAt: new Date(this.now()).toISOString(),
+              receipt: { action: request.action },
+            })
+          }
+        },
+        () => {
+          // The driver proved Share was never clicked: nothing reached
+          // Instagram, so the proposal stays retryable.
+          dispatched = false
+          if (proposalId) this.ledger.remove?.(proposalId)
         }
-      })
+      )
       if (proposalId) {
         this.ledger.record({
           proposalId,
@@ -1436,7 +1486,28 @@ export class InstagramWriteService {
       return result
     } catch (err) {
       const mapped = this.mapError(err)
-      if (proposalId && dispatched && mapped.explicitRejection) {
+      if (
+        dispatched &&
+        request.action === "create_post" &&
+        mapped.code !== "outcome_uncertain"
+      ) {
+        // Share may have been clicked. Whatever failed afterwards, the post can
+        // be live, so report it as uncertain and keep the ledger entry that
+        // blocks a second post. Only the driver's onShareNotClicked proof
+        // (releaseDispatch) reopens a create_post for retry.
+        throw new InstagramWriteServiceError(
+          "outcome_uncertain",
+          `${mapped.message} Instagram may already have received this post. Check Instagram before retrying.`
+        )
+      }
+      // Instagram-held scheduling reports its own outcome: an explicit
+      // rejection after configure (nothing created) stays retryable.
+      if (
+        proposalId &&
+        dispatched &&
+        request.action !== "create_post" &&
+        mapped.explicitRejection
+      ) {
         this.ledger.remove?.(proposalId)
       }
       throw mapped
@@ -1449,7 +1520,8 @@ export class InstagramWriteService {
 
   private async executeInner(
     request: InstagramWriteExecuteRequest,
-    markDispatched: () => void
+    markDispatched: () => void,
+    releaseDispatch: () => void
   ): Promise<InstagramWriteReceipt> {
     if (!VALID_ACTIONS.has(request.action)) {
       throw new InstagramWriteServiceError(
@@ -1637,13 +1709,18 @@ export class InstagramWriteService {
         : "publish an Instagram post from Ditto",
     })
 
-    markDispatched()
+    // The driver marks the proposal dispatched just before it sends the Share
+    // click, and releases the mark only when it can prove nothing was clicked.
+    // Earlier browser, composer and host failures never mark it, so they stay
+    // retryable with their real error instead of locking into "uncertain".
     const published = await this.publisher.publishPost({
       mediaPaths: validatedMedia.map((m) => m.validated.realPath),
       caption,
       altTexts: validatedMedia.map((m) => m.altText),
       location,
       expectedUsername,
+      onBeforeShareClick: markDispatched,
+      onShareNotClicked: releaseDispatch,
       signal,
     })
 
@@ -1654,6 +1731,193 @@ export class InstagramWriteService {
       ...(published.profileUrl ? { profileUrl: published.profileUrl } : {}),
       mediaCount: published.mediaCount,
       isCarousel: published.isCarousel,
+    }
+  }
+
+  /**
+   * Downloads 1 to 10 Ditto artifact images strictly from an allowlisted Ditto
+   * API host (/api/v5/agents/{agentId}/artifacts/{artifactId}/content),
+   * verifies JPEG/PNG/WebP magic bytes and the 8 MB per-image cap, and stages
+   * immutable local copies under `stagedArtifactsDir` inside `allowedMediaRoots`
+   * so Ditto Desktop can upload them via CDP without manual file picking.
+   */
+  async stageArtifactMedia(
+    request: InstagramStageArtifactMediaRequest
+  ): Promise<InstagramPickedMediaFile[]> {
+    if (!this.featureEnabled) {
+      throw new InstagramWriteServiceError(
+        "feature_disabled",
+        "Instagram local posting is currently disabled.",
+        true
+      )
+    }
+    if (!this.stagedArtifactsDir) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Desktop artifact staging directory is not configured.",
+        true
+      )
+    }
+    const token =
+      typeof request?.bearerToken === "string" ? request.bearerToken.trim() : ""
+    if (!token) {
+      throw new InstagramWriteServiceError(
+        "unauthorized",
+        "Sign in to Ditto to load attached artifact images.",
+        true
+      )
+    }
+    const items = Array.isArray(request?.items) ? request.items : []
+    if (items.length === 0) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "At least 1 Ditto artifact image is required.",
+        true
+      )
+    }
+    if (items.length > INSTAGRAM_MAX_CAROUSEL_ITEMS) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        `Instagram carousels support at most ${INSTAGRAM_MAX_CAROUSEL_ITEMS} images.`,
+        true
+      )
+    }
+    if (containsForbiddenInstagramSecretKey(items)) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Credentials and cookies must never be passed in Instagram media requests.",
+        true
+      )
+    }
+
+    const origin = isAllowedDittoFeatureApiOrigin(request.apiBaseUrl ?? "")
+    if (!origin) {
+      let hostLabel = "(empty)"
+      try {
+        const parsed = new URL(request.apiBaseUrl ?? "")
+        hostLabel =
+          parsed.hostname.toLowerCase() ||
+          parsed.protocol.replace(/:$/, "") ||
+          "(empty)"
+      } catch {
+        hostLabel = "(invalid)"
+      }
+      throw new InstagramWriteServiceError(
+        "disallowed_host",
+        `Refused non-Ditto artifact host: ${hostLabel}`,
+        true
+      )
+    }
+
+    const batchDir = path.join(this.stagedArtifactsDir, randomUUID())
+    fs.mkdirSync(batchDir, { recursive: true, mode: 0o700 })
+    const staged: InstagramPickedMediaFile[] = []
+    try {
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]
+        const agentId =
+          typeof item?.agentId === "string" && item.agentId.trim()
+            ? item.agentId.trim()
+            : "main"
+        const artifactId =
+          typeof item?.artifactId === "string" ? item.artifactId.trim() : ""
+        if (
+          !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(agentId) ||
+          !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(artifactId) ||
+          agentId === "." ||
+          agentId === ".." ||
+          artifactId === "." ||
+          artifactId === ".."
+        ) {
+          throw new InstagramWriteServiceError(
+            "invalid_request",
+            "Invalid Ditto artifact identifier.",
+            true
+          )
+        }
+        const kg = typeof item?.kg === "string" ? item.kg.trim() : ""
+        const downloadUrl = new URL(
+          `/api/v5/agents/${encodeURIComponent(agentId)}/artifacts/${encodeURIComponent(artifactId)}/content`,
+          origin.origin
+        )
+        if (kg) {
+          downloadUrl.searchParams.set("kg", kg)
+        }
+        const validatedUrl = assertAllowedInstagramArtifactDownloadUrl(
+          downloadUrl.toString()
+        )
+
+        const response = await this.fetchFn(validatedUrl.toString(), {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/octet-stream",
+          },
+          redirect: "error",
+          signal: AbortSignal.timeout(20_000),
+        })
+        if (!response.ok) {
+          throw new InstagramWriteServiceError(
+            "upload_failed",
+            `Could not download attached Ditto image (HTTP ${response.status}).`,
+            true
+          )
+        }
+
+        const bytes = await readBoundedResponseBytes(
+          response,
+          INSTAGRAM_MAX_IMAGE_BYTES
+        )
+        const mimeType = detectImageMimeFromMagic(bytes)
+        if (!mimeType) {
+          throw new InstagramWriteServiceError(
+            "invalid_request",
+            "Attached Ditto artifact is not a valid JPEG, PNG, or WebP image.",
+            true
+          )
+        }
+        const ext =
+          mimeType === "image/jpeg"
+            ? ".jpg"
+            : mimeType === "image/webp"
+              ? ".webp"
+              : ".png"
+        const safeBase = sanitizeStagedArtifactBaseName(
+          item?.name || `slide-${i + 1}`
+        )
+        const destPath = path.join(batchDir, `${i + 1}-${safeBase}${ext}`)
+        const tmpPath = `${destPath}.${randomUUID()}.tmp`
+        fs.writeFileSync(tmpPath, bytes, { mode: 0o600, flag: "wx" })
+        fs.renameSync(tmpPath, destPath)
+
+        const validated = validateConfinedLocalImage(
+          destPath,
+          this.allowedMediaRoots
+        )
+        staged.push({
+          filePath: validated.realPath,
+          fileName: item?.name?.trim() || validated.fileName,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          ...(item?.altText?.trim() ? { altText: item.altText.trim() } : {}),
+          artifactId,
+        })
+      }
+      return staged
+    } catch (err) {
+      try {
+        fs.rmSync(batchDir, { recursive: true, force: true })
+      } catch {
+        // Ignore cleanup failure after staging error.
+      }
+      if (err instanceof InstagramWriteServiceError) throw err
+      throw new InstagramWriteServiceError(
+        "upload_failed",
+        err instanceof Error
+          ? err.message
+          : "Could not stage attached Ditto artifact image.",
+        true
+      )
     }
   }
 }
@@ -1673,6 +1937,7 @@ const ALLOWED_DITTO_API_HOSTS = new Set([
 ])
 const PREVIEW_DITTO_API_HOST_RE =
   /^(?:(?:pr|be|br)-\d+-api|staging-api-[1-9]\d*)\.heyditto\.ai$/i
+const INSTAGRAM_ARTIFACT_SEGMENT_RE = /^[A-Za-z0-9._:@-]{1,128}$/
 
 export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
   try {
@@ -1696,6 +1961,158 @@ export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Strictly validates an artifact image download URL for Ditto Desktop staging.
+ * Permits only allowlisted Ditto API hosts and the exact authenticated
+ * `/api/v5/agents/{agentId}/artifacts/{artifactId}/content` route, refusing all
+ * arbitrary external hosts, spoofed subdomains, non-artifact paths, userinfo,
+ * fragments, and empty hosts.
+ */
+export function assertAllowedInstagramArtifactDownloadUrl(rawUrl: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new InstagramWriteServiceError(
+      "disallowed_host",
+      "Invalid Ditto artifact download URL.",
+      true
+    )
+  }
+  const host = parsed.hostname.toLowerCase()
+  const hostLabel = host || parsed.protocol.replace(/:$/, "") || "(empty)"
+  const isLocalDev =
+    !app.isPackaged && (host === "localhost" || host === "127.0.0.1")
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.hash !== "" ||
+    (!isLocalDev && parsed.port !== "") ||
+    !isAllowedDittoFeatureApiOrigin(rawUrl)
+  ) {
+    throw new InstagramWriteServiceError(
+      "disallowed_host",
+      `Refused non-Ditto artifact host: ${hostLabel}`,
+      true
+    )
+  }
+  const parts = parsed.pathname.replace(/^\/+/, "").split("/")
+  if (
+    parts.length !== 7 ||
+    parts[0] !== "api" ||
+    parts[1] !== "v5" ||
+    parts[2] !== "agents" ||
+    parts[4] !== "artifacts" ||
+    parts[6] !== "content"
+  ) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Refused non-artifact Ditto download path.",
+      true
+    )
+  }
+  let agentId = ""
+  let artifactId = ""
+  try {
+    agentId = decodeURIComponent(parts[3])
+    artifactId = decodeURIComponent(parts[5])
+  } catch {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Invalid encoding in Ditto artifact download path.",
+      true
+    )
+  }
+  if (
+    !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(agentId) ||
+    !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(artifactId) ||
+    agentId === "." ||
+    agentId === ".." ||
+    artifactId === "." ||
+    artifactId === ".." ||
+    agentId.includes("/") ||
+    artifactId.includes("/")
+  ) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Invalid Ditto artifact path segment.",
+      true
+    )
+  }
+  return parsed
+}
+
+function sanitizeStagedArtifactBaseName(raw: string): string {
+  const base = path.basename(raw.trim(), path.extname(raw.trim()))
+  const clean = base
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+  return clean || "image"
+}
+
+async function readBoundedResponseBytes(
+  response: Response,
+  maxBytes: number
+): Promise<Buffer> {
+  const headerLen = Number(response.headers.get("content-length") ?? "")
+  if (Number.isFinite(headerLen) && headerLen > maxBytes) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Attached Ditto image exceeds Instagram's 8 MB per-image limit.",
+      true
+    )
+  }
+  if (!response.body) {
+    const arr = new Uint8Array(await response.arrayBuffer())
+    if (arr.byteLength === 0) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Attached Ditto image is empty.",
+        true
+      )
+    }
+    if (arr.byteLength > maxBytes) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Attached Ditto image exceeds Instagram's 8 MB per-image limit.",
+        true
+      )
+    }
+    return Buffer.from(arr)
+  }
+  const reader = response.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          "Attached Ditto image exceeds Instagram's 8 MB per-image limit.",
+          true
+        )
+      }
+      chunks.push(Buffer.from(value))
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (total === 0) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Attached Ditto image is empty.",
+      true
+    )
+  }
+  return Buffer.concat(chunks, total)
 }
 
 export interface InstagramCloudFlagState {
@@ -1965,6 +2382,21 @@ export function registerInstagramWriteService(
               })
             }
             return { ok: true, files: picked }
+          }
+          case "stage-artifact-media": {
+            const req =
+              payload && typeof payload === "object" && !Array.isArray(payload)
+                ? (payload as InstagramStageArtifactMediaRequest)
+                : null
+            if (!req) {
+              return {
+                ok: false,
+                code: "invalid_request",
+                message: "Invalid Instagram artifact staging request.",
+              }
+            }
+            const files = await service.stageArtifactMedia(req)
+            return { ok: true, files }
           }
           default:
             return {

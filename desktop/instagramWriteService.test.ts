@@ -36,6 +36,7 @@ import {
   MemoryInstagramScheduleStore,
 } from "./instagramScheduleStore"
 import {
+  assertAllowedInstagramArtifactDownloadUrl,
   FileInstagramWriteProposalLedger,
   INSTAGRAM_WRITE_CHANNEL,
   type InstagramPublisherLike,
@@ -43,6 +44,7 @@ import {
   isAllowedDittoFeatureApiOrigin,
   registerInstagramWriteService,
 } from "./instagramWriteService"
+import { InstagramCdpError } from "./instagramCdpDriver"
 import { ipcMain } from "electron"
 
 // Minimal valid JPEG & PNG headers for magic-byte validation tests.
@@ -1019,5 +1021,325 @@ describe("InstagramWriteService", () => {
     expect(allowed).toEqual({ ok: true, enabled: true })
     expect(registered.isFeatureEnabled()).toBe(true)
     registered.shutdown()
+  })
+
+  it("stages Ditto artifact images from allowlisted hosts, refuses arbitrary external hosts, and enforces 2/10/11 carousel bounds", async () => {
+    const dir = makeTempDir()
+    const testAgentId = "1797022063782"
+    const testArtifactId = "831db2f5-d8a6-4d5f-bd20-71e269b59868"
+    const allowedUrl = `https://api.heyditto.ai/api/v5/agents/${testAgentId}/artifacts/${testArtifactId}/content`
+
+    // Host validator allows Ditto artifact content URLs and refuses arbitrary external hosts.
+    expect(assertAllowedInstagramArtifactDownloadUrl(allowedUrl).hostname).toBe(
+      "api.heyditto.ai"
+    )
+    expect(
+      assertAllowedInstagramArtifactDownloadUrl(
+        `https://pr-5301-api.heyditto.ai/api/v5/agents/${testAgentId}/artifacts/${testArtifactId}/content`
+      ).hostname
+    ).toBe("pr-5301-api.heyditto.ai")
+
+    for (const badUrl of [
+      "https://evil.example/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://api.heyditto.ai.evil.com/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://cdn.example.com/photo.png",
+      "http://api.heyditto.ai/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://api.heyditto.ai:8443/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://api.heyditto.ai/api/v5/features",
+      "about:blank",
+    ]) {
+      expect(() => assertAllowedInstagramArtifactDownloadUrl(badUrl)).toThrow()
+    }
+
+    const requestedUrls: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input))
+      return new Response(new Uint8Array(SAMPLE_PNG), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      })
+    }) as unknown as typeof fetch
+
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        input.onBeforeShareClick?.()
+        return {
+          postId: "C9art1",
+          postUrl: "https://www.instagram.com/p/C9art1/",
+          mediaCount: input.mediaPaths.length,
+          isCarousel: input.mediaPaths.length >= 2,
+          publishedAt: "2026-12-11T16:10:00.000Z",
+        }
+      }),
+    }
+
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+      fetchFn: fetchMock,
+    })
+
+    // Arbitrary external apiBaseUrl is refused before any fetch runs.
+    await expect(
+      service.stageArtifactMedia({
+        apiBaseUrl: "https://evil.example",
+        bearerToken: "tok",
+        items: [{ agentId: testAgentId, artifactId: testArtifactId }],
+      })
+    ).rejects.toMatchObject({ code: "disallowed_host" })
+    expect(requestedUrls).toHaveLength(0)
+
+    // Artifact image from allowlisted Ditto API host stages cleanly and publishes.
+    const stagedOne = await service.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [
+        {
+          agentId: testAgentId,
+          artifactId: testArtifactId,
+          name: "whats-new-in-ditto.png",
+          altText: "What's new in Ditto",
+        },
+      ],
+    })
+    expect(stagedOne).toHaveLength(1)
+    expect(stagedOne[0].mimeType).toBe("image/png")
+    expect(stagedOne[0].artifactId).toBe(testArtifactId)
+    expect(requestedUrls[0]).toBe(allowedUrl)
+
+    const receiptOne = await service.execute({
+      proposalId: "prop-art-single",
+      action: "create_post",
+      caption: "What's new in Ditto",
+      mediaFiles: [
+        { filePath: stagedOne[0].filePath, altText: stagedOne[0].altText },
+      ],
+    })
+    expect(receiptOne.mediaCount).toBe(1)
+    expect(receiptOne.isCarousel).toBe(false)
+
+    // 2-image carousel accepted.
+    const twoItems = Array.from({ length: 2 }, (_, i) => ({
+      agentId: testAgentId,
+      artifactId: `art-slide-${i + 1}`,
+      name: `slide-${i + 1}.png`,
+    }))
+    const stagedTwo = await service.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: twoItems,
+    })
+    const receiptTwo = await service.execute({
+      proposalId: "prop-art-car-2",
+      action: "create_post",
+      caption: "2-slide carousel",
+      mediaFiles: stagedTwo.map((f) => ({ filePath: f.filePath })),
+    })
+    expect(receiptTwo.isCarousel).toBe(true)
+    expect(receiptTwo.mediaCount).toBe(2)
+
+    // 10-image carousel accepted.
+    const tenItems = Array.from({ length: 10 }, (_, i) => ({
+      agentId: testAgentId,
+      artifactId: `art-ten-${i + 1}`,
+      name: `ten-${i + 1}.png`,
+    }))
+    const stagedTen = await service.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: tenItems,
+    })
+    const receiptTen = await service.execute({
+      proposalId: "prop-art-car-10",
+      action: "create_post",
+      caption: "10-slide carousel",
+      mediaFiles: stagedTen.map((f) => ({ filePath: f.filePath })),
+    })
+    expect(receiptTen.isCarousel).toBe(true)
+    expect(receiptTen.mediaCount).toBe(10)
+
+    // 11-image carousel refused at both staging and execute.
+    const elevenItems = Array.from({ length: 11 }, (_, i) => ({
+      agentId: testAgentId,
+      artifactId: `art-eleven-${i + 1}`,
+    }))
+    await expect(
+      service.stageArtifactMedia({
+        apiBaseUrl: "https://api.heyditto.ai",
+        bearerToken: "tok",
+        items: elevenItems,
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+
+    await expect(
+      service.execute({
+        proposalId: "prop-art-car-11",
+        action: "create_post",
+        caption: "11-slide carousel",
+        mediaFiles: [...stagedTen, stagedOne[0]].map((f) => ({
+          filePath: f.filePath,
+        })),
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+  })
+
+  it("keeps pre-Share create_post failures retryable instead of locking into outcome_uncertain, and marks post-Share timeouts uncertain", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.png")
+    writeFileSync(img, SAMPLE_PNG)
+
+    let attempt = 0
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        attempt += 1
+        if (attempt === 1) {
+          // Fails before Share is ever clicked (e.g. composer did not open).
+          throw new InstagramCdpError(
+            "composer_unavailable",
+            "Could not open Instagram's Create post dialog in Ditto Desktop Chrome."
+          )
+        }
+        if (attempt === 2) {
+          // Retry succeeds cleanly.
+          input.onBeforeShareClick?.()
+          return {
+            postId: "C9retry1",
+            postUrl: "https://www.instagram.com/p/C9retry1/",
+            mediaCount: 1,
+            isCarousel: false,
+            publishedAt: "2026-12-11T16:15:00.000Z",
+          }
+        }
+        // Third call (new proposal): Share IS clicked, then confirmation times out.
+        input.onBeforeShareClick?.()
+        throw new InstagramCdpError(
+          "share_timeout",
+          "Instagram did not confirm sharing before timing out."
+        )
+      }),
+    }
+
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+    })
+
+    // 1. Pre-Share failure returns clear error and leaves ledger pending (NOT uncertain).
+    await expect(
+      service.execute({
+        proposalId: "prop-pre-share-1",
+        action: "create_post",
+        caption: "First try",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "composer_unavailable" })
+    expect(service.getProposalStatus("prop-pre-share-1").outcome).toBe(
+      "pending"
+    )
+
+    // 2. Retrying the same proposal succeeds because Share was never clicked.
+    const retryReceipt = await service.execute({
+      proposalId: "prop-pre-share-1",
+      action: "create_post",
+      caption: "First try",
+      mediaFiles: [{ filePath: img }],
+    })
+    expect(retryReceipt.postId).toBe("C9retry1")
+    expect(service.getProposalStatus("prop-pre-share-1").outcome).toBe(
+      "confirmed"
+    )
+
+    // 3. Post-Share timeout DOES mark the ledger uncertain and blocks replay.
+    await expect(
+      service.execute({
+        proposalId: "prop-post-share-1",
+        action: "create_post",
+        caption: "Timed out after Share",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(service.getProposalStatus("prop-post-share-1").outcome).toBe(
+      "uncertain"
+    )
+    await expect(
+      service.execute({
+        proposalId: "prop-post-share-1",
+        action: "create_post",
+        caption: "Timed out after Share",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+  })
+  it("keeps a create_post uncertain when Share may have been clicked, and retryable only when the driver proves it was not", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.png")
+    writeFileSync(img, SAMPLE_PNG)
+
+    let mode: "lost_reply" | "never_clicked" | "later_error" = "lost_reply"
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        input.onBeforeShareClick?.()
+        if (mode === "never_clicked") {
+          input.onShareNotClicked?.()
+          throw new InstagramCdpError(
+            "composer_unavailable",
+            'Could not find or click Instagram\'s "Share" button.'
+          )
+        }
+        if (mode === "later_error") {
+          // An explicit-rejection code after the click must not reopen retry.
+          throw new InstagramCdpError(
+            "session_expired",
+            "Instagram signed out while sharing."
+          )
+        }
+        // The click may have run; the CDP reply was lost.
+        throw new Error("Target closed while awaiting Runtime.evaluate")
+      }),
+    }
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+    })
+    const run = (proposalId: string) =>
+      service.execute({
+        proposalId,
+        action: "create_post",
+        caption: "Share",
+        mediaFiles: [{ filePath: img }],
+      })
+
+    await expect(run("prop-share-lost")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(service.getProposalStatus("prop-share-lost").outcome).toBe(
+      "uncertain"
+    )
+    await expect(run("prop-share-lost")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(publisher.publishPost).toHaveBeenCalledTimes(1)
+
+    mode = "later_error"
+    await expect(run("prop-share-later")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(service.getProposalStatus("prop-share-later").outcome).toBe(
+      "uncertain"
+    )
+
+    mode = "never_clicked"
+    await expect(run("prop-share-missing")).rejects.toMatchObject({
+      code: "composer_unavailable",
+    })
+    expect(service.getProposalStatus("prop-share-missing").outcome).toBe(
+      "pending"
+    )
   })
 })
