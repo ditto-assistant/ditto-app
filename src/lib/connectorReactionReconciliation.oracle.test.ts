@@ -71,13 +71,14 @@
  * every caller does. The clock is passed explicitly, so the `Date.now()`
  * defaults are not exercised.
  *
- * Two known defects keep two laws out of this file until they are fixed;
- * each Jira issue carries the law that fails on this base.
- * The provider here keeps one reaction per person, but on Discord a tap
- * toggles one of several (backend `reactDesktopDiscordMessage`), and the
- * module still draws and projects one: removing your Discord reaction keeps
- * it drawn, a second one hides the first, a custom one turns into its key's
- * text, each until the 15 s expiry (DITTO-3892). And a row counts as
+ * Discord is different: a person holds several reactions and a tap toggles
+ * one of them (backend `reactDesktopDiscordMessage`), so the surface begins
+ * those taps in `toggle` mode. The optimistic row on Discord is its own law
+ * (optimistic row on Discord, DITTO-3892); the protocol laws model one
+ * reaction per person only.
+ *
+ * One known defect keeps one law out of this file until it is fixed; its
+ * Jira issue carries the law that fails on this base. A row counts as
  * acknowledging a tap whenever it shows the tap's choice, whichever request
  * produced it: after add, clear, add, a frame from the first add
  * acknowledges the third, so when the provider rejects the third no failure
@@ -92,6 +93,7 @@ import type { ConnectorMessage, ConnectorReaction } from "@/api/connectors"
 import {
   beginConnectorReactionIntent,
   CONNECTOR_REACTION_INTENT_TTL_MS,
+  type ConnectorReactionMode,
   expireConnectorReactionIntent,
   failConnectorReactionIntent,
   reconcileConnectorReactionMessage,
@@ -143,6 +145,30 @@ const applySingle = (state: ProviderState, key: string): ProviderState => ({
   ...state,
   mine: key ? [key] : [],
 })
+
+// Discord (backend `reactDesktopDiscordMessage` and `applyDesktopReactionDelta`):
+// a key toggles that one reaction and leaves the user's others; "" removes
+// the first reaction the user holds, in the row's order.
+const applyDiscord = (state: ProviderState, key: string): ProviderState => {
+  const first = rowOf(state).find((r) => r.byMe)
+  const target = key || (first ? first.customEmojiId || first.emoji : "")
+  if (!target) return state
+  return {
+    ...state,
+    mine: state.mine.includes(target)
+      ? state.mine.filter((k) => k !== target)
+      : [...state.mine, target],
+  }
+}
+
+// Discord: plain emoji and custom keys, still and animated
+// (`connectorReactionIdentity.ts:13`).
+const DISCORD_KEYS = [
+  "👍",
+  "❤️",
+  "discord:party:123456789012345678",
+  "discord:a:wave:223456789012345678",
+]
 
 // What a reaction pill draws: identity, custom or text, count, mine.
 type Pill = [
@@ -218,6 +244,7 @@ interface TapHistory {
 interface TapPlan {
   start: ProviderState
   key: string
+  mode: ConnectorReactionMode
   apply: (state: ProviderState, key: string) => ProviderState
 }
 
@@ -254,7 +281,22 @@ function resolveSingleTap(history: TapHistory): TapPlan {
       mine: history.mine.slice(0, 1).map((index) => KEYS[index]!),
     },
     key: KEYS[history.choice] ?? "",
+    mode: "replace",
     apply: applySingle,
+  }
+}
+
+// Discord: up to two own reactions; choice keys.length sends "" (a quick
+// double tap on a reacted row, `ConnectorChatSurface.tsx` quick-react remove).
+function resolveDiscordTap(history: TapHistory): TapPlan {
+  return {
+    start: {
+      others: othersOf(DISCORD_KEYS, history.others),
+      mine: [...new Set(history.mine.map((index) => DISCORD_KEYS[index]!))],
+    },
+    key: DISCORD_KEYS[history.choice] ?? "",
+    mode: "toggle",
+    apply: applyDiscord,
   }
 }
 
@@ -275,7 +317,8 @@ function tapDriver(
             messageOf(rowOf(plan.start)),
             plan.key,
             "request-0",
-            0
+            0,
+            plan.mode
           ).message.reactions
       )
       observe("tap", Array.isArray(drawn) ? pills(drawn) : drawn)
@@ -390,6 +433,104 @@ oracleProperty({
                   p[0] === "👍" ? [p[0], p[1], p[2] + 1, true] : p
                 ),
               }
+            : o
+        ),
+    },
+  ],
+})
+
+// The optimistic row on Discord, where a person holds several reactions.
+
+const DISCORD_TAP_STATES = {
+  removes: "a tap removes one of the user's reactions",
+  addsBeside: "a tap adds a reaction beside the user's own",
+  removesFirst: "an empty tap removes the user's first reaction",
+  joins: "a tap joins a reaction other people already gave",
+  fresh: "a tap adds a reaction nobody gave",
+  custom: "a tap sends a Discord custom key",
+} as const
+
+function discordTapReached(plan: TapPlan): string[] {
+  const states: string[] = []
+  if (!plan.key) {
+    if (plan.start.mine.length > 0) states.push(DISCORD_TAP_STATES.removesFirst)
+    return states
+  }
+  if (plan.start.mine.includes(plan.key)) {
+    states.push(DISCORD_TAP_STATES.removes)
+  } else {
+    if (plan.start.mine.length > 0) states.push(DISCORD_TAP_STATES.addsBeside)
+    states.push(
+      plan.start.others.some(([k]) => k === plan.key)
+        ? DISCORD_TAP_STATES.joins
+        : DISCORD_TAP_STATES.fresh
+    )
+  }
+  if (plan.key.startsWith("discord:")) states.push(DISCORD_TAP_STATES.custom)
+  return states
+}
+
+oracleProperty({
+  id: "connector-reactions.optimistic-row-discord",
+  law: {
+    statement:
+      "On Discord, for every row and every tap, the row drawn the moment the tap lands draws the same pills as the row the provider holds once it applies that tap: the tapped key toggled as the user's own (an empty tap removes the user's first reaction), the user's other reactions kept, other people's counts unchanged, and a Discord custom key stored as a custom key.",
+    authority:
+      "src/components/shell/ConnectorChatSurface.tsx connectorReactionMode (on Discord a pill sends its key both ways, never a clear); backend pkg/services/chatconnect/desktop_remote.go reactDesktopDiscordMessage and applyDesktopReactionDelta (a key toggles that reaction and leaves the others, an empty key removes the first one the user holds, custom keys are stored in customEmojiId); src/lib/connectorReactionIdentity.ts:13 and :33. DITTO-3892.",
+    limits:
+      "Pills are compared, not the order of reactions or the emoji text of a custom key. A custom key is matched by its full text; the backend also matches two spellings of one Discord emoji id.",
+  },
+  owns: [
+    "src/lib/connectorReactionReconciliation.ts#optimisticConnectorReactions",
+    "src/lib/connectorReactionReconciliation.ts#beginConnectorReactionIntent",
+  ],
+  histories: {
+    arbitrary: tapHistoryArb(DISCORD_KEYS),
+    runs: 200,
+    fixedSeeds: [20261212],
+    states: [
+      DISCORD_TAP_STATES.removes,
+      DISCORD_TAP_STATES.addsBeside,
+      DISCORD_TAP_STATES.removesFirst,
+      DISCORD_TAP_STATES.custom,
+    ],
+    measured: [DISCORD_TAP_STATES.joins, DISCORD_TAP_STATES.fresh],
+    constructed: [
+      {
+        name: "removing your own custom reaction",
+        enters: [DISCORD_TAP_STATES.removes, DISCORD_TAP_STATES.custom],
+        build: (): TapHistory => ({ others: [], mine: [2], choice: 2 }),
+      },
+      {
+        name: "a second reaction",
+        enters: [DISCORD_TAP_STATES.addsBeside],
+        build: (): TapHistory => ({ others: [], mine: [0], choice: 1 }),
+      },
+      {
+        name: "an empty tap with two reactions",
+        enters: [DISCORD_TAP_STATES.removesFirst],
+        build: (): TapHistory => ({
+          others: [[0, 1]],
+          mine: [1, 0],
+          choice: DISCORD_KEYS.length,
+        }),
+      },
+    ],
+  },
+  resolve: resolveDiscordTap,
+  model: tapModel,
+  reached: discordTapReached,
+  driver: tapDriver,
+  check: tapCheck,
+  calibrations: [
+    {
+      name: "a second reaction hides the first",
+      law: "optimistic row",
+      history: { constructed: "a second reaction" },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === "tap"
+            ? { ...o, value: (o.value as Pill[]).filter((p) => p[0] !== "👍") }
             : o
         ),
     },
