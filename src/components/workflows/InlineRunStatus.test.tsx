@@ -100,6 +100,21 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("InlineRunStatus", () => {
+  it("never shows a sibling run from another workflow", () => {
+    mocks.run = {
+      id: "run-1",
+      recipeId: "other",
+      status: "completed",
+      stepRuns: [step("Another workflow's result")],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(
+      screen.getByText("This question is no longer available.")
+    ).toBeVisible()
+    expect(screen.queryByText("Another workflow's result")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open run" })).toBeNull()
+  })
+
   it("says Done for a run that found something", () => {
     mocks.run = {
       status: "completed",
@@ -146,6 +161,56 @@ describe("InlineRunStatus", () => {
       recipeId: "r1",
       runId: "run-1",
     })
+  })
+
+  it("only attributes a skipped ask to a recorded automatic continuation", () => {
+    mocks.run = {
+      id: "run-1",
+      status: "completed",
+      stepRuns: [
+        {
+          ...step({ note: "", tags: [] }, "skipped"),
+          id: "a",
+          kind: "ask",
+          input: {
+            questions: [{ name: "note" }, { name: "tags" }, { name: "absent" }],
+          },
+        },
+        {
+          ...step({ other: "unvisited" }, "skipped"),
+          id: "b",
+          kind: "ask",
+          input: { questions: [{ name: "other" }] },
+        },
+        { ...step("Plan complete"), id: "c" },
+      ],
+      events: [{ stepRunId: "a", type: "question_unanswered" }],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Continued without your answer")).toBeVisible()
+    expect(screen.queryByText("Answer received")).toBeNull()
+    expect(screen.getAllByText("Left blank")).toHaveLength(2)
+    expect(screen.queryByText("unvisited")).toBeNull()
+  })
+
+  it("shows a declined plan as finished when the last step was skipped", () => {
+    mocks.run = {
+      id: "run-1",
+      status: "completed",
+      outcome: "empty",
+      stepRuns: [
+        {
+          ...step({ keep: false }),
+          kind: "ask",
+          input: { questions: [{ name: "keep", label: "Keep this plan?" }] },
+        },
+        { ...step(undefined, "skipped"), id: "s2" },
+      ],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Finished")).toBeVisible()
+    expect(screen.getByText("No")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
   })
 
   it("says nothing new, with no Fix it, when a later run finds nothing", () => {
@@ -296,8 +361,13 @@ describe("InlineRunStatus", () => {
     })
   })
 
-  it("asks the run's question in place and sends the answer without leaving", () => {
-    mocks.answer.mockReset()
+  it("awaits the inline answer and keeps the selection after a refusal", async () => {
+    let refuse!: (error: Error) => void
+    mocks.answer.mockReset().mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject
+      })
+    )
     mocks.run = {
       id: "run-1",
       recipeId: "r1",
@@ -328,9 +398,19 @@ describe("InlineRunStatus", () => {
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull()
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }))
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    const send = screen.getByRole("button", { name: "Send answer" })
+    fireEvent.click(send)
+    await Promise.resolve()
+    fireEvent.click(send)
+    expect(mocks.answer).toHaveBeenCalledTimes(1)
+    refuse(new Error("Question is still open"))
+    await Promise.resolve()
     flush()
-    expect(mocks.answer).toHaveBeenCalledWith({
+    expect(screen.queryByText("Answer received")).toBeNull()
+    fireEvent.click(send)
+    expect(mocks.answer).toHaveBeenCalledTimes(2)
+    expect(mocks.answer).toHaveBeenLastCalledWith({
+      stepRunId: "s2",
       runId: "run-1",
       recipeId: "r1",
       answers: { keep: true },

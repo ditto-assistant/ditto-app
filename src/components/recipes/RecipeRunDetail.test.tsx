@@ -582,6 +582,7 @@ describe("RecipeRunDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
     flush()
     expect(mocks.answer).toHaveBeenCalledWith({
+      stepRunId: "s2",
       runId: "run-1",
       recipeId: "r1",
       answers: { tone: "warm" },

@@ -4501,9 +4501,27 @@ button.search-result {
 .notification-meta {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 3px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.notification-state {
+  color: var(--app-studio-accent, var(--app-ink));
+  font-weight: 600;
+}
+
+.notification-item[data-actionable] .notification-copy strong {
+  color: var(--app-ink);
+  font-weight: 600;
+}
+
+.notification-item[data-actionable] .notification-icon {
+  color: var(--app-studio-accent, var(--app-ink));
+  opacity: 1;
 }
 
 .notification-time {
@@ -4548,18 +4566,164 @@ button.search-result {
   max-width: 300px;
 }
 
+.notification-inbox-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  overflow: hidden;
+  background: var(--app-surface);
+}
+
 .notifications-surface {
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  width: min(100%, 744px);
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
-  padding: 0 8px;
+  padding-inline: clamp(12px, 3vw, 24px);
+}
+
+.notifications-surface .notifications-header.is-surface {
+  padding: 12px 0 4px;
+}
+
+.notifications-surface .notifications-header.is-surface h2 {
+  font-size: clamp(20px, 4vw, 24px);
+  letter-spacing: -0.025em;
+}
+
+.notifications-toolbar,
+.notifications-toolbar [role="tablist"],
+.notifications-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notifications-toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--app-line);
+}
+
+.notifications-tab {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  padding-inline: 8px;
+  color: var(--app-muted);
+  font-size: 14px;
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.notifications-tab:hover,
+.notifications-tab[aria-selected="true"] {
+  color: var(--app-ink);
+}
+
+.notifications-tab[aria-selected="true"] {
+  border-color: currentcolor;
+  font-weight: 600;
+}
+
+.notifications-count {
+  min-width: 20px;
+  padding-inline: 6px;
+  border-radius: 999px;
+  background: var(--app-control-rest);
+  color: var(--app-ink);
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notifications-tab[aria-selected="true"] .notifications-count {
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+
+.notifications-surface .notifications-view-all {
+  padding-inline: 6px;
+}
+
+.notifications-surface .notifications-view-all:disabled {
+  cursor: default;
+  opacity: 0.6;
+  background: none;
+}
+
+.notifications-surface
+  :is(.notifications-tab, [role="tabpanel"]):focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: -2px;
+}
+
+.notifications-surface [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .notifications-surface .notifications-list {
-  max-width: 720px;
-  width: 100%;
-  margin: 0 auto;
+  overflow: visible;
+  padding: 12px 0 calc(20px + env(safe-area-inset-bottom));
+  gap: 8px;
+}
+
+.notifications-surface .notification-item[data-actionable] {
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  background: var(--app-surface);
+}
+
+.notifications-surface .notification-row {
+  align-items: start;
+  padding-inline: 14px;
+}
+
+.notifications-surface .is-dismissible .notification-icon {
+  margin-top: 10px;
+}
+
+.notifications-surface :is(.notification-copy span, .notification-meta) {
+  grid-column: 2;
+}
+
+.notifications-surface .notification-item > .notification-actions {
+  padding: 0 14px 14px;
+}
+
+.notifications-surface .notification-question {
+  border-top: 1px solid var(--app-line);
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .notifications-surface .notification-item > .notification-actions {
+    padding-inline: 48px 20px;
+  }
+}
+
+.notifications-surface [role="tabpanel"] .notifications-empty {
+  min-height: 55%;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+  padding: 32px 12px;
+  font-size: 14px;
+}
+
+.notifications-surface .notifications-empty-copy p {
+  margin-top: 4px;
+  color: var(--app-muted);
 }
 
 /* The bell reuses the old indicator chrome; lucide renders a raw svg. */

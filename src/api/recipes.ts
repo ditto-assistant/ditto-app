@@ -659,7 +659,7 @@ export const RecipeRunSchema = z.object({
     "failed",
     "cancelled",
   ]),
-  trigger: z.enum(["manual", "scheduled", "chat", "event"]),
+  trigger: z.enum(["manual", "scheduled", "chat", "event", "repeat"]),
   context: z.unknown().optional(),
   frontier: z.unknown().optional(),
   parentRunId: z.string().default(""),
@@ -850,6 +850,9 @@ export const ChatCardStatusSchema = z.object({
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
 export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
+  // Applied authoring cards keep run receipts outside the immutable pair.
+  lastRunId: z.string().nullish().catch(undefined),
+  overlappingRunIds: z.string().nullish().catch(undefined),
   status: z.enum([
     "pending",
     "applying",
@@ -1240,10 +1243,18 @@ export type AskForm = z.infer<typeof AskFormSchema>
 
 /** The question a run is stopped on, with the step run it belongs to. */
 export function pendingQuestion(
-  run: Pick<RecipeRun, "stepRuns"> | undefined
+  run: Pick<RecipeRun, "status" | "stepRuns"> | undefined
 ): { stepRun: RecipeStepRun; form: AskForm } | undefined {
-  for (const stepRun of run?.stepRuns ?? []) {
-    if (stepRun.kind !== "ask" || stepRun.status !== "awaiting_input") continue
+  // A cancelled run can still have an unfinished step. A stored answer
+  // likewise precedes the worker claiming the resume.
+  if (run?.status !== "awaiting_input") return
+  for (const stepRun of run.stepRuns ?? []) {
+    if (
+      stepRun.kind !== "ask" ||
+      stepRun.status !== "awaiting_input" ||
+      stepRun.output != null
+    )
+      continue
     const form = AskFormSchema.safeParse(stepRun.input)
     if (form.success && form.data.questions.length > 0)
       return { stepRun, form: form.data }
@@ -1255,12 +1266,13 @@ export function pendingQuestion(
 export function answerRecipeRun(
   userId: string,
   runId: string,
+  stepRunId: string,
   answers: Record<string, unknown>
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
     `${userBase(userId)}/recipe-runs/${encodeURIComponent(runId)}/answer`,
     RecipeRunSchema,
-    { method: "POST", body: { answers } }
+    { method: "POST", body: { stepRunId, answers } }
   )
 }
 

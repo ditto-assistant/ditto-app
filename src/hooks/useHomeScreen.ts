@@ -431,6 +431,7 @@ const requestThreadView = (): void => {
  * window.location.assign() would reload the app and still not open the thread.
  */
 export interface RequestedThread {
+  question?: { uid: string; runId: string; stepRunId: string; pairId: string }
   graphId: string
   sessionId: string
 }

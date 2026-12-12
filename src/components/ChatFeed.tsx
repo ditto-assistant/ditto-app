@@ -115,9 +115,9 @@ import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
   browserOpen,
-  consumeRequestedThreadForScope,
   mainSurface,
   requestedThread,
+  type RequestedThread,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -189,6 +189,13 @@ import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  consumeChatThreadRequest,
+  deferQuestionJump,
+  refreshAuthoringRunsAtPair,
+} from "@/components/workflows/workflowQuestionNavigation"
+import { workflowQuestionFor } from "@/lib/workflowQuestion"
+import { WorkflowQuestionCard } from "@/components/workflows/WorkflowQuestionCard"
 import {
   activeBackgroundTask,
   BACKGROUND_TASK_ORIGIN,
@@ -639,6 +646,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     ownedWrite: true,
   })
 
+  type FeedJump = {
+    pairID: string
+    role: MessageReplyRole
+    question?: RequestedThread["question"]
+  }
   const MAX_REPLY_JUMP_PAGES = 25
   let replyJumpRunId = 0
   let replyJumpHighlightTimer: number | undefined
@@ -658,12 +670,30 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   const findReplyTargetElement = (
     view: HTMLElement,
-    target: { pairID: string; role: MessageReplyRole }
+    target: FeedJump
   ): HTMLElement | null => {
     const escapedId =
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(target.pairID)
         : target.pairID.replace(/["\\]/g, "\\$&")
+    if (target.question) {
+      const pair = view.querySelector<HTMLElement>(
+        `.message-pair[data-message-id="${escapedId}"]`
+      )
+      if (!pair) return null
+      // The row can precede its async form. The exact pair is still a
+      // valid target while it loads, or after another device answered.
+      const { runId, stepRunId } = target.question
+      return (
+        Array.from(
+          pair.querySelectorAll<HTMLElement>("[data-workflow-run-id]")
+        ).find(
+          (card) =>
+            card.dataset.workflowRunId === runId &&
+            card.dataset.workflowStepRunId === stepRunId
+        ) ?? pair
+      )
+    }
     return view.querySelector<HTMLElement>(
       `.chat-message-row[data-reply-pair-id="${escapedId}"][data-reply-role="${target.role}"]`
     )
@@ -703,7 +733,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   const retryReplyJump = (
     scope: string,
-    target: { pairID: string; role: MessageReplyRole },
+    target: FeedJump,
     staleCursor: boolean
   ) => {
     if (feedKey() !== scope) return
@@ -741,10 +771,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       })
   }
 
-  const jumpToReplyTarget = async (target: {
-    pairID: string
-    role: MessageReplyRole
-  }) => {
+  const jumpToReplyTarget = async (target: FeedJump) => {
     const view = feedScroll?.element
     if (!view || !view.isConnected) return
     const runId = ++replyJumpRunId
@@ -843,6 +870,27 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
+    }
+    if (target.question && targetEl?.matches(".message-pair")) {
+      const active = () =>
+        runId === replyJumpRunId &&
+        feedKey() === scope &&
+        view.isConnected &&
+        transcriptShown()
+      await refreshAuthoringRunsAtPair(
+        queryClient,
+        target.question.uid,
+        targetEl
+      )
+      // The run detail loads after the receipt. Wait briefly for the exact
+      // step, retaining the pair fallback for a resolved or missing step.
+      for (let attempt = 0; attempt < 10 && active(); attempt++) {
+        await (attempt === 0 ? waitForPaintFrame() : waitForBusyHistoryMs(100))
+        if (!active()) return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl?.matches(".message-pair")) break
+      }
+      if (!active()) return
     }
     if (targetEl) {
       highlightReplyTargetElement(targetEl)
@@ -1123,17 +1171,20 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (target) setMainSurface(target.surface)
   }
 
+  const [questionJump, setQuestionJump] =
+    createSignal<ReturnType<typeof deferQuestionJump>>(null)
   // A notification row asked for a conversation. ChatFeed is where that can be
   // honoured: it holds the thread context and the active graph, neither of
   // which a module-level row handler can reach.
   createEffect(
-    () => [requestedThread(), activeKgID()] as const,
-    ([, kgID]) => {
+    () => [requestedThread(), activeKgID(), authUser()?.uid] as const,
+    ([, kgID, uid]) => {
       // Scoped to the active graph: a session id only means something inside the
       // graph it came from, so a request for another graph waits rather than
       // opening the wrong conversation.
-      const target = consumeRequestedThreadForScope(kgID)
+      const target = consumeChatThreadRequest(kgID, uid)
       if (!target) return
+      setQuestionJump(deferQuestionJump(target, feedKey()))
       // Leave the notifications surface if it is covering the transcript,
       // otherwise the thread opens behind it and nothing appears to happen.
       if (cardSurfaceView() === "cards") showChat()
@@ -1939,6 +1990,34 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const transcriptShown = createMemo(
     () => feedScrollReady() && !showHome() && cardSurfaceView() !== "cards"
   )
+  // Only an explicit Open chat may move the reader. Reuse the existing
+  // bounded, cancellable history pager and reveal the exact delivered pair.
+  createEffect(
+    () =>
+      [
+        questionJump(),
+        feedKey(),
+        transcriptShown() &&
+          !conversationHistory.isLoading() &&
+          !switchingThread(),
+      ] as const,
+    ([target, scope, ready]) => {
+      if (!target) return
+      const action = target.action(scope, ready)
+      if (action === "wait") return
+      setQuestionJump(null)
+      if (action === "cancel") return
+      const question = target.question
+      void waitForPaintFrame().then(() => {
+        if (scope === feedKey() && transcriptShown())
+          void jumpToReplyTarget({
+            pairID: question.pairId,
+            role: "assistant",
+            question,
+          })
+      })
+    }
+  )
   // Asked when a page would start, so a background tab or a pane laid out
   // with no box (display: none) does not page either.
   const canPageHistory = () => {
@@ -1958,9 +2037,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // ask is kept until a page for it has landed.
   let resumeOlderPage: string | undefined
   let resumeOlderPageStaleCursor = false
-  let resumeReplyJumpTarget:
-    | { scope: string; target: { pairID: string; role: MessageReplyRole } }
-    | undefined
+  let resumeReplyJumpTarget: { scope: string; target: FeedJump } | undefined
   createEffect(transcriptShown, (shown, wasShown) => {
     if (
       !shown &&
@@ -2243,7 +2320,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           ""
         )}
       </div>
-      <div class="chat-feed-surface-stack">
+      <div
+        class="chat-feed-surface-stack"
+        inert={cardSurfaceView() === "cards"}
+      >
         <Switch>
           <Match
             when={
@@ -2626,17 +2706,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   </ChatScroller>
                 </div>
               </FeedCardChat>
-              <Show when={cardSurfaceView() === "cards"}>
-                {/* The old Cards drawer slot, repurposed: full-screen
-                    Notifications (Aug 28 redesign — swipe deck removed). The
-                    same inner Suspense keeps any cold read here off the
-                    app-wide AppSkeleton boundary; see AGENTS.md. Mounted only
-                    while it owns the pane — an always-mounted copy doubled
-                    every list the popover rendered. */}
-                <Loading fallback={<SurfaceSkeleton />}>
-                  <NotificationsSurface onDone={returnToRegularConversation} />
-                </Loading>
-              </Show>
               {/* Gen UI renders as a modal over the live conversation — a
                   chip, a provenance chip, or a notification row opens the one
                   card it points at without leaving the chat. */}
@@ -2646,10 +2715,20 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         </Switch>
       </div>
 
+      {/* View all is reachable from every surface. Leave the underlying
+          view mounted so returning preserves its drafts and reading position. */}
+      <Show when={cardSurfaceView() === "cards"}>
+        <div class="notification-inbox-layer">
+          <Loading fallback={<SurfaceSkeleton />}>
+            <NotificationsSurface onDone={returnToRegularConversation} />
+          </Loading>
+        </div>
+      </Show>
       <Show when={keepComposerMounted()}>
         {/* Primary navigation lives in the mobile drawer. Keep the composer
             mounted while returning to the directory so its draft survives. */}
         <footer
+          inert={!showComposer()}
           class={[
             "mobile-command-region",
             { "is-composer-hidden": !showComposer() },
@@ -3229,6 +3308,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Ditto speaking first from account state (DITTO-2784): the input is a
   // server event drawn as a marker. Origin only, no text fallback; a
   // notification with no marker still never shows a user bubble.
+  const workflowQuestion = createMemo(() =>
+    workflowQuestionFor(props.message, props)
+  )
   const systemNotification = createMemo(() =>
     systemNotificationMarker(
       getMemoryText(props.message).prompt,
@@ -3581,7 +3663,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
-      <Show when={systemNotification()}>
+      <Show when={workflowQuestion()?.stepRunId} keyed>
+        {(_stepRunId) => (
+          <Loading
+            fallback={
+              <p class="app-connected-marker">{systemNotification()}</p>
+            }
+          >
+            <WorkflowQuestionCard
+              delivery={untrack(() => workflowQuestion()!)}
+              timestamp={props.message.timestamp}
+            />
+          </Loading>
+        )}
+      </Show>
+      <Show when={!workflowQuestion() && systemNotification()}>
         {(marker) => (
           <p class="app-connected-marker" data-system-notification-marker>
             <BotIcon size={14} aria-hidden="true" />

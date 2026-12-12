@@ -12,6 +12,7 @@ import {
   getRecipeByKey,
   listPendingRecipeActions,
   listRecipes,
+  pendingQuestion,
   type PendingRecipeAction,
   preauthorizeRecipeStep,
   type Recipe,
@@ -211,15 +212,22 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
   // this run ending.
   let watchedRunId: string | undefined
   let wasRunning = false
+  let previousWait: string | undefined
   createEffect(
     () => ({
       current: runId(),
       success: query.isSuccess,
       updatedAt: query.dataUpdatedAt,
       status: queryData(query)?.status,
+      waiting: pendingQuestion(queryData(query))?.stepRun.id,
     }),
-    ({ current, success, status }) => {
+    ({ current, success, status, waiting }) => {
       if (!success) return
+      if (watchedRunId === current && previousWait !== waiting)
+        void queryClient.invalidateQueries({
+          queryKey: ["notifications", "inbox"],
+        })
+      previousWait = waiting
       const running = !!status && RUNNING_RUN_STATUSES.has(status)
       if (watchedRunId !== current) {
         watchedRunId = current
@@ -518,7 +526,15 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
           savedCardToolCallId,
         })
       ),
-    onSuccess: (_r, vars) => {
+    onSuccess: (run, vars) => {
+      if (
+        run.userId &&
+        vars.savedCardToolCallId?.startsWith("workflow-authoring:")
+      )
+        void queryClient.invalidateQueries({
+          queryKey: ["chat-card-status", run.userId, vars.savedCardToolCallId],
+          exact: true,
+        })
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status", vars.id] })
@@ -542,10 +558,15 @@ export function useAnswerRecipeRun() {
   return useMutation<
     RecipeRun,
     Error,
-    { runId: string; recipeId: string; answers: Record<string, unknown> }
+    {
+      runId: string
+      recipeId: string
+      stepRunId: string
+      answers: Record<string, unknown>
+    }
   >(() => ({
-    mutationFn: async ({ runId, answers }) =>
-      unwrap(await answerRecipeRun(user()!.uid, runId, answers)),
+    mutationFn: async ({ runId, stepRunId, answers }) =>
+      unwrap(await answerRecipeRun(user()!.uid, runId, stepRunId, answers)),
     onSuccess: () => {
       track("recipes", { action: "answer_question" })
     },
@@ -558,6 +579,7 @@ export function useAnswerRecipeRun() {
     // Refetch after an error too: a refused answer usually means the run
     // moved on (answered in another tab, or cancelled).
     onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["notifications", "inbox"] })
       queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
       queryClient.invalidateQueries({
         queryKey: ["recipe-runs", vars.recipeId],
@@ -665,6 +687,7 @@ export function useResolveRecipeAction() {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      queryClient.invalidateQueries({ queryKey: ["notifications", "inbox"] })
       // Drop it from the approvals inbox badge as well as the run view.
       queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
     },
