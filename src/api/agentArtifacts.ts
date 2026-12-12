@@ -488,12 +488,40 @@ export function updateAgentArtifactBinary(
   )
 }
 
-export function renameAgentArtifact(input: RenameAgentArtifactInput) {
+export function copySpaceFile(
+  input: {
+    agentId: string
+    artifactId: string
+    source: string
+    destination: string
+    revision: number
+    path: string
+  },
+  expectedUserID: string
+) {
+  const { agentId, artifactId, ...body } = input
+  return fetchDittoAPIOrThrow(
+    () => `${artifactPath(agentId, artifactId)}/copy`,
+    z.object({
+      id: z.string(),
+      agentId: z.string(),
+      revision: z.number(),
+      path: z.string(),
+    }),
+    { method: "POST", expectedUserID, body }
+  )
+}
+
+export function renameAgentArtifact(
+  input: RenameAgentArtifactInput,
+  expectedUserID?: string
+) {
   return fetchDittoAPIOrThrow(
     () =>
       `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
+      ...(expectedUserID ? { expectedUserID } : {}),
       method: "PATCH",
       body: {
         path: input.path,

@@ -12,15 +12,16 @@ vi.mock("@/lib/fetch", () => ({
 }))
 
 import {
-  agentProjectDeletePath,
-  agentArtifactCreatePath,
   agentArtifactContentPath,
+  agentArtifactCreatePath,
   agentArtifactReadPath,
   AgentArtifactSchema,
+  agentProjectDeletePath,
+  copySpaceFile,
   createAgentArtifact,
-  fetchAgentArtifactContent,
   deleteAgentProject,
   DeleteAgentProjectResponseSchema,
+  fetchAgentArtifactContent,
   listAgentArtifactsPage,
   readAgentArtifactDetail,
   updateAgentArtifactBinary,
@@ -316,5 +317,32 @@ describe("updateAgentArtifactBinary", () => {
         title: "Report",
       },
     })
+  })
+})
+
+it("copies only an identified revision, with both Spaces explicit and the account pinned", async () => {
+  fetchDittoAPIOrThrowMock.mockResolvedValue({ id: "new" })
+  await copySpaceFile(
+    {
+      agentId: "main:space",
+      artifactId: "file",
+      source: "main",
+      destination: "kg-team",
+      revision: 7,
+      path: "team/map.html",
+    },
+    "user"
+  )
+  const [url, , options] = fetchDittoAPIOrThrowMock.mock.calls[0]
+  expect(url()).toBe("/api/v5/agents/main%3Aspace/artifacts/file/copy")
+  expect(options).toEqual({
+    method: "POST",
+    expectedUserID: "user",
+    body: {
+      source: "main",
+      destination: "kg-team",
+      revision: 7,
+      path: "team/map.html",
+    },
   })
 })
