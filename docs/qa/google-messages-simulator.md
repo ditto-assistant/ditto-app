@@ -85,8 +85,13 @@ alone does not establish transcription or model quality.
    Reject invented bookings, private identifiers, source emails or booking
    codes. Check that the illustration, type and plan fit at phone width.
 3. Inspect **Create an unlisted page link?** and **Page preview**. Verify
-   the access explanation and proposed message. **Cancel** must leave the
-   page private. **Create link** should create a copy without sending.
+   Theo, Google Messages, the access explanation and the proposed message.
+   **Cancel** must leave the page private. If a new test account has no
+   handle, choose a unique disposable **Ditto handle** and select **Claim
+   handle** in the approval. This creates a public handle that can be changed
+   after 30 days. Check that the page is still private and the outbox is
+   empty. Existing handles skip this step. Choose **Create link** to create
+   an unlisted copy. Confirm that this action alone sends nothing.
 4. Confirm the separate Google Messages draft names Theo and includes the
    correct text. Open **Preview page**. Choose **Send** only with the
    simulator active. Verify one captured entry on the expected DM. A

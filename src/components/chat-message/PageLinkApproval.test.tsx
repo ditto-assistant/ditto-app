@@ -8,9 +8,20 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
+import { setDittoHandle } from "@/api/handle"
 import { PageLinkApproval } from "./PageLinkApproval"
 
 vi.mock("@/api/agentArtifacts", () => ({ fetchAgentArtifactContent: vi.fn() }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "owner" }) }),
+}))
+vi.mock("@/api/handle", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/handle")>()),
+  setDittoHandle: vi.fn(),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -19,8 +30,11 @@ afterEach(() => {
 const html =
   '<p>Free picnic</p><script>alert(1)</script><a href="https://example.com">Go</a>'
 
-async function setup(revision: string, body = html) {
+async function setup(revision: string, body = html, handle = "owner_handle") {
   const client = new QueryClient()
+  // Exercise the actual scoped profile update without refetching from Firebase.
+  vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined)
+  client.setQueryData(["user", "owner"], { handle, username: handle })
   const approve = vi.fn()
   const reject = vi.fn()
   const hash = await crypto.subtle.digest(
@@ -66,6 +80,54 @@ async function setup(revision: string, body = html) {
 }
 
 describe("PageLinkApproval", () => {
+  it("keeps a rejected handle claim separate from the decision", async () => {
+    vi.mocked(setDittoHandle).mockRejectedValueOnce(new Error("Already taken"))
+    const { approve, reject } = await setup("5", html, "")
+    const input = await screen.findByRole("textbox", { name: "Ditto handle" })
+    fireEvent.input(input, { target: { value: "picnic_user" } })
+    const claim = screen.getByRole("button", { name: "Claim handle" })
+    await waitFor(() => expect(claim.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(claim)
+    await waitFor(() => expect(setDittoHandle).toHaveBeenCalledOnce())
+    await waitFor(() => expect(claim.hasAttribute("disabled")).toBe(false))
+    expect(
+      screen
+        .getByRole("button", { name: "Create link" })
+        .hasAttribute("disabled")
+    ).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(reject).toHaveBeenCalledOnce()
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  it("keeps the page private while the owner claims a missing handle", async () => {
+    vi.mocked(setDittoHandle).mockResolvedValueOnce({ handle: "picnic_user" })
+    const { approve } = await setup("5", html, "")
+    await screen.findByTitle("Page preview")
+    const create = () => screen.getByRole("button", { name: "Create link" })
+    expect(create().hasAttribute("disabled")).toBe(true)
+    const input = await screen.findByRole("textbox", { name: "Ditto handle" })
+    fireEvent.input(input, { target: { value: "picnic_user" } })
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Claim handle" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Claim handle" }))
+    await waitFor(() =>
+      expect(setDittoHandle).toHaveBeenCalledWith(
+        "picnic_user",
+        expect.anything()
+      )
+    )
+    await waitFor(() => expect(create().hasAttribute("disabled")).toBe(false))
+    expect(approve).not.toHaveBeenCalled()
+    fireEvent.click(create())
+    expect(approve).toHaveBeenCalledOnce()
+  })
+
   it("shows the saved page, audience, intended recipient and separate send consent", async () => {
     const { approve } = await setup("5")
     const frame = await screen.findByTitle("Page preview")

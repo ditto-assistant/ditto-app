@@ -5,7 +5,10 @@ import { createEffect, createMemo, Show } from "solid-js"
 import { z } from "zod"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import { DittoHandleForm } from "@/components/DittoHandleForm"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
+import { useUser } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 
@@ -72,6 +75,14 @@ export function PageLinkApproval(props: {
 }) {
   const t = useT()
   const client = useQueryClient()
+  const { user } = useAuth()
+  const profile = useUser()
+  const owner = () =>
+    props.userId && user()?.uid === props.userId && !profile.isError
+      ? queryData(profile)
+      : undefined
+  const hasHandle = () =>
+    !!(owner()?.handle?.trim() || owner()?.username?.trim())
   const page = createMemo(
     () => pageSchema.safeParse(props.approval.arguments).data
   )
@@ -213,6 +224,39 @@ export function PageLinkApproval(props: {
             Creating this link sends no message.
           </T>
         </p>
+        <Show when={pending() && reviewed() && !hasHandle()}>
+          <Show
+            when={owner()}
+            fallback={
+              <Show
+                when={profile.isError}
+                fallback={
+                  <p role="status">
+                    <T>Checking your Ditto handle…</T>
+                  </p>
+                }
+              >
+                <p role="alert">
+                  <T>Couldn't check your Ditto handle.</T>
+                </p>
+                <Button
+                  variant="outline"
+                  onClick={() => void profile.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </Show>
+            }
+          >
+            <p>
+              <T>
+                Choose a public Ditto handle before sharing. Claiming it keeps
+                this page private. You can change your handle after 30 days.
+              </T>
+            </p>
+            <DittoHandleForm submitLabel={t(msg("Claim handle"))} />
+          </Show>
+        </Show>
         <Show when={props.error}>
           <p class="text-destructive" role="alert">
             {props.error}
@@ -227,7 +271,7 @@ export function PageLinkApproval(props: {
             <T>Cancel</T>
           </Button>
           <Button
-            disabled={!pending() || !reviewed()}
+            disabled={!pending() || !reviewed() || !hasHandle()}
             onClick={props.onApprove}
           >
             <T>Create link</T>
