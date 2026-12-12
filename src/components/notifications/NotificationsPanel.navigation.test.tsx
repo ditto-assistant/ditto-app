@@ -3,17 +3,29 @@ import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  needsYouList,
+  notificationList,
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   setNotificationScope,
+  toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
+import {
+  cardSurfaceView,
+  showCards,
+  showChat,
+} from "@/components/files/cardSurfaceState"
+import { consumeWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { NotificationList } from "./NotificationsPanel"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 
 const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
   requestAgentTasks: vi.fn(),
   requestFileSuggestionReview: vi.fn(),
+  requestFriends: vi.fn(),
   requestThread: vi.fn(),
   requestSettings: vi.fn(),
   selectWorkspace: vi.fn(),
@@ -32,6 +44,7 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestAgentTasks: mocks.requestAgentTasks,
   requestFileSuggestionReview: mocks.requestFileSuggestionReview,
+  requestFriends: mocks.requestFriends,
   requestThread: mocks.requestThread,
   requestSettings: mocks.requestSettings,
 }))
@@ -79,12 +92,140 @@ const sharedWorkspace = {
 describe("V2 notification navigation", () => {
   afterEach(() => {
     clearMCPReconnect()
+    consumeWorkflowTarget()
+    showChat()
     vi.unstubAllGlobals()
     resetNotificationsForTest()
     flush()
     mocks.workspacePending = false
     mocks.workspaceError = null
     vi.clearAllMocks()
+  })
+
+  it("reveals the waiting workflow run after the editor accepts navigation", async () => {
+    showCards()
+    upsertNotification({
+      id: "srv:approval",
+      serverKind: "workflow_needs_you",
+      kind: "workflow",
+      actionable: true,
+      title: "Review weekly report",
+      body: "Waiting for your approval",
+      timestamp: Date.now(),
+      href: "/ai/workflows?r=weekly&run=run-1",
+    })
+    flush()
+    render(() => <NotificationList needsOnly />)
+    const button = screen.getByRole("button", { name: /Review weekly report/ })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: async () => false,
+    })
+    try {
+      await fireEvent.click(button)
+      flush()
+      expect(cardSurfaceView()).toBe("cards")
+      expect(mocks.requestSettings).not.toHaveBeenCalled()
+      expect(consumeWorkflowTarget()).toBeNull()
+    } finally {
+      unregister()
+    }
+    await fireEvent.click(button)
+    flush()
+    expect(cardSurfaceView()).toBe("chat")
+    expect(mocks.requestSettings).toHaveBeenCalledWith("workflows")
+    expect(consumeWorkflowTarget()).toEqual({
+      recipeId: "weekly",
+      runId: "run-1",
+    })
+    expect(needsYouList()).toHaveLength(1)
+  })
+
+  it("closes the drawer for a resolved question that still has a thread", () => {
+    const thread = { graphId: "", sessionId: "author" }
+    upsertNotification({
+      id: "srv:resolved",
+      kind: "workflow",
+      serverKind: "workflow_needs_you",
+      title: "Weekly brief",
+      body: "",
+      timestamp: Date.now(),
+      actionable: false,
+      workflowQuestion: { recipeId: "weekly", runId: "run", stepRunId: "step" },
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace])
+    toggleNotificationsPopover(true)
+    flush()
+    render(() => <NotificationList compact />)
+    fireEvent.click(screen.getByRole("button", { name: /Weekly brief/ }))
+    flush()
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+    expect(notificationsPopoverOpen()).toBe(false)
+  })
+
+  it("opens a live friend request in the app and leaves history intact", () => {
+    showCards()
+    upsertNotification({
+      id: "srv:friend",
+      kind: "friend",
+      serverKind: "friend_request",
+      title: "Friend request",
+      body: "",
+      actionable: true,
+      href: "/settings/friends",
+      timestamp: Date.now(),
+    })
+    upsertNotification({
+      id: "srv:old-friend",
+      kind: "friend",
+      serverKind: "friend_request",
+      title: "Previous friend request",
+      body: "",
+      href: "/settings/friends",
+      timestamp: 1,
+    })
+    flush()
+    render(() => <NotificationList needsOnly />)
+    expect(screen.queryByText("Previous friend request")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Friend request/ }))
+    flush()
+    expect(mocks.requestFriends).toHaveBeenCalledOnce()
+    expect(cardSurfaceView()).toBe("chat")
+    expect(needsYouList().map((entry) => entry.id)).toEqual(["srv:friend"])
+    expect(notificationList()).toHaveLength(2)
+  })
+
+  it("opens a pending personal task using the task list's Main scope", () => {
+    showCards()
+    upsertNotification({
+      id: "srv:review",
+      kind: "agent_job",
+      serverKind: "agent_job_awaiting_approval",
+      title: "Review plan",
+      body: "",
+      timestamp: Date.now(),
+      actionable: true,
+      taskTarget: {
+        userId: "simulator",
+        jobId: "plan",
+        kgID: mainWorkspace.kgID,
+      },
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    flush()
+    render(() => <NotificationList needsOnly />)
+    fireEvent.click(screen.getByRole("button", { name: /Review plan/ }))
+    flush()
+    expect(cardSurfaceView()).toBe("chat")
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainWorkspace)
+    expect(mocks.requestAgentTask).toHaveBeenCalledWith({
+      userId: "simulator",
+      jobId: "plan",
+      kgID: "",
+    })
   })
 
   it("opens the reconnect popup in the notification click and selects MCP settings", () => {

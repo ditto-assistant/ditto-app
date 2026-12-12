@@ -64,6 +64,7 @@ import {
 } from "./codeTasks"
 import { useCodeTaskList } from "./useCodeTasks"
 import { CodeProjectEditor } from "./CodeProjectEditor"
+import { CodePRSidebarSection } from "./CodePRSidebarSection"
 import {
   CodeRemoteSessionsSection,
   type RemoteSessionsStatus,
@@ -684,6 +685,7 @@ export function CodeSidebarPanel(props: {
         onNavigate={props.onNavigate}
         onStatusChange={setRemoteSessionsStatus}
       />
+      <CodePRSidebarSection onNavigate={props.onNavigate} />
       <Show when={tasks().length > 0 || isFiltered()}>
         <div class="code-filter-bar" data-testid="code-filter-bar">
           <div class="code-filter-search">

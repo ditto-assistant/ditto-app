@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bot,
   Check,
   ChevronDown,
   Keyboard,
@@ -56,6 +57,10 @@ import {
   setInterfaceMotionEnabled,
 } from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
+import {
+  pixelCompanionEnabled,
+  setPixelCompanionEnabled,
+} from "@/lib/pixelCompanionPreference"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 
@@ -910,6 +915,29 @@ const PreferencesTabContent: Component<{
               onChange={(radius) => setAppearance({ radius })}
               ariaLabel={t(msg("Corner radius"))}
             />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("Show Pixel"))}
+            description={t(
+              msg(
+                "Show Ditto's animated companion above the message box. Saved on this device."
+              )
+            )}
+            icon={Bot}
+          >
+            <button
+              type="button"
+              role="switch"
+              class="studio-motion-switch"
+              data-testid="pixel-companion-setting"
+              aria-label={t(msg("Show Pixel"))}
+              aria-checked={pixelCompanionEnabled() ? "true" : "false"}
+              onClick={() =>
+                setPixelCompanionEnabled(!pixelCompanionEnabled(), "settings")
+              }
+            >
+              <span />
+            </button>
           </SettingsSection>
         </SettingsGroup>
 

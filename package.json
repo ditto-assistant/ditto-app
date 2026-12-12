@@ -342,6 +342,7 @@
     "node": "^22.23.4 || ^24.22.1 || ^26.12.1"
   },
   "patchedDependencies": {
+    "app-builder-lib@26.8.1": "patches/app-builder-lib@26.8.1.patch",
     "@ricky0123/vad-web@0.0.30": "patches/@ricky0123%2Fvad-web@0.0.30.patch",
     "lucide-solid@0.564.0": "patches/lucide-solid@0.564.0.patch",
     "@kobalte/core@2.0.0-alpha.4": "patches/@kobalte%2Fcore@2.0.0-alpha.4.patch",

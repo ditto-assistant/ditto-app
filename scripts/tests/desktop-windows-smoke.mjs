@@ -153,14 +153,16 @@ try {
   mkdirSync(updaterDir, { recursive: true })
   const extractedUpdater = join(updaterDir, "updater.cjs")
   const extractedConfig = join(updaterDir, "update-config.yml")
+  // asar splits the filename on path.sep. A forward-slash path stays one
+  // segment on Windows, so extract-file would miss the file that list found.
+  const updaterInAsar = join("desktop", "runtime", "updater.cjs")
+  const updaterConfigInAsar = join("desktop", "runtime", "update-config.yml")
+  run(process.execPath, [asarBin, "extract-file", asarPath, updaterInAsar], {
+    cwd: updaterDir,
+  })
   run(
     process.execPath,
-    [asarBin, "extract-file", asarPath, "desktop/runtime/updater.cjs"],
-    { cwd: updaterDir }
-  )
-  run(
-    process.execPath,
-    [asarBin, "extract-file", asarPath, "desktop/runtime/update-config.yml"],
+    [asarBin, "extract-file", asarPath, updaterConfigInAsar],
     { cwd: updaterDir }
   )
   assert.ok(existsSync(extractedUpdater), "Extracted packaged updater.cjs")

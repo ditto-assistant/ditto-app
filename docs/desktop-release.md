@@ -137,6 +137,11 @@ app bundle (main app, helper, and every sidecar) with
 The Fast Gate runs `bun run test:desktop-release` when a PR changes the Desktop
 release workflows, packaging, release tests, root package manifest, or lockfile.
 
+For a dry run, set `verify_only=true`. This uses a separate queue and keeps
+the verified artifacts in Actions. It skips draft creation, Windows attachment
+and publisher dispatch. For an unsigned check, also set `signed=false` and
+keep `prerelease=true`.
+
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true. Stable and prerelease builds share a queue because they can target the
    same draft tag. GitHub can hold up to 100 pending dispatches per group and

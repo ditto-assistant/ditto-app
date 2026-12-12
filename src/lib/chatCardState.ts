@@ -16,6 +16,7 @@ import { featuresQueryKey } from "@/hooks/useFeatures"
 import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import { clearGenUIDraft } from "@/lib/genUIDrafts"
+import type { ChatCardStatusRead } from "@/api/recipes"
 import type { Memory } from "@/types/memory"
 
 const composioProposalCacheKey = (uid: string, proposalId: string) =>
@@ -407,7 +408,24 @@ function patchCardStateIntoQueryCaches(
       // recipe_proposal, recipe_update_proposal, recipe_run_proposal,
       // feedback_followup_proposal, workflow-authoring:* and other chat cards.
       recordHydratedCard(uid, state)
-      queryClient.setQueryData(["chat-card-status", uid, state.cardId], {
+      const key = ["chat-card-status", uid, state.cardId]
+      // A history refresh repeats the applied decision without its run IDs.
+      // Keep the authorized status GET's receipt only for this same save.
+      const previous =
+        state.cardId.startsWith("workflow-authoring:") &&
+        state.status === "applied" &&
+        state.recipeId &&
+        (!state.decidedByUid || state.decidedByUid === uid)
+          ? queryClient.getQueryData<ChatCardStatusRead>(key)
+          : undefined
+      queryClient.setQueryData(key, {
+        ...(previous?.status === "applied" &&
+        previous.recipeId === state.recipeId
+          ? {
+              lastRunId: previous.lastRunId,
+              overlappingRunIds: previous.overlappingRunIds,
+            }
+          : {}),
         status: state.status,
         recipeId: state.recipeId ?? "",
         automationId: state.automationId ?? "",

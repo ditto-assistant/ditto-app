@@ -1057,8 +1057,11 @@ class BrowserCompanionBridge {
     const manifestPath = this.getNativeManifestPath();
     let registeredManifestPath = manifestPath;
     try {
+      // Registration stores fs.promises.realpath, which is the native call.
+      // The JavaScript realpath keeps Windows 8.3 short names, so a profile
+      // under RUNNER~1 would never match the long path written to HKCU.
       registeredManifestPath = path.join(
-        fs.realpathSync(this.runtime.getProfileDir()),
+        fs.realpathSync.native(this.runtime.getProfileDir()),
         NATIVE_HOSTS_DIRNAME,
         NATIVE_MANIFEST_FILENAME,
       );

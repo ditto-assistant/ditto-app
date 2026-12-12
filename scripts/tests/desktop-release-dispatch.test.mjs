@@ -149,3 +149,68 @@ exit 2
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("packaged consent probe repeats only a confirmed flag reset, once", async (t) => {
+  const { probeWithoutConsent } = await import("./desktop-release-consent.mjs")
+  t.after(() => delete globalThis.window)
+  for (const scenario of ["reset", "persistent", "wrong-code", "allowed"]) {
+    let attempts = 0
+    let available = false
+    const status = () => ({
+      ok: true,
+      value: { available, computer: { enabled: false, running: false } },
+    })
+    const deny = () => ({
+      ok: false,
+      code: available ? "computer-disabled" : "unavailable",
+    })
+    const computerLive = {
+      onEvent: () => () => {},
+      setAvailable(value) {
+        if (value) attempts++
+        available = value
+        return status()
+      },
+      status,
+      computerSessionStart() {
+        if (available && (attempts === 1 || scenario === "persistent")) {
+          if (scenario === "wrong-code")
+            return { ok: false, code: "unavailable" }
+          available = false
+          if (scenario === "allowed") return { ok: true, value: true }
+        }
+        return deny()
+      },
+      captureScreen: deny,
+      frontmost: deny,
+      runComputerTool: deny,
+      revoke: status,
+      liveToggle: deny,
+    }
+    globalThis.window = { dittoDesktop: { computerLive } }
+    const result = await probeWithoutConsent()
+    assert.equal(attempts, ["reset", "persistent"].includes(scenario) ? 2 : 1)
+    assert.equal(
+      Object.values(result.denied).every(
+        (reply) => !reply.ok && reply.code === "computer-disabled"
+      ),
+      scenario === "reset"
+    )
+  }
+})
+
+test("verification-only builds guard every release write", async () => {
+  const { parse } = await import("yaml")
+  const { jobs } = parse(
+    readFileSync(".github/workflows/desktop-release.yml", "utf8")
+  )
+  const draft = jobs.build.steps.find((step) =>
+    step.name?.startsWith("Create draft release")
+  )
+  for (const target of [
+    draft,
+    jobs["attach-windows-release"],
+    jobs.dispatch_publisher,
+  ])
+    assert.match(target.if, /!inputs\.verify_only/)
+})
