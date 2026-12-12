@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See connection status update promptly",
+          "description": "When Google Messages connects on Ditto Desktop, the pairing screen now clears and the app refreshes its connection status, making it easier to tell when your conversations are ready."
+        }
+      ]
+    }
+  ]
+}
