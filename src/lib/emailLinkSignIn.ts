@@ -1,3 +1,4 @@
+import { createChromeEmailReturnURL } from "@/lib/chromeEmailLink"
 import { Capacitor } from "@capacitor/core"
 import {
   type ActionCodeSettings,
@@ -176,7 +177,10 @@ function isAppPath(path: string): boolean {
 export function emailLinkActionCodeSettings(
   returnTo?: string
 ): ActionCodeSettings {
-  const url = new URL("/login", window.location.origin)
+  const url =
+    import.meta.env.MODE === "chrome-extension"
+      ? createChromeEmailReturnURL()
+      : new URL("/login", window.location.origin)
   if (returnTo && isAppPath(returnTo)) {
     url.searchParams.set("redirect", returnTo)
   }

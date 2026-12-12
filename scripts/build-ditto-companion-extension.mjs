@@ -19,6 +19,7 @@ import {
 } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { parseArgs } from "node:util"
 import { deflateRawSync } from "node:zlib"
 
 const EXTENSION_DIR = resolve("extensions/ditto-companion")
@@ -301,22 +302,129 @@ export function validateExtensionSourceInvariants(entries) {
   }
 }
 
+const RENDERER_PAGE = "extensions/ditto-companion/renderer.html"
+const RENDERER_PUBLIC_METADATA = new Set([
+  "_headers",
+  "_redirects",
+  "robots.txt",
+  "chrome-email-sign-in.html",
+  "push-sw.js",
+  "update-sw.js",
+  "sw.js",
+  "manifest.webmanifest",
+  "manifest-dark.webmanifest",
+])
+const RENDERER_CONNECT_ORIGINS = [
+  "https://api.heyditto.ai",
+  "wss://api.heyditto.ai",
+  "https://identitytoolkit.googleapis.com",
+  "https://securetoken.googleapis.com",
+  "https://firebaseinstallations.googleapis.com",
+]
+
+function collectRendererFiles(rendererDir) {
+  const files = collectExtensionFiles(rendererDir).filter(
+    ({ name }) => !RENDERER_PUBLIC_METADATA.has(name)
+  )
+  if (!files.some(({ name }) => name === RENDERER_PAGE)) {
+    throw new Error(
+      "Build the Chrome extension renderer with Vite before packaging."
+    )
+  }
+  if (!files.some(({ name }) => /^assets\/main-.+\.js$/.test(name))) {
+    throw new Error(
+      "The bundled HeyDitto renderer is missing its JavaScript entry."
+    )
+  }
+  return files
+}
+
+function packageFiles(extensionDir, manifest, rendererDir) {
+  const extensionFiles = collectExtensionFiles(extensionDir).filter(
+    ({ name }) =>
+      name !== "renderer.html" &&
+      (rendererDir || name !== "chrome-email-return.js")
+  )
+  validateExtensionSourceInvariants(extensionFiles)
+  if (!rendererDir) {
+    return extensionFiles.map((entry) =>
+      entry.name === "manifest.json"
+        ? {
+            ...entry,
+            data: Buffer.from(JSON.stringify(manifest, null, 2) + "\n"),
+          }
+        : entry
+    )
+  }
+
+  // These host permissions apply only to the packaged app's known backend and
+  // Firebase endpoints. Chrome still blocks all remote scripts in the ZIP.
+  const packagedManifest = {
+    ...manifest,
+    host_permissions: [
+      EXPECTED_HOST_PERMISSION,
+      ...RENDERER_CONNECT_ORIGINS.filter((origin) =>
+        origin.startsWith("https://")
+      ).map((origin) => `${origin}/*`),
+    ],
+    content_scripts: [
+      {
+        matches: ["https://app.heyditto.ai/chrome-email-sign-in.html*"],
+        js: ["chrome-email-return.js"],
+        run_at: "document_end",
+      },
+    ],
+    content_security_policy: {
+      extension_pages: `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; frame-src 'self'; connect-src 'self' ${RENDERER_CONNECT_ORIGINS.join(" ")}`,
+    },
+  }
+  const files = new Map(
+    collectRendererFiles(rendererDir).map((entry) => [entry.name, entry])
+  )
+  for (const entry of extensionFiles) {
+    if (files.has(entry.name)) {
+      throw new Error(
+        `Bundled app conflicts with extension asset: ${entry.name}`
+      )
+    }
+    let data = entry.data
+    if (entry.name === "manifest.json") {
+      data = Buffer.from(JSON.stringify(packagedManifest, null, 2) + "\n")
+    } else if (entry.name === "sidepanel.html") {
+      const html = data.toString("utf8")
+      const remoteApp =
+        'src="https://app.heyditto.ai/?surface=chrome-sidepanel"'
+      if (!html.includes(remoteApp)) {
+        throw new Error(
+          "Expected the side panel to have a single Ditto app frame."
+        )
+      }
+      data = Buffer.from(html.replace(remoteApp, `src="/${RENDERER_PAGE}"`))
+    }
+    files.set(entry.name, { name: entry.name, data })
+  }
+  return [...files.values()]
+}
+
 export function packageCompanionExtension({
   extensionDir = EXTENSION_DIR,
   outDir = resolve("dist"),
   verify = false,
+  rendererDir,
+  version,
 } = {}) {
   const manifestPath = join(extensionDir, "manifest.json")
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+  if (version !== undefined) manifest.version = version
   validateCompanionManifest(manifest, extensionDir)
-
-  const entries = collectExtensionFiles(extensionDir)
-  validateExtensionSourceInvariants(entries)
+  const entries = packageFiles(extensionDir, manifest, rendererDir)
   const zip1 = buildDeterministicZip(entries)
   const sha1 = createHash("sha256").update(zip1).digest("hex")
 
   if (verify) {
-    const zip2 = buildDeterministicZip(collectExtensionFiles(extensionDir))
+    const zip2 = buildDeterministicZip(
+      packageFiles(extensionDir, manifest, rendererDir)
+    )
     const sha2 = createHash("sha256").update(zip2).digest("hex")
     if (sha1 !== sha2 || !zip1.equals(zip2)) {
       throw new Error(`Reproducibility check failed: ${sha1} !== ${sha2}`)
@@ -346,21 +454,29 @@ const isEntrypoint =
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 
 if (isEntrypoint) {
-  const args = process.argv.slice(2)
-  const verify = args.includes("--verify")
-  const outIdx = args.indexOf("--out-dir")
-  const outDir =
-    outIdx >= 0 && args[outIdx + 1]
-      ? resolve(args[outIdx + 1])
-      : resolve("dist")
-
-  const result = packageCompanionExtension({ outDir, verify })
+  const { values } = parseArgs({
+    options: {
+      verify: { type: "boolean" },
+      "out-dir": { type: "string" },
+      "renderer-dir": { type: "string" },
+      version: { type: "string" },
+    },
+  })
+  const result = packageCompanionExtension({
+    outDir: values["out-dir"] ? resolve(values["out-dir"]) : undefined,
+    rendererDir: values["renderer-dir"]
+      ? resolve(values["renderer-dir"])
+      : undefined,
+    verify: values.verify,
+    version: values.version,
+  })
   console.log(
     JSON.stringify(
       {
         ok: true,
         ...result,
-        reproducible: verify,
+        reproducible: Boolean(values.verify),
+        bundledRenderer: Boolean(values["renderer-dir"]),
       },
       null,
       2

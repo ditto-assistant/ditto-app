@@ -1,8 +1,4 @@
-import {
-  FULL_APP_URL,
-  SIDEPANEL_APP_URL,
-  createDefaultCompanionState,
-} from "./protocol.js"
+import { FULL_APP_URL, createDefaultCompanionState } from "./protocol.js"
 
 // Security invariant: sidepanel.js NEVER registers a window "message" listener
 // from the embedded https://app.heyditto.ai iframe. Web origins have zero access
@@ -182,7 +178,7 @@ btnReconnect.addEventListener("click", () => {
 })
 
 btnReload.addEventListener("click", () => {
-  chatFrame.src = SIDEPANEL_APP_URL
+  chatFrame.src = chatFrame.getAttribute("src")
 })
 
 btnOpenTab.addEventListener("click", () => {

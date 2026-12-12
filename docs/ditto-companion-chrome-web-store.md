@@ -95,3 +95,29 @@ HeyDitto uses three Chrome APIs and has access to one website.
    - Set `PUBLISHED_COMPANION_EXTENSION_ID` in `desktop/runtime/src/browser-companion-bridge.cjs` to the 32-character CWS ID in a small follow-up PR.
    - In the same follow-up PR, tighten `Content-Security-Policy: frame-ancestors 'self' chrome-extension:` in `firebase.json`, `firebase.v2.json`, and `public/_headers` to `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>` (keep `X-Frame-Options` absent so Chrome does not block the side-panel iframe).
    - Until that PR merges, developers and QA can configure a local unpacked extension ID via the `DITTO_COMPANION_EXTENSION_ID` environment variable or the **Developer / unpacked extension ID** field inside **Settings › On this computer › Local browser**.
+
+## Automated releases
+
+The `Release HeyDitto for Chrome` workflow compiles the Ditto renderer from the
+published ditto-app tag and adds the generated HTML, JavaScript, styles, and
+assets to the extension ZIP. The packaged side panel loads that local renderer.
+The renderer uses the live Ditto APIs. The email link opens the hosted return
+page, whose bundled Chrome content script can deliver the one-time link only to
+the panel in the profile and window that requested it.
+
+The workflow packages the app release version and verifies the ZIP before the
+publisher job gets a short-lived Google access token. The GitHub
+`chrome-web-store` environment supplies `CHROME_WEB_STORE_PUBLISHER_ID`,
+`CHROME_WEB_STORE_WORKLOAD_IDENTITY_PROVIDER`, and
+`CHROME_WEB_STORE_SERVICE_ACCOUNT`. The workload identity must be scoped to
+`ditto-assistant/ditto-app`, its `main` branch, the release workflow, and that
+environment. Add the dedicated account in the Chrome Web Store publisher
+settings after reviewing its publisher-wide access. No service-account key is
+required.
+
+Submit the initial packaged version as Unlisted in the dashboard. Chrome
+requires one manual publication after setting or changing visibility. Enable the
+`CHROME_WEB_STORE_AUTOMATION_ENABLED` repository variable after the initial release
+and after validating a dry run against a stable app tag. Later app releases
+invoke the workflow automatically and go through Google's normal review at the
+item's existing visibility.

@@ -999,11 +999,11 @@ class BrowserCompanionBridge {
       ];
       writeFileAtomic(launcherPath, `${lines.join("\r\n")}\r\n`, 0o700);
     } else {
-      const envPrefix = this.isElectron ? "ELECTRON_RUN_AS_NODE=1 " : "";
       const launcherContent = [
         "#!/bin/sh",
+        ...(this.isElectron ? ["export ELECTRON_RUN_AS_NODE=1"] : []),
         `export DITTO_COMPANION_CONFIG=${shellQuoteSingle(hostConfigPath)}`,
-        `exec ${envPrefix}${shellQuoteSingle(this.execPath)} ${shellQuoteSingle(hostScriptDest)} "$@"`,
+        `exec ${shellQuoteSingle(this.execPath)} ${shellQuoteSingle(hostScriptDest)} "$@"`,
         "",
       ].join("\n");
       writeFileAtomic(launcherPath, launcherContent, 0o700);

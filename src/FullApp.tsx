@@ -1,4 +1,8 @@
-import { createRouter, type RouteSectionProps } from "@solidjs/router"
+import {
+  createRouter,
+  hashHistory,
+  type RouteSectionProps,
+} from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
@@ -307,6 +311,9 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 }
 
 const FullAppRouter = createRouter({
+  ...(import.meta.env.MODE === "chrome-extension"
+    ? { history: hashHistory() }
+    : {}),
   routes: [
     {
       path: "/",

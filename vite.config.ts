@@ -227,7 +227,7 @@ export default defineConfig(({ mode }) => ({
       ? []
       : [
           VitePWA({
-            disable: mode === "capacitor",
+            disable: mode === "capacitor" || mode === "chrome-extension",
             // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
             // register client reloads the page itself the moment a new worker
             // activates (`activated` with `event.isUpdate`), and never calls
@@ -598,7 +598,12 @@ export default defineConfig(({ mode }) => ({
     cssMinify: "esbuild",
     rolldownOptions: {
       input: {
-        main: resolve(__dirname, "index.html"),
+        main: resolve(
+          __dirname,
+          mode === "chrome-extension"
+            ? "extensions/ditto-companion/renderer.html"
+            : "index.html"
+        ),
       },
       output: {
         chunkFileNames: (chunk) =>

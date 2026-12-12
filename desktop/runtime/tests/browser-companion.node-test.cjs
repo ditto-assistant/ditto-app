@@ -182,7 +182,7 @@ test("BrowserCompanionBridge registers profile-scoped manifest with exact allowe
     localPolicy: policy,
     userDataDir,
     execPath: process.execPath,
-    isElectron: false,
+    isElectron: true,
     publishedExtensionId: "",
     envExtensionId: "",
   });
@@ -218,6 +218,19 @@ test("BrowserCompanionBridge registers profile-scoped manifest with exact allowe
   if (process.platform !== "win32") {
     assert.equal(fs.statSync(manifestPath).mode & 0o777, 0o600);
     assert.equal(fs.statSync(manifest.path).mode & 0o777, 0o700);
+    const nativeHost = spawn(manifest.path, [manifest.allowed_origins[0]], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    t.after(() => {
+      if (nativeHost.exitCode === null) nativeHost.kill("SIGTERM");
+    });
+    const messages = [];
+    const reader = new NativeMessageFrameReader({ onMessage: (message) => messages.push(message) });
+    nativeHost.stdout.on("data", (chunk) => reader.push(chunk));
+    const snapshot = await waitForMessage(messages, (message) => message.type === "state.snapshot");
+    assert.equal(snapshot.state.desktopOnline, true);
+    nativeHost.stdin.end();
+    await once(nativeHost, "exit");
   }
 
   // Verify extension detection uses P4c importer seam.

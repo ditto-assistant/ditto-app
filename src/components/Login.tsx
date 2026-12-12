@@ -92,6 +92,7 @@ import {
   SiMicrosoft,
   SiTwitter,
 } from "@/lib/brand-icons"
+import { listenForChromeEmailLink } from "@/lib/chromeEmailLink"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import {
@@ -1454,8 +1455,7 @@ const LoginForm = (props: LoginFormProps) => {
    * this device keeps its session: the link signs in to a new account slot,
    * as "Add account" would.
    */
-  const finishEmailLink = async (address: string) => {
-    const href = emailLinkHref()
+  const finishEmailLink = async (address: string, href = emailLinkHref()) => {
     if (!href) return
     setIsCompletingEmailLink(true)
     // Set when the link signs in to a new slot, so a failed link can hand the
@@ -1578,6 +1578,18 @@ const LoginForm = (props: LoginFormProps) => {
       }
     })()
   })
+
+  if (import.meta.env.MODE === "chrome-extension") {
+    onCleanup(
+      listenForChromeEmailLink((href) => {
+        const pending = readPendingEmailLink()
+        if (!pending || !isEmailSignInLink(getActiveAuth(), href)) return false
+        setEmailLinkHref(href)
+        void finishEmailLink(pending.email, href)
+        return true
+      })
+    )
+  }
 
   // When another Ditto account is already signed in on this device the user
   // is adding one, so Google must show its account chooser instead of silently

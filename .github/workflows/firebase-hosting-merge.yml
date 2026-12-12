@@ -67,6 +67,7 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
+      new_version: ${{ steps.new_release.outputs.version }}
     steps:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -172,6 +173,16 @@ jobs:
           git fetch origin --prune --prune-tags --force --quiet
           bun scripts/release/resolve-version.ts
 
+      - name: Identify the new release at this commit
+        id: new_release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag_sha=$(git rev-list -n 1 "refs/tags/v$VERSION" 2>/dev/null || true)
+          if [ "$tag_sha" = "$GITHUB_SHA" ]; then
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+
   desktop_release:
     # GITHUB_TOKEN-created tags do not trigger another workflow. Dispatch only
     # when this exact main commit received a published semantic release.
@@ -221,6 +232,19 @@ jobs:
           [ "$release_tag" = "v$VERSION" ] || { echo "No published stable release for v$VERSION."; exit 0; }
           gh workflow run desktop-release.yml -R "$GITHUB_REPOSITORY" --ref main \
             -f ref="$GITHUB_SHA" -f signed=true -f prerelease=false -f release_version="$VERSION"
+
+  chrome_web_store_release:
+    # Tags created by semantic-release using GITHUB_TOKEN do not emit a
+    # second workflow run. This call is tied to the same successful release.
+    needs: [release, build_and_deploy]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true' && needs.release.outputs.new_version != '' }}
+    uses: ./.github/workflows/chrome-web-store-release.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      version: ${{ needs.release.outputs.new_version }}
+    secrets: inherit
 
   build_and_deploy:
     # GitHub-hosted: the build and the deploy action need only secrets, no host
