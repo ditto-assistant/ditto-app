@@ -212,7 +212,15 @@ export default function FileRowMenu(props: {
           >
             <DropdownMenuItem
               onClick={async () => {
-                const link = spaceFileLink(activeGraph().alias, props.artifact)
+                const graph = activeGraph()
+                if (
+                  graph.kgID &&
+                  (!graph.alias?.trim() || graph.alias === "main")
+                ) {
+                  toast.error(t(msg("Could not copy the link")))
+                  return
+                }
+                const link = spaceFileLink(graph.alias, props.artifact)
                 if (await copyTextToClipboard(link))
                   toast.success(
                     t(msg("Link copied. Existing access is required."))
@@ -284,6 +292,8 @@ export default function FileRowMenu(props: {
         when={
           historyId() &&
           historyId() === props.artifact.id &&
+          activeGraph().ready &&
+          activeGraph().canWrite &&
           props.artifact.kgId === activeGraph().kgID
         }
       >

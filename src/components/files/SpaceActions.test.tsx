@@ -39,6 +39,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
     data: {
       knowledgeGraphs: [
         { kgID: "kg1", alias: "team", canWrite: true, canRead: true },
+        { kgID: "kg3", alias: "", canWrite: true, canRead: true },
         { kgID: "kg2", alias: "viewer", canWrite: false, canRead: true },
         { isMain: true, alias: "", canWrite: true, canRead: true },
       ],
@@ -126,6 +127,7 @@ describe("Space Library actions", () => {
     mount("copy")
     const select = await screen.findByRole("combobox")
     expect(screen.queryByRole("option", { name: "viewer" })).toBeNull()
+    expect(screen.getAllByRole("option")).toHaveLength(2)
     await fireEvent.change(select, { target: { value: "" } })
     await click("Create copy")
     expect(await screen.findByText("Saved in Personal Space")).toBeVisible()

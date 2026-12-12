@@ -61,7 +61,10 @@ export default function SpaceFileDialog(props: {
   })
   const choices = createMemo(() =>
     (queryData(graphs)?.knowledgeGraphs ?? []).filter(
-      (g) => g.canWrite && g.canRead && (g.isMain || !!g.kgID)
+      (g) =>
+        g.canWrite &&
+        g.canRead &&
+        (g.isMain || (!!g.kgID && !!g.alias?.trim() && g.alias !== "main"))
     )
   )
   const target = () =>

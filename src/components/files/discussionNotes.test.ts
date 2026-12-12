@@ -151,6 +151,17 @@ describe("Space discussion", () => {
     for (const line of note.split("\n"))
       expect(new TextEncoder().encode(line).length).toBeLessThan(2000)
   })
+  it("budgets JSON escapes in excerpts", () => {
+    const prompt = discussionPrompt(
+      "Explain",
+      '"'.repeat(115000),
+      String.fromCharCode(1).repeat(12000),
+      false,
+      ""
+    )
+    expect(JSON.parse(prompt).document.partial).toBe(true)
+    expect(new TextEncoder().encode(prompt).length).toBeLessThan(140000)
+  })
   it("keeps data, removes scripts, and bounds context for a large map", () => {
     const prompt = discussionPrompt(
       "Which teams?",

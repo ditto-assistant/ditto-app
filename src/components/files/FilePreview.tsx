@@ -293,6 +293,9 @@ export default function FilePreview(props: {
   const { sessions } = useThreads()
   const activeGraph = useActiveGraphState()
   const activeKgID = useActiveGraphKgID()
+  createEffect(activeKgID, () => {
+    setConfirmingDelete(false)
+  })
   const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
     boolean | null
   >(null)
@@ -471,6 +474,7 @@ export default function FilePreview(props: {
   const openDiscussion = () => {
     setActionsOpen(false)
     setShareOpen(false)
+    setDomainsOpen(false)
     setDiscussionKey(discussionScope())
   }
   createEffect(discussionScope, (key) => {
@@ -2739,7 +2743,7 @@ export default function FilePreview(props: {
               )}
             </Show>
           </div>
-          <Show when={editable()}>
+          <Show when={editable() && activeKgID() !== undefined}>
             <div class="preview-drawer-group" role="none">
               <DrawerAction
                 icon="trash"
@@ -3110,7 +3114,7 @@ export default function FilePreview(props: {
         }}
       />
 
-      <Show when={confirmingDelete()}>
+      <Show when={confirmingDelete() && activeKgID() !== undefined}>
         <Dialog
           open={confirmingDelete()}
           onOpenChange={(open) => {

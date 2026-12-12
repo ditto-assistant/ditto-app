@@ -1447,11 +1447,13 @@ export function useDeleteAgentArtifact() {
           : t(msg("Artifact deleted"))
       )
     },
-    onError: (error) => {
+    onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
       toast.error(
         hasErrorStatus(error, 409)
-          ? t(msg("The file changed. Reopen it before moving it to Trash."))
+          ? input.retention
+            ? t(msg("The file changed. Reopen it before moving it to Trash."))
+            : t(msg("The file changed. Reopen it before deleting it."))
           : t(msg("Failed to delete artifact"))
       )
     },

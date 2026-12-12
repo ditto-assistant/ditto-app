@@ -149,15 +149,19 @@ export function discussionPrompt(
             /application\/json/i.test(attributes) ? block : ""
         )
       : source
-  const encoder = new TextEncoder()
+  // Count JSON escapes as well as UTF-8 bytes. Iterate whole code points so
+  // the last character in a partial excerpt is never split.
   const excerpt = (text: string, limit: number) => {
-    const bytes = encoder.encode(text.slice(0, limit + 1))
-    return {
-      text: new TextDecoder().decode(bytes.subarray(0, limit), {
-        stream: true,
-      }),
-      partial: bytes.length > limit || text.length > limit,
+    let end = 0
+    for (const char of text) {
+      const code = char.codePointAt(0)!
+      if (code < 32 || (code >= 0xd800 && code <= 0xdfff)) limit -= 6
+      else if (code === 34 || code === 92) limit -= 2
+      else limit -= code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4
+      if (limit < 0) break
+      end += char.length
     }
+    return { text: text.slice(0, end), partial: end < text.length }
   }
   const budget = Math.floor(115_000 / (references.length + 1))
   return JSON.stringify({
