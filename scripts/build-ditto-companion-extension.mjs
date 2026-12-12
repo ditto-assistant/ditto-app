@@ -464,9 +464,7 @@ if (isEntrypoint) {
   })
   const result = packageCompanionExtension({
     outDir: values["out-dir"] ? resolve(values["out-dir"]) : undefined,
-    rendererDir: values["renderer-dir"]
-      ? resolve(values["renderer-dir"])
-      : undefined,
+    rendererDir: resolve(values["renderer-dir"] ?? "build/chrome-renderer"),
     verify: values.verify,
     version: values.version,
   })
@@ -476,7 +474,7 @@ if (isEntrypoint) {
         ok: true,
         ...result,
         reproducible: Boolean(values.verify),
-        bundledRenderer: Boolean(values["renderer-dir"]),
+        bundledRenderer: true,
       },
       null,
       2

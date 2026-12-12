@@ -2,7 +2,7 @@
 
 Epic: `DITTO-3253` · Issue: `DITTO-3260` (P4d)  
 Extension source: `extensions/ditto-companion/`  
-Reproducible packager: `node scripts/build-ditto-companion-extension.mjs --verify`
+Reproducible packager: build the Chrome renderer, then run `node scripts/build-ditto-companion-extension.mjs --verify`
 
 > **Status: Ready for owner review — NOT published.** Publishing requires Omni Aura's Chrome Web Store developer account and Peyton's approval.
 
@@ -79,8 +79,9 @@ HeyDitto uses three Chrome APIs and has access to one website.
 ## 5. Activation Steps for Peyton (Chrome Web Store Publication)
 
 1. **Build or download the reproducible archive:**
-   - Download the `ditto-companion-extension` artifact from the `Package Ditto Companion Extension` GitHub Actions workflow on `main`, **or** run locally:
+   - Download the `heyditto-chrome-extension` artifact from the `Package HeyDitto Chrome Extension` GitHub Actions workflow on `main`, **or** run locally:
      ```bash
+     bun x vite build --mode chrome-extension --outDir build/chrome-renderer
      node scripts/build-ditto-companion-extension.mjs --verify
      ```
    - Verify the SHA-256 matches `dist/ditto-companion-0.1.3.zip.sha256`.
