@@ -188,7 +188,10 @@ import {
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
-import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  isWorkflowAuthoringFailureMarker,
+  workflowAuthoringMarker,
+} from "@/lib/workflowAuthoringEvent"
 import {
   consumeChatThreadRequest,
   deferQuestionJump,
@@ -276,6 +279,7 @@ import {
 } from "./chat-message/historyImportChat"
 import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
+import WorkflowAuthoringRetryNotice from "@/components/chat-message/WorkflowAuthoringRetryNotice"
 import ChatMessage, {
   type AssistantFrame,
   AssistantFrameContext,
@@ -3845,6 +3849,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
+      </Show>
+      <Show
+        when={
+          isWorkflowAuthoringFailureMarker(workflowAuthoring()) && !isPending()
+        }
+      >
+        <WorkflowAuthoringRetryNotice marker={workflowAuthoring()!} />
       </Show>
     </>
   )
