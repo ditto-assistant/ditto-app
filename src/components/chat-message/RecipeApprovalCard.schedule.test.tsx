@@ -4,12 +4,14 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   createAutomation: vi.fn(),
   recordDecision: vi.fn(),
   recipes: undefined as Array<{ id: string; name: string }> | undefined,
+  recipeError: null as Error | null,
   automations: undefined as
     | Array<{
         id: string
@@ -28,6 +30,17 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: (id: () => string | undefined) => ({
+    isSuccess: false,
+    isFetching: false,
+    get isError() {
+      return !!id() && mocks.recipeError !== null
+    },
+    get error() {
+      return id() ? mocks.recipeError : null
+    },
+    data: undefined,
+  }),
   useRecipesList: () => ({
     isSuccess: true,
     get data() {
@@ -125,6 +138,7 @@ describe("RecipeApprovalCard scheduling", () => {
     mocks.createRecipe.mockReset()
     mocks.createAutomation.mockReset()
     mocks.recordDecision.mockReset()
+    mocks.recipeError = null
     __resetSupersededProposals()
   })
 
@@ -426,9 +440,19 @@ describe("RecipeApprovalCard scheduling", () => {
     view.unmount()
 
     mocks.recipes = []
-    render(
+    mocks.recipeError = null
+    const pendingVerify = render(
       withQuery(() => (
         <RecipeApprovalCard proposal={applied} idempotencyKey="call-12" />
+      ))
+    )
+    expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
+    pendingVerify.unmount()
+
+    mocks.recipeError = new DittoHTTPError(404, "Workflow not found")
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={applied} idempotencyKey="call-12b" />
       ))
     )
     expect(
@@ -436,6 +460,7 @@ describe("RecipeApprovalCard scheduling", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Run now|Open/ })).toBeNull()
     mocks.recipes = undefined
+    mocks.recipeError = null
     mocks.automations = undefined
   })
 

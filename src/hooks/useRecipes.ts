@@ -42,6 +42,7 @@ import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
 import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -346,6 +347,7 @@ export function useDecideWorkflowAuthoring() {
     }
     queryClient.setQueryData(queryKey, decision)
     if (decision.status === "applied") {
+      if (decision.recipeId) clearRecipeDeleted(uid, decision.recipeId)
       void queryClient.invalidateQueries({ queryKey: ["recipes"] })
       void queryClient.invalidateQueries({ queryKey: ["automations"] })
       if (decision.recipeId)
@@ -382,28 +384,33 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
       if (!spec.source?.sessionId && !graph.ready) {
         throw new Error(t(msg("This space is still loading. Try again.")))
       }
-      return unwrap(
+      const uid = user()!.uid
+      const created = unwrap(
         await createRecipe(
-          user()!.uid,
+          uid,
           spec,
           graph.kgID ? { kgId: graph.kgID } : undefined
         )
       )
+      clearRecipeDeleted(uid, created.id)
+      return created
     },
     onSuccess: (r, spec) => {
+      const uid = user()?.uid
+      if (uid && (!r.userId || r.userId === uid)) {
+        // Seed the single-recipe cache with the authoritative saved record so
+        // mounted cards never wait on or misread a stale list refetch.
+        queryClient.setQueryData(["recipe", r.id, uid], r)
+      } else {
+        queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
+      }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      if (spec.idempotencyKey) {
+      if (spec.idempotencyKey && uid) {
         // Replace a cached pre-create null for this proposal. Without this, the
         // same card open on another surface keeps its Apply button until the
         // by-key query happens to refetch.
-        queryClient.setQueryData(
-          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
-          r
-        )
+        queryClient.setQueryData(["recipe-by-key", spec.idempotencyKey, uid], r)
       }
-      // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
-      // match it, so the detail view keeps stale steps/edges without this.
-      queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create" })
       if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
@@ -483,8 +490,17 @@ export function useDeleteRecipe() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
-    mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
-    onSuccess: () => {
+    mutationFn: async (id) => {
+      const uid = user()!.uid
+      const res = unwrap(await deleteRecipe(uid, id))
+      // Record the authoritative deletion outside useMutation's post-yield
+      // transition so mounted WorkflowCards flip to deleted immediately even
+      // while the invalidated ["recipes"] refetch is still in flight.
+      markRecipeDeleted(uid, id)
+      return res
+    },
+    onSuccess: (_res, id) => {
+      queryClient.removeQueries({ queryKey: ["recipe", id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })

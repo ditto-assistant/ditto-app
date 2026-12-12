@@ -19,6 +19,13 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
   useRecipesList: () => ({ isSuccess: true, data: { recipes: mocks.recipes } }),
   useCreateRecipe: () => ({
     isPending: false,
