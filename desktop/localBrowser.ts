@@ -1264,7 +1264,7 @@ export function registerLocalBrowser(
                 ok: false,
                 code: "device_revoked",
                 error:
-                  "Cannot register the Ditto Companion native host while this device is being revoked.",
+                  "Cannot register the HeyDitto Companion native host while this device is being revoked.",
               }
             }
             const extId = typeof args[0] === "string" ? args[0].trim() : ""

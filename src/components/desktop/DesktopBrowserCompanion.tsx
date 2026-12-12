@@ -17,7 +17,7 @@ import type { DesktopLocalBrowserCompanionStatus } from "@/types/desktop"
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/
 
 /**
- * Ditto Companion Chrome extension status & Native Messaging host controls
+ * HeyDitto Companion Chrome extension status & Native Messaging host controls
  * inside Settings › On this computer › Local browser (P4d, DITTO-3260).
  */
 export default function DesktopBrowserCompanion() {
@@ -57,11 +57,11 @@ export default function DesktopBrowserCompanion() {
         setErrorMessage(null)
       } else if (res && !res.ok) {
         setErrorMessage(
-          res.error || t(msg("Could not read Ditto Companion status."))
+          res.error || t(msg("Could not read HeyDitto Companion status."))
         )
       }
     } catch {
-      setErrorMessage(t(msg("Could not read Ditto Companion status.")))
+      setErrorMessage(t(msg("Could not read HeyDitto Companion status.")))
     }
   }
 
@@ -84,16 +84,16 @@ export default function DesktopBrowserCompanion() {
       if (!res?.ok) {
         const msgText =
           res?.error ||
-          t(msg("Could not open the Ditto Companion Chrome Web Store page."))
+          t(msg("Could not open the HeyDitto Companion Chrome Web Store page."))
         setErrorMessage(msgText)
         toast.error(msgText)
       } else {
-        toast.success(t(msg("Opened Ditto Companion in Ditto Browser.")))
+        toast.success(t(msg("Opened HeyDitto Companion in Ditto Browser.")))
         void refresh()
       }
     } catch {
       const msgText = t(
-        msg("Could not open the Ditto Companion Chrome Web Store page.")
+        msg("Could not open the HeyDitto Companion Chrome Web Store page.")
       )
       setErrorMessage(msgText)
       toast.error(msgText)
@@ -124,15 +124,15 @@ export default function DesktopBrowserCompanion() {
       )
       if (res?.ok) {
         setStatus(res.value)
-        toast.success(t(msg("Ditto Companion native host registered.")))
+        toast.success(t(msg("HeyDitto Companion native host registered.")))
       } else {
         const msgText =
-          res?.error || t(msg("Could not register Ditto Companion host."))
+          res?.error || t(msg("Could not register HeyDitto Companion host."))
         setErrorMessage(msgText)
         toast.error(msgText)
       }
     } catch {
-      const msgText = t(msg("Could not register Ditto Companion host."))
+      const msgText = t(msg("Could not register HeyDitto Companion host."))
       setErrorMessage(msgText)
       toast.error(msgText)
     } finally {
@@ -149,15 +149,15 @@ export default function DesktopBrowserCompanion() {
       const res = await browserApi.unregisterCompanionHost()
       if (res?.ok) {
         setStatus(res.value)
-        toast.success(t(msg("Ditto Companion native host unregistered.")))
+        toast.success(t(msg("HeyDitto Companion native host unregistered.")))
       } else {
         const msgText =
-          res?.error || t(msg("Could not unregister Ditto Companion host."))
+          res?.error || t(msg("Could not unregister HeyDitto Companion host."))
         setErrorMessage(msgText)
         toast.error(msgText)
       }
     } catch {
-      const msgText = t(msg("Could not unregister Ditto Companion host."))
+      const msgText = t(msg("Could not unregister HeyDitto Companion host."))
       setErrorMessage(msgText)
       toast.error(msgText)
     } finally {
@@ -188,7 +188,7 @@ export default function DesktopBrowserCompanion() {
             <div class="flex items-center gap-2">
               <Plug class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <h3 class="text-sm font-semibold">
-                <T>Ditto Companion extension</T>
+                <T>HeyDitto Companion extension</T>
               </h3>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">

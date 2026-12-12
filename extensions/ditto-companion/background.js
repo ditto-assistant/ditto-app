@@ -43,7 +43,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "STOP" })
       await chrome.action.setBadgeBackgroundColor({ color: "#dc2626" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — STOPPED on this Mac",
+        title: "HeyDitto Companion — STOPPED on this Mac",
       })
       return
     }
@@ -51,7 +51,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "AI" })
       await chrome.action.setBadgeBackgroundColor({ color: "#0891b2" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — Agent is driving",
+        title: "HeyDitto Companion — Agent is driving",
       })
       return
     }
@@ -59,7 +59,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "YOU" })
       await chrome.action.setBadgeBackgroundColor({ color: "#d97706" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — You have control",
+        title: "HeyDitto Companion — You have control",
       })
       return
     }
@@ -67,7 +67,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "II" })
       await chrome.action.setBadgeBackgroundColor({ color: "#64748b" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — Agent paused",
+        title: "HeyDitto Companion — Agent paused",
       })
       return
     }
