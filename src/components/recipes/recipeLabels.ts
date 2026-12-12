@@ -25,7 +25,11 @@ export function stepKindLabel(kind: string): string {
       return msg("AI step")
     case "script":
       return msg("Code step")
+    // A router branches on a value already in the run; a decision asks a
+    // model and branches on its answer, so "Decision" names that one.
     case "router":
+      return msg("Branch")
+    case "decision":
       return msg("Decision")
     case "fanout":
       return msg("Parallel step")
@@ -40,7 +44,8 @@ export function stepKindLabel(kind: string): string {
 
 // The backend's proposal outline tags each step with its wire kind: "1. Draft
 // (agentic)", "Route (router): if … → …". Swap the tag for the reader's name.
-const SUMMARY_KIND = / \((agentic|script|router|fanout|subrecipe)\)(?=:|$)/
+const SUMMARY_KIND =
+  / \((agentic|script|router|fanout|subrecipe|ask|decision)\)(?=:|$)/
 
 /** "1. Draft (agentic)" → "1. Draft · AI step", or "1. Draft" without the kind. */
 export function humanizeStepSummary(

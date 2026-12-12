@@ -46,7 +46,10 @@ import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { planTierDisplayName } from "@/lib/planTierNames"
-import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import {
+  getModalReturnFocusDefault,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import {
@@ -286,9 +289,7 @@ export default function GraphSwitcher(props: {
         preferredTarget?.isConnected &&
           !preferredTarget.closest("[inert], [aria-hidden='true']")
           ? preferredTarget
-          : document.querySelector<HTMLElement>(
-              "[data-modal-return-focus-default='true']"
-            )
+          : getModalReturnFocusDefault()
       )
     )
     previouslyFocused = null

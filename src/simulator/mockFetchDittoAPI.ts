@@ -1,3 +1,5 @@
+import { agentHandoffApprovalRow } from "./agentHandoffFixture"
+import { chatOverflowApprovalRow } from "./chatOverflowFixture"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -836,10 +838,27 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] = [
         : [],
   })),
   {
+    key: "agent_direct_messaging",
+    description:
+      "Agents message other agents with message_agent; an approved handoff draws as a thread under the turn that asked for it",
+    enabled: true,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
+  {
     key: "collapse_cross_agent_messages",
     description:
       "Collapse cross-agent mention handoff replies into a preview with an inline expand control",
     enabled: false,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
+  {
+    key: "personal_pr_inbox",
+    description: "Conversational personal GitHub PR review inbox in Code mode",
+    enabled: true,
     rolloutPct: 0,
     minPlanTier: -1,
     overrides: [],
@@ -3559,6 +3578,17 @@ const handleSimulatorRequest = (
         },
       }
     }
+  }
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/tool-approvals/sim-agent-handoff-")
+  ) {
+    const approvalId = decodeURIComponent(
+      path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
+    )
+    const row =
+      agentHandoffApprovalRow(approvalId) ?? chatOverflowApprovalRow(approvalId)
+    if (row) return { handled: true, status: 200, body: row }
   }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {

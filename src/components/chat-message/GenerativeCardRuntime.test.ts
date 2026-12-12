@@ -20,6 +20,11 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => "Trusted local billing controls",
 }))
+vi.mock("./LoginSecretCard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./LoginSecretCard")>()),
+  LoginSecretCard: (props: { card: { service: string; host: string } }) =>
+    `Login card for ${props.card.service} on ${props.card.host}`,
+}))
 vi.mock("./ProviderKeyCard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./ProviderKeyCard")>()),
   ProviderKeyCard: (props: { card: { provider: { name: string } } }) =>
@@ -228,6 +233,7 @@ describe("GenerativeCardRuntime", () => {
       "ui_action",
       "discord_bot_setup",
       "provider_key_card",
+      "login_secret_card",
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",
@@ -266,6 +272,42 @@ describe("GenerativeCardRuntime", () => {
       renderGenerativeCard(value, { originToolName: "ui_action" })
     ).toBeNull()
     expect(renderGenerativeCard(value, {})).toBeNull()
+  })
+
+  it("draws the login card only for its own tool's valid result", () => {
+    const value = {
+      kind: "login_secret_card",
+      service: "Paramount+",
+      host: "paramountplus.com",
+      totp: true,
+      binding: "b1",
+    }
+    expect(
+      renderGenerativeCard(value, { originToolName: "ui_action" })
+    ).toBeNull()
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    render(() =>
+      renderGenerativeCard(value, { originToolName: "present_login_card" })
+    )
+    expect(
+      screen.getByText("Login card for Paramount+ on paramountplus.com")
+    ).toBeTruthy()
+    // Untrusted metadata is re-checked: an unbound card, markup in the name
+    // or a host that is not a plain website is not drawn.
+    for (const bad of [
+      { ...value, binding: "" },
+      { ...value, service: "<img src=x onerror=alert(1)>" },
+      { ...value, service: "x".repeat(61) },
+      { ...value, host: "https://paramountplus.com" },
+      { ...value, host: "user:pw@paramountplus.com" },
+      { ...value, host: "paramount" },
+      { ...value, host: "PARAMOUNTPLUS.COM" },
+      { ...value, site: "google.com" },
+    ]) {
+      expect(
+        renderGenerativeCard(bad, { originToolName: "present_login_card" })
+      ).toBeNull()
+    }
   })
 
   it("draws the provider key card only for its own tool's result", () => {

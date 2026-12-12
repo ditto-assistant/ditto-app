@@ -144,10 +144,15 @@ export function registerDesktopIdentity(options: {
   shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
   onAccountActivated?: (uid: string) => Promise<void> | void
   onAccountSignedOut?: (uid: string) => Promise<void> | void
+  onAccountForgotten?: (uid: string) => Promise<void> | void
   setSessionPersistenceEnabled?: (
     enabled: boolean,
     activeUid: string | null
   ) => Promise<{ enabled: boolean }> | { enabled: boolean }
+  /** Ditto-started coding sessions (sessionStart.ts), handed to the host connection. */
+  sessionStartHost?: () => unknown
+  /** Stops sessions started here when the account's services stop. */
+  stopAccountSessions?: () => void
 }): DesktopIdentityHandle {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
@@ -277,7 +282,11 @@ export function registerDesktopIdentity(options: {
       ),
       version: app.getVersion(),
       emit,
-      createDevices: (deviceOptions) => new DesktopDevices(deviceOptions),
+      createDevices: (deviceOptions) =>
+        new DesktopDevices({
+          ...deviceOptions,
+          sessionStart: options.sessionStartHost?.() ?? null,
+        }),
       createRemote: (onStatus, stateDir) => {
         const { RemoteHost } = remote()
         remoteHost = new RemoteHost(onStatus, stateDir)
@@ -303,7 +312,9 @@ export function registerDesktopIdentity(options: {
       shouldSkipInitialAccountSwitch: options.shouldSkipInitialAccountSwitch,
       onAccountActivated: options.onAccountActivated,
       onAccountSignedOut: options.onAccountSignedOut,
+      onAccountForgotten: options.onAccountForgotten,
       setSessionPersistenceEnabled: options.setSessionPersistenceEnabled,
+      stopAccountSessions: options.stopAccountSessions,
     })
     if (latestComputerUseCapabilities) {
       identity.updateComputerUseCapabilities(latestComputerUseCapabilities)

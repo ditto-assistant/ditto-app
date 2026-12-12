@@ -100,6 +100,10 @@ const notificationCopy = {
     label: msg("Agent transfers"),
     hint: msg("Someone offered you ownership of an agent."),
   },
+  feedback_status_changed: {
+    label: msg("Feedback updates"),
+    hint: msg("When the Ditto team starts on or fixes something you reported."),
+  },
   error: {
     label: msg("Errors"),
     hint: msg("Problems Ditto ran into, kept so you can look at them later."),
@@ -133,6 +137,7 @@ const notificationGroups = [
     kinds: ["graph_transfer_requested", "agent_transfer_requested"],
   },
   { title: msg("Apps"), kinds: ["connector_reconnect_required"] },
+  { title: msg("Feedback"), kinds: ["feedback_status_changed"] },
   { title: msg("Errors"), kinds: ["error"] },
 ]
 

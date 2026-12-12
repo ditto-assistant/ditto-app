@@ -1,4 +1,8 @@
-import { activeCodeRouterThreadId, activeCodeThreadId } from "@/lib/codeThreads"
+import {
+  activeCodeRouterThreadId,
+  activeCodeThreadId,
+  activePersonalPRThreadId,
+} from "@/lib/codeThreads"
 import { agentTasksView, type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
@@ -91,9 +95,12 @@ export function destinationForSurface(
 ): PrimaryDestination | null {
   switch (surface) {
     case "chat":
-      // A Ditto Code task or Ditto Router thread is a chat thread; while one
-      // is open the rail stays on Code, with the Code panel beside it.
-      return activeCodeThreadId() || activeCodeRouterThreadId()
+      // A Ditto Code task, Ditto Router thread, or personal PR conversation is
+      // a chat thread; while one is open the rail stays on Code, with the Code
+      // panel beside it.
+      return activeCodeThreadId() ||
+        activeCodeRouterThreadId() ||
+        activePersonalPRThreadId()
         ? "code"
         : "chats"
     case "new-chat":

@@ -8847,19 +8847,6 @@
     "contextDepth": 2
   },
   {
-    "id": "element-v2-v2-whats-app-conversation-avatar-v2-whats-app-conversation-avatar",
-    "label": "Whats App Conversation Avatar",
-    "group": "V2",
-    "source": "src/components/shell/WhatsAppConversationAvatar.tsx",
-    "kind": "composite",
-    "exportName": "WhatsAppConversationAvatar",
-    "line": 7,
-    "endLine": 98,
-    "route": "/",
-    "screenId": "app-menu",
-    "contextDepth": 2
-  },
-  {
     "id": "element-v2-v2-workspace-strip-v2-workspace-strip",
     "label": "Workspace Strip",
     "group": "V2",

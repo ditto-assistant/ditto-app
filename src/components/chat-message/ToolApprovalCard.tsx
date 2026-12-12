@@ -41,7 +41,11 @@ import {
   requestPasskeyApprovalProof,
 } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
-import { FLAG_LOCAL_COMPUTERS, FLAG_TWEET_CARD } from "@/api/features"
+import {
+  FLAG_AGENT_DIRECT_MESSAGING,
+  FLAG_LOCAL_COMPUTERS,
+  FLAG_TWEET_CARD,
+} from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -86,12 +90,15 @@ import {
   emailSendConfirmed,
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
+import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
 import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { agentHandoffFromApproval } from "@/lib/agentHandoff"
+import { AgentHandoffThread } from "./AgentHandoffThread"
 
 /** The held chat sends a card draws as a message, by tool name. */
 const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
@@ -236,6 +243,21 @@ const GITHUB_REVIEW_FIELDS = [
   ["commit", msg("Commit")],
   ["event", msg("Review action")],
   ["body", msg("Message")],
+] as const
+
+// A chat app's sending permission change (DITTO-3802): the server sends the
+// change in words (channelprivileges.CardFields), never the account binding
+// or state fingerprint. Labelled here so the card reads the same in chat, in
+// Settings and on the Approvals page, where no envelope carries labels.
+const CHANNEL_PRIVILEGE_TOOL = "propose_channel_privilege_change"
+const CHANNEL_PRIVILEGE_FIELDS = [
+  ["channel", msg("Chat app")],
+  ["current_permission", msg("Now")],
+  ["new_permission", msg("Change to")],
+  ["what_it_means", msg("What it means")],
+  ["recipients", msg("Allowlisted chats")],
+  ["automation_account", msg("Automation account")],
+  ["reason_given_by_ditto", msg("Ditto's reason")],
 ] as const
 
 function displayValue(value: unknown): string | null {
@@ -392,6 +414,14 @@ export const ToolApprovalCard: Component<{
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
+  // A passkey proof is being asked for: the person is still approving.
+  const [provingPasskey, setProvingPasskey] = createSignal(false)
+  // An Approve sent without a passkey proof has not landed yet: the first
+  // request has not answered (the server may still ask for a passkey added
+  // after the card loaded), a passkey retry is still out, or a failed
+  // request's row is still being re-read. Cleared only once the decision has
+  // settled, never when a request merely answers.
+  const [awaitingServerGate, setAwaitingServerGate] = createSignal(false)
   const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
@@ -459,6 +489,8 @@ export const ToolApprovalCard: Component<{
       setDecisionError("")
       setRefused(false)
       setDecidedHere(false)
+      setProvingPasskey(false)
+      setAwaitingServerGate(false)
       setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
@@ -653,11 +685,16 @@ export const ToolApprovalCard: Component<{
   const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
-  // Approve stays disabled until the server's copy replaces it.
+  // Approve stays disabled until the server's copy replaces it. A GitHub
+  // review or a sending permission change shows nothing until then: unverified
+  // values would read as the account's current and proposed settings.
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
-    if (props.proposal.spec.toolName === "personal_github_submit_review")
+    if (
+      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
+    )
       return {}
     return props.proposal.spec.arguments ?? {}
   })
@@ -675,9 +712,60 @@ export const ToolApprovalCard: Component<{
     isGitHubReview() &&
     row()?.error ===
       "This review was not sent. Check the pull request and connection, then request a new approval."
+  const githubReviewComments = createMemo(() => {
+    if (!isGitHubReview()) return []
+    const raw = args().comments
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return []
+      const item = entry as Record<string, unknown>
+      if (
+        typeof item.path !== "string" ||
+        !item.path.trim() ||
+        typeof item.line !== "number" ||
+        !Number.isSafeInteger(item.line) ||
+        item.line < 1 ||
+        typeof item.body !== "string" ||
+        !item.body.trim()
+      ) {
+        return []
+      }
+      const side =
+        item.side === "LEFT" || item.side === "RIGHT" ? item.side : "RIGHT"
+      return [{ path: item.path, line: item.line, side, body: item.body }]
+    })
+  })
+  const githubReviewUrl = createMemo(() => {
+    if (!isGitHubReview()) return null
+    const value = args()
+    if (
+      typeof value.repository !== "string" ||
+      typeof value.pullRequest !== "number" ||
+      !Number.isSafeInteger(value.pullRequest) ||
+      value.pullRequest < 1
+    ) {
+      return null
+    }
+    const parts = value.repository.split("/")
+    if (
+      parts.length !== 2 ||
+      parts.some(
+        (seg) =>
+          !seg || seg === "." || seg === ".." || !/^[A-Za-z0-9_.-]+$/.test(seg)
+      )
+    ) {
+      return null
+    }
+    return `https://github.com/${parts[0]}/${parts[1]}/pull/${value.pullRequest}`
+  })
   const githubReviewDetailsComplete = () => {
     if (!isGitHubReview()) return true
     const value = args()
+    const rawComments = value.comments
+    const commentsValid =
+      rawComments === undefined ||
+      (Array.isArray(rawComments) &&
+        rawComments.length === githubReviewComments().length)
     return (
       typeof value.actor === "string" &&
       !!value.actor.trim() &&
@@ -690,7 +778,8 @@ export const ToolApprovalCard: Component<{
       /^[0-9a-f]{40}$/.test(value.commit) &&
       typeof value.event === "string" &&
       ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(value.event) &&
-      typeof value.body === "string"
+      typeof value.body === "string" &&
+      commentsValid
     )
   }
 
@@ -700,6 +789,17 @@ export const ToolApprovalCard: Component<{
   const rows = createMemo(() => {
     if (isGitHubReview()) {
       return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
+    // The server row is authoritative once loaded; the envelope may be a
+    // lookalike (as isGitHubReview and isXWrite).
+    if (
+      (row()?.toolName ?? props.proposal.spec.toolName) ===
+      CHANNEL_PRIVILEGE_TOOL
+    ) {
+      return CHANNEL_PRIVILEGE_FIELDS.flatMap(([key, label]) => {
         const value = displayValue(args()[key])
         return value ? [{ key, label: t(label), value }] : []
       })
@@ -827,7 +927,9 @@ export const ToolApprovalCard: Component<{
   // card can cause (an allowlist; never the wire text), then from the
   // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
-    const refusal = sendEditRefusalText(t, getErrorCode(error))
+    const refusal =
+      sendEditRefusalText(t, getErrorCode(error)) ??
+      channelPrivilegeRefusalText(t, getErrorCode(error))
     if (refusal) return refusal
     switch (getErrorStatus(error)) {
       case 400:
@@ -884,7 +986,10 @@ export const ToolApprovalCard: Component<{
         setDeciding(null)
         return
       }
-      const proofRes = await requestPasskeyApprovalProof(id)
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
       if (
         generation !== decisionGeneration ||
         approvalId() !== id ||
@@ -901,6 +1006,15 @@ export const ToolApprovalCard: Component<{
     }
 
     const prePresentation = emailPresentation()
+    const gated = decision !== "reject" && !passkeyProof
+    // The gate stays closed until this decision settles below: a 428 leads to
+    // a passkey retry, and a failed request to a re-read of the row, and the
+    // thread must not open on either while the row still reads pending.
+    const releaseGate = () => {
+      if (gated && generation === decisionGeneration)
+        setAwaitingServerGate(false)
+    }
+    if (gated) setAwaitingServerGate(true)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
@@ -930,10 +1044,14 @@ export const ToolApprovalCard: Component<{
                 msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
               )
         )
+        releaseGate()
         setDeciding(null)
         return
       }
-      const proofRes = await requestPasskeyApprovalProof(id)
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
       if (
         generation !== decisionGeneration ||
         approvalId() !== id ||
@@ -943,6 +1061,7 @@ export const ToolApprovalCard: Component<{
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
         setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        releaseGate()
         setDeciding(null)
         return
       }
@@ -980,6 +1099,8 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
+      // The server answered with the decision it recorded: it has landed.
+      releaseGate()
       const downgradedFromAlways =
         decision === "always" && Boolean(passkeyProof)
       setAlwaysAllowed(decision === "always" && !passkeyProof)
@@ -1076,6 +1197,7 @@ export const ToolApprovalCard: Component<{
         setApprovedHere(true)
       }
     }
+    releaseGate()
     setDeciding(null)
   }
 
@@ -1308,6 +1430,37 @@ export const ToolApprovalCard: Component<{
     </Show>
   )
 
+  // An approved message to another agent is a conversation, not a decided
+  // permission: it draws as a thread under this turn with the agent's reply
+  // (FB-128). It opens the moment Approve is tapped, so the request is never
+  // replaced by a spinner card. Rejected, failed and undecided rows keep the
+  // approval card.
+  const agentDirectMessagingEnabled = useCachedFeature(
+    FLAG_AGENT_DIRECT_MESSAGING
+  )
+  const agentHandoff = createMemo(() => {
+    if (!agentDirectMessagingEnabled()) return null
+    // A passkey-gated approval is still asking the person while "approving"
+    // (known from the row, or a passkey the server asked for on Approve), so
+    // its thread waits for the decision to land. Until the first Approve
+    // request answers, the server may still ask for a passkey; it checks that
+    // before it claims the row, so the thread opens once the server says the
+    // row is applying (chat.card.updated, mirrored into the row) or the
+    // request answers, never on the tap alone.
+    const serverClaimed =
+      row()?.status === "applying" ||
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status === "applying"
+    const sending =
+      state() === "approving" &&
+      deciding() !== "reject" &&
+      !!row() &&
+      !row()?.requiresPasskey &&
+      !provingPasskey() &&
+      (!awaitingServerGate() || serverClaimed)
+    return agentHandoffFromApproval(row(), { sending })
+  })
+
   const chatOpenTarget = createMemo(() => {
     const pres = chatPresentation()
     const tool = row()?.toolName ?? envelopeTool()
@@ -1322,89 +1475,104 @@ export const ToolApprovalCard: Component<{
   })
 
   return (
-    <Show
-      when={isTweetSend()}
-      fallback={
-        <Show
-          when={isChatSend()}
-          fallback={
-            <Show when={isEmailSend()} fallback={genericCard()}>
-              <EmailSendApproval
-                approvalId={approvalId()}
-                state={state}
-                presentation={emailPresentation}
-                provider={() => preloadEmail()?.provider}
-                isReply={() => preloadEmail()?.isReply}
-                draft={emailDraft}
-                setDraft={setEmailDraft}
-                decisionError={decisionError}
-                refused={refused}
-                outcome={emailOutcome}
-                search={(query, signal) =>
-                  searchApprovalContacts(
-                    { source: "tool", id: approvalId() },
-                    query,
-                    signal
-                  )
-                }
-                onSend={sendEmail}
-                onDiscard={() => void decide("reject")}
-                onReload={() => void query.refetch()}
-                setStatusRef={(el) => (statusRef = el)}
-                footer={standingBar()}
-              />
-            </Show>
-          }
-        >
-          <ChatSendApproval
-            approvalId={approvalId()}
-            state={state}
-            presentation={chatPresentation}
-            provider={CHAT_SEND_TOOLS[envelopeTool()]}
-            placeholderText={envelopeText}
-            result={() => row()?.result}
-            delivery={delivery}
-            deliveryRef={deliveryRef}
-            onCopyRef={() => void copyReference()}
-            onRetryDelivery={
-              isGroupMeSend() ? () => void retryDelivery() : undefined
-            }
-            retrying={retrying}
-            checkingDelivery={() => query.isFetching}
-            draft={draft}
-            setDraft={setDraft}
-            decisionError={decisionError}
-            refused={refused}
-            onSend={sendChat}
-            onDiscard={() => void decide("reject")}
-            onReload={() => void query.refetch()}
-            setStatusRef={(el) => (statusRef = el)}
-            openTarget={chatOpenTarget}
-            footer={standingBar()}
-          />
-        </Show>
-      }
-    >
-      <TweetCard
-        cardId={approvalId()}
-        state={state}
-        presentation={tweetPresentation}
-        action={X_WRITE_TOOLS[envelopeTool()]}
-        placeholderText={envelopeText}
-        result={() => row()?.result}
-        draft={draft}
-        setDraft={setDraft}
-        decisionError={decisionError}
-        refused={refused}
-        errorRef={deliveryRef}
-        onCopyRef={() => void copyReference()}
-        onSend={sendTweet}
-        onDiscard={() => void decide("reject")}
-        onReload={() => void query.refetch()}
-        setStatusRef={(el) => (statusRef = el)}
-      />
+    <Show when={agentHandoff()} fallback={approvalCard()}>
+      {(handoff) => (
+        <AgentHandoffThread
+          handoff={handoff()}
+          id={approvalId()}
+          setStatusRef={(el) => (statusRef = el)}
+          footer={standingBar()}
+        />
+      )}
     </Show>
   )
+
+  function approvalCard() {
+    return (
+      <Show
+        when={isTweetSend()}
+        fallback={
+          <Show
+            when={isChatSend()}
+            fallback={
+              <Show when={isEmailSend()} fallback={genericCard()}>
+                <EmailSendApproval
+                  approvalId={approvalId()}
+                  state={state}
+                  presentation={emailPresentation}
+                  provider={() => preloadEmail()?.provider}
+                  isReply={() => preloadEmail()?.isReply}
+                  draft={emailDraft}
+                  setDraft={setEmailDraft}
+                  decisionError={decisionError}
+                  refused={refused}
+                  outcome={emailOutcome}
+                  search={(query, signal) =>
+                    searchApprovalContacts(
+                      { source: "tool", id: approvalId() },
+                      query,
+                      signal
+                    )
+                  }
+                  onSend={sendEmail}
+                  onDiscard={() => void decide("reject")}
+                  onReload={() => void query.refetch()}
+                  setStatusRef={(el) => (statusRef = el)}
+                  footer={standingBar()}
+                />
+              </Show>
+            }
+          >
+            <ChatSendApproval
+              approvalId={approvalId()}
+              state={state}
+              presentation={chatPresentation}
+              provider={CHAT_SEND_TOOLS[envelopeTool()]}
+              placeholderText={envelopeText}
+              result={() => row()?.result}
+              delivery={delivery}
+              deliveryRef={deliveryRef}
+              onCopyRef={() => void copyReference()}
+              onRetryDelivery={
+                isGroupMeSend() ? () => void retryDelivery() : undefined
+              }
+              retrying={retrying}
+              checkingDelivery={() => query.isFetching}
+              draft={draft}
+              setDraft={setDraft}
+              decisionError={decisionError}
+              refused={refused}
+              onSend={sendChat}
+              onDiscard={() => void decide("reject")}
+              onReload={() => void query.refetch()}
+              setStatusRef={(el) => (statusRef = el)}
+              openTarget={chatOpenTarget}
+              footer={standingBar()}
+            />
+          </Show>
+        }
+      >
+        <TweetCard
+          cardId={approvalId()}
+          state={state}
+          presentation={tweetPresentation}
+          action={X_WRITE_TOOLS[envelopeTool()]}
+          placeholderText={envelopeText}
+          result={() => row()?.result}
+          draft={draft}
+          setDraft={setDraft}
+          decisionError={decisionError}
+          refused={refused}
+          errorRef={deliveryRef}
+          onCopyRef={() => void copyReference()}
+          onSend={sendTweet}
+          onDiscard={() => void decide("reject")}
+          onReload={() => void query.refetch()}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
 
   function genericCard() {
     const decidedView = () => (
@@ -1472,6 +1640,53 @@ export const ToolApprovalCard: Component<{
               )}
             </For>
           </dl>
+        </Show>
+
+        <Show when={isGitHubReview() && githubReviewComments().length > 0}>
+          <div
+            class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+            data-testid="github-review-inline-comments"
+          >
+            <p class="font-medium text-muted-foreground">
+              {githubReviewComments().length === 1
+                ? t(msg("1 inline comment"))
+                : t(msg("{{count}} inline comments"), {
+                    count: githubReviewComments().length,
+                  })}
+            </p>
+            <ul class="space-y-1.5">
+              <For each={githubReviewComments()}>
+                {(comment) => (
+                  <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                    <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {comment.path}:{comment.line}
+                      <Show when={comment.side === "LEFT"}>{" (base)"}</Show>
+                    </div>
+                    <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {comment.body}
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
+
+        <Show
+          when={isGitHubReview() && state() === "applied" && githubReviewUrl()}
+        >
+          {(url) => (
+            <div class="mt-2">
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                <T>View pull request on GitHub</T>
+              </a>
+            </div>
+          )}
         </Show>
 
         <details
@@ -1645,6 +1860,59 @@ export const ToolApprovalCard: Component<{
                     )}
                   </For>
                 </dl>
+              </Show>
+
+              <Show
+                when={isGitHubReview() && githubReviewComments().length > 0}
+              >
+                <div
+                  class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+                  data-testid="github-review-inline-comments"
+                >
+                  <p class="font-medium text-muted-foreground">
+                    {githubReviewComments().length === 1
+                      ? t(msg("1 inline comment"))
+                      : t(msg("{{count}} inline comments"), {
+                          count: githubReviewComments().length,
+                        })}
+                  </p>
+                  <ul class="space-y-1.5">
+                    <For each={githubReviewComments()}>
+                      {(comment) => (
+                        <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                          <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {comment.path}:{comment.line}
+                            <Show when={comment.side === "LEFT"}>
+                              {" (base)"}
+                            </Show>
+                          </div>
+                          <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                            {comment.body}
+                          </p>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+
+              <Show
+                when={
+                  isGitHubReview() && state() === "applied" && githubReviewUrl()
+                }
+              >
+                {(url) => (
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      <T>View pull request on GitHub</T>
+                    </a>
+                  </p>
+                )}
               </Show>
 
               <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">

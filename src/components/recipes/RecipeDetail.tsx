@@ -22,6 +22,7 @@ import {
   sortRuns,
 } from "./runPresentation"
 import {
+  decisionOutcome,
   foundNothing,
   type InputParam,
   type Recipe,
@@ -81,6 +82,7 @@ import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
+import { RecipeWarnings } from "./RecipeWarnings"
 import {
   RecipeCanvas,
   recipeToCanvasEdges,
@@ -457,6 +459,8 @@ export const RecipeDetail: Component<{
             })
           }
         />
+        {/* What could be steered into acting without asking. */}
+        <RecipeWarnings warnings={recipe().warnings ?? []} />
 
         {/* Single aggregated status view: owner, delivery/wake, schedule, last run & waiting approvals */}
         <Show when={!isGuide()}>
@@ -582,7 +586,7 @@ export const RecipeDetail: Component<{
                     </Show>
                     <p class={cn("mt-1 line-clamp-2", helperText)}>
                       <Show
-                        when={s.kind === "agentic"}
+                        when={s.kind === "agentic" || s.kind === "decision"}
                         fallback={stepDescription(s, t)}
                       >
                         <GoalText
@@ -667,9 +671,36 @@ export const RecipeDetail: Component<{
                     >
                       <div class="min-w-0">
                         <div class="flex items-center gap-2">
+                          {/* A run whose decision step had no usable answer,
+                              or decided nothing needed doing, says which:
+                              neither is "found nothing". */}
+                          <Show when={decisionOutcome(r())}>
+                            {(outcome) => (
+                              <span
+                                class={cn(
+                                  "shrink-0 rounded px-1.5 py-0.5 text-xs",
+                                  outcome() === "unusable"
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-muted text-muted-foreground"
+                                )}
+                                data-run-decision={outcome()}
+                              >
+                                <Show
+                                  when={outcome() === "unusable"}
+                                  fallback={<T>Nothing needed doing</T>}
+                                >
+                                  <T>No usable decision</T>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
                           <Show
-                            when={foundNothing(r())}
-                            fallback={<StatusBadge status={r().status} />}
+                            when={foundNothing(r()) && !decisionOutcome(r())}
+                            fallback={
+                              <Show when={!decisionOutcome(r())}>
+                                <StatusBadge status={r().status} />
+                              </Show>
+                            }
                           >
                             <span
                               class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"

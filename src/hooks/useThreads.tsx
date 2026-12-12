@@ -68,6 +68,7 @@ import {
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
+import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -267,7 +268,10 @@ interface ThreadContextType {
   touchSession: (sessionId: string) => void
 }
 
-const ThreadContext = createContext<ThreadContextType>()
+// A null default (not undefined) so an optional read outside the provider
+// returns null instead of throwing: Solid 2 throws for a missing provider
+// only when the context has no default.
+const ThreadContext = createContext<ThreadContextType | null>(null)
 
 export function ThreadProvider(props: {
   children: JSX.Element
@@ -697,6 +701,9 @@ export function ThreadProvider(props: {
       // here. Only the resolver knows where an id came from, so a selection
       // without an origin (a link, a row, a deep link to another space's
       // chat) and one resolved in this space still say why.
+      // Either way the chat was handled here, so the socket's refusal of its
+      // topic must not add a generic notice of its own.
+      noteUnreadableThreadReported(unreadable.id)
       if (origin?.id === unreadable.id && origin.kgID !== activeKgID()) return
       notifyError(unreadable.error, t, {
         operation: t(msg("Couldn't open that chat")),
@@ -2336,6 +2343,11 @@ export function useThreads() {
   const ctx = useContext(ThreadContext)
   if (!ctx) throw new Error("useThreads must be used within ThreadProvider")
   return ctx
+}
+
+/** The thread context when one is mounted (chat cards also render outside it). */
+export function useOptionalThreads(): ThreadContextType | undefined {
+  return useContext(ThreadContext) ?? undefined
 }
 
 export function useThreadSearch(

@@ -18,7 +18,10 @@ import {
 import { useCreateSpace } from "@/hooks/useAppStore"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
-import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import {
+  getModalReturnFocusDefault,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 export interface CreateSpaceDialogProps {
@@ -104,9 +107,7 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
               target.isConnected &&
                 !target.closest("[inert], [aria-hidden='true']")
                 ? target
-                : document.querySelector<HTMLElement>(
-                    "[data-modal-return-focus-default='true']"
-                  )
+                : getModalReturnFocusDefault()
             )
           )
         }}

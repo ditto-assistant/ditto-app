@@ -64,6 +64,14 @@ const RecipeEdgeSpecSchema = z.object({
     .transform((v) => v ?? 0),
 })
 
+const RecipeSourceSchema = z.object({
+  sessionId: z.string().default(""),
+  pairIds: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
 export const RecipeWriteSpecSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
@@ -86,6 +94,8 @@ export const RecipeWriteSpecSchema = z.object({
     .array(InputParamSchema)
     .nullish()
     .transform((v) => v ?? []),
+  ownerAgentId: z.string().nullish().catch(undefined),
   owner: WorkflowOwnerSchema.nullish().catch(undefined),
   outputRouting: WorkflowOutputRoutingSchema.nullish().catch(undefined),
+  source: RecipeSourceSchema.nullish().catch(undefined),
 })

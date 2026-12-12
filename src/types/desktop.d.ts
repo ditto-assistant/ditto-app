@@ -9,6 +9,22 @@ import type {
 } from "../lib/plaidLocal"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
+export interface DittoDesktopOAuthLoopbackAPI {
+  /** Starts a one-shot 127.0.0.1 relay to apiBase's OAuth callback. */
+  start(
+    apiBase: string
+  ): Promise<{ ok: true; port: number } | { error: string; ok: false }>
+  /**
+   * Arms the relay with the flow's OAuth state; it relays only a callback
+   * carrying it. Absent on desktop builds older than the state check.
+   */
+  expect?(
+    port: number,
+    state: string
+  ): Promise<{ ok: true } | { error: string; ok: false }>
+  stop(port: number): Promise<unknown>
+}
+
 export type DittoDesktopOpenExternalResult =
   | { ok: true }
   | { error: string; ok: false }
@@ -294,6 +310,7 @@ export interface DittoDesktopAPI {
   capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI
+  sessionStart?: DittoDesktopSessionStartAPI
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
@@ -313,6 +330,11 @@ export interface DittoDesktopAPI {
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
+  /**
+   * MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md).
+   * Absent on desktop builds that predate it.
+   */
+  oauthLoopback?: DittoDesktopOAuthLoopbackAPI
   persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
   onCommand(callback: (command: DittoDesktopCommand) => void): () => void
 }
@@ -385,6 +407,104 @@ export type DesktopLegacyImportStatus =
       setAside: string[]
       lastFailure?: DesktopLegacyImportFailure
     }
+
+/** Inference routes heyditto can launch a harness on (host protocol v1.2). */
+export type DesktopSessionStartRoute = "router" | "cliproxy" | "native"
+
+/**
+ * How much a started session may do without asking: prompts surface to
+ * Ditto, edits are accepted, or every check is bypassed.
+ */
+export type DesktopSessionStartPermissionMode =
+  | "default"
+  | "acceptEdits"
+  | "bypass"
+
+/** One harness in `heyditto harnesses --json`. */
+export interface DesktopSessionStartHarness {
+  id: string
+  name: string
+  installed: boolean
+  version?: string
+  /** null: heyditto cannot tell. */
+  signedIn: boolean | null
+  /** heyditto can start it headless when Ditto asks. */
+  startable: boolean
+  inference: DesktopSessionStartRoute[]
+  models?: Partial<Record<DesktopSessionStartRoute, string[]>>
+}
+
+/** The machine inventory the bundled heyditto reports (HostInventory v1). */
+export interface DesktopSessionStartInventory {
+  version: 1
+  collectedAt: string
+  heyditto: { version: string; source: "cli" | "desktop" }
+  profile: string | null
+  defaultInference: DesktopSessionStartRoute | null
+  router: { available: boolean; endpoint?: string }
+  cliproxy: { state: string; available: boolean; models?: string[] }
+  projects: { name: string; path: string; git: boolean }[]
+  harnesses: DesktopSessionStartHarness[]
+}
+
+/** A session Ditto started on this computer. */
+export interface DesktopSessionStartSession {
+  requestId: string
+  sessionId: string | null
+  harness: string
+  harnessName: string | null
+  project: string
+  model: string | null
+  inference: DesktopSessionStartRoute | null
+  permissionMode: string
+  title: string | null
+  /** started: heyditto launched it, but Desktop can't watch or stop it. */
+  status: "running" | "stopping" | "ended" | "started"
+  startedAt: string
+  endedAt: string | null
+  stoppable: boolean
+}
+
+export interface DesktopSessionStartStatus {
+  /** This account turned it on for this computer. */
+  enabled: boolean
+  /** The most permissive mode Ditto may start sessions with here. */
+  permissionMode: DesktopSessionStartPermissionMode
+  machineName: string
+  /** The host connection is online and advertising for this computer. */
+  connected: boolean
+  cliAvailable: boolean
+  cliVersion: string | null
+  inventoryState: "off" | "loading" | "ready" | "outdated" | "unavailable"
+  inventory: DesktopSessionStartInventory | null
+  sessions: DesktopSessionStartSession[]
+}
+
+export type DesktopSessionStartReply<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DittoDesktopSessionStartAPI {
+  status(
+    uid: string
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  setEnabled(
+    uid: string,
+    enabled: boolean
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  refresh(
+    uid: string
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  setPermissionMode(
+    uid: string,
+    mode: DesktopSessionStartPermissionMode
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  stop(
+    uid: string,
+    requestId: string
+  ): Promise<DesktopSessionStartReply<{ stopped: boolean }>>
+  onEvent(callback: (event: { type: "changed" }) => void): () => void
+}
 
 export interface DittoDesktopLegacyImportAPI {
   inspect(uid: string): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
@@ -1655,6 +1775,10 @@ export interface DesktopInstagramWriteReceipt {
   readonly scheduledPostId?: string
   readonly scheduledFor?: string
   readonly cancelled?: boolean
+  /** Who publishes a scheduled post: Instagram itself, or this computer. */
+  readonly heldBy?: "instagram" | "this_computer"
+  /** Instagram ignored the schedule and published immediately. */
+  readonly publishedNow?: boolean
 }
 
 export type DesktopInstagramProposalOutcome =
@@ -1679,6 +1803,7 @@ export type DesktopInstagramScheduledPostStatus =
   | "uncertain"
   | "cancelled"
   | "missed"
+  | "scheduled_on_instagram"
 
 export interface DesktopInstagramScheduledPost {
   readonly id: string
@@ -1705,6 +1830,22 @@ export interface DesktopInstagramPickedMediaFile {
   readonly fileName: string
   readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
   readonly sizeBytes: number
+  readonly altText?: string
+  readonly artifactId?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaItem {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+  readonly name?: string
+  readonly altText?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaRequest {
+  readonly apiBaseUrl: string
+  readonly bearerToken: string
+  readonly items: readonly DesktopInstagramStageArtifactMediaItem[]
 }
 
 export interface DittoDesktopInstagramWriteAPI {
@@ -1737,6 +1878,12 @@ export interface DittoDesktopInstagramWriteAPI {
     | { ok: false; code: string; message?: string }
   >
   pickMediaFiles?(): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
+  stageArtifactMedia?(
+    request: DesktopInstagramStageArtifactMediaRequest
+  ): Promise<
     | { ok: true; files: DesktopInstagramPickedMediaFile[] }
     | { ok: false; code: string; message?: string }
   >

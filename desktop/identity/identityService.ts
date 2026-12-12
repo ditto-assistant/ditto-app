@@ -137,6 +137,11 @@ export interface IdentityDeps {
       }
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
+  /**
+   * Stops coding sessions Ditto started on this computer. They run with this
+   * account's key, so they stop with its other services, like Remote Control.
+   */
+  stopAccountSessions?(): void
   /** Optional hook invoked only when the active desktop account actually changes. */
   onAccountSwitch?: () => Promise<void> | void
   /**
@@ -149,6 +154,14 @@ export interface IdentityDeps {
   onAccountActivated?: (uid: string) => Promise<void> | void
   /** Optional hook invoked after the active account signs out. */
   onAccountSignedOut?: (uid: string) => Promise<void> | void
+  /**
+   * Optional hook invoked when any account (active or not) is signed out of
+   * this computer, after its key and link are removed. Machine-level chat
+   * connectors revoke that account's grants here. Not called by `unlink`,
+   * which removes only this computer's device link while the person stays
+   * signed in to that Ditto account here.
+   */
+  onAccountForgotten?: (uid: string) => Promise<void> | void
   /** Optional handler invoked when the renderer syncs `desktop_preserve_sessions_on_update`. */
   setSessionPersistenceEnabled?: (
     enabled: boolean,
@@ -476,6 +489,11 @@ export class DesktopIdentity {
     }
     await this.deviceKeys.wipeKeyAsync(uid)
     this.deps.vault.clear(uid)
+    try {
+      await this.deps.onAccountForgotten?.(uid)
+    } catch {
+      // The hook handles its own logging; sign-out must complete.
+    }
     return this.publish()
   }
 
@@ -502,6 +520,11 @@ export class DesktopIdentity {
     this.devices = null
     this.remote?.stop()
     this.remote = null
+    try {
+      this.deps.stopAccountSessions?.()
+    } catch {
+      // Stopping must not block sign-out or an account switch.
+    }
     await this.endpoint?.close()
     this.endpoint = null
     this.remoteTasks.clear()

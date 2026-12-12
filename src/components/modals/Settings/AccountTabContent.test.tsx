@@ -739,6 +739,32 @@ describe("AccountTabContent", () => {
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 
+  it("moves focus to the first profile field after Reset changes (DITTO-3864)", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    // The embedded editor does not steal focus when it first opens.
+    expect(screen.getByLabelText("First name")).not.toHaveFocus()
+    const description = screen.getByRole("textbox", { name: "Description" })
+    await fireEvent.input(description, { target: { value: "Something new." } })
+    const reset = screen.getByRole("button", { name: "Reset changes" })
+    reset.focus()
+    await fireEvent.click(reset)
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+        "Building useful tools."
+      )
+    )
+    // Reset disables itself and remounts the form; focus must not fall to
+    // the page body.
+    await waitFor(() =>
+      expect(screen.getByLabelText("First name")).toHaveFocus()
+    )
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
+  })
+
   it("keeps Cancel available in the standalone editor while Save waits for an edit", async () => {
     renderAccount()
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))

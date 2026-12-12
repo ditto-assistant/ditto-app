@@ -423,7 +423,7 @@ const screens: DocScreenSpec[] = [
     query: WORKFLOWS_INTERACTIVE,
     viewport: DESKTOP,
     prepare: async (page) => {
-      const composer = page.locator("textarea").last()
+      const composer = page.getByTestId("chat-composer-textarea")
       await composer.click()
       await composer.pressSequentially("@")
       await page.getByText("Run a workflow").waitFor({ timeout: 15_000 })

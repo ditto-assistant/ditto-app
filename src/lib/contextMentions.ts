@@ -127,7 +127,7 @@ export interface ComposerContextMention {
   mention: PromptContextMention
   displayToken: string
   iconUrl?: string
-  iconKind?: "github" | "google"
+  iconKind?: "github" | "google" | "x"
 }
 
 export const composerMentionDisplayToken = (label: string) =>

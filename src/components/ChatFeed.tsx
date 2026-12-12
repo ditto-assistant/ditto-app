@@ -124,11 +124,16 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeTaskBar } from "@/components/code/CodeTaskBar"
+import { PersonalPRBar } from "@/components/code/PersonalPRBar"
+import { PersonalPREmptyState } from "@/components/code/PersonalPREmptyState"
 import {
   codeThreadJobId,
   isCodeThreadMetadata,
+  isKnownPersonalPRThread,
+  isPersonalPRThreadMetadata,
   setActiveCodeRouterThreadId,
   setActiveCodeThreadId,
+  setActivePersonalPRThreadId,
 } from "@/lib/codeThreads"
 import { isRouterThread } from "@/components/shell/dittoCodeFilter"
 import BrowserSurface from "@/components/BrowserSurface"
@@ -289,7 +294,10 @@ import {
   useConnectorSurfaceDecision,
 } from "@/hooks/useConnectorMessages"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
-import { type AttentionCard } from "@/components/notifications/attentionCard"
+import {
+  type AttentionCard,
+  genUICardNotification,
+} from "@/components/notifications/attentionCard"
 import { GenUICardModal } from "@/components/shell/GenUICardModal"
 import { openCardModal, openCardModalID } from "@/components/shell/cardModal"
 import { NotificationsSurface } from "@/components/notifications/NotificationsPanel"
@@ -469,6 +477,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const session = sessions().find((s) => s.id === id)
     return isRouterThread(id, session, sidebarAgents()) ? id : null
   })
+  const activePersonalPRThread = createMemo(() => {
+    if (mainSurface() !== "chat" || activeCodeTask()) return null
+    const id = activeThreadId()
+    if (!id) return null
+    const session = sessions().find((s) => s.id === id)
+    if (isPersonalPRThreadMetadata(session?.metadata)) return id
+    return isKnownPersonalPRThread(authUser()?.uid, id) ? id : null
+  })
   // Synchronous, so the rail never paints Chats for a frame on the way in.
   createRenderEffect(
     () => activeCodeTask()?.threadId ?? null,
@@ -482,9 +498,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setActiveCodeRouterThreadId(threadId)
     }
   )
+  createRenderEffect(
+    () => activePersonalPRThread(),
+    (threadId) => {
+      setActivePersonalPRThreadId(threadId)
+    }
+  )
   onCleanup(() => {
     setActiveCodeThreadId(null)
     setActiveCodeRouterThreadId(null)
+    setActivePersonalPRThreadId(null)
   })
   const filesDirectory = useFilesDirectory()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
@@ -1702,7 +1725,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const collect = (
       messageID: string,
       parts: readonly ContentV2[],
-      fresh = false
+      fresh = false,
+      arrivedAt?: number
     ) => {
       parts.forEach((part, index) => {
         if (part.type !== "tool_result") return
@@ -1736,14 +1760,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             ? { id: notificationID }
             : {
                 id: notificationID,
-                upsert: {
+                upsert: genUICardNotification({
                   id: notificationID,
-                  kind: "gen_ui",
                   title: metadata.title,
-                  body: metadata.status,
-                  timestamp: Date.now(),
-                  cardUI: typeof uiId === "string" ? uiId : undefined,
-                },
+                  status: metadata.status,
+                  uiId: typeof uiId === "string" ? uiId : undefined,
+                  arrivedAt,
+                  fresh,
+                }),
               }
         )
 
@@ -1788,7 +1812,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         message.timestamp instanceof Date
           ? message.timestamp.getTime()
           : new Date(message.timestamp).getTime()
-      collect(message.id, message.output ?? [], at > mountedAt)
+      collect(message.id, message.output ?? [], at > mountedAt, at)
       // The backend stamps a2ui on the text part that answered a card
       // (backend#2224); harvesting it here is what makes "You answered"
       // survive a reload.
@@ -2404,6 +2428,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       </Loading>
                     )}
                   </Show>
+                  <Show when={activePersonalPRThread()}>
+                    {(prThreadId) => (
+                      <Loading fallback={null}>
+                        <PersonalPRBar threadId={prThreadId()} />
+                      </Loading>
+                    )}
+                  </Show>
                   <ChatScroller
                     class={cn(
                       "messages-container",
@@ -2481,7 +2512,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             activeThreadId()
                           }
                         >
-                          <EmptyThread />
+                          <Show
+                            when={activePersonalPRThread()}
+                            fallback={<EmptyThread />}
+                          >
+                            {(prThreadId) => (
+                              <PersonalPREmptyState threadId={prThreadId()} />
+                            )}
+                          </Show>
                         </Match>
 
                         <Match
@@ -2654,6 +2692,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
  * thinking…", DITTO-1996) for the rows below it.
  */
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  const { user: authUser } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
   const thinkingName = createMemo(() =>
@@ -2674,7 +2713,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (!id) return "bubble"
     if (codeThreadJobId(id)) return "flat"
     const metadata = sessions().find((s) => s.id === id)?.metadata
-    return isCodeThreadMetadata(metadata) ? "flat" : "bubble"
+    if (
+      isCodeThreadMetadata(metadata) ||
+      isPersonalPRThreadMetadata(metadata) ||
+      isKnownPersonalPRThread(authUser()?.uid, id)
+    ) {
+      return "flat"
+    }
+    return "bubble"
   })
   return (
     <ThinkingAgentNameContext value={thinkingName}>

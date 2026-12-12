@@ -36,8 +36,6 @@ import {
   triggerGestureHaptic,
   triggerHaptic,
 } from "@/lib/haptics"
-import { FLAG_CHAT_LINK_PREVIEWS } from "@/api/features"
-import { useCachedFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
@@ -289,7 +287,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const isWritable = useOptionalQueryClient()
     ? useSelectedKgWritable()
     : () => true
-  const chatLinkPreviewsEnabled = useCachedFeature(FLAG_CHAT_LINK_PREVIEWS)
   const { openMessageContextMenu } = useMessageContextMenu()
 
   const onDelete = () => {
@@ -1447,7 +1444,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             fallback={
                               <MarkdownRenderer
                                 math
-                                linkPreviews={chatLinkPreviewsEnabled()}
+                                linkPreviews
                                 class={
                                   isAssistantBubble() && !!props.content?.trim()
                                     ? "chat-answer-bubble"
@@ -1538,10 +1535,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer
-                        math
-                        linkPreviews={chatLinkPreviewsEnabled()}
-                      >
+                      <MarkdownRenderer math linkPreviews>
                         {props.content}
                       </MarkdownRenderer>
                     </Show>
@@ -1586,10 +1580,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <Show
                   when={!(props.outputParts && props.outputParts.length > 0)}
                 >
-                  <MarkdownRenderer
-                    math
-                    linkPreviews={chatLinkPreviewsEnabled()}
-                  >
+                  <MarkdownRenderer math linkPreviews>
                     {props.content}
                   </MarkdownRenderer>
                 </Show>

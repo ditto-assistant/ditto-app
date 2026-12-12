@@ -81,6 +81,37 @@ const IMESSAGE_ACCOUNT = "this-mac"
 // client-nonce receipt API, so their uncertain sends stay fenced to prevent
 // duplicate delivery.
 const receiptServices = new Set(["discord", "telegram"])
+// Chat connectors whose sessions belong to the computer when
+// desktop_machine_chat_connectors is on; Ditto accounts use them by grant.
+// iMessage and Slack are read-only readers of OS/app data with no Ditto-held
+// session, so they keep following the active account as before.
+const MACHINE_CONNECTOR_SERVICES = new Set([
+  "discord",
+  "googlemessages",
+  "telegram",
+])
+// Methods an account without a grant may still call. `status` is redacted;
+// `login` is refused while the computer already holds a session.
+const UNGRANTED_METHODS = new Set(["status", "login", "cancel-login"])
+// Renderer events an ungranted active account may see: enough to follow its
+// own first sign-in, never message content or account details.
+// (Sign-in events follow the sign-in's owner instead; see
+// eventVisibilityForActiveAccount.)
+const UNGRANTED_EVENTS = new Set(["connection.status"])
+class ConnectorNotSharedError extends Error {
+  constructor(service) {
+    const name =
+      service === "googlemessages"
+        ? "Google Messages"
+        : service === "discord"
+          ? "Discord"
+          : service === "telegram"
+            ? "Telegram"
+            : "This chat app"
+    super(`${name} on this computer is not shared with this Ditto account.`)
+    this.code = "connector-not-shared"
+  }
+}
 const conversation = (value) => {
   if (typeof value !== "string" || !value || value.length > 150)
     throw new Error("Choose a conversation.")
@@ -286,6 +317,7 @@ class ChannelRuntime {
     slackDownloadDirs = undefined,
     localHarness = null,
     localHarnessPolicy = null,
+    connectorAccess = null,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -305,8 +337,33 @@ class ChannelRuntime {
     }
     this.mux = new ChatAccountMultiplexer()
     this.multiAccountEnabled = Boolean(multiAccountEnabled)
+    // { enabled(): boolean, isGranted(service, uid), claim(service, uid),
+    //   grant(service, uid), activeUid(): string|null } — machine-level
+    // connectors. Absent or disabled means the legacy single-account behavior.
+    this.access = connectorAccess
+    // service -> uid of the Ditto account that started the current sign-in.
+    this.pendingLoginUid = new Map()
+    // Services with a login call queued behind other operations or still
+    // running (at most one per service): the connector may not report a
+    // pending sign-in yet.
+    this.loginInFlight = new Set()
+    this.relayOptions = { allowLocal, localHarness, localHarnessPolicy }
+    this.extraRelays = new Map()
+    this.renderEmit = emit
     const forwardEmit = (event) => {
-      emit(event)
+      const machineConnector =
+        event && MACHINE_CONNECTOR_SERVICES.has(event.service)
+      // Decide visibility before the pending sign-in is consumed, so the
+      // account that started it still receives its completion or failure.
+      const visibility = this.eventVisibilityForActiveAccount(event)
+      if (machineConnector && event.event === "login.completed") {
+        this.grantPendingLogin(event.service)
+      } else if (machineConnector && event.event === "login.failed") {
+        this.pendingLoginUid.delete(event.service)
+      }
+      if (visibility === "full") emit(event)
+      else if (visibility === "hint")
+        emit({ service: event.service, event: event.event })
       if (
         event &&
         (event.service === "discord" || event.service === "googlemessages") &&
@@ -317,7 +374,7 @@ class ChannelRuntime {
           "directory.changed",
         ].includes(event.event)
       ) {
-        this.relay?.refreshPresence()
+        this.refreshAllPresence()
       }
     }
     this.channels = new Channels(binaryDir, this.home, forwardEmit, {
@@ -336,28 +393,270 @@ class ChannelRuntime {
     if (localSlack === false) {
       this.supportedServices.delete("slack")
     }
-    this.sync = new Sync(this.home, this.channels)
-    this.relay = new Relay({
-      channelRuntime: this,
-      allowLocal,
-      emit: forwardEmit,
-      localHarness,
-      localHarnessPolicy,
+    this.sync = new Sync(this.home, this.channels, {
+      canUseProvider: (uid, provider) => this.accountMayUse(provider, uid),
     })
+    this.forwardEmit = forwardEmit
+    this.Relay = Relay
+    this.relay = this.createRelay()
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
     this.closing = false
   }
+  createRelay() {
+    const relay = new this.Relay({
+      channelRuntime: this,
+      allowLocal: this.relayOptions.allowLocal,
+      emit: this.forwardEmit,
+      localHarness: this.relayOptions.localHarness,
+      localHarnessPolicy: this.relayOptions.localHarnessPolicy,
+      canUseService: (service, uid) => this.accountMayUse(service, uid),
+    })
+    return relay
+  }
+  allRelays() {
+    return [this.relay, ...this.extraRelays.values()].filter(Boolean)
+  }
+  relayForUid(uid) {
+    return this.allRelays().find((relay) => relay.uid && relay.uid === uid)
+  }
+  refreshAllPresence() {
+    for (const relay of this.allRelays()) relay.refreshPresence?.()
+  }
+  machineMode() {
+    try {
+      return Boolean(this.access && this.access.enabled() === true)
+    } catch {
+      return false
+    }
+  }
+  /**
+   * Whether Ditto account `uid` may use `service` on this computer. Always
+   * true outside machine mode and for services that are not machine-level.
+   */
+  accountMayUse(service, uid) {
+    if (!this.machineMode() || !MACHINE_CONNECTOR_SERVICES.has(service))
+      return true
+    if (typeof uid !== "string" || !uid) return false
+    try {
+      return this.access.isGranted(service, uid) === true
+    } catch {
+      return false
+    }
+  }
+  activeUid() {
+    try {
+      const uid = this.access?.activeUid?.()
+      return typeof uid === "string" && uid ? uid : null
+    } catch {
+      return null
+    }
+  }
+  /** "full", "hint" (event name only, no data) or "none". */
+  eventVisibilityForActiveAccount(event) {
+    if (!event || !MACHINE_CONNECTOR_SERVICES.has(event.service)) return "full"
+    if (!this.machineMode()) return "full"
+    const uid = this.activeUid()
+    const loginOwner = this.pendingLoginUid.get(event.service)
+    // Sign-in progress (QR codes, captchas) belongs to whoever started it,
+    // even when the active account also holds a grant.
+    if (event.event.startsWith("login.") && loginOwner)
+      return uid && loginOwner === uid ? "full" : "none"
+    if (this.accountMayUse(event.service, uid)) return "full"
+    if (!UNGRANTED_EVENTS.has(event.event)) return "none"
+    if (event.event.startsWith("login.")) return "none"
+    // Connection status is reduced to a "something changed" hint with no
+    // account details.
+    return "hint"
+  }
+  grantPendingLogin(service) {
+    const uid = this.pendingLoginUid.get(service)
+    this.pendingLoginUid.delete(service)
+    if (!uid || !this.machineMode()) return
+    try {
+      this.access.grant(service, uid)
+    } catch {
+      // Persisting failed; the account can share it again from settings.
+    }
+  }
+  /**
+   * Starts a sign-in owned by `uid`; refuses while another account's is
+   * open. The claim is released if the call itself rejects (a failure that
+   * arrives later as `login.failed` releases it in forwardEmit).
+   */
+  async loginAs(uid, service, args) {
+    const current = await this.livePendingOwner(service)
+    // Re-read after the await: another account may have claimed it meanwhile.
+    const owner = current ?? this.pendingLoginUid.get(service)
+    if (owner && owner !== uid)
+      throw new Error("Another Ditto account is signing in to this chat app.")
+    // One login call per service at a time, whoever starts it, so settling
+    // one call can never release a claim or guard another still relies on.
+    if (this.loginInFlight.has(service))
+      throw new Error("A sign-in to this chat app is already in progress.")
+    this.pendingLoginUid.set(service, uid)
+    this.loginInFlight.add(service)
+    try {
+      return await this.call("login", service, ...args)
+    } catch (error) {
+      if (this.pendingLoginUid.get(service) === uid)
+        this.pendingLoginUid.delete(service)
+      throw error
+    } finally {
+      this.loginInFlight.delete(service)
+    }
+  }
+  /**
+   * The account that owns the sign-in still running for `service`, if any.
+   * A claim whose sign-in ended without a terminal event (a sidecar that
+   * died, say) is released here, so it cannot block other accounts forever;
+   * a claim is never dropped while the connector still reports a pending
+   * sign-in.
+   */
+  async livePendingOwner(service) {
+    const owner = this.pendingLoginUid.get(service)
+    if (!owner) return undefined
+    // A queued or running login call owns its claim whatever status says.
+    if (this.loginInFlight.has(service)) return owner
+    let pending = true
+    try {
+      const status = await this.call("status", service)
+      pending = Boolean(status?.loginPending)
+    } catch {
+      // Unknown: keep the claim rather than guess.
+    }
+    // Decide on the claim as it is now: another account may have replaced
+    // the one read before the await.
+    if (!pending && !this.loginInFlight.has(service)) {
+      if (this.pendingLoginUid.get(service) === owner)
+        this.pendingLoginUid.delete(service)
+    }
+    return this.pendingLoginUid.get(service)
+  }
+  /**
+   * Re-evaluates every running consumer after a grant changes or the active
+   * account switches: relay presence is rebuilt from grants, and the renderer
+   * is told to re-read connector status.
+   */
+  onAccessChanged() {
+    this.refreshAllPresence()
+    for (const service of MACHINE_CONNECTOR_SERVICES) {
+      try {
+        this.renderEmit({ service, event: "access.changed" })
+      } catch {
+        // Renderer listeners must never break access changes.
+      }
+    }
+  }
+  /**
+   * Local IPC entry point for the active Ditto account. Outside machine mode
+   * this is exactly `call`. In machine mode an account without a grant sees a
+   * redacted status, may sign in only when the computer holds no session yet
+   * (the grant follows on completion), and is refused everything else.
+   */
+  async callAs(uid, method, service, ...args) {
+    if (
+      method === "set-multi-account" ||
+      !this.machineMode() ||
+      !MACHINE_CONNECTOR_SERVICES.has(service)
+    ) {
+      return this.call(method, service, ...args)
+    }
+    const account = typeof uid === "string" && uid ? uid : null
+    if (
+      account &&
+      !this.accountMayUse(service, account) &&
+      !this.access.isClaimed?.(service) &&
+      // Never claim a session another account is signing in right now, and
+      // never through `login`, which must stay refused over a live session.
+      method !== "login" &&
+      !(await this.livePendingOwner(service))
+    ) {
+      // A session that predates machine mode goes to the first account that
+      // uses it while it is connected; once claimed this never runs again.
+      const current = await this.call("status", service)
+      if (current && current.connected === true) {
+        try {
+          if (this.access.claim(service, account)) this.onAccessChanged()
+        } catch {
+          // Treated as ungranted below.
+        }
+      }
+    }
+    if (account && this.accountMayUse(service, account)) {
+      if (method === "login") return this.loginAs(account, service, args)
+      if (method === "cancel-login") {
+        const owner = await this.livePendingOwner(service)
+        // Only the account that started a sign-in may cancel it.
+        if (owner && owner !== account)
+          throw new Error(
+            "Another Ditto account is signing in to this chat app."
+          )
+        return this.cancelLoginAs(account, service, args)
+      }
+      return this.call(method, service, ...args)
+    }
+    if (!account || !UNGRANTED_METHODS.has(method))
+      throw new ConnectorNotSharedError(service)
+    if (method === "status") {
+      const current = await this.call("status", service)
+      const ownLogin = this.pendingLoginUid.get(service) === account
+      if (ownLogin) return current
+      const signedIn = Boolean(current?.connected)
+      const otherSignIn = !signedIn && Boolean(current?.loginPending)
+      return {
+        connected: false,
+        configured: current?.configured,
+        loginPending: false,
+        grantRequired: signedIn,
+        multiAccountSupported: current?.multiAccountSupported,
+        multiAccountEnabled: current?.multiAccountEnabled,
+        accounts: [],
+        ...(signedIn
+          ? {
+              detail:
+                "Signed in on this computer. Share it with this Ditto account to use it here.",
+            }
+          : otherSignIn
+            ? {
+                detail:
+                  "Another Ditto account on this computer is signing in to it.",
+              }
+            : {}),
+      }
+    }
+    if (method === "login") {
+      const current = await this.call("status", service)
+      if (current && (current.connected || current.loginPending))
+        throw new ConnectorNotSharedError(service)
+      return this.loginAs(account, service, args)
+    }
+    // cancel-login: only the account that started the sign-in.
+    if (this.pendingLoginUid.get(service) !== account)
+      throw new ConnectorNotSharedError(service)
+    return this.cancelLoginAs(account, service, args)
+  }
+  /** Releases the sign-in's owner only once the cancel has gone through. */
+  async cancelLoginAs(uid, service, args) {
+    const result = await this.call("cancel-login", service, ...args)
+    if (this.pendingLoginUid.get(service) === uid)
+      this.pendingLoginUid.delete(service)
+    return result
+  }
   setLocalHarnessBridge({
     localHarness = null,
     localHarnessPolicy = null,
   } = {}) {
-    this.relay.localHarness = localHarness
-    this.relay.localHarnessPolicy =
+    this.relayOptions.localHarness = localHarness
+    this.relayOptions.localHarnessPolicy =
       typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
-    if (typeof this.relay.pushPresence === "function") {
-      void this.relay.pushPresence().catch(() => {})
+    for (const relay of this.allRelays()) {
+      relay.localHarness = localHarness
+      relay.localHarnessPolicy = this.relayOptions.localHarnessPolicy
+      if (typeof relay.pushPresence === "function") {
+        void relay.pushPresence().catch(() => {})
+      }
     }
   }
   setMultiAccountEnabled(enabled) {
@@ -1094,6 +1393,11 @@ class ChannelRuntime {
     if (this.closing) throw new Error("Local chats are closing.")
     if (typeof uid !== "string" || !uid || uid.length > 256)
       throw new Error("Sign in with Ditto first.")
+    if (
+      ["select", "account", "touch"].includes(method) &&
+      !this.accountMayUse(args[0], uid)
+    )
+      throw new ConnectorNotSharedError(args[0])
     switch (method) {
       case "status":
         return this.sync.status(uid)
@@ -1167,8 +1471,14 @@ class ChannelRuntime {
   async performRelay(method, ...args) {
     if (this.closing) throw new Error("Local chats are closing.")
     switch (method) {
-      case "status":
-        return this.relay.status()
+      case "status": {
+        const uid = typeof args[0] === "string" ? args[0] : ""
+        if (!uid) return this.relay.status()
+        // Never report another account's relay for an unknown uid.
+        return (
+          this.relayForUid(uid)?.status() ?? { connected: false, leaseID: "" }
+        )
+      }
       case "link": {
         const [uid, token, apiBase] = args
         if (
@@ -1178,15 +1488,58 @@ class ChannelRuntime {
         ) {
           throw new Error("Invalid local chat relay link arguments.")
         }
-        return this.relay.link(uid, token, apiBase)
+        if (!this.machineMode()) {
+          // Legacy: one relay, for the active account only.
+          this.stopExtraRelays()
+          return this.relay.link(uid, token, apiBase)
+        }
+        // Machine mode: one relay per Ditto account, each answering only for
+        // the connectors that account has been granted.
+        let relay = this.relayForUid(uid) ?? this.extraRelays.get(uid)
+        let created = false
+        if (!relay) {
+          if (!this.relay.uid) relay = this.relay
+          else {
+            if (this.extraRelays.size >= 16)
+              throw new Error("Too many Ditto accounts linked to local chats.")
+            relay = this.createRelay()
+            this.extraRelays.set(uid, relay)
+            created = true
+          }
+        }
+        try {
+          return await relay.link(uid, token, apiBase)
+        } catch (error) {
+          // A failed link must not hold one of the per-account relay slots.
+          // Only a relay this call created; an existing one may still hold
+          // its live connection and must stay reachable for unlink.
+          if (created && this.extraRelays.get(uid) === relay)
+            this.extraRelays.delete(uid)
+          throw error
+        }
       }
-      case "unlink":
-        return this.relay.stop()
+      case "unlink": {
+        const uid = typeof args[0] === "string" ? args[0] : ""
+        if (!uid) {
+          this.stopExtraRelays()
+          return this.relay.stop()
+        }
+        const relay = this.relayForUid(uid) ?? this.extraRelays.get(uid)
+        if (!relay) return { connected: false, leaseID: "" }
+        for (const [key, value] of this.extraRelays)
+          if (value === relay) this.extraRelays.delete(key)
+        return relay.stop()
+      }
       default:
         throw new Error("Unsupported local chat relay operation.")
     }
   }
+  stopExtraRelays() {
+    for (const relay of this.extraRelays.values()) relay.stop()
+    this.extraRelays.clear()
+  }
   stopRelayForSuspend() {
+    this.stopExtraRelays()
     this.relay?.stop()
   }
   async stopGoogleMessagesSidecar() {
@@ -1195,6 +1548,7 @@ class ChannelRuntime {
   close() {
     if (this.closed) return this.closed
     this.closing = true
+    this.stopExtraRelays()
     this.relay?.stop()
     const children = Object.values(this.channels.clients)
       .map((client) => client.child)

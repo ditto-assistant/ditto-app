@@ -4,8 +4,8 @@ import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
-  FLAG_CHAT_LINK_PREVIEWS,
   FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_NATIVE_SCHEDULE,
   FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
@@ -367,6 +367,11 @@ const TOOL_META: Record<
     icon: KeyRound,
     activeLabel: msg("Preparing a secure API key card..."),
     doneLabel: msg("Showed a secure API key card"),
+  },
+  present_login_card: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing a secure login card..."),
+    doneLabel: msg("Showed a secure login card"),
   },
   discord_list_connections: {
     icon: Hash,
@@ -1153,7 +1158,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   })
 
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
-  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -1240,6 +1244,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
   const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
   const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramNativeScheduleEnabled = useFeature(
+    FLAG_INSTAGRAM_NATIVE_SCHEDULE
+  )
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -2268,7 +2275,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           <MarkdownRenderer
             math
             streaming={props.isMessageStreaming}
-            linkPreviews={chatLinkPreviewsEnabled()}
+            linkPreviews
           >
             {textPartSource(part)}
           </MarkdownRenderer>
@@ -3214,6 +3221,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <InstagramWriteApprovalCard
                   proposal={proposal}
                   toolCallId={part.toolCallResponse?.id}
+                  nativeScheduleEnabled={instagramNativeScheduleEnabled()}
                 />
               </CardOutcomeProvider>
             )
@@ -5011,7 +5019,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
-                        linkPreviews={chatLinkPreviewsEnabled()}
+                        linkPreviews
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"

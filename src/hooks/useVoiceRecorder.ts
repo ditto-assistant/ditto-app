@@ -1,5 +1,10 @@
 import { Accessor, createSignal, onCleanup } from "solid-js"
 import { transcribeAudio } from "@/api/transcription"
+import {
+  isTranscriptionEmptyError,
+  LOW_CONFIDENCE_RECORDING_WARNING,
+  NO_SPEECH_ERROR,
+} from "@/lib/dictation/transcriptionErrors"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   classifyMicrophoneError,
@@ -198,8 +203,18 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
 
     if (result.err) {
       setError(
-        `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
+        isTranscriptionEmptyError(result.err)
+          ? NO_SPEECH_ERROR
+          : `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
       )
+      setPhase({ state: "post-recording", audioFile })
+      return null
+    }
+
+    if (result.ok?.lowConfidence) {
+      // Too little text for the recording: keep the audio and let the person
+      // decide, instead of inserting an unreliable transcript.
+      setError(LOW_CONFIDENCE_RECORDING_WARNING)
       setPhase({ state: "post-recording", audioFile })
       return null
     }

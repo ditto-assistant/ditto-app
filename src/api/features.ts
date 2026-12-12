@@ -187,11 +187,6 @@ export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
   "composer_finished_stream_draft_guard"
 
-// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
-// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
-// closed while unresolved.
-export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
-
 // Google Search Console connector recovery flow: opens Desktop OAuth in the
 // system browser so OS passkey prompts work, and cancels/resets unfinished
 // pending attempts when closing the connector panel. Ships OFF globally;
@@ -214,6 +209,14 @@ export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
 export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
   "desktop_preserve_sessions_on_update"
 
+// Machine-level chat connectors: Discord, Google Messages and Telegram
+// sessions on Ditto Desktop belong to the computer, and Ditto accounts use
+// them through per-account grants that can be revoked at once. Switching the
+// active account changes which grants apply instead of signing connectors out.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_DESKTOP_MACHINE_CHAT_CONNECTORS =
+  "desktop_machine_chat_connectors"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.
@@ -234,6 +237,13 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Chat sees X accounts connected in Ditto Desktop's device-only x.com session:
+// the composer's @ Apps list offers X, and each chat turn reports the
+// account's public metadata (id, @handle, name) so list_connected_accounts
+// lists it. Cookies never leave the device. Requires x_local_auth. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_CONNECTED_ACCOUNTS = "x_local_connected_accounts"
+
 // Device-only local instagram.com browser session inside Ditto Desktop's
 // dedicated Chrome profile (DITTO-3681). Credentials and cookies stay strictly
 // inside the local Chrome profile and never touch Ditto cloud. Ships OFF
@@ -245,6 +255,13 @@ export const FLAG_INSTAGRAM_LOCAL_AUTH = "instagram_local_auth"
 // Chrome session. Requires instagram_local_auth. Ships OFF globally; fails
 // closed while unresolved.
 export const FLAG_INSTAGRAM_WRITE_TOOLS = "instagram_write_tools"
+
+// Instagram-held scheduling (DITTO-3681): Ditto Desktop asks Instagram to hold
+// a scheduled post so it publishes while the computer is off, and falls back
+// to the on-device scheduler when Instagram cannot. Requires
+// instagram_write_tools. Verified again in the Electron main process. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_NATIVE_SCHEDULE = "instagram_native_schedule"
 
 // Android rendering stability fixes: recoverable image/file previews with
 // broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
@@ -275,11 +292,22 @@ export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
   "collapse_cross_agent_messages"
 
+// Direct agent-to-agent messaging (backend `message_agent`). In chat, an
+// approved handoff draws as a thread under the turn that asked for it rather
+// than a bare "Approved" card. Ships OFF globally (on for Omni Aura); fails
+// closed while unresolved.
+export const FLAG_AGENT_DIRECT_MESSAGING = "agent_direct_messaging"
+
 // Per-space, per-app read approval gate for personal chat apps (WhatsApp,
 // Telegram, Discord, Slack, Google Messages, GroupMe) outside single-member
 // personal spaces, with Allow once / Always allow and Settings revocation.
 // Ships OFF globally; fails closed while unresolved.
 export const FLAG_SPACE_CHAT_APP_READ_GATE = "space_chat_app_read_gate"
+
+// Per-chat-app sending permissions (DITTO-3802, DITTO-3839): Settings shows each
+// app's level and its audit trail, and can request a change, which is always an
+// approval card the person approves. Ships OFF globally.
+export const FLAG_CHANNEL_PRIVILEGE_LEVELS = "channel_privilege_levels"
 
 // Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
 // domains under app_domains, Ditto Code jobs can stage and publish multi-file
@@ -303,6 +331,11 @@ export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
 // download fallback, and on-demand owner-scoped storage URL refresh
 // (backend#1886). Ships OFF globally; fails closed while unresolved.
 export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
+
+// Upload dictation audio in chunks while recording, so the backend already
+// holds the recording when the person stops (backend dictation sessions, 24 h
+// retention). Ships OFF globally; the device-local copy does not need it.
+export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

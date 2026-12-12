@@ -15,6 +15,13 @@ export function classifyChannelError(error: unknown): {
       ? (error as { code: string }).code
       : ""
   const raw = error instanceof Error ? error.message : String(error ?? "")
+  if (errorCode === "connector-not-shared") {
+    // Machine-level connectors: the message names only the chat app.
+    return {
+      code: "connector-not-shared",
+      message: raw.slice(0, 200),
+    }
+  }
   if (/at most \d+ attachments/i.test(raw)) {
     return {
       code: "too_many_attachments",

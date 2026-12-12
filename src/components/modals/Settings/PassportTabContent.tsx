@@ -124,6 +124,9 @@ export function ExportPassportCard() {
     null
   )
   const [loadingEstimate, setLoadingEstimate] = createSignal(true)
+  // Only a settled request that failed may say the estimate is unavailable.
+  // Waiting for the signed-in user or the workspace is still loading.
+  const [estimateFailed, setEstimateFailed] = createSignal(false)
   const [exporting, setExporting] = createSignal(false)
   const [estimateTarget, setEstimateTarget] =
     createSignal<ActiveGraphTarget | null>(null)
@@ -173,10 +176,12 @@ export function ExportPassportCard() {
     let cancelled = false
     setEstimateTarget(null)
     setEstimate(null)
+    setEstimateFailed(false)
     if (!uid || !graph.ready) {
-      setEstimate(null)
       setExportError(null)
-      setLoadingEstimate(false)
+      // Auth restore and workspace resolution show skeletons, not an error.
+      // A missing workspace has its own "Workspace unavailable" row.
+      setLoadingEstimate(graph.status !== "missing")
       return
     }
     void (async () => {
@@ -185,6 +190,7 @@ export function ExportPassportCard() {
       if (cancelled) return
       if (result.err || !result.ok) {
         setEstimate(null)
+        setEstimateFailed(true)
         setExportError(toUserFacingError(result.err, t).message)
       } else {
         setEstimate(result.ok)
@@ -329,7 +335,7 @@ export function ExportPassportCard() {
           />
         )}
       </Show>
-      <Show when={!loadingEstimate() && !estimate()}>
+      <Show when={estimateFailed()}>
         <SettingsRow
           title={<T>Estimate unavailable</T>}
           description={

@@ -19,12 +19,15 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { getChatCardStatus, setChatCardStatus } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import * as authHooks from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { type InstagramLocalStatus } from "@/lib/instagramLocalAuth"
 import {
   defaultDesktopInstagramWriteAdapter,
@@ -37,6 +40,7 @@ import {
   type InstagramWriteExecutionReceipt,
   type InstagramWriteProposal,
   isSafeInstagramWebUrl,
+  resolveInstagramAttachmentArtifactRef,
 } from "@/lib/instagramWriteClient"
 import { useCardOutcome } from "./cardOutcome"
 import {
@@ -120,12 +124,27 @@ function initialStateForProposalStatus(status: string): CardState {
   }
 }
 
-function useOptionalUserId(): () => string | undefined {
+function useOptionalAuthAccess(): {
+  readonly getUserId: () => string | undefined
+  readonly getAuthToken: () => Promise<string | undefined>
+} {
   try {
     const auth = authHooks.useAuth()
-    return () => auth?.user()?.uid
+    return {
+      getUserId: () => auth?.user()?.uid,
+      getAuthToken: async () => {
+        const currentUser = auth?.user()
+        if (currentUser && typeof currentUser.getIdToken === "function") {
+          return currentUser.getIdToken()
+        }
+        return undefined
+      },
+    }
   } catch {
-    return () => undefined
+    return {
+      getUserId: () => undefined,
+      getAuthToken: async () => undefined,
+    }
   }
 }
 
@@ -145,25 +164,33 @@ export interface InstagramWriteCardPersistence {
 
 /**
  * Approval-gated card for device-local Instagram posts (single image or
- * carousel 2–10 images, with caption) and scheduled publishing through Ditto
+ * carousel 2-10 images, with caption) and scheduled publishing through Ditto
  * Desktop's dedicated local Chrome session (DITTO-3681).
  */
 export const InstagramWriteApprovalCard: Component<{
   proposal: InstagramWriteProposal
   toolCallId?: string
+  /** `instagram_native_schedule`; only changes the schedule explainer copy. */
+  nativeScheduleEnabled?: boolean
   executeOptions?: ExecuteInstagramWriteOptions
   persistence?: InstagramWriteCardPersistence
   initialMediaSlides?: readonly InstagramSelectedMediaSlide[]
+  getAuthToken?: () => Promise<string | undefined>
+  apiBaseUrl?: string
 }> = (props) => {
   const t = useT()
   const reportOutcome = useCardOutcome()
-  const getUserId = useOptionalUserId()
+  const optionalAuth = useOptionalAuthAccess()
+  const getUserId = optionalAuth.getUserId
+  const resolveAuthToken = () =>
+    props.getAuthToken ? props.getAuthToken() : optionalAuth.getAuthToken()
 
   const spec = () => props.proposal.spec
   const resolvedToolCallId = () =>
     (props.toolCallId ?? spec().toolCallId ?? "").trim()
   const isCancel = () => spec().action === "cancel_scheduled_post"
   const isSchedule = () => spec().action === "schedule_post"
+  const nativeScheduleEnabled = () => props.nativeScheduleEnabled === true
   const adapter = () =>
     props.executeOptions?.adapter ?? defaultDesktopInstagramWriteAdapter()
 
@@ -178,6 +205,10 @@ export const InstagramWriteApprovalCard: Component<{
     InstagramSelectedMediaSlide[]
   >([...(props.initialMediaSlides ?? [])])
   const [pickingMedia, setPickingMedia] = createSignal(false)
+  const [stagingArtifacts, setStagingArtifacts] = createSignal(false)
+  const [stagedProposalId, setStagedProposalId] = createSignal<string | null>(
+    null
+  )
   const [cardState, setCardState] = createSignal<CardState>(
     initialStateForProposalStatus(props.proposal.status)
   )
@@ -201,6 +232,8 @@ export const InstagramWriteApprovalCard: Component<{
         setScheduledForIso(spec().scheduledFor ?? "")
         setScheduleDraft(toDatetimeLocalValue(spec().scheduledFor))
         setMediaSlides([...(props.initialMediaSlides ?? [])])
+        setStagedProposalId(null)
+        setStagingArtifacts(false)
         setCardState(initialStateForProposalStatus(props.proposal.status))
         setSettledProposalId(null)
         setErrorMsg("")
@@ -209,6 +242,96 @@ export const InstagramWriteApprovalCard: Component<{
     }
   )
 
+  const stageProposedArtifacts = async (
+    currentProposalId: string,
+    activeAdapter: ReturnType<typeof adapter>,
+    supported: boolean
+  ) => {
+    if (
+      !supported ||
+      isCancel() ||
+      !activeAdapter.stageArtifactMedia ||
+      (props.initialMediaSlides?.length ?? 0) > 0 ||
+      mediaSlides().length > 0 ||
+      stagedProposalId() === currentProposalId ||
+      stagingArtifacts()
+    ) {
+      return
+    }
+    const rawAttachments = spec().mediaAttachments ?? []
+    const artifactItems = rawAttachments
+      .map((att) => {
+        const ref = resolveInstagramAttachmentArtifactRef(att)
+        if (!ref) return null
+        return {
+          agentId: ref.agentId,
+          artifactId: ref.artifactId,
+          ...(ref.kg ? { kg: ref.kg } : {}),
+          ...(att.name ? { name: att.name } : {}),
+          ...(att.altText ? { altText: att.altText } : {}),
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .slice(0, INSTAGRAM_MAX_CAROUSEL_ITEMS)
+
+    if (artifactItems.length === 0) {
+      return
+    }
+
+    setStagingArtifacts(true)
+    setErrorMsg("")
+    try {
+      const bearerToken = await resolveAuthToken()
+      if (spec().proposalId !== currentProposalId) return
+      if (!bearerToken) {
+        setErrorMsg(
+          t(msg("Sign in to Ditto to load attached images automatically."))
+        )
+        return
+      }
+      const res = await activeAdapter.stageArtifactMedia({
+        apiBaseUrl: props.apiBaseUrl ?? getAPIBaseURL(),
+        bearerToken,
+        items: artifactItems,
+      })
+      if (spec().proposalId !== currentProposalId) return
+      // Record the attempt whether or not it worked, so a failure is not
+      // retried (and up to 10 images re-downloaded) on every window focus.
+      setStagedProposalId(currentProposalId)
+      if (!res.ok) {
+        setErrorMsg(
+          res.message ||
+            t(msg("Could not load attached Ditto images automatically."))
+        )
+        return
+      }
+      if (res.files.length > 0) {
+        setMediaSlides(
+          res.files.slice(0, INSTAGRAM_MAX_CAROUSEL_ITEMS).map((f) => ({
+            filePath: f.filePath,
+            fileName: f.fileName,
+            mimeType: f.mimeType,
+            sizeBytes: f.sizeBytes,
+            ...(f.altText ? { altText: f.altText } : {}),
+          }))
+        )
+      }
+    } catch (err) {
+      // Technical detail stays in the console; the card shows fixed copy.
+      console.warn("[InstagramWriteApprovalCard] artifact staging failed", err)
+      if (spec().proposalId === currentProposalId) {
+        setStagedProposalId(currentProposalId)
+        setErrorMsg(
+          t(msg("Could not load attached Ditto images automatically."))
+        )
+      }
+    } finally {
+      if (spec().proposalId === currentProposalId) {
+        setStagingArtifacts(false)
+      }
+    }
+  }
+
   const refreshStatusAndSettlement = async () => {
     setNowMs(getCurrentTimeMs())
     const activeAdapter = adapter()
@@ -216,10 +339,12 @@ export const InstagramWriteApprovalCard: Component<{
     const currentToolCallId = resolvedToolCallId()
 
     try {
+      let desktopSupported = false
       try {
         const next = await activeAdapter.getStatus()
         if (spec().proposalId === currentProposalId) {
           setStatus(next)
+          desktopSupported = next.supported
         }
       } catch {
         if (spec().proposalId === currentProposalId) {
@@ -288,6 +413,17 @@ export const InstagramWriteApprovalCard: Component<{
         } catch {
           // Best-effort; Desktop ledger still guards execution.
         }
+      }
+
+      if (
+        spec().proposalId === currentProposalId &&
+        cardState() === "pending"
+      ) {
+        await stageProposedArtifacts(
+          currentProposalId,
+          activeAdapter,
+          desktopSupported
+        )
       }
     } finally {
       if (spec().proposalId === currentProposalId) {
@@ -383,6 +519,7 @@ export const InstagramWriteApprovalCard: Component<{
       cardState() !== "uncertain" &&
       cardState() !== "dismissed" &&
       isConnected() &&
+      !stagingArtifacts() &&
       hasReadyMedia() &&
       hasValidSchedule() &&
       !isOverLimit()
@@ -573,7 +710,27 @@ export const InstagramWriteApprovalCard: Component<{
               </Show>
             }
           >
-            <T>Scheduled on Ditto Desktop for local Instagram publishing</T>
+            <Switch
+              fallback={
+                <T>Scheduled on Ditto Desktop for local Instagram publishing</T>
+              }
+            >
+              <Match when={receipt()?.publishedNow === true}>
+                <span data-testid="instagram-write-published-now">
+                  <T>
+                    Instagram published this right away instead of scheduling it
+                  </T>
+                </span>
+              </Match>
+              <Match when={receipt()?.heldBy === "instagram"}>
+                <span data-testid="instagram-write-held-by-instagram">
+                  <T>
+                    Scheduled on Instagram. It publishes even if this computer
+                    is off.
+                  </T>
+                </span>
+              </Match>
+            </Switch>
           </Show>
         </Show>
       }
@@ -716,8 +873,19 @@ export const InstagramWriteApprovalCard: Component<{
                   </Button>
                 </div>
 
+                <Show when={stagingArtifacts()}>
+                  <p
+                    class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                    data-testid="instagram-staging-media-hint"
+                  >
+                    <Loader2 size={12} class="animate-spin" />
+                    <T>Preparing attached Ditto images...</T>
+                  </p>
+                </Show>
+
                 <Show
                   when={
+                    !stagingArtifacts() &&
                     (spec().mediaAttachments?.length ?? 0) > 0 &&
                     mediaSlides().length === 0
                   }
@@ -838,10 +1006,22 @@ export const InstagramWriteApprovalCard: Component<{
                     </p>
                   </Show>
                   <p class="text-[11px] text-muted-foreground">
-                    <T>
-                      Scheduled posts stay on this computer only. Ditto Desktop
-                      must remain running and signed in at publish time.
-                    </T>
+                    <Show
+                      when={nativeScheduleEnabled()}
+                      fallback={
+                        <T>
+                          Scheduled posts stay on this computer only. Ditto
+                          Desktop must remain running and signed in at publish
+                          time.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Ditto asks Instagram to hold the post. If your account
+                        can't schedule, it stays on this computer, and Ditto
+                        Desktop must be running at publish time.
+                      </T>
+                    </Show>
                   </p>
                 </div>
               </Show>

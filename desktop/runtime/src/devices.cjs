@@ -22,6 +22,7 @@ class DesktopDevices {
     version,
     onStatus = () => {},
     maintenance,
+    sessionStart = null,
     WebSocketImpl = WebSocket,
     fetchImpl = fetch,
   }) {
@@ -37,6 +38,10 @@ class DesktopDevices {
     this.version = version;
     this.onStatus = onStatus;
     this.maintenance = maintenance;
+    // Optional SessionStartHost (session-start.cjs): Ditto-started coding
+    // sessions on this computer, when the person opted in.
+    this.sessionStart = sessionStart;
+    this.detachSessionStart = null;
     this.WebSocket = WebSocketImpl;
     this.fetch = fetchImpl;
     const hostId = getHostId();
@@ -79,6 +84,7 @@ class DesktopDevices {
     if (this.revoked) return;
     this.revoked = true;
     this.enabled = false;
+    this.releaseSessionStart();
     clearTimeout(this.reconnect);
     clearInterval(this.heartbeat);
     const socket = this.socket;
@@ -119,6 +125,7 @@ class DesktopDevices {
       attachments: false,
       headless: false,
       teleport: true,
+      ...(this.sessionStart ? this.sessionStart.capabilities() : {}),
       ...(computerUse && typeof computerUse === "object"
         ? {
             computerUse: {
@@ -198,7 +205,7 @@ class DesktopDevices {
         name: os.hostname().replace(/\.local$/, ""),
         platform: os.platform(),
         version: this.version,
-        capabilities: this.buildCapabilities(),
+        capabilities: (this.advertised = this.buildCapabilities()),
       });
     });
     socket.on("message", (bytes) => {
@@ -250,8 +257,21 @@ class DesktopDevices {
             this.pendingCapabilitiesSync = false;
             this.send({
               type: "host.capabilities",
-              capabilities: this.buildCapabilities(),
+              capabilities: (this.advertised = this.buildCapabilities()),
             });
+          }
+          if (this.sessionStart) {
+            this.releaseSessionStart();
+            this.detachSessionStart = this.sessionStart.attach(
+              {
+                getKey: () => this.getKey(),
+                getHostId: () => this.hostId,
+                sendCapabilities: () =>
+                  this.send({ type: "host.capabilities", capabilities: this.buildCapabilities() }),
+                sendInventory: (inventory) => this.send({ type: "host.inventory", inventory }),
+              },
+              this.advertised || {},
+            );
           }
           clearInterval(this.heartbeat);
           const interval = Math.min(60000, Math.max(5000, (frame.heartbeatSeconds || 30) * 1000));
@@ -266,6 +286,7 @@ class DesktopDevices {
         else if (frame.type === "env.open") this.openTunnel(frame);
         else if (frame.type === "env.close") this.tunnels.delete(frame.tunnelId);
         else if (frame.type === "env.frame") void this.onTunnelFrame(frame);
+        else if (frame.type === "session.start") void this.onSessionStart(frame, socket);
         else if (frame.type === "error") {
           if (frame.code === "host_revoked") {
             this.handleRevoked();
@@ -286,6 +307,7 @@ class DesktopDevices {
       if (this.socket !== socket) return;
       clearInterval(this.heartbeat);
       this.socket = null;
+      this.releaseSessionStart();
       this.tunnels.clear();
       this.paired.clear();
       this.pairingTokens.clear();
@@ -301,8 +323,14 @@ class DesktopDevices {
       }
     });
   }
+  releaseSessionStart() {
+    const detach = this.detachSessionStart;
+    this.detachSessionStart = null;
+    detach?.();
+  }
   stop() {
     this.enabled = false;
+    this.releaseSessionStart();
     clearTimeout(this.reconnect);
     clearInterval(this.heartbeat);
     const socket = this.socket;
@@ -334,6 +362,30 @@ class DesktopDevices {
     for (const [id, tunnel] of this.tunnels)
       if (tunnel.peer && !this.paired.has(tunnel.peer))
         this.closeTunnel(id, "Device pairing removed.");
+  }
+  async onSessionStart(frame, socket) {
+    if (typeof frame.requestId !== "string" || !UUID.test(frame.requestId)) return;
+    let result = null;
+    try {
+      result = this.sessionStart
+        ? await this.sessionStart.start(frame)
+        : {
+            type: "session.start.result",
+            requestId: frame.requestId,
+            ok: false,
+            error: { code: "disabled", message: "Starting coding sessions is turned off on this computer." },
+          };
+    } catch {
+      result = {
+        type: "session.start.result",
+        requestId: frame.requestId,
+        ok: false,
+        error: { code: "launch_failed", message: "Ditto Desktop could not start the session." },
+      };
+    }
+    // An answer for a closed connection is dropped; the backend retries the
+    // request id on the next one and gets the same result.
+    if (result && this.socket === socket) this.send(result);
   }
   closeTunnel(id, reason) {
     this.tunnels.delete(id);

@@ -4,6 +4,7 @@ import {
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { decisionOutcome } from "@/api/recipes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestThread } from "@/hooks/useHomeScreen"
 import { useWorkflowStatus } from "@/hooks/useRecipes"
@@ -194,6 +195,21 @@ export const WorkflowStatusCard: Component<{
                           onClick={openLastRun}
                         >
                           <StatusBadge status={lr().status} />
+                          <Show when={decisionOutcome(lr())}>
+                            {(outcome) => (
+                              <span
+                                class={helperText}
+                                data-run-decision={outcome()}
+                              >
+                                <Show
+                                  when={outcome() === "unusable"}
+                                  fallback={<T>nothing needed doing</T>}
+                                >
+                                  <T>no usable decision</T>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
                           <span>
                             {fmtShortDateTime(
                               lr().finishedAt ||

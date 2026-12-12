@@ -1442,112 +1442,145 @@ vi.mock("@/components/ui/card", () => ({
   ),
 }))
 
-vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-menu">{props.children}</div>
-  ),
-  DropdownMenuContent: (props: {
-    children: JSX.Element
-    onCloseAutoFocus?: (event: Event) => void
-  }) => (
-    <div
-      data-testid="dropdown-content"
-      onClick={() =>
-        props.onCloseAutoFocus?.(
-          new Event("closeAutoFocus", { cancelable: true })
-        )
-      }
-    >
-      {props.children}
-    </div>
-  ),
-  DropdownMenuGroup: (props: { children: JSX.Element }) => (
-    <div role="group">{props.children}</div>
-  ),
-  DropdownMenuLabel: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
-  ),
-  DropdownMenuSeparator: () => <hr />,
-  DropdownMenuCheckboxItem: (props: {
-    children: JSX.Element
-    checked?: boolean
-    onChange?: (checked: boolean) => void
-  }) => (
-    <button
-      role="menuitemcheckbox"
-      aria-checked={
-        props.checked === undefined
-          ? undefined
-          : props.checked
-            ? "true"
-            : "false"
-      }
-      onClick={() => props.onChange?.(!props.checked)}
-    >
-      {props.children}
-    </button>
-  ),
-  DropdownMenuSub: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
-  ),
-  DropdownMenuSubContent: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-subcontent">{props.children}</div>
-  ),
-  DropdownMenuSubTrigger: (props: {
-    children: JSX.Element
-    class?: string
-  }) => <button class={props.class}>{props.children}</button>,
-  DropdownMenuItem: (props: {
-    children: JSX.Element
-    onClick?: () => void
-    onSelect?: () => void
-    onPointerDown?: () => void
-    disabled?: boolean
-    class?: string
-  }) => (
-    <button
-      data-testid="dropdown-item"
-      disabled={props.disabled}
-      onClick={() => {
-        props.onClick?.()
-        props.onSelect?.()
-      }}
-    >
-      {props.children}
-    </button>
-  ),
-  DropdownMenuTrigger: (props: {
-    children: JSX.Element
-    asChild?: boolean
-    ref?: JSX.Ref<HTMLButtonElement>
-    disabled?: boolean
-    "aria-label"?: string
-    "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
-    class?: string
-    onClick?: () => void
-    onPointerDown?: () => void
-  }) => {
-    return (
+vi.mock("@/components/ui/dropdown-menu", async () => {
+  const { createContext, useContext } = await import("solid-js")
+  const RadioGroupContext = createContext<{
+    value: () => string | undefined
+    onChange?: (value: string) => void
+  }>()
+  return {
+    DropdownMenuRadioGroup: (props: {
+      children: JSX.Element
+      value?: string
+      onChange?: (value: string) => void
+    }) => (
+      <RadioGroupContext
+        value={{ value: () => props.value, onChange: props.onChange }}
+      >
+        <div role="group">{props.children}</div>
+      </RadioGroupContext>
+    ),
+    DropdownMenuRadioItem: (props: {
+      children: JSX.Element
+      value: string
+    }) => {
+      const group = useContext(RadioGroupContext)
+      return (
+        <button
+          role="menuitemradio"
+          aria-checked={group?.value() === props.value ? "true" : "false"}
+          onClick={() => group?.onChange?.(props.value)}
+        >
+          {props.children}
+        </button>
+      )
+    },
+    DropdownMenu: (props: { children: JSX.Element }) => (
+      <div data-testid="dropdown-menu">{props.children}</div>
+    ),
+    DropdownMenuContent: (props: {
+      children: JSX.Element
+      onCloseAutoFocus?: (event: Event) => void
+    }) => (
+      <div
+        data-testid="dropdown-content"
+        onClick={() =>
+          props.onCloseAutoFocus?.(
+            new Event("closeAutoFocus", { cancelable: true })
+          )
+        }
+      >
+        {props.children}
+      </div>
+    ),
+    DropdownMenuGroup: (props: { children: JSX.Element }) => (
+      <div role="group">{props.children}</div>
+    ),
+    DropdownMenuLabel: (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    ),
+    DropdownMenuSeparator: () => <hr />,
+    DropdownMenuCheckboxItem: (props: {
+      children: JSX.Element
+      checked?: boolean
+      onChange?: (checked: boolean) => void
+    }) => (
       <button
-        ref={props.ref}
-        disabled={props.disabled}
-        aria-label={props["aria-label"]}
-        aria-pressed={
-          props["aria-pressed"] === undefined
+        role="menuitemcheckbox"
+        aria-checked={
+          props.checked === undefined
             ? undefined
-            : String(props["aria-pressed"]) === "true"
+            : props.checked
               ? "true"
               : "false"
         }
-        class={props.class}
-        onClick={props.onClick}
-        onPointerDown={props.onPointerDown}
+        onClick={() => props.onChange?.(!props.checked)}
       >
         {props.children}
       </button>
-    )
-  },
-}))
+    ),
+    DropdownMenuSub: (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    ),
+    DropdownMenuSubContent: (props: { children: JSX.Element }) => (
+      <div data-testid="dropdown-subcontent">{props.children}</div>
+    ),
+    DropdownMenuSubTrigger: (props: {
+      children: JSX.Element
+      class?: string
+    }) => <button class={props.class}>{props.children}</button>,
+    DropdownMenuItem: (props: {
+      children: JSX.Element
+      onClick?: () => void
+      onSelect?: () => void
+      onPointerDown?: () => void
+      disabled?: boolean
+      class?: string
+    }) => (
+      <button
+        data-testid="dropdown-item"
+        disabled={props.disabled}
+        onClick={() => {
+          props.onClick?.()
+          props.onSelect?.()
+        }}
+      >
+        {props.children}
+      </button>
+    ),
+    DropdownMenuTrigger: (props: {
+      children: JSX.Element
+      asChild?: boolean
+      ref?: JSX.Ref<HTMLButtonElement>
+      disabled?: boolean
+      "aria-label"?: string
+      "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
+      class?: string
+      onClick?: () => void
+      onPointerDown?: () => void
+    }) => {
+      return (
+        <button
+          ref={props.ref}
+          disabled={props.disabled}
+          aria-label={props["aria-label"]}
+          aria-pressed={
+            props["aria-pressed"] === undefined
+              ? undefined
+              : String(props["aria-pressed"]) === "true"
+                ? "true"
+                : "false"
+          }
+          class={props.class}
+          onClick={props.onClick}
+          onPointerDown={props.onPointerDown}
+        >
+          {props.children}
+        </button>
+      )
+    },
+  }
+})
 
 const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
 
@@ -1856,6 +1889,7 @@ import {
 } from "@/components/code/codeComposer"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestCode } from "@/hooks/useHomeScreen"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import type { JSX } from "@solidjs/web"
 
 // ============================================================================
@@ -1917,21 +1951,25 @@ function renderSendMessage(inFeed = false) {
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() =>
-    inFeed ? (
-      <div class="chat-feed-container">
+  // DictationRecoveryNotice asks for confirmation before discarding a
+  // recording, so the composer needs the app's confirmation provider.
+  const result = render(() => (
+    <ConfirmationDialogProvider>
+      {inFeed ? (
+        <div class="chat-feed-container">
+          <SendMessage
+            onCameraOpen={onCameraOpen}
+            onImageCapture={onImageCapture}
+          />
+        </div>
+      ) : (
         <SendMessage
           onCameraOpen={onCameraOpen}
           onImageCapture={onImageCapture}
         />
-      </div>
-    ) : (
-      <SendMessage
-        onCameraOpen={onCameraOpen}
-        onImageCapture={onImageCapture}
-      />
-    )
-  )
+      )}
+    </ConfirmationDialogProvider>
+  ))
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -3476,7 +3514,12 @@ describe("SendMessage", () => {
           <main>
             <Loading fallback={<div data-testid="composer-fallback" />}>
               <div>
-                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+                <ConfirmationDialogProvider>
+                  <SendMessage
+                    onCameraOpen={vi.fn()}
+                    onImageCapture={vi.fn()}
+                  />
+                </ConfirmationDialogProvider>
               </div>
             </Loading>
           </main>
@@ -3537,7 +3580,9 @@ describe("SendMessage", () => {
       )
       composerBilling.read = billing
       render(() => (
-        <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+        <ConfirmationDialogProvider>
+          <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+        </ConfirmationDialogProvider>
       ))
       const label = "Fusion mode: 2 models. Switch model"
       await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
@@ -3601,7 +3646,9 @@ describe("SendMessage", () => {
         const view = render(() => (
           <Loading fallback={<div data-testid="composer-fallback" />}>
             <div>
-              <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+              <ConfirmationDialogProvider>
+                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+              </ConfirmationDialogProvider>
             </div>
           </Loading>
         ))
@@ -7842,6 +7889,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(textarea).toHaveAttribute("aria-label", "Message Ditto")
       expect(
         screen.queryByTestId("composer-interrupt-cue")
       ).not.toBeInTheDocument()
@@ -9512,6 +9560,276 @@ describe("SendMessage", () => {
       emitSocketEvent(promptStatus({ authorUID: SELF_UID, sessionID: "main" }))
       emitSocketEvent({ type: "keepalive" })
       expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("clears stale per-thread waiting when fallback stream-status polling reports idle", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const key = ["stream-status", SELF_UID, "", "social"]
+      let resolveStatus: (v: { isStreaming: boolean }) => void = () => {}
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      mockActiveThreadId[1]("social")
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ social: true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      await waitFor(() => expect(resolveStatus).not.toBeUndefined())
+      resolveStatus({ isStreaming: false })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "social",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      client.clear()
+    })
+
+    it("keeps Code thread waiting when fallback stream-status reports idle during an active Code job", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-active-job"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-running")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockResolvedValue({
+        jobs: [
+          {
+            id: "job-running",
+            threadId: thread,
+            status: "running",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
+        expect(codeJobs.list).toHaveBeenCalledTimes(1)
+        expect(codeJobs.list).toHaveBeenCalledWith(SELF_UID, {
+          status: "running",
+          limit: 50,
+          offset: 0,
+          kg: "",
+        })
+        expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+          thread,
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(false)
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
+    })
+
+    it("keeps Code thread waiting when bounded active-job scan hits the page cap without exhausting", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-capped-scan"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-old")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      const fullOtherPage = Array.from({ length: 50 }, (_, idx) => ({
+        id: `other-job-${idx}`,
+        threadId: "other-thread",
+        status: "running",
+        createdAt: "2026-12-11T22:00:00Z",
+      }))
+      codeJobs.list.mockResolvedValue({ jobs: fullOtherPage })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalledTimes(4))
+        expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+          thread,
+          false,
+          undefined,
+          ""
+        )
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
+    })
+
+    it("guards sync.required recovery on an active Code thread until its job is terminal", async () => {
+      const thread = "code-sync-required-thread"
+      rememberCodeThread(thread, "job-sync-running")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("open")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      mockGetStreamStatus.mockResolvedValue({ isStreaming: false })
+      codeJobs.list.mockResolvedValueOnce({
+        jobs: [
+          {
+            id: "job-sync-running",
+            threadId: thread,
+            status: "running",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        emitSocketEvent({ type: "sync.required", threadID: thread })
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalledTimes(1))
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+
+        // Once the job finishes, a subsequent sync.required clears waiting.
+        codeJobs.list.mockResolvedValue({ jobs: [] })
+        emitSocketEvent({ type: "sync.required", threadID: thread })
+        await waitFor(() => {
+          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+            thread,
+            false,
+            undefined,
+            ""
+          )
+        })
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
+
+    it("clears Code thread waiting when fallback stream-status reports idle after the Code job is terminal", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-completed-job"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-completed")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockResolvedValue({
+        jobs: [
+          {
+            id: "job-completed",
+            threadId: thread,
+            status: "completed",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => {
+          expect(codeJobs.list).toHaveBeenCalled()
+          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+            thread,
+            false,
+            undefined,
+            ""
+          )
+          expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        })
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
     })
   })
 
@@ -16776,6 +17094,14 @@ describe("local card submission", () => {
       )
     )
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("names the agent, not Ditto, in the composer's accessible name", () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    expect(textarea).toHaveAttribute("placeholder", "Message Research")
+    expect(textarea).toHaveAttribute("aria-label", "Message Research")
   })
 
   it("creates a chat under the deliberately selected agent before sending", async () => {

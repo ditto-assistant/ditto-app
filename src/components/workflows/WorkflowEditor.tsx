@@ -136,10 +136,12 @@ import {
   synthesizeRecipe,
   synthesizeRecipeFromThread,
   type UnmetNeed,
+  WARNING_DECISION_EVENT_AUTO_APPROVE,
   type WorkflowBrief,
   type WorkflowOutputRouting,
   type WorkflowOwner,
   type WorkflowPlan,
+  writeSpecOwner,
 } from "@/api/recipes"
 import {
   isWorkflowRoutingValid,
@@ -365,7 +367,7 @@ export const WorkflowEditor: Component<{
   // wrote one replaces it; a draft that wrote none leaves it as it was.
   const [description, setDescription] = createSignal(props.seedDescription)
   const [owner, setOwner] = createSignal<WorkflowOwner | undefined>(
-    props.seedOwner ?? props.seedAdvancedSpec?.owner ?? undefined
+    props.seedOwner ?? writeSpecOwner(props.seedAdvancedSpec) ?? undefined
   )
   const [outputRouting, setOutputRouting] = createSignal<
     WorkflowOutputRouting | undefined
@@ -1183,6 +1185,26 @@ export const WorkflowEditor: Component<{
     })
   }
 
+  // The save went through, and the backend found a risk worth saying at once:
+  // a decision that reads the triggering event can choose a path that acts
+  // without asking. The workflow's page keeps showing it.
+  const warnIfSteerable = (
+    warnings: { kind: string; message: string }[] | null | undefined
+  ) => {
+    const steerable = (warnings ?? []).filter(
+      (w) => w.kind === WARNING_DECISION_EVENT_AUTO_APPROVE
+    )
+    if (steerable.length === 0) return
+    toast.warning(
+      t(
+        msg(
+          "Saved. The event that starts this workflow can steer a decision into acting without asking."
+        )
+      ),
+      { description: steerable[0].message }
+    )
+  }
+
   const stepFilled = (s: WFStep) =>
     s.type === "ask"
       ? (s.control?.questions?.length ?? 0) > 0
@@ -1254,7 +1276,12 @@ export const WorkflowEditor: Component<{
     }
     const chosenOwner = owner()
     const chosenRouting = outputRouting()
-    if (chosenOwner) spec = { ...spec, owner: chosenOwner }
+    const chosenOwnerAgentId = chosenOwner?.agentId?.trim() || ""
+    const { owner: _legacyOwner, ...cleanSpec } = spec
+    spec = cleanSpec
+    if (chosenOwnerAgentId) {
+      spec = { ...spec, ownerAgentId: chosenOwnerAgentId }
+    }
     if (chosenRouting) spec = { ...spec, outputRouting: chosenRouting }
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
@@ -1978,10 +2005,12 @@ export const WorkflowEditor: Component<{
       } else if (recipeId) {
         const saved = await updateRecipe.mutate({ id: recipeId, spec })
         if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
+        warnIfSteerable(saved?.warnings)
       } else {
         const saved = await createRecipe.mutate({ ...spec, idempotencyKey })
         recipeId = saved.id
         if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
+        warnIfSteerable(saved?.warnings)
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)

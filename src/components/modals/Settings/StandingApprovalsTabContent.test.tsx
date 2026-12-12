@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   FLAG_APPROVALS_PAGE_REDESIGN,
+  FLAG_CHANNEL_PRIVILEGE_LEVELS,
   FLAG_MULTI_LEVEL_ALWAYS_APPROVE,
   FLAG_SPACE_CHAT_APP_READ_GATE,
 } from "@/api/features"
@@ -67,6 +68,12 @@ vi.mock("@/hooks/useFeatures", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
+}))
+
+// The section has its own tests (ChannelPrivilegesSection.test.tsx); here only
+// whether the tab mounts it matters.
+vi.mock("./ChannelPrivilegesSection", () => ({
+  default: () => <div data-testid="channel-privileges-section" />,
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -132,6 +139,7 @@ describe("StandingApprovalsTabContent", () => {
     api.flags[FLAG_MULTI_LEVEL_ALWAYS_APPROVE] = false
     api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = false
     api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
+    api.flags[FLAG_CHANNEL_PRIVILEGE_LEVELS] = false
     api.listAudit.mockResolvedValue({ ok: [], err: undefined })
     api.listChatReadPerms.mockResolvedValue({ ok: [], err: undefined })
     api.listChatReadAudit.mockResolvedValue({ ok: [], err: undefined })
@@ -170,6 +178,53 @@ describe("StandingApprovalsTabContent", () => {
     expect(api.revoke).toHaveBeenCalledWith("grant-gmail")
     expect(api.toastSuccess).toHaveBeenCalled()
     expect(screen.getByText("Send Message")).toBeInTheDocument()
+  })
+
+  // DITTO-3839: a grant whose chat app has a sending permission is kept but not
+  // used; the tab says so on the grant, in both layouts.
+  for (const redesign of [false, true]) {
+    it(`marks a grant paused by a chat app sending permission (redesign ${redesign ? "on" : "off"})`, async () => {
+      api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = redesign
+      const paused: StandingApprovalGrant = {
+        ...grants[0],
+        id: "grant-telegram",
+        toolKey: "telegram_send_message@conversation:sess-mom",
+        actionKey: "telegram_send_message",
+        actionLabel: "Send Telegram message",
+        appName: "Telegram",
+        pausedReason:
+          "Telegram's sending permission is Ask every time, and it decides these sends, so Always allow isn't offered.",
+      }
+      api.list.mockResolvedValue({ ok: [paused, grants[1]], err: undefined })
+      renderTab()
+      // A single-grant group in the redesigned page starts expanded.
+      await waitFor(() =>
+        expect(
+          document.querySelector('[data-grant-paused="grant-telegram"]')
+        ).not.toBeNull()
+      )
+      expect(
+        document.querySelector('[data-grant-paused="grant-telegram"]')
+          ?.textContent
+      ).toMatch(/sending permission is Ask every time/)
+      expect(
+        document.querySelector('[data-grant-paused="grant-slack"]')
+      ).toBeNull()
+    })
+  }
+
+  it("shows chat sending permissions only behind channel_privilege_levels", async () => {
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    renderTab()
+    await screen.findByText("No standing approvals yet")
+    expect(screen.queryByTestId("channel-privileges-section")).toBeNull()
+    cleanup()
+
+    api.flags[FLAG_CHANNEL_PRIVILEGE_LEVELS] = true
+    renderTab()
+    expect(
+      await screen.findByTestId("channel-privileges-section")
+    ).toBeInTheDocument()
   })
 
   it("renders helpful empty state when no standing approvals exist", async () => {

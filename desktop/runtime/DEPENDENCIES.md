@@ -56,6 +56,17 @@ Local capabilities (DITTO-1606 activation):
 - Ditto Code (Pi): @earendil-works/pi-coding-agent 1.0.0 (MIT) and typebox
   (MIT) are already app dependencies. Development runs use them from
   node_modules; the private package does not include the Pi runtime yet.
+- Ditto CLI: @heyditto/cli (MIT, Ditto AI), pinned to an exact version in
+  package.json. Remote Control, Teleport and Ditto-started coding sessions run
+  it on Desktop's Electron (`ELECTRON_RUN_AS_NODE=1`), never a `heyditto` from
+  PATH. Packaging copies the package and its production dependency closure
+  (dependencies, installed optional dependencies and peers;
+  `scripts/desktop-heyditto-cli.mjs`) under the app's `node_modules`, unpacked
+  beside the ASAR, with each package's notice under
+  `channel-sidecars/licenses/heyditto-cli/`. The closure is MIT, ISC,
+  Apache-2.0 (@polkadot, @substrate/ss58-registry), BSD-2/3-Clause,
+  BlueOak-1.0.0 (tar and its minipass family) and 0BSD (tslib); its optional
+  @lydell/node-pty is the same addon the terminal ships.
 - OmniSynth tools are a port of Omar Barazanji's ditto-desktop PR #29
   (d734e95d), MIT with the rest of that fork. OmniSynth itself is a separate
   app (omniaura/omnisynth); nothing from it is bundled.

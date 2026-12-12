@@ -38,6 +38,10 @@ import {
 } from "./computerRelay"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
 import {
+  registerSessionStart,
+  type SessionStartHostConstructor,
+} from "./sessionStart"
+import {
   extractDittoBrowserLaunchUrlFromArgv,
   parseDittoBrowserLaunchUrl,
 } from "./browserLauncher"
@@ -60,6 +64,11 @@ import {
   DesktopSessionPersistence,
   hashDesktopAccountUid,
 } from "./desktopSessionPersistence"
+import { teardownChatConnectorsForAccountChange } from "./accountSwitchConnectors"
+import {
+  handleMachineConnectorGrantsCall,
+  MachineConnectorGrants,
+} from "./machineConnectorGrants"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
@@ -107,6 +116,11 @@ import {
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
+import {
+  expectOAuthLoopbackState,
+  startOAuthLoopback,
+  stopOAuthLoopback,
+} from "./oauthLoopback"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
@@ -231,9 +245,44 @@ function getLocalChannelsDir(): string {
   return join(app.getPath("userData"), "local-channels")
 }
 
+let machineConnectorGrants: MachineConnectorGrants | undefined
+let machineConnectorGrantsDir = ""
+function getMachineConnectorGrants(): MachineConnectorGrants {
+  const userDataDir = app.getPath("userData")
+  if (!machineConnectorGrants || machineConnectorGrantsDir !== userDataDir) {
+    machineConnectorGrants = new MachineConnectorGrants(
+      userDataDir,
+      undefined,
+      logDesktopError
+    )
+    machineConnectorGrantsDir = userDataDir
+  }
+  return machineConnectorGrants
+}
+
+/**
+ * desktop_machine_chat_connectors: chat connector sessions belong to this
+ * computer and Ditto accounts use them by grant, so an account switch or
+ * sign-out never signs a connector out.
+ */
+function machineChatConnectorsEnabled(): boolean {
+  try {
+    return getMachineConnectorGrants().isEnabled()
+  } catch {
+    return false
+  }
+}
+
+/** The Ditto account the renderer last declared active; null when none. */
+let activeDesktopUid: string | null = null
+
 function migrateDesktopSessionsForAccount(uid: string): void {
   try {
-    const ownerAccountHash = hashDesktopAccountUid(uid)
+    // Machine-owned sessions are not stamped with (or checked against) the
+    // account that happens to be active.
+    const ownerAccountHash = machineChatConnectorsEnabled()
+      ? null
+      : hashDesktopAccountUid(uid)
     const vault = new GoogleMessagesVault(getLocalChannelsDir(), safeStorage)
     vault.migrate({
       ownerAccountHash,
@@ -262,6 +311,13 @@ let channelRuntime:
       relayCall(method: string, ...args: unknown[]): Promise<unknown>
       stopRelayForSuspend(): void
       stopGoogleMessagesSidecar?: () => Promise<void>
+      callAs(
+        uid: string | null,
+        method: string,
+        service: unknown,
+        ...args: unknown[]
+      ): Promise<unknown>
+      onAccessChanged?: () => void
       close(): Promise<void>
     }
   | undefined
@@ -352,7 +408,9 @@ function getChannelRuntime() {
         isSessionPersistenceEnabled: () =>
           getDesktopSessionPersistence().isEnabled(),
         getOwnerAccountHash: () =>
-          getDesktopSessionPersistence().lastActiveAccountHash(),
+          machineChatConnectorsEnabled()
+            ? null
+            : getDesktopSessionPersistence().lastActiveAccountHash(),
         getAppVersion: () => app.getVersion(),
         signIn: async () => {
           const focused = BrowserWindow.getFocusedWindow()
@@ -388,10 +446,61 @@ function getChannelRuntime() {
           if (desktopAppWebContents.has(window.webContents))
             window.webContents.send("desktop:channel-event", event)
       },
+      connectorAccess: {
+        enabled: () => machineChatConnectorsEnabled(),
+        isGranted: (service: unknown, uid: unknown) =>
+          getMachineConnectorGrants().isGranted(service, uid),
+        isClaimed: (service: unknown) =>
+          service === "discord" ||
+          service === "googlemessages" ||
+          service === "telegram"
+            ? getMachineConnectorGrants().isClaimed(service)
+            : true,
+        claim: (service: unknown, uid: unknown) =>
+          getMachineConnectorGrants().claim(service, uid),
+        grant: (service: unknown, uid: unknown) =>
+          getMachineConnectorGrants().grant(service, uid),
+        activeUid: () => activeDesktopUid,
+      },
     })
   }
   return channelRuntime!
 }
+
+function notifyConnectorAccessChanged(): void {
+  try {
+    channelRuntime?.onAccessChanged?.()
+  } catch (error) {
+    logDesktopError("Failed to apply connector access change", error)
+  }
+}
+
+ipcMain.handle(
+  "desktop:connector-grants",
+  async (event, method: unknown, ...args: unknown[]) => {
+    if (quitting || !trustedSender(event))
+      return { ok: false, code: "unauthorized" }
+    try {
+      const value = handleMachineConnectorGrantsCall(
+        getMachineConnectorGrants(),
+        method,
+        args,
+        // A revoked account's relay keeps its socket but stops answering for
+        // that connector at once; presence is rebuilt from grants.
+        () => notifyConnectorAccessChanged()
+      )
+      return { ok: true, value }
+    } catch (error) {
+      logDesktopError("Connector sharing operation failed", error)
+      return {
+        ok: false,
+        code: "refused",
+        message:
+          error instanceof Error ? error.message.slice(0, 200) : undefined,
+      }
+    }
+  }
+)
 
 for (const [channel, mode] of [
   ["desktop:channels", "channel"],
@@ -430,7 +539,7 @@ for (const [channel, mode] of [
               )
             : mode === "sync"
               ? await runtime.syncCall(method, scope, ...args)
-              : await runtime.call(method, scope, ...args)
+              : await runtime.callAs(activeDesktopUid, method, scope, ...args)
         return {
           ok: true,
           value,
@@ -525,17 +634,20 @@ ipcMain.handle(
         case "choose-workspace": {
           // The disposable smoke profile cannot drive a native folder dialog.
           const smokeFolder = process.env.DITTO_DESKTOP_SMOKE_WORKSPACE
-          if (areSmokeHooksEnabled() && smokeFolder)
-            return { ok: true, value: runtime.selectWorkspace(smokeFolder) }
+          if (areSmokeHooksEnabled() && smokeFolder) {
+            const value = runtime.selectWorkspace(smokeFolder)
+            sessionStart.settingsChanged()
+            return { ok: true, value }
+          }
           const selection = await dialog.showOpenDialog({
             properties: ["openDirectory"],
           })
           if (selection.canceled || !selection.filePaths[0])
             return { ok: true, value: runtime.status() }
-          return {
-            ok: true,
-            value: runtime.selectWorkspace(selection.filePaths[0]),
-          }
+          const value = runtime.selectWorkspace(selection.filePaths[0])
+          // Ditto-started sessions use the chosen project; re-advertise it.
+          sessionStart.settingsChanged()
+          return { ok: true, value }
         }
         case "run":
           if (typeof args[0] !== "string" || typeof args[1] !== "string") break
@@ -552,6 +664,34 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+// "Let Ditto start coding sessions on this computer": the per-account opt-in,
+// the host connection's session starts through the bundled Ditto CLI, and the
+// Settings list (sessionStart.ts, docs/desktop-session-start.md).
+const sessionStart = registerSessionStart({
+  trustedSender,
+  isQuitting: () => quitting,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  userDataDir: () => app.getPath("userData"),
+  activeUid: () => activeDesktopUid,
+  projects: () => {
+    const workspace = getLocalRuntime().currentWorkspace()
+    return workspace ? [workspace] : []
+  },
+  loadHost: () =>
+    (
+      nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/src/session-start.cjs")
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/src/session-start.cjs"
+            )
+      ) as { SessionStartHost: SessionStartHostConstructor }
+    ).SessionStartHost,
+})
+app.on("browser-window-focus", () => sessionStart.noteFocus())
 
 const legacyImport = installLegacyImport({
   load: () =>
@@ -1083,6 +1223,8 @@ desktopIdentityHandle = registerDesktopIdentity({
   log: logDesktopError,
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
+  sessionStartHost: () => sessionStart.host(),
+  stopAccountSessions: () => sessionStart.stopAll(),
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
@@ -1091,6 +1233,11 @@ desktopIdentityHandle = registerDesktopIdentity({
       incomingUid
     ),
   onAccountActivated: (uid) => {
+    activeDesktopUid = uid || null
+    // The next account's own opt-in decides whether this computer advertises.
+    sessionStart.settingsChanged()
+    // The new active account's grants now decide what it may use.
+    notifyConnectorAccessChanged()
     const persistence = getDesktopSessionPersistence()
     if (!uid || !persistence.isEnabled()) return
     try {
@@ -1101,10 +1248,36 @@ desktopIdentityHandle = registerDesktopIdentity({
     migrateDesktopSessionsForAccount(uid)
   },
   onAccountSignedOut: () => {
+    activeDesktopUid = null
+    sessionStart.settingsChanged()
+    notifyConnectorAccessChanged()
     try {
       getDesktopSessionPersistence().clearActiveAccount()
     } catch (error) {
       logDesktopError("Failed to clear active desktop account state", error)
+    }
+  },
+  onAccountForgotten: async (uid) => {
+    // Signing an account out of this computer removes its access, not the
+    // computer's connector sessions. Stored grants are revoked even while
+    // machine mode is off, so turning it back on cannot revive them.
+    try {
+      const grants = getMachineConnectorGrants()
+      grants.revokeAccount(uid)
+      if (grants.takeUnsavedRevoke())
+        logDesktopError(
+          "Revoked connector access on sign-out, but could not save it",
+          new Error("machine connector grants write failed")
+        )
+    } catch (error) {
+      logDesktopError("Failed to revoke connector access on sign-out", error)
+    }
+    if (!machineChatConnectorsEnabled()) return
+    notifyConnectorAccessChanged()
+    if (channelRuntime) {
+      await channelRuntime.relayCall("unlink", uid).catch((error) => {
+        logDesktopError("Failed to close local chat relay on sign-out", error)
+      })
     }
   },
   setSessionPersistenceEnabled: (enabled, activeUid) => {
@@ -1116,40 +1289,20 @@ desktopIdentityHandle = registerDesktopIdentity({
     return { enabled: next.enabled }
   },
   onAccountSwitch: async () => {
-    const clearGoogleMessagesVault = () => {
-      new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear()
-    }
     try {
-      if (quitting) {
-        clearGoogleMessagesVault()
-        return
-      }
-      if (channelRuntime) {
-        const runtime = channelRuntime
-        try {
-          await runtime.call("logout", "googlemessages")
-        } catch (error) {
-          logDesktopError(
-            "Failed to log out of Google Messages on account switch",
-            error
-          )
-          clearGoogleMessagesVault()
-        }
-        if (!quitting) {
-          try {
-            await runtime.stopGoogleMessagesSidecar?.()
-          } catch (error) {
-            logDesktopError(
-              "Failed to stop Google Messages sidecar on account switch",
-              error
-            )
-          }
-        }
-      } else {
-        // Clear any persisted Google Messages session on disk without lazily
-        // starting the channel runtime during an account switch.
-        clearGoogleMessagesVault()
-      }
+      // Machine mode keeps chat connectors signed in; the next account's
+      // grants decide what it may use (applied on activation).
+      await teardownChatConnectorsForAccountChange(
+        {
+          machineMode: machineChatConnectorsEnabled(),
+          isQuitting: () => quitting,
+          runtime: channelRuntime,
+          clearGoogleMessagesVault: () =>
+            new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear(),
+          log: logDesktopError,
+        },
+        "switch"
+      )
     } catch (error) {
       logDesktopError(
         "Failed to clear Google Messages state on account switch",
@@ -1178,6 +1331,8 @@ app.on("before-quit", (event) => {
   xLocalAuthManager.shutdown()
   instagramWriteService.shutdown()
   instagramLocalAuthManager.shutdown()
+  // Sessions Ditto started here stop with Desktop, like Remote Control.
+  sessionStart.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1729,6 +1884,34 @@ ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
     : { error: "URL is not allowlisted for external navigation", ok: false }
 })
 
+// MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md): a
+// one-shot 127.0.0.1 listener that redirects the authorization response to
+// Ditto's callback, for connectors whose authorization server only accepts
+// loopback redirects.
+ipcMain.handle(
+  "desktop:oauth-loopback-start",
+  async (event, apiBase: unknown) => {
+    if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+    return startOAuthLoopback(apiBase)
+  }
+)
+
+ipcMain.handle(
+  "desktop:oauth-loopback-expect",
+  (event, port: unknown, state: unknown) => {
+    if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+    return expectOAuthLoopbackState(port, state)
+      ? { ok: true }
+      : { error: "No relay for that port", ok: false }
+  }
+)
+
+ipcMain.handle("desktop:oauth-loopback-stop", (event, port: unknown) => {
+  if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+  stopOAuthLoopback(port)
+  return { ok: true }
+})
+
 ipcMain.handle("desktop:clear-auth-session", async (event) => {
   if (!trustedSender(event)) {
     logDesktopError(
@@ -1740,23 +1923,19 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   let authSessionCleared = false
   try {
     await clearDesktopAuthProviderSessionData()
-    const clearGoogleMessagesVault = () => {
-      new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear()
-    }
-    if (!quitting && channelRuntime) {
-      const runtime = channelRuntime
-      await runtime.call("logout", "googlemessages").catch((error) => {
-        logDesktopError("Failed to log out of local Google Messages", error)
-        clearGoogleMessagesVault()
-      })
-      if (!quitting) {
-        await runtime.stopGoogleMessagesSidecar?.().catch((error) => {
-          logDesktopError("Failed to stop local Google Messages sidecar", error)
-        })
-      }
-    } else {
-      clearGoogleMessagesVault()
-    }
+    // In machine mode the signed-out account's grants were revoked by
+    // onAccountForgotten; the computer keeps its connector sessions.
+    await teardownChatConnectorsForAccountChange(
+      {
+        machineMode: machineChatConnectorsEnabled(),
+        isQuitting: () => quitting,
+        runtime: channelRuntime,
+        clearGoogleMessagesVault: () =>
+          new GoogleMessagesVault(getLocalChannelsDir(), safeStorage).clear(),
+        log: logDesktopError,
+      },
+      "sign-out"
+    )
     authSessionCleared = true
     return { ok: true }
   } catch (error) {

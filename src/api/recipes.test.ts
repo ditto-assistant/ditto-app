@@ -3,6 +3,7 @@ import { RecipeWriteSpecSchema } from "./recipeSpecSchema"
 import {
   ChatCardStatusReadSchema,
   decideWorkflowAuthoring,
+  decisionOutcome,
   FAILURE_OUTPUT_FORMAT,
   listPendingRecipeActions,
   PendingRecipeActionsResponseSchema,
@@ -478,5 +479,131 @@ describe("a step that finishes with suggested next steps", () => {
     })
     expect(spec.steps[0].suggestNextSteps).toBe(true)
     expect(spec.steps[1].suggestNextSteps).toBeUndefined()
+  })
+})
+
+// Decision steps (DITTO-3804): a workflow that has one must load, and the
+// fields that say what a decision did are optional so an older backend, or a
+// run finished before they were recorded, still parses.
+describe("decision steps and outcomes", () => {
+  const base = {
+    id: "r1",
+    userId: "u1",
+    name: "Triage",
+    enabled: true,
+    createdAt: "2026-12-11T00:00:00Z",
+    updatedAt: "2026-12-11T00:00:00Z",
+  }
+
+  it("loads a workflow with a decision step, its warnings and last run", () => {
+    const r = RecipeSchema.parse({
+      ...base,
+      lastRunStatus: "completed",
+      lastRunOutcome: "empty",
+      lastRunOutcomeReason: "decision_no_action",
+      steps: [
+        {
+          id: "s1",
+          recipeId: "r1",
+          position: 0,
+          name: "Is it worth acting on?",
+          kind: "decision",
+          goal: "Is this report worth acting on?",
+          outputKey: "triage",
+          outputSchema: {
+            type: "object",
+            properties: { worth_acting: { type: "boolean" } },
+            required: ["worth_acting"],
+          },
+          allowedTools: null,
+          autoApproveTools: null,
+          createdAt: "2026-12-11T00:00:00Z",
+          updatedAt: "2026-12-11T00:00:00Z",
+        },
+      ],
+      warnings: [
+        {
+          kind: "decision_event_auto_approve",
+          step: 1,
+          stepId: "s1",
+          stepName: "Is it worth acting on?",
+          message: "A path it can choose sends email without asking.",
+          tools: ["send_email"],
+        },
+      ],
+    })
+    expect(r.steps[0].kind).toBe("decision")
+    expect(r.lastRunOutcomeReason).toBe("decision_no_action")
+    expect(r.warnings?.[0].tools).toEqual(["send_email"])
+  })
+
+  it("parses a workflow and a run without the new fields", () => {
+    const r = RecipeSchema.parse(base)
+    expect(r.warnings ?? []).toEqual([])
+    expect(r.lastRunOutcomeReason ?? null).toBeNull()
+    const run = RecipeRunSchema.parse({
+      id: "run1",
+      recipeId: "r1",
+      userId: "u1",
+      status: "completed",
+      trigger: "manual",
+      createdAt: "2026-12-11T00:00:00Z",
+    })
+    expect(run.outcomeReason ?? null).toBeNull()
+    expect(decisionOutcome(run)).toBeNull()
+  })
+
+  it("tells no usable decision from a decision that nothing needed doing", () => {
+    const done = (outcomeReason: string, outcome: "ok" | "empty" = "empty") =>
+      decisionOutcome({ status: "completed", outcome, outcomeReason })
+    expect(done("decision_unusable")).toBe("unusable")
+    expect(done("decision_no_action")).toBe("no_action")
+    // Any other reason is not about a decision.
+    expect(done("empty_output")).toBeNull()
+    // A run with a result is not explained by its decision.
+    expect(done("decision_unusable", "ok")).toBeNull()
+    expect(
+      decisionOutcome({
+        status: "running",
+        outcome: "empty",
+        outcomeReason: "decision_unusable",
+      })
+    ).toBeNull()
+  })
+
+  it("drops a malformed warning but keeps the valid ones", () => {
+    const r = RecipeSchema.parse({
+      ...base,
+      warnings: [
+        { kind: "decision_event_auto_approve", step: 1, message: "Steerable." },
+        { kind: "decision_event_auto_approve", step: "one" },
+      ],
+    })
+    expect(r.warnings?.map((w) => w.message)).toEqual(["Steerable."])
+  })
+
+  it("reads a malformed reason or warning list as absent", () => {
+    const r = RecipeSchema.parse({
+      ...base,
+      lastRunOutcomeReason: 42,
+      warnings: "not a list",
+    })
+    expect(r.lastRunOutcomeReason ?? null).toBeNull()
+    expect(r.warnings ?? []).toEqual([])
+  })
+
+  it("accepts a decision step in a proposal card's spec", () => {
+    const spec = RecipeWriteSpecSchema.parse({
+      name: "Triage",
+      steps: [
+        {
+          name: "Decide",
+          kind: "decision",
+          goal: "Worth acting on?",
+          outputKey: "triage",
+        },
+      ],
+    })
+    expect(spec.steps[0].kind).toBe("decision")
   })
 })

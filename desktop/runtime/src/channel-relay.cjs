@@ -10,6 +10,15 @@ const {
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
 const RELAY_CAPABILITIES = ["send_attachments"]
+// Actions with an external effect. Every other action only reads, so its
+// result is withheld if the grant is revoked while it runs.
+const WRITE_ACTIONS = new Set([
+  "send_message",
+  "react_message",
+  "edit_message",
+  "delete_message",
+  "send_typing",
+])
 const MAX_FRAME_BYTES = 256 * 1024
 const MAX_DEADLINE_WINDOW_MS = 365_000
 const MAX_SEND_ATTACHMENTS = 10
@@ -141,12 +150,19 @@ class ChannelRelay {
     skipJwtClaimCheck = false,
     maxSeen = 4096,
     now = () => Date.now(),
+    canUseService = null,
   }) {
     if (!channelRuntime) {
       throw new Error("ChannelRuntime is required for ChannelRelay.")
     }
     this.channelRuntime = channelRuntime
     this.services = services.filter((s) => SUPPORTED_SERVICES.has(s))
+    // Machine-level connectors (desktop_machine_chat_connectors): the runtime
+    // decides whether this relay's Ditto account holds a grant for a service.
+    // Checked when presence is built, when a request arrives, and again before
+    // its result is sent, so a revoke applies to requests already in flight.
+    this.canUseService =
+      typeof canUseService === "function" ? canUseService : () => true
     this.localHarness = localHarness
     this.localHarnessPolicy =
       typeof localHarnessPolicy === "function" ? localHarnessPolicy : null
@@ -201,6 +217,7 @@ class ChannelRelay {
   async readSanitizedAccounts() {
     const accounts = []
     for (const service of this.services) {
+      if (!this.serviceAllowed(service)) continue
       try {
         const status = await this.channelRuntime.call("status", service)
         for (const acct of normalizeAccounts(service, status)) {
@@ -217,6 +234,22 @@ class ChannelRelay {
       }
     }
     return accounts
+  }
+
+  serviceAllowed(service) {
+    try {
+      return this.canUseService(service, this.uid) === true
+    } catch {
+      return false
+    }
+  }
+
+  assertServiceAllowed(service) {
+    if (!this.serviceAllowed(service)) {
+      throw new Error(
+        `${serviceDisplayName(service)} on Ditto Desktop is not shared with this Ditto account.`,
+      )
+    }
   }
 
   resolveLocalHarness() {
@@ -430,6 +463,7 @@ class ChannelRelay {
         if (!SUPPORTED_SERVICES.has(service) || !this.services.includes(service)) {
           throw new Error(`Unsupported local chat service: ${service}`)
         }
+        this.assertServiceAllowed(service)
         result = await this.dispatch(
           service,
           frame.action,
@@ -437,6 +471,9 @@ class ChannelRelay {
           frame.id,
           frame.deadline,
         )
+        // A grant revoked while a read ran must not deliver what it read.
+        // Writes already happened; their receipt is still reported honestly.
+        if (!WRITE_ACTIONS.has(frame.action)) this.assertServiceAllowed(service)
       }
     } catch (error) {
       errorMessage = String(
