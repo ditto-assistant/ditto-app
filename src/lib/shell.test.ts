@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   setActiveCodeRouterThreadId,
   setActiveCodeThreadId,
+  setActivePersonalPRThreadId,
 } from "@/lib/codeThreads"
 import {
   requestAgentTasks,
@@ -108,6 +109,15 @@ describe("V2 shell destination registry", () => {
     expect(destinationForSurface("chat")).toBe("code")
     expect(panelShowsChats("chat")).toBe(false)
     setActiveCodeRouterThreadId(null)
+    flush()
+    expect(destinationForSurface("chat")).toBe("chats")
+    // A personal GitHub PR review thread stays framed in Code so switching back
+    // to PRs or Code sidebar works without jumping to Chats.
+    setActivePersonalPRThreadId("thread-pr-42")
+    flush()
+    expect(destinationForSurface("chat")).toBe("code")
+    expect(panelShowsChats("chat")).toBe(false)
+    setActivePersonalPRThreadId(null)
     flush()
     expect(destinationForSurface("chat")).toBe("chats")
   })

@@ -269,6 +269,87 @@ describe("ToolApprovalCard", () => {
     expect(approveButtons()).toHaveLength(0)
   })
 
+  it("renders server-bound inline GitHub review comments and a GitHub link once applied", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "COMMENT",
+        body: "Two small notes",
+        comments: [
+          {
+            path: "pkg/api/handler.go",
+            side: "RIGHT",
+            line: 42,
+            body: "Check error before deferring close.",
+          },
+        ],
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("pkg/api/handler.go:42")
+    expect(
+      screen.getByText("Check error before deferring close.")
+    ).toBeInTheDocument()
+    const link = screen.getByRole("link", {
+      name: "View pull request on GitHub",
+    })
+    expect(link).toHaveAttribute("href", "https://github.com/acme/demo/pull/7")
+  })
+
+  it("blocks approval when inline GitHub review comments are malformed", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 7,
+          commit: "abcdef1234567890abcdef1234567890abcdef12",
+          event: "COMMENT",
+          body: "Review",
+          comments: [{ path: "", line: 0, body: "" }],
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(approveButtons()[0]).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("omits the GitHub pull request link when repository contains dot segments", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/..",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("acme/..")
+    expect(
+      screen.queryByRole("link", { name: "View pull request on GitHub" })
+    ).toBeNull()
+  })
+
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
     api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
     api.get
