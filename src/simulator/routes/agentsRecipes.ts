@@ -42,6 +42,8 @@ import {
 } from "../scenarios/workflowDecision"
 import { setSimulatorCardFields } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { getDittoScenarioSim } from "../scenarioSim"
+import type { SimulatorNotification } from "../scenarios/notifications"
 import { failure, route, type SimulatorRoute } from "./router"
 import { simulatorFlagOn } from "../simulatorFlags"
 
@@ -1495,6 +1497,8 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     const waiting = run?.stepRuns.find((s) => s.status === "awaiting_input")
     if (!run || !waiting || run.status !== "awaiting_input")
       return failure(400, "This workflow run is not waiting for an answer.")
+    if (body.stepRunId !== undefined && body.stepRunId !== waiting.id)
+      return failure(409, "This question is no longer waiting for an answer.")
     // Answers are given by question name; a list answers nothing.
     if (Array.isArray(body.answers))
       return failure(400, "Answers must be given by question name.")
@@ -1505,6 +1509,14 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
         body.answers && typeof body.answers === "object" ? body.answers : {},
       finishedAt: at,
     })
+    const sim = getDittoScenarioSim()
+    const state = sim?.sim.getRun(sim.runId)?.state
+    if (state) {
+      for (const row of state.list<SimulatorNotification>("notifications")) {
+        if (row.resourceId === run.id && row.stepRunId === waiting.id)
+          state.update("notifications", row.id, { actionable: false })
+      }
+    }
     run.status = "running"
     const cursor = cursors.get(run.id)
     if (cursor) {

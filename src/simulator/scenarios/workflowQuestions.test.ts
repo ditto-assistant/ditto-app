@@ -3,7 +3,15 @@ import { handleSimulatorRoutes } from "../routes"
 import { conditionHolds } from "../routes/agentsRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
-import { WQ_PLAN_RUN_ID } from "./workflowQuestions"
+import { workflowQuestionFor } from "@/lib/workflowQuestion"
+import { simulatorConversationsBySession } from "../mockChatState"
+import {
+  planQuestionNotificationFrame,
+  seedPlanQuestionChat,
+  WQ_PLAN_RUN_ID,
+  WQ_PLAN_SESSION_ID,
+  WQ_PLAN_STEP_ID,
+} from "./workflowQuestions"
 
 type StepRun = { name: string; status: string }
 type Run = { status: string; stepRuns: StepRun[] }
@@ -28,11 +36,35 @@ describe("workflow-questions plan run", () => {
     resetSimulatorScenarioCache()
   })
 
+  it("references the same step from the inbox and authoring chat", () => {
+    seedPlanQuestionChat(SIMULATOR_USER_ID)
+    seedPlanQuestionChat(SIMULATOR_USER_ID)
+    const chat = simulatorConversationsBySession.get(WQ_PLAN_SESSION_ID)!
+    expect(chat).toHaveLength(2)
+    const alert = planQuestionNotificationFrame(SIMULATOR_USER_ID).data
+    expect(
+      workflowQuestionFor(chat[0], {
+        actorUID: SIMULATOR_USER_ID,
+        kgID: alert.kgId,
+        sessionId: alert.agentId,
+      })
+    ).toMatchObject({ runId: alert.resourceId, stepRunId: alert.stepRunId })
+  })
+
   it("skips its conditional delivery step when the plan is not kept", () => {
     const waiting = call(RUN)
     expect(waiting.body.status).toBe("awaiting_input")
 
-    const answered = call(`${RUN}/answer`, "POST", { answers: { keep: false } })
+    expect(
+      call(`${RUN}/answer`, "POST", {
+        stepRunId: "stale",
+        answers: { keep: true },
+      }).status
+    ).toBe(409)
+    const answered = call(`${RUN}/answer`, "POST", {
+      stepRunId: WQ_PLAN_STEP_ID,
+      answers: { keep: false },
+    })
     expect(answered.status).toBe(200)
     const deliver = answered.body.stepRuns.find(
       (step) => step.name === "Remember the plan"

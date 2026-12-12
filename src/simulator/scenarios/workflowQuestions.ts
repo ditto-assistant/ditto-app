@@ -16,6 +16,10 @@
  *   (`planQuestionNotificationFrame`).
  */
 import type { RecipeWriteSpec } from "@/api/recipes"
+import {
+  simulatorConversationsBySession,
+  simulatorSessions,
+} from "../mockChatState"
 import { simulatorScenario } from "../simulatorScenario"
 
 export const isWorkflowQuestionsScenario = () =>
@@ -24,6 +28,10 @@ export const isWorkflowQuestionsScenario = () =>
 export const WQ_REVIEW_RECIPE_ID = "sim-recipe-weekly-review-questions"
 export const WQ_PLAN_RECIPE_ID = "sim-recipe-plan-my-day"
 export const WQ_PLAN_RUN_ID = "sim-recipe-run-plan-my-day"
+export const WQ_PLAN_STEP_ID = `${WQ_PLAN_RUN_ID}-step-3`
+export const WQ_PLAN_SESSION_ID = "sim-plan-chat"
+const WQ_PLAN_PAIR_ID = "sim-plan-question"
+const WQ_PLAN_SOURCE = "sim-plan-authoring"
 
 const stamp = `new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")`
 
@@ -110,6 +118,7 @@ return "done"`,
 }
 
 export const wqPlanRecipe: RecipeWriteSpec = {
+  source: { sessionId: WQ_PLAN_SESSION_ID, pairIds: [WQ_PLAN_SOURCE] },
   name: "Plan my day, then check with me",
   description:
     "Every weekday morning, drafts a plan for today from what you told Ditto you need to do, shows it to you, and saves it only if you say yes.",
@@ -235,12 +244,79 @@ export function planQuestionNotificationFrame(userId: string) {
       type: "workflow_needs_you",
       title: "Workflow has a question for you",
       body: '"Plan my day, then check with me" has a question for you (Check the plan with you). It will not continue until you answer.',
-      href: `/ai/workflows?r=${WQ_PLAN_RECIPE_ID}&run=${WQ_PLAN_RUN_ID}`,
+      href: `/chat/${WQ_PLAN_SESSION_ID}`,
+      agentId: WQ_PLAN_SESSION_ID,
+      actionable: true,
+      stepRunId: WQ_PLAN_STEP_ID,
       severity: "warning",
       resourceType: "recipe_run",
       resourceId: WQ_PLAN_RUN_ID,
       kgId: "",
-      metadata: { need: "answer", recipeId: WQ_PLAN_RECIPE_ID },
+      metadata: {
+        need: "answer",
+        recipeId: WQ_PLAN_RECIPE_ID,
+        pairId: WQ_PLAN_PAIR_ID,
+      },
     },
   }
+}
+
+/** Deliver the same run to the chat that authored it, once per scenario. */
+export function seedPlanQuestionChat(userId: string, now = Date.now()) {
+  if (simulatorConversationsBySession.has(WQ_PLAN_SESSION_ID)) return
+  const created = new Date(now - 86_400_000)
+  const asked = new Date(now)
+  simulatorSessions.unshift({
+    id: WQ_PLAN_SESSION_ID,
+    type: "chat",
+    title: "Morning plan",
+    agentId: "main",
+    threadKind: "normal",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: created.toISOString(),
+    updatedAt: asked.toISOString(),
+  })
+  simulatorConversationsBySession.set(WQ_PLAN_SESSION_ID, [
+    {
+      id: WQ_PLAN_PAIR_ID,
+      timestamp: asked,
+      score: 1,
+      authorUID: userId,
+      messageOrigin: "system_notification",
+      source: "notification",
+      input: [{ type: "text", content: "Workflow question" }],
+      metadata: {
+        workflowQuestion: {
+          recipeId: WQ_PLAN_RECIPE_ID,
+          runId: WQ_PLAN_RUN_ID,
+          stepRunId: WQ_PLAN_STEP_ID,
+          sessionId: WQ_PLAN_SESSION_ID,
+          kgId: "",
+          userId,
+          trigger: "scheduled",
+        },
+      },
+    },
+    {
+      id: WQ_PLAN_SOURCE,
+      timestamp: created,
+      score: 1,
+      input: [
+        {
+          type: "text",
+          content:
+            "Every weekday morning, draft my plan and ask before saving it.",
+        },
+      ],
+      output: [
+        {
+          type: "text",
+          content:
+            "I’ll draft a plan at 8 each weekday and check with you here.",
+        },
+      ],
+    },
+  ])
 }

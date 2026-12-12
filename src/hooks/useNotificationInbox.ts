@@ -4,6 +4,8 @@ import {
   dismissNotification,
   getNotificationPreferences,
   listNotifications,
+  type InboxRow,
+  InboxRowSchema,
   markAllRead,
   markNotificationRead,
   normalizeInboxRow,
@@ -13,6 +15,7 @@ import {
   listDecidableToolApprovals,
   type ToolApproval,
 } from "@/api/toolApprovals"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -20,7 +23,9 @@ import { queryClient } from "@/lib/queryClient"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
+  canDismissNotification,
   errorDetailFromMetadata,
+  getNotification,
   fileSuggestionTargetFromNotification,
   kindFromServerKind,
   type Notification,
@@ -206,14 +211,50 @@ function toStoreEntry(
   decidable: ReadonlySet<string> | null,
   decidableById?: ReadonlyMap<string, ToolApproval> | null
 ): Notification {
+  const approval = isDecidableApproval(row, decidable)
+  const workflowQuestion =
+    row.kind === "workflow_needs_you" &&
+    row.actionable &&
+    row.resourceType === "recipe_run" &&
+    row.resourceId &&
+    row.stepRunId &&
+    typeof row.metadata.recipeId === "string" &&
+    row.metadata.recipeId
+      ? {
+          recipeId: row.metadata.recipeId,
+          runId: row.resourceId,
+          stepRunId: row.stepRunId,
+          pairId:
+            typeof row.metadata.pairId === "string"
+              ? row.metadata.pairId
+              : undefined,
+        }
+      : undefined
   return {
     id: `srv:${row.notificationId}`,
+    workflowQuestion,
+    actionable:
+      row.resourceType === "tool_approval"
+        ? decidable === null
+          ? undefined
+          : approval
+        : (row.actionable ??
+          (row.kind === "workflow_needs_you" ? false : undefined)),
     serverId: row.notificationId,
     serverKind: row.kind || row.type,
     kind: kindFromServerKind(row.kind || row.type),
     title: row.title || "Notification",
     body: row.body,
-    href: row.href || undefined,
+    // Old alerts can still carry a /chat/... link to a moved or deleted
+    // conversation. The only safe chat destination is the live thread below.
+    href:
+      row.kind === "workflow_needs_you" &&
+      row.resourceType === "recipe_run" &&
+      row.resourceId &&
+      typeof row.metadata.recipeId === "string" &&
+      row.metadata.recipeId
+        ? `/ai/workflows?r=${encodeURIComponent(row.metadata.recipeId)}&run=${encodeURIComponent(row.resourceId)}`
+        : row.href || undefined,
     taskTarget:
       userId && row.resourceType === "agent_job" && row.resourceId
         ? { jobId: row.resourceId, userId, kgID: row.kgId }
@@ -239,21 +280,17 @@ function toStoreEntry(
     // answerable" rather than "answerable": a button that appears and then
     // 409s is worse than one that appears a moment later, and both queries
     // settle together anyway.
-    approvalId: isDecidableApproval(row, decidable)
-      ? row.resourceId
-      : undefined,
+    approvalId: approval ? row.resourceId : undefined,
     approvalTool:
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
     approvalRequiresPasskey:
-      isDecidableApproval(row, decidable) &&
-      decidableById?.get(row.resourceId)?.requiresPasskey
+      approval && decidableById?.get(row.resourceId)?.requiresPasskey
         ? true
         : undefined,
     approvalCanGrantScoped:
-      isDecidableApproval(row, decidable) &&
-      decidableById?.get(row.resourceId)?.canGrantScoped
+      approval && decidableById?.get(row.resourceId)?.canGrantScoped
         ? true
         : undefined,
     approvalComputerName:
@@ -281,7 +318,7 @@ function toStoreEntry(
     // agentId too, but it means the sharer's session, which the recipient
     // cannot navigate to.
     thread:
-      row.kind === "turn_completed" && row.agentId
+      (row.kind === "turn_completed" || workflowQuestion?.pairId) && row.agentId
         ? {
             graphId: notificationGraphId(row.kgId, userId),
             sessionId: row.agentId,
@@ -300,6 +337,59 @@ function toStoreEntry(
   }
 }
 
+/** Join durable alerts to the caller's live approval queue. The server page
+ * contains recent alerts plus open decisions, but a person may have muted
+ * alerts entirely. Project those approvals through the same action guards. */
+export function inboxEntries(
+  rows: InboxRow[],
+  uid: string,
+  approvals: ToolApproval[] | undefined,
+  t: ReturnType<typeof useT>
+): Notification[] {
+  // The endpoint also lists already-approved calls awaiting a separate
+  // confirmation. Those must never get a second Allow button here.
+  const openById = approvals
+    ? new Map(
+        approvals
+          .filter((approval) => approval.status === "pending")
+          .map((approval) => [approval.id, approval])
+      )
+    : null
+  const open = openById ? new Set(openById.keys()) : null
+  const result: Notification[] = []
+  for (const row of rows) {
+    const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
+    if (entry.approvalId) open?.delete(entry.approvalId)
+    result.push(entry)
+  }
+  for (const id of open ?? []) {
+    const approval = openById?.get(id)
+    if (!approval) continue
+    const row = InboxRowSchema.parse({
+      id: `pending:approval:${id}`,
+      type: "tool_approval_requested",
+      resourceType: "tool_approval",
+      resourceId: id,
+      read: true,
+      title: t(msg("Review {{tool}}"), {
+        tool: approval.toolTitle || approval.toolName,
+      }),
+      body: approval.summary || approval.computerName || approval.toolName,
+      createdAt: approval.createdAt,
+      metadata: { toolName: approval.toolName, severity: "warning" },
+    })
+    result.push(toStoreEntry(normalizeInboxRow(row), uid, open, openById))
+  }
+  return result
+}
+
+// The shell owns the queries. The list can still render without a provider
+// and must not announce "caught up" while either queue is unavailable.
+const [inboxStatus, setInboxStatus] = createSignal<
+  "pending" | "ready" | "error"
+>("ready")
+export { inboxStatus }
+
 /**
  * Loads the durable feed into the notification store and installs the
  * read-sync the store calls when entries are marked seen.
@@ -310,6 +400,7 @@ function toStoreEntry(
  * boundary — which is the documented hazard for an always-mounted reader.
  */
 export function useNotificationInbox() {
+  const t = useT()
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
@@ -322,11 +413,12 @@ export function useNotificationInbox() {
       return { ...(await listNotifications(50)), requestedAt }
     },
     enabled: !!authUser()?.uid,
-    // The socket delivers new rows instantly; this poll is the backstop for a
-    // dropped frame and the rehydrate after a reload, so it can be lazy.
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    // Decisions can expire or be answered elsewhere without another alert.
+    staleTime: 0,
+    refetchInterval: (q) =>
+      q.state.data?.items.some((row) => row.actionable) ? 15_000 : 60_000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
 
   // Which held calls are still open. Deliberately its own query rather than a
@@ -338,10 +430,23 @@ export function useNotificationInbox() {
     queryKey: [...decidableApprovalsKey, authUser()?.uid ?? ""],
     queryFn: () => listDecidableToolApprovals(),
     enabled: !!authUser()?.uid,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.length ? 15_000 : 60_000),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
+
+  createEffect(
+    () =>
+      query.isError || decidable.isError
+        ? "error"
+        : query.isPending || decidable.isPending
+          ? "pending"
+          : "ready",
+    (state) => {
+      setInboxStatus(state)
+    }
+  )
 
   const markRead = useMutation(() => ({
     mutationFn: async (serverIds: string[]) => {
@@ -468,16 +573,8 @@ export function useNotificationInbox() {
       // later. Keeping the last known answer is both the honest reading and what
       // this repo's stability contract asks for — settled content stays mounted
       // when a background refresh fails (docs/ui-stability-ci.md).
-      const open = decidableData
-        ? new Set(decidableData.map((approval) => approval.id))
-        : null
-      const openById = decidableData
-        ? new Map(decidableData.map((approval) => [approval.id, approval]))
-        : null
       replaceServerNotifications(
-        rows.map((row) =>
-          toStoreEntry(normalizeInboxRow(row), uid, open, openById)
-        ),
+        inboxEntries(rows, uid, decidableData, t),
         // A snapshot persisted before requestedAt existed is of unknown age:
         // treat it as older than anything that arrived since (0).
         { requestedAt: inboxData?.requestedAt ?? 0 }
@@ -518,6 +615,8 @@ export function refreshNotificationInbox(): void {
  * tests. The module-level `queryClient` handles the invalidate without one.
  */
 export function dismissInboxNotification(serverId: string): void {
+  const entry = getNotification(`srv:${serverId}`)
+  if (!entry || !canDismissNotification(entry)) return
   removeNotification(`srv:${serverId}`)
   void dismissNotification(serverId)
     .catch((error) => {

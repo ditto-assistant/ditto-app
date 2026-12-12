@@ -148,6 +148,26 @@ describe("InlineRunStatus", () => {
     })
   })
 
+  it("shows a declined plan as finished when the last step was skipped", () => {
+    mocks.run = {
+      id: "run-1",
+      status: "completed",
+      outcome: "empty",
+      stepRuns: [
+        {
+          ...step({ keep: false }),
+          kind: "ask",
+          input: { questions: [{ name: "keep", label: "Keep this plan?" }] },
+        },
+        { ...step(undefined, "skipped"), id: "s2" },
+      ],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Finished")).toBeVisible()
+    expect(screen.getByText("No")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+  })
+
   it("says nothing new, with no Fix it, when a later run finds nothing", () => {
     mocks.run = {
       id: "run-2",
@@ -331,6 +351,7 @@ describe("InlineRunStatus", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
     flush()
     expect(mocks.answer).toHaveBeenCalledWith({
+      stepRunId: "s2",
       runId: "run-1",
       recipeId: "r1",
       answers: { keep: true },

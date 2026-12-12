@@ -5,6 +5,9 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   isNotificationUnread,
+  needsYouList,
+  replaceServerNotifications,
+  type Notification,
   resetNotificationsForTest,
   upsertNotification,
 } from "@/components/notifications/notificationList"
@@ -12,7 +15,21 @@ import {
 // A workflow's question is answered IN the notification row, like a tool
 // approval, so answering it there has to count as reading the row.
 
-const mocks = vi.hoisted(() => ({ answer: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  answer: vi.fn(),
+  open: vi.fn(),
+  selectWorkspace: vi.fn(),
+  available: true,
+  toast: vi.fn(),
+}))
+
+vi.mock("@/components/workflows/workflowQuestionNavigation", () => ({
+  requestWorkflowQuestion: mocks.open,
+}))
+vi.mock("@/lib/toast", async (original) => ({
+  ...(await original<typeof import("@/lib/toast")>()),
+  toast: { info: mocks.toast },
+}))
 
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
@@ -33,8 +50,9 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
     activeWorkspace: () => undefined,
     isPending: () => false,
-    workspaces: () => [],
-    selectWorkspace: vi.fn(),
+    workspaces: () =>
+      mocks.available ? [{ kgID: "space-a", isMain: false }] : [],
+    selectWorkspace: mocks.selectWorkspace,
   }),
 }))
 vi.mock("@/hooks/toolApprovalDecisions", () => ({
@@ -46,6 +64,8 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRecipeRunDetail: () => ({
     isSuccess: true,
     data: {
+      id: "run-1",
+      recipeId: "r1",
       status: "awaiting_input",
       stepRuns: [
         {
@@ -71,27 +91,35 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
 }))
 
-import { NotificationList } from "./NotificationsPanel"
+import { NotificationList, NotificationsSurface } from "./NotificationsPanel"
 import type { JSX } from "@solidjs/web"
 
 describe("V2 notification workflow questions", () => {
   afterEach(() => {
     resetNotificationsForTest()
     flush()
+    mocks.available = true
     vi.clearAllMocks()
   })
 
-  const seed = () =>
-    upsertNotification({
-      id: "srv:notification-9",
-      serverId: "notification-9",
-      serverKind: "workflow_needs_you",
-      kind: "system",
-      title: "Weekly brief needs you",
-      body: "Which tone?",
-      href: "/ai/workflows?r=r1&run=run-1",
-      timestamp: Date.now(),
-    })
+  const question = (): Notification => ({
+    id: "srv:notification-9",
+    serverId: "notification-9",
+    serverKind: "workflow_needs_you",
+    kind: "workflow",
+    actionable: true,
+    workflowQuestion: {
+      runId: "run-1",
+      recipeId: "r1",
+      stepRunId: "s1",
+      pairId: "p1",
+    },
+    title: "Weekly brief needs you",
+    body: "Which tone?",
+    href: "/ai/workflows?r=r1&run=run-1",
+    timestamp: Date.now(),
+  })
+  const seed = () => upsertNotification(question())
   const sendAnswer = () => {
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
     flush()
@@ -120,9 +148,11 @@ describe("V2 notification workflow questions", () => {
     expect(mocks.answer.mock.calls[0][0]).toEqual({
       runId: "run-1",
       recipeId: "r1",
+      stepRunId: "s1",
       answers: { tone: "warm" },
     })
     expect(isNotificationUnread("srv:notification-9")).toBe(false)
+    expect(needsYouList()).toHaveLength(0)
   })
 
   // The question is still open, so its row is not settled.
@@ -138,5 +168,101 @@ describe("V2 notification workflow questions", () => {
 
     expect(mocks.answer).toHaveBeenCalledTimes(1)
     expect(isNotificationUnread("srv:notification-9")).toBe(true)
+    expect(needsYouList()).toHaveLength(1)
+  })
+
+  it("keeps the decision and draft through reads, inbox refresh and tab switches", async () => {
+    mocks.answer.mockResolvedValue(undefined)
+    const update: Notification = {
+      id: "srv:done",
+      serverId: "done",
+      kind: "agent_job",
+      title: "File ready",
+      body: "",
+      timestamp: 1,
+    }
+    replaceServerNotifications([question(), update])
+    flush()
+    render(() => <NotificationsSurface />)
+    const all = screen.getByRole("tab", { name: "All" })
+    expect(all).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByText("File ready")).toBeVisible()
+    expect(screen.queryByRole("button", { name: /Dismiss: Weekly/ })).toBeNull()
+    const warm = screen.getByRole("radio", { name: "Warm" })
+    fireEvent.click(warm)
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }))
+    flush()
+    expect(isNotificationUnread("srv:notification-9")).toBe(false)
+    replaceServerNotifications([
+      { ...question(), read: true },
+      { ...update, read: true },
+    ])
+    flush()
+    fireEvent.keyDown(all, { key: "ArrowLeft" })
+    flush()
+    expect(screen.getByRole("tab", { name: /Needs you\s*1/ })).toHaveFocus()
+    expect(screen.queryByText("File ready")).toBeNull()
+    expect(screen.getByRole("radio", { name: "Warm" })).toBe(warm)
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    await Promise.resolve()
+    flush()
+    expect(mocks.answer).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("tab", { name: /Needs you\s*0/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(screen.getByText("You're all caught up")).toBeVisible()
+    fireEvent.click(all)
+    flush()
+    expect(screen.getByText("File ready")).toBeVisible()
+    expect(screen.getByText("Weekly brief needs you")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull()
+  })
+
+  it("offers an inbox answer even when no chat can be opened", () => {
+    seed()
+    flush()
+    render(() => <NotificationList compact />)
+    expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Answer here" }))
+    flush()
+    expect(screen.getByRole("radio", { name: "Warm" })).toBeVisible()
+  })
+
+  it("routes only to the approved Space, conversation and step", () => {
+    const thread = { graphId: "space-a", sessionId: "author" }
+    upsertNotification({ ...question(), thread })
+    flush()
+    render(() => <NotificationList compact />)
+    mocks.available = false
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    flush()
+    expect(mocks.open).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledOnce()
+    expect(needsYouList()).toHaveLength(1)
+    mocks.available = true
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    flush()
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith({
+      kgID: "space-a",
+      isMain: false,
+    })
+    expect(mocks.open).toHaveBeenCalledWith(thread, "run-1", "s1", "p1")
+    expect(needsYouList()).toHaveLength(1)
+  })
+
+  it("never borrows a later question from the run for an old alert", () => {
+    upsertNotification({
+      ...question(),
+      workflowQuestion: {
+        recipeId: "r1",
+        runId: "run-1",
+        stepRunId: "previous-step",
+      },
+    })
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull()
   })
 })

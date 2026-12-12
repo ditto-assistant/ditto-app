@@ -28,6 +28,16 @@ describe("ChatFeed notification presence binding", () => {
   const witnessed = (graph = "", session = "main") =>
     isViewedTurnCompletion("turn_completed", graph, session)
 
+  it("suppresses a workflow alert only in the visible originating conversation", () => {
+    setVisibleNotificationThread("", "planner", "owner")
+    const witnessedQuestion = (graph: string, session: string) =>
+      isViewedTurnCompletion("workflow_needs_you", graph, session)
+    expect(witnessedQuestion("user_memories_owner", "planner")).toBe(true)
+    expect(witnessedQuestion("another-space", "planner")).toBe(false)
+    expect(witnessedQuestion("", "another-chat")).toBe(false)
+    expect(witnessedQuestion("", "")).toBe(false)
+  })
+
   it("publishes imperative presence changes before another event reads them", () => {
     setVisibleNotificationThread("", "main")
     expect(witnessed()).toBe(true)
