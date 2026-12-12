@@ -3214,8 +3214,11 @@ html:not(.dark) .studio-shell.product-shell {
   font-size: 14px;
 }
 .shell-stage[data-floating="mini"] .shell-main-layer {
+  /* Some composer controls set visibility locally. Hide the whole layer
+     together without unmounting the feed or dropping a draft. */
   position: absolute;
   visibility: hidden;
+  opacity: 0;
 }
 .shell-stage[data-floating] .context-overview {
   padding-bottom: 45dvh;
