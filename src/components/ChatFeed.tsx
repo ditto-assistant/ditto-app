@@ -3,7 +3,7 @@ import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
-import { registerGenUIAnswer } from "@/lib/genUIAnswers"
+import { genUIAnswerFor, registerGenUIAnswer } from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
@@ -313,6 +313,7 @@ import { GenUICardModal } from "@/components/shell/GenUICardModal"
 import { openCardModal, openCardModalID } from "@/components/shell/cardModal"
 import { NotificationsSurface } from "@/components/notifications/NotificationsPanel"
 import {
+  getNotification,
   ingestSocketNotification,
   removeNotification,
   setNotificationScope,
@@ -1811,7 +1812,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         // stacked a duplicate row for each identity of the same card.
         const notificationID = `genui:${typeof uiId === "string" ? uiId : id}`
         notices.push(
-          metadata.complete
+          metadata.complete ||
+            (typeof uiId === "string" && genUIAnswerFor(uiId))
             ? { id: notificationID }
             : {
                 id: notificationID,
@@ -1830,7 +1832,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           id,
           kind: match.kind,
           uiId: typeof uiId === "string" ? uiId : undefined,
-          sizeHint: genUICardSize(match.record),
+          sizeHint: genUICardSize(match.record, "deck"),
           metadata: () => metadata,
           render: (controls) =>
             renderGenerativeCard(output, {
@@ -1850,7 +1852,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         }
         attentionCardCache.set(id, { fingerprint, card })
         cards.push(card)
-        if (fresh && !metadata.complete && card.sizeHint !== "inline") {
+        if (
+          fresh &&
+          !metadata.complete &&
+          genUICardSize(match.record) !== "inline"
+        ) {
           freshCardIDs.push(id)
         }
       })
@@ -1883,7 +1889,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
     const streaming = streamingAssistant()
     if (streaming) collect(streaming.pendingMessageId, streaming.output, true)
-    return { cards, freshCardIDs, answers, notices }
+    // History can contain the answer in a later turn, before the answer
+    // registry has hydrated. Resolve those notices in the same batch.
+    const answered = new Set(answers.map(({ uiId }) => `genui:${uiId}`))
+    return {
+      cards,
+      freshCardIDs,
+      answers,
+      notices: notices.map(
+        (notice): AttentionNotice =>
+          answered.has(notice.id) ? { id: notice.id } : notice
+      ),
+    }
   })
   createEffect(
     () => collectedAttentionCards().notices,
@@ -1904,6 +1921,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       >["answers"]
       for (const { uiId, label, response } of answers) {
         registerGenUIAnswer(uiId, { label, response })
+        // A cached card has no new notice batch when its answer arrives.
+        const id = `genui:${uiId}`
+        if (getNotification(id)) removeNotification(id)
       }
     }
   )

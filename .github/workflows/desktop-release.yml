@@ -36,6 +36,10 @@ on:
       release_version:
         description: "Published semantic version (required for a stable release)"
         required: false
+      verify_only:
+        description: "Build and verify artifacts without creating, modifying or publishing releases"
+        type: boolean
+        default: false
       signed_update_qa:
         description: "Run isolated signed upgrade QA instead of creating a release"
         type: boolean
@@ -59,7 +63,7 @@ env:
 concurrency:
   # Stable and prerelease builds can address the same draft tag. Queue them in
   # one group, separate from signed updater QA, which creates no drafts.
-  group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}
+  group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || inputs.verify_only && 'desktop-verify' || 'desktop-release' }}
   queue: max
   cancel-in-progress: false
 
@@ -263,6 +267,7 @@ jobs:
         run: echo "zip_sha256=$(shasum -a 256 "release/desktop/Ditto-$VERSION-mac-arm64.zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Packaged default-deny smoke
+        timeout-minutes: 3
         run: |
           DITTO_DESKTOP_EXECUTABLE="$PWD/release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto" \
             node scripts/tests/desktop-computer-live-smoke.mjs
@@ -276,9 +281,11 @@ jobs:
             release/desktop/Ditto-*-mac-arm64.zip
             release/desktop/SHA256SUMS.txt
             release/desktop/latest-mac.yml
+          compression-level: 0 # DMG, ZIP and NSIS are already compressed
           retention-days: 14
 
       - name: Create draft release on the download host
+        if: ${{ !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -326,7 +333,7 @@ jobs:
 
   dispatch_publisher:
     needs: [build, attach-windows-release]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') && needs.build.result == 'success' && (inputs.platform == 'macos' || needs.attach-windows-release.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.verify_only && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') && needs.build.result == 'success' && (inputs.platform == 'macos' || needs.attach-windows-release.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -434,6 +441,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $version = if ($env:VERSION_INPUT) { $env:VERSION_INPUT } else { node -p 'require("./package.json").version' }
           if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
             Write-Host "::error::Expected a stable X.Y.Z version."
@@ -501,6 +509,7 @@ jobs:
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           foreach ($name in @("VITE_FIREBASE_API_KEY", "VITE_FIREBASE_AUTH_DOMAIN", "VITE_FIREBASE_PROJECT_ID", "VITE_FIREBASE_APP_ID")) {
             if ([string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name))) {
               Write-Host "::error::Missing required secret $name for bundled Desktop renderer build."
@@ -516,6 +525,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $installer = "release/desktop/Ditto-$env:VERSION-win-x64.exe"
           $exe = "release/desktop/win-unpacked/Ditto.exe"
           if (-not (Test-Path $installer)) { throw "Missing $installer" }
@@ -539,10 +549,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           node scripts/desktop-update-metadata.mjs $env:VERSION "release/desktop/Ditto-$env:VERSION-win-x64.exe" release/desktop/latest.yml
 
       - name: Run Windows packaged and install smokes
         run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           bun run test:desktop-windows-smoke
           bun run test:desktop-install-smoke
 
@@ -554,11 +567,12 @@ jobs:
             release/desktop/Ditto-*-win-x64.exe
             release/desktop/SHA256SUMS-win.txt
             release/desktop/latest.yml
+          compression-level: 0 # DMG, ZIP and NSIS are already compressed
           retention-days: 14
 
   attach-windows-release:
     needs: [build, build-windows]
-    if: ${{ !cancelled() && !inputs.signed_update_qa && needs.build-windows.result == 'success' && (inputs.platform == 'windows' || (inputs.platform == 'all' && needs.build.result == 'success')) }}
+    if: ${{ !cancelled() && !inputs.verify_only && !inputs.signed_update_qa && needs.build-windows.result == 'success' && (inputs.platform == 'windows' || (inputs.platform == 'all' && needs.build.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

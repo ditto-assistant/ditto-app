@@ -247,6 +247,10 @@ import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import {
+  pixelCompanionEnabled,
+  setPixelCompanionEnabled,
+} from "@/lib/pixelCompanionPreference"
 import { desktopOverlayOpen } from "@/desktop/liveLauncherState"
 import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
@@ -4344,6 +4348,20 @@ export default function SendMessage(props: SendMessageProps) {
   // When the call has its own controls, Send takes the place of the
   // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
+  // Pixel's X: hide it on this device, record the dismissal, and offer Undo
+  // plus the way back in Settings → General → Appearance.
+  const dismissPixelCompanion = () => {
+    setPixelCompanionEnabled(false, "composer")
+    toast(t(msg("Pixel hidden")), {
+      description: t(
+        msg("Turn it back on in Settings → General → Appearance.")
+      ),
+      action: {
+        label: t(msg("Undo")),
+        onClick: () => setPixelCompanionEnabled(true, "undo"),
+      },
+    })
+  }
   const liveDockOwnsVoice = () =>
     !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
@@ -10887,10 +10905,12 @@ export default function SendMessage(props: SendMessageProps) {
               // Ditto Desktop's floating Pixel window is the one avatar while
               // it is open; a second Pixel here would mirror it.
               !desktopOverlayOpen() &&
+              pixelCompanionEnabled() &&
               resolvedActiveKgID() !== undefined
             }
           >
             <PixelCompanion
+              onDismiss={dismissPixelCompanion}
               graphId={resolvedActiveKgID()!}
               sessionId={pixelEmoteSessionId()}
               agentKey={activePixelStage().agentKey}

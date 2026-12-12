@@ -22153,3 +22153,37 @@ body:has(
   transform: none;
   animation: none;
 }
+
+.gen-ui-card[data-paged] {
+  gap: 9px;
+  border: 1px solid var(--app-chat-card-line);
+  border-radius: 18px;
+  touch-action: pan-y pinch-zoom;
+  overflow-wrap: anywhere;
+}
+
+.gen-ui-card[data-paged] .gen-ui-fieldgroup {
+  padding: 0;
+  border: 0;
+}
+
+.gen-ui-card[data-paged] .gen-ui-actions {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.gen-ui-card[data-paged] .gen-ui-action {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  padding-inline: 14px;
+}
+
+.gen-ui-progress {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-chat-card-muted);
+}
