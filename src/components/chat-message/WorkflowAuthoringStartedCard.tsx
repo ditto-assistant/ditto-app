@@ -38,7 +38,7 @@ export const WorkflowAuthoringStartedCard: Component<{
     const existing = compose.message()
     if (!existing.trim()) {
       compose.setMessage(prompt)
-    } else if (!existing.includes(prompt)) {
+    } else if (!existing.split("\n").some((line) => line.trim() === prompt)) {
       compose.appendToMessage(`\n${prompt}`)
     }
     compose.focusMainInput()

@@ -61,6 +61,17 @@ describe("WorkflowAuthoringRetryNotice", () => {
     expect(mocks.focusMainInput).toHaveBeenCalledTimes(1)
   })
 
+  it("still appends retry prompt when text appears inside a longer sentence", () => {
+    mocks.draft = 'Context: "Try that workflow change again." was mentioned.'
+    render(() => (
+      <WorkflowAuthoringRetryNotice marker="Workflow authoring was interrupted" />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.appendToMessage).toHaveBeenCalledWith(
+      "\nTry that workflow change again."
+    )
+  })
+
   it("opens Workflows when the user chooses to edit directly", () => {
     render(() => (
       <WorkflowAuthoringRetryNotice marker="Workflow authoring could not start" />
