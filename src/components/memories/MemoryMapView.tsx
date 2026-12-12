@@ -71,6 +71,7 @@ import {
 import { assignRadialByCluster } from "./map/radialLayout"
 import { fitToSafeArea, overlayInsets, type FitPoint } from "./map/fitView"
 import { buildTerritory, type Territory } from "./map/territory"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 
 type LayoutMode = "force" | "radial"
 type EdgeFilter = "all" | "semantic" | "cooccur"
@@ -2314,7 +2315,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
                     <div class="native-bottom-reachability-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
                       <Show
-                        when={s().description}
+                        when={displaySubjectDescription(s().description)}
                         fallback={
                           <p class="text-sm italic text-muted-foreground">
                             <T>No description yet.</T>
@@ -2322,7 +2323,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         }
                       >
                         <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                          {s().description}
+                          {displaySubjectDescription(s().description)}
                         </p>
                       </Show>
 

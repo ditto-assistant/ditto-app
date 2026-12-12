@@ -10,6 +10,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { subjectViewerData } from "@/hooks/useSubjectViewer"
 import Modal from "./Modal"
 import { queryData } from "@/lib/queryData"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -130,9 +131,9 @@ export default function SubjectModal() {
                   {subject().name}
                 </h2>
               </div>
-              <Show when={subject().description}>
+              <Show when={displaySubjectDescription(subject().description)}>
                 <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground/80">
-                  {subject().description}
+                  {displaySubjectDescription(subject().description)}
                 </p>
               </Show>
             </header>
