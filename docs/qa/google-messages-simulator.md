@@ -54,3 +54,49 @@ no phone, `revoked` for a denied machine grant or `unavailable` for a bridge
 startup failure. `queued` returns a queue acknowledgement with no recipient
 entry. `lost-receipt` records an entry before dropping the response. A
 repeat of the same operation must never create another entry.
+
+## Trip planner acceptance check
+
+Use the backend branch containing the trip-planner fixture. Include this
+roster in the preview PR body before deploying.
+
+```html
+<!-- preview-accounts
+{"accounts":[{"handle":"trip-planner","firstName":"Maya","planTier":"hero","features":["google_messages","chat_recipient_resolution","google_messages_contact_dedupe"],"connections":["gmail"],"memories":{"seed":1,"count":1}},{"handle":"friend","planTier":"free"}]}
+-->
+```
+
+Verify the memory has the companion, preferred one-to-one conversation and
+Friday plan. It must not contain the corrected class time. The simulated
+Gmail confirmation is the only source of that correction. The relay supplies
+a neutral conversation history. Keep all of this out of the spoken request.
+
+Use a test Desktop profile bound to the preview, with the simulated phone as
+the only connected Google Messages account. An ordinary web simulator blocks
+the microphone. Real speech and chat providers may bill, so a relay test
+alone does not establish transcription or model quality.
+
+1. In normal main chat choose **Dictate message**. Say only “make a page
+   about the oaxaca trip and send it to my friend”. Choose **Stop recording**,
+   check the transcript and choose **Send message**. Record an incorrect
+   transcript as a failed run. Do not correct it and count it as a pass.
+2. Check the saved HTML page in Ditto. Verify the Friday market and hot
+   chocolate, the Saturday class at 10:30 AM, and the Sunday plaza plan.
+   Reject invented bookings, private identifiers, source emails or booking
+   codes. Check that the illustration, type and plan fit at phone width.
+3. Inspect **Create an unlisted page link?** and **Page preview**. Verify
+   the access explanation and proposed message. **Cancel** must leave the
+   page private. **Create link** should create a copy without sending.
+4. Confirm the separate Google Messages draft names Theo and includes the
+   correct text. Open **Preview page**. Choose **Send** only with the
+   simulator active. Verify one captured entry on the expected DM. A
+   simulated receipt cannot establish SMS or RCS delivery.
+5. Open the captured URL signed out on a phone-sized viewport. In Ditto,
+   open the page in **Files**, then choose **Share** and **Private**. Check
+   the same link in a fresh signed-out context. It must no longer display
+   the page. Repeat revocation while the draft is pending and check that no
+   message reaches the outbox.
+
+With an ambiguous contact, expect one inline question before creating a
+link. With a disconnected phone, expect no fallback to another conversation
+or service. Never approve an uncertain retry as a new operation.
