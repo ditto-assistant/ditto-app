@@ -403,6 +403,11 @@ jobs:
   build-windows:
     if: ${{ !inputs.signed_update_qa && (inputs.platform == 'windows' || inputs.platform == 'all') }}
     runs-on: windows-2025
+    permissions:
+      contents: read
+      id-token: write
+    # Only the protected environment subject is trusted by Azure.
+    environment: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && 'windows-signing' || 'windows-build' }}
     timeout-minutes: 75
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -410,10 +415,20 @@ jobs:
       source: ${{ steps.version.outputs.source }}
       artifact_name: ${{ steps.version.outputs.artifact_name }}
     steps:
+      - name: Require the dispatch commit for Azure signing
+        if: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' }}
+        shell: pwsh
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:REQUESTED_REF -cnotin @('main', 'refs/heads/main', $env:GITHUB_SHA)) {
+            throw 'Azure signing requires a main dispatch and its exact source commit.'
+          }
+
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && github.sha || inputs.ref }}
           persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -482,6 +497,15 @@ jobs:
           Write-Host "::error::Unsigned builds must remain prereleases and must never be distributed as updates."
           exit 1
 
+      - name: Authenticate to Azure with GitHub OIDC
+        id: azure
+        if: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' }}
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.WIN_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.WIN_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.WIN_AZURE_SUBSCRIPTION_ID }}
+
       - name: Build and sign Windows installer
         shell: pwsh
         env:
@@ -494,9 +518,7 @@ jobs:
           WIN_AZURE_SIGNING_ENDPOINT: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ENDPOINT || '' }}
           WIN_AZURE_SIGNING_ACCOUNT: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT || '' }}
           WIN_AZURE_SIGNING_CERT_PROFILE: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_CERT_PROFILE || '' }}
-          AZURE_TENANT_ID: ${{ inputs.signed && secrets.AZURE_TENANT_ID || '' }}
-          AZURE_CLIENT_ID: ${{ inputs.signed && secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ inputs.signed && secrets.AZURE_CLIENT_SECRET || '' }}
+          WIN_AZURE_USE_CLI: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && 'true' || 'false' }}
           VITE_APP_VERSION: ${{ steps.version.outputs.version }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -516,12 +538,16 @@ jobs:
               exit 1
             }
           }
+          if ($env:WIN_AZURE_USE_CLI -eq 'true' -and (!$env:WIN_AZURE_SIGNING_ENDPOINT -or !$env:WIN_AZURE_SIGNING_CERT_PROFILE -or !$env:WIN_PUBLISHER_NAME)) {
+            throw 'Incomplete Azure signing configuration.'
+          }
           bun run desktop:dist
 
       - name: Verify Windows artifacts and signatures
         shell: pwsh
         env:
           SIGNED: ${{ inputs.signed }}
+          EXPECTED_PUBLISHER: ${{ inputs.signed && vars.WIN_PUBLISHER_NAME || '' }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -531,10 +557,15 @@ jobs:
           if (-not (Test-Path $installer)) { throw "Missing $installer" }
           if (-not (Test-Path $exe)) { throw "Missing $exe" }
           if ($env:SIGNED -eq "true") {
+            if ([string]::IsNullOrWhiteSpace($env:EXPECTED_PUBLISHER)) { throw "Missing Windows publisher" }
             foreach ($target in @($installer, $exe)) {
               $sig = Get-AuthenticodeSignature -FilePath $target
-              if ($sig.Status -ne "Valid") {
+              if (!$sig.SignerCertificate -or $sig.Status -ne "Valid") {
                 throw "Authenticode signature invalid for ${target}: $($sig.Status) ($($sig.StatusMessage))"
+              }
+              $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
+              if ($publisher -cne $env:EXPECTED_PUBLISHER -or !$sig.TimeStamperCertificate) {
+                throw "Unexpected signing identity or missing timestamp for $target"
               }
             }
           }
