@@ -564,6 +564,7 @@ class GoogleMessagesChannel {
       const detail =
         "Your Google Messages session expired or was unpaired. Reconnect Google Messages to resume syncing. Other connected chat apps are unaffected."
       const wasInvalidated = Boolean(this.sessionInvalidated)
+      this.pairingFailure = ""
       this.sessionInvalidated = {
         reason: "session_expired",
         detail,

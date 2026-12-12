@@ -135,6 +135,15 @@ test("a revoked renderer grant and an unpaired device stop a waiting send before
   assert.equal(state.attempts, 1)
 })
 
+test("a granted caller must still pass its own pre-send check", async (t) => {
+  const { host, state } = await setup(t)
+  const { channelId, content, actionId, accountId } = intent("gm-direct-1")
+  await assert.rejects(host.callAs("fixture", "send", "googlemessages",
+    channelId, content, actionId, accountId, undefined,
+    { beforeSend: () => { throw new Error("Expired lease") } }), /Expired lease/)
+  assert.equal(state.attempts, 0)
+})
+
 test("a Google Messages send that expires while the bridge starts is not dispatched", async (t) => {
   const { rpc, state, host, sidecar } = await setup(t)
   sidecar.ensureRunning = async () => { host.relay.now = () => Date.now() + 120_000 }

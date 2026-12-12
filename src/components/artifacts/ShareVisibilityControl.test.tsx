@@ -48,14 +48,15 @@ import ShareVisibilityControl from "./ShareVisibilityControl"
 afterEach(() => cleanup())
 
 function renderSpaceControl(
-  onPublish: ComponentProps<typeof ShareVisibilityControl>["onPublish"]
+  onPublish: ComponentProps<typeof ShareVisibilityControl>["onPublish"],
+  visibility = ""
 ) {
   render(() => (
     <ShareVisibilityControl
       canPublish
       busy={false}
-      published={false}
-      visibility=""
+      published={!!visibility}
+      visibility={visibility}
       publicUrl=""
       shareId=""
       ownerType="ditto"
@@ -70,14 +71,18 @@ function renderSpaceControl(
   ))
 }
 
-async function openIdentityDialog() {
-  const trigger = screen.getByRole("button", { name: "Publish" })
+function openShareMenu(name: string) {
+  const trigger = screen.getByRole("button", { name })
   fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
   flush()
   fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
   flush()
   fireEvent.click(trigger)
   flush()
+}
+
+async function openIdentityDialog() {
+  openShareMenu("Publish")
   const publicItem = await screen.findByRole("menuitem", { name: "Public" })
   fireEvent.pointerMove(publicItem, { pointerType: "mouse" })
   flush()
@@ -91,6 +96,20 @@ async function openIdentityDialog() {
 }
 
 describe("ShareVisibilityControl Space identity", () => {
+  it("does not offer an identity edit that would republish an unlisted copy", async () => {
+    HTMLElement.prototype.scrollIntoView ??= vi.fn()
+    const onPublish = vi.fn()
+    renderSpaceControl(onPublish, "unlisted")
+    openShareMenu("Sharing: Unlisted. Change visibility")
+    expect(
+      await screen.findByRole("menuitem", { name: "Unpublish" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("menuitem", { name: /Public identity/ })
+    ).toBeNull()
+    expect(onPublish).not.toHaveBeenCalled()
+  })
+
   it("shows a refused handle inline in the app's words (DITTO-2028)", async () => {
     HTMLElement.prototype.scrollIntoView ??= vi.fn()
     const onPublish = vi

@@ -461,7 +461,7 @@ const server = http.createServer((req, res) => {
         process.stdout.write(JSON.stringify({
           service: "google-messages-bridge",
           message: "failed to start Google Messages pairing",
-          error: stage + ": DO-NOT-LOG",
+          error: stage + ": DO-NOT-LOG" + "x".repeat(24000),
         }) + "\\n");
       }
       res.writeHead(502, { "Content-Type": "application/json" });

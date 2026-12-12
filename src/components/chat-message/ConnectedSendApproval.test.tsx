@@ -10,6 +10,7 @@ import {
 } from "@solidjs/testing-library"
 import { Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { SendPresentationSchema } from "@/api/sendPresentation"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import {
   resetNotificationsForTest,
@@ -183,7 +184,7 @@ describe("a held WhatsApp or Slack message", () => {
     api.get.mockResolvedValue(
       chatRow("googlemessages", "google_messages_send_message", {
         unlistedPageUrl: url,
-        text: "Have a look " + url,
+        text: "Have a look (" + url + ").",
       })
     )
     renderCard("google_messages_send_message")
@@ -196,6 +197,21 @@ describe("a held WhatsApp or Slack message", () => {
     flush()
     expect(screen.queryByRole("link", { name: "Preview page" })).toBeNull()
     expect(screen.queryByText(/Anyone with the link/)).toBeNull()
+  })
+
+  it("keeps the audience warning and disables sending when a preview URL is invalid", async () => {
+    const row = chatRow("googlemessages", "google_messages_send_message", {
+      unlistedPageUrl: "http://example.invalid",
+      text: "See http://example.invalid",
+    })
+    row.presentation = SendPresentationSchema.parse(row.presentation)
+    api.get.mockResolvedValue(row)
+    renderCard("google_messages_send_message")
+    expect(
+      await screen.findByText(/The link could not be verified/)
+    ).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Preview page" })).toBeNull()
+    expect(sendButton().hasAttribute("disabled")).toBe(true)
   })
 
   it("renders a held Google Messages send as an editable message card", async () => {

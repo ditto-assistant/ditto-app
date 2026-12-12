@@ -202,12 +202,13 @@ export const TelegramSendApproval: Component<{
   // Exact trimmed text that Approve will transmit (and that is locked on screen
   // while sending so the card always shows the final text it will send).
   const finalText = () => value().trim()
+  const invalidPreview = () => props.presentation()?.unlistedPageUrl === ""
   const pagePreview = () => {
     const url = props.presentation()?.unlistedPageUrl
     if (!url || props.state() !== "pending") return
     return finalText()
       .split(/\s+/)
-      .some((word) => word.replace(/[.,!?]+$/, "") === url)
+      .some((word) => word.replace(/^[("“‘'`]+|[)”’`"'.,!?;:]+$/gu, "") === url)
       ? url
       : undefined
   }
@@ -246,6 +247,7 @@ export const TelegramSendApproval: Component<{
   const recipientMissing = () => !!props.presentation() && !recipientKnown()
   const canSend = () =>
     props.state() === "pending" &&
+    !invalidPreview() &&
     !props.refused?.() &&
     !empty() &&
     !tooLong() &&
@@ -697,6 +699,14 @@ export const TelegramSendApproval: Component<{
             />
           </Show>
 
+          <Show when={props.state() === "pending" && invalidPreview()}>
+            <p role="alert" class="mt-2 text-sm text-destructive">
+              <T>
+                Anyone with the link can view this copy. The link could not be
+                verified. Request a fresh preview before sending.
+              </T>
+            </p>
+          </Show>
           <Show when={pagePreview()}>
             {(url) => (
               <p class="mt-2 text-sm text-muted-foreground">

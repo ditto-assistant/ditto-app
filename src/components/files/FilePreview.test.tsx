@@ -3198,7 +3198,17 @@ describe("FilePreview", () => {
     try {
       renderPreview()
       await fireEvent.click(screen.getByRole("button", { name: "Share" }))
-      expect(screen.getByText(/Unlisted · Anyone/)).toBeVisible()
+      const unlisted = screen.getByRole("button", { name: /^Unlisted/ })
+      expect(unlisted).toHaveTextContent(
+        "Anyone with the link can view the approved copy"
+      )
+      expect(unlisted).toBeDisabled()
+      expect(screen.getAllByRole("button", { pressed: true })).toEqual([
+        unlisted,
+      ])
+      expect(
+        screen.getByText("Choose Private to turn off the link.")
+      ).toBeVisible()
       expect(screen.getByRole("button", { name: /^Public/ })).toHaveAttribute(
         "aria-pressed",
         "false"

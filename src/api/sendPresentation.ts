@@ -101,11 +101,11 @@ export const SendPresentationSchema = z.object({
   account: z.string().nullish(),
   recipientIsSelf: z.boolean().nullish(),
   text: z.string().nullish(),
-  /** Exact server-verified link in a pending chat draft. */
+  /** An empty string denotes an invalid link, distinct from a draft without a link. */
   unlistedPageUrl: z
     .url({ protocol: /^https$/ })
     .nullish()
-    .catch(undefined),
+    .catch(""),
   /** The address an email is sent from; empty when it cannot be shown. */
   sender: z.string().nullish(),
   to: z.array(z.string()).nullish(),

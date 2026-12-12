@@ -862,7 +862,7 @@ export class GoogleMessagesSidecarManager {
       let partial = ""
       child.stdout?.on("data", (chunk: Buffer) => {
         const lines = (partial + chunk.toString("utf8")).split("\n")
-        partial = (lines.pop() ?? "").slice(-4096)
+        partial = (lines.pop() ?? "").slice(-65_536)
         for (const line of lines) {
           if (!line.includes("failed to start Google Messages pairing"))
             continue

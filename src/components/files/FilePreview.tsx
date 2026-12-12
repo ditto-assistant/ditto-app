@@ -3465,7 +3465,7 @@ function FileShare(props: {
   })
   const shareOptions = createMemo(() => {
     const options: Array<{
-      id: "private" | ShareVisibility
+      id: "private" | "unlisted" | ShareVisibility
       label: string
       detail: string
     }> = [
@@ -3485,6 +3485,13 @@ function FileShare(props: {
         id: "friends",
         label: t(msg("Friends")),
         detail: t(msg("Your Ditto friends")),
+      })
+    }
+    if (currentVisibility() === "unlisted") {
+      options.push({
+        id: "unlisted",
+        label: t(msg("Unlisted")),
+        detail: t(msg("Anyone with the link can view the approved copy")),
       })
     }
     options.push({
@@ -3720,10 +3727,7 @@ function FileShare(props: {
                 </p>
                 <Show when={currentVisibility() === "unlisted"}>
                   <p class="mb-2 px-2 text-sm">
-                    <T>
-                      Unlisted · Anyone with the link can view the approved
-                      copy. Choose Private to turn off the link.
-                    </T>
+                    <T>Choose Private to turn off the link.</T>
                   </p>
                 </Show>
                 <Show when={shareQuery.isError}>
@@ -3759,8 +3763,15 @@ function FileShare(props: {
                             "is-active": isActive(),
                             "is-pending": isPending(),
                           }}
-                          disabled={shareQuery.isPending || busy()}
-                          onClick={() => void setVisibility(option.id)}
+                          disabled={
+                            option.id === "unlisted" ||
+                            shareQuery.isPending ||
+                            busy()
+                          }
+                          onClick={() => {
+                            if (option.id !== "unlisted")
+                              void setVisibility(option.id)
+                          }}
                         >
                           <span class="person-copy">
                             <strong>{option.label}</strong>

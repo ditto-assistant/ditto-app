@@ -587,11 +587,13 @@ class ChannelRuntime {
     if (account && this.accountMayUse(service, account)) {
       if (method === "login") return this.loginAs(account, service, args)
       if (method === "send" && service === "googlemessages") {
+        const beforeSend = args[5]?.beforeSend
         args[5] = {
           ...args[5],
           beforeSend: () => {
             if (!this.accountMayUse(service, account))
               throw new ConnectorNotSharedError(service)
+            if (typeof beforeSend === "function") beforeSend()
           },
         }
       }

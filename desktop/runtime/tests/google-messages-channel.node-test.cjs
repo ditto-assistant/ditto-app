@@ -2231,6 +2231,7 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     // Case 2: Runtime HTTP 401 / unpaired sync error -> emits connection.status with reconnectRequired for Google Messages only.
     flagEnabled = true;
     vaultCorrupted = false;
+    channels.googleMessages.pairingFailure = "Old pairing failure";
     syncUnauthorized = true;
     await assert.rejects(
       () => channels.googleMessages.syncNow({ force: true }),
@@ -2240,6 +2241,7 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     assert.equal(gmExpired.connected, false);
     assert.equal(gmExpired.reconnectRequired, true);
     assert.equal(gmExpired.reconnectReason, "session_expired");
+    assert.match(gmExpired.detail, /session expired or was unpaired/);
     assert.equal(vaultCleared, false);
     assert.ok(
       events.some(
