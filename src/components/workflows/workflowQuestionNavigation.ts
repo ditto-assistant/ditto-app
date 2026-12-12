@@ -2,8 +2,8 @@ import { notificationScopeUserId } from "@/components/notifications/notification
 import {
   consumeRequestedThreadForScope,
   requestedThread,
-  requestThread,
   type RequestedThread,
+  requestThread,
 } from "@/hooks/useHomeScreen"
 
 /** Follow the same graph switch and leave guards as other thread links. */

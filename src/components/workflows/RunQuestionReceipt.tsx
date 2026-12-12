@@ -5,7 +5,7 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { Check } from "@/components/shell/AppIcons"
-import { msg, T, useT, type TranslateFn } from "@/i18n"
+import { msg, T, type TranslateFn, useT } from "@/i18n"
 import { inputLabel } from "./workflowInputs"
 
 function displayValue(q: InputParam, value: unknown, t: TranslateFn): string {

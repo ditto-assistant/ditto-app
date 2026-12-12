@@ -3,9 +3,9 @@ import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
   dismissNotification,
   getNotificationPreferences,
-  listNotifications,
   type InboxRow,
   InboxRowSchema,
+  listNotifications,
   markAllRead,
   markNotificationRead,
   normalizeInboxRow,
@@ -25,8 +25,8 @@ import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
   canDismissNotification,
   errorDetailFromMetadata,
-  getNotification,
   fileSuggestionTargetFromNotification,
+  getNotification,
   kindFromServerKind,
   type Notification,
   removeNotification,

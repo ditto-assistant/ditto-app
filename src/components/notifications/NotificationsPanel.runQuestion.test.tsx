@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   isNotificationUnread,
   needsYouList,
-  replaceServerNotifications,
   type Notification,
+  replaceServerNotifications,
   resetNotificationsForTest,
   upsertNotification,
 } from "@/components/notifications/notificationList"

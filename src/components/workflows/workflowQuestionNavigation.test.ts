@@ -1,7 +1,7 @@
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { setNotificationScope } from "@/components/notifications/notificationList"
-import { requestNewChat, requestedThread } from "@/hooks/useHomeScreen"
+import { requestedThread, requestNewChat } from "@/hooks/useHomeScreen"
 import {
   consumeChatThreadRequest,
   deferQuestionJump,
