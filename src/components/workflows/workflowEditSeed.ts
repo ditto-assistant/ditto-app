@@ -196,12 +196,14 @@ export function workflowEditSeed(
 ): WorkflowEditSeed {
   const recipe = snapshot(rawRecipe)
   const automation = rawAutomation ? snapshot(rawAutomation) : undefined
+  const authorKind = recipe.author?.kind?.trim()
+  const authorAgentId = recipe.author?.agentId?.trim()
   const effectiveOwner: WorkflowOwner | undefined =
     recipe.owner ??
-    (recipe.author?.kind === "agent" && recipe.author.agentId?.trim()
+    ((!authorKind || authorKind === "agent") && authorAgentId
       ? {
-          agentId: recipe.author.agentId.trim(),
-          agentUserId: recipe.author.agentUserId ?? "",
+          agentId: authorAgentId,
+          agentUserId: recipe.author?.agentUserId ?? "",
         }
       : undefined)
   const base = {

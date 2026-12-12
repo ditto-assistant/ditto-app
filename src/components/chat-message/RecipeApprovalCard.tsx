@@ -1225,11 +1225,12 @@ export const RecipeApprovalCard: Component<{
   const [routingOverride, setRoutingOverride] = createSignal<
     WorkflowOutputRouting | undefined
   >(undefined)
-  const displayedOwner = (): WorkflowOwner =>
-    ownerOverride() ??
-    writeSpecOwner(spec()) ?? { agentId: "main", agentUserId: "" }
-  const displayedRouting = (): WorkflowOutputRouting =>
-    normalizeWorkflowRouting(routingOverride() ?? spec().outputRouting)
+  const displayedOwner = (): WorkflowOwner | undefined =>
+    ownerOverride() ?? writeSpecOwner(spec())
+  const displayedRouting = (): WorkflowOutputRouting | undefined => {
+    const raw = routingOverride() ?? spec().outputRouting
+    return raw ? normalizeWorkflowRouting(raw) : undefined
+  }
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -1312,26 +1313,23 @@ export const RecipeApprovalCard: Component<{
     const drafted = edited ?? (spec() as RecipeWriteSpec)
     const allowCardOverrides = !drafted.runsInChat
     const explicitOwner = allowCardOverrides
-      ? (writeSpecOwner(edited) ?? ownerOverride() ?? writeSpecOwner(spec()))
+      ? (writeSpecOwner(edited) ?? displayedOwner())
       : undefined
     // On create proposals, always send the exact owner and output destination
     // displayed on the card so the saved workflow matches what the user sees.
     // On legacy update proposals lacking an owner/routing in the spec and with
     // no override, omit them so an unrelated edit preserves existing settings.
     const chosenOwner = allowCardOverrides
-      ? (explicitOwner ?? (isUpdate() ? undefined : displayedOwner()))
+      ? (explicitOwner ??
+        (isUpdate() ? undefined : { agentId: "main", agentUserId: "" }))
       : undefined
     const chosenOwnerAgentId = allowCardOverrides
       ? chosenOwner?.agentId?.trim() || ""
       : writeSpecOwnerAgentId(drafted)
     const chosenRouting = allowCardOverrides
       ? (edited?.outputRouting ??
-        routingOverride() ??
-        (spec().outputRouting
-          ? normalizeWorkflowRouting(spec().outputRouting)
-          : isUpdate()
-            ? undefined
-            : displayedRouting()))
+        displayedRouting() ??
+        (isUpdate() ? undefined : normalizeWorkflowRouting(undefined)))
       : undefined
     const {
       owner: _legacyOwner,

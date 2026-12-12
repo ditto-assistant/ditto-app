@@ -362,4 +362,30 @@ describe("RecipeApprovalCard owner & output destination consistency", () => {
       kind: "owner_thread",
     })
   })
+
+  it("omits ownerAgentId and outputRouting on legacy update proposals lacking them when untouched", async () => {
+    const parsed = parseRecipeApprovalProposal(
+      makeRawProposal({
+        kind: "recipe_update_proposal",
+        recipeId: "recipe-legacy-1",
+      })
+    )!
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={parsed}
+          idempotencyKey="call-legacy-update"
+        />
+      ))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /update workflow/i }))
+    flush()
+
+    await waitFor(() => expect(mocks.updateRecipe).toHaveBeenCalledTimes(1))
+    const [{ spec: savedSpec }] = mocks.updateRecipe.mock.calls[0]
+    expect(savedSpec.ownerAgentId).toBeUndefined()
+    expect(savedSpec.outputRouting).toBeUndefined()
+  })
 })
