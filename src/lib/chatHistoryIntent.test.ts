@@ -151,6 +151,28 @@ describe("pasted export boundaries", () => {
     )
   })
 
+  it.each(["progress", "system"])(
+    "keeps turns after ID-less Claude %s metadata and quarantines a truncated reply",
+    async (type) => {
+      const metadata = JSON.stringify({ type })
+      const transcript = [
+        '{"sessionId":"s","uuid":"a","type":"user"}',
+        metadata,
+        '{"sessionId":"s","uuid":"b","type":"assistant","message":{"content":"private reply"}}',
+      ].join("\n")
+      expect(isHistoryPaste(metadata)).toBe(false)
+      expect(await historyImportIntent(transcript)?.file?.text()).toBe(
+        transcript
+      )
+      const partial = transcript.slice(0, -1)
+      expect(isHistoryPaste(partial)).toBe(true)
+      expect(historyImportIntent(partial)).toEqual({
+        vendor: "claude",
+        incomplete: true,
+      })
+    }
+  )
+
   it("protects exports following more than a probe window of prose", async () => {
     const json = '{"vendor":"paste","memories":[{"prompt":"q","response":"a"}]}'
     const text = "[example]" + "p".repeat(70 * 1024) + "\n" + json
@@ -305,6 +327,17 @@ describe("history file routing", () => {
       throw new Error("File no longer available")
     })
     expect(await detectHistoryFile(unreadable)).toBe("unknown")
+  })
+
+  it("fails closed on a read error but retries the same file on the next pick", async () => {
+    const file = new File(["plain notes"], "notes.txt")
+    const reads = vi.spyOn(file, "slice").mockImplementationOnce(() => {
+      throw new Error("Transient file read failure")
+    })
+    expect(await detectHistoryFile(file)).toBe("unknown")
+    expect(await detectHistoryFile(file)).toBeNull()
+    expect(await detectHistoryFile(file)).toBeNull()
+    expect(reads).toHaveBeenCalledTimes(2)
   })
 
   it("never inflates an archive or reads a large attachment wholesale", async () => {

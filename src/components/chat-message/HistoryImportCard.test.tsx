@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { strToU8, unzipSync, zipSync } from "fflate"
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MAX_PASSPORT_UPLOAD_BYTES } from "@/api/passport"
@@ -476,6 +476,65 @@ describe("private history import", () => {
       expect(mocks.track).not.toHaveBeenCalled()
     }
   )
+
+  it("wraps a ChatGPT paste and preserves the original text for retry", async () => {
+    mocks.request
+      .mockResolvedValueOnce({ err: new DittoHTTPError(503, "offline") })
+      .mockResolvedValueOnce({ ok: preview })
+    mount({ initialVendor: "paste" })
+    const field = "Paste exported memories as JSON"
+    const json = '{"mapping":{},"current_node":"node"}'
+    const value = "My export\n```json\n" + json + "\n```"
+    fireEvent.input(await screen.findByLabelText(field), { target: { value } })
+    await click("Preview import")
+    await screen.findByRole("alert")
+    expect((screen.getByLabelText(field) as HTMLTextAreaElement).value).toBe(
+      value
+    )
+    await click("Preview import")
+    await screen.findByText("Review your history")
+    expect(requests().slice(1)).toEqual([
+      "/api/v5/passport/import?vendor=chatgpt",
+      "/api/v5/passport/import?vendor=chatgpt",
+    ])
+    const zipped = (opts(2).body as FormData).get("file") as File
+    const entries = unzipSync(new Uint8Array(await zipped.arrayBuffer()))
+    expect(strFromU8(entries["conversations.json"])).toBe("[" + json + "]")
+  })
+
+  it("keeps every recognized Claude transcript record in the card paste", async () => {
+    mocks.request.mockResolvedValueOnce({
+      ok: { ...preview, vendor: "claude" },
+    })
+    mount({ initialVendor: "paste" })
+    const value = [
+      '{"sessionId":"s","uuid":"a","type":"user"}',
+      '{"sessionId":"s","uuid":"b","type":"assistant"}',
+    ].join("\n")
+    const field = await screen.findByLabelText(
+      "Paste exported memories as JSON"
+    )
+    fireEvent.input(field, { target: { value } })
+    await click("Preview import")
+    await screen.findByText("Review your history")
+    expect(requests()[1]).toBe("/api/v5/passport/import?vendor=claude")
+    expect(await ((opts(1).body as FormData).get("file") as File).text()).toBe(
+      value
+    )
+  })
+
+  it("keeps disabled provider data in the card without falling back to Paste", async () => {
+    mount({ initialVendor: "paste" })
+    const value = '[{"header":"Gemini Apps"}]'
+    const field = await screen.findByLabelText(
+      "Paste exported memories as JSON"
+    )
+    fireEvent.input(field, { target: { value } })
+    await click("Preview import")
+    await screen.findByText(/source is unavailable/)
+    expect((field as HTMLTextAreaElement).value).toBe(value)
+    expect(requests()).toEqual(["/api/v5/passport/vendors"])
+  })
 
   it("uses Passport for fenced pasted data and handles a duplicate-only receipt without confirmation", async () => {
     mocks.request.mockResolvedValueOnce({

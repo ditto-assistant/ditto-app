@@ -6337,31 +6337,36 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       const intent = historyImportIntent(submittedMessageText)
       if (intent) {
-        const reason = !historyScope()
-          ? historyBlocked()
-          : mentionsSkillImport(submittedMessageText)
-            ? separateHistory()
-            : intent.incomplete
-              ? incompleteHistory()
-              : images().length ||
-                  audios().length ||
-                  documents().length ||
-                  replyingTo() ||
-                  composerMentions().length
-                ? t(
-                    msg(
-                      "Import history separately from other attachments, mentions and replies."
-                    )
-                  )
-                : !historyChat.present(
-                      intent,
-                      intent.file ? "" : submittedMessageText.trim()
-                    )
-                  ? historyBusy()
-                  : null
-        if (reason) {
+        const block = (reason: string) => {
           toast.info(reason)
-          return { status: "blocked", reason }
+          return { status: "blocked" as const, reason }
+        }
+        if (!historyScope()) return block(historyBlocked())
+        if (mentionsSkillImport(submittedMessageText))
+          return block(separateHistory())
+        if (intent.incomplete) return block(incompleteHistory())
+        if (
+          images().length ||
+          audios().length ||
+          documents().length ||
+          replyingTo() ||
+          composerMentions().length
+        ) {
+          return block(
+            t(
+              msg(
+                "Import history separately from other attachments, mentions and replies."
+              )
+            )
+          )
+        }
+        if (
+          !historyChat.present(
+            intent,
+            intent.file ? "" : submittedMessageText.trim()
+          )
+        ) {
+          return block(historyBusy())
         }
         setComposerText("")
         return { status: "started" }

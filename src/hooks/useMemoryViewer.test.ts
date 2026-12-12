@@ -14,7 +14,7 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   setPendingMemory: (item: unknown) => open(item),
 }))
 vi.mock("@/api/getSingleMemory", () => ({
-  fetchMemoryByPairID: (id: string) => readRecalled(id),
+  fetchMemoryByPairID: (id: string, kg?: string) => readRecalled(id, kg),
   fetchMemoryBySourcePairID: (id: string) => readSource(id),
 }))
 
@@ -44,6 +44,10 @@ describe("memory viewer isolation", () => {
       graph = "another"
       await view("pair")
       expect(open).toHaveBeenLastCalledWith({ id: "three" })
+      if (route === "recall") {
+        expect(fetch).toHaveBeenNthCalledWith(1, "pair", "")
+        expect(fetch).toHaveBeenLastCalledWith("pair", "another")
+      }
     }
   )
   it.each(["source", "recall"] as const)(

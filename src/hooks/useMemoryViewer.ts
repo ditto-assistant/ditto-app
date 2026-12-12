@@ -58,7 +58,11 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
   ) {
     const kg = graph ?? activeKgID()
     const uid = getActiveAuth().currentUser?.uid
-    if (!uid || kg === undefined) {
+    if (!uid) {
+      toast.error(t(msg("Sign in to open this memory.")))
+      return
+    }
+    if (kg === undefined) {
       toast.error(t(msg("Wait for the workspace to finish loading.")))
       return
     }
@@ -79,6 +83,8 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
           ? await fetchMemoryBySourcePairID(pairID)
           : await fetchMemoryByPairID(pairID, kg)
       if (getActiveAuth().currentUser?.uid !== uid) return
+      // A source lookup has no graph parameter, but a pending viewer belongs
+      // to the Space that requested it. Never open its contents in another.
       if (graph === undefined && activeKgID() !== kg) {
         toast.info(
           t(

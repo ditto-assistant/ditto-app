@@ -32,19 +32,20 @@ export function mentionsSkillImport(text: string): boolean {
 // Claude's initial JSONL probe needs type, uuid and sessionId. Once the
 // transcript is established, metadata and compact summaries can omit IDs.
 function claudeRecord(prefix: string, continuation = false): boolean {
+  const metadata =
+    /"type"\s*:\s*"(?:file-history-snapshot|queue-operation|progress|system)"/.test(
+      prefix
+    )
   if (
     /"sessionId"\s*:/.test(prefix) &&
     /"uuid"\s*:/.test(prefix) &&
-    /"type"\s*:\s*"(?:user|assistant|file-history-snapshot|queue-operation|progress|system)"/.test(
-      prefix
-    )
+    (metadata || /"type"\s*:\s*"(?:user|assistant)"/.test(prefix))
   )
     return true
   if (!continuation) return false
   return (
-    /"type"\s*:\s*"(?:summary|file-history-snapshot|queue-operation)"/.test(
-      prefix
-    ) ||
+    metadata ||
+    /"type"\s*:\s*"summary"/.test(prefix) ||
     (/"message"\s*:\s*\{/.test(prefix) &&
       (/"isCompactSummary"\s*:\s*true/.test(prefix) ||
         /"type"\s*:\s*"(?:user|assistant)"/.test(prefix)))
@@ -296,7 +297,11 @@ const detections = new WeakMap<File, Promise<Detection>>()
 function detect(file: File): Promise<Detection> {
   const previous = detections.get(file)
   if (previous) return previous
-  const result = inspect(file).catch(() => uncertain)
+  const result = inspect(file).catch(() => {
+    // Block this attempt, but let a later pick retry a transient read error.
+    detections.delete(file)
+    return uncertain
+  })
   detections.set(file, result)
   return result
 }

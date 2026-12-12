@@ -29,6 +29,7 @@ import { track } from "@/lib/analytics"
 import { analyticsSizeBucket } from "@/lib/analyticsLabels"
 import {
   detectHistoryFile,
+  historyImportIntent,
   isSkillFile,
   mentionsSkillImport,
   prepareHistoryImportFile,
@@ -358,12 +359,16 @@ export function useHistoryImport(props: HistoryImportProps) {
       operation?.signal.aborted
     )
       return
-    const provider = vendor()
-    if (!provider || !available(provider)) return
+    const selected = vendor()
+    if (!selected || !available(selected)) return
     attemptedAutoPreview = true
-    const raw = provider === "paste" ? paste() : ""
+    const raw = selected === "paste" ? paste() : ""
+    // Keep Paste selected until a job exists so a rejected preview is
+    // editable. Use the exact File from chat for archive wrapping and JSONL.
+    const intent = raw ? historyImportIntent(raw) : null
+    const provider = intent?.file && intent.vendor ? intent.vendor : selected
     const text = raw && extractPastedJSON(raw, true)
-    if (raw && !text) {
+    if (intent?.incomplete || (raw && !text && !intent?.file)) {
       setMessage(
         t(
           msg(
@@ -375,17 +380,26 @@ export function useHistoryImport(props: HistoryImportProps) {
     }
     // A skill request in the preamble is an instruction. The contents of
     // a conversation inside the JSON are always data.
-    if (text && mentionsSkillImport(raw.slice(0, raw.indexOf(text)))) {
+    if (
+      raw &&
+      mentionsSkillImport(text ? raw.slice(0, raw.indexOf(text)) : raw)
+    ) {
       setMessage(
         t(msg("Import skills separately. Paste only the history export here."))
       )
       return
     }
-    let payload = text
-      ? new File([text], "paste.json", { type: "application/json" })
-      : file()
+    if (!available(provider)) {
+      setMessage(t(msg("This source is unavailable. Choose another source.")))
+      return
+    }
+    let payload =
+      intent?.file ??
+      (text
+        ? new File([text], "paste.json", { type: "application/json" })
+        : file())
     if (!payload || !withinUploadLimit(payload)) return
-    if (text) {
+    if (text && provider === "paste") {
       try {
         JSON.parse(text)
       } catch {
@@ -431,6 +445,13 @@ export function useHistoryImport(props: HistoryImportProps) {
       }
       const detected = await detectHistoryFile(payload)
       if (!valid(signal)) return
+      if (raw && detected && detected !== provider) {
+        setMessage(
+          t(msg("Choose one source and paste only its history export."))
+        )
+        setPhase("pick")
+        return
+      }
       // Both export ZIPs can contain only conversations.json. The worker
       // checks the actual records and resolves the vendor before preview.
       const conversations =
