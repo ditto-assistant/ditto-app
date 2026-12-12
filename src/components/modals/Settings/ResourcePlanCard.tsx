@@ -1,4 +1,5 @@
 import { deepData, queryData } from "@/lib/queryData"
+import { useLocation } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import {
   type Component,
@@ -143,13 +144,16 @@ const WebResourcePlanCard: Component<{
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
   const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
   const [pendingRestoredFlex, setPendingRestoredFlex] = createSignal<boolean>()
-  const landingChoice = new URLSearchParams(window.location.search).get("plan")
+  // During an in-app redirect the router updates before browser history.
+  const location = useLocation()
+  const landingChoice = new URLSearchParams(location.search).get("plan")
   let reviewFromPricing =
-    window.location.pathname === "/settings/usage" &&
+    location.pathname === "/settings/usage" &&
     (landingChoice === "plus" || landingChoice === "pro")
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
+  let revealRestoredReview = false
   createEffect(
     () => ({
       next: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
@@ -174,6 +178,7 @@ const WebResourcePlanCard: Component<{
         setNeedsPaymentReconciliation(false)
         subscriptionInitialized = false
         selectionRestored = false
+        revealRestoredReview = false
         setPlanKey(planChoices(companyId)[0]!)
         setSeats("1")
         setFlexSelected(false)
@@ -281,6 +286,7 @@ const WebResourcePlanCard: Component<{
         !choices.some((plan) => plan.planKey === selected)
       ) {
         selectionRestored = false
+        revealRestoredReview = false
         const currentPlan = choices.find(
           (plan) => plan.planKey === current?.planKey
         )
@@ -383,6 +389,7 @@ const WebResourcePlanCard: Component<{
     }),
     ({ savedFlex, catalog, settled, eligible }) => {
       if (savedFlex === undefined || !catalog || !settled) return
+      revealRestoredReview = true
       setFlexSelected(savedFlex && eligible)
       setReviewingPlan(true)
       setHasReviewedPlan(true)
@@ -1394,7 +1401,17 @@ const WebResourcePlanCard: Component<{
                 </span>
                 <Show when={guidedSelection() && reviewingPlan()}>
                   <div class="flex items-center justify-between gap-2 border-t pt-4">
-                    <h4 class="text-sm font-semibold">
+                    <h4
+                      class="text-sm font-semibold scroll-mt-16"
+                      ref={(heading) => {
+                        if (!revealRestoredReview) return
+                        revealRestoredReview = false
+                        requestAnimationFrame(() => {
+                          if (heading.isConnected)
+                            heading.scrollIntoView?.({ block: "start" })
+                        })
+                      }}
+                    >
                       <T>
                         Review{" "}
                         <Var>

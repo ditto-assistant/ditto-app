@@ -16,6 +16,7 @@ import {
 } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  location: vi.fn(() => window.location),
   plans: vi.fn(),
   handoff: vi.fn(),
   resources: vi.fn(),
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   native: false,
   members: [] as Array<{ userUid: string; name: string; status: string }>,
 }))
+vi.mock("@solidjs/router", () => ({ useLocation: mocks.location }))
 vi.mock("@/simulator/demoHandoff", () => ({ showDemoHandoff: mocks.handoff }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "me" }) }),
@@ -837,7 +839,13 @@ describe("resource plans and voluntary migrations", () => {
   ])("opens %s pricing review without starting payment", async (slug, name) => {
     const previous = window.location.href
     try {
-      window.history.replaceState({}, "", `/settings/usage?plan=${slug}`)
+      // The destination route is available before history finishes updating.
+      window.history.replaceState({}, "", "/onboarding")
+      mocks.location.mockReturnValueOnce({
+        ...window.location,
+        pathname: "/settings/usage",
+        search: `?plan=${slug}`,
+      })
       mocks.plans.mockResolvedValue({
         ...plansFixture(),
         hostedSubscriptions: true,
