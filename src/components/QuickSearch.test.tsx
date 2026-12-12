@@ -1818,6 +1818,69 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockSetActiveThreadId).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])(
+    "keeps keyboard selection when a result appears under a stationary pointer (move: %s)",
+    async (movePointer) => {
+      mockExtraSettingsItems.push({
+        id: "apps",
+        label: "Connectors",
+        icon: null,
+        aliases: ["apps"],
+      })
+      mockThreadSearchState.settledQuery = ""
+      mockThreadSearchState.isPending = true
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "apps" } })
+      flush()
+      expect(input).toHaveAttribute(
+        "aria-activedescendant",
+        "quick-search-settings-apps"
+      )
+
+      mockThreadSearchState.sessions = [
+        {
+          id: "late-apps",
+          title: "Owned apps chat",
+          type: "ditto",
+          updatedAt: "2026-11-23T00:52:00Z",
+        },
+      ]
+      mockThreadSearchState.settledQuery = "apps"
+      mockThreadSearchState.isPending = false
+      threadSearchSignals.bump()
+      flush()
+      const row = await screen.findByRole("button", {
+        name: /Owned apps chat/,
+      })
+      // Layout alone can dispatch mouseenter at the unchanged pointer position.
+      fireEvent.mouseEnter(row, { clientX: 600, clientY: 370 })
+      flush()
+      expect(input).toHaveAttribute(
+        "aria-activedescendant",
+        "quick-search-settings-apps"
+      )
+      if (movePointer) {
+        fireEvent.mouseMove(row, { clientX: 601, clientY: 370 })
+        flush()
+        expect(input).toHaveAttribute(
+          "aria-activedescendant",
+          "quick-search-thread-late-apps"
+        )
+      }
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      if (movePointer) {
+        expect(mockSetActiveThreadId).toHaveBeenCalledWith("late-apps")
+        expect(mockRequestSettings).not.toHaveBeenCalled()
+      } else {
+        expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("apps")
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      }
+    }
+  )
+
   it("ranks direct Settings label matches ahead of alias matches", async () => {
     mockExtraSettingsItems.push(
       {
