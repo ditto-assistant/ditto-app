@@ -21,6 +21,7 @@ const {
 const {
   BrowserCompanionBridge,
   NATIVE_MANIFEST_FILENAME,
+  PUBLISHED_COMPANION_EXTENSION_ID,
 } = require("../src/browser-companion-bridge.cjs");
 const { ComputerLocalPolicy } = require("../src/computer-local-policy.cjs");
 const { LocalBrowserDriver } = require("../src/local-browser-driver.cjs");
@@ -957,4 +958,33 @@ test("Chrome email return scrubs the code for success, rejection and a closed pa
     assert.deepEqual(replacements, [pathname]);
     assert.match(status.textContent, outcome === "success" ? /Return to/ : /Request a new link/);
   }
+});
+
+test("PUBLISHED_COMPANION_EXTENSION_ID defaults to the Chrome Web Store ID (DITTO-3656)", async (t) => {
+  assert.equal(PUBLISHED_COMPANION_EXTENSION_ID, "mfomnbkcgpacpknanlcfhbcofpcjjhoh");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-companion-published-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const profileDir = path.join(tmpDir, "browser-profile");
+  const userDataDir = path.join(tmpDir, "user-data");
+  const runtime = makeFakeRuntime(profileDir);
+  const bridge = new BrowserCompanionBridge({
+    runtime,
+    importer: makeFakeImporter(),
+    userDataDir,
+    envExtensionId: "",
+  });
+  t.after(() => bridge.close());
+
+  const initial = bridge.status();
+  assert.equal(initial.publicationPending, false);
+  assert.equal(initial.extensionId, "mfomnbkcgpacpknanlcfhbcofpcjjhoh");
+  assert.equal(initial.extensionIdSource, "published");
+
+  const registered = await bridge.registerNativeHost();
+  assert.equal(registered.nativeHostRegistered, true);
+  assert.equal(registered.extensionId, "mfomnbkcgpacpknanlcfhbcofpcjjhoh");
+  assert.deepEqual(registered.allowedOrigins, [
+    "chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh/",
+  ]);
 });
