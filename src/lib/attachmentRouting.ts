@@ -34,7 +34,15 @@ export type UploadedDocumentContentType =
   | "application/pdf"
   | "text/markdown"
   | "text/csv"
+  | "application/x-subrip"
+  | "text/vtt"
   | typeof DOCX_CONTENT_TYPE
+
+function subtitleType(file: File) {
+  if (/\.srt$/i.test(file.name)) return "application/x-subrip"
+  if (/\.vtt$/i.test(file.name)) return "text/vtt"
+  return null
+}
 
 export function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -55,6 +63,8 @@ export function documentContentTypeFor(
   file: File,
   responseContentType: string
 ): UploadedDocumentContentType | null {
+  const subtitle = subtitleType(file)
+  if (subtitle) return subtitle
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -90,6 +100,7 @@ export type AttachmentRoutingCapabilities = {
   supportsFileInput: boolean
   supportsAudioInput: boolean
   docxEnabled: boolean
+  subtitlesEnabled?: boolean
 }
 
 /**
@@ -131,6 +142,14 @@ export function routeAttachmentFiles(
     const wordFormatError = validateDocxFilename(file)
     if (wordFormatError) {
       onFileError(wordFormatError)
+      continue
+    }
+
+    if (subtitleType(file)) {
+      if (!capabilities.subtitlesEnabled) routing.unsupported.push(file)
+      else if (!capabilities.supportsFileInput)
+        routing.unsupportedDocumentCount += 1
+      else routing.documents.push(file)
       continue
     }
 

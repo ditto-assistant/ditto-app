@@ -126,6 +126,7 @@ import {
   FLAG_COMPOSER_SCROLL_FOLLOW,
   FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
+  FLAG_YOUTUBE_GRACEFUL_FALLBACK,
   FLAG_FOLD_THREADS,
   FLAG_SPACE_MENTIONS,
 } from "@/api/features"
@@ -990,6 +991,11 @@ export function resetComposerAttachmentModeForTests(): void {
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const subtitlesEnabled = useFeature(FLAG_YOUTUBE_GRACEFUL_FALLBACK)
+  const subtitleAccept = () =>
+    subtitlesEnabled()
+      ? ",.srt,.vtt,application/x-subrip,text/srt,text/vtt"
+      : ""
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
@@ -8835,6 +8841,7 @@ export default function SendMessage(props: SendMessageProps) {
     supportsFileInput: supportsFileInput(),
     supportsAudioInput: supportsAudioInput(),
     docxEnabled: !!docxEnabled(),
+    subtitlesEnabled: !!subtitlesEnabled(),
   })
 
   /**
@@ -9531,10 +9538,13 @@ export default function SendMessage(props: SendMessageProps) {
 
   /** `accept` for the shared menu's files lane: exactly what this composer
    *  can take, so the picker does not offer what routing would reject. */
-  const documentPickerAccept = () =>
-    docxEnabled()
-      ? "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx,audio/*"
-      : "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv,audio/*"
+  const documentAccept = () =>
+    "application/pdf,text/markdown,text/x-markdown,text/csv" +
+    (docxEnabled()
+      ? ",application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
+      : ",.pdf,.md,.markdown,.mdown,.csv") +
+    subtitleAccept()
+  const documentPickerAccept = () => `image/*,${documentAccept()},audio/*`
 
   /**
    * Everything the shared attach menu picks — camera roll, photo library, or
@@ -12566,11 +12576,7 @@ export default function SendMessage(props: SendMessageProps) {
                   id="pdf-upload"
                   type="file"
                   multiple
-                  accept={
-                    docxEnabled()
-                      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
-                      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
-                  }
+                  accept={documentAccept()}
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
                   onInput={(event) => void handleDocumentUpload(event)}
