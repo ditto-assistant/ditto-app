@@ -44,6 +44,27 @@ describe("semantic-release integration", () => {
     expect(pkg.devDependencies["semantic-release"]).toMatch(/^\d+\.\d+\.\d+$/)
   })
 
+  it("ships extension-only changes through the app semantic release", () => {
+    const chrome = readFileSync(
+      resolve(root, ".github/workflows/chrome-web-store-release.yml"),
+      "utf8"
+    )
+    expect(deployWorkflow).toContain('"extensions/ditto-companion/**"')
+    const job = deployWorkflow.slice(
+      deployWorkflow.indexOf("  chrome_web_store_release:"),
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    expect(job).toContain("needs: release")
+    expect(job).toContain("version: ${{ needs.release.outputs.new_version }}")
+    expect(chrome).toContain(
+      "ref: refs/tags/v${{ steps.release.outputs.version }}"
+    )
+    expect(chrome).toContain(
+      "VITE_APP_VERSION: ${{ steps.release.outputs.version }}"
+    )
+    expect(chrome).toContain('--version "$VERSION"')
+  })
+
   it("tags releases without committing back to main", () => {
     const plugins = releaseConfig.plugins as Plugin[]
     const pluginNames = plugins.map((plugin) =>

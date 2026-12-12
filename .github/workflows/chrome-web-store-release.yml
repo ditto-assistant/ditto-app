@@ -1,0 +1,163 @@
+name: Release HeyDitto for Chrome
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published ditto-app version, without the v prefix
+        type: string
+        required: true
+      dry_run:
+        description: Build and verify the ZIP without contacting the Chrome Web Store
+        type: boolean
+        default: true
+
+concurrency:
+  group: chrome-web-store-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'ditto-assistant/ditto-app' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Validate the stable app release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            VERSION=${tag#v}
+          fi
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" |
+            jq -e --arg tag "v$VERSION" '.tag_name == $tag and .draft == false and .prerelease == false'
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: refs/tags/v${{ steps.release.outputs.version }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build the packaged sidebar
+        env:
+          VITE_APP_VERSION: ${{ steps.release.outputs.version }}
+          VITE_DITTO_BACKEND_ALIAS: production
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+          VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
+        run: |
+          set -euo pipefail
+          : "${VITE_FIREBASE_API_KEY:?Missing Firebase API key}"
+          : "${VITE_FIREBASE_AUTH_DOMAIN:?Missing Firebase auth domain}"
+          : "${VITE_FIREBASE_PROJECT_ID:?Missing Firebase project}"
+          : "${VITE_FIREBASE_APP_ID:?Missing Firebase app ID}"
+          bun x vite build --mode chrome-extension --outDir build/chrome-renderer
+
+      - name: Test and verify the extension package
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          node --test desktop/runtime/tests/browser-companion.node-test.cjs scripts/release/publish-chrome-extension.test.mjs
+          node scripts/build-ditto-companion-extension.mjs --verify \
+            --renderer-dir build/chrome-renderer --version "$VERSION" --out-dir dist/extension
+          cd dist/extension
+          sha256sum -c "ditto-companion-$VERSION.zip.sha256"
+          unzip -p "ditto-companion-$VERSION.zip" manifest.json |
+            jq -e --arg version "$VERSION" '.version == $version and (.version_name // .version) == $version'
+          unzip -p "ditto-companion-$VERSION.zip" sidepanel.html |
+            grep -F 'src="/extensions/ditto-companion/renderer.html"' >/dev/null
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: heyditto-chrome-${{ steps.release.outputs.version }}
+          path: dist/extension/
+          if-no-files-found: error
+
+  submit:
+    if: inputs.dry_run != true && vars.CHROME_WEB_STORE_AUTOMATION_ENABLED == 'true'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: chrome-web-store
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: refs/tags/v${{ needs.package.outputs.version }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: heyditto-chrome-${{ needs.package.outputs.version }}
+          path: dist/extension
+
+      - name: Verify the release ZIP
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          cd dist/extension
+          sha256sum -c "ditto-companion-$VERSION.zip.sha256"
+
+      - name: Obtain a short-lived Chrome Web Store token
+        id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CHROME_WEB_STORE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CHROME_WEB_STORE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Submit the existing HeyDitto item for review
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+          CHROME_WEB_STORE_PUBLISHER_ID: ${{ vars.CHROME_WEB_STORE_PUBLISHER_ID }}
+          CHROME_WEB_STORE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: node scripts/release/publish-chrome-extension.mjs "dist/extension/ditto-companion-$VERSION.zip" "$VERSION"

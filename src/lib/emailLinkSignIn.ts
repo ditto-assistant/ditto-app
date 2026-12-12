@@ -1,3 +1,4 @@
+import { createChromeEmailReturnURL } from "@/lib/chromeEmailLink"
 import { Capacitor } from "@capacitor/core"
 import {
   type ActionCodeSettings,
@@ -171,13 +172,18 @@ function isAppPath(path: string): boolean {
 
 /**
  * The link returns to this origin's /login, carrying an app-internal
- * destination so it survives being opened on another device.
+ * destination so it survives being opened on another device. The Chrome
+ * extension instead retains the destination in the requesting sidebar and
+ * accepts only its session-bound callback. Keep private paths out of that URL.
  */
 export function emailLinkActionCodeSettings(
   returnTo?: string
 ): ActionCodeSettings {
-  const url = new URL("/login", window.location.origin)
-  if (returnTo && isAppPath(returnTo)) {
+  const chrome = import.meta.env.MODE === "chrome-extension"
+  const url = chrome
+    ? createChromeEmailReturnURL()
+    : new URL("/login", window.location.origin)
+  if (!chrome && returnTo && isAppPath(returnTo)) {
     url.searchParams.set("redirect", returnTo)
   }
   return {

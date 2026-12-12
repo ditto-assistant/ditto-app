@@ -1,8 +1,4 @@
-import {
-  FULL_APP_URL,
-  SIDEPANEL_APP_URL,
-  createDefaultCompanionState,
-} from "./protocol.js"
+import { FULL_APP_URL, createDefaultCompanionState } from "./protocol.js"
 
 // Security invariant: sidepanel.js NEVER registers a window "message" listener
 // from the embedded https://app.heyditto.ai iframe. Web origins have zero access
@@ -105,7 +101,7 @@ function render(state) {
     )
   } else if (!desktopOnline) {
     showNotice(
-      "Open Ditto Desktop and enable the Companion native host to see live agent status and Take over controls.",
+      "Open Ditto Desktop and enable its Chrome connection to see live agent status and Take over controls.",
       "warn",
       true
     )
@@ -152,7 +148,7 @@ async function runAction(type, extra = {}) {
     }
   } catch {
     transientTone = "warn"
-    transientNotice = "Could not reach Ditto Companion background service."
+    transientNotice = "Could not reach the HeyDitto extension."
     render(currentState)
   } finally {
     if (isStop) {
@@ -182,7 +178,7 @@ btnReconnect.addEventListener("click", () => {
 })
 
 btnReload.addEventListener("click", () => {
-  chatFrame.src = SIDEPANEL_APP_URL
+  chatFrame.src = chatFrame.getAttribute("src")
 })
 
 btnOpenTab.addEventListener("click", () => {

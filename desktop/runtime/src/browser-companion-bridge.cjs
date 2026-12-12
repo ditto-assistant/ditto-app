@@ -20,7 +20,7 @@ const {
   validateHostToExtensionMessage,
 } = require("./browser-companion-protocol.cjs");
 
-// Pinned Chrome Web Store ID for Ditto Companion once published under Omni Aura's
+// Pinned Chrome Web Store ID for HeyDitto once published under Omni Aura's
 // CWS developer account (see docs/ditto-companion-chrome-web-store.md).
 // Remains empty until CWS upload; developers/QA can configure a local unpacked ID
 // via DITTO_COMPANION_EXTENSION_ID or the Local Browser drawer.
@@ -148,7 +148,7 @@ function resolveSocketPath(companionDir, customSocketPath = "") {
 }
 
 /**
- * BrowserCompanionBridge manages the Ditto Companion Chrome extension integration
+ * BrowserCompanionBridge manages the HeyDitto Chrome extension integration
  * for Ditto Desktop (P4d, DITTO-3260):
  * - Profile-scoped Native Messaging host manifest under
  *   `<DittoProfileDir>/NativeMessagingHosts/ai.omniaura.ditto.companion.json`
@@ -947,7 +947,7 @@ class BrowserCompanionBridge {
     const resolved = this.resolveExtensionId(extensionIdOverride);
     if (!resolved.id) {
       const err = new Error(
-        "Ditto Companion extension ID is not configured yet. Provide an unpacked 32-character extension ID or wait for Chrome Web Store publication.",
+        "HeyDitto extension ID is not configured yet. Provide an unpacked 32-character extension ID or wait for Chrome Web Store publication.",
       );
       err.code = "extension_id_unconfigured";
       throw err;
@@ -999,11 +999,11 @@ class BrowserCompanionBridge {
       ];
       writeFileAtomic(launcherPath, `${lines.join("\r\n")}\r\n`, 0o700);
     } else {
-      const envPrefix = this.isElectron ? "ELECTRON_RUN_AS_NODE=1 " : "";
       const launcherContent = [
         "#!/bin/sh",
+        ...(this.isElectron ? ["export ELECTRON_RUN_AS_NODE=1"] : []),
         `export DITTO_COMPANION_CONFIG=${shellQuoteSingle(hostConfigPath)}`,
-        `exec ${envPrefix}${shellQuoteSingle(this.execPath)} ${shellQuoteSingle(hostScriptDest)} "$@"`,
+        `exec ${shellQuoteSingle(this.execPath)} ${shellQuoteSingle(hostScriptDest)} "$@"`,
         "",
       ].join("\n");
       writeFileAtomic(launcherPath, launcherContent, 0o700);
@@ -1013,7 +1013,7 @@ class BrowserCompanionBridge {
     const manifest = {
       name: NATIVE_HOST_NAME,
       description:
-        "Ditto Companion native messaging host (agent state and takeover control only)",
+        "HeyDitto native messaging host (agent state and takeover control only)",
       path: launcherPath,
       type: "stdio",
       allowed_origins: [allowedOrigin],
@@ -1135,7 +1135,7 @@ class BrowserCompanionBridge {
     const resolved = this.resolveExtensionId(extensionIdOverride);
     if (!resolved.id) {
       const err = new Error(
-        "Ditto Companion is not published on the Chrome Web Store yet.",
+        "HeyDitto is not published on the Chrome Web Store yet.",
       );
       err.code = "extension_id_unconfigured";
       throw err;

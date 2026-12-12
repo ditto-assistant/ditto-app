@@ -182,7 +182,7 @@ test("BrowserCompanionBridge registers profile-scoped manifest with exact allowe
     localPolicy: policy,
     userDataDir,
     execPath: process.execPath,
-    isElectron: false,
+    isElectron: true,
     publishedExtensionId: "",
     envExtensionId: "",
   });
@@ -218,6 +218,19 @@ test("BrowserCompanionBridge registers profile-scoped manifest with exact allowe
   if (process.platform !== "win32") {
     assert.equal(fs.statSync(manifestPath).mode & 0o777, 0o600);
     assert.equal(fs.statSync(manifest.path).mode & 0o777, 0o700);
+    const nativeHost = spawn(manifest.path, [manifest.allowed_origins[0]], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    t.after(() => {
+      if (nativeHost.exitCode === null) nativeHost.kill("SIGTERM");
+    });
+    const messages = [];
+    const reader = new NativeMessageFrameReader({ onMessage: (message) => messages.push(message) });
+    nativeHost.stdout.on("data", (chunk) => reader.push(chunk));
+    const snapshot = await waitForMessage(messages, (message) => message.type === "state.snapshot");
+    assert.equal(snapshot.state.desktopOnline, true);
+    nativeHost.stdin.end();
+    await once(nativeHost, "exit");
   }
 
   // Verify extension detection uses P4c importer seam.
@@ -497,6 +510,13 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
   assert.equal(fs.existsSync(r1.zipPath), true);
   assert.equal(fs.existsSync(r1.shaPath), true);
 
+  for (const version of ["0.0.0", "01.0.0", "3.65536.0", "3.1.0-beta"]) {
+    assert.throws(
+      () => mod.packageCompanionExtension({ outDir: tmpOut, version }),
+      /Invalid extension version/,
+    );
+  }
+
   // Manifest validator refuses debugger permission or externally_connectable.
   assert.throws(
     () =>
@@ -527,6 +547,29 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
     /externally_connectable/,
   );
 
+  const extensionDir = path.join(repoRoot, "extensions/ditto-companion");
+  const manifest = JSON.parse(fs.readFileSync(path.join(extensionDir, "manifest.json"), "utf8"));
+  assert.throws(
+    () => mod.validateCompanionManifest({ ...manifest, host_permissions: [] }, extensionDir),
+    /host permissions must be exactly/,
+  );
+  assert.throws(
+    () =>
+      mod.validateCompanionManifest(
+        { ...manifest, host_permissions: [...manifest.host_permissions, "<all_urls>"] },
+        extensionDir,
+      ),
+    /host permissions must be exactly/,
+  );
+  assert.throws(
+    () =>
+      mod.validateCompanionManifest(
+        { ...manifest, optional_host_permissions: ["https://*.heyditto.ai/*"] },
+        extensionDir,
+      ),
+    /host permissions must be exactly/,
+  );
+
   // Source invariant validator blocks fetch() and window message listeners.
   assert.throws(
     () =>
@@ -553,6 +596,7 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
           manifest_version: 3,
           version: "0.1.0",
           permissions: ["sidePanel", "tabGroups", "nativeMessaging"],
+          host_permissions: ["https://app.heyditto.ai/*"],
           content_security_policy: {
             extension_pages:
               "script-src 'self'; object-src 'self'; frame-src https://app.heyditto.ai https://evil.example; connect-src 'none'",
@@ -561,6 +605,48 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
         path.join(repoRoot, "extensions/ditto-companion"),
       ),
     /CSP is too weak/,
+  );
+});
+
+test("Chrome Web Store package contains only the root manifest.json", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ext-manifest-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const mod = await import(
+    pathToFileURL(path.join(repoRoot, "scripts/build-ditto-companion-extension.mjs")).href,
+  );
+  const rendererDir = path.join(tmp, "renderer");
+  const rendererPage = path.join(rendererDir, "extensions/ditto-companion");
+  const wavegrids = path.join(rendererDir, "assets/brand-kit/wavegrids");
+  fs.mkdirSync(rendererPage, { recursive: true });
+  fs.mkdirSync(wavegrids, { recursive: true });
+  fs.writeFileSync(path.join(rendererPage, "renderer.html"), "<!doctype html>");
+  fs.writeFileSync(path.join(rendererDir, "chrome-app-version.txt"), "3.323.0");
+  fs.writeFileSync(path.join(rendererDir, "assets/main-test.js"), "export {}");
+  fs.writeFileSync(path.join(wavegrids, "manifest.json"), "{}");
+  fs.writeFileSync(path.join(wavegrids, "example.png"), "poster");
+  const options = {
+    extensionDir: path.join(repoRoot, "extensions/ditto-companion"),
+    outDir: tmp,
+    rendererDir,
+  };
+  const result = mod.packageCompanionExtension(options);
+  assert.equal(result.version, "3.323.0");
+  assert.equal(result.zipName, "ditto-companion-3.323.0.zip");
+  assert.equal(mod.packageCompanionExtension({ ...options, version: "3.323.0" }).sha256, result.sha256);
+  assert.throws(
+    () => mod.packageCompanionExtension({ ...options, version: "3.324.0" }),
+    /Renderer version 3\.323\.0 does not match requested release/,
+  );
+  const archive = fs.readFileSync(result.zipPath);
+  assert.equal(archive.includes("chrome-app-version.txt"), false);
+  assert.equal(archive.includes("assets/brand-kit/wavegrids/manifest.json"), false);
+  assert.equal(archive.includes("assets/brand-kit/wavegrids/example.png"), true);
+
+  fs.writeFileSync(path.join(rendererDir, "assets/manifest.json"), "{}");
+  assert.throws(
+    () => mod.packageCompanionExtension(options),
+    /only the root manifest\.json\. Found assets\/manifest\.json/,
   );
 });
 
@@ -841,4 +927,34 @@ test("companion bridge handles split UTF-8 chunks, concurrent register, cached a
   assert.equal(bridge.status().controlState, "paused");
 
   sock.destroy();
+});
+
+test("Chrome email return scrubs the code for success, rejection and a closed panel", async () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, "../../../extensions/ditto-companion/chrome-email-return.js"),
+    "utf8",
+  );
+  const pathname = "/chrome-email-sign-in.html";
+  for (const outcome of ["success", "rejected", "closed", "invalidated", "no-state"]) {
+    const href = `https://auth.heyditto.ai${pathname}?oobCode=fixture${outcome === "no-state" ? "" : "&state=request"}`;
+    const status = {};
+    const replacements = [];
+    const messages = [];
+    require("node:vm").runInNewContext(source, {
+      URL,
+      location: { href },
+      history: { replaceState: (_, __, value) => replacements.push(value) },
+      document: { getElementById: () => status },
+      chrome: { runtime: { sendMessage(message) {
+        messages.push(message.href);
+        if (outcome === "invalidated") throw new Error("context invalidated");
+        if (outcome === "closed") return Promise.reject(new Error("no receiver"));
+        return Promise.resolve(outcome === "success");
+      } } },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(messages, outcome === "no-state" ? [] : [href]);
+    assert.deepEqual(replacements, [pathname]);
+    assert.match(status.textContent, outcome === "success" ? /Return to/ : /Request a new link/);
+  }
 });
