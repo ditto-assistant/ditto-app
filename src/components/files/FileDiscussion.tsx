@@ -190,8 +190,18 @@ export default function FileDiscussion(props: {
         text,
         new Date().toISOString()
       )
-      const saved = await save.mutate({ base: notes(), entry })
+      const base = notes()
+      const saved = await save.mutate({ base, entry })
       if (current()) {
+        // Show the acknowledged post while the authoritative refresh runs.
+        // Copy primitives only, never retain the mutation result proxy.
+        if (saved.id && saved.revision > 0) {
+          setNotes({
+            id: saved.id,
+            revision: saved.revision,
+            content: base ? entry + "\n\n" + base.content : entry,
+          })
+        }
         void queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
         void queryClient.invalidateQueries({
           queryKey: ["agent-artifact", "main", saved.id],

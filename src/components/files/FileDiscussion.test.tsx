@@ -124,6 +124,19 @@ describe("File discussion", () => {
     expect(entry).toContain("Answer here")
     expect(entry).not.toContain("What changed?")
   })
+  it("renders an acknowledged reply before the list refresh returns", async () => {
+    api.create.mockResolvedValueOnce({ id: "new", revision: 1 })
+    mount()
+    await enter("Shared reply", "Confirmed reply")
+    api.list.mockImplementationOnce(() => new Promise(() => {}))
+    await click("Post to Space")
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Shared reply" })).toHaveValue(
+        ""
+      )
+    )
+    expect(await screen.findByText(/Confirmed reply/)).toBeVisible()
+  })
   it("preserves a reply after a competing write", async () => {
     api.create.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
     mount()
