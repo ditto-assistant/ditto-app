@@ -237,129 +237,170 @@ describe("buildIsolatedBrowserArgs", () => {
 })
 
 describe("signInWithIsolatedBrowser", () => {
-  it("captures allowlisted Google Messages cookies, closes the browser, and wipes the temp profile", async () => {
-    let profileDir = ""
-    let child!: FakeChildProcess
-    let ws!: FakeCdpWebSocket
-    let pollCount = 0
+  it.each([false, true])(
+    "private=%s: captures allowlisted Google Messages cookies, closes the browser, and wipes the temp profile",
+    async (privateWindow) => {
+      let profileDir = ""
+      let child!: FakeChildProcess
+      let ws!: FakeCdpWebSocket
+      let pollCount = 0
 
-    const outcome = await signInWithIsolatedBrowser({
-      binaryPath: "/fake/chrome",
-      signInUrl:
-        "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
-      timeoutMs: 10_000,
-      pollIntervalMs: 10,
-      startupTimeoutMs: 2_000,
-      spawnProcess: (_bin, args) => {
-        const dirArg = args.find((arg) => arg.startsWith("--user-data-dir="))
-        profileDir = dirArg!.slice("--user-data-dir=".length)
-        child = new FakeChildProcess()
-        writeFileSync(
-          join(profileDir, "DevToolsActivePort"),
-          "43210\n/devtools/browser/test-id\n"
-        )
-        return child as unknown as ChildProcess
-      },
-      createWebSocket: (url) => {
-        expect(url).toBe("ws://127.0.0.1:43210/devtools/browser/test-id")
-        ws = new FakeCdpWebSocket((method) => {
-          if (method === "Storage.getCookies") {
-            pollCount += 1
-            if (pollCount === 1) return { cookies: [] }
-            return {
-              cookies: [
-                { name: "SID", value: "sid", domain: ".google.com" },
-                { name: "HSID", value: "hsid", domain: ".google.com" },
-                { name: "SSID", value: "ssid", domain: ".google.com" },
-                { name: "APISID", value: "apisid", domain: ".google.com" },
-                { name: "SAPISID", value: "sapisid", domain: ".google.com" },
-                { name: "OSID", value: "osid", domain: "messages.google.com" },
-                {
-                  name: "__Secure-OtherApp",
-                  value: "drop-me",
-                  domain: ".google.com",
-                },
-                { name: "SID", value: "evil", domain: "evil.example" },
-              ],
-            }
-          }
-          if (method === "Target.getTargets") {
-            return { targetInfos: [{ type: "page" }] }
-          }
-          if (method === "Browser.close") {
-            child.markExited(0)
-            return {}
-          }
-          return {}
-        })
-        return ws
-      },
-    })
-
-    expect(outcome).toEqual({
-      status: "completed",
-      result: {
-        ok: true,
-        cookies: {
-          SID: "sid",
-          HSID: "hsid",
-          SSID: "ssid",
-          APISID: "apisid",
-          SAPISID: "sapisid",
-          OSID: "osid",
+      const outcome = await signInWithIsolatedBrowser({
+        privateWindow,
+        binaryPath: "/fake/chrome",
+        signInUrl:
+          "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+        timeoutMs: 10_000,
+        pollIntervalMs: 10,
+        startupTimeoutMs: 2_000,
+        spawnProcess: (_bin, args) => {
+          expect(args.includes("--no-startup-window")).toBe(privateWindow)
+          const dirArg = args.find((arg) => arg.startsWith("--user-data-dir="))
+          profileDir = dirArg!.slice("--user-data-dir=".length)
+          child = new FakeChildProcess()
+          writeFileSync(
+            join(profileDir, "DevToolsActivePort"),
+            "43210\n/devtools/browser/test-id\n"
+          )
+          return child as unknown as ChildProcess
         },
-      },
-    })
-    expect(ws.sent.some((m) => m.method === "Browser.close")).toBe(true)
-    expect(existsSync(profileDir)).toBe(false)
-  })
-
-  it("detects macOS window close when all page targets disappear and shuts down the browser", async () => {
-    let profileDir = ""
-    let child!: FakeChildProcess
-    let targetPolls = 0
-
-    const outcome = await signInWithIsolatedBrowser({
-      binaryPath: "/fake/chrome",
-      signInUrl:
-        "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
-      timeoutMs: 10_000,
-      pollIntervalMs: 10,
-      startupTimeoutMs: 2_000,
-      spawnProcess: (_bin, args) => {
-        profileDir = args
-          .find((arg) => arg.startsWith("--user-data-dir="))!
-          .slice("--user-data-dir=".length)
-        child = new FakeChildProcess()
-        writeFileSync(
-          join(profileDir, "DevToolsActivePort"),
-          "43211\n/devtools/browser/mac-close\n"
-        )
-        return child as unknown as ChildProcess
-      },
-      createWebSocket: () =>
-        new FakeCdpWebSocket((method) => {
-          if (method === "Storage.getCookies") return { cookies: [] }
-          if (method === "Target.getTargets") {
-            targetPolls += 1
-            return {
-              targetInfos: targetPolls === 1 ? [{ type: "page" }] : [],
+        createWebSocket: (url) => {
+          expect(url).toBe("ws://127.0.0.1:43210/devtools/browser/test-id")
+          ws = new FakeCdpWebSocket((method) => {
+            if (method === "Target.createBrowserContext")
+              return { browserContextId: "login" }
+            if (method === "Storage.getCookies") {
+              pollCount += 1
+              if (pollCount === 1) return { cookies: [] }
+              return {
+                cookies: [
+                  { name: "SID", value: "sid", domain: ".google.com" },
+                  { name: "HSID", value: "hsid", domain: ".google.com" },
+                  { name: "SSID", value: "ssid", domain: ".google.com" },
+                  { name: "APISID", value: "apisid", domain: ".google.com" },
+                  { name: "SAPISID", value: "sapisid", domain: ".google.com" },
+                  {
+                    name: "OSID",
+                    value: "osid",
+                    domain: "messages.google.com",
+                  },
+                  {
+                    name: "__Secure-OtherApp",
+                    value: "drop-me",
+                    domain: ".google.com",
+                  },
+                  { name: "SID", value: "evil", domain: "evil.example" },
+                ],
+              }
             }
-          }
-          if (method === "Browser.close") {
-            child.markExited(0)
+            if (method === "Target.getTargets") {
+              return {
+                targetInfos: [{ type: "page", browserContextId: "login" }],
+              }
+            }
+            if (method === "Browser.close") {
+              child.markExited(0)
+              return {}
+            }
             return {}
-          }
-          return {}
-        }),
-    })
+          })
+          return ws
+        },
+      })
 
-    expect(outcome).toEqual({
-      status: "completed",
-      result: { ok: false, code: "closed" },
-    })
-    expect(existsSync(profileDir)).toBe(false)
-  })
+      expect(outcome).toEqual({
+        status: "completed",
+        result: {
+          ok: true,
+          cookies: {
+            SID: "sid",
+            HSID: "hsid",
+            SSID: "ssid",
+            APISID: "apisid",
+            SAPISID: "sapisid",
+            OSID: "osid",
+          },
+        },
+      })
+      if (privateWindow) {
+        expect(
+          ws.sent.find((m) => m.method === "Target.createTarget")?.params
+        ).toMatchObject({
+          browserContextId: "login",
+          newWindow: true,
+          url: expect.stringContaining("https://accounts.google.com/"),
+        })
+        expect(
+          ws.sent
+            .filter((m) => m.method === "Storage.getCookies")
+            .map((m) => m.params)
+        ).toEqual([
+          { browserContextId: "login" },
+          { browserContextId: "login" },
+        ])
+      }
+      expect(ws.sent.some((m) => m.method === "Browser.close")).toBe(true)
+      expect(existsSync(profileDir)).toBe(false)
+    }
+  )
+
+  it.each([false, true])(
+    "private=%s: detects macOS window close when all page targets disappear and shuts down the browser",
+    async (privateWindow) => {
+      let profileDir = ""
+      let child!: FakeChildProcess
+      let targetPolls = 0
+
+      const outcome = await signInWithIsolatedBrowser({
+        privateWindow,
+        binaryPath: "/fake/chrome",
+        signInUrl:
+          "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+        timeoutMs: 10_000,
+        pollIntervalMs: 10,
+        startupTimeoutMs: 2_000,
+        spawnProcess: (_bin, args) => {
+          profileDir = args
+            .find((arg) => arg.startsWith("--user-data-dir="))!
+            .slice("--user-data-dir=".length)
+          child = new FakeChildProcess()
+          writeFileSync(
+            join(profileDir, "DevToolsActivePort"),
+            "43211\n/devtools/browser/mac-close\n"
+          )
+          return child as unknown as ChildProcess
+        },
+        createWebSocket: () =>
+          new FakeCdpWebSocket((method) => {
+            if (method === "Target.createBrowserContext")
+              return { browserContextId: "login" }
+            if (method === "Storage.getCookies") return { cookies: [] }
+            if (method === "Target.getTargets") {
+              targetPolls += 1
+              return {
+                targetInfos:
+                  targetPolls === 1
+                    ? [{ type: "page", browserContextId: "login" }]
+                    : privateWindow
+                      ? [{ type: "page", browserContextId: "other" }]
+                      : [],
+              }
+            }
+            if (method === "Browser.close") {
+              child.markExited(0)
+              return {}
+            }
+            return {}
+          }),
+      })
+
+      expect(outcome).toEqual({
+        status: "completed",
+        result: { ok: false, code: "closed" },
+      })
+      expect(existsSync(profileDir)).toBe(false)
+    }
+  )
 
   it("returns launch-failed and wipes the profile when the browser exits before exposing DevToolsActivePort", async () => {
     let profileDir = ""

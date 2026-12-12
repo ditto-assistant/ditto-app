@@ -240,6 +240,7 @@ export async function signInToGoogleMessages(
       const outcome = await runIsolatedBrowser({
         binaryPath,
         signInUrl: SIGN_IN_URL,
+        privateWindow: true,
         timeoutMs: SIGN_IN_TIMEOUT_MS,
         pollIntervalMs: COOKIE_POLL_INTERVAL_MS,
         selectCookies: createGoogleMessagesLoginSelector(),

@@ -41,7 +41,8 @@ export function isGooglePairingHint(message: string): boolean {
 export function deviceLookupFailure(cause: string): string {
   const detail = cause.slice("failed to prepare gaia pairing: ".length)
   const code = /^(?:HTTP |unexpected http )(\d{3})\b/.exec(detail)?.[1]
-  if (code === "401" || code === "403") return "access denied"
+  if (code === "401") return "unauthenticated 401"
+  if (code === "403") return "forbidden 403"
   if (code === "429") return "rate limited"
   if (code?.startsWith("5")) return "service error"
   if (code) return "HTTP error"
