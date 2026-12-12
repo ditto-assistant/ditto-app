@@ -1,3 +1,4 @@
+import { changeRetainedFile } from "@/api/spaceRetention"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
   type InfiniteData,
@@ -1405,13 +1406,32 @@ export function useDeleteAgentArtifact() {
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
+  type Removal = {
+    agentId: string
+    artifactId: string
+    kg?: string
+    retention?: { uid: string; revision: number }
+  }
   const mutation = useMutation(() => ({
-    mutationFn: (input: { agentId: string; artifactId: string; kg?: string }) =>
-      deleteAgentArtifact(
+    mutationFn: async (input: Removal) => {
+      if (input.retention) {
+        await changeRetainedFile(
+          { kg: input.kg ?? "", uid: input.retention.uid },
+          {
+            agentId: input.agentId,
+            id: input.artifactId,
+            revision: input.retention.revision,
+          },
+          "trash"
+        )
+        return
+      }
+      await deleteAgentArtifact(
         input.agentId,
         input.artifactId,
         resolvedArtifactMutationKG(input.kg, activeKgID())
-      ),
+      )
+    },
     onSuccess: (_, input) => {
       const agentId = normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
@@ -1421,7 +1441,11 @@ export function useDeleteAgentArtifact() {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
       })
-      toast.success(t(msg("Artifact deleted")))
+      toast.success(
+        input.retention
+          ? t(msg("Moved to Space Trash"))
+          : t(msg("Artifact deleted"))
+      )
     },
     onError: (error) => {
       console.error("Failed to delete artifact:", error)
@@ -1431,11 +1455,7 @@ export function useDeleteAgentArtifact() {
   return new Proxy(mutation, {
     get(target, property, receiver) {
       if (property !== "mutate") return Reflect.get(target, property, receiver)
-      return async (input: {
-        agentId: string
-        artifactId: string
-        kg?: string
-      }) => {
+      return async (input: Removal) => {
         const scopedInput = {
           ...input,
           kg: resolvedArtifactMutationKG(input.kg, activeKgID()),

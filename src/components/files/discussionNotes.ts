@@ -3,7 +3,7 @@ import {
   type AgentArtifact,
   createAgentArtifact,
   listAgentArtifactsPage,
-  readAgentArtifactDetail,
+  readAgentArtifact,
   updateAgentArtifactContent,
 } from "@/api/agentArtifacts"
 import { getAgentArtifactShareState } from "@/api/artifactShares"
@@ -49,7 +49,7 @@ export async function readDiscussion(
     throw new Error("Ambiguous discussion")
   if (current?.id === file.id && current.revision === file.revision)
     return current
-  const result = await readAgentArtifactDetail("main", file.id, scope.kg)
+  const result = await readAgentArtifact("main", file.id, scope.kg)
   if (
     result.artifact.id !== file.id ||
     !matches(result.artifact, scope) ||
@@ -80,7 +80,8 @@ export function discussionEntry(
     .flatMap((line) => line.match(/.{1,450}/gsu) ?? [""])
     .map((line) => "    " + line)
     .join("\n")
-  return `### ${name || "Contributor"} · ${time} · v${revision}\n\n${body}`
+  const timestamp = time.replace(/[^0-9T:.Z-]/g, "").slice(0, 32)
+  return `### ${name || "Contributor"} · ${timestamp} · v${revision}\n\n${body}`
 }
 
 export async function postDiscussion(
@@ -131,15 +132,23 @@ export function discussionPrompt(
   discussion: string,
   isHTML: boolean,
   previousAnswer: string,
-  truncated = false
+  truncated = false,
+  references: {
+    path: string
+    revision: number
+    content: string
+    html: boolean
+    truncated: boolean
+  }[] = []
 ) {
-  const document = isHTML
-    ? source.replace(
-        /<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi,
-        (block, attributes: string) =>
-          /application\/json/i.test(attributes) ? block : ""
-      )
-    : source
+  const stripScripts = (source: string, isHTML: boolean) =>
+    isHTML
+      ? source.replace(
+          /<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi,
+          (block, attributes: string) =>
+            /application\/json/i.test(attributes) ? block : ""
+        )
+      : source
   const encoder = new TextEncoder()
   const excerpt = (text: string, limit: number) => {
     const bytes = encoder.encode(text.slice(0, limit))
@@ -148,9 +157,16 @@ export function discussionPrompt(
       partial: bytes.length > limit || text.length > limit,
     }
   }
+  const budget = Math.floor(115_000 / (references.length + 1))
   return JSON.stringify({
     question,
-    document: { ...excerpt(document, 115_000), truncated },
+    document: { ...excerpt(stripScripts(source, isHTML), budget), truncated },
+    references: references.map((ref) => ({
+      path: ref.path,
+      revision: ref.revision,
+      truncated: ref.truncated,
+      ...excerpt(stripScripts(ref.content, ref.html), budget),
+    })),
     latestDiscussion: excerpt(discussion, 12_000),
     previousAnswer: excerpt(previousAnswer, 8_000),
   })

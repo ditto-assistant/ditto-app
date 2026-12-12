@@ -2,6 +2,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -55,7 +57,7 @@ import {
   FILE_SOURCE_FILTERS,
   type FileCategory,
 } from "@/components/files/filesState"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   requestAgentTasks,
   requestSettings,
@@ -111,6 +113,7 @@ export default function Library(props: {
           <LibraryNewMenu />
           <FileFilterMenu class="library-icon-button" placement="bottom-end" />
           <FileLayoutToggle />
+          <LibraryTrash />
           <LibrarySettings />
         </div>
       </header>
@@ -367,6 +370,32 @@ function LibraryNewMenu() {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+const SpaceRecovery = lazy(() => import("./SpaceRecovery"))
+
+function LibraryTrash() {
+  const t = useT()
+  const active = useActiveGraphState()
+  const [kg, setKg] = createSignal("")
+  return (
+    <Show when={active().ready && active().canWrite && active().kgID}>
+      <button
+        type="button"
+        class="library-icon-button"
+        aria-label={t(msg("Space Trash"))}
+        title={t(msg("Space Trash"))}
+        onClick={() => setKg(active().kgID)}
+      >
+        <BrandIcon name="trash" />
+      </button>
+      <Show when={kg() === active().kgID}>
+        <Loading>
+          <SpaceRecovery onClose={() => setKg("")} />
+        </Loading>
+      </Show>
+    </Show>
   )
 }
 

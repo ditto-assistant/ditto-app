@@ -17,7 +17,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock("@/api/agentArtifacts", () => ({
   listAgentArtifactsPage: api.list,
-  readAgentArtifactDetail: api.read,
+  readAgentArtifact: api.read,
   createAgentArtifact: api.create,
   updateAgentArtifactContent: api.update,
 }))
@@ -144,9 +144,9 @@ describe("Space discussion", () => {
       "### Alice\n",
       2,
       "<img>\n\n### Hi\n" + "🌈".repeat(1200),
-      "today"
+      "2026-12-12"
     )
-    expect(note).toContain("### Alice · today · v2\n\n    <img>")
+    expect(note).toContain("### Alice · 2026-12-12 · v2\n\n    <img>")
     expect(note).toContain("    ### Hi")
     for (const line of note.split("\n"))
       expect(new TextEncoder().encode(line).length).toBeLessThan(2000)

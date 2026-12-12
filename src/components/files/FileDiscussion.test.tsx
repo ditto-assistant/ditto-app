@@ -14,6 +14,7 @@ import { DittoHTTPError } from "@/types/errors"
 import FileDiscussion from "./FileDiscussion"
 
 const api = vi.hoisted(() => ({
+  recent: vi.fn(),
   list: vi.fn(),
   read: vi.fn(),
   ask: vi.fn(),
@@ -28,8 +29,10 @@ vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: api.ask,
 }))
 vi.mock("@/api/agentArtifacts", () => ({
+  listRecentArtifactsPage: api.recent,
   listAgentArtifactsPage: api.list,
   readAgentArtifactDetail: api.read,
+  readAgentArtifact: api.read,
   createAgentArtifact: api.create,
   updateAgentArtifactContent: api.update,
 }))
@@ -140,4 +143,48 @@ describe("File discussion", () => {
     expect(await screen.findByText("You have read-only access.")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Post to Space" })).toBeNull()
   })
+  it.each([false, true])(
+    "uses only selected Space revisions and rejects stale sources (changed=%s)",
+    async (changed) => {
+      const ref = {
+        ...file,
+        id: "other",
+        path: "Launch.md",
+        artifactType: "markdown",
+        fileType: "markdown",
+      }
+      api.recent.mockResolvedValue({
+        items: [
+          ref,
+          { ...ref, id: "elsewhere", path: "Secret.md", kgId: "another" },
+        ],
+      })
+      api.read.mockImplementation(async (_agent: string, id: string) =>
+        id === "other"
+          ? { artifact: ref, revision: changed ? 3 : 2, content: "Comparison" }
+          : { artifact: file, revision: 2, content: "Original" }
+      )
+      mount()
+      await click("Ask Ditto privately")
+      await fireEvent.click(
+        await screen.findByText("Compare with other files in this Space")
+      )
+      await click("Search")
+      await click("+ Launch.md · v2")
+      expect(screen.queryByText(/Secret.md/)).toBeNull()
+      await enter("Private question", "Compare")
+      await click("Ask Ditto")
+      if (changed) {
+        expect(await screen.findByRole("alert")).toHaveTextContent("reselect")
+        expect(api.ask).not.toHaveBeenCalled()
+      } else {
+        await screen.findByText("Answer here")
+        expect(
+          JSON.parse(api.ask.mock.calls[0][0].prompt).references
+        ).toMatchObject([
+          { path: "Launch.md", revision: 2, text: "Comparison" },
+        ])
+      }
+    }
+  )
 })

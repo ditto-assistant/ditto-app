@@ -1,6 +1,6 @@
 import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
-import { createSignal, Show } from "solid-js"
+import { createSignal, lazy, Loading, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
@@ -81,6 +81,8 @@ export function artifactDetails(artifact: AgentArtifact): ArtifactDetailsData {
   }
 }
 
+const SpaceRecovery = lazy(() => import("./SpaceRecovery"))
+
 export default function FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
@@ -94,6 +96,7 @@ export default function FileRowMenu(props: {
   const fileDownload = useArtifactFileDownload({ entry: "file_row_menu" })
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
+  const [historyId, setHistoryId] = createSignal("")
   const [action, setAction] = createSignal<"move" | "copy" | null>(null)
   const openDetails = (): void => {
     setDetails(artifactDetails(props.artifact))
@@ -201,7 +204,12 @@ export default function FileRowMenu(props: {
               </DropdownMenuItem>
             )}
           </Show>
-          <Show when={activeGraph().ready}>
+          <Show
+            when={
+              activeGraph().ready &&
+              (props.artifact.kgId ?? "") === activeGraph().kgID
+            }
+          >
             <DropdownMenuItem
               onClick={async () => {
                 const link = spaceFileLink(activeGraph().alias, props.artifact)
@@ -234,6 +242,20 @@ export default function FileRowMenu(props: {
               </DropdownMenuItem>
             </Show>
           </Show>
+          <Show
+            when={
+              activeGraph().ready &&
+              activeGraph().canWrite &&
+              activeGraph().kgID &&
+              props.artifact.kgId === activeGraph().kgID &&
+              props.artifact.revision > 0
+            }
+          >
+            <DropdownMenuItem onClick={() => setHistoryId(props.artifact.id)}>
+              <BrandIcon name="clock" />
+              <span>{t(msg("Version history"))}</span>
+            </DropdownMenuItem>
+          </Show>
           <DropdownMenuItem onClick={openDetails}>
             <BrandIcon name="info" />
             <span>Details</span>
@@ -258,6 +280,20 @@ export default function FileRowMenu(props: {
       </DropdownMenu>
       {/* Sibling of the menu, not a child: selecting an item closes the
           dropdown, and a dialog mounted inside it unmounts with it. */}
+      <Show
+        when={
+          historyId() &&
+          historyId() === props.artifact.id &&
+          props.artifact.kgId === activeGraph().kgID
+        }
+      >
+        <Loading>
+          <SpaceRecovery
+            file={props.artifact}
+            onClose={() => setHistoryId("")}
+          />
+        </Loading>
+      </Show>
       <Show when={action()} keyed>
         {(mode) => (
           <SpaceFileDialog

@@ -2126,10 +2126,25 @@ export default function FilePreview(props: {
     if (!scope) return
     const key = draftOwnershipKey()
     if (!key) return
-    await deleteArtifact.mutate({
-      agentId: file.agentId,
-      artifactId: file.id,
-    })
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (
+      kg &&
+      (!uid || file.kgId !== kg || !activeGraph().canWrite || !file.revision)
+    )
+      return
+    try {
+      await deleteArtifact.mutate({
+        agentId: file.agentId,
+        artifactId: file.id,
+        ...(kg && uid
+          ? { kg, retention: { uid, revision: file.revision } }
+          : {}),
+      })
+    } catch {
+      // The mutation reports failure and rolls back. Keep the draft intact.
+      return
+    }
     clearFileDraft(scope)
     if (!stillOwnsDraft(key)) return
 
@@ -3098,9 +3113,28 @@ export default function FilePreview(props: {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete this file?</DialogTitle>
+              <DialogTitle>
+                {activeKgID()
+                  ? t(msg("Move to Space Trash?"))
+                  : "Delete this file?"}
+              </DialogTitle>
               <DialogDescription>
-                “{title()}” is removed from your files. This cannot be undone.
+                <Show
+                  when={activeKgID()}
+                  fallback={
+                    <>
+                      “{title()}” is removed from your files. This cannot be
+                      undone.
+                    </>
+                  }
+                >
+                  {t(
+                    msg(
+                      "Editors can restore “{{name}}” for 30 days. Space admins can permanently delete it sooner."
+                    ),
+                    { name: title() }
+                  )}
+                </Show>
               </DialogDescription>
             </DialogHeader>
             <DialogFooter class="flex-row gap-2 sm:flex-row">
@@ -3119,7 +3153,11 @@ export default function FilePreview(props: {
                 disabled={deleteArtifact.isPending}
                 onClick={() => void remove()}
               >
-                {deleteArtifact.isPending ? "Deleting…" : "Delete"}
+                {deleteArtifact.isPending
+                  ? "Deleting…"
+                  : activeKgID()
+                    ? t(msg("Move to Trash"))
+                    : "Delete"}
               </Button>
             </DialogFooter>
           </DialogContent>

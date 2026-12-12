@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   type AgentArtifact,
   copySpaceFile,
@@ -46,6 +53,7 @@ export default function SpaceFileDialog(props: {
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [resultLink, setResultLink] = createSignal("")
+  const [resultName, setResultName] = createSignal("")
   const [edited, setEdited] = createSignal(false)
   let disposed = false
   onCleanup(() => {
@@ -66,6 +74,12 @@ export default function SpaceFileDialog(props: {
     graph().kgID === source &&
     (kgId === undefined || kgId === source) &&
     props.file.id === id
+  createEffect(
+    () => !!current(),
+    (valid) => {
+      if (!valid) props.onClose()
+    }
+  )
   const allowed = () =>
     current() &&
     !busy() &&
@@ -76,7 +90,8 @@ export default function SpaceFileDialog(props: {
 
   const submit = async () => {
     if (!uid || !allowed()) return
-    const alias = target()?.alias
+    const alias = target()?.alias || "main"
+    const name = target()?.isMain ? t(msg("Personal Space")) : alias
     const dest = destination()
     const newPath = nextPath()
     setError("")
@@ -112,8 +127,10 @@ export default function SpaceFileDialog(props: {
           queryKey: ["agent-artifact", agentId, id],
         })
       if (!current()) return
-      if (copying && alias) setResultLink(spaceFileLink(alias, saved))
-      else {
+      if (copying) {
+        setResultName(name)
+        setResultLink(spaceFileLink(alias, saved))
+      } else {
         toast.success(t(msg("File moved")))
         props.onClose()
       }
@@ -144,7 +161,10 @@ export default function SpaceFileDialog(props: {
         if (!open && !busy()) props.onClose()
       }}
     >
-      <DialogContent class="max-w-md" data-testid="space-file-dialog">
+      <DialogContent
+        class="max-h-[90dvh] overflow-y-auto max-w-md"
+        data-testid="space-file-dialog"
+      >
         <DialogHeader>
           <DialogTitle>
             {copying ? t(msg("Copy file")) : t(msg("Move to folder"))}
@@ -159,7 +179,7 @@ export default function SpaceFileDialog(props: {
           fallback={
             <>
               <p class="text-sm break-words">
-                {t(msg("Saved in {{space}}"), { space: target()?.alias ?? "" })}
+                {t(msg("Saved in {{space}}"), { space: resultName() })}
               </p>
               <DialogFooter>
                 <Button

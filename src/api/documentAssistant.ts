@@ -99,7 +99,9 @@ export async function requestDocumentAssistant({
         output += decoder.decode(value, { stream: true })
         if (response.ok && !controller.signal.aborted) onText?.(output)
       }
-      output += decoder.decode()
+      const tail = decoder.decode()
+      output += tail
+      if (tail && response.ok && !controller.signal.aborted) onText?.(output)
     } finally {
       reader.releaseLock()
     }
