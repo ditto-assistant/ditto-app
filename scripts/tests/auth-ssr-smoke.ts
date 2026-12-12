@@ -1806,7 +1806,7 @@ try {
   const report = {
     status:
       completed &&
-      cases.length === 20 &&
+      cases.length === 21 &&
       cases.every((entry) => entry.status === "pass")
         ? "pass"
         : "fail",
