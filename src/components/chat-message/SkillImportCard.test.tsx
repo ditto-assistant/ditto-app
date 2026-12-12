@@ -6,6 +6,7 @@ import { SkillImportCard, SkillImportSchema } from "./SkillImportCard"
 
 const mocks = vi.hoisted(() => ({
   uid: (): string => "user-1",
+  isCurrentPrincipal: vi.fn(() => true),
   graph: () => ({ ready: true, canWrite: true, kgID: "" }),
   copy: vi.fn(),
   fetch: vi.fn(),
@@ -13,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   run: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: mocks.uid() }) }),
+  useAuth: () => ({
+    user: () => ({ uid: mocks.uid() }),
+    isCurrentPrincipal: mocks.isCurrentPrincipal,
+  }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph(),
@@ -179,6 +183,58 @@ describe("chat skill imports", () => {
       expect(screen.queryByRole("button", { name: "Undo import" })).toBeNull()
     )
     expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([false, true])(
+    "a refetch between click and undo only warns the original user (switch account: %s)",
+    async (switchAccount) => {
+      const [uid, setUid] = createSignal("user-1")
+      mocks.uid = uid
+      const client = mount()
+      const undo = await screen.findByRole("button", { name: "Undo import" })
+      const gate = Promise.withResolvers<void>()
+      client.getMutationCache().config.onMutate = () => gate.promise
+      fireEvent.click(undo)
+
+      const latest = Promise.withResolvers<typeof catalog>()
+      mocks.fetch.mockReturnValueOnce(latest.promise)
+      const refresh = client.refetchQueries({ queryKey: ["agentSkills"] })
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull()
+      )
+      if (switchAccount) {
+        setUid("other-user")
+        flush()
+      }
+      gate.resolve()
+      await waitFor(() => expect(client.isMutating()).toBe(0))
+      latest.resolve({ ...catalog, revision: 8 })
+      await refresh
+
+      expect(
+        mocks.fetch.mock.calls.filter((call) => call[2]?.method === "PUT")
+      ).toHaveLength(0)
+      expect(screen.queryByText("Skill removed")).toBeNull()
+      if (switchAccount) expect(mocks.errors).not.toHaveBeenCalled()
+      else
+        expect(mocks.errors).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ code: "conflict" }),
+          expect.anything(),
+          expect.objectContaining({
+            operation: "Couldn't verify the saved version of this skill",
+          })
+        )
+    }
+  )
+
+  it("does not write or notify if Firebase changes before undo starts", async () => {
+    const client = mount()
+    const undo = await screen.findByRole("button", { name: "Undo import" })
+    mocks.isCurrentPrincipal.mockReturnValue(false)
+    fireEvent.click(undo)
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(mocks.errors).not.toHaveBeenCalled()
   })
 
   it("reports a revision conflict and never retries the write", async () => {

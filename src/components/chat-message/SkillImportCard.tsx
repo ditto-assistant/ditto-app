@@ -3,6 +3,7 @@ import {
   type Component,
   createSignal,
   For,
+  latest,
   onSettled,
   Show,
   snapshot,
@@ -136,13 +137,17 @@ export const SkillImportCard: Component<{ receipt: Receipt }> = (props) => {
   )
 }
 
+class StaleSkillImportError extends Error {
+  readonly code = "conflict"
+}
+
 const SavedSkill: Component<{
   receipt: Extract<Receipt, { type: "skill" }>
   inScope: () => boolean
 }> = (props) => {
   const t = useT()
   const client = useQueryClient()
-  const { user } = useAuth()
+  const { user, isCurrentPrincipal } = useAuth()
   const receipt = props.receipt
   const agent = receipt.agentId
   const catalog = useDittoQuery({
@@ -193,12 +198,17 @@ const SavedSkill: Component<{
     )
   }
 
+  // A pending refetch can keep the old account on screen during a switch.
+  // Recheck both the latest scope and Firebase before writing or notifying.
+  const stillInScope = () =>
+    latest(() => props.inScope() && isCurrentPrincipal())
   const [undone, setUndone] = createSignal(false)
   const undo = useMutation(() => ({
     mutationFn: async () => {
       const principal = user()
       const current = view()
-      if (!principal || !current || !canUndo()) return
+      if (!principal || !current || !canUndo() || !stillInScope())
+        throw new StaleSkillImportError("Skill catalog changed before undo")
       // PUT is revision-checked by the server, including changes between
       // this read and the write. Never retry an undo on a newer catalog.
       const next = snapshot(current)
@@ -212,8 +222,8 @@ const SavedSkill: Component<{
         principal
       )
     },
-    onSuccess: (result) => {
-      if (!result || !props.inScope()) return
+    onSuccess: () => {
+      if (!stillInScope()) return
       setUndone(true)
       void client.invalidateQueries({
         queryKey: ["agentSkills", agent, "", user()?.uid],
@@ -221,10 +231,13 @@ const SavedSkill: Component<{
       void refreshThreads()
     },
     onError: (error) => {
-      if (!props.inScope()) return
-      void catalog.refetch()
+      if (!stillInScope()) return
+      void catalog.refetch({ cancelRefetch: false })
       notifyError(error, t, {
-        operation: t(msg("Couldn't undo the skill import")),
+        operation:
+          error instanceof StaleSkillImportError
+            ? t(msg("Couldn't verify the saved version of this skill"))
+            : t(msg("Couldn't undo the skill import")),
         where: "Chat › import a skill",
       })
     },
