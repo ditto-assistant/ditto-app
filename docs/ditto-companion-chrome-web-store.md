@@ -114,11 +114,13 @@ settings after reviewing its publisher-wide access. No service-account key is
 required.
 
 Submit the initial packaged version as Unlisted in the dashboard. Chrome
-requires one manual publication after setting or changing visibility. Enable the
-`CHROME_WEB_STORE_AUTOMATION_ENABLED` repository variable after the initial release
-and after validating a dry run against a stable app tag. Later app releases
-invoke the workflow automatically and go through Google's normal review at the
-item's existing visibility.
+requires one manual publication after setting or changing visibility. Confirm
+that the dashboard shows pending review with automatic publication enabled.
+After a successful dry run against a stable app tag, set the repository variable
+`CHROME_WEB_STORE_AUTOMATION_ENABLED` to `true`.
 
-When Google is reviewing an update, the publisher leaves that review in place.
-A scheduled run checks the latest stable ditto-app release again every six hours.
+During the first review and subsequent reviews, the publisher reads the status
+and leaves the submission in place. Uploads begin only after the first version
+is live. Each app release triggers the workflow, and a scheduled run checks the
+latest stable tag every six hours so that a newer release can catch up after
+review. Updates retain the item's visibility and go through Google's review.

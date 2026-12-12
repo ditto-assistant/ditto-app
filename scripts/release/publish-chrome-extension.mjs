@@ -76,17 +76,9 @@ if (status.takenDown || status.warned) {
     "Resolve the Chrome Web Store policy issue before releasing a new version."
   )
 }
-// The store uses the existing visibility. The first Unlisted release is
-// published in the dashboard before this publisher is enabled.
-if (!status.publishedItemRevisionStatus) {
-  throw new Error(
-    "Publish the first Unlisted release in the Chrome Web Store dashboard."
-  )
-}
-
 const submitted = status.submittedItemRevisionStatus
 const publishedChannels =
-  status.publishedItemRevisionStatus.distributionChannels ?? []
+  status.publishedItemRevisionStatus?.distributionChannels ?? []
 if (publishedChannels.some((channel) => isAtLeastRelease(channel.crxVersion))) {
   console.log(`HeyDitto ${version} or a newer version is already published.`)
 } else if (submitted?.state === "PENDING_REVIEW") {
@@ -94,6 +86,14 @@ if (publishedChannels.some((channel) => isAtLeastRelease(channel.crxVersion))) {
     `Chrome Web Store review is in progress. The scheduled run will check again.`
   )
 } else {
+  // Only the dashboard can establish the first Unlisted publication.
+  // Wait through that review above, but never upload to an unpublished item.
+  if (!status.publishedItemRevisionStatus) {
+    throw new Error(
+      "Publish the first Unlisted release in the Chrome Web Store dashboard."
+    )
+  }
+
   // STAGED means an approved, intentionally deferred publication, not a ZIP
   // that was uploaded without submission. Never override a manual hold.
   if (submitted?.state === "STAGED" || containsVersion(submitted)) {
