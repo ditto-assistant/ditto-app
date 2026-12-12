@@ -15,10 +15,11 @@
  * day.
  * Eligibility (horizon, analytics preference, signed-in account, account
  * age and clock skew) is re-checked after the read, after the answer and
- * before every send. The yes/no answer is final and saved before sending
- * (only a "done" flag: no uid, no campaign), so the question is never asked
- * twice; a transient send failure is retried a bounded number of times in
- * the same launch and then dropped. It never blocks sign-in.
+ * before every send. The question is asked at most once per install: a
+ * "done" flag (no uid, no campaign) is written before asking, and if it
+ * cannot be written no question is shown. The answer is final. A transient
+ * send failure, including a rejected request, is retried a bounded number
+ * of times in the same launch and then dropped. It never blocks sign-in.
  */
 import { registerPlugin } from "@capacitor/core"
 import type { User } from "firebase/auth"
@@ -96,11 +97,17 @@ export const defaultPlayReferrerDeps: Omit<
   suppressed: () => isAnalyticsSuppressed(),
   read: () => installReferrerPlugin().read(),
   post: async (body, user) => {
-    const result = await fetchDittoAPI(
-      "/api/v5/attribution/play-install-referrer",
-      ResultSchema,
-      { method: "POST", body, user, expectedUserID: user.uid }
-    )
+    let result: Awaited<ReturnType<typeof fetchDittoAPI<typeof ResultSchema>>>
+    try {
+      result = await fetchDittoAPI(
+        "/api/v5/attribution/play-install-referrer",
+        ResultSchema,
+        { method: "POST", body, user, expectedUserID: user.uid }
+      )
+    } catch {
+      // A thrown network or token error is transient, like a 5xx.
+      return { ok: false, definitive: false }
+    }
     if (!result.err) return { ok: true, definitive: true }
     const status = (result.err as { status?: number }).status ?? 0
     // Only a rejected report (400) is final. 401, 404 (an older backend),
@@ -170,15 +177,23 @@ export async function reportPlayInstallReferrer(
       return "none"
     }
     if (!eligible()) return "skipped"
-    const yes = await deps.ask()
-    // The answer is final either way: never ask this install again.
+    // Asked at most once per install: the flag is written BEFORE asking. If
+    // it cannot be written (storage full or blocked), the answer could not be
+    // remembered, so the person is not asked at all (this throws to the
+    // catch below: nothing shown, nothing sent). A dialog that fails or an
+    // app killed mid-question is not asked again either.
     storage.setItem(PLAY_REFERRER_DONE_KEY, "1")
+    const yes = await deps.ask()
     if (!yes) return "declined"
     const body = { utmCampaign: read.utmCampaign, consent: true as const }
     for (let attempt = 0; ; attempt++) {
       // The person may have opted out, switched accounts, or aged out.
       if (!eligible()) return "skipped"
-      const result = await deps.post(body, user)
+      // A rejected promise is a transient failure: it gets the same bounded,
+      // rechecked retries, never an early exit.
+      const result = await deps
+        .post(body, user)
+        .catch(() => ({ ok: false, definitive: false }))
       if (result.ok) return "sent"
       // The backend refused the report (400): final, not retried, not sent.
       if (result.definitive) return "rejected"

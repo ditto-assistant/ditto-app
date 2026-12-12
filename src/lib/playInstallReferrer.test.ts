@@ -8,7 +8,9 @@ vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI: vi.fn() }))
 vi.mock("@/lib/analytics", () => ({ isAnalyticsSuppressed: () => false }))
 vi.mock("@/lib/platform", () => ({ isNativeAndroidPlatform: () => false }))
 
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import {
+  defaultPlayReferrerDeps,
   PLAY_REFERRER_DONE_KEY,
   type PlayReferrerDeps,
   reportPlayInstallReferrer,
@@ -241,5 +243,82 @@ describe("reportPlayInstallReferrer", () => {
     expect(await reportPlayInstallReferrer(user(), broken.d)).toBe(
       "retry_later"
     )
+  })
+
+  it("gives a rejected request the same bounded, rechecked retries", async () => {
+    const failing = deps({
+      post: vi.fn(async () => {
+        throw new Error("network down")
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), failing.d)).toBe(
+      "send_failed"
+    )
+    expect(failing.d.post).toHaveBeenCalledTimes(3)
+    expect(failing.d.wait).toHaveBeenCalledTimes(2)
+
+    resetPlayInstallReferrerForTest()
+    const once = vi
+      .fn<PlayReferrerDeps["post"]>()
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValue({ ok: true, definitive: true })
+    expect(
+      await reportPlayInstallReferrer(user(), deps({ post: once }).d)
+    ).toBe("sent")
+
+    // Opting out between tries stops the retries, even after a rejection.
+    resetPlayInstallReferrerForTest()
+    let optedOut = false
+    const stops = deps({
+      suppressed: () => optedOut,
+      post: vi.fn(async () => {
+        throw new Error("network down")
+      }),
+      wait: vi.fn(async () => {
+        optedOut = true
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), stops.d)).toBe("skipped")
+    expect(stops.d.post).toHaveBeenCalledTimes(1)
+  })
+
+  it("maps a thrown request in the default sender to a transient failure", async () => {
+    vi.mocked(fetchDittoAPI).mockRejectedValueOnce(new Error("offline"))
+    await expect(
+      defaultPlayReferrerDeps.post(
+        { utmCampaign: "dec26-x-brief-01", consent: true },
+        user()
+      )
+    ).resolves.toEqual({ ok: false, definitive: false })
+  })
+
+  it("never asks when it cannot remember having asked", async () => {
+    const store = new Map<string, string>()
+    const full = deps({
+      storage: () => ({
+        getItem: (k) => store.get(k) ?? null,
+        setItem: () => {
+          throw new Error("QuotaExceededError")
+        },
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), full.d)).toBe("retry_later")
+    expect(full.d.read).toHaveBeenCalledTimes(1)
+    expect(full.d.ask).not.toHaveBeenCalled()
+    expect(full.d.post).not.toHaveBeenCalled()
+  })
+
+  it("marks the install asked before the question, so a failed dialog is not repeated", async () => {
+    const { d, store } = deps({
+      ask: vi.fn(async () => {
+        expect(store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+        throw new Error("dialog failed")
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), d)).toBe("retry_later")
+    expect(d.post).not.toHaveBeenCalled()
+    resetPlayInstallReferrerForTest()
+    expect(await reportPlayInstallReferrer(user(), d)).toBe("done")
+    expect(d.ask).toHaveBeenCalledTimes(1)
   })
 })
