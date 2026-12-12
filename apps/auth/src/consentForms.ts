@@ -46,7 +46,40 @@ export function oauthFormCapabilities(page: AuthPageData) {
     hasMemoryReadWriteScopes(scope) &&
     usesAgentConnection(scope)
   const partnerConsent = isPartnerGuideScope(scope)
+  const required = params.required_connectors?.split(",") ?? []
+  const providers = [
+    ...required,
+    ...(params.optional_connectors?.split(",") ?? []),
+  ]
+  const accountOptions = oauth?.context?.connectorChoices ?? []
+  const canShare =
+    !partnerConsent &&
+    !usesAgentConnection(scope) &&
+    scope.split(/\s+/).includes("openid") &&
+    oauth?.context?.allowed &&
+    oauth.context.isApp &&
+    !urlClient
+  const reports = providers.map((provider) => ({
+    provider,
+    required: required.includes(provider),
+    accounts: canShare
+      ? accountOptions.filter(
+          (option) =>
+            option.provider === provider &&
+            !!option.choice &&
+            accountOptions.filter((other) => other.choice === option.choice)
+              .length === 1
+        )
+      : [],
+  }))
+  const invalidReports =
+    new Set(providers).size !== providers.length ||
+    providers.some(
+      (p) => p !== "google_analytics" && p !== "google_search_console"
+    )
   return {
+    reports,
+    invalidReports,
     scope,
     bareClient,
     contextReady,
@@ -198,6 +231,27 @@ export function parseOAuthConsentForm(
   )
     return null
   const params = page.oauth.params
+  // Recompute offerings from the authenticated server context on every
+  // submission, including terms acceptance. Never trust a posted provider.
+  const accounts = strings(form, "connector_choice")
+  const offered = new Set(
+    capability.reports.flatMap((group) =>
+      group.accounts.map((account) => account.choice)
+    )
+  )
+  if (
+    capability.invalidReports ||
+    !accounts ||
+    accounts.length > 20 ||
+    new Set(accounts).size !== accounts.length ||
+    accounts.some((id) => !offered.has(id)) ||
+    capability.reports.some(
+      (group) =>
+        group.required &&
+        !group.accounts.some((account) => accounts.includes(account.choice))
+    )
+  )
+    return null
   const name = scalar(form, "connection_name")
   const cooldown = scalar(form, "session_cooldown_seconds", "600")
   const mode = scalar(form, "agent_mode", "existing")
@@ -289,6 +343,15 @@ export function parseOAuthConsentForm(
   if (!request) return null
   const links = selectedLinkAccountIDs(form, page, request.scope ?? "")
   if (links === null) return null
+  if (capability.reports.length) {
+    if (links.length) return null
+    return {
+      ...request,
+      required_connectors: params.required_connectors || undefined,
+      optional_connectors: params.optional_connectors || undefined,
+      connector_choices: accounts,
+    }
+  }
   return links.length > 0
     ? { ...request, link_accounts: links.length }
     : request

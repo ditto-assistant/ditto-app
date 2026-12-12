@@ -1183,6 +1183,7 @@ describe("OAuth consent link hardening", () => {
       expect(mocks.authorize).not.toHaveBeenCalled()
       expect(screen.queryByRole("checkbox", { name: /Ambiguous/ })).toBeNull()
       expect(main).not.toBeChecked()
+      expect(screen.getByText(/your personal Ditto credits/)).toBeTruthy()
       expect(optional).not.toBeChecked()
       expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
       fireEvent.click(main)

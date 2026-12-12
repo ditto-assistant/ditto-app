@@ -493,3 +493,39 @@ describe("chat apps on the native consent form (DITTO-2804)", () => {
     expect(result?.scope?.split(" ")).not.toContain("chats:read")
   })
 })
+
+describe("server report consent", () => {
+  it("requires a live choice per required provider and never trusts posted providers", () => {
+    const data = page("openid profile email")
+    const request = data.oauth!
+    request.params.required_connectors = "google_analytics"
+    request.params.optional_connectors = "google_search_console"
+    request.context!.trusted = true
+    request.context!.connectorChoices = [
+      { provider: "google_analytics", choice: "one", label: "First" },
+      { provider: "google_analytics", choice: "two", label: "Second" },
+      { provider: "google_search_console", choice: "three", label: "Search" },
+    ]
+    for (const ids of [[], ["three"], ["one", "one"], ["one", "stale"]]) {
+      expect(
+        parseOAuthConsentForm(form({ connector_choice: ids }), data)
+      ).toBeNull()
+    }
+    const checked = form({
+      connector_choice: ["one", "two"],
+      required_connectors: "other",
+    })
+    expect(parseOAuthConsentForm(checked, data)).toMatchObject({
+      required_connectors: "google_analytics",
+      optional_connectors: "google_search_console",
+      connector_choices: ["one", "two"],
+    })
+    request.context!.connectorChoices = []
+    expect(parseOAuthConsentForm(checked, data)).toBeNull()
+    delete request.params.required_connectors
+    expect(parseOAuthConsentForm(form(), data)).toMatchObject({
+      optional_connectors: "google_search_console",
+      connector_choices: [],
+    })
+  })
+})

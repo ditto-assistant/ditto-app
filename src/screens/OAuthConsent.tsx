@@ -1352,7 +1352,9 @@ export default function OAuthConsent() {
                             all sites and properties available to the accounts
                             you select. It can share reports with agents you
                             authorize in the app. It can't change data or see
-                            your Google credentials. Revoke access any time in
+                            your Google credentials. Each report request the app
+                            sends to Google uses your personal Ditto credits,
+                            even if the report fails. Revoke access any time in
                             Settings → Agents.
                           </T>
                         </p>
@@ -1753,7 +1755,7 @@ export default function OAuthConsent() {
                         />
                       </fieldset>
                     </Show>
-                    <Show when={!retiredPartner()}>
+                    <Show when={!retiredPartner() && !sharing()}>
                       <p class="text-xs leading-relaxed text-muted-foreground">
                         <Show
                           when={usesAgentConnection(scope())}
