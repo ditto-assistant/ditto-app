@@ -1104,10 +1104,13 @@ const hasPromotedBrowserSession = (output: unknown) => {
 
 const isNonBrowserGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return (
-    isGenerativeCardOutput(part.toolCallResponse?.output) ||
-    isAskUserQuestionResult(part.toolCallResponse?.output)
-  )
+  const result = part.toolCallResponse
+  const match = matchGenerativeCard(result?.output)
+  // Keep generated lookalikes inside Details even when raw tool output is
+  // visible. Only the backend can identify a saved import.
+  if (match?.kind === "skill_imported")
+    return result?.originToolName === "import_skill"
+  return !!match || isAskUserQuestionResult(result?.output)
 }
 
 export const isGenUIPart = (part: ContentV2): boolean => {
@@ -1757,7 +1760,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const cardIndices = primary.flatMap((item) =>
       item.type === "part" &&
       item.part.type === "tool_result" &&
-      !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output)
+      (item.part.toolCallResponse?.originToolName === "import_skill" ||
+        !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output))
         ? [item.index]
         : []
     )

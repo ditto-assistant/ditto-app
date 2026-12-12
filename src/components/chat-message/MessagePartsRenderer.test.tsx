@@ -784,7 +784,20 @@ describe("MessagePartsRenderer activity grouping", () => {
         '[data-generative-card-kind="skill_imported"]'
       )
       expect(cards).toHaveLength(trusted ? 1 : 0)
-      if (!trusted) return
+      if (!trusted) {
+        const details = render(() => (
+          <MessagePartsRenderer
+            parts={[...parts, { type: "text", content: "Finished." }]}
+            keyPrefix="unverified-skill"
+            compactAssistant
+          />
+        ))
+        expect(details.container).toHaveTextContent("Finished.")
+        expect(details.container).not.toHaveTextContent(
+          /Output|Tool result|Read File/i
+        )
+        return
+      }
       expect(cards[0].closest('[data-chat-card="activity"]')).toBeNull()
       expect(cards[0]).toHaveTextContent("Skill saved")
       expect(cards[0]).toHaveTextContent("SKILL.md")

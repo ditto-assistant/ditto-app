@@ -151,20 +151,23 @@ const NOT_REPEATABLE_TOOLS = new Set([
  * one tool that is not about workflows themselves.
  */
 export function turnDidRepeatableWork(output: Memory["output"]): boolean {
-  // In Code Mode the call is run_code. Only its server-stamped receipt
-  // identifies the import; never infer one from generated script text.
-  if (
-    output?.some(
-      (part) => part.toolCallResponse?.originToolName === "import_skill"
-    )
-  )
-    return false
+  // Code Mode emits code:<parent call id>:<sequence> for each inner
+  // result. A trusted import excludes its own run_code call only.
+  const imports = new Set<string>()
+  for (const part of output ?? []) {
+    const result = part.toolCallResponse
+    if (result?.originToolName !== "import_skill") continue
+    const parent = /^code:(.+):[1-9]\d*$/.exec(result.id)?.[1]
+    if (parent) imports.add(parent)
+  }
   return (output ?? []).some((part) => {
-    const name = part.toolCall?.name
+    const call = part.toolCall
+    if (!call?.name) return false
+    if (call.name === "run_code" && imports.has(call.id)) return false
     // A question to the person is recorded under either name, by where the
     // turn ran: `ask_user` in chat, the harness's own in a coding session.
     return (
-      !!name && !NOT_REPEATABLE_TOOLS.has(name) && !isAskUserQuestionTool(name)
+      !NOT_REPEATABLE_TOOLS.has(call.name) && !isAskUserQuestionTool(call.name)
     )
   })
 }

@@ -282,10 +282,10 @@ describe("an answer survives a quick reload", () => {
 
 describe("the Details-row save action follows the work a turn did", () => {
   const source = { sessionId: "s1", pairId: "pair-1" }
-  const call = (name: string) => ({
+  const call = (name: string, id = `call-${name}`) => ({
     type: "tool_call" as const,
     content: "",
-    toolCall: { id: `call-${name}`, name, args: "{}" },
+    toolCall: { id, name, args: "{}" },
   })
   const text = { type: "text" as const, content: "Hi Nick!" }
 
@@ -315,22 +315,29 @@ describe("the Details-row save action follows the work a turn did", () => {
       expect(turnDidRepeatableWork([call(name), text])).toBe(false)
   })
 
-  it("does not offer to save a Code Mode import again", () => {
-    expect(
-      turnDidRepeatableWork([
-        call("run_code"),
-        {
-          type: "tool_result",
-          content: "",
-          toolCallResponse: {
-            id: "code:run:1",
-            originToolName: "import_skill",
-            output: "{}",
-          },
-        },
-      ])
-    ).toBe(false)
-    expect(turnDidRepeatableWork([call("run_code")])).toBe(true)
+  const importReceipt = {
+    type: "tool_result" as const,
+    content: "",
+    toolCallResponse: {
+      id: "code:run:import:12",
+      originToolName: "import_skill",
+      output: "{}",
+    },
+  }
+
+  it("excludes only the Code Mode call that imported the skill", () => {
+    const imported = call("run_code", "run:import")
+    expect(turnDidRepeatableWork([imported, importReceipt])).toBe(false)
+    expect(turnDidRepeatableWork([imported])).toBe(true)
+    for (const other of [call("search_web"), call("run_code", "run")]) {
+      expect(
+        detailsRowSaveSource(source, undefined, undefined, [
+          imported,
+          other,
+          importReceipt,
+        ])
+      ).toEqual(source)
+    }
   })
 
   it("is offered on a turn that called a tool worth repeating", () => {
