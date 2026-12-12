@@ -180,6 +180,8 @@ export default function OAuthConsent() {
     code_challenge_method?: string
     scope?: string
     resource?: string
+    required_connectors?: string
+    optional_connectors?: string
     _api_base?: string
   }>()
   const { user, isLoading, accountSessions } = useAuth()
@@ -227,14 +229,30 @@ export default function OAuthConsent() {
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
   // organization trusts the app. Re-keyed on the account so a switch asks again.
+  const connectorRequest = () => ({
+    required_connectors: searchParams.required_connectors,
+    optional_connectors: searchParams.optional_connectors,
+  })
+  const requestedProviders = (field?: string) =>
+    typeof field === "string" && field ? field.split(",") : []
+  const required = () => requestedProviders(searchParams.required_connectors)
+  const providers = createMemo(() => [
+    ...required(),
+    ...requestedProviders(searchParams.optional_connectors),
+  ])
+  const sharing = () => providers().length > 0
   const contextQuery = useQuery(() => ({
     queryKey: [
       "oauth-consent-context",
       clientId(),
       user()?.uid ?? "",
       apiBase() ?? "",
+      connectorRequest(),
     ],
-    queryFn: () => getConsentContext(clientId(), apiBase()),
+    queryFn: () =>
+      sharing()
+        ? getConsentContext(clientId(), apiBase(), connectorRequest())
+        : getConsentContext(clientId(), apiBase()),
     // Asked for a client-metadata URL too, but only for its chat apps: such a
     // client is never an app, so everything else it says is ignored below.
     enabled: !!user()?.uid && !!clientId(),
@@ -267,7 +285,8 @@ export default function OAuthConsent() {
     consentContext()?.allowed === true && consentContext()?.external === true
   const ownerName = () =>
     consentContext()?.ownerName || profile()?.ownerName || ""
-  const trustedSkip = () => skipsConsent(consentContext(), scope())
+  const trustedSkip = () =>
+    !sharing() && skipsConsent(consentContext(), scope())
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
@@ -420,7 +439,46 @@ export default function OAuthConsent() {
             : "",
     }))
   }
-  const selectionReady = () =>
+  const [checkedAccounts, setCheckedAccounts] = createSignal<string[]>([])
+  // A different request or acting user needs a fresh decision.
+  createEffect(
+    () => [
+      clientId(),
+      user()?.uid,
+      codeChallenge(),
+      redirectUri(),
+      state(),
+      nonce(),
+      scope(),
+      apiBase(),
+      providers(),
+    ],
+    () => {
+      setCheckedAccounts([])
+    },
+    { defer: true }
+  )
+  const offeredAccounts = (provider: string) =>
+    signInOnly() &&
+    !partnerConsent() &&
+    consentContext()?.allowed &&
+    consentContext()?.isApp
+      ? (consentContext()?.connectorChoices ?? []).filter(
+          (c) => c.provider === provider
+        )
+      : []
+  const selectedAccounts = () =>
+    providers()
+      .flatMap((provider) => offeredAccounts(provider).map((c) => c.choice))
+      .filter((choice) => checkedAccounts().includes(choice))
+  const connectorReady = () =>
+    required().every((provider) =>
+      offeredAccounts(provider).some((account) =>
+        checkedAccounts().includes(account.choice)
+      )
+    )
+  const selectionReady = () => connectorReady() && agentReady()
+  const agentReady = () =>
     !usesAgentConnection(scope()) ||
     automaticRouting() ||
     creatingAgent() ||
@@ -537,7 +595,15 @@ export default function OAuthConsent() {
   // not race them (its buttons are disabled too, through busy()).
   let approvingLinks = false
   const handleAllow = async () => {
-    const body = request()
+    const original = request()
+    const body =
+      original && sharing()
+        ? {
+            ...original,
+            ...connectorRequest(),
+            connector_choices: selectedAccounts(),
+          }
+        : original
     const actingUser = user()
     if (
       retiredPartner() ||
@@ -563,6 +629,10 @@ export default function OAuthConsent() {
     if (cancelRequested) return
 
     if (result.err) {
+      if (sharing()) {
+        setCheckedAccounts([])
+        void contextQuery.refetch()
+      }
       // A chat app was disconnected or reconnected as another account since
       // the screen showed it: reload the list and let the person pick again.
       if (getErrorCode(result.err) === CHAT_SELECTION_CHANGED) {
@@ -1225,6 +1295,89 @@ export default function OAuthConsent() {
                           )}
                         </For>
                       </fieldset>
+                    </Show>
+                    <Show when={!retiredPartner() && sharing()}>
+                      <section class="space-y-3 rounded-lg border border-border p-4">
+                        <h3 class="text-sm font-medium">
+                          <T>Share reports from your accounts</T>
+                        </h3>
+                        <p class="text-sm text-muted-foreground">
+                          <T>
+                            For up to 30 days this app can read reports across
+                            all sites and properties available to the accounts
+                            you select. It can share reports with agents you
+                            authorize in the app. It can't change data or see
+                            your Google credentials. Revoke access any time in
+                            Settings → Agents.
+                          </T>
+                        </p>
+                        <For each={providers()}>
+                          {(provider) => (
+                            <fieldset disabled={busy()} class="space-y-1">
+                              <legend class="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                <Show
+                                  when={provider === "google_analytics"}
+                                  fallback={
+                                    <T>Search Console · daily performance</T>
+                                  }
+                                >
+                                  <T>Google Analytics · event counts</T>
+                                </Show>
+                                <span class="text-xs text-muted-foreground">
+                                  <Show
+                                    when={required().includes(provider)}
+                                    fallback={<T>Optional</T>}
+                                  >
+                                    <T>Required</T>
+                                  </Show>
+                                </span>
+                              </legend>
+                              <For
+                                each={offeredAccounts(provider)}
+                                fallback={
+                                  <p class="text-xs text-muted-foreground">
+                                    <T>
+                                      No eligible accounts available for this
+                                      app.
+                                    </T>
+                                  </p>
+                                }
+                              >
+                                {(account) => (
+                                  <label class="flex min-h-11 cursor-pointer items-center gap-3 break-all text-sm">
+                                    <input
+                                      type="checkbox"
+                                      class="h-4 w-4 shrink-0 accent-primary"
+                                      checked={checkedAccounts().includes(
+                                        account.choice
+                                      )}
+                                      onChange={(e) =>
+                                        setCheckedAccounts((prev) =>
+                                          e.currentTarget.checked
+                                            ? [...prev, account.choice]
+                                            : prev.filter(
+                                                (choice) =>
+                                                  choice !== account.choice
+                                              )
+                                        )
+                                      }
+                                    />
+                                    <bdi>{account.label}</bdi>
+                                  </label>
+                                )}
+                              </For>
+                            </fieldset>
+                          )}
+                        </For>
+                        <Show when={!connectorReady()}>
+                          <p class="text-xs">
+                            <T>
+                              Select at least one account for each required
+                              service to continue.
+                            </T>
+                          </p>
+                        </Show>
+                      </section>
                     </Show>
                     <Show when={!retiredPartner() && chatAppsOffered()}>
                       <fieldset

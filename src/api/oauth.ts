@@ -17,7 +17,15 @@ export const OAuthAuthorizeResponseSchema = z.object({
 
 type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
-export type OAuthAuthorizeRequest = {
+export type ConnectorRequest = {
+  required_connectors?: string
+  optional_connectors?: string
+}
+
+const ConnectorProvider = z.enum(["google_analytics", "google_search_console"])
+
+export type OAuthAuthorizeRequest = ConnectorRequest & {
+  connector_choices?: string[]
   /** A bounded authorization (1 hour to 30 days). Never sent with never_expires. */
   authorization_duration_seconds?: number
   /**
@@ -70,6 +78,9 @@ export type OAuthAuthorizeRequest = {
 
 /** One inbound MCP OAuth grant (a Claude Desktop / Cursor connection). */
 export const OAuthGrantSchema = z.object({
+  connectorAccounts: z
+    .array(z.object({ provider: ConnectorProvider, id: z.string() }))
+    .optional(),
   id: z.string(),
   clientId: z.string().default(""),
   name: z.string().default(""),
@@ -153,6 +164,15 @@ export async function getConsentProfile(
  * re-checks all of it.
  */
 export const ConsentContextSchema = z.object({
+  connectorChoices: z
+    .array(
+      z.object({
+        provider: ConnectorProvider,
+        choice: z.string(),
+        label: z.string(),
+      })
+    )
+    .optional(),
   isApp: z.boolean().default(false),
   allowed: z.boolean().default(true),
   member: z.boolean().default(false),
@@ -175,11 +195,18 @@ export type ConsentContext = z.infer<typeof ConsentContextSchema>
 
 export async function getConsentContext(
   clientId: string,
-  apiBaseOverride?: string
+  apiBaseOverride?: string,
+  connectors?: ConnectorRequest
 ): Promise<ConsentContext | null> {
+  const query = new URLSearchParams()
+  if (connectors?.required_connectors)
+    query.set("required_connectors", connectors.required_connectors)
+  if (connectors?.optional_connectors)
+    query.set("optional_connectors", connectors.optional_connectors)
+  const suffix = query.size ? "&" + query.toString() : ""
   const res = await fetchDittoAPI(
     consentAPIURL(
-      `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientId)}`,
+      `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientId)}${suffix}`,
       apiBaseOverride
     ),
     ConsentContextSchema
@@ -209,6 +236,16 @@ export function updateOAuthGrant(
     `/api/v2/oauth/grants/${encodeURIComponent(grantId)}`,
     OAuthGrantSchema,
     { method: "PATCH", body: input }
+  )
+}
+
+export function revokeConnectorAccount(
+  accountId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v2/oauth/connector-accounts/${encodeURIComponent(accountId)}`,
+    z.unknown(),
+    { method: "DELETE" }
   )
 }
 

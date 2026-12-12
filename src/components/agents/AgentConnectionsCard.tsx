@@ -10,7 +10,8 @@ import {
 import { createStore, reconcile } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
-import type { OAuthGrant } from "@/api/oauth"
+import { type OAuthGrant, revokeConnectorAccount } from "@/api/oauth"
+import { toast } from "@/lib/toast"
 import {
   ConnectionChatApps,
   grantCanReadChats,
@@ -188,7 +189,9 @@ const AgentConnectionsCard: Component = () => {
             createdAt: grant.createdAt,
             lastUsedAt: grant.lastUsedAt,
             expiresAt: grant.authorizationExpiresAt,
-            editable: !isPartnerGuideScope(grant.scope),
+            editable:
+              !isPartnerGuideScope(grant.scope) &&
+              !grant.connectorAccounts?.length,
             grant,
           })
         }
@@ -277,6 +280,28 @@ const AgentConnectionsCard: Component = () => {
       input: { name: editName().trim(), agentId },
     })
     setEditing(null)
+  }
+
+  const confirmUnshare = (id: string, name: string) => {
+    showConfirmationDialog({
+      title: t(msg("Stop sharing reports")),
+      content: t(
+        msg(
+          'Stop sharing this account with "{{name}}"? You will stay signed in.'
+        ),
+        { name }
+      ),
+      confirmLabel: t(msg("Stop sharing")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: async () => {
+        const result = await revokeConnectorAccount(id)
+        if (result.err || !("ok" in result))
+          toast.error(t(msg("Failed to revoke connection")))
+        else toast.success(t(msg("Report sharing stopped")))
+        void grantsQuery.refetch()
+      },
+    })
   }
 
   const confirmRevoke = (row: ConnectionRow) => {
@@ -391,21 +416,26 @@ const AgentConnectionsCard: Component = () => {
                         </div>
                         <p class="text-xs text-muted-foreground">
                           <Show
-                            when={isPartnerGuideScope(row.grant?.scope)}
-                            fallback={
-                              <>
-                                <T>Writes into</T>{" "}
-                                <span class="font-medium text-foreground/90">
-                                  {agentLabelFor(
-                                    row.agentId,
-                                    agents(),
-                                    labels()
-                                  )}
-                                </span>
-                              </>
-                            }
+                            when={!row.grant?.connectorAccounts?.length}
+                            fallback={<T>Read-only reports</T>}
                           >
-                            <T>Partner guides and workflows</T>
+                            <Show
+                              when={isPartnerGuideScope(row.grant?.scope)}
+                              fallback={
+                                <>
+                                  <T>Writes into</T>{" "}
+                                  <span class="font-medium text-foreground/90">
+                                    {agentLabelFor(
+                                      row.agentId,
+                                      agents(),
+                                      labels()
+                                    )}
+                                  </span>
+                                </>
+                              }
+                            >
+                              <T>Partner guides and workflows</T>
+                            </Show>
                           </Show>
                           {" · "}
                           <T>Expires</T>{" "}
@@ -499,6 +529,29 @@ const AgentConnectionsCard: Component = () => {
                   </Button>
                 </div>
               </div>
+              <For each={row.grant?.connectorAccounts}>
+                {(account) => (
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span>
+                      <Show
+                        when={account.provider === "google_analytics"}
+                        fallback={<T>Search Console</T>}
+                      >
+                        <T>Google Analytics</T>
+                      </Show>
+                      {" · "}
+                      <code>{account.id.slice(0, 8)}</code>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => confirmUnshare(account.id, row.name)}
+                    >
+                      <T>Stop sharing</T>
+                    </Button>
+                  </div>
+                )}
+              </For>
               <Show when={chatEditing() === row.id && canPickChats(row)}>
                 <ConnectionChatApps
                   idPrefix={row.id.replace(":", "-")}
