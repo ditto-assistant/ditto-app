@@ -10,6 +10,7 @@ import { createSignal, flush, snapshot } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessage, ConnectorReaction } from "@/api/connectors"
+import { toast } from "@/lib/toast"
 
 const mocks = vi.hoisted(() => ({
   currentUID: "u1",
@@ -230,5 +231,95 @@ describe("useConnectorMessages reactions on Discord, where a tap toggles one of 
     result.react("500", "", "toggle")
     flush()
     expect(shown(result)).toEqual(pills([thumbs(1, false), heart(1, true)]))
+  })
+})
+
+describe("useConnectorMessages reactions: only a row that proves the tap confirms it (DITTO-3893)", () => {
+  let queryClient: QueryClient
+  let server: ConnectorReaction[]
+  let replies: Array<(value: unknown) => void>
+
+  beforeEach(() => {
+    vi.spyOn(console, "debug").mockImplementation(() => {})
+    vi.mocked(toast.error).mockClear()
+    mocks.currentUID = "u1"
+    resetConnectorReactionReconciliationForTests()
+    server = []
+    replies = []
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    mocks.listConnectorMessages.mockImplementation(() =>
+      Promise.resolve({
+        ok: { messages: [row(server)], hasMore: false, nextCursor: "" },
+      })
+    )
+    mocks.reactToConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => replies.push(resolve))
+    )
+  })
+
+  const mount = async () => {
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("external:telegram:chat-1")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+    await waitFor(() => expect(result.messages()).toHaveLength(1))
+    return result
+  }
+  const shown = (result: Awaited<ReturnType<typeof mount>>) =>
+    pills(result.messages()[0]!.reactions)
+
+  it("reports a rejected tap even when an earlier request's row showed its choice", async () => {
+    const result = await mount()
+    result.react("500", "👍") // request 1
+    result.react("500", "") // request 2: tapping your own pill clears it
+    result.react("500", "👍") // request 3
+    await waitFor(() => expect(replies).toHaveLength(3))
+
+    // The provider applies request 1, and a refetch reads it.
+    server = [thumbs(1, true)]
+    await queryClient.invalidateQueries()
+    expect(shown(result)).toEqual(pills([thumbs(1, true)]))
+
+    // The provider applies request 2 and rejects request 3.
+    server = []
+    replies[0]!({ ok: row([thumbs(1, true)]) })
+    replies[1]!({ ok: row([]) })
+    replies[2]!({ err: new Error("HTTP 429: too many reactions") })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    await queryClient.invalidateQueries()
+    await waitFor(() => expect(shown(result)).toEqual(pills(server)))
+  })
+
+  it("keeps a tap that a refetch proved when its response is lost", async () => {
+    const result = await mount()
+    result.react("500", "👍")
+    await waitFor(() => expect(replies).toHaveLength(1))
+
+    // The provider applies the tap and a refetch reads it; nothing else
+    // could have put 👍 there.
+    server = [thumbs(1, true)]
+    await queryClient.invalidateQueries()
+    const reads = mocks.listConnectorMessages.mock.calls.length
+    replies[0]!({ err: new Error("network error") })
+
+    // The failure refetches; the tap stays and no failure is shown.
+    await waitFor(() =>
+      expect(mocks.listConnectorMessages.mock.calls.length).toBeGreaterThan(
+        reads
+      )
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(shown(result)).toEqual(pills(server))
   })
 })
