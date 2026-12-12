@@ -67,6 +67,12 @@ Full contracts & `useDittoQuery` reference: [docs/solid-query.md](docs/solid-que
 - **User-facing errors (`src/lib/errors`):** always go through `toUserFacingError(error, t, { operation })` / `notifyError(...)`. **Never render raw `error.message`/backend text/stacks**; choose copy from backend machine fields (`code`, `action`, `retryable`, status), map actions in `ErrorActionHost`, offer **Send feedback** (`requestErrorFeedback` + `DittoHTTPError.referenceId`) when unfixable, and wrap new strings in `t(msg(...))`.
 - **ChatFeed scroll surface:** `ChatFeed.tsx`, `ChatScroller.tsx`, `scrollController.ts` (sole scroll writer, `column-reverse`: `scrollTop` 0 at latest, negative above — read via `readChatScroll`), `useConversationHistory.tsx`, `chatTimeline.ts`, `messageRenderKeys.ts` (call `rememberMessageRenderKey(newId, oldId)` before renaming a turn id), and `simulator-scroll-harness.ts` form one regression surface.
 
+## Oracle tests (summary)
+
+- Some modules are tested with `@tanstack/oracles`: laws with an authority and limits, checked against an independent model (`src/**/*.oracle.test.ts`). Before you create or change an oracle, or change production code an oracle owns, read [docs/oracles.md](docs/oracles.md) and the `oracles-*` skills (pointers in `.agents/skills/`; the skills ship in `node_modules/@tanstack/oracles/skills/`).
+- Laws belong to the maintainers: propose, never adopt or change one without approval. A bug becomes a failing law first, then the fix. Never weaken or skip an oracle.
+- Run `bun run gaps:oracles` (gap check over every owned module) and `bun run test:oracles` on Boat and put the counts in the PR; CI's fast gate runs no tests (DITTO-843).
+
 ## Jira & Agent Rules
 
 - Jira (`https://omniaura-team.atlassian.net`, cloudId `492f4031-0349-4bcf-a05b-d0913759db8e`, project `DITTO`): end every PR title with `[DITTO-<key>]` (never invent keys; related PRs share one key). Keep status honest (`In Progress` → `In Review` → `Verify` → `Done` only with prod evidence).
