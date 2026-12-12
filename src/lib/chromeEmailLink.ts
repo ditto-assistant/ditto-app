@@ -1,4 +1,4 @@
-const RETURN_PAGE = "https://app.heyditto.ai/chrome-email-sign-in.html"
+const RETURN_PAGE = "https://auth.heyditto.ai/chrome-email-sign-in.html"
 const SIGN_IN_STATE = "ditto:chrome-email-sign-in-state"
 const MESSAGE_TYPE = "heyditto.chrome-email-link"
 

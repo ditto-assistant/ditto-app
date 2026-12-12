@@ -46,7 +46,7 @@ _(125 characters)_
 | `sidePanel`                                                       | Opens the packaged HeyDitto chat interface in Chrome's side panel when the user clicks the toolbar icon.                                             |
 | `tabGroups`                                                       | Uses tab identifiers supplied by Ditto Desktop to group agent tabs and display their control state.                                                  |
 | `nativeMessaging`                                                 | Receives agent state and tab identifiers from Ditto Desktop's local host and relays the user's Take over, Hand back, and STOP commands to that host. |
-| `https://app.heyditto.ai/*`                                       | A packaged content script runs on the dedicated email sign-in return page to send the requested link back to the originating Chrome profile.         |
+| `https://auth.heyditto.ai/chrome-email-sign-in.html`              | A packaged content script runs on the dedicated email sign-in return page to send the requested link back to the originating Chrome profile.         |
 | `https://api.heyditto.ai/*`                                       | Connects the packaged interface to Ditto's account and chat APIs.                                                                                    |
 | `identitytoolkit.googleapis.com` and `securetoken.googleapis.com` | Verifies the user's Firebase sign-in and refreshes the resulting session.                                                                            |
 | `firebaseinstallations.googleapis.com`                            | Registers the Firebase installation for the packaged renderer.                                                                                       |
@@ -75,10 +75,10 @@ The Chrome Web Store package includes the HTML, JavaScript, styles, and assets f
      bun x vite build --mode chrome-extension --outDir build/chrome-renderer
      node scripts/build-ditto-companion-extension.mjs --verify
      ```
-   - Verify the SHA-256 matches `dist/ditto-companion-0.1.3.zip.sha256`.
+   - Verify the SHA-256 matches the `dist/ditto-companion-*.zip.sha256` file for the candidate version.
 2. **Upload under Omni Aura's Chrome Web Store Developer account:**
    - Sign in to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) under Omni Aura's publisher account ($5 one-time registration if not already active).
-   - Open the existing item and upload `ditto-companion-0.1.3.zip` from its **Package** tab. The Chrome Web Store assigns the item ID at the first upload, before review.
+   - Open the existing item and upload the verified ZIP from its **Package** tab. The Chrome Web Store assigns the item ID at the first upload, before review.
    - Paste the listing copy, single-purpose description, permission justifications, and privacy disclosures from Sections 1–4 above.
    - Upload store graphics (128×128 icon from `extensions/ditto-companion/icons/icon-128.png` + 1280×800 side-panel screenshot).
    - Record the **32-character Chrome Web Store Extension ID** assigned to the item (visible in the dashboard URL immediately after upload, even while in Draft).
@@ -95,6 +95,10 @@ assets to the extension ZIP. The packaged side panel loads that local renderer.
 The renderer uses the live Ditto APIs. The email link opens the hosted return
 page, whose bundled Chrome content script can deliver the one-time link only to
 the panel in the profile and window that requested it.
+
+Deploy the return page through the [standalone auth release](auth-release.md)
+before submitting the extension. Verify the served auth route and complete a
+fresh email-link sign-in with the packaged sidebar.
 
 The workflow packages the app release version and verifies the ZIP before the
 publisher job gets a short-lived Google access token. The GitHub

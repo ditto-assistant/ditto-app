@@ -29,6 +29,7 @@ import {
 } from "./server"
 import type { AuthRequestContext } from "./server"
 import { consentRequired, loadConsentStep, recordConsent } from "./consentStep"
+import chromeEmailSignInHTML from "./chrome-email-sign-in.html?raw"
 
 interface AuthEvent {
   request: Request
@@ -155,6 +156,21 @@ export default async function authMiddleware(
     })
   }
   const url = new URL(event.request.url)
+  if (url.pathname === "/chrome-email-sign-in.html") {
+    const headers = {
+      "Cache-Control": "no-store",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    }
+    if (event.request.method === "GET")
+      return new Response(chromeEmailSignInHTML, { headers })
+    return new Response(null, {
+      status: 405,
+      headers: { ...headers, Allow: "GET" },
+    })
+  }
   const finish = (response: Response) => authResponse(context, response)
   const render = async (page: AuthPageData, status = 200) => {
     event.locals.authPage = page

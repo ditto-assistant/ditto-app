@@ -307,7 +307,6 @@ const RENDERER_PUBLIC_METADATA = new Set([
   "_headers",
   "_redirects",
   "robots.txt",
-  "chrome-email-sign-in.html",
   "push-sw.js",
   "update-sw.js",
   "sw.js",
@@ -362,15 +361,12 @@ function packageFiles(extensionDir, manifest, rendererDir) {
   // Firebase endpoints. Chrome still blocks all remote scripts in the ZIP.
   const packagedManifest = {
     ...manifest,
-    host_permissions: [
-      EXPECTED_HOST_PERMISSION,
-      ...RENDERER_CONNECT_ORIGINS.filter((origin) =>
-        origin.startsWith("https://")
-      ).map((origin) => `${origin}/*`),
-    ],
+    host_permissions: RENDERER_CONNECT_ORIGINS.filter((origin) =>
+      origin.startsWith("https://")
+    ).map((origin) => `${origin}/*`),
     content_scripts: [
       {
-        matches: ["https://app.heyditto.ai/chrome-email-sign-in.html*"],
+        matches: ["https://auth.heyditto.ai/chrome-email-sign-in.html*"],
         js: ["chrome-email-return.js"],
         run_at: "document_end",
       },

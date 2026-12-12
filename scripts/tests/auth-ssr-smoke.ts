@@ -763,6 +763,40 @@ try {
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   })
 
+  await runCase(
+    "Chrome email return serves a private static page",
+    async () => {
+      const path = "/chrome-email-sign-in.html?state=fixture&oobCode=fixture"
+      const backendRequests = calls.length
+      const response = await fetch(authOrigin + path)
+      const html = await response.text()
+      check(response.status === 200, "the exact return path should respond")
+      check(
+        /id="status"/.test(html),
+        "the extension can update the page status"
+      )
+      check(!/<script\b/.test(html), "the return page has no page scripts")
+      check(
+        response.headers.get("cache-control") === "no-store",
+        "the response is not cached"
+      )
+      check(
+        response.headers.get("referrer-policy") === "no-referrer",
+        "the link cannot be sent as a referrer"
+      )
+      check(
+        !response.headers.has("set-cookie"),
+        "the return page sets no session cookies"
+      )
+      const post = await fetch(authOrigin + path, { method: "POST" })
+      check(post.status === 405, "the return path accepts GET only")
+      check(
+        calls.length === backendRequests,
+        "the return path does not call the Ditto API"
+      )
+    }
+  )
+
   await runCase("SSR assertion rejects an empty PWA shell", async () => {
     const empty = await (await fetch(`${apiOrigin}/pwa-shell`)).text()
     let rejected = false
