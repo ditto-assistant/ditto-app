@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   GitMerge,
   GitPullRequest,
@@ -8,6 +8,7 @@ import {
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { FLAG_PERSONAL_PR_INBOX } from "@/api/features"
 import {
+  GitHubPRConversationDeletedError,
   listPersonalPRConversations,
   openPersonalPullRequest,
   type PersonalPullRequest,
@@ -63,6 +64,7 @@ export function CodePRSidebarSection(props: {
   onNavigate?: () => void
 }): JSX.Element {
   const t = useT()
+  const queryClient = useQueryClient()
   const { user, accountScopedStateVersion } = useAuth()
   const graph = useActiveGraphState()
   const surfaces = useSurfaceCoordinator()
@@ -175,14 +177,29 @@ export function CodePRSidebarSection(props: {
       })
       surfaces.openThread(opened.threadId)
       props.onNavigate?.()
-    } catch {
-      toast.error(
-        t(
-          msg(
-            "Couldn't open this pull request. Check your GitHub access and try again."
+    } catch (err) {
+      if (err instanceof GitHubPRConversationDeletedError) {
+        toast.error(
+          t(
+            msg(
+              "This pull request conversation was deleted. Open the pull request from the inbox to start a new one."
+            )
           )
         )
-      )
+        if (user()?.uid === uid && accountScopedStateVersion() === version) {
+          void queryClient.invalidateQueries({
+            queryKey: ["personal-github-prs", uid],
+          })
+        }
+      } else {
+        toast.error(
+          t(
+            msg(
+              "Couldn't open this pull request. Check your GitHub access and try again."
+            )
+          )
+        )
+      }
     } finally {
       setOpeningId(null)
     }
@@ -244,10 +261,11 @@ export function CodePRSidebarSection(props: {
               const visualState = () => resolvePersonalPRVisualState(pr)
               return (
                 <div
-                  class={[
-                    "studio-recent-row code-task-row",
-                    { "is-selected": selected() },
-                  ]}
+                  class={
+                    selected()
+                      ? "studio-recent-row code-task-row is-selected"
+                      : "studio-recent-row code-task-row"
+                  }
                 >
                   <button
                     type="button"

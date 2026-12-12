@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest"
 import {
   getPersonalPRConversation,
+  GitHubPRConversationDeletedError,
   listPersonalPRConversations,
 } from "./github"
 
@@ -82,4 +83,11 @@ it("loads live personal PR conversation metadata by thread id", async () => {
   expect(detail.pullRequest.repository).toBe("acme/demo")
   expect(detail.pullRequest.headRef).toBe("feat/pr-chat")
   expect(detail.pullRequest.additions).toBe(80)
+})
+
+it("throws GitHubPRConversationDeletedError when the conversation detail returns 410", async () => {
+  fetchMock.mockResolvedValueOnce(new Response("", { status: 410 }))
+  await expect(
+    getPersonalPRConversation("preview-user", "deleted-thread")
+  ).rejects.toBeInstanceOf(GitHubPRConversationDeletedError)
 })

@@ -243,10 +243,11 @@ export function PersonalPREmptyState(props: { threadId: string }): JSX.Element {
               <Show when={current().body}>
                 <div class="personal-pr-empty-body">
                   <p
-                    class={[
-                      "personal-pr-empty-body-text",
-                      { "is-clamped": !expandedBody() },
-                    ]}
+                    class={
+                      expandedBody()
+                        ? "personal-pr-empty-body-text"
+                        : "personal-pr-empty-body-text is-clamped"
+                    }
                   >
                     {current().body}
                   </p>

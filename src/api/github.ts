@@ -344,6 +344,7 @@ export async function getPersonalPRConversation(
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/pull-request-conversations/${encodeURIComponent(threadId)}`
   )
+  if (res.status === 410) throw new GitHubPRConversationDeletedError()
   if (!res.ok) throw new Error("Couldn't load pull request details")
   return z
     .object({

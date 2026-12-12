@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { GitHubPRConversationDeletedError } from "@/api/github"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -248,7 +249,7 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
               </>
             )}
           </Show>
-          <Show when={!pr() && query.isPending}>
+          <Show when={!pr() && query.isPending && query.fetchStatus !== "idle"}>
             <span>
               <T>Loading pull request…</T>
             </span>
@@ -359,15 +360,31 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
         <Show when={connection() && query.isError}>
           <div class="personal-pr-bar-notice is-warning" role="alert">
             <span>
-              <T>Couldn't verify live GitHub access for this pull request.</T>
+              <Show
+                when={query.error instanceof GitHubPRConversationDeletedError}
+                fallback={
+                  <T>
+                    Couldn't verify live GitHub access for this pull request.
+                  </T>
+                }
+              >
+                <T>
+                  This pull request conversation was deleted. Open the pull
+                  request from Code to start a new one.
+                </T>
+              </Show>
             </span>
-            <button
-              type="button"
-              class="code-link"
-              onClick={() => void refetch()}
+            <Show
+              when={!(query.error instanceof GitHubPRConversationDeletedError)}
             >
-              <T>Try again</T>
-            </button>
+              <button
+                type="button"
+                class="code-link"
+                onClick={() => void refetch()}
+              >
+                <T>Try again</T>
+              </button>
+            </Show>
           </div>
         </Show>
       </div>

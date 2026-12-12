@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/github", () => ({
+  GitHubPRConversationDeletedError: class GitHubPRConversationDeletedError extends Error {},
   getPersonalPRConversation: (...args: unknown[]) =>
     mocks.getConversation(...args),
 }))
@@ -160,5 +161,14 @@ describe("PersonalPRBar", () => {
         pinned: false,
       })
     )
+  })
+
+  it("does not show a loading indicator when GitHub is disconnected", () => {
+    mocks.connected = false
+    renderBar("pr-thread-disconnected")
+    expect(screen.queryByText("Loading pull request…")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Connect GitHub" })
+    ).toBeInTheDocument()
   })
 })

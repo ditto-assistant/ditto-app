@@ -740,14 +740,23 @@ export const ToolApprovalCard: Component<{
     const value = args()
     if (
       typeof value.repository !== "string" ||
-      !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value.repository) ||
       typeof value.pullRequest !== "number" ||
       !Number.isSafeInteger(value.pullRequest) ||
       value.pullRequest < 1
     ) {
       return null
     }
-    return `https://github.com/${value.repository}/pull/${value.pullRequest}`
+    const parts = value.repository.split("/")
+    if (
+      parts.length !== 2 ||
+      parts.some(
+        (seg) =>
+          !seg || seg === "." || seg === ".." || !/^[A-Za-z0-9_.-]+$/.test(seg)
+      )
+    ) {
+      return null
+    }
+    return `https://github.com/${parts[0]}/${parts[1]}/pull/${value.pullRequest}`
   })
   const githubReviewDetailsComplete = () => {
     if (!isGitHubReview()) return true

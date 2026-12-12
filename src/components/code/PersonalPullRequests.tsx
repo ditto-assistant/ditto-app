@@ -742,7 +742,12 @@ export function PersonalPullRequests(): JSX.Element {
                   when={filteredItems().length > 0}
                   fallback={
                     <p class="personal-prs-message">
-                      <T>No pull requests match that filter.</T>
+                      <Show
+                        when={page() > 1 || result()?.hasMore}
+                        fallback={<T>No pull requests match that filter.</T>}
+                      >
+                        <T>No pull requests on this page match that filter.</T>
+                      </Show>
                     </p>
                   }
                 >

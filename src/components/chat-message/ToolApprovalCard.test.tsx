@@ -326,6 +326,30 @@ describe("ToolApprovalCard", () => {
     expect(api.approve).not.toHaveBeenCalled()
   })
 
+  it("omits the GitHub pull request link when repository contains dot segments", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/..",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("acme/..")
+    expect(
+      screen.queryByRole("link", { name: "View pull request on GitHub" })
+    ).toBeNull()
+  })
+
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
     api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
     api.get
