@@ -117,6 +117,7 @@ import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
@@ -1305,11 +1306,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   createEffect(
     () => {
       const uid = auth.user()?.uid ?? ""
+      const threadId = activeThreadId()
       return {
         activeClient: client(),
-        topic: uid
-          ? activeThreadChatTopicForGraph(activeGraph(), uid, activeThreadId())
-          : null,
+        topic:
+          uid && !isOptimisticAgentId(threadId)
+            ? activeThreadChatTopicForGraph(activeGraph(), uid, threadId)
+            : null,
       }
     },
     ({ activeClient, topic }) => {

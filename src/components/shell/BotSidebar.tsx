@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import { ChevronLeft } from "lucide-solid"
 import { afterNextPaint } from "@/lib/deferredOpen"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
@@ -1400,7 +1401,8 @@ export default function BotSidebar(props: {
                     </For>
                     <For each={group().agents} keyed={(agent) => agent.id}>
                       {(agent) => {
-                        const agentPress = longPress.rowHandlers((trigger) =>
+                        const agentPress = longPress.rowHandlers((trigger) => {
+                          if (isOptimisticAgentId(agent().id)) return
                           contextMenus.openAgentContextMenu(trigger, agent(), {
                             onShowHistory: () =>
                               setSidebarDrill({
@@ -1431,7 +1433,7 @@ export default function BotSidebar(props: {
                                     : sections.unfileAgent(agent().id))
                               : undefined,
                           })
-                        )
+                        })
                         return (
                           <li class="bot-row">
                             <div class="bot-row__line">
@@ -1506,7 +1508,12 @@ export default function BotSidebar(props: {
                                   />
                                 </Show>
                               </button>
-                              <Show when={!props.mobile}>
+                              <Show
+                                when={
+                                  !props.mobile &&
+                                  !isOptimisticAgentId(agent().id)
+                                }
+                              >
                                 <span class="bot-row__threads bot-row__menu">
                                   <AgentRowMenu
                                     agent={agent()}

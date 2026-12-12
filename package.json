@@ -80,6 +80,7 @@
     "test:simulator-space-switch-scope": "bun scripts/tests/simulator-space-switch-scope.ts",
     "test:simulator-new-account-sidebar": "bun scripts/tests/simulator-new-account-sidebar.ts",
     "test:simulator-new-account-sidebar:ci": "bash scripts/tests/run-simulator-new-account-sidebar-ci.sh",
+    "test:simulator-new-agent-perf": "bun scripts/tests/simulator-new-agent-perf.ts",
     "test:simulator-onboarding-no-settings": "bun scripts/tests/simulator-onboarding-no-settings.ts",
     "test:simulator-onboarding-no-settings:ci": "bash scripts/tests/run-simulator-onboarding-no-settings-ci.sh",
     "test:simulator-workflow-from-chat": "bun scripts/tests/simulator-workflow-from-chat.ts",

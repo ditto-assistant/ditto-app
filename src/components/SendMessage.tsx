@@ -353,6 +353,10 @@ import {
   markTurnStopRequested,
 } from "@/lib/stopRequestedTurns"
 import {
+  awaitOptimisticAgentCreation,
+  isOptimisticAgentId,
+} from "@/lib/optimisticAgentCreation"
+import {
   cancelChatQueueMessage,
   type ChatQueueSocketAck,
   enqueueChatQueueMessage,
@@ -4277,6 +4281,7 @@ export default function SendMessage(props: SendMessageProps) {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
+      !isOptimisticAgentId(activeAgentId()) &&
       (usesBackendQueueScheduler() ||
         socketHealthy() ||
         isAnyPromptBusyForQueueing() ||
@@ -5935,11 +5940,10 @@ export default function SendMessage(props: SendMessageProps) {
         composerFieldElement(),
         composerFontRevision(),
       ] as const,
-    ([, , textarea]) => {
+    () => {
       measuredCompactSlotWidth = null
       expandedPrefix = null
-      measuredComposerFont = readComposerFontMetrics(textarea)
-      sampleCompactSlotWidth(textarea)
+      measuredComposerFont = null
     }
   )
   createEffect(
@@ -5974,13 +5978,18 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       const prev = untrack(composerExpanded)
-      if (!prev && measuredCompactSlotWidth === null) {
+      const isForced = forced || suggestionForced
+      const needsWidthMeasure = (value: string, force: boolean) =>
+        !force && value.length > 0 && !value.includes("\n")
+      const shouldMeasure =
+        needsWidthMeasure(text, isForced) ||
+        ((ghost || suggestionForced) && needsWidthMeasure(draft, forced))
+      if (!prev && measuredCompactSlotWidth === null && shouldMeasure) {
         sampleCompactSlotWidth(textarea)
       }
       const compactSlotWidth =
         measuredCompactSlotWidth ??
         estimateCompactInlineSlotWidth(width ?? 358, hasMic)
-      const isForced = forced || suggestionForced
       const staysExpandedByPrefix =
         prev &&
         !isForced &&
@@ -5990,14 +5999,7 @@ export default function SendMessage(props: SendMessageProps) {
         text.length >= expandedPrefix.text.length &&
         text.startsWith(expandedPrefix.text)
       if (staysExpandedByPrefix) return
-      const needsWidthMeasure = (value: string, force: boolean) =>
-        !force && value.length > 0 && !value.includes("\n")
-      if (
-        measuredComposerFont === null &&
-        textarea &&
-        (needsWidthMeasure(text, isForced) ||
-          ((ghost || suggestionForced) && needsWidthMeasure(draft, forced)))
-      ) {
+      if (measuredComposerFont === null && textarea && shouldMeasure) {
         measuredComposerFont = readComposerFontMetrics(textarea)
       }
       const measuredTextWidth = needsWidthMeasure(text, isForced)
@@ -6834,6 +6836,43 @@ export default function SendMessage(props: SendMessageProps) {
       }
       let targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      if (isOptimisticAgentId(targetThreadId)) {
+        const optimisticId = targetThreadId!
+        let resolvedSession: { id: string } | null = null
+        try {
+          resolvedSession = await awaitOptimisticAgentCreation(optimisticId)
+        } catch {
+          retainFailedSubmission(
+            submissionRevision,
+            submittedDraft,
+            submittedMentions
+          )
+          return {
+            status: "failed",
+            reason: "Agent creation failed before your message could be sent.",
+          }
+        }
+        if (
+          !resolvedSession ||
+          !sameSubmissionAccount() ||
+          !chatableActiveGraphTargetMatches(target, activeGraph())
+        ) {
+          retainFailedSubmission(
+            submissionRevision,
+            submittedDraft,
+            submittedMentions
+          )
+          return {
+            status: "blocked",
+            reason:
+              "The chat target changed before the message was sent. Your original draft is kept for recovery.",
+          }
+        }
+        targetThreadId = resolvedSession.id
+        if (activeThreadId() === optimisticId) {
+          setActiveThreadId(resolvedSession.id)
+        }
+      }
       // A thread started from an agent's write icon is created only now, on
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()

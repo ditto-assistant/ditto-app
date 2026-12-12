@@ -12,6 +12,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { JSX } from "@solidjs/web"
 
 interface BookmarkContextType {
@@ -35,7 +36,8 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   const artifactsQuery = useAgentArtifactsInfinite(
     agentId,
     () => ({ artifactType: "bookmark" }),
-    () => 100
+    () => 100,
+    { enabled: () => !isOptimisticAgentId(agentId()) }
   )
   const createArtifact = useCreateAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()

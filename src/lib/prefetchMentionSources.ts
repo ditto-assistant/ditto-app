@@ -26,6 +26,7 @@ import { NativeAppsSchema } from "@/api/nativeApps"
 import { listRecipes } from "@/api/recipes"
 import { SessionSchema } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { getActiveAuth } from "@/lib/firebase"
 import { queryClient as defaultQueryClient } from "@/lib/queryClient"
 
@@ -268,7 +269,7 @@ export function prefetchScopedMentionSources(
   }
 
   // Matches useAgentMentionArtifacts(agentId, { limit: 200, query: "" })
-  if (includeFiles) {
+  if (includeFiles && !isOptimisticAgentId(threadId)) {
     const normalizedAgentId = (threadId ?? "main").trim() || "main"
     void client.prefetchQuery({
       queryKey: [
@@ -295,7 +296,7 @@ export function prefetchScopedMentionSources(
 
   // Matches useThreadToolPolicy → chains useAgentTools when restricted so a
   // custom agent thread does not fail closed waiting on a 2-hop waterfall.
-  if (threadId) {
+  if (threadId && !isOptimisticAgentId(threadId)) {
     const policyKey = ["thread-tool-policy", uid, kgID, threadId] as const
     void client
       .prefetchQuery({
