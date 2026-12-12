@@ -72,6 +72,7 @@ const sources = {
     { id: "chatgpt", label: "ChatGPT" },
     { id: "paste", label: "Paste" },
     { id: "claude", label: "Claude" },
+    { id: "google_keep", label: "Google Keep" },
     { id: "ditto", label: "Ditto" },
   ],
 }
@@ -265,6 +266,38 @@ describe("private history import", () => {
     await click("Preview import")
     await screen.findByText(/Skills belong/)
     expect(requests()).toEqual(["/api/v5/passport/vendors"])
+  })
+
+  it("previews only JSON notes from an extracted Keep folder", async () => {
+    mocks.request.mockResolvedValueOnce({
+      ok: { ...preview, vendor: "google_keep" },
+    })
+    mount({ initialVendor: "google_keep" })
+    const picker = await screen.findByLabelText("Choose folder")
+    const files = [
+      "List.json",
+      "Note.JSON",
+      "List.html",
+      "photo.jpg",
+      "secret.txt",
+      ".hidden/file.json",
+    ].map((name) => {
+      const file = new File(["{}"], name)
+      Object.defineProperty(file, "webkitRelativePath", {
+        value: "Keep/" + name,
+      })
+      return file
+    })
+    fireEvent.change(picker, { target: { files } })
+    await screen.findByText("history.zip")
+    expect(requests()).toEqual(["/api/v5/passport/vendors"])
+    await click("Preview import")
+    await screen.findByText("Review your history")
+    expect(requests()[1]).toBe("/api/v5/passport/import?vendor=google_keep")
+    const zipped = (opts(1).body as FormData).get("file") as File
+    expect(
+      Object.keys(unzipSync(new Uint8Array(await zipped.arrayBuffer()))).sort()
+    ).toEqual(["Keep/List.json", "Keep/Note.JSON"])
   })
 
   it("prepares a size-limited Claude folder locally and previews only supported files", async () => {

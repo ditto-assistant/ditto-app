@@ -1,4 +1,5 @@
 import type { PassportVendorID } from "@/api/passport"
+import { NOTE_EXTENSIONS } from "./zipFolder"
 import { extractPastedJSON, pastedJSONCandidates } from "./extractPastedJSON"
 
 export interface HistoryImportIntent {
@@ -77,9 +78,17 @@ function jsonSource(prefix: string): PassportVendorID | null {
     return "grok"
   if (
     /"threads"\s*:\s*\[/.test(prefix) &&
-    /"(?:query|citations)"\s*:/.test(prefix)
+    (/"(?:query|citations)"\s*:/.test(prefix) ||
+      (/"messages"\s*:\s*\[/.test(prefix) &&
+        /"role"\s*:\s*"(?:user|assistant)"/.test(prefix) &&
+        /"content"\s*:/.test(prefix)))
   )
     return "perplexity"
+  if (
+    /"(?:textContent|listContent)"\s*:/.test(prefix) &&
+    /"(?:userEdited|created)TimestampUsec"\s*:/.test(prefix)
+  )
+    return "google_keep"
   return null
 }
 
@@ -102,8 +111,8 @@ export function isHistoryPaste(text: string): boolean {
 }
 
 // The chat card accepts the same files as Settings. ChatGPT requires a
-// ZIP containing a conversations array, and the Gemini picker expects a
-// Takeout ZIP. Only wrap JSON synthesized by this clipboard path, never a
+// ZIP containing a conversations array, and pasted Gemini data uses the
+// Takeout directory layout. Only wrap JSON synthesized by this clipboard path, never a
 // user-picked file that failed the vendor's accept check.
 const pastedArchives = new WeakMap<File, "chatgpt" | "gemini">()
 
@@ -230,12 +239,12 @@ async function inspectArchive(file: File): Promise<Detection> {
     cursor = next
     if (skillName.test(name)) skill = true
     if (conversationName.test(name)) conversations = true
-    if (/(?:^|\/)(?:users|projects)\.json$/.test(name)) claude = true
+    if (/(?:^|\/)(?:users|projects|projects\/[^/]+)\.json$/.test(name))
+      claude = true
     if (/(?:^|\/)prod-grok-backend\.json$/.test(name)) vendors.add("grok")
     if (/(?:^|\/)gemini apps\/.*\.(?:json|html)$/.test(name))
       vendors.add("gemini")
-    if (/(?:^|\/)takeout\/keep\/.*\.json$/.test(name))
-      vendors.add("google_keep")
+    if (/(?:^|\/)keep\/.*\.json$/.test(name)) vendors.add("google_keep")
     if (/(?:^|\/)\.claude\/projects\/.*\.jsonl$/.test(name))
       vendors.add("claude")
     if (/(?:^|\/)(?:encrypted-passport\.json|memories\.jsonl)$/.test(name))
@@ -266,7 +275,8 @@ function isArchive(file: File): boolean {
 export function isHistoryFileCandidate(file: File): boolean {
   return (
     isArchive(file) ||
-    /\.(?:jsonl?|jex|txt|md|markdown|skill)$/i.test(file.name) ||
+    /\.(?:jsonl?|jex|skill)$/i.test(file.name) ||
+    NOTE_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext)) ||
     file.type.includes("json")
   )
 }

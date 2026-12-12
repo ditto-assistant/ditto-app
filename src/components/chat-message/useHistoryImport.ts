@@ -422,7 +422,7 @@ export function useHistoryImport(props: HistoryImportProps) {
           provider === "chatgpt"
             ? t(
                 msg(
-                  "Choose the original ZIP from ChatGPT, including conversations.json."
+                  "Choose the original ZIP from ChatGPT, including conversations.json or its numbered parts."
                 )
               )
             : t(msg("Choose a file that matches the source."))

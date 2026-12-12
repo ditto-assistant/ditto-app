@@ -266,7 +266,7 @@ describe("pasted export boundaries", () => {
       })
       expect(await prepareHistoryImportFile(picked, vendor)).toBe(picked)
       expect(fileMatchesAccept(picked, VENDOR_DETAILS[vendor].accept)).toBe(
-        false
+        vendor === "gemini"
       )
     }
   )
@@ -309,6 +309,22 @@ describe("history file routing", () => {
     [[".claude/projects/example/session.jsonl"], "claude"],
     [["Takeout/My Activity/Gemini Apps/MyActivity.json"], "gemini"],
     [["nested/prod-grok-backend.json"], "grok"],
+    [["Keep/Grocery list.json", "Keep/Grocery list.html"], "google_keep"],
+    [["Takeout/My Activity/Gemini Apps/MyActivity.html"], "gemini"],
+    [
+      [
+        "data/conversations.json",
+        "data/projects/73c8008b-2b46-4eca-9926-039ac93862ac.json",
+      ],
+      "claude",
+    ],
+    [
+      [
+        "Takeout/Keep/note.json",
+        "Takeout/My Activity/Gemini Apps/MyActivity.json",
+      ],
+      "unknown",
+    ],
     [["Takeout/Keep/example.json"], "google_keep"],
     [["memories.jsonl", "manifest.json", "signature.json"], "ditto"],
     [["conversations.json", "prod-grok-backend.json"], "unknown"],
@@ -390,6 +406,28 @@ describe("history file routing", () => {
     ["conversations.json", "[]", "unknown"],
     ["notes.json", '{"vendor":"paste","memories":[]}', "paste"],
     ["data.json", '{"data":[1,2]}', null],
+    [
+      "MyActivity.json",
+      '[{"header":"Gemini Apps","title":"Prompted hello"}]',
+      "gemini",
+    ],
+    [
+      "list.json",
+      '{"listContent":[{"text":"milk"}],"userEditedTimestampUsec":123}',
+      "google_keep",
+    ],
+    [
+      "note.json",
+      '{"textContent":"a note","createdTimestampUsec":123}',
+      "google_keep",
+    ],
+    ["note.json", '{"textContent":"ordinary JSON"}', null],
+    [
+      "notes.json",
+      '{"threads":[{"uuid":"t","messages":[{"role":"user","content":"q"}]}]}',
+      "perplexity",
+    ],
+    ["settings.json", '{"threads":[{"messages":["unrelated"]}]}', null],
     ["report.txt", "Import my Claude history", null],
     ["report.csv", "name,history\n", null],
   ] as const)(
