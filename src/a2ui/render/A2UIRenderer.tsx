@@ -680,7 +680,7 @@ function ComponentSwitch(props: SwitchProps) {
               <img
                 src={str(n().imageUrl)}
                 alt=""
-                referrerPolicy="no-referrer"
+                referrerpolicy="no-referrer"
               />
             }
           >
