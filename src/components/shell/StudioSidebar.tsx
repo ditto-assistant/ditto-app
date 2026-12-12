@@ -792,6 +792,12 @@ function StudioAccount(props: {
             <BrandIcon name="sliders" size={16} aria-hidden="true" />
             <T>Settings</T>
           </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => go(() => surfaces.openSettings("usage"))}
+          >
+            <BrandIcon name="sliders" size={16} aria-hidden="true" />
+            <T>Plans and billing</T>
+          </DropdownMenuItem>
         </Show>
         <DropdownMenuItem
           closeOnSelect={false}

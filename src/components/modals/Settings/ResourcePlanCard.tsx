@@ -143,6 +143,10 @@ const WebResourcePlanCard: Component<{
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
   const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
   const [pendingRestoredFlex, setPendingRestoredFlex] = createSignal<boolean>()
+  const landingChoice = new URLSearchParams(window.location.search).get("plan")
+  let reviewFromPricing =
+    window.location.pathname === "/settings/usage" &&
+    (landingChoice === "plus" || landingChoice === "pro")
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
@@ -176,6 +180,13 @@ const WebResourcePlanCard: Component<{
         setReviewingPlan(false)
         setHasReviewedPlan(false)
         setPendingRestoredFlex(undefined)
+        if (reviewFromPricing && !companyId && user()?.uid) {
+          reviewFromPricing = false
+          setPlanKey(landingChoice === "plus" ? "solo" : "pro")
+          setPendingRestoredFlex(false)
+          selectionRestored = true
+          return
+        }
         try {
           const saved = JSON.parse(
             sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
@@ -541,6 +552,7 @@ const WebResourcePlanCard: Component<{
     setBusy(true)
     try {
       if (hosted) {
+        setQuoteError("")
         rememberSelection(owner)
         if (import.meta.env.VITE_SIMULATOR) {
           const { showDemoHandoff } = await import("@/simulator/demoHandoff")
@@ -629,6 +641,14 @@ const WebResourcePlanCard: Component<{
           setFundingUnavailable(true)
         else {
           resetQuote()
+          if (hosted)
+            setQuoteError(
+              t(
+                msg(
+                  "Stripe did not open. Check your current plan and receipts before trying again. If this continues, send feedback from the account menu."
+                )
+              )
+            )
           notifyError(error, t, {
             operation: t(msg("Unable to change the subscription")),
             where: "Settings › Billing",
@@ -855,8 +875,8 @@ const WebResourcePlanCard: Component<{
       title={props.companyId ? <T>Plans and seats</T> : <T>Plans</T>}
       description={
         <T>
-          Start on Pay as you go or pick a monthly plan for included credits and
-          unlocked connectors.
+          Connect chat apps on your device for free. AI replies use credits.
+          Monthly plans include usage and higher limits.
         </T>
       }
     >
@@ -1281,7 +1301,7 @@ const WebResourcePlanCard: Component<{
                                   ? t(msg("Start free · add credits anytime"))
                                   : t(
                                       msg(
-                                        "Start free · {{credits}} starter pack ({{amount}})"
+                                        "Start free · Optional {{credits}} starter pack ({{amount}})"
                                       ),
                                       {
                                         credits:
@@ -1293,15 +1313,29 @@ const WebResourcePlanCard: Component<{
                                         ),
                                       }
                                     )
-                                : t(msg("{{credits}} / month"), {
-                                    credits: formatCredits(includedUnits(), t),
-                                  })}
+                                : t(
+                                    msg(
+                                      "{{credits}} / month ({{amount}} of usage)"
+                                    ),
+                                    {
+                                      credits: formatCredits(
+                                        includedUnits(),
+                                        t
+                                      ),
+                                      amount: planPrice(
+                                        Math.round(
+                                          (includedUnits() * 100) /
+                                            plans().creditUnitsPerUSD
+                                        )
+                                      ),
+                                    }
+                                  )}
                             </span>
                             <span class="text-xs text-muted-foreground">
                               {deposit()
                                 ? t(
                                     msg(
-                                      "Unlimited spaces, workflows & BYOK. Starter pack unlocks Slack, Telegram & Review."
+                                      "Slack, Telegram and one review at a time are included for free."
                                     )
                                   )
                                 : plan.planKey === "pro"
@@ -1327,7 +1361,7 @@ const WebResourcePlanCard: Component<{
                                       )
                                   : t(
                                       msg(
-                                        "All chat connectors, Ditto Review, Remote Control & higher limits."
+                                        "Parallel reviews, remote control and higher limits."
                                       )
                                     )}
                             </span>
@@ -1850,10 +1884,11 @@ const WebResourcePlanCard: Component<{
                     <Show when={hostedSubscriptions()}>
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          Review and confirm your subscription on Stripe, where
-                          you can enter your billing details. Stripe shows any
-                          tax, proration and the date your plan changes.
-                          Subscribing does not enable automatic top-ups.
+                          Ditto is billed by Omni Aura. Review your subscription
+                          on Stripe. If asked for a Link code, you can choose
+                          Pay without Link. Stripe shows any tax, proration and
+                          the date your plan changes. Subscribing does not
+                          enable automatic top-ups.
                         </T>
                       </p>
                     </Show>
