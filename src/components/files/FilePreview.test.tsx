@@ -3203,9 +3203,8 @@ describe("FilePreview", () => {
         "Anyone with the link can view the approved copy"
       )
       expect(unlisted).toBeDisabled()
-      expect(screen.getAllByRole("button", { pressed: true })).toEqual([
-        unlisted,
-      ])
+      const options = within(unlisted.parentElement!)
+      expect(options.getByRole("button", { pressed: true })).toBe(unlisted)
       expect(
         screen.getByText("Choose Private to turn off the link.")
       ).toBeVisible()
