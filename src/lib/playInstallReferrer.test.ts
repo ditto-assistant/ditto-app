@@ -39,6 +39,7 @@ function deps(over: Partial<PlayReferrerDeps> = {}) {
       setItem: (k, v) => void store.set(k, v),
     }),
     now: () => NOW,
+    wait: vi.fn(async () => {}),
     ...over,
   }
   return { d, store }
@@ -114,7 +115,46 @@ describe("reportPlayInstallReferrer", () => {
     })
     expect(await reportPlayInstallReferrer(user(), switched.d)).toBe("skipped")
     expect(switched.d.post).not.toHaveBeenCalled()
-    expect(switched.store.has(PLAY_REFERRER_DONE_KEY)).toBe(false)
+    // The answer was given: it is never asked again on this install.
+    expect(switched.store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+  })
+
+  it("re-checks the horizon and account age after the read and after the answer", async () => {
+    // The read takes long enough for the account to pass 24 hours.
+    let now = NOW
+    const aged = deps({
+      now: () => now,
+      read: vi.fn(async () => {
+        now = NOW + 24 * 3600_000
+        return match
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), aged.d)).toBe("skipped")
+    expect(aged.d.ask).not.toHaveBeenCalled()
+
+    // The flight horizon closes while the dialog is open.
+    resetPlayInstallReferrerForTest()
+    let later = NOW
+    const closed = deps({
+      now: () => later,
+      ask: vi.fn(async () => {
+        later = Date.parse("2026-12-21T16:04:00Z")
+        return true
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), closed.d)).toBe("skipped")
+    expect(closed.d.post).not.toHaveBeenCalled()
+  })
+
+  it("ignores an account created in the future beyond clock skew", async () => {
+    const { d, store } = deps()
+    expect(await reportPlayInstallReferrer(user(-6 * 60_000), d)).toBe(
+      "skipped"
+    )
+    expect(d.read).not.toHaveBeenCalled()
+    expect(store.has(PLAY_REFERRER_DONE_KEY)).toBe(false)
+    resetPlayInstallReferrerForTest()
+    expect(await reportPlayInstallReferrer(user(-4 * 60_000), d)).toBe("sent")
   })
 
   it("never reads the referrer for an existing account", async () => {
@@ -144,12 +184,43 @@ describe("reportPlayInstallReferrer", () => {
     expect(down.d.read).toHaveBeenCalledTimes(1)
   })
 
-  it("retries a transient post failure on a later launch and never throws", async () => {
+  it("retries a transient send a bounded number of times in the same launch and never asks again", async () => {
     const flaky = deps({
       post: vi.fn(async () => ({ ok: false, definitive: false })),
     })
-    expect(await reportPlayInstallReferrer(user(), flaky.d)).toBe("retry_later")
-    expect(flaky.store.has(PLAY_REFERRER_DONE_KEY)).toBe(false)
+    expect(await reportPlayInstallReferrer(user(), flaky.d)).toBe("send_failed")
+    expect(flaky.d.post).toHaveBeenCalledTimes(3)
+    expect(flaky.d.wait).toHaveBeenCalledTimes(2)
+    expect(flaky.d.ask).toHaveBeenCalledTimes(1)
+    // Saved before sending: a later launch neither asks nor sends.
+    expect(flaky.store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+    resetPlayInstallReferrerForTest()
+    expect(await reportPlayInstallReferrer(user(), flaky.d)).toBe("done")
+    expect(flaky.d.ask).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify([...flaky.store])).not.toContain("dec26")
+    expect(JSON.stringify([...flaky.store])).not.toContain("u1")
+
+    // A second try succeeds; eligibility is re-checked before each try.
+    resetPlayInstallReferrerForTest()
+    const once = vi
+      .fn<PlayReferrerDeps["post"]>()
+      .mockResolvedValueOnce({ ok: false, definitive: false })
+      .mockResolvedValue({ ok: true, definitive: true })
+    const recovers = deps({ post: once })
+    expect(await reportPlayInstallReferrer(user(), recovers.d)).toBe("sent")
+    expect(once).toHaveBeenCalledTimes(2)
+
+    resetPlayInstallReferrerForTest()
+    let optedOut = false
+    const stops = deps({
+      suppressed: () => optedOut,
+      post: vi.fn(async () => ({ ok: false, definitive: false })),
+      wait: vi.fn(async () => {
+        optedOut = true
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), stops.d)).toBe("skipped")
+    expect(stops.d.post).toHaveBeenCalledTimes(1)
 
     resetPlayInstallReferrerForTest()
     const broken = deps({

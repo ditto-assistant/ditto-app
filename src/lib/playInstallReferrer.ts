@@ -13,9 +13,12 @@
  * Do Not Track), on iOS or the web, outside the flight's reporting horizon,
  * before the mandatory Terms and AI consent, or for an account older than a
  * day.
- * Consent and the signed-in account are re-checked after every async step.
- * It never blocks sign-in and makes at most one attempt per launch until a
- * definitive answer.
+ * Eligibility (horizon, analytics preference, signed-in account, account
+ * age and clock skew) is re-checked after the read, after the answer and
+ * before every send. The yes/no answer is final and saved before sending
+ * (only a "done" flag: no uid, no campaign), so the question is never asked
+ * twice; a transient send failure is retried a bounded number of times in
+ * the same launch and then dropped. It never blocks sign-in.
  */
 import { registerPlugin } from "@capacitor/core"
 import type { User } from "firebase/auth"
@@ -42,6 +45,10 @@ function installReferrerPlugin(): DittoInstallReferrerPlugin {
 /** Set once a definitive answer is known; never holds referrer data. */
 export const PLAY_REFERRER_DONE_KEY = "ditto_play_referrer_done"
 const ACCOUNT_WINDOW_MS = 24 * 60 * 60 * 1000
+/** Device clock skew tolerated for an account "created in the future". */
+const CLOCK_SKEW_MS = 5 * 60 * 1000
+/** Waits before each re-send after a transient failure, same launch only. */
+export const PLAY_REFERRER_RETRY_DELAYS_MS = [2_000, 10_000] as const
 
 /**
  * When a store-link report can still be accepted: from the flight's start to
@@ -77,6 +84,7 @@ export interface PlayReferrerDeps {
   /** Resolved only inside the guarded flow: blocked storage must not throw early. */
   storage: () => Pick<Storage, "getItem" | "setItem">
   now: () => number
+  wait: (ms: number) => Promise<void>
 }
 
 export const defaultPlayReferrerDeps: Omit<
@@ -101,6 +109,7 @@ export const defaultPlayReferrerDeps: Omit<
   },
   storage: () => window.localStorage,
   now: () => Date.now(),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }
 
 let attempted = false
@@ -115,6 +124,7 @@ export type PlayReferrerOutcome =
   | "done"
   | "declined"
   | "sent"
+  | "send_failed"
   | "none"
   | "retry_later"
 
@@ -138,28 +148,41 @@ export async function reportPlayInstallReferrer(
       storage.setItem(PLAY_REFERRER_DONE_KEY, "1")
       return "done"
     }
+    // A creation time beyond clock skew is untrustworthy: not this launch.
+    if (created > deps.now() + CLOCK_SKEW_MS) return "skipped"
     attempted = true
-    const still = () => !deps.suppressed() && deps.currentUid() === user.uid
+    // Everything that made the account eligible, re-checked after each wait.
+    const eligible = () => {
+      const now = deps.now()
+      return (
+        inStoreLinkHorizon(now) &&
+        !deps.suppressed() &&
+        deps.currentUid() === user.uid &&
+        created <= now + CLOCK_SKEW_MS &&
+        now - created <= ACCOUNT_WINDOW_MS
+      )
+    }
     const read = await deps.read()
     if (read.status === "unavailable") return "retry_later"
     if (read.status !== "match") {
       storage.setItem(PLAY_REFERRER_DONE_KEY, "1")
       return "none"
     }
-    if (!still()) return "skipped"
-    if (!(await deps.ask())) {
-      storage.setItem(PLAY_REFERRER_DONE_KEY, "1")
-      return "declined"
-    }
-    // The person may have opted out or switched accounts while deciding.
-    if (!still()) return "skipped"
-    const result = await deps.post(
-      { utmCampaign: read.utmCampaign, consent: true },
-      user
-    )
-    if (!result.ok && !result.definitive) return "retry_later"
+    if (!eligible()) return "skipped"
+    const yes = await deps.ask()
+    // The answer is final either way: never ask this install again.
     storage.setItem(PLAY_REFERRER_DONE_KEY, "1")
-    return "sent"
+    if (!yes) return "declined"
+    const body = { utmCampaign: read.utmCampaign, consent: true as const }
+    for (let attempt = 0; ; attempt++) {
+      // The person may have opted out, switched accounts, or aged out.
+      if (!eligible()) return "skipped"
+      const result = await deps.post(body, user)
+      if (result.ok || result.definitive) return "sent"
+      const delay = PLAY_REFERRER_RETRY_DELAYS_MS[attempt]
+      if (delay === undefined) return "send_failed"
+      await deps.wait(delay)
+    }
   } catch {
     return "retry_later"
   }

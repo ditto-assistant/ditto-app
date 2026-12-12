@@ -9,23 +9,24 @@ import {
 } from "@/hooks/useTermsOfService"
 import {
   defaultPlayReferrerDeps,
-  inStoreLinkHorizon,
   reportPlayInstallReferrer,
 } from "@/lib/playInstallReferrer"
 import { isNativeAndroidPlatform } from "@/lib/platform"
 
 function safeIsAndroid(): boolean {
   try {
-    return isNativeAndroidPlatform() && inStoreLinkHorizon(Date.now())
+    return isNativeAndroidPlatform()
   } catch {
     return false
   }
 }
 
 /**
- * Renders nothing. Mounted only in the Android app while a store-link flight
- * can still be reported, and only acts once the account has accepted the
- * current Terms and the AI processing notice. Then, for a brand-new account
+ * Renders nothing. Mounted only in the Android app (no clock check at mount,
+ * no timers): whenever the signed-in account or its consents change, the flow
+ * itself checks the flight horizon and the account's age, and it only acts
+ * once the account has accepted the current Terms and the AI processing
+ * notice. Then, for a brand-new account
  * that installed from a published paid X store link, it asks once whether
  * Ditto may record which ad it came from (see `reportPlayInstallReferrer`).
  */
