@@ -12,6 +12,7 @@ import {
 import { createEffect, createMemo, createUniqueId, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
 import type { JSX } from "@solidjs/web"
+import { z } from "zod"
 import type { ToolApprovalDelivery } from "@/api/chatToolApprovals"
 import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -82,6 +83,27 @@ export function telegramSendConfirmed(result: unknown): boolean {
   )
 }
 
+// The live relay acknowledges a phone send. It has no carrier delivery report
+// and uses a different receipt shape than the cloud connector.
+const desktopGoogleReceipt = z.object({
+  sent: z.literal(true),
+  source: z.literal("desktop_live"),
+  operation_id: z.string().trim().min(1),
+  account_id: z.string().trim().min(1),
+  channel_id: z.string().trim().min(1),
+  status: z.undefined().optional(),
+  queued: z.literal(false).optional(),
+  message: z.object({
+    id: z.string().trim().min(1),
+    nonce: z.string(),
+    accountId: z.string(),
+    channelId: z.string(),
+    author: z.object({ isSelf: z.literal(true) }),
+    status: z.undefined().optional(),
+    queued: z.literal(false).optional(),
+  }),
+})
+
 /** Provider-aware confirmation check across all 7 chat apps. */
 export function chatSendConfirmed(
   provider: string,
@@ -89,6 +111,20 @@ export function chatSendConfirmed(
   delivery?: ToolApprovalDelivery
 ): boolean {
   switch (provider) {
+    case "googlemessages": {
+      if (!result || typeof result !== "object") return false
+      if (!("source" in result) || result.source !== "desktop_live") {
+        return telegramSendConfirmed(result)
+      }
+      const parsed = desktopGoogleReceipt.safeParse(result)
+      if (!parsed.success) return false
+      const { account_id, channel_id, operation_id, message } = parsed.data
+      return (
+        message.accountId === account_id &&
+        message.channelId === channel_id &&
+        message.nonce === operation_id
+      )
+    }
     case "discord":
       return (
         !!result &&
@@ -166,6 +202,15 @@ export const TelegramSendApproval: Component<{
   // Exact trimmed text that Approve will transmit (and that is locked on screen
   // while sending so the card always shows the final text it will send).
   const finalText = () => value().trim()
+  const pagePreview = () => {
+    const url = props.presentation()?.unlistedPageUrl
+    if (!url || props.state() !== "pending") return
+    return finalText()
+      .split(/\s+/)
+      .some((word) => word.replace(/[.,!?]+$/, "") === url)
+      ? url
+      : undefined
+  }
   const edited = () => {
     const draft = props.draft()
     return draft !== undefined && draft.trim() !== serverText().trim()
@@ -652,6 +697,23 @@ export const TelegramSendApproval: Component<{
             />
           </Show>
 
+          <Show when={pagePreview()}>
+            {(url) => (
+              <p class="mt-2 text-sm text-muted-foreground">
+                <a
+                  href={url()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-medium text-foreground underline underline-offset-2"
+                >
+                  <T>Preview page</T>
+                </a>{" "}
+                <T>
+                  Anyone with the link can view this copy without signing in.
+                </T>
+              </p>
+            )}
+          </Show>
           <Show when={canEdit() || props.state() === "loading"}>
             <div
               id={hintId}

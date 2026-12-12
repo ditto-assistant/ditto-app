@@ -60,16 +60,6 @@ function normalizeDomain(domain: string): string {
   return domain.trim().replace(/^\./, "").toLowerCase()
 }
 
-function isGoogleDomain(domain: string): boolean {
-  const host = normalizeDomain(domain)
-  return host === "google.com" || host.endsWith(".google.com")
-}
-
-function isMessagesGoogleDomain(domain: string): boolean {
-  const host = normalizeDomain(domain)
-  return host === "messages.google.com" || host.endsWith(".messages.google.com")
-}
-
 function isWantedCookie(name: string): boolean {
   return (
     (GOOGLE_MESSAGES_REQUIRED_COOKIES as readonly string[]).includes(name) ||
@@ -106,10 +96,11 @@ export function selectGoogleMessagesCookies(
     if (!isWantedCookie(cookie.name) || !isSafeCookieValue(cookie.value)) {
       continue
     }
-    const domain = cookie.domain ?? ""
-    if (!isGoogleDomain(domain)) continue
-
-    const isMessages = isMessagesGoogleDomain(domain)
+    // A host-only cookie belonging to another Google product is never
+    // eligible, even when it appears first in the browser's cookie list.
+    const domain = normalizeDomain(cookie.domain ?? "")
+    const isMessages = domain === "messages.google.com"
+    if (!isMessages && domain !== "google.com") continue
     if (cookie.name === "OSID" && !isMessages) continue
 
     if (cookie.name in selected) {
@@ -123,6 +114,23 @@ export function selectGoogleMessagesCookies(
     (name) => !(name in selected)
   )
   return { ready: missing.length === 0, cookies: selected, missing }
+}
+
+// Some accounts require the optional timestamp set after the redirect.
+// Give it two poll intervals, but allow accounts that never set it. State
+// stays with this sign-in attempt and contains no cookie values.
+export function createGoogleMessagesLoginSelector(now = Date.now) {
+  let readyAt: number | undefined
+  return (cookies: Iterable<BrowserCookie>) => {
+    const selection = selectGoogleMessagesCookies(cookies)
+    if (!selection.ready || selection.cookies["__Secure-1PSIDTS"]) {
+      readyAt = undefined
+      return selection
+    }
+    const time = now()
+    readyAt ??= time
+    return { ...selection, ready: time - readyAt >= 1_500 }
+  }
 }
 
 /**

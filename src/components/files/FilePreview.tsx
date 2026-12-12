@@ -3434,10 +3434,18 @@ function FileShare(props: {
   const publish = usePublishAgentArtifactShare()
   const unpublish = useUnpublishAgentArtifactShare()
   const share = createMemo(() => queryData(shareQuery))
-  const currentVisibility = createMemo<"private" | ShareVisibility>(() => {
+  const currentVisibility = createMemo<
+    "private" | "unlisted" | ShareVisibility
+  >(() => {
     if (!share()?.published) return "private"
     const vis = share()?.visibility
-    if (vis === "friends" || vis === "shared" || vis === "public") return vis
+    if (
+      vis === "friends" ||
+      vis === "shared" ||
+      vis === "public" ||
+      vis === "unlisted"
+    )
+      return vis
     return "public"
   })
   const currentHandle = createMemo(() => {
@@ -3707,6 +3715,14 @@ function FileShare(props: {
                 <p class="share-popover-label">
                   <T>General access</T>
                 </p>
+                <Show when={currentVisibility() === "unlisted"}>
+                  <p class="mb-2 px-2 text-sm">
+                    <T>
+                      Unlisted · Anyone with the link can view the approved
+                      copy. Choose Private to turn off the link.
+                    </T>
+                  </p>
+                </Show>
                 <Show when={shareQuery.isError}>
                   <div class="share-popover-error" role="alert">
                     <span>

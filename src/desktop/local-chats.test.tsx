@@ -1299,7 +1299,7 @@ describe("Local Discord organized directory UI", () => {
     })
   })
 
-  it("renders local Google Messages setup with Google sign-in emoji pairing and QR fallback", async () => {
+  it("offers Google account pairing and returns to it after cancellation", async () => {
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
@@ -1318,7 +1318,11 @@ describe("Local Discord organized directory UI", () => {
       expect(
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
-      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+      expect(
+        surface.getByText(
+          /open Google Messages → account menu → Device pairing/
+        )
+      ).toBeTruthy()
       expect(
         surface.getByText("On-demand only (default; stays on this device)")
       ).toBeTruthy()
@@ -1362,7 +1366,7 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
 
-    // Cancel and switch to QR fallback.
+    // Cancel the current attempt without changing the device pairing.
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
@@ -1373,34 +1377,11 @@ describe("Local Discord organized directory UI", () => {
       surface.getByRole("button", { name: "Cancel sign-in" })
     )
     await waitFor(() => {
-      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
-    })
-
-    channelLogin.mockResolvedValueOnce({
-      connected: false,
-      configured: true,
-      loginPending: true,
-      pairingMethod: "qr",
-      qrDataUrl: "data:image/png;base64,GMFAKEQR",
-      expiresInSeconds: 180,
-    })
-    channelStatus.mockResolvedValue({
-      connected: false,
-      configured: true,
-      loginPending: true,
-      pairingMethod: "qr",
-      qrDataUrl: "data:image/png;base64,GMFAKEQR",
-      detail: "Scan the QR code in Google Messages.",
-    })
-    await fireEvent.click(surface.getByTestId("local-gm-qr-fallback-btn"))
-
-    await waitFor(() => {
-      expect(channelLogin).toHaveBeenCalledWith("googlemessages", {
-        method: "qr",
-      })
+      expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
+      expect(surface.queryByText("Use a QR code instead")).toBeNull()
       expect(
-        surface.getByAltText("Scan with Google Messages on your phone")
-      ).toBeTruthy()
+        surface.getByRole("button", { name: "Sign in with Google" })
+      ).toBeEnabled()
     })
   })
 
@@ -3107,7 +3088,7 @@ describe("Google Messages unified sidebar list", () => {
     expect(
       view.getByRole("button", { name: "Reconnect with Google" })
     ).toBeTruthy()
-    expect(view.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+    expect(view.queryByText("Use a QR code instead")).toBeNull()
 
     // Sibling Discord stays connected and unaffected.
     const discordHeader = view.getByTestId("discord-sidebar-header")

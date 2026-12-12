@@ -456,6 +456,18 @@ const server = http.createServer((req, res) => {
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
     const parsed = JSON.parse(body || "{}");
+    if (req.url === "/v1/connect") {
+      for (const stage of ["fetch Messages configuration", "start Google-account pairing: failed to prepare gaia pairing", "start Google-account pairing: client init timed out", "start Google-account pairing: error processing server init", "start Google-account pairing"]) {
+        process.stdout.write(JSON.stringify({
+          service: "google-messages-bridge",
+          message: "failed to start Google Messages pairing",
+          error: stage + ": DO-NOT-LOG",
+        }) + "\\n");
+      }
+      res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({error:"DO-NOT-LOG"}));
+      return;
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, echo: parsed, path: req.url }));
   });
@@ -489,7 +501,12 @@ process.on("SIGTERM", () => {
     )
 
     let spawnedArgs: readonly string[] = ["UNSET"]
+    const logged = Promise.withResolvers<void>()
+    const logError = vi.fn((message: string) => {
+      if (message === "Google Messages account pairing failed") logged.resolve()
+    })
     const manager = new GoogleMessagesSidecarManager({
+      logError,
       userDataDir: dir,
       isPackaged: false,
       overrideBinaryPath: scriptPath,
@@ -518,6 +535,17 @@ process.on("SIGTERM", () => {
       })
       expect(manager.isRunning()).toBe(true)
       expect(spawnedArgs).toEqual([])
+      await expect(manager.request("/v1/connect", {})).rejects.toThrow(
+        "Google Messages pairing request failed."
+      )
+      await logged.promise
+      expect(logError.mock.calls).toEqual([
+        ["Google Messages pairing failed during configuration"],
+        ["Google Messages pairing failed during device lookup"],
+        ["Google Messages phone did not respond before timeout"],
+        ["Google Messages pairing failed during challenge validation"],
+        ["Google Messages account pairing failed"],
+      ])
 
       const report = JSON.parse(readFileSync(envReportPath, "utf8")) as {
         argv: string[]
@@ -608,5 +636,47 @@ process.on("SIGTERM", () => {
     ).rejects.toThrow(/25 MB download limit/i)
     expect(cancelled).toBe(true)
     expect(chunksPulled).toBeLessThanOrEqual(27)
+  })
+})
+
+describe("Google Messages phone pairing errors", () => {
+  it.each([
+    [
+      "could not start pairing; check Google Messages on the Android phone and try again",
+      "Device pairing",
+    ],
+    [
+      "no Android phone running Google Messages was found on this Google account",
+      "same Google Account",
+    ],
+    [
+      "the Android phone has not been online recently; open Google Messages on your phone and try again",
+      "online",
+    ],
+    [
+      "the emoji selected on the Android phone did not match; start again",
+      "emoji",
+    ],
+    ["pairing was cancelled on the Android phone; start again", "cancelled"],
+    [
+      "pairing timed out waiting for confirmation on the Android phone; start again",
+      "timed out",
+    ],
+    ["pairing expired; start again", "expired"],
+  ])("surfaces only fixed recovery instructions for %s", async (raw, hint) => {
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: makeTempDir(),
+      fetchImpl: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ error: raw }, { status: 502 })),
+    })
+    vi.spyOn(manager, "ensureRunning").mockResolvedValue({
+      port: 1,
+      token: "test",
+    })
+    await expect(manager.request("/v1/connect", {})).rejects.toMatchObject({
+      code: "pairing_failed",
+      message: expect.stringContaining(hint),
+    })
   })
 })

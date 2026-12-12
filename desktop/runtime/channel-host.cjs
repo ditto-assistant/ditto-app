@@ -586,6 +586,15 @@ class ChannelRuntime {
     }
     if (account && this.accountMayUse(service, account)) {
       if (method === "login") return this.loginAs(account, service, args)
+      if (method === "send" && service === "googlemessages") {
+        args[5] = {
+          ...args[5],
+          beforeSend: () => {
+            if (!this.accountMayUse(service, account))
+              throw new ConnectorNotSharedError(service)
+          },
+        }
+      }
       if (method === "cancel-login") {
         const owner = await this.livePendingOwner(service)
         // Only the account that started a sign-in may cancel it.
@@ -1024,7 +1033,10 @@ class ChannelRuntime {
           }
           // Verify the local sidecar is installed and healthy BEFORE recording
           // a SendClaims intent so pre-send startup failures stay retryable.
-          await this.channels.googleMessages.ensureReadyForSend()
+          await this.channels.googleMessages.ensureReadyForSend(accountId)
+          // The machine grant can change while waiting behind another send
+          // or starting the bridge. Refuse before claiming this intent.
+          if (typeof options.beforeSend === "function") options.beforeSend()
         }
         const staged = this.stageAttachments(rawAttachments, service)
         try {

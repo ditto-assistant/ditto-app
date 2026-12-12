@@ -70,6 +70,7 @@ const modeLabel = (props: ShareVisibilityControlProps) => {
   if (!props.published) return msg("Publish")
   if (props.visibility === "friends") return msg("Friends")
   if (props.visibility === "shared") return msg("Specific")
+  if (props.visibility === "unlisted") return msg("Unlisted")
   return msg("Public")
 }
 
@@ -78,6 +79,9 @@ function ModeIcon(props: ShareVisibilityControlProps) {
     cn("h-4 w-4", props.published ? "text-emerald-500" : "text-primary")
   return (
     <Switch fallback={<Globe class={iconClass()} />}>
+      <Match when={props.published && props.visibility === "unlisted"}>
+        <Link2 class={iconClass()} />
+      </Match>
       <Match when={props.published && props.visibility === "friends"}>
         <Users class={iconClass()} />
       </Match>

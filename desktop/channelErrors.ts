@@ -1,3 +1,5 @@
+import { isGooglePairingHint } from "./googleMessagesPairing"
+
 /**
  * Maps local channel runtime errors to safe, user-actionable messages for IPC.
  * Raw messages may carry local paths, account IDs, or transport diagnostics and
@@ -15,6 +17,9 @@ export function classifyChannelError(error: unknown): {
       ? (error as { code: string }).code
       : ""
   const raw = error instanceof Error ? error.message : String(error ?? "")
+  if (errorCode === "pairing_failed" && isGooglePairingHint(raw)) {
+    return { code: "google_messages_pairing_failed", message: raw }
+  }
   if (errorCode === "connector-not-shared") {
     // Machine-level connectors: the message names only the chat app.
     return {

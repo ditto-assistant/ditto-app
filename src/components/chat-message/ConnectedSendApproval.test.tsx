@@ -178,6 +178,26 @@ afterEach(() => {
 })
 
 describe("a held WhatsApp or Slack message", () => {
+  it("shows access only while the exact verified page link is in the pending message", async () => {
+    const url = "https://share.heyditto.ai/s/EXAMPLE"
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message", {
+        unlistedPageUrl: url,
+        text: "Have a look " + url,
+      })
+    )
+    renderCard("google_messages_send_message")
+    const link = await screen.findByRole("link", { name: "Preview page" })
+    expect(link.getAttribute("href")).toBe(url)
+    expect(screen.getByText(/Anyone with the link/)).toBeTruthy()
+    fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: url + "other" },
+    })
+    flush()
+    expect(screen.queryByRole("link", { name: "Preview page" })).toBeNull()
+    expect(screen.queryByText(/Anyone with the link/)).toBeNull()
+  })
+
   it("renders a held Google Messages send as an editable message card", async () => {
     api.get.mockResolvedValue(
       chatRow("googlemessages", "google_messages_send_message")
@@ -1892,5 +1912,56 @@ describe("native email approval pre-load classification", () => {
     expect(
       view.container.querySelector('[data-tool-approval-kind="email"]')
     ).toBeNull()
+  })
+})
+
+describe("Google Messages live Desktop acknowledgements", () => {
+  const receipt = {
+    source: "desktop_live",
+    sent: true,
+    channel_id: "c1",
+    account_id: "a1",
+    operation_id: "send-1",
+    message: {
+      id: "transport-id",
+      nonce: "send-1",
+      channelId: "c1",
+      accountId: "a1",
+      author: { isSelf: true },
+    },
+  }
+  it.each([
+    ["accepted by phone", receipt, true],
+    ["no receipt", { ...receipt, message: null }, false],
+    ["other operation", { ...receipt, operation_id: "send-2" }, false],
+    ["wrong thread", { ...receipt, channel_id: "c2" }, false],
+    ["wrong phone", { ...receipt, account_id: "a2" }, false],
+    ["queued", { ...receipt, status: "queued" }, false],
+    [
+      "other sender",
+      {
+        ...receipt,
+        message: { ...receipt.message, author: { isSelf: false } },
+      },
+      false,
+    ],
+  ] as const)("shows %s accurately", async (_, result, sent) => {
+    const tool = "google_messages_send_message"
+    api.get.mockResolvedValue(
+      chatRow(
+        "googlemessages",
+        tool,
+        { editable: false },
+        { status: "applied", result }
+      )
+    )
+    renderCard(tool)
+    if (sent) {
+      await screen.findByText("Sent to Ana Ruiz")
+      expect(screen.queryByText(/delivered to/i)).toBeNull()
+    } else {
+      await screen.findByText(/check the chat before sending again/i)
+      expect(screen.queryByText("Sent to Ana Ruiz")).toBeNull()
+    }
   })
 })

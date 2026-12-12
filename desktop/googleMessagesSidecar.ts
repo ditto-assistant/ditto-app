@@ -43,6 +43,7 @@ import {
 } from "node:fs/promises"
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
+import { pairingHints } from "./googleMessagesPairing"
 
 export function parseRetryAfterHeaderSeconds(
   value: string | null,
@@ -120,6 +121,7 @@ export type GoogleMessagesSidecarErrorCode =
   | "download_failed"
   | "start_failed"
   | "request_failed"
+  | "pairing_failed"
 
 export class GoogleMessagesSidecarError extends Error {
   constructor(
@@ -854,8 +856,55 @@ export class GoogleMessagesSidecarManager {
         spawnErrored = true
         this.logError("Google Messages bridge process error", error)
       })
-      // Never log bridge stderr verbatim.
+      // The protocol writes private errors to stdout. Keep only a fixed
+      // stage label so a failed start can be diagnosed without credentials.
       child.stderr?.resume()
+      let partial = ""
+      child.stdout?.on("data", (chunk: Buffer) => {
+        const lines = (partial + chunk.toString("utf8")).split("\n")
+        partial = (lines.pop() ?? "").slice(-4096)
+        for (const line of lines) {
+          if (!line.includes("failed to start Google Messages pairing"))
+            continue
+          try {
+            const event = JSON.parse(line)
+            if (
+              event?.service !== "google-messages-bridge" ||
+              event.message !== "failed to start Google Messages pairing" ||
+              typeof event.error !== "string"
+            )
+              continue
+            if (event.error.startsWith("fetch Messages configuration:")) {
+              this.logError(
+                "Google Messages pairing failed during configuration"
+              )
+            } else if (
+              event.error.startsWith("start Google-account pairing:")
+            ) {
+              const cause = event.error.slice(
+                "start Google-account pairing: ".length
+              )
+              if (cause.startsWith("failed to prepare gaia pairing:")) {
+                this.logError(
+                  "Google Messages pairing failed during device lookup"
+                )
+              } else if (cause.startsWith("client init timed out")) {
+                this.logError(
+                  "Google Messages phone did not respond before timeout"
+                )
+              } else if (cause.startsWith("error processing server init:")) {
+                this.logError(
+                  "Google Messages pairing failed during challenge validation"
+                )
+              } else {
+                this.logError("Google Messages account pairing failed")
+              }
+            }
+          } catch {
+            // Non-JSON output and partial lines are never logged.
+          }
+        }
+      })
 
       const clearIfCurrent = () => {
         if (this.pendingChild === child) {
@@ -1122,9 +1171,14 @@ export class GoogleMessagesSidecarManager {
           parsed && typeof parsed.error === "string" && parsed.error.trim()
             ? parsed.error.trim().slice(0, 280)
             : `Local Google Messages bridge returned HTTP ${response.status}.`
+        const hint =
+          endpointPath === "/v1/connect" ? pairingHints.get(message) : undefined
         const err = new GoogleMessagesSidecarError(
-          "request_failed",
-          message
+          hint ? "pairing_failed" : "request_failed",
+          hint ??
+            (endpointPath === "/v1/connect"
+              ? "Google Messages pairing request failed."
+              : message)
         ) as GoogleMessagesSidecarError & {
           httpStatus?: number
           retryAfterSeconds?: number
