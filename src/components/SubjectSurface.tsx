@@ -53,6 +53,7 @@ import { getErrorStatus } from "@/types/errors"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 import type { JSX } from "@solidjs/web"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -429,7 +430,9 @@ const SubjectList: Component<{
                     if (subject().privacy === "hidden") {
                       return `Hidden · ${countLabel}`
                     }
-                    const description = subject().description?.trim()
+                    const description = displaySubjectDescription(
+                      subject().description
+                    )
                     return description
                       ? `${countLabel} · ${description}`
                       : countLabel
@@ -574,8 +577,11 @@ const SubjectDetail: Component<{
   const [expandedDescFor, setExpandedDescFor] = createSignal<string | null>(
     null
   )
-  const descIsLong = () =>
-    (props.subject.description?.length ?? 0) > LONG_DESCRIPTION_CHARS
+  // Pending " | " context shows as its first note until the backend refines
+  // it (DITTO-3869); editing still starts from the stored description.
+  const shownDescription = () =>
+    displaySubjectDescription(props.subject.description)
+  const descIsLong = () => shownDescription().length > LONG_DESCRIPTION_CHARS
   const descExpanded = () => expandedDescFor() === props.subject.id
 
   const startEditDesc = () => {
@@ -766,7 +772,7 @@ const SubjectDetail: Component<{
         fallback={
           <div class="group mt-2 mb-4">
             <Show
-              when={props.subject.description}
+              when={shownDescription()}
               fallback={
                 <Show when={writable()}>
                   <button
@@ -789,9 +795,7 @@ const SubjectDetail: Component<{
                       descIsLong() && !descExpanded() && "line-clamp-6"
                     )}
                   >
-                    <MarkdownRenderer>
-                      {props.subject.description!}
-                    </MarkdownRenderer>
+                    <MarkdownRenderer>{shownDescription()}</MarkdownRenderer>
                   </div>
                   <Show when={descIsLong()}>
                     <button

@@ -4,6 +4,7 @@ import { AlertCircle, Loader2, MessagesSquare, Sparkles } from "lucide-solid"
 import { useArtifactSubjects } from "@/hooks/useArtifactSubjects"
 import type { ArtifactSubject } from "@/api/agentArtifacts"
 import { cn } from "@/lib/utils"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 
 /**
  * Knowledge-graph subjects extracted from a file, shown inside the artifact
@@ -159,9 +160,9 @@ export const ArtifactSubjectsSection: Component<{
                         </span>
                       </Show>
                     </div>
-                    <Show when={subject.description}>
+                    <Show when={displaySubjectDescription(subject.description)}>
                       <p class="mt-0.5 text-xs text-muted-foreground">
-                        {subject.description}
+                        {displaySubjectDescription(subject.description)}
                       </p>
                     </Show>
                   </div>
