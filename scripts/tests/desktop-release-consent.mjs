@@ -6,6 +6,7 @@ export async function probeWithoutConsent() {
   // The lazy DesktopComputerController reports signed-out availability once
   // during startup. If it reset the flag mid-probe, repeat the whole sequence
   // once. Never discard a successful operation or an unexpected denial.
+  let reset = false
   let on, denied
   for (let attempt = 0; attempt < 2; attempt++) {
     on = await bridge.setAvailable(true)
@@ -33,7 +34,7 @@ export async function probeWithoutConsent() {
       break
     const current = await bridge.status()
     if (!current.ok || current.value.available !== false) break
-    console.warn("Availability reset during startup, repeating consent probe")
+    reset = true
   }
   const revoked = await bridge.revoke()
   const off = await bridge.setAvailable(false)
@@ -46,5 +47,5 @@ export async function probeWithoutConsent() {
     tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
   }
   stop()
-  return { on, denied, revoked, off, after, afterOff, events }
+  return { reset, on, denied, revoked, off, after, afterOff, events }
 }

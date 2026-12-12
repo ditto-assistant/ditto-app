@@ -187,6 +187,8 @@ try {
   // Flag on: the host loads from the asar, but consent is still absent. This
   // never prepares the helper, so no TCC prompt and no window can appear.
   const available = await page.evaluate(probeWithoutConsent)
+  if (available.reset)
+    console.warn("Availability reset during startup, repeated consent probe")
   assert.equal(available.on.ok, true, JSON.stringify(available.on))
   assert.equal(available.on.value.available, true)
   assert.equal(

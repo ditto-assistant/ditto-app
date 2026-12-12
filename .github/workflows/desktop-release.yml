@@ -63,7 +63,7 @@ env:
 concurrency:
   # Stable and prerelease builds can address the same draft tag. Queue them in
   # one group, separate from signed updater QA, which creates no drafts.
-  group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}
+  group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || inputs.verify_only && 'desktop-verify' || 'desktop-release' }}
   queue: max
   cancel-in-progress: false
 
@@ -441,6 +441,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $version = if ($env:VERSION_INPUT) { $env:VERSION_INPUT } else { node -p 'require("./package.json").version' }
           if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
             Write-Host "::error::Expected a stable X.Y.Z version."
@@ -508,6 +509,7 @@ jobs:
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           foreach ($name in @("VITE_FIREBASE_API_KEY", "VITE_FIREBASE_AUTH_DOMAIN", "VITE_FIREBASE_PROJECT_ID", "VITE_FIREBASE_APP_ID")) {
             if ([string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name))) {
               Write-Host "::error::Missing required secret $name for bundled Desktop renderer build."
@@ -523,6 +525,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $installer = "release/desktop/Ditto-$env:VERSION-win-x64.exe"
           $exe = "release/desktop/win-unpacked/Ditto.exe"
           if (-not (Test-Path $installer)) { throw "Missing $installer" }
@@ -546,10 +549,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           node scripts/desktop-update-metadata.mjs $env:VERSION "release/desktop/Ditto-$env:VERSION-win-x64.exe" release/desktop/latest.yml
 
       - name: Run Windows packaged and install smokes
         run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           bun run test:desktop-windows-smoke
           bun run test:desktop-install-smoke
 
