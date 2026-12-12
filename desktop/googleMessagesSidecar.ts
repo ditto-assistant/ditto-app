@@ -43,7 +43,7 @@ import {
 } from "node:fs/promises"
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
-import { pairingHints } from "./googleMessagesPairing"
+import { deviceLookupFailure, pairingHints } from "./googleMessagesPairing"
 
 export function parseRetryAfterHeaderSeconds(
   value: string | null,
@@ -886,7 +886,7 @@ export class GoogleMessagesSidecarManager {
               )
               if (cause.startsWith("failed to prepare gaia pairing:")) {
                 this.logError(
-                  "Google Messages pairing failed during device lookup"
+                  `Google Messages pairing failed during device lookup (${deviceLookupFailure(cause)})`
                 )
               } else if (cause.startsWith("client init timed out")) {
                 this.logError(

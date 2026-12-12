@@ -31,7 +31,9 @@ describe("selectGoogleMessagesCookies", () => {
 
   it("keeps only Google auth cookies once messages.google.com sets OSID", () => {
     const selection = selectGoogleMessagesCookies([
+      { name: "SAPISID", domain: "messages.google.com", value: "host-only" },
       ...signedIn,
+      { name: "__Secure-3PSID", domain: ".google.com", value: "extra" },
       { name: "OSID", domain: "messages.google.com", value: "osid" },
       { name: "__Secure-OtherApp", domain: ".google.com", value: "unrelated" },
       { name: "__Host-OtherApp", domain: ".google.com", value: "unrelated-2" },
@@ -46,11 +48,10 @@ describe("selectGoogleMessagesCookies", () => {
       SAPISID: "sapisid",
       OSID: "osid",
       "__Secure-1PSIDTS": "ts",
-      NID: "nid",
     })
   })
 
-  it("prefers messages.google.com cookies over broader google.com duplicates", () => {
+  it("uses the account cookies scoped to Google, even with Messages host duplicates", () => {
     const selection = selectGoogleMessagesCookies([
       ...signedIn,
       { name: "OSID", domain: "messages.google.com", value: "osid" },
@@ -61,7 +62,7 @@ describe("selectGoogleMessagesCookies", () => {
       },
     ])
     expect(selection.ready).toBe(true)
-    expect(selection.cookies["__Secure-1PSIDTS"]).toBe("msg-ts")
+    expect(selection.cookies["__Secure-1PSIDTS"]).toBe("ts")
   })
 
   it("never lets another site's cookie stand in for a Google one", () => {
@@ -76,6 +77,7 @@ describe("selectGoogleMessagesCookies", () => {
 
   it("ignores fields scoped to other Google hosts even when they arrive first", () => {
     const other = [
+      { name: "SID", domain: "google.com", value: "host-only" },
       { name: "SID", domain: "accounts.google.com", value: "accounts-only" },
       {
         name: "OSID",

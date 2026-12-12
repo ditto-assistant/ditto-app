@@ -3,7 +3,7 @@
 export const pairingHints = new Map([
   [
     "could not start pairing; check Google Messages on the Android phone and try again",
-    "Pairing didn’t start. Check that your phone is online and ready for Device pairing, then sign in again.",
+    "Ditto couldn’t start pairing with Google Messages. Check your internet connection and sign in again with the Google Account on your phone.",
   ],
   [
     "no Android phone running Google Messages was found on this Google account",
@@ -34,4 +34,18 @@ export const pairingHints = new Map([
 
 export function isGooglePairingHint(message: string): boolean {
   return Array.from(pairingHints.values()).includes(message)
+}
+
+// libgm wraps both RequestError and HTTPError here. Never log the raw
+// response, URLs, request headers, or provider-controlled error text.
+export function deviceLookupFailure(cause: string): string {
+  const detail = cause.slice("failed to prepare gaia pairing: ".length)
+  const code = /^(?:HTTP |unexpected http )(\d{3})\b/.exec(detail)?.[1]
+  if (code === "401" || code === "403") return "access denied"
+  if (code === "429") return "rate limited"
+  if (code?.startsWith("5")) return "service error"
+  if (code) return "HTTP error"
+  if (detail.includes("context deadline exceeded")) return "timeout"
+  if (detail.startsWith("Post ")) return "network error"
+  return "unknown error"
 }
