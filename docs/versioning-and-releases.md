@@ -1,6 +1,5 @@
 # Versioning & Releases
 
-
 Release-notes automation backfills every missing tagged release in the existing
 archive, preserving merged notes. See [release notes and backfill](docs/release-notes.md)
 for planning, manual reruns and publication checks.
@@ -42,4 +41,3 @@ for planning, manual reruns and publication checks.
   and build number. The pbxproj `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`
   are display-only. Print the resolved values with
   `ios/App/scripts/app-version.sh`. iOS uploads are still manual (DITTO-1590).
-

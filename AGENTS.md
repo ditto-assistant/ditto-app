@@ -1,6 +1,7 @@
 # Ditto App - Development Guide
 
 Deep reference docs (load only when working on those areas):
+
 - [PR previews, backend pinning, test accounts & hosted QA](docs/pr-previews.md)
 - [Solid 2 & Solid Query v6 contracts, `useDittoQuery` & decision tree](docs/solid-query.md)
 - [Versioning, semantic-release, Android & iOS version derivation](docs/versioning-and-releases.md)
@@ -11,6 +12,7 @@ Deep reference docs (load only when working on those areas):
 Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, and `tsgo` on PRs. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
 
 The core `main` validation baseline is maintained **green** (treat failures on your branch as real regressions):
+
 - `bun run typecheck` (`tsgo -p . && tsgo -p apps/auth`, covers `src/` and `scripts/`)
 - `bun run lint` / `bun run lint:fix` (`oxlint -c .oxlintrc.json`)
 - `bun run format:check` / `bun run format` (`oxfmt`)
@@ -42,6 +44,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 ## Adding a Settings tab (5 required places)
 
 Miss any one and the tab falls through to `general` or fails `capabilities:check`:
+
 1. `src/hooks/useHomeScreen.ts` — add id to `SettingsSurfaceTab` union **and** `normalizeSettingsSurfaceTab`.
 2. `src/components/modals/Settings/settingsNav.tsx` — add nav item.
 3. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
@@ -63,6 +66,12 @@ Full contracts & `useDittoQuery` reference: [docs/solid-query.md](docs/solid-que
 - **Style:** 2 spaces, double quotes, strict TS, Tailwind v4 (`bg-linear-to-r`, `w-full` in flex-col, `<Button variant="ghost" class="w-full p-0 h-auto">` for clickable wrappers), `lucide-solid` icons, `cn()` for conditional classes, semantic accessible HTML (keyboard nav, ARIA, `focus-visible:`, >=44x44px touch targets). Use `toast` from `@/lib/toast` (never Sonner) and shared `Dialog`/`useConfirmationDialog`.
 - **User-facing errors (`src/lib/errors`):** always go through `toUserFacingError(error, t, { operation })` / `notifyError(...)`. **Never render raw `error.message`/backend text/stacks**; choose copy from backend machine fields (`code`, `action`, `retryable`, status), map actions in `ErrorActionHost`, offer **Send feedback** (`requestErrorFeedback` + `DittoHTTPError.referenceId`) when unfixable, and wrap new strings in `t(msg(...))`.
 - **ChatFeed scroll surface:** `ChatFeed.tsx`, `ChatScroller.tsx`, `scrollController.ts` (sole scroll writer, `column-reverse`: `scrollTop` 0 at latest, negative above — read via `readChatScroll`), `useConversationHistory.tsx`, `chatTimeline.ts`, `messageRenderKeys.ts` (call `rememberMessageRenderKey(newId, oldId)` before renaming a turn id), and `simulator-scroll-harness.ts` form one regression surface.
+
+## Oracle tests (summary)
+
+- Some modules are tested with `@tanstack/oracles`: laws with an authority and limits, checked against an independent model (`src/**/*.oracle.test.ts`). Before you create or change an oracle, or change production code an oracle owns, read [docs/oracles.md](docs/oracles.md) and the `oracles-*` skills (pointers in `.agents/skills/`; the skills ship in `node_modules/@tanstack/oracles/skills/`).
+- Laws belong to the maintainers: propose, never adopt or change one without approval. A bug becomes a failing law first, then the fix. Never weaken or skip an oracle.
+- Run `bun run gaps:oracles` (gap check over every owned module) and `bun run test:oracles` on Boat and put the counts in the PR; CI's fast gate runs no tests (DITTO-843).
 
 ## Jira & Agent Rules
 
