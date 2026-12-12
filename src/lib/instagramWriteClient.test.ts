@@ -6,6 +6,7 @@ import {
   isSafeInstagramWebUrl,
   parseDittoArtifactUri,
   parseInstagramWriteProposal,
+  resolveInstagramAttachmentArtifactRef,
 } from "./instagramWriteClient"
 
 function makeConnectedAdapter(
@@ -249,5 +250,23 @@ describe("instagramWriteClient", () => {
         { adapter }
       )
     ).rejects.toMatchObject({ code: "invalid_draft" })
+  })
+  it("keeps the agent named in an artifact URI even when the attachment carries another agentId", () => {
+    expect(
+      resolveInstagramAttachmentArtifactRef({
+        name: "cover.png",
+        mimeType: "image/png",
+        artifactUri: "ditto://artifact/agent-a/artifact-1",
+        agentId: "agent-b",
+      })
+    ).toEqual({ agentId: "agent-a", artifactId: "artifact-1" })
+    expect(
+      resolveInstagramAttachmentArtifactRef({
+        name: "cover.png",
+        mimeType: "image/png",
+        artifactId: "artifact-2",
+        agentId: "agent-b",
+      })
+    ).toEqual({ agentId: "agent-b", artifactId: "artifact-2" })
   })
 })

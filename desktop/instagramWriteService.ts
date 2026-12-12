@@ -1067,6 +1067,9 @@ export class InstagramWriteService {
         onBeforeShareClick: () => {
           shareDispatched = true
         },
+        onShareNotClicked: () => {
+          shareDispatched = false
+        },
         signal,
       })
 
@@ -1452,17 +1455,26 @@ export class InstagramWriteService {
 
     let dispatched = false
     try {
-      const result = await this.executeInner(request, () => {
-        dispatched = true
-        if (proposalId) {
-          this.ledger.record({
-            proposalId,
-            outcome: "uncertain",
-            executedAt: new Date(this.now()).toISOString(),
-            receipt: { action: request.action },
-          })
+      const result = await this.executeInner(
+        request,
+        () => {
+          dispatched = true
+          if (proposalId) {
+            this.ledger.record({
+              proposalId,
+              outcome: "uncertain",
+              executedAt: new Date(this.now()).toISOString(),
+              receipt: { action: request.action },
+            })
+          }
+        },
+        () => {
+          // The driver proved Share was never clicked: nothing reached
+          // Instagram, so the proposal stays retryable.
+          dispatched = false
+          if (proposalId) this.ledger.remove?.(proposalId)
         }
-      })
+      )
       if (proposalId) {
         this.ledger.record({
           proposalId,
@@ -1474,7 +1486,28 @@ export class InstagramWriteService {
       return result
     } catch (err) {
       const mapped = this.mapError(err)
-      if (proposalId && dispatched && mapped.explicitRejection) {
+      if (
+        dispatched &&
+        request.action === "create_post" &&
+        mapped.code !== "outcome_uncertain"
+      ) {
+        // Share may have been clicked. Whatever failed afterwards, the post can
+        // be live, so report it as uncertain and keep the ledger entry that
+        // blocks a second post. Only the driver's onShareNotClicked proof
+        // (releaseDispatch) reopens a create_post for retry.
+        throw new InstagramWriteServiceError(
+          "outcome_uncertain",
+          `${mapped.message} Instagram may already have received this post. Check Instagram before retrying.`
+        )
+      }
+      // Instagram-held scheduling reports its own outcome: an explicit
+      // rejection after configure (nothing created) stays retryable.
+      if (
+        proposalId &&
+        dispatched &&
+        request.action !== "create_post" &&
+        mapped.explicitRejection
+      ) {
         this.ledger.remove?.(proposalId)
       }
       throw mapped
@@ -1487,7 +1520,8 @@ export class InstagramWriteService {
 
   private async executeInner(
     request: InstagramWriteExecuteRequest,
-    markDispatched: () => void
+    markDispatched: () => void,
+    releaseDispatch: () => void
   ): Promise<InstagramWriteReceipt> {
     if (!VALID_ACTIONS.has(request.action)) {
       throw new InstagramWriteServiceError(
@@ -1675,9 +1709,10 @@ export class InstagramWriteService {
         : "publish an Instagram post from Ditto",
     })
 
-    // Mark the proposal dispatched only right when Instagram's Share button is
-    // actually clicked so pre-Share browser/composer/host failures stay
-    // retryable and report a clear error instead of locking into "uncertain".
+    // The driver marks the proposal dispatched just before it sends the Share
+    // click, and releases the mark only when it can prove nothing was clicked.
+    // Earlier browser, composer and host failures never mark it, so they stay
+    // retryable with their real error instead of locking into "uncertain".
     const published = await this.publisher.publishPost({
       mediaPaths: validatedMedia.map((m) => m.validated.realPath),
       caption,
@@ -1685,6 +1720,7 @@ export class InstagramWriteService {
       location,
       expectedUsername,
       onBeforeShareClick: markDispatched,
+      onShareNotClicked: releaseDispatch,
       signal,
     })
 

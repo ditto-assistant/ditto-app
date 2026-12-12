@@ -103,7 +103,17 @@ export interface InstagramPublishPostInput {
   readonly altTexts?: readonly (string | undefined)[]
   readonly location?: string
   readonly expectedUsername?: string
+  /**
+   * Called before the first Share click is sent. From then on the post may be
+   * live, so the caller must treat a later failure as an uncertain outcome.
+   */
   readonly onBeforeShareClick?: () => void
+  /**
+   * Called only when the Share step failed and every Share evaluate that
+   * returned said it clicked nothing, so the post cannot have been submitted
+   * and the caller may release the dispatch mark.
+   */
+  readonly onShareNotClicked?: () => void
   readonly signal?: AbortSignal
 }
 
@@ -1165,8 +1175,7 @@ export class InstagramCdpDriver {
       }
 
       // 5. Click "Share" and wait for confirmation
-      await this.waitAndClickDialogButton(session, "Share", input.signal)
-      input.onBeforeShareClick?.()
+      await this.clickShareButton(session, input)
 
       const shareDeadline = this.now() + this.shareTimeoutMs
       let capturedPostUrl = ""
@@ -1226,9 +1235,52 @@ export class InstagramCdpDriver {
     }
   }
 
+  /**
+   * Clicks Share with the dispatch mark taken first. A Share evaluate whose
+   * reply is lost may still have clicked, so the mark is released only when
+   * every evaluate that answered reported a known "nothing clicked" value.
+   */
+  private async clickShareButton(
+    session: CdpSession,
+    input: InstagramPublishPostInput
+  ): Promise<void> {
+    input.onBeforeShareClick?.()
+    let mayHaveClicked = false
+    try {
+      const deadline = this.now() + this.stepTimeoutMs
+      const expr = buildClickDialogButtonExpression("Share")
+      while (this.now() < deadline) {
+        throwIfAborted(input.signal)
+        let outcome: unknown
+        try {
+          outcome = await session.evaluate<string>(expr)
+        } catch (err) {
+          mayHaveClicked = true
+          throw err
+        }
+        if (outcome === "clicked") return
+        if (
+          outcome !== "no_dialog" &&
+          outcome !== "disabled" &&
+          outcome !== "not_found"
+        ) {
+          mayHaveClicked = true
+        }
+        await sleepAbortable(this.pollIntervalMs, input.signal)
+      }
+      throw new InstagramCdpError(
+        "composer_unavailable",
+        'Could not find or click Instagram\'s "Share" button.'
+      )
+    } catch (err) {
+      if (!mayHaveClicked) input.onShareNotClicked?.()
+      throw err
+    }
+  }
+
   private async waitAndClickDialogButton(
     session: CdpSession,
-    label: "Next" | "Share",
+    label: "Next",
     signal?: AbortSignal
   ): Promise<void> {
     const deadline = this.now() + this.stepTimeoutMs

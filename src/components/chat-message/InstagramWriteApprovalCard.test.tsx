@@ -448,4 +448,107 @@ describe("InstagramWriteApprovalCard", () => {
       )
     })
   })
+  function artifactProposal(proposalId: string): InstagramWriteProposal {
+    return {
+      ok: true,
+      kind: "instagram_write_proposal",
+      status: "awaiting_confirmation",
+      executionTarget: "device_local",
+      neverAutoPost: true,
+      requiresExplicitApproval: true,
+      message: "",
+      spec: {
+        proposalId,
+        toolCallId: `tc-${proposalId}`,
+        toolName: "instagram_create_post",
+        action: "create_post",
+        postKind: "single",
+        editable: true,
+        caption: "Artifact image",
+        mediaAttachments: [
+          {
+            name: "cover.png",
+            mimeType: "image/png",
+            artifactUri: "ditto://artifact/agent-a/artifact-1",
+          },
+        ],
+      },
+    }
+  }
+
+  it("shows an error instead of an unhandled rejection when the Ditto token cannot be read", async () => {
+    const stageArtifactMedia = vi.fn(async () => ({
+      ok: true as const,
+      files: [],
+    }))
+    const adapter = makeAdapter({ stageArtifactMedia })
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on("unhandledRejection", onUnhandled)
+    try {
+      render(() => (
+        <InstagramWriteApprovalCard
+          proposal={artifactProposal("ig-card-token-reject")}
+          toolCallId="tc-ig-card-token-reject"
+          executeOptions={{ adapter }}
+          apiBaseUrl="https://api.heyditto.ai"
+          getAuthToken={async () => {
+            throw new Error("Token refresh failed")
+          }}
+          persistence={{
+            loadStatus: async () => "pending",
+            saveStatus: async () => undefined,
+          }}
+        />
+      ))
+      await waitFor(() => {
+        expect(
+          screen.getByTestId("instagram-write-error").textContent
+        ).toContain("Token refresh failed")
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).toEqual([])
+      expect(stageArtifactMedia).not.toHaveBeenCalled()
+    } finally {
+      process.off("unhandledRejection", onUnhandled)
+    }
+  })
+
+  it("does not repeat failed artifact staging on every window focus", async () => {
+    const stageArtifactMedia = vi.fn(async () => ({
+      ok: false as const,
+      code: "download_failed",
+      message: "Could not download the Ditto image.",
+    }))
+    const adapter = makeAdapter({
+      stageArtifactMedia,
+    } as Partial<InstagramWriteBridgeAdapter>)
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={artifactProposal("ig-card-stage-fail")}
+        toolCallId="tc-ig-card-stage-fail"
+        executeOptions={{ adapter }}
+        apiBaseUrl="https://api.heyditto.ai"
+        getAuthToken={async () => "fake-firebase-token"}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => undefined,
+        }}
+      />
+    ))
+    await waitFor(() => {
+      expect(screen.getByTestId("instagram-write-error").textContent).toContain(
+        "Could not download the Ditto image."
+      )
+    })
+    for (let i = 0; i < 3; i++) {
+      window.dispatchEvent(new Event("focus"))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      flush()
+    }
+    await waitFor(() => {
+      expect(adapter.getProposalStatus).toHaveBeenCalledTimes(4)
+    })
+    expect(stageArtifactMedia).toHaveBeenCalledTimes(1)
+  })
 })

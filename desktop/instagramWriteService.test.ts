@@ -1274,4 +1274,72 @@ describe("InstagramWriteService", () => {
       })
     ).rejects.toMatchObject({ code: "outcome_uncertain" })
   })
+  it("keeps a create_post uncertain when Share may have been clicked, and retryable only when the driver proves it was not", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.png")
+    writeFileSync(img, SAMPLE_PNG)
+
+    let mode: "lost_reply" | "never_clicked" | "later_error" = "lost_reply"
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        input.onBeforeShareClick?.()
+        if (mode === "never_clicked") {
+          input.onShareNotClicked?.()
+          throw new InstagramCdpError(
+            "composer_unavailable",
+            'Could not find or click Instagram\'s "Share" button.'
+          )
+        }
+        if (mode === "later_error") {
+          // An explicit-rejection code after the click must not reopen retry.
+          throw new InstagramCdpError(
+            "session_expired",
+            "Instagram signed out while sharing."
+          )
+        }
+        // The click may have run; the CDP reply was lost.
+        throw new Error("Target closed while awaiting Runtime.evaluate")
+      }),
+    }
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+    })
+    const run = (proposalId: string) =>
+      service.execute({
+        proposalId,
+        action: "create_post",
+        caption: "Share",
+        mediaFiles: [{ filePath: img }],
+      })
+
+    await expect(run("prop-share-lost")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(service.getProposalStatus("prop-share-lost").outcome).toBe(
+      "uncertain"
+    )
+    await expect(run("prop-share-lost")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(publisher.publishPost).toHaveBeenCalledTimes(1)
+
+    mode = "later_error"
+    await expect(run("prop-share-later")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(service.getProposalStatus("prop-share-later").outcome).toBe(
+      "uncertain"
+    )
+
+    mode = "never_clicked"
+    await expect(run("prop-share-missing")).rejects.toMatchObject({
+      code: "composer_unavailable",
+    })
+    expect(service.getProposalStatus("prop-share-missing").outcome).toBe(
+      "pending"
+    )
+  })
 })

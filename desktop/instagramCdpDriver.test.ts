@@ -542,7 +542,7 @@ describe("InstagramCdpDriver", () => {
     ])
   })
 
-  it("retries username probe after navigation when signed-in username is transiently blank, and does not invoke onBeforeShareClick if Share button times out", async () => {
+  it("retries username probe after navigation when signed-in username is transiently blank, and releases the dispatch mark if the Share button is never found", async () => {
     let probeCalls = 0
     let navigatedHome = false
     let shareButtonMissing = false
@@ -634,18 +634,25 @@ describe("InstagramCdpDriver", () => {
     expect(ok.postId).toBe("C9reprobed")
     expect(onBeforeShareClickOk).toHaveBeenCalledTimes(1)
 
-    // When Share button times out without clicking, onBeforeShareClick must NOT fire.
+    // The mark is taken before any Share click is sent. When every Share
+    // evaluate reported the button missing, the driver releases it.
     shareButtonMissing = true
     const onBeforeShareClickMissing = vi.fn()
+    const onShareNotClickedMissing = vi.fn()
     await expect(
       driver.publishPost({
         mediaPaths: ["/tmp/timeout.jpg"],
         caption: "Share missing",
         expectedUsername: "studio.ditto",
         onBeforeShareClick: onBeforeShareClickMissing,
+        onShareNotClicked: onShareNotClickedMissing,
       })
     ).rejects.toMatchObject({ code: "composer_unavailable" })
-    expect(onBeforeShareClickMissing).not.toHaveBeenCalled()
+    expect(onBeforeShareClickMissing).toHaveBeenCalledTimes(1)
+    expect(onShareNotClickedMissing).toHaveBeenCalledTimes(1)
+    expect(onBeforeShareClickMissing.mock.invocationCallOrder[0]).toBeLessThan(
+      onShareNotClickedMissing.mock.invocationCallOrder[0]
+    )
 
     // Post-navigation transient evaluate failure is retried cleanly; Page.navigate errorText fails with "failed" (not account_mismatch).
     let navEvalAttempts = 0
@@ -1308,5 +1315,76 @@ describe("InstagramCdpDriver", () => {
     expect(nextClicks).toBe(3)
     expect(captionPolls).toBeGreaterThanOrEqual(3)
     expect(res.postId).toBe("C9slownext")
+  })
+  it("marks dispatch before the Share click and keeps it when the Share evaluate reply is lost", async () => {
+    const events: string[] = []
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-share-lost" }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) {
+            // The page ran the click, but the CDP reply never arrived.
+            events.push("share-evaluate")
+            throw new Error("Target closed while awaiting Runtime.evaluate")
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 50,
+      shareTimeoutMs: 50,
+    })
+    const onShareNotClicked = vi.fn()
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/lost.jpg"],
+        caption: "Lost reply",
+        expectedUsername: "studio.ditto",
+        onBeforeShareClick: () => events.push("mark"),
+        onShareNotClicked,
+      })
+    ).rejects.toThrow("Target closed")
+    expect(events).toEqual(["mark", "share-evaluate"])
+    expect(onShareNotClicked).not.toHaveBeenCalled()
   })
 })

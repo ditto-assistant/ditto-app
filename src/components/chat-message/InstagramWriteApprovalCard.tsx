@@ -295,6 +295,9 @@ export const InstagramWriteApprovalCard: Component<{
         items: artifactItems,
       })
       if (spec().proposalId !== currentProposalId) return
+      // Record the attempt whether or not it worked, so a failure is not
+      // retried (and up to 10 images re-downloaded) on every window focus.
+      setStagedProposalId(currentProposalId)
       if (!res.ok) {
         setErrorMsg(
           res.message ||
@@ -302,7 +305,6 @@ export const InstagramWriteApprovalCard: Component<{
         )
         return
       }
-      setStagedProposalId(currentProposalId)
       if (res.files.length > 0) {
         setMediaSlides(
           res.files.slice(0, INSTAGRAM_MAX_CAROUSEL_ITEMS).map((f) => ({
@@ -312,6 +314,15 @@ export const InstagramWriteApprovalCard: Component<{
             sizeBytes: f.sizeBytes,
             ...(f.altText ? { altText: f.altText } : {}),
           }))
+        )
+      }
+    } catch (err) {
+      if (spec().proposalId === currentProposalId) {
+        setStagedProposalId(currentProposalId)
+        setErrorMsg(
+          err instanceof Error && err.message
+            ? err.message
+            : t(msg("Could not load attached Ditto images automatically."))
         )
       }
     } finally {

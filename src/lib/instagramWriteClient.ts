@@ -96,7 +96,8 @@ export function resolveInstagramAttachmentArtifactRef(
     parseDittoArtifactUri(attachment.artifactId)
   if (fromUri) {
     return {
-      agentId: attachment.agentId?.trim() || fromUri.agentId,
+      // The URI names both halves; never pair its artifact with another agent.
+      agentId: fromUri.agentId,
       artifactId: fromUri.artifactId,
       ...(extractKgFromContentPath(attachment.contentPath)
         ? { kg: extractKgFromContentPath(attachment.contentPath) }
