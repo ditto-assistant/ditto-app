@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "114",
-  "name": "HeyDitto Companion",
-  "version": "0.1.2",
+  "name": "HeyDitto",
+  "version": "0.1.3",
   "description": "Ditto chat in Chrome's side panel with live agent status and instant Take over, Hand back, and STOP controls for Ditto Browser.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -11,7 +11,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Open HeyDitto Companion",
+    "default_title": "Open HeyDitto",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

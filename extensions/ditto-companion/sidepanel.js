@@ -152,7 +152,7 @@ async function runAction(type, extra = {}) {
     }
   } catch {
     transientTone = "warn"
-    transientNotice = "Could not reach HeyDitto Companion background service."
+    transientNotice = "Could not reach the HeyDitto extension."
     render(currentState)
   } finally {
     if (isStop) {
