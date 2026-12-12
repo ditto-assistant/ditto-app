@@ -151,9 +151,11 @@ export function discussionPrompt(
       : source
   const encoder = new TextEncoder()
   const excerpt = (text: string, limit: number) => {
-    const bytes = encoder.encode(text.slice(0, limit))
+    const bytes = encoder.encode(text.slice(0, limit + 1))
     return {
-      text: new TextDecoder().decode(bytes.subarray(0, limit)),
+      text: new TextDecoder().decode(bytes.subarray(0, limit), {
+        stream: true,
+      }),
       partial: bytes.length > limit || text.length > limit,
     }
   }

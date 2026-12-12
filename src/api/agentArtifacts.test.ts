@@ -346,3 +346,23 @@ it("copies only an identified revision, with both Spaces explicit and the accoun
     },
   })
 })
+
+it("refuses missing or invalid source revisions before copying", async () => {
+  fetchDittoAPIOrThrowMock.mockClear()
+  for (const revision of [0, -1, 1.5, NaN]) {
+    await expect(
+      copySpaceFile(
+        {
+          agentId: "main",
+          artifactId: "file",
+          source: "main",
+          destination: "team",
+          revision,
+          path: "notes.md",
+        },
+        "user"
+      )
+    ).rejects.toThrow("Invalid source revision")
+  }
+  expect(fetchDittoAPIOrThrowMock).not.toHaveBeenCalled()
+})

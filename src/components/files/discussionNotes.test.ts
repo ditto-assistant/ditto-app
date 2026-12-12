@@ -164,6 +164,7 @@ describe("Space discussion", () => {
     expect(data.document.text).toContain('"teams"')
     expect(data.document.text).not.toContain("large bundle")
     expect(data.document.partial).toBe(true)
+    expect(data.document.text).not.toContain("\uFFFD")
     expect(data.latestDiscussion.text).toBe("hello")
     expect(new TextEncoder().encode(prompt).length).toBeLessThan(200000)
   })

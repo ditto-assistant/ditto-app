@@ -488,7 +488,7 @@ export function updateAgentArtifactBinary(
   )
 }
 
-export function copySpaceFile(
+export async function copySpaceFile(
   input: {
     agentId: string
     artifactId: string
@@ -499,6 +499,8 @@ export function copySpaceFile(
   },
   expectedUserID: string
 ) {
+  if (!Number.isSafeInteger(input.revision) || input.revision < 1)
+    throw new Error("Invalid source revision")
   const { agentId, artifactId, ...body } = input
   return fetchDittoAPIOrThrow(
     () => `${artifactPath(agentId, artifactId)}/copy`,

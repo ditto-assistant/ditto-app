@@ -1,4 +1,5 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -379,6 +380,10 @@ function LibraryTrash() {
   const t = useT()
   const active = useActiveGraphState()
   const [kg, setKg] = createSignal("")
+  createEffect(
+    () => (active().ready && active().canWrite ? active().kgID : ""),
+    (next) => setKg((previous) => (previous === next ? previous : ""))
+  )
   return (
     <Show when={active().ready && active().canWrite && active().kgID}>
       <button

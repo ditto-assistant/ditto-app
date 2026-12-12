@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import {
+  createEffect,
   createSignal,
   For,
   onCleanup,
@@ -72,6 +73,12 @@ export default function SpaceRecovery(props: {
     active().kgID === scope.kg &&
     user()?.uid === scope.uid &&
     (!file || file.id === props.file?.id)
+  createEffect(current, (valid) => {
+    if (!valid) {
+      setConfirm(undefined)
+      props.onClose()
+    }
+  })
   const canPurge = () => !file && admin() && active().canAdminister === true
   async function load(reset: boolean) {
     if (!current() || loading() || saving()) return
@@ -100,7 +107,7 @@ export default function SpaceRecovery(props: {
           t(msg("Could not load files. Check your access and try again."))
         )
     } finally {
-      if (current()) setLoading(false)
+      if (!disposed) setLoading(false)
     }
   }
   onSettled(() => {
@@ -162,7 +169,10 @@ export default function SpaceRecovery(props: {
         )
       }
     } finally {
-      if (current()) setSaving(false)
+      if (!disposed) {
+        setSaving(false)
+        setConfirm(undefined)
+      }
     }
   }
   return (

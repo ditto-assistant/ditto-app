@@ -2129,10 +2129,19 @@ export default function FilePreview(props: {
     const kg = activeKgID()
     const uid = authUser()?.uid
     if (
-      kg &&
-      (!uid || file.kgId !== kg || !activeGraph().canWrite || !file.revision)
-    )
+      kg === undefined ||
+      (file.kgId ?? "") !== kg ||
+      (kg && (!uid || !activeGraph().canWrite || !file.revision))
+    ) {
+      toast.error(
+        t(
+          msg(
+            "Check your Space access and reopen this file before deleting it."
+          )
+        )
+      )
       return
+    }
     try {
       await deleteArtifact.mutate({
         agentId: file.agentId,

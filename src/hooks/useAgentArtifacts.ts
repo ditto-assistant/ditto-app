@@ -1449,7 +1449,11 @@ export function useDeleteAgentArtifact() {
     },
     onError: (error) => {
       console.error("Failed to delete artifact:", error)
-      toast.error(t(msg("Failed to delete artifact")))
+      toast.error(
+        hasErrorStatus(error, 409)
+          ? t(msg("The file changed. Reopen it before moving it to Trash."))
+          : t(msg("Failed to delete artifact"))
+      )
     },
   }))
   return new Proxy(mutation, {

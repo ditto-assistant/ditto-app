@@ -31,7 +31,7 @@ export interface FileVersion {
 function resource(file: FileVersion) {
   return (
     "/api/v5/agents/" +
-    encodeURIComponent(file.agentId) +
+    encodeURIComponent(file.agentId.trim() || "main") +
     "/artifacts/" +
     encodeURIComponent(file.id)
   )
