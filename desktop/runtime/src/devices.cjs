@@ -286,7 +286,7 @@ class DesktopDevices {
         else if (frame.type === "env.open") this.openTunnel(frame);
         else if (frame.type === "env.close") this.tunnels.delete(frame.tunnelId);
         else if (frame.type === "env.frame") void this.onTunnelFrame(frame);
-        else if (frame.type === "session.start") void this.onSessionStart(frame, socket);
+        else if (frame.type === "session.start" || frame.type === "session.fleet.start") void this.onSessionStart(frame, socket);
         else if (frame.type === "error") {
           if (frame.code === "host_revoked") {
             this.handleRevoked();

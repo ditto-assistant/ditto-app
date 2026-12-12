@@ -73,7 +73,7 @@ function failure(requestId, code, message) {
 
 /** Inventory JSON compared without its collection time. */
 function inventoryFingerprint(inventory) {
-  return inventory ? JSON.stringify({ ...inventory, collectedAt: "" }) : null;
+  return inventory ? JSON.stringify(inventory.fleet ? inventory : { ...inventory, collectedAt: "" }) : null;
 }
 
 function validInventory(value) {
@@ -200,6 +200,7 @@ class SessionStartHost {
   constructor({
     isEnabled,
     projects = () => [],
+    fleetGrant = () => null,
     // The most permissive mode the person allows here: default | acceptEdits | bypass.
     permissionCap = () => "default",
     // Where successful starts are remembered across restarts (null: memory only).
@@ -234,6 +235,7 @@ class SessionStartHost {
   }) {
     this.isEnabled = isEnabled;
     this.projects = projects;
+    this.fleetGrant = fleetGrant;
     this.permissionCap = permissionCap;
     this.store = new StartStore(stateFile);
     this.taskkill = taskkill;
@@ -297,7 +299,9 @@ class SessionStartHost {
       fingerprint: advertised.sessionStart === true ? inventoryFingerprint(advertised.inventory) : null,
     };
     this.timers.clearInterval(this.refreshTimer);
-    this.refreshTimer = this.timers.setInterval(() => void this.refresh(), this.refreshMs);
+    this.refreshTimer = this.timers.setInterval(() => {
+      if (this.fleetGrant() || this.now() - this.lastRefreshAt >= this.refreshMs) void this.refresh({ force: true });
+    }, Math.min(this.refreshMs, 90_000));
     this.refreshTimer?.unref?.();
     void this.refresh({ force: true });
     return () => this.detach(attachment);
@@ -343,6 +347,11 @@ class SessionStartHost {
       ...(key ? { DITTO_API_KEY: key } : {}),
       ...(hostId ? { DITTO_HOST_ID: hostId } : {}),
     };
+  }
+
+  fleetArgs() {
+    const grant = this.fleetGrant();
+    return grant ? ["--fleet", grant.orgId + ":" + grant.workflowId + ":" + grant.projectPath] : [];
   }
 
   projectArgs() {
@@ -457,9 +466,10 @@ class SessionStartHost {
 
   async collect() {
     const key = this.attachmentKey();
+    const grant = this.fleetGrant();
     let outcome;
     try {
-      outcome = await this.runCli(["harnesses", "--json", ...this.projectArgs()], {
+      outcome = await this.runCli(["harnesses", "--json", ...this.projectArgs(), ...this.fleetArgs()], {
         key,
         hostId: this.attachment?.getHostId?.() || null,
       });
@@ -469,6 +479,7 @@ class SessionStartHost {
       throw error;
     }
     if (!this.enabled()) return void this.refresh();
+    if (grant !== this.fleetGrant() || key !== this.attachmentKey()) return;
     let inventory = null;
     if (outcome.code === 0) {
       try {
@@ -510,6 +521,12 @@ class SessionStartHost {
 
   /** The opt-in or the project list changed. */
   settingsChanged() {
+    // Never advertise a previous account's grant while collecting the new inventory.
+    if (this.inventory?.fleet) {
+      delete this.inventory.fleet;
+      this.fingerprint = inventoryFingerprint(this.inventory);
+      this.sync();
+    }
     return this.refresh({ force: true });
   }
 
@@ -608,12 +625,23 @@ class SessionStartHost {
       return failure(requestId, "disabled", "This computer is not connected to Ditto.");
     const forwarded = {};
     for (const field of FRAME_FIELDS) if (frame[field] !== undefined) forwarded[field] = frame[field];
-    forwarded.type = "session.start";
+    const fleet = frame.type === "session.fleet.start";
+    const grant = this.fleetGrant();
+    if (fleet || frame.fleet !== undefined) {
+      if (!fleet || !grant || !frame.fleet || frame.fleet.orgId !== grant.orgId ||
+          frame.fleet.workflowId !== grant.workflowId || frame.worktree !== true ||
+          mode !== "default" || frame.inference !== "cliproxy" || frame.harness !== "codex" ||
+          frame.endpoint !== undefined || frame.model !== undefined ||
+          !this.inventory?.projects.some(p => p.git && p.name === frame.project && p.path === grant.projectPath))
+        return failure(requestId, "disabled", "This fleet request has no matching local grant.");
+      forwarded.fleet = { orgId: grant.orgId, workflowId: grant.workflowId };
+    }
+    forwarded.type = fleet ? "session.fleet.start" : "session.start";
     // Hold a slot while heyditto launches, so concurrent requests can't
     // overrun the cap before either one is recorded.
     this.launching++;
     try {
-      const outcome = await this.runCli(["host", "start", ...projectArgs], {
+      const outcome = await this.runCli(["host", "start", ...projectArgs, ...(fleet ? this.fleetArgs() : [])], {
         key,
         hostId,
         stdin: JSON.stringify(forwarded),
@@ -642,6 +670,10 @@ class SessionStartHost {
       }
       const sessionId = typeof line.sessionId === "string" && line.sessionId ? line.sessionId : null;
       this.record(frame, requestId, sessionId, line.pid);
+      if (fleet && (!this.enabled() || this.fleetGrant() !== grant || key !== this.attachmentKey())) {
+        this.stop(requestId);
+        return failure(requestId, "disabled", "Fleet grant withdrawn during launch.");
+      }
       return { type: RESULT, requestId, ok: true, ...(sessionId ? { sessionId } : {}) };
     } finally {
       this.launching--;

@@ -149,6 +149,12 @@ function setupBridge(initial: DesktopSessionStartStatus) {
           }
       return { ok: true as const, value: current }
     }),
+    setFleetGrant: vi.fn(
+      async (_uid: string, grant: DesktopSessionStartStatus["fleetGrant"]) => {
+        current = { ...current, fleetGrant: grant }
+        return { ok: true as const, value: current }
+      }
+    ),
     refresh: vi.fn(async () => ({ ok: true as const, value: current })),
     setPermissionMode: vi.fn(async (_uid: string, permissionMode: string) => {
       current = {
@@ -192,6 +198,47 @@ describe("DesktopSessionStart", () => {
     delete window.dittoDesktop
     setMockUser({ uid: "u-1" })
     toastError.mockReset()
+  })
+
+  it("sends a local grant for only the selected workflow and project, then revokes it", async () => {
+    const { api } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+      })
+    )
+    mount()
+    const orgId = "00000000-1111-4222-8333-123456789012"
+    const workflowId = "11111111-2222-4333-8444-555555555555"
+    fireEvent.click(await screen.findByText("Organization workflow access"))
+    fireEvent.input(screen.getByLabelText("Organization ID"), {
+      target: { value: orgId },
+    })
+    fireEvent.input(screen.getByLabelText("Workflow ID"), {
+      target: { value: workflowId },
+    })
+    fireEvent.change(screen.getByLabelText("Git project"), {
+      target: { value: "/Users/me/code/app" },
+    })
+    const review = screen.getByRole("button", {
+      name: "Review access",
+    }) as HTMLButtonElement
+    await waitFor(() => expect(review.disabled).toBe(false))
+    fireEvent.click(review)
+    await waitFor(() =>
+      expect(api.setFleetGrant).toHaveBeenCalledWith("u-1", {
+        orgId,
+        workflowId,
+        projectPath: "/Users/me/code/app",
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Revoke workflow access" })
+    )
+    await waitFor(() =>
+      expect(api.setFleetGrant).toHaveBeenLastCalledWith("u-1", null)
+    )
   })
 
   it("is off by default and names this computer", async () => {

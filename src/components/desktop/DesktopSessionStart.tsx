@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
 import type {
+  DesktopFleetGrant,
   DesktopSessionStartHarness,
   DesktopSessionStartInventory,
   DesktopSessionStartPermissionMode,
@@ -113,6 +114,9 @@ export default function DesktopSessionStart() {
   const { user } = useAuth()
   const uid = () => user()?.uid
   const [status, setStatus] = createSignal<DesktopSessionStartStatus>()
+  const [org, setOrg] = createSignal("")
+  const [workflow, setWorkflow] = createSignal("")
+  const [project, setProject] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [failed, setFailed] = createSignal<"toggle" | "account" | null>(null)
   const [loadFailed, setLoadFailed] = createSignal(false)
@@ -142,6 +146,9 @@ export default function DesktopSessionStart() {
   // another.
   createEffect(uid, (account) => {
     setStatus(undefined)
+    setOrg("")
+    setWorkflow("")
+    setProject("")
     setFailed(null)
     setLoadFailed(false)
     if (account && api) void load(account, api.status)
@@ -248,6 +255,24 @@ export default function DesktopSessionStart() {
     }
   }
 
+  const changeFleet = async (grant: DesktopFleetGrant | null) => {
+    const account = uid()
+    if (!api?.setFleetGrant || !account || busy()) return
+    setBusy(true)
+    try {
+      const result = await api.setFleetGrant(account, grant)
+      if (account !== uid()) return
+      if (result.ok) setStatus(result.value)
+      else if (result.code !== "cancelled")
+        toast.error(t(msg("Check both IDs and choose a Git project.")))
+    } catch {
+      if (account === uid())
+        toast.error(t(msg("Couldn't change workflow access.")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const modeLabel = () =>
     t(msg("What sessions started by Ditto may do without asking"))
 
@@ -346,6 +371,126 @@ export default function DesktopSessionStart() {
                 </select>
               }
             />
+            <Show when={api?.setFleetGrant}>
+              <details class="space-y-2 text-sm">
+                <summary class="cursor-pointer font-medium">
+                  <T>Organization workflow access</T>
+                </summary>
+                <p class="text-muted-foreground">
+                  <T>
+                    Allow one workflow to start Codex in a separate worktree
+                    using your local CLIProxy subscription. Sessions ask before
+                    acting. Ditto checks available CPU, memory and quota. Only
+                    allow workflows whose editors you trust.
+                  </T>
+                </p>
+                <Show
+                  when={status()?.fleetGrant}
+                  fallback={
+                    <div class="grid gap-2">
+                      <label>
+                        <T>Organization ID</T>
+                        <input
+                          class="w-full rounded-md border border-input bg-background p-2"
+                          value={org()}
+                          onInput={(e) => setOrg(e.currentTarget.value.trim())}
+                        />
+                      </label>
+                      <label>
+                        <T>Workflow ID</T>
+                        <input
+                          class="w-full rounded-md border border-input bg-background p-2"
+                          value={workflow()}
+                          onInput={(e) =>
+                            setWorkflow(e.currentTarget.value.trim())
+                          }
+                        />
+                      </label>
+                      <label>
+                        <T>Git project</T>
+                        <select
+                          class="w-full rounded-md border border-input bg-background p-2"
+                          value={project()}
+                          onChange={(e) => setProject(e.currentTarget.value)}
+                        >
+                          <option value="">{t(msg("Choose a folder"))}</option>
+                          <For
+                            each={
+                              inventory()?.projects.filter((p) => p.git) ?? []
+                            }
+                            keyed={(p) => p.path}
+                          >
+                            {(p) => (
+                              <option value={p().path}>{p().name}</option>
+                            )}
+                          </For>
+                        </select>
+                      </label>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy() || !org() || !workflow() || !project()}
+                        onClick={() =>
+                          void changeFleet({
+                            orgId: org(),
+                            workflowId: workflow(),
+                            projectPath: project(),
+                          })
+                        }
+                      >
+                        <T>Review access</T>
+                      </Button>
+                    </div>
+                  }
+                >
+                  {(grant) => (
+                    <div class="space-y-2">
+                      <p class="break-all">
+                        <T>Organization</T> {grant().orgId}
+                        <br />
+                        <T>Workflow</T> {grant().workflowId}
+                        <br />
+                        {grant().projectPath}
+                      </p>
+                      <p role="status">
+                        {inventory()?.fleet?.workflowId ===
+                          grant().workflowId &&
+                        inventory()?.fleet?.orgId === grant().orgId
+                          ? t(
+                              msg(
+                                "Sharing capacity. Remaining quota is {{percent}}%."
+                              ),
+                              {
+                                percent:
+                                  inventory()?.fleet?.quotaRemainingPercent ??
+                                  0,
+                              }
+                            )
+                          : t(
+                              msg(
+                                "Waiting for Codex, a recent CLIProxy quota reading and spare capacity. Check your local fleet-cliproxy.json settings."
+                              )
+                            )}
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy()}
+                        onClick={() => void changeFleet(null)}
+                      >
+                        <T>Revoke workflow access</T>
+                      </Button>
+                      <p class="text-muted-foreground">
+                        <T>
+                          Revoke to prevent new sessions. Stop any running
+                          sessions below.
+                        </T>
+                      </p>
+                    </div>
+                  )}
+                </Show>
+              </details>
+            </Show>
           </Show>
           <p
             class="text-sm text-muted-foreground"

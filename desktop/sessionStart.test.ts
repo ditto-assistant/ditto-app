@@ -12,7 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
 const sent: { channel: string; payload: unknown }[] = []
 
+const confirmFleet = vi.hoisted(() => vi.fn(async () => ({ response: 0 })))
 vi.mock("electron", () => ({
+  dialog: { showMessageBox: confirmFleet },
   BrowserWindow: {
     getAllWindows: () => [
       {
@@ -64,6 +66,24 @@ describe("SessionStartSettings", () => {
     dir = mkdtempSync(join(tmpdir(), "session-start-settings-"))
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it("stores one local grant per account until session starts are disabled", () => {
+    const grant = {
+      orgId: REQUEST,
+      workflowId: REQUEST,
+      projectPath: join(dir, "app"),
+    }
+    const settings = new SessionStartSettings(dir)
+    expect(() => settings.setFleetGrant(OWNER, grant)).toThrow()
+    settings.setEnabled(OWNER, true)
+    settings.setEnabled(OTHER, true)
+    settings.setFleetGrant(OWNER, grant)
+    expect(new SessionStartSettings(dir).fleetGrant(OWNER)).toEqual(grant)
+    expect(settings.fleetGrant(OTHER)).toBeNull()
+    settings.setEnabled(OWNER, false)
+    settings.setEnabled(OWNER, true)
+    expect(new SessionStartSettings(dir).fleetGrant(OWNER)).toBeNull()
+  })
 
   it("is off by default and per account, stored as a one-way hash", () => {
     const settings = new SessionStartSettings(dir)
@@ -179,6 +199,28 @@ describe("registerSessionStart", () => {
       loadHost: () => FakeHost as never,
     })
   })
+  it("requires the active account, Git folder and local approval before sharing", async () => {
+    const grant = {
+      orgId: REQUEST,
+      workflowId: REQUEST,
+      projectPath: "/Users/me/code/app",
+    }
+    await call("set-enabled", OWNER, true)
+    expect((await call("set-fleet-grant", OTHER, grant)).ok).toBe(false)
+    expect((await call("set-fleet-grant", OWNER, grant)).ok).toBe(false)
+    hostStatus.inventory = {
+      projects: [{ path: grant.projectPath, name: "app", git: true }],
+    } as SessionStartHostStatus["inventory"]
+    expect((await call("set-fleet-grant", OWNER, grant)).code).toBe("cancelled")
+    confirmFleet.mockResolvedValueOnce({ response: 1 })
+    expect((await call("set-fleet-grant", OWNER, grant)).value).toMatchObject({
+      fleetGrant: grant,
+    })
+    expect((await call("set-fleet-grant", OWNER, null)).value).toMatchObject({
+      fleetGrant: null,
+    })
+  })
+
   afterEach(() => {
     handle.shutdown()
     rmSync(dir, { recursive: true, force: true })
