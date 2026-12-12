@@ -3434,10 +3434,18 @@ function FileShare(props: {
   const publish = usePublishAgentArtifactShare()
   const unpublish = useUnpublishAgentArtifactShare()
   const share = createMemo(() => queryData(shareQuery))
-  const currentVisibility = createMemo<"private" | ShareVisibility>(() => {
+  const currentVisibility = createMemo<
+    "private" | "unlisted" | ShareVisibility
+  >(() => {
     if (!share()?.published) return "private"
     const vis = share()?.visibility
-    if (vis === "friends" || vis === "shared" || vis === "public") return vis
+    if (
+      vis === "friends" ||
+      vis === "shared" ||
+      vis === "public" ||
+      vis === "unlisted"
+    )
+      return vis
     return "public"
   })
   const currentHandle = createMemo(() => {
@@ -3457,7 +3465,7 @@ function FileShare(props: {
   })
   const shareOptions = createMemo(() => {
     const options: Array<{
-      id: "private" | ShareVisibility
+      id: "private" | "unlisted" | ShareVisibility
       label: string
       detail: string
     }> = [
@@ -3479,10 +3487,20 @@ function FileShare(props: {
         detail: t(msg("Your Ditto friends")),
       })
     }
+    if (currentVisibility() === "unlisted") {
+      options.push({
+        id: "unlisted",
+        label: t(msg("Unlisted")),
+        detail: t(msg("Anyone with the link can view the approved copy")),
+      })
+    }
     options.push({
       id: "public",
       label: t(msg("Public")),
-      detail: t(msg("Anyone with the link")),
+      detail:
+        currentVisibility() === "unlisted"
+          ? t(msg("List this file on your public profile"))
+          : t(msg("Anyone with the link")),
     })
     return options
   })
@@ -3707,6 +3725,11 @@ function FileShare(props: {
                 <p class="share-popover-label">
                   <T>General access</T>
                 </p>
+                <Show when={currentVisibility() === "unlisted"}>
+                  <p class="mb-2 px-2 text-sm">
+                    <T>Choose Private to turn off the link.</T>
+                  </p>
+                </Show>
                 <Show when={shareQuery.isError}>
                   <div class="share-popover-error" role="alert">
                     <span>
@@ -3740,8 +3763,15 @@ function FileShare(props: {
                             "is-active": isActive(),
                             "is-pending": isPending(),
                           }}
-                          disabled={shareQuery.isPending || busy()}
-                          onClick={() => void setVisibility(option.id)}
+                          disabled={
+                            option.id === "unlisted" ||
+                            shareQuery.isPending ||
+                            busy()
+                          }
+                          onClick={() => {
+                            if (option.id !== "unlisted")
+                              void setVisibility(option.id)
+                          }}
                         >
                           <span class="person-copy">
                             <strong>{option.label}</strong>

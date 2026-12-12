@@ -35,6 +35,7 @@ import {
 } from "@/api/spaceChatAppPermissions"
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
+import { PageLinkApproval } from "./PageLinkApproval"
 import {
   formatPasskeyError,
   isBundledDesktopPasskeyUnsupported,
@@ -1575,6 +1576,29 @@ export const ToolApprovalCard: Component<{
   }
 
   function genericCard() {
+    return (
+      <Show
+        when={
+          row()?.toolName === "publish_artifact" &&
+          row()?.surface === "chat" &&
+          ["pending", "approving", "rejecting", "applied"].includes(state())
+        }
+        fallback={defaultApprovalCard()}
+      >
+        <PageLinkApproval
+          approval={row()!}
+          userId={auth.user()?.uid}
+          state={state()}
+          error={decisionError()}
+          onApprove={() => void decide("approve")}
+          onReject={() => void decide("reject")}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
+
+  function defaultApprovalCard() {
     const decidedView = () => (
       <DecidedApprovalShell
         expanded={collapse.expanded}

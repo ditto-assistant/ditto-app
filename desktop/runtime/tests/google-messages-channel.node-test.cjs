@@ -2231,6 +2231,7 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     // Case 2: Runtime HTTP 401 / unpaired sync error -> emits connection.status with reconnectRequired for Google Messages only.
     flagEnabled = true;
     vaultCorrupted = false;
+    channels.googleMessages.pairingFailure = "Old pairing failure";
     syncUnauthorized = true;
     await assert.rejects(
       () => channels.googleMessages.syncNow({ force: true }),
@@ -2240,6 +2241,7 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     assert.equal(gmExpired.connected, false);
     assert.equal(gmExpired.reconnectRequired, true);
     assert.equal(gmExpired.reconnectReason, "session_expired");
+    assert.match(gmExpired.detail, /session expired or was unpaired/);
     assert.equal(vaultCleared, false);
     assert.ok(
       events.some(
@@ -2355,5 +2357,39 @@ test("Discord restore failure persists reconnectRequired across subsequent settl
   } finally {
     await channels.close();
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Google pairing keeps a terminal phone error through status refresh without polling a consumed flow", async () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "gm-pairing-error-"));
+  const events = [];
+  const hint = "The emoji didn't match. Sign in again and tap the matching emoji.";
+  const channel = new GoogleMessagesChannel({
+    stateDir, vault: createInMemoryVault(), pollIntervalMs: 60_000,
+    onEvent: (e) => events.push(e),
+    signIn: async () => ({ ok: true, cookies: {} }),
+    sidecar: {
+      ensureRunning: async () => {},
+      stop: async () => {},
+      request: async (_, {credentials}) => {
+        if (credentials.poll) {
+          throw Object.assign(new Error(hint), { code: "pairing_failed", httpStatus: 502 });
+        }
+        return { challenge: { kind: "emoji", prompt: "🌵", state: { flowID: "test" } } };
+      },
+    },
+  });
+  try {
+    await channel.startLogin();
+    await channel.pollPairingOnce(channel.loginGeneration, "test", "google");
+    const result = await channel.status();
+    assert.equal(result.loginPending, false);
+    assert.equal(result.detail, hint);
+    assert.equal(events.at(-1).event, "login.failed");
+    assert.equal((await channel.startLogin()).pairingEmoji, "🌵");
+    assert.notEqual((await channel.cancelLogin()).detail, hint);
+  } finally {
+    await channel.close();
+    fs.rmSync(stateDir, { recursive: true, force: true });
   }
 });

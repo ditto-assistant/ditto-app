@@ -339,6 +339,7 @@ class GoogleMessagesChannel {
     this.now = now
 
     this.pendingLogin = null
+    this.pairingFailure = ""
     this.sessionInvalidated = null
     this.pollTimer = null
     this.bgSyncTimer = null
@@ -563,6 +564,7 @@ class GoogleMessagesChannel {
       const detail =
         "Your Google Messages session expired or was unpaired. Reconnect Google Messages to resume syncing. Other connected chat apps are unaffected."
       const wasInvalidated = Boolean(this.sessionInvalidated)
+      this.pairingFailure = ""
       this.sessionInvalidated = {
         reason: "session_expired",
         detail,
@@ -721,7 +723,7 @@ class GoogleMessagesChannel {
               },
             }
           : {}),
-        detail: this.sessionInvalidated.detail,
+        detail: this.pairingFailure || this.sessionInvalidated.detail,
       }
     }
 
@@ -791,7 +793,7 @@ class GoogleMessagesChannel {
       connected: false,
       configured: true,
       loginPending: false,
-      detail:
+      detail: this.pairingFailure ||
         "Connect your Google Messages account locally. Your Google cookies and session stay on this computer.",
     }
   }
@@ -921,9 +923,10 @@ class GoogleMessagesChannel {
     } catch (error) {
       if (generation === this.loginGeneration) {
         this.pendingLogin = null
+        this.pairingFailure = error?.code === "pairing_failed" ? error.message : ""
         this.onEvent({
           event: "login.failed",
-          data: { message: error instanceof Error ? error.message : String(error) },
+          data: { message: this.pairingFailure || "Google Messages sign-in failed." },
         })
       }
       throw error
@@ -987,9 +990,10 @@ class GoogleMessagesChannel {
     }
     if (this.now() >= this.pendingLogin.expiresAt) {
       this.pendingLogin = null
+      this.pairingFailure = "Pairing expired. Sign in again."
       this.onEvent({
         event: "login.failed",
-        data: { message: "Pairing expired; start again." },
+        data: { message: this.pairingFailure },
       })
       return
     }
@@ -1034,7 +1038,8 @@ class GoogleMessagesChannel {
           ? error.httpStatus
           : 0
       const isTerminal =
-        httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429
+        error?.code === "pairing_failed" ||
+        (httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429)
       const nextErrors = (this.pendingLogin.consecutivePollErrors || 0) + 1
       if (!isTerminal && nextErrors <= 10 && this.now() < this.pendingLogin.expiresAt) {
         this.pendingLogin.consecutivePollErrors = nextErrors
@@ -1042,14 +1047,12 @@ class GoogleMessagesChannel {
         return
       }
       this.pendingLogin = null
+      this.pairingFailure = error?.code === "pairing_failed"
+        ? error.message
+        : "Couldn’t confirm pairing. Check Google Messages on your phone before signing in again."
       this.onEvent({
         event: "login.failed",
-        data: {
-          message:
-            error instanceof Error
-              ? error.message
-              : "Pairing was rejected or expired; start again.",
-        },
+        data: { message: this.pairingFailure },
       })
     }
   }
@@ -1097,6 +1100,7 @@ class GoogleMessagesChannel {
   }
 
   abortPendingLogin() {
+    this.pairingFailure = ""
     ++this.loginGeneration
     clearTimeout(this.pollTimer)
     this.pollTimer = null
@@ -2333,14 +2337,24 @@ class GoogleMessagesChannel {
    * before SendClaims records an intent, so guaranteed pre-send failures remain
    * retryable with the same actionId.
    */
-  async ensureReadyForSend() {
+  async ensureReadyForSend(expectedAccountId) {
     if (this.closed) throw new Error("Local chats are closing.")
     const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
+    const generation = this.sessionGeneration
     if (typeof this.sidecar?.ensureRunning === "function") {
       await this.sidecar.ensureRunning()
+    }
+    if (
+      this.closed ||
+      this.sessionInvalidated ||
+      generation !== this.sessionGeneration ||
+      (expectedAccountId && saved.accountId !== expectedAccountId) ||
+      this.readSavedSession()?.accountId !== saved.accountId
+    ) {
+      throw new Error("This local account changed or is not connected. Refresh before continuing.")
     }
   }
 
@@ -2429,17 +2443,32 @@ class GoogleMessagesChannel {
         "Local chats connection changed; the send result was discarded.",
       )
     }
-    const normalized = normalizeBridgeMessage(response?.message, conversationId)
-    if (!normalized) {
+    // The bridge returns a self-authored echo after the phone accepts the
+    // send. Unlike sync rows, receipts cannot inherit the requested thread
+    // or author. Never promote queued work to a confirmed SendClaims row.
+    const receipt = response?.message
+    const statuses = [response, receipt]
+    if (statuses.some((row) => row?.queued === true || row?.status === "queued")) {
+      throw new Error("Google Messages queued the message. Delivery is uncertain. Check the chat before retrying.")
+    }
+    const normalized = normalizeBridgeMessage(receipt)
+    if (
+      !normalized ||
+      typeof receipt.messageId !== "string" ||
+      !receipt.messageId.trim() ||
+      receipt.threadId !== conversationId ||
+      !normalized.author.isSelf ||
+      normalized.content !== text ||
+      statuses.some((row) =>
+        row.sent === false || row.error ||
+        (row.status != null && !["sent", "success", "confirmed"].includes(row.status))
+      )
+    ) {
       throw new Error(
         "Delivery is uncertain. Check the latest messages before retrying.",
       )
     }
-    normalized.author = {
-      ...normalized.author,
-      displayName: "You",
-      isSelf: true,
-    }
+    normalized.author.displayName = "You"
     // Preserve sent attachment bytes locally when the bridge echo lacks media keys
     // so newly sent files (including 2-10 MiB uploads) remain immediately viewable.
     if (encodedAttachments.length > 0) {

@@ -3128,7 +3128,7 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
   })
-  const connect = async (addAccount = false, method?: "google" | "qr") => {
+  const connect = async (addAccount = false) => {
     const provider = service(),
       generation = ++loginGeneration
     const previousAccountIds = new Set(
@@ -3146,7 +3146,7 @@ function LocalChatSurfaceInner(props: {
         provider === "googlemessages"
           ? {
               ...(addAccount ? { addAccount: true } : {}),
-              method: method ?? "google",
+              method: "google" as const,
             }
           : addAccount
             ? { addAccount: true }
@@ -4099,7 +4099,7 @@ function LocalChatSurfaceInner(props: {
                           : service() === "discord"
                             ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
                             : service() === "googlemessages"
-                              ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
+                              ? "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
                               : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                   </p>
                   <Show
@@ -4556,12 +4556,7 @@ function LocalChatSurfaceInner(props: {
                   type="button"
                   class="ditto-local-primary-action"
                   disabled={busy()}
-                  onClick={() =>
-                    void connect(
-                      false,
-                      service() === "googlemessages" ? "google" : undefined
-                    )
-                  }
+                  onClick={() => void connect()}
                 >
                   {busy()
                     ? "Waiting for sign-in…"
@@ -4576,24 +4571,6 @@ function LocalChatSurfaceInner(props: {
                         : service() === "googlemessages"
                           ? "Sign in with Google"
                           : "Connect on this Mac"}
-                </button>
-              </Show>
-              <Show
-                when={
-                  service() === "googlemessages" &&
-                  !state()?.status?.connected &&
-                  !state()?.status?.grantRequired &&
-                  state()?.status?.configured !== false &&
-                  !busy()
-                }
-              >
-                <button
-                  type="button"
-                  data-testid="local-gm-qr-fallback-btn"
-                  disabled={busy() || state()?.loading}
-                  onClick={() => void connect(false, "qr")}
-                >
-                  Use a QR code instead
                 </button>
               </Show>
               <Show
