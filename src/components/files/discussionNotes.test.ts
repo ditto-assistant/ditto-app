@@ -160,6 +160,17 @@ describe("Space discussion", () => {
       '<script type="application/json">{"team":"A"}</script>'
     )
   })
+  it("omits an incomplete script start tag from a truncated document", () => {
+    const prompt = discussionPrompt(
+      "Explain",
+      'text<script type="module" src="/x.js" ',
+      "",
+      true,
+      "",
+      true
+    )
+    expect(JSON.parse(prompt).document.text).toBe("text")
+  })
   it("budgets JSON escapes in excerpts", () => {
     const prompt = discussionPrompt(
       "Explain",

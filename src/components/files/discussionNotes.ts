@@ -145,9 +145,11 @@ export function discussionPrompt(
   const stripScripts = (source: string, isHTML: boolean) =>
     isHTML
       ? source.replace(
-          /<script\b([^>]*)>[\s\S]*?(?:<\/script\s*>|$)/gi,
+          /<script\b([^>]*)(?:>[\s\S]*?(?:<\/script\s*>|$)|$)/gi,
           (block, attributes: string) =>
-            /application\/json/i.test(attributes) ? block : ""
+            /application\/json/i.test(attributes) && block.includes(">")
+              ? block
+              : ""
         )
       : source
   // Count JSON escapes as well as UTF-8 bytes. Iterate whole code points so
