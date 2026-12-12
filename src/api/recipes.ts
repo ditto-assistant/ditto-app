@@ -397,6 +397,26 @@ export function defaultWorkflowOutputRouting(): WorkflowOutputRouting {
   }
 }
 
+export function writeSpecOwnerAgentId(
+  spec?: Pick<RecipeWriteSpec, "ownerAgentId" | "owner"> | null
+): string {
+  return spec?.ownerAgentId?.trim() || spec?.owner?.agentId?.trim() || ""
+}
+
+export function writeSpecOwner(
+  spec?: Pick<RecipeWriteSpec, "ownerAgentId" | "owner"> | null
+): WorkflowOwner | undefined {
+  const agentId = writeSpecOwnerAgentId(spec)
+  if (!agentId) return undefined
+  return {
+    agentId,
+    agentUserId:
+      spec?.owner?.agentId?.trim() === agentId
+        ? (spec.owner.agentUserId ?? "")
+        : "",
+  }
+}
+
 // A problem or risk the backend found by reading a workflow, named to a step.
 export const RecipeIssueSchema = z.object({
   // A plain string: an older client must not reject a kind a newer backend
@@ -763,6 +783,9 @@ export interface RecipeWriteSpec {
   // stores it only when it still assembles into exactly these steps.
   plan?: WorkflowPlan
   // Agent ownership & output routing (DITTO-3564).
+  // Backend WriteSpec decodes flat `ownerAgentId`; `owner` is kept optional for
+  // legacy payloads and read-side helpers.
+  ownerAgentId?: string | null
   owner?: WorkflowOwner | null
   outputRouting?: WorkflowOutputRouting | null
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
@@ -770,7 +793,7 @@ export interface RecipeWriteSpec {
   // recipe instead of a duplicate.
   idempotencyKey?: string
   // The chat this workflow was saved from (create only).
-  source?: RecipeSource
+  source?: RecipeSource | null
   // Read by the backend for its `workflow_created` event and never stored:
   // where the person started (see WorkflowEntry), and whether the editor is
   // giving the workflow a schedule (that is a separate request, so the

@@ -141,11 +141,16 @@ function writeRecipe(
     )
     return index >= 0 ? steps[index].id : key
   }
-  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds.
-  const { source, ...fields } = spec
+  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds,
+  // and resolves `ownerAgentId` into the durable `owner` object.
+  const { source, ownerAgentId, ...fields } = spec
+  const resolvedOwner = ownerAgentId?.trim()
+    ? { agentId: ownerAgentId.trim(), agentUserId: userId }
+    : fields.owner
   const recipe = RecipeSchema.parse({
     ...existing,
     ...fields,
+    ...(resolvedOwner ? { owner: resolvedOwner } : {}),
     ...(source && !existing
       ? { sourceSessionId: source.sessionId, sourcePairIds: source.pairIds }
       : {}),

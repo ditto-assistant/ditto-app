@@ -246,6 +246,11 @@ describe("RecipeApprovalCard self-heal", () => {
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
     expect(mocks.mutate.mock.calls[0][0]).toEqual({
       ...proposal.spec,
+      ownerAgentId: "main",
+      outputRouting: {
+        destination: { kind: "owner_thread" },
+        wake: { mode: "on_action_needed", allowStepOverride: true },
+      },
       idempotencyKey: "call-1",
     })
   })
