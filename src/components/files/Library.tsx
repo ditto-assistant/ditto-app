@@ -110,10 +110,10 @@ export default function Library(props: {
         <h1 id="v2-library-title">{t(msg("Library"))}</h1>
         <div class="library-toolbar">
           <LibrarySearch />
+          <LibraryTrash />
           <LibraryNewMenu />
           <FileFilterMenu class="library-icon-button" placement="bottom-end" />
           <FileLayoutToggle />
-          <LibraryTrash />
           <LibrarySettings />
         </div>
       </header>
@@ -383,7 +383,7 @@ function LibraryTrash() {
     <Show when={active().ready && active().canWrite && active().kgID}>
       <button
         type="button"
-        class="library-icon-button"
+        class="library-icon-button library-trash-trigger"
         aria-label={t(msg("Space Trash"))}
         title={t(msg("Space Trash"))}
         onClick={() => setKg(active().kgID)}

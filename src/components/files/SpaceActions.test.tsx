@@ -117,14 +117,12 @@ describe("Space Library actions", () => {
     )
   })
   it("excludes read-only destinations and acknowledges a personal copy", async () => {
-    mocks.request
-      .mockReset()
-      .mockResolvedValueOnce({
-        id: "new",
-        agentId: "main",
-        revision: 1,
-        path: file.path,
-      })
+    mocks.request.mockReset().mockResolvedValueOnce({
+      id: "new",
+      agentId: "main",
+      revision: 1,
+      path: file.path,
+    })
     mount("copy")
     const select = await screen.findByRole("combobox")
     expect(screen.queryByRole("option", { name: "viewer" })).toBeNull()
