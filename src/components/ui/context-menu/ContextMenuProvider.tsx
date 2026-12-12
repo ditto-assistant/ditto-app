@@ -185,8 +185,10 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   let openSeq = 0
   let reclampFrame: number | undefined
   let armedTimer: ReturnType<typeof setTimeout> | undefined
+  let expiredPressTimer: ReturnType<typeof setTimeout> | undefined
   let confirmingPressKey: string | null = null
   let pendingExpiredArmKey: string | null = null
+  let pendingPointerDisarmReclamp = false
 
   const clearArmed = (options?: { reclamp?: boolean }) => {
     const hadArmed = armedKey() !== null
@@ -194,8 +196,13 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       clearTimeout(armedTimer)
       armedTimer = undefined
     }
+    if (expiredPressTimer !== undefined) {
+      clearTimeout(expiredPressTimer)
+      expiredPressTimer = undefined
+    }
     confirmingPressKey = null
     pendingExpiredArmKey = null
+    pendingPointerDisarmReclamp = false
     setArmedKey(null)
     setArmedAnnouncement("")
     if (hadArmed && options?.reclamp !== false && menu()) {
@@ -489,7 +496,10 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
             if (armedEl && armedEl.contains(event.target)) {
               confirmingPressKey = currentArmed
             } else {
-              clearArmed()
+              // Defer reclamping until pointerup so pressing another item does
+              // not shift the menu under the pointer mid-click.
+              clearArmed({ reclamp: false })
+              pendingPointerDisarmReclamp = true
             }
           }
           return
@@ -507,6 +517,10 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       }
 
       const onPointerRelease = (event: PointerEvent) => {
+        if (pendingPointerDisarmReclamp) {
+          pendingPointerDisarmReclamp = false
+          if (menu()) scheduleReclamp()
+        }
         const pressedKey = confirmingPressKey
         if (pressedKey === null) return
         confirmingPressKey = null
@@ -521,13 +535,15 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         if (!releasedOnArmed) {
           clearArmed()
         } else {
-          // If the browser does not follow pointerup with click, disarm on
-          // the next tick once any synchronous click has run.
-          queueMicrotask(() => {
+          // Run in a macrotask so the follow-up click event (dispatched in a
+          // separate task after pointerup) still sees the armed item first.
+          if (expiredPressTimer !== undefined) clearTimeout(expiredPressTimer)
+          expiredPressTimer = setTimeout(() => {
+            expiredPressTimer = undefined
             if (pendingExpiredArmKey === pressedKey) {
               clearArmed()
             }
-          })
+          }, 0)
         }
       }
 

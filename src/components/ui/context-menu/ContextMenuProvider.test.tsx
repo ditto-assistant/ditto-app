@@ -447,7 +447,7 @@ describe("ContextMenuProvider", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
-  it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", () => {
+  it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", async () => {
     vi.useFakeTimers()
     try {
       const onDelete = vi.fn()
@@ -584,7 +584,8 @@ describe("ContextMenuProvider", () => {
       ).not.toHaveAttribute("data-confirming")
 
       // A pointer press started before timeout expiry still confirms if
-      // the timeout ticks before pointerup/click completes.
+      // the timeout ticks before pointerup/click completes (even across
+      // microtasks between pointerup and click).
       fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
       flush()
       const armedForHold = screen.getByRole("menuitem", {
@@ -595,6 +596,9 @@ describe("ContextMenuProvider", () => {
       flush()
       expect(armedForHold).toHaveAttribute("data-confirming", "true")
       fireEvent.pointerUp(armedForHold)
+      await Promise.resolve()
+      flush()
+      expect(armedForHold).toHaveAttribute("data-confirming", "true")
       fireEvent.click(armedForHold)
       flush()
       expect(onDelete).toHaveBeenCalledTimes(2)
