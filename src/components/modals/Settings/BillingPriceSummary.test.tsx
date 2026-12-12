@@ -121,7 +121,7 @@ describe("billing price disclosures", () => {
       "No subscription or monthly fee. Your $5.00 starter pack adds 5B credits to your balance."
     )
     expect(region).toHaveTextContent(
-      "paid chat connections unlock once activated"
+      "On-device chat connections are free. AI replies use credits."
     )
     expect(region).toHaveTextContent(
       "Activating pay as you go sets up auto-refill with a monthly refill cap you control, and you can change or turn it off anytime."

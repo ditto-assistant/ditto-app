@@ -19,7 +19,6 @@ import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
@@ -58,7 +57,6 @@ export interface DisconnectOptions {
 
 export function useChatApps(
   options: {
-    openBillingOnPaidPlanRequired?: boolean
     /** Where a connect failure happened, for the error drawer and its report. */
     where?: string
   } = {}
@@ -282,11 +280,7 @@ export function useChatApps(
     // The backend gates every connect/reconnect before resolving the provider.
     // Existing connections remain readable/disconnectable, but do not bypass that gate.
     if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
-      toast.error(t(msg("Chat connections require a paid plan")))
-      if (options.openBillingOnPaidPlanRequired) {
-        setSettingsSurfaceTab("usage")
-        requestSettings()
-      }
+      toast.error(t(msg("This connection is unavailable for this account.")))
       return { kind: "error" }
     }
     track("connectors", { action: "connect_started", provider })
