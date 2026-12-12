@@ -12,6 +12,7 @@ import {
   resetPixelStage,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
+import { resetPixelCompanionPreferenceForTests } from "@/lib/pixelCompanionPreference"
 import { PixelCompanion } from "./PixelCompanion"
 import { computePixelRenderVals } from "./pixelEngine"
 
@@ -19,6 +20,7 @@ describe("PixelCompanion", () => {
   beforeEach(() => {
     resetChatEmotes()
     resetPixelStage()
+    resetPixelCompanionPreferenceForTests()
     flush()
   })
 
@@ -531,7 +533,7 @@ describe("PixelCompanion", () => {
     unmount()
 
     const onDismiss = vi.fn()
-    render(() => (
+    const dismissible = render(() => (
       <PixelCompanion
         graphId=""
         sessionId="main"
@@ -545,5 +547,6 @@ describe("PixelCompanion", () => {
     const button = screen.getByRole("button", { name: "Hide Pixel" })
     fireEvent.click(button)
     expect(onDismiss).toHaveBeenCalledTimes(1)
+    dismissible.unmount()
   })
 })

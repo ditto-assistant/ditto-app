@@ -101,7 +101,7 @@ export function notePixelCompanionShown(): void {
 if (typeof window !== "undefined") {
   // Another tab changed the setting: follow it without recording again.
   window.addEventListener("storage", (event) => {
-    if (event.key !== PIXEL_COMPANION_STORAGE_KEY && event.key !== null) return
+    if (event.key !== PIXEL_COMPANION_STORAGE_KEY) return
     setEnabledSignal(readPreference())
   })
 }

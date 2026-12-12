@@ -229,7 +229,7 @@ html
   + .composer-form-body
   > .pixel-companion-clip
   .pixel-companion-dismiss {
-  pointer-events: none;
+  visibility: hidden;
 }
 
 /* In-card attachment previews */

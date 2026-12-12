@@ -49,15 +49,17 @@
   pointer-events: none;
 }
 
-/* The X opts back into pointer events, so a tucked Pixel must opt it out
-   again or an invisible button would catch taps over the drawer. */
+/* The X opts back into pointer events, so a tucked Pixel must hide it
+   outright: visibility (not just pointer-events) also takes it out of the
+   tab order and the accessibility tree while it cannot be seen. */
 .composer-form-body:is(
     [data-v2-composer-layout="model"],
     [data-v2-composer-layout="picker"]
   )
   > .pixel-companion-clip
-  .pixel-companion-dismiss {
-  pointer-events: none;
+  .pixel-companion-dismiss,
+.pixel-companion-rig.is-burrowing .pixel-companion-dismiss {
+  visibility: hidden;
 }
 
 .pixel-companion-rig {

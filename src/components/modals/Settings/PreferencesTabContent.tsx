@@ -916,6 +916,29 @@ const PreferencesTabContent: Component<{
               ariaLabel={t(msg("Corner radius"))}
             />
           </SettingsSection>
+          <SettingsSection
+            title={t(msg("Show Pixel"))}
+            description={t(
+              msg(
+                "Show Ditto's animated companion above the message box. Saved on this device."
+              )
+            )}
+            icon={Bot}
+          >
+            <button
+              type="button"
+              role="switch"
+              class="studio-motion-switch"
+              data-testid="pixel-companion-setting"
+              aria-label={t(msg("Show Pixel"))}
+              aria-checked={pixelCompanionEnabled() ? "true" : "false"}
+              onClick={() =>
+                setPixelCompanionEnabled(!pixelCompanionEnabled(), "settings")
+              }
+            >
+              <span />
+            </button>
+          </SettingsSection>
         </SettingsGroup>
 
         <SettingsGroup title={t(msg("Ditto behavior"))}>
@@ -1066,29 +1089,6 @@ const PreferencesTabContent: Component<{
               disabled={reducedMotion()}
               onClick={() =>
                 setInterfaceMotionEnabled(!interfaceMotionEnabled())
-              }
-            >
-              <span />
-            </button>
-          </SettingsSection>
-          <SettingsSection
-            title={t(msg("Show Pixel"))}
-            description={t(
-              msg(
-                "Show Ditto's animated companion above the message box. Saved on this device."
-              )
-            )}
-            icon={Bot}
-          >
-            <button
-              type="button"
-              role="switch"
-              class="studio-motion-switch"
-              data-testid="pixel-companion-setting"
-              aria-label={t(msg("Show Pixel"))}
-              aria-checked={pixelCompanionEnabled() ? "true" : "false"}
-              onClick={() =>
-                setPixelCompanionEnabled(!pixelCompanionEnabled(), "settings")
               }
             >
               <span />
