@@ -111,12 +111,18 @@ export const InlineRunStatus: Component<{
       ? q
       : undefined
   })
+  const continuedAutomatically = (id: string) =>
+    !!data()?.events?.some(
+      (event) => event.stepRunId === id && event.type === "question_unanswered"
+    )
   const answers = createMemo(() =>
     steps().filter(
       (step) =>
         step.kind === "ask" &&
         step.output != null &&
-        (step.status === "completed" || step.status === "awaiting_input") &&
+        (step.status === "completed" ||
+          step.status === "awaiting_input" ||
+          (step.status === "skipped" && continuedAutomatically(step.id))) &&
         (!props.delivery || step.id === props.delivery.stepRunId)
     )
   )
@@ -129,6 +135,7 @@ export const InlineRunStatus: Component<{
     )
     return latest && latest.id !== props.delivery.stepRunId
   })
+  const hideHeader = () => !!(detail() && !data()) || !!earlierQuestion()
   const answer = useAnswerRecipeRun()
   // What its decision step did, when that is why the run looks as it does:
   // no usable answer, or an answer that nothing needed doing. Said in place
@@ -215,8 +222,11 @@ export const InlineRunStatus: Component<{
           <T>This question is no longer available.</T>
         </Show>
         <div
-          class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
-          hidden={!!(detail() && !data()) || earlierQuestion()}
+          class={[
+            "flex-wrap items-center justify-between gap-x-2 gap-y-1",
+            { flex: !hideHeader() },
+          ]}
+          hidden={hideHeader()}
         >
           <span
             class={[
@@ -384,13 +394,7 @@ export const InlineRunStatus: Component<{
           {(step) => (
             <RunQuestionReceipt
               step={step()}
-              automatic={
-                !!data()?.events?.some(
-                  (event) =>
-                    event.stepRunId === step().id &&
-                    event.type === "question_unanswered"
-                )
-              }
+              automatic={continuedAutomatically(step().id)}
             />
           )}
         </For>

@@ -163,6 +163,36 @@ describe("InlineRunStatus", () => {
     })
   })
 
+  it("only attributes a skipped ask to a recorded automatic continuation", () => {
+    mocks.run = {
+      id: "run-1",
+      status: "completed",
+      stepRuns: [
+        {
+          ...step({ note: "", tags: [] }, "skipped"),
+          id: "a",
+          kind: "ask",
+          input: {
+            questions: [{ name: "note" }, { name: "tags" }, { name: "absent" }],
+          },
+        },
+        {
+          ...step({ other: "unvisited" }, "skipped"),
+          id: "b",
+          kind: "ask",
+          input: { questions: [{ name: "other" }] },
+        },
+        { ...step("Plan complete"), id: "c" },
+      ],
+      events: [{ stepRunId: "a", type: "question_unanswered" }],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Continued without your answer")).toBeVisible()
+    expect(screen.queryByText("Answer received")).toBeNull()
+    expect(screen.getAllByText("Left blank")).toHaveLength(2)
+    expect(screen.queryByText("unvisited")).toBeNull()
+  })
+
   it("shows a declined plan as finished when the last step was skipped", () => {
     mocks.run = {
       id: "run-1",

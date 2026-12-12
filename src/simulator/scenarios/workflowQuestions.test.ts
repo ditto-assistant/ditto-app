@@ -1,3 +1,4 @@
+import { Store } from "@omniaura/scenario-sim"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { handleSimulatorRoutes } from "../routes"
 import { writeSimulatorRecipe } from "../mockRecipes"
@@ -9,6 +10,7 @@ import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
 import { simulatorConversationsBySession } from "../mockChatState"
+import { persistSocketNotification } from "./notifications"
 import {
   planQuestionNotificationFrame,
   seedPlanQuestionChat,
@@ -54,6 +56,26 @@ describe("workflow-questions plan run", () => {
         sessionId: alert.agentId,
       })
     ).toMatchObject({ runId: alert.resourceId, stepRunId: alert.stepRunId })
+  })
+
+  it("retains the question step across redelivery without reopening a resolved row", () => {
+    const state = new Store(Date.now)
+    const frame = planQuestionNotificationFrame(SIMULATOR_USER_ID)
+    persistSocketNotification(state, frame)
+    const { stepRunId, ...data } = frame.data
+    persistSocketNotification(state, { ...frame, data })
+    expect(state.get("notifications", data.notificationId)).toMatchObject({
+      actionable: true,
+      stepRunId,
+      resourceId: WQ_PLAN_RUN_ID,
+    })
+    state.update("notifications", data.notificationId, { actionable: false })
+    persistSocketNotification(state, { ...frame, data })
+    expect(state.get("notifications", data.notificationId)).toMatchObject({
+      actionable: false,
+      stepRunId,
+    })
+    expect(state.count("notifications")).toBe(1)
   })
 
   it("requires the current step after a run has asked twice", () => {

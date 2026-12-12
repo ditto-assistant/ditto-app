@@ -31,12 +31,13 @@ export const RunQuestionReceipt: Component<{
     const output = props.step.output
     if (!form.success || !output || typeof output !== "object") return []
     return form.data.questions.flatMap((q) => {
-      const value = displayValue(
-        q,
-        (output as Record<string, unknown>)[q.name],
-        t
-      )
-      return value ? [{ label: inputLabel(q), value }] : []
+      if (!Object.hasOwn(output, q.name)) return []
+      const raw = (output as Record<string, unknown>)[q.name]
+      const value = displayValue(q, raw, t)
+      if (value) return [{ label: inputLabel(q), value }]
+      if (raw === "" || (Array.isArray(raw) && raw.length === 0))
+        return [{ label: inputLabel(q), value: t(msg("Left blank")) }]
+      return []
     })
   })
   return (

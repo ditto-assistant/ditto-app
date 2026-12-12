@@ -126,6 +126,12 @@ describe("a scheduled question in its authoring conversation", () => {
     const first = render(view)
     expect(await screen.findByText("Morning plan")).toBeVisible()
     expect(await screen.findByText("Finish the budget draft")).toBeVisible()
+    client.setQueryData(
+      ["recipe", "plan", "me"],
+      { id: "plan", userId: "me", kgId: "", name: "Revised morning plan" },
+      { updatedAt: Date.now() + 1 }
+    )
+    expect(await screen.findByText("Revised morning plan")).toBeVisible()
     const yes = screen.getByRole("radio", { name: "Yes" })
     fireEvent.click(yes)
     flush()
@@ -189,6 +195,13 @@ describe("a scheduled question in its authoring conversation", () => {
       1
     )
     expect(screen.getByText("Yes")).toBeVisible()
+    expect(screen.getAllByRole("button", { name: "Open run" })).toHaveLength(1)
+    expect(
+      screen
+        .getByText("Yes")
+        .closest("[data-workflow-run-id]")
+        ?.querySelector("[hidden].flex")
+    ).toBeNull()
     client.setQueryData(key, { ...run, kgId: "other" })
     await waitFor(() => expect(screen.queryByText("Any changes?")).toBeNull())
     expect(screen.queryByText("Yes")).toBeNull()

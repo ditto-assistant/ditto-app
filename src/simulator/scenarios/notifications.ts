@@ -253,7 +253,7 @@ export function persistSocketNotification(
     resourceType: str(fields.resourceType),
     resourceId: str(fields.resourceId),
     actionable: existing?.actionable ?? fields.actionable === true,
-    stepRunId: str(fields.stepRunId) || undefined,
+    stepRunId: str(fields.stepRunId) || existing?.stepRunId,
     agentId: str(fields.agentId),
     kgId: str(fields.kgId) || str(frame.graphID),
     readAt: existing?.readAt ?? "",

@@ -796,6 +796,8 @@ export function installSimulatorFeedbackReview(
           workflowQuestion: {
             recipeId: "review-workflow",
             runId,
+            // Review runs are served by feedbackReviewRequests.questionRun
+            // before the simulator's general recipe routes.
             stepRunId: `${runId}-ask`,
           },
           title: "Project summary needs your answer",

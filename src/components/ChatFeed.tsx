@@ -2686,6 +2686,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         {/* Primary navigation lives in the mobile drawer. Keep the composer
             mounted while returning to the directory so its draft survives. */}
         <footer
+          inert={!showComposer()}
           class={[
             "mobile-command-region",
             { "is-composer-hidden": !showComposer() },
