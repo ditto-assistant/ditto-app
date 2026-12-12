@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
-import { readLanding, rememberLanding } from "@/lib/landingNote"
+import { forgetLanding, readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
@@ -416,6 +416,22 @@ describe("the landing context a website sign-up brings (DITTO-3132)", () => {
     sendLanding.mockResolvedValue({})
     setAgreed(false)
     flush()
+  })
+
+  it("keeps first touch across small backward clock corrections", () => {
+    const now = Date.now()
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+    try {
+      rememberLanding("u1", { utm_campaign: "first" })
+      clock.mockReturnValue(now - 30_000)
+      rememberLanding("u1", { utm_campaign: "second" })
+      expect(readLanding("u1")?.utm_campaign).toBe("first")
+      clock.mockReturnValue(now - 61_000)
+      expect(readLanding("u1")).toBeNull()
+    } finally {
+      clock.mockRestore()
+      forgetLanding("u1")
+    }
   })
 
   it.each(["xad-16k-s2", "xad-16k-s5"])(

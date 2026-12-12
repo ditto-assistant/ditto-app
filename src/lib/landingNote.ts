@@ -53,7 +53,7 @@ export function readLanding(uid: string): Record<string, string> | null {
     const landing = bounded(saved?.landing)
     if (
       typeof saved?.at !== "number" ||
-      saved.at > Date.now() ||
+      saved.at - Date.now() > 60_000 ||
       Date.now() - saved.at > TTL_MS ||
       Object.keys(landing).length === 0
     ) {
