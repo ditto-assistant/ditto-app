@@ -984,17 +984,34 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  // Follow the stored card as it refreshes. A local start fills the gap until
-  // the backend's stamp reaches this copy of the proposal.
-  const storedRunId = () => props.proposal.lastRunId ?? ""
+  // Only ordinary cards carry run stamps in history. For an asynchronous
+  // save the account-scoped ledger owns the receipt, never a replayed pair.
+  const runReceipt = () => {
+    if (!props.proposal.authoringOperationId) return props.proposal
+    if (!user()?.uid || props.recordToChat === false) return
+    const saved = persistedDecision()
+    if (
+      saved?.status === "applied" &&
+      saved.recipeId &&
+      saved.recipeId === savedWorkflow()?.recipeId
+    )
+      return saved
+  }
+  const storedRunId = () => runReceipt()?.lastRunId ?? ""
   const [localRun, setLocalRun] = createSignal<{
     id: string
     previous: string
+    scope: string | undefined
+    recipeId: string
   }>()
   const startedRunId = () => {
     const stored = storedRunId()
     const local = localRun()
-    return local?.previous === stored ? local.id : stored
+    return local?.previous === stored &&
+      local.scope === progressKey() &&
+      local.recipeId === savedWorkflow()?.recipeId
+      ? local.id
+      : stored
   }
   const openSaved = () => {
     const saved = savedWorkflow()
@@ -1005,15 +1022,17 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
+    const scope = progressKey()
+    const previous = storedRunId()
     runNow
       .mutate({
         id: recipeId,
         kgId: workflowKgId(),
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
-        savedCardToolCallId: props.idempotencyKey,
+        savedCardToolCallId: decisionKey(),
       })
       .then((run) => {
-        setLocalRun({ id: run.id, previous: storedRunId() })
+        setLocalRun({ id: run.id, previous, scope, recipeId })
       })
       .catch(() => {})
   }
@@ -1775,7 +1794,7 @@ export const RecipeApprovalCard: Component<{
     return {
       kind: "workflow_card",
       recipeId: saved.recipeId,
-      overlappingRunIds: props.proposal.overlappingRunIds,
+      overlappingRunIds: runReceipt()?.overlappingRunIds,
       automationId: saved.automationId,
       name: spec().name,
       kgId: workflowKgId(),
@@ -2422,7 +2441,14 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div data-recipe-proposal-card>
+    <div
+      data-recipe-proposal-card
+      data-workflow-authoring-key={
+        props.proposal.authoringOperationId && props.recordToChat !== false
+          ? decisionKey()
+          : undefined
+      }
+    >
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard
@@ -2436,8 +2462,8 @@ export const RecipeApprovalCard: Component<{
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
             onUndo={canUndoEdit() ? onUndo : undefined}
-            toolCallId={props.idempotencyKey}
-            lastRunId={props.proposal.lastRunId ?? undefined}
+            toolCallId={decisionKey()}
+            lastRunId={runReceipt()?.lastRunId ?? undefined}
           />
         )}
       </Show>

@@ -526,7 +526,15 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
           savedCardToolCallId,
         })
       ),
-    onSuccess: (_r, vars) => {
+    onSuccess: (run, vars) => {
+      if (
+        run.userId &&
+        vars.savedCardToolCallId?.startsWith("workflow-authoring:")
+      )
+        void queryClient.invalidateQueries({
+          queryKey: ["chat-card-status", run.userId, vars.savedCardToolCallId],
+          exact: true,
+        })
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status", vars.id] })

@@ -850,6 +850,9 @@ export const ChatCardStatusSchema = z.object({
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
 export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
+  // Applied authoring cards keep run receipts outside the immutable pair.
+  lastRunId: z.string().nullish().catch(undefined),
+  overlappingRunIds: z.string().nullish().catch(undefined),
   status: z.enum([
     "pending",
     "applying",

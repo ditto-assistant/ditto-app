@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/solid-query"
 import { notificationScopeUserId } from "@/components/notifications/notificationList"
 import {
   consumeRequestedThreadForScope,
@@ -5,6 +6,34 @@ import {
   type RequestedThread,
   requestThread,
 } from "@/hooks/useHomeScreen"
+
+// A second device can launch a saved card while this transcript stays
+// mounted. Opening the alert must not depend on a focus or reconnect event.
+export async function refreshAuthoringRunsAtPair(
+  client: QueryClient,
+  uid: string,
+  pair: HTMLElement
+) {
+  const keys = new Set(
+    Array.from(
+      pair.querySelectorAll<HTMLElement>("[data-workflow-authoring-key]"),
+      (card) => card.dataset.workflowAuthoringKey
+    )
+  )
+  await Promise.all(
+    Array.from(keys, (key) => {
+      if (!key?.startsWith("workflow-authoring:")) return
+      return client.refetchQueries(
+        {
+          queryKey: ["chat-card-status", uid, key],
+          exact: true,
+          type: "active",
+        },
+        { cancelRefetch: false }
+      )
+    })
+  )
+}
 
 /** Follow the same graph switch and leave guards as other thread links. */
 export function requestWorkflowQuestion(

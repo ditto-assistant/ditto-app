@@ -192,6 +192,7 @@ import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import {
   consumeChatThreadRequest,
   deferQuestionJump,
+  refreshAuthoringRunsAtPair,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
 import { WorkflowQuestionCard } from "@/components/workflows/WorkflowQuestionCard"
@@ -868,6 +869,27 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
+    }
+    if (target.question && targetEl?.matches(".message-pair")) {
+      const active = () =>
+        runId === replyJumpRunId &&
+        feedKey() === scope &&
+        view.isConnected &&
+        transcriptShown()
+      await refreshAuthoringRunsAtPair(
+        queryClient,
+        target.question.uid,
+        targetEl
+      )
+      // The run detail loads after the receipt. Wait briefly for the exact
+      // step, retaining the pair fallback for a resolved or missing step.
+      for (let attempt = 0; attempt < 10 && active(); attempt++) {
+        await (attempt === 0 ? waitForPaintFrame() : waitForBusyHistoryMs(100))
+        if (!active()) return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl?.matches(".message-pair")) break
+      }
+      if (!active()) return
     }
     if (targetEl) {
       highlightReplyTargetElement(targetEl)
