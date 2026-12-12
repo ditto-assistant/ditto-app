@@ -12,15 +12,16 @@ vi.mock("@/lib/fetch", () => ({
 }))
 
 import {
-  agentProjectDeletePath,
-  agentArtifactCreatePath,
   agentArtifactContentPath,
+  agentArtifactCreatePath,
   agentArtifactReadPath,
   AgentArtifactSchema,
+  agentProjectDeletePath,
+  copySpaceFile,
   createAgentArtifact,
-  fetchAgentArtifactContent,
   deleteAgentProject,
   DeleteAgentProjectResponseSchema,
+  fetchAgentArtifactContent,
   listAgentArtifactsPage,
   readAgentArtifactDetail,
   updateAgentArtifactBinary,
@@ -317,4 +318,51 @@ describe("updateAgentArtifactBinary", () => {
       },
     })
   })
+})
+
+it("copies only an identified revision, with both Spaces explicit and the account pinned", async () => {
+  fetchDittoAPIOrThrowMock.mockResolvedValue({ id: "new" })
+  await copySpaceFile(
+    {
+      agentId: "main:space",
+      artifactId: "file",
+      source: "main",
+      destination: "kg-team",
+      revision: 7,
+      path: "team/map.html",
+    },
+    "user"
+  )
+  const [url, , options] = fetchDittoAPIOrThrowMock.mock.calls[0]
+  expect(url()).toBe("/api/v5/agents/main%3Aspace/artifacts/file/copy")
+  expect(options).toEqual({
+    method: "POST",
+    expectedUserID: "user",
+    body: {
+      source: "main",
+      destination: "kg-team",
+      revision: 7,
+      path: "team/map.html",
+    },
+  })
+})
+
+it("refuses missing or invalid source revisions before copying", async () => {
+  fetchDittoAPIOrThrowMock.mockClear()
+  for (const revision of [0, -1, 1.5, NaN]) {
+    await expect(
+      copySpaceFile(
+        {
+          agentId: "main",
+          artifactId: "file",
+          source: "main",
+          destination: "team",
+          revision,
+          path: "notes.md",
+        },
+        "user"
+      )
+    ).rejects.toThrow("Invalid source revision")
+  }
+  expect(fetchDittoAPIOrThrowMock).not.toHaveBeenCalled()
 })

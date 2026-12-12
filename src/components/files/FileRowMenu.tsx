@@ -1,4 +1,6 @@
-import { createSignal, Show } from "solid-js"
+import { canCopyFile, spaceFileLink } from "./spaceFileActions"
+import SpaceFileDialog from "./SpaceFileDialog"
+import { createSignal, lazy, Loading, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
@@ -42,7 +44,7 @@ import { msg, useT } from "@/i18n"
  * file rows. Lives as a sibling of the row button rather than inside it, so
  * the row stays a single tab stop and the menu gets its own.
  *
- * Every action here is read-only or local. Destructive operations stay in the
+ * Space and path changes require confirmation. Deletion stays in the
  * file detail view, where they can confirm properly.
  */
 /**
@@ -79,6 +81,8 @@ export function artifactDetails(artifact: AgentArtifact): ArtifactDetailsData {
   }
 }
 
+const SpaceRecovery = lazy(() => import("./SpaceRecovery"))
+
 export default function FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
@@ -92,6 +96,8 @@ export default function FileRowMenu(props: {
   const fileDownload = useArtifactFileDownload({ entry: "file_row_menu" })
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
+  const [historyId, setHistoryId] = createSignal("")
+  const [action, setAction] = createSignal<"move" | "copy" | null>(null)
   const openDetails = (): void => {
     setDetails(artifactDetails(props.artifact))
     track("files", { action: "details" })
@@ -198,6 +204,66 @@ export default function FileRowMenu(props: {
               </DropdownMenuItem>
             )}
           </Show>
+          <Show
+            when={
+              activeGraph().ready &&
+              (props.artifact.kgId ?? "") === activeGraph().kgID
+            }
+          >
+            <DropdownMenuItem
+              onClick={async () => {
+                const graph = activeGraph()
+                if (
+                  graph.kgID &&
+                  (!graph.alias?.trim() || graph.alias === "main")
+                ) {
+                  toast.error(t(msg("Could not copy the link")))
+                  return
+                }
+                const link = spaceFileLink(graph.alias, props.artifact)
+                if (await copyTextToClipboard(link))
+                  toast.success(
+                    t(msg("Link copied. Existing access is required."))
+                  )
+                else toast.error(t(msg("Could not copy the link")))
+              }}
+            >
+              <BrandIcon name="copy" />
+              <span>{t(msg("Copy file link"))}</span>
+            </DropdownMenuItem>
+            <Show when={canCopyFile(props.artifact)}>
+              <DropdownMenuItem onClick={() => setAction("copy")}>
+                <BrandIcon name="copy" />
+                <span>{t(msg("Make a copy…"))}</span>
+              </DropdownMenuItem>
+            </Show>
+            <Show
+              when={
+                activeGraph().canWrite &&
+                props.artifact.revision > 0 &&
+                !props.artifact.metadata?.projectDir
+              }
+            >
+              <DropdownMenuItem onClick={() => setAction("move")}>
+                <BrandIcon name="folder" />
+                <span>{t(msg("Move to folder…"))}</span>
+              </DropdownMenuItem>
+            </Show>
+          </Show>
+          <Show
+            when={
+              activeGraph().ready &&
+              activeGraph().canWrite &&
+              activeGraph().kgID &&
+              props.artifact.kgId === activeGraph().kgID &&
+              props.artifact.revision > 0
+            }
+          >
+            <DropdownMenuItem onClick={() => setHistoryId(props.artifact.id)}>
+              <BrandIcon name="clock" />
+              <span>{t(msg("Version history"))}</span>
+            </DropdownMenuItem>
+          </Show>
           <DropdownMenuItem onClick={openDetails}>
             <BrandIcon name="info" />
             <span>Details</span>
@@ -222,6 +288,31 @@ export default function FileRowMenu(props: {
       </DropdownMenu>
       {/* Sibling of the menu, not a child: selecting an item closes the
           dropdown, and a dialog mounted inside it unmounts with it. */}
+      <Show
+        when={
+          historyId() &&
+          historyId() === props.artifact.id &&
+          activeGraph().ready &&
+          activeGraph().canWrite &&
+          props.artifact.kgId === activeGraph().kgID
+        }
+      >
+        <Loading>
+          <SpaceRecovery
+            file={props.artifact}
+            onClose={() => setHistoryId("")}
+          />
+        </Loading>
+      </Show>
+      <Show when={action()} keyed>
+        {(mode) => (
+          <SpaceFileDialog
+            file={props.artifact}
+            action={mode}
+            onClose={() => setAction(null)}
+          />
+        )}
+      </Show>
       <ArtifactDetailsDialog
         data={details()}
         onClose={() => setDetails(null)}

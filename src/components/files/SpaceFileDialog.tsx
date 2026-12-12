@@ -1,0 +1,313 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import {
+  type AgentArtifact,
+  copySpaceFile,
+  renameAgentArtifact,
+} from "@/api/agentArtifacts"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
+import { hasErrorStatus } from "@/types/errors"
+import { copyPath, spaceFileLink, validFilePath } from "./spaceFileActions"
+
+export default function SpaceFileDialog(props: {
+  file: AgentArtifact
+  action: "copy" | "move"
+  onClose: () => void
+}) {
+  const t = useT()
+  const { user } = useAuth()
+  const graphs = useAccessibleKnowledgeGraphs()
+  const graph = useActiveGraphState()
+  const client = useQueryClient()
+  // Freeze the file, scope and revision the person saw when opening the dialog.
+  const { id, agentId, revision, title, path, kgId } = props.file
+  const source = graph().kgID
+  const uid = user()?.uid
+  const copying = props.action === "copy"
+  const initial = copying ? copyPath(path) : path
+  const [nextPath, setNextPath] = createSignal(initial)
+  const [destination, setDestination] = createSignal(source)
+  const [error, setError] = createSignal("")
+  const [busy, setBusy] = createSignal(false)
+  const [resultLink, setResultLink] = createSignal("")
+  const [resultName, setResultName] = createSignal("")
+  const [edited, setEdited] = createSignal(false)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+  const choices = createMemo(() =>
+    (queryData(graphs)?.knowledgeGraphs ?? []).filter(
+      (g) =>
+        g.canWrite &&
+        g.canRead &&
+        (g.isMain || (!!g.kgID && !!g.alias?.trim() && g.alias !== "main"))
+    )
+  )
+  const target = () =>
+    choices().find((g) => (g.isMain ? "" : g.kgID) === destination())
+  const current = () =>
+    !disposed &&
+    uid &&
+    user()?.uid === uid &&
+    graph().ready &&
+    graph().kgID === source &&
+    (kgId === undefined || kgId === source) &&
+    props.file.id === id
+  createEffect(
+    () => !!current(),
+    (valid) => {
+      if (!valid) props.onClose()
+    }
+  )
+  const allowed = () =>
+    current() &&
+    !busy() &&
+    !resultLink() &&
+    (copying ? !!target() : graph().canWrite) &&
+    validFilePath(nextPath(), path) &&
+    (destination() !== source || nextPath() !== path)
+
+  const submit = async () => {
+    if (!uid || !allowed()) return
+    const alias = target()?.alias || "main"
+    const name = target()?.isMain ? t(msg("Personal Space")) : alias
+    const dest = destination()
+    const newPath = nextPath()
+    setError("")
+    setBusy(true)
+    try {
+      const saved = copying
+        ? await copySpaceFile(
+            {
+              agentId,
+              artifactId: id,
+              source: source || "main",
+              destination: dest || "main",
+              revision,
+              path: newPath,
+            },
+            uid
+          )
+        : await renameAgentArtifact(
+            {
+              agentId,
+              artifactId: id,
+              kg: source,
+              path: newPath,
+              title,
+              baseRevision: revision,
+            },
+            uid
+          )
+      if (user()?.uid !== uid) return
+      void client.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      if (!copying)
+        void client.invalidateQueries({
+          queryKey: ["agent-artifact", agentId, id],
+        })
+      if (!current()) return
+      if (copying) {
+        setResultName(name)
+        setResultLink(spaceFileLink(alias, saved))
+      } else {
+        toast.success(t(msg("File moved")))
+        props.onClose()
+      }
+    } catch (e) {
+      if (current())
+        setError(
+          hasErrorStatus(e, 409)
+            ? t(
+                msg(
+                  "The file changed or that path is already taken. Refresh the Library or choose a different name."
+                )
+              )
+            : t(
+                msg(
+                  "Could not save this file. Check the path and your Space access, then try again."
+                )
+              )
+        )
+    } finally {
+      if (!disposed) setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={!!current()}
+      onOpenChange={(open) => {
+        if (!open && !busy()) props.onClose()
+      }}
+    >
+      <DialogContent
+        class="max-h-[90dvh] overflow-y-auto max-w-md"
+        data-testid="space-file-dialog"
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {copying ? t(msg("Copy file")) : t(msg("Move to folder"))}
+          </DialogTitle>
+          <DialogDescription class="break-words">
+            {title || path} ·{" "}
+            {t(msg("Revision {{number}}"), { number: revision })}
+          </DialogDescription>
+        </DialogHeader>
+        <Show
+          when={!resultLink()}
+          fallback={
+            <>
+              <p class="text-sm break-words">
+                {t(msg("Saved in {{space}}"), { space: resultName() })}
+              </p>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={async () => {
+                    if (await copyTextToClipboard(resultLink()))
+                      toast.success(t(msg("Link copied")))
+                    else toast.error(t(msg("Could not copy the link")))
+                  }}
+                >
+                  {t(msg("Copy link"))}
+                </Button>
+                <Button
+                  onClick={() =>
+                    window.open(resultLink(), "_blank", "noopener,noreferrer")
+                  }
+                >
+                  {t(msg("Open copy"))}
+                </Button>
+              </DialogFooter>
+            </>
+          }
+        >
+          <form
+            class="grid min-w-0 gap-4"
+            onSubmit={(ev) => {
+              ev.preventDefault()
+              void submit()
+            }}
+          >
+            <Show when={copying}>
+              <label class="grid min-w-0 gap-1.5 text-sm font-medium">
+                {t(msg("Destination Space"))}
+                <select
+                  class="h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 text-base"
+                  disabled={busy() || graphs.isPending}
+                  value={destination()}
+                  onChange={(event) => {
+                    const kg = event.currentTarget.value
+                    setDestination(kg)
+                    if (!edited()) setNextPath(kg === source ? initial : path)
+                  }}
+                >
+                  <Show when={!target()}>
+                    <option disabled value={destination()}>
+                      {graphs.isPending
+                        ? t(msg("Loading Spaces…"))
+                        : t(msg("Choose a writable Space"))}
+                    </option>
+                  </Show>
+                  <For each={choices()}>
+                    {(g) => (
+                      <option
+                        value={g.isMain ? "" : g.kgID}
+                        selected={destination() === (g.isMain ? "" : g.kgID)}
+                      >
+                        {g.isMain ? t(msg("Personal Space")) : g.alias}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+              <Show when={graphs.isError}>
+                <p role="alert">{t(msg("Could not load your Spaces."))}</p>
+              </Show>
+            </Show>
+            <label class="grid min-w-0 gap-1.5 text-sm font-medium">
+              {t(msg("Folder and file name"))}
+              <Input
+                value={nextPath()}
+                disabled={busy()}
+                onInput={(e) => {
+                  setEdited(true)
+                  setNextPath(e.currentTarget.value)
+                  setError("")
+                }}
+                aria-invalid={
+                  validFilePath(nextPath(), path) ? "false" : "true"
+                }
+              />
+            </label>
+            <p class="text-sm text-muted-foreground">
+              {validFilePath(nextPath(), path)
+                ? copying
+                  ? t(
+                      msg(
+                        "Anyone with access to the destination can read this separate copy. The original and its share links stay where they are."
+                      )
+                    )
+                  : t(
+                      msg(
+                        "Use / between folders. This moves the file within the current Space and keeps its links."
+                      )
+                    )
+                : t(
+                    msg(
+                      "Use a relative path, keep the file extension and remove empty or parent folders."
+                    )
+                  )}
+            </p>
+            <Show when={error()}>
+              <p role="alert" class="text-sm text-destructive">
+                {error()}
+              </p>
+            </Show>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                type="button"
+                disabled={busy()}
+                onClick={props.onClose}
+              >
+                {t(msg("Cancel"))}
+              </Button>
+              <Button type="submit" disabled={!allowed()}>
+                {busy()
+                  ? t(msg("Saving…"))
+                  : copying
+                    ? t(msg("Create copy"))
+                    : t(msg("Move file"))}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Show>
+      </DialogContent>
+    </Dialog>
+  )
+}
