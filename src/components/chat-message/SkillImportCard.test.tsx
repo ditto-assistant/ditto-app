@@ -227,6 +227,30 @@ describe("chat skill imports", () => {
     }
   )
 
+  it("replaces a catalog read started just before a stale undo click", async () => {
+    const client = mount()
+    const undo = await screen.findByRole("button", { name: "Undo import" })
+    const earlier = Promise.withResolvers<typeof catalog>()
+    mocks.fetch
+      .mockReturnValueOnce(earlier.promise)
+      .mockResolvedValue({ ...catalog, revision: 8, skills: [other] })
+    const queryKey = ["agentSkills", "main", "", "user-1"]
+    const refresh = client.refetchQueries({ queryKey })
+    fireEvent.click(undo)
+    await waitFor(() => expect(mocks.errors).toHaveBeenCalledTimes(1))
+
+    // Even if the old request completes late, only the new read may win.
+    earlier.resolve(catalog)
+    await refresh
+    await waitFor(() => expect(client.isFetching({ queryKey })).toBe(0))
+    expect(client.getQueryData(queryKey)).toMatchObject({ revision: 8 })
+    expect(await screen.findByText("Skill removed")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull()
+    expect(
+      mocks.fetch.mock.calls.filter((call) => call[2]?.method === "PUT")
+    ).toHaveLength(0)
+  })
+
   it("does not write or notify if Firebase changes before undo starts", async () => {
     const client = mount()
     const undo = await screen.findByRole("button", { name: "Undo import" })

@@ -232,7 +232,8 @@ const SavedSkill: Component<{
     },
     onError: (error) => {
       if (!stillInScope()) return
-      void catalog.refetch({ cancelRefetch: false })
+      // A read started before this conflict may still return the old revision.
+      void catalog.refetch()
       notifyError(error, t, {
         operation:
           error instanceof StaleSkillImportError
