@@ -217,8 +217,9 @@ export default function HistoryImportCard(props: HistoryImportProps) {
                     {id() === "chatgpt"
                       ? t(
                           msg(
-                            "Request a data export from ChatGPT’s Data Controls. Choose the ZIP from your email, up to 200 MB."
-                          )
+                            "Request a data export from ChatGPT’s Data Controls. Choose the ZIP from your email, up to {{limit}}."
+                          ),
+                          { limit: card.uploadLimit }
                         )
                       : VENDOR_DETAILS[id()].instructions}
                   </p>

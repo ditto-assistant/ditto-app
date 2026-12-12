@@ -11,6 +11,7 @@ import {
   uploadPassportImport,
 } from "@/api/passport"
 import { fileMatchesAccept } from "@/components/modals/Settings/passport/accept"
+import { formatBytes } from "@/components/modals/Settings/passport/formatters"
 import {
   isVendorEnabled,
   orderVendors,
@@ -285,6 +286,19 @@ export function useHistoryImport(props: HistoryImportProps) {
     setMessage("")
   }
 
+  const uploadLimit = formatBytes(MAX_PASSPORT_UPLOAD_BYTES)
+
+  function withinUploadLimit(payload: File) {
+    if (payload.size <= MAX_PASSPORT_UPLOAD_BYTES) return true
+    setMessage(
+      t(msg("Choose a smaller export. The upload limit is {{limit}}."), {
+        limit: uploadLimit,
+      })
+    )
+    setPhase("pick")
+    return false
+  }
+
   async function chooseFolder(files: File[]) {
     const provider = vendor()
     if (!current() || stage !== "pick" || !provider || !available(provider))
@@ -302,7 +316,11 @@ export function useHistoryImport(props: HistoryImportProps) {
       notes.reduce((sum, note) => sum + note.size, 0) >
       MAX_PASSPORT_UPLOAD_BYTES
     ) {
-      setMessage(t(msg("Choose a smaller folder. The upload limit is 200 MB.")))
+      setMessage(
+        t(msg("Choose a smaller folder. The upload limit is {{limit}}."), {
+          limit: uploadLimit,
+        })
+      )
       return
     }
 
@@ -366,11 +384,7 @@ export function useHistoryImport(props: HistoryImportProps) {
     let payload = text
       ? new File([text], "paste.json", { type: "application/json" })
       : file()
-    if (!payload) return
-    if (payload.size > MAX_PASSPORT_UPLOAD_BYTES) {
-      setMessage(t(msg("Choose a smaller export. The upload limit is 200 MB.")))
-      return
-    }
+    if (!payload || !withinUploadLimit(payload)) return
     if (text) {
       try {
         JSON.parse(text)
@@ -385,14 +399,7 @@ export function useHistoryImport(props: HistoryImportProps) {
     const request = { user: actor, signal }
     try {
       payload = await prepareHistoryImportFile(payload, provider)
-      if (!valid(signal)) return
-      if (payload.size > MAX_PASSPORT_UPLOAD_BYTES) {
-        setMessage(
-          t(msg("Choose a smaller export. The upload limit is 200 MB."))
-        )
-        setPhase("pick")
-        return
-      }
+      if (!valid(signal) || !withinUploadLimit(payload)) return
       if (
         !payload.size ||
         !fileMatchesAccept(payload, VENDOR_DETAILS[provider].accept)
@@ -455,6 +462,7 @@ export function useHistoryImport(props: HistoryImportProps) {
         if (!valid(signal)) return
         if (unlocked.err) return failed(unlocked.err, "pick")
         payload = unlocked.ok
+        if (!withinUploadLimit(payload)) return
       }
       rememberHistoryImport(scope, {})
       track("passport", {
@@ -598,6 +606,7 @@ export function useHistoryImport(props: HistoryImportProps) {
     file,
     chooseFile,
     chooseFolder,
+    uploadLimit,
     packing,
     paste,
     choosePaste,

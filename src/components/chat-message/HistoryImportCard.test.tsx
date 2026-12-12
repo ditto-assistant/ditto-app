@@ -9,6 +9,8 @@ import {
 import { strToU8, unzipSync, zipSync } from "fflate"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { MAX_PASSPORT_UPLOAD_BYTES } from "@/api/passport"
+import { formatBytes } from "@/components/modals/Settings/passport/formatters"
 import type { ActiveGraphState } from "@/hooks/useActiveGraph"
 import type { FetchDittoAPIOptions } from "@/lib/fetchDittoAPI"
 import { DittoHTTPError } from "@/types/errors"
@@ -18,6 +20,7 @@ import { hasHistoryImport, rememberHistoryImport } from "./historyImportSession"
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
+  unlock: vi.fn(),
   accepted: true,
   ensure: vi.fn(),
   track: vi.fn(),
@@ -48,6 +51,10 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
     ensureAIDataConsent: mocks.ensure,
   }),
 }))
+vi.mock("@/api/passport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/passport")>()),
+  unlockPassport: mocks.unlock,
+}))
 vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/fetchDittoAPI")>()),
   fetchDittoAPI: mocks.request,
@@ -65,6 +72,7 @@ const sources = {
     { id: "chatgpt", label: "ChatGPT" },
     { id: "paste", label: "Paste" },
     { id: "claude", label: "Claude" },
+    { id: "ditto", label: "Ditto" },
   ],
 }
 const preview = {
@@ -269,7 +277,9 @@ describe("private history import", () => {
     fireEvent.change(source, { target: { value: "claude" } })
     const picker = await screen.findByLabelText("Choose folder")
     const huge = new File(["x"], "large.jsonl")
-    Object.defineProperty(huge, "size", { value: 200 * 1024 * 1024 + 1 })
+    Object.defineProperty(huge, "size", {
+      value: MAX_PASSPORT_UPLOAD_BYTES + 1,
+    })
     const read = vi.spyOn(huge, "arrayBuffer")
     fireEvent.change(picker, { target: { files: [huge] } })
     await screen.findByText(/Choose a smaller folder/)
@@ -298,12 +308,47 @@ describe("private history import", () => {
 
   it("stops before reading a file above the Passport limit", async () => {
     const file = archive()
-    Object.defineProperty(file, "size", { value: 200 * 1024 * 1024 + 1 })
+    Object.defineProperty(file, "size", {
+      value: MAX_PASSPORT_UPLOAD_BYTES + 1,
+    })
     const read = vi.spyOn(file, "slice")
     mount({ initialFile: file, autoPreview: true })
-    await screen.findByText(/upload limit is 200 MB/)
+    const limit = formatBytes(MAX_PASSPORT_UPLOAD_BYTES)
+    expect((await screen.findByRole("alert")).textContent).toContain(limit)
+    expect(screen.getByText(/Request a data export/).textContent).toContain(
+      limit
+    )
     expect(read).not.toHaveBeenCalled()
     expect(requests()).toHaveLength(1)
+  })
+
+  it("waits for AI consent before unlocking and rejects an oversized unlocked passport before upload", async () => {
+    const file = new File(
+      [zipSync({ "encrypted-passport.json": strToU8("{}") }).slice()],
+      "passport.zip"
+    )
+    const unlocked = archive()
+    Object.defineProperty(unlocked, "size", {
+      value: MAX_PASSPORT_UPLOAD_BYTES + 1,
+    })
+    mocks.accepted = false
+    mocks.ensure.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    mocks.unlock.mockResolvedValueOnce({ ok: unlocked })
+    mount({ initialFile: file, initialVendor: "ditto" })
+    fireEvent.input(await screen.findByLabelText(/Vault password/), {
+      target: { value: "synthetic" },
+    })
+    await click("Preview import")
+    await screen.findByText(/Allow AI processing/)
+    expect(mocks.unlock).not.toHaveBeenCalled()
+    expect(requests()).toEqual(["/api/v5/passport/vendors"])
+    await click("Preview import")
+    const error = await screen.findByText(/Choose a smaller export/)
+    expect(error.textContent).toContain(formatBytes(MAX_PASSPORT_UPLOAD_BYTES))
+    expect(mocks.unlock).toHaveBeenCalledOnce()
+    expect(requests()).toEqual(["/api/v5/passport/vendors"])
+    expect(hasHistoryImport(scope)).toBe(false)
+    expect(mocks.track).not.toHaveBeenCalled()
   })
 
   it("never submits a source the backend has not enabled", async () => {
