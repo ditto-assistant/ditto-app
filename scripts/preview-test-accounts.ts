@@ -1007,6 +1007,7 @@ export interface ProvisionOutcome {
   planTier: PlanTier
   status: "ready" | "failed" | "unsupported"
   balance?: number
+  memoriesUnavailable?: boolean
   memoriesInserted?: number
   memoriesSkipped?: number
   /** Backroom role the preview backend confirmed for this account, if any. */
@@ -1081,6 +1082,8 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
       ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
         confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
     (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
+    (outcome.memoriesUnavailable === undefined ||
+      typeof outcome.memoriesUnavailable === "boolean") &&
     (outcome.memoriesInserted === undefined ||
       nonnegativeInteger(outcome.memoriesInserted)) &&
     (outcome.memoriesSkipped === undefined ||
@@ -1164,6 +1167,7 @@ export function reusablePreviewOutcomes(
         const account = accounts.get(outcome.handle)
         return (
           !account?.scenario &&
+          !outcome.memoriesUnavailable &&
           outcome.status === "ready" &&
           account !== undefined &&
           outcome.email === account.email &&
@@ -1362,8 +1366,9 @@ export function renderComment(input: CommentInput): string {
   const flags = input.outcomes.some((o) => o.features?.length)
   const apps = input.outcomes.some((o) => o.connections?.length)
   const rows = input.outcomes.map((o) => {
-    const memories =
-      o.memoriesInserted === undefined && o.memoriesSkipped === undefined
+    const memories = o.memoriesUnavailable
+      ? "not seeded (pricing unavailable)"
+      : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
         ? "none"
         : (o.memoriesInserted ?? 0) +
           " new / " +
