@@ -406,6 +406,15 @@ function toSimulatorPRDetail(pr: SimulatorPersonalPR) {
   }
 }
 
+function simulatorPRThreadId(
+  owner: string,
+  repo: string,
+  num: number,
+  isNew = false
+): string {
+  return `sim-pr-${owner.length}-${owner}-${repo}-${num}${isNew ? "-new" : ""}`
+}
+
 function parseSimulatorPRNumber(raw: string): number | null {
   if (!/^[1-9]\d*$/.test(raw)) return null
   const num = Number.parseInt(raw, 10)
@@ -534,7 +543,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       const matched = findSimulatorPR(params.owner, params.repo, prNum)
       const pr: SimulatorPersonalPR = matched ?? {
         id: prNum,
-        threadId: `sim-pr-${params.owner}-${params.repo}-${params.number}`,
+        threadId: simulatorPRThreadId(params.owner, params.repo, prNum),
         owner: params.owner,
         repo: params.repo,
         number: prNum,
@@ -571,7 +580,12 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       const prNum = parseSimulatorPRNumber(params.number)
       if (prNum === null) return failure(400, "Invalid pull request number")
       const matched = findSimulatorPR(params.owner, params.repo, prNum)
-      const threadId = `sim-pr-${params.owner}-${params.repo}-${params.number}-new`
+      const threadId = simulatorPRThreadId(
+        params.owner,
+        params.repo,
+        prNum,
+        true
+      )
       const pr: SimulatorPersonalPR = matched
         ? { ...matched, threadId }
         : {

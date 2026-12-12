@@ -23,6 +23,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import {
   activePersonalPRThreadId,
+  forgetPersonalPRThread,
   rememberPersonalPRThread,
   setActivePersonalPRThreadId,
 } from "@/lib/codeThreads"
@@ -179,6 +180,7 @@ export function CodePRSidebarSection(props: {
       props.onNavigate?.()
     } catch (err) {
       if (err instanceof GitHubPRConversationDeletedError) {
+        if (typeof pr.id === "string") forgetPersonalPRThread(uid, pr.id)
         toast.error(
           t(
             msg(

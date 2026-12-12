@@ -61,7 +61,7 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
   const graph = useActiveGraphState()
   const threads = useThreads()
   const oauth = useGitHubOAuth()
-  const { connection, query, detail, summary, refetch } =
+  const { githubStatusResolved, connection, query, detail, summary, refetch } =
     usePersonalPRConversation(() => props.threadId)
   const [archiving, setArchiving] = createSignal(false)
 
@@ -344,7 +344,11 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
             </Show>
           </p>
         </Show>
-        <Show when={!connection() && graph().status === "main"}>
+        <Show
+          when={
+            githubStatusResolved() && !connection() && graph().status === "main"
+          }
+        >
           <div class="personal-pr-bar-notice is-warning" role="alert">
             <span>
               <T>

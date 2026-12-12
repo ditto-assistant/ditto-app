@@ -45,21 +45,24 @@ import {
 } from "./usePersonalPRConversation"
 import type { JSX } from "@solidjs/web"
 
-function formatRelativeAge(iso?: string): string {
+function formatRelativeAge(
+  iso: string | undefined,
+  t: ReturnType<typeof useT>
+): string {
   if (!iso) return ""
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return ""
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000))
-  if (diffSec < 60) return "just now"
+  if (diffSec < 60) return t(msg("just now"))
   const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}m ago`
+  if (diffMin < 60) return t(msg("{{count}}m ago"), { count: diffMin })
   const diffHr = Math.floor(diffMin / 60)
-  if (diffHr < 24) return `${diffHr}h ago`
+  if (diffHr < 24) return t(msg("{{count}}h ago"), { count: diffHr })
   const diffDay = Math.floor(diffHr / 24)
-  if (diffDay < 30) return `${diffDay}d ago`
+  if (diffDay < 30) return t(msg("{{count}}d ago"), { count: diffDay })
   const diffMo = Math.floor(diffDay / 30)
-  if (diffMo < 12) return `${diffMo}mo ago`
-  return `${Math.floor(diffMo / 12)}y ago`
+  if (diffMo < 12) return t(msg("{{count}}mo ago"), { count: diffMo })
+  return t(msg("{{count}}y ago"), { count: Math.floor(diffMo / 12) })
 }
 
 function PRRowStateIcon(props: { state: PersonalPRVisualState }) {
@@ -106,7 +109,7 @@ function PRListItem(props: {
   const visualState = () => resolvePersonalPRVisualState(props.pr)
   const hasDiff = () =>
     (props.pr.additions ?? 0) > 0 || (props.pr.deletions ?? 0) > 0
-  const updatedAge = () => formatRelativeAge(props.pr.updatedAt)
+  const updatedAge = () => formatRelativeAge(props.pr.updatedAt, t)
   const labels = () => (props.pr.labels ?? []).slice(0, 3)
   const isOpeningThis = () => props.opening === props.pr.id
   const safeUrl = () =>

@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   getPersonalPRConversation,
+  GitHubPRConversationDeletedError,
   type PersonalPRConversationDetail,
 } from "@/api/github"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useGitHubStatus } from "@/hooks/useGitHub"
 import {
+  forgetPersonalPRThread,
   personalPRThreadSummary,
   rememberPersonalPRThread,
 } from "@/lib/codeThreads"
@@ -31,11 +33,18 @@ export function usePersonalPRConversation(threadId: Accessor<string>) {
   const graph = useActiveGraphState()
   const status = useGitHubStatus()
 
+  const githubStatusResolved = createMemo(() => {
+    void user()?.uid
+    void accountScopedStateVersion()
+    void status.dataUpdatedAt
+    return status.status === "success" && !status.isPlaceholderData
+  })
+
   const connection = createMemo(() => {
     void user()?.uid
     void accountScopedStateVersion()
     void status.dataUpdatedAt
-    if (status.status !== "success" || status.isPlaceholderData) return null
+    if (!githubStatusResolved()) return null
     const data = untrackedQueryData(status)
     return data?.connected && !data.reauthorizationRequired
       ? (data.connection ?? null)
@@ -72,6 +81,7 @@ export function usePersonalPRConversation(threadId: Accessor<string>) {
   })
 
   const detail = createMemo<PersonalPRConversationDetail | undefined>(() => {
+    if (graph().status !== "main") return undefined
     const uid = user()?.uid
     const version = accountScopedStateVersion()
     const connectionId = connection()?.id
@@ -92,6 +102,21 @@ export function usePersonalPRConversation(threadId: Accessor<string>) {
     }
     return cached.data
   })
+
+  // Evict stale cached PR framing when the server reports the conversation deleted (410).
+  createEffect(
+    () => ({
+      uid: user()?.uid ?? "",
+      tid: threadId(),
+      deleted:
+        graph().status === "main" &&
+        query.isError &&
+        query.error instanceof GitHubPRConversationDeletedError,
+    }),
+    ({ uid, tid, deleted }) => {
+      if (deleted && uid && tid) forgetPersonalPRThread(uid, tid)
+    }
+  )
 
   // Keep the lightweight sessionStorage summary synced with the live GitHub
   // response so switching back to the thread or reloading paints immediately.
@@ -129,10 +154,13 @@ export function usePersonalPRConversation(threadId: Accessor<string>) {
   )
 
   const summary = createMemo(() =>
-    personalPRThreadSummary(user()?.uid, threadId())
+    graph().status === "main"
+      ? personalPRThreadSummary(user()?.uid, threadId())
+      : null
   )
 
   return {
+    githubStatusResolved,
     connection,
     query,
     detail,

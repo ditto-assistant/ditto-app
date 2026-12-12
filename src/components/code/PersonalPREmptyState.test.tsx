@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/github", () => ({
+  GitHubPRConversationDeletedError: class GitHubPRConversationDeletedError extends Error {},
   getPersonalPRConversation: (...args: unknown[]) =>
     mocks.getConversation(...args),
 }))
