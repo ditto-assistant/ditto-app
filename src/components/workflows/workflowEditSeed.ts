@@ -89,7 +89,9 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
     maxIterations: e.maxIterations,
   })),
   inputSchema: r.inputSchema,
-  ...(r.owner ? { owner: r.owner } : {}),
+  ...(r.owner?.agentId
+    ? { ownerAgentId: r.owner.agentId, owner: r.owner }
+    : {}),
   ...(r.outputRouting ? { outputRouting: r.outputRouting } : {}),
 })
 
@@ -194,10 +196,18 @@ export function workflowEditSeed(
 ): WorkflowEditSeed {
   const recipe = snapshot(rawRecipe)
   const automation = rawAutomation ? snapshot(rawAutomation) : undefined
+  const effectiveOwner: WorkflowOwner | undefined =
+    recipe.owner ??
+    (recipe.author?.kind === "agent" && recipe.author.agentId?.trim()
+      ? {
+          agentId: recipe.author.agentId.trim(),
+          agentUserId: recipe.author.agentUserId ?? "",
+        }
+      : undefined)
   const base = {
     name: automation?.name || recipe.name,
     runsInChat: recipe.runsInChat === true,
-    owner: recipe.owner ?? undefined,
+    owner: effectiveOwner,
     outputRouting: recipe.outputRouting ?? undefined,
     schedule: automation
       ? automationSchedule(automation)

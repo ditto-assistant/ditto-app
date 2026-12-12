@@ -40,6 +40,8 @@ import {
   type WorkflowOwner,
   type WorkflowPlan,
   WorkflowPlanSchema,
+  writeSpecOwner,
+  writeSpecOwnerAgentId,
 } from "@/api/recipes"
 import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 import {
@@ -53,6 +55,7 @@ import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
 import {
   isWorkflowRoutingValid,
+  normalizeWorkflowRouting,
   WorkflowOwnershipFields,
 } from "@/components/workflows/WorkflowOwnershipFields"
 import {
@@ -1039,6 +1042,15 @@ export const RecipeApprovalCard: Component<{
     )
     return {
       ...live.spec,
+      ...(props.proposal.spec.ownerAgentId
+        ? { ownerAgentId: props.proposal.spec.ownerAgentId }
+        : {}),
+      ...(props.proposal.spec.owner
+        ? { owner: props.proposal.spec.owner }
+        : {}),
+      ...(props.proposal.spec.outputRouting
+        ? { outputRouting: props.proposal.spec.outputRouting }
+        : {}),
       inputSchema: (live.spec.inputSchema ?? []).map((p) =>
         given.get(p.name) !== undefined
           ? { ...p, default: given.get(p.name) }
@@ -1213,6 +1225,11 @@ export const RecipeApprovalCard: Component<{
   const [routingOverride, setRoutingOverride] = createSignal<
     WorkflowOutputRouting | undefined
   >(undefined)
+  const displayedOwner = (): WorkflowOwner =>
+    ownerOverride() ??
+    writeSpecOwner(spec()) ?? { agentId: "main", agentUserId: "" }
+  const displayedRouting = (): WorkflowOutputRouting =>
+    normalizeWorkflowRouting(routingOverride() ?? spec().outputRouting)
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -1294,15 +1311,36 @@ export const RecipeApprovalCard: Component<{
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
     const allowCardOverrides = !drafted.runsInChat
+    const explicitOwner = allowCardOverrides
+      ? (writeSpecOwner(edited) ?? ownerOverride() ?? writeSpecOwner(spec()))
+      : undefined
+    // On create proposals, always send the exact owner and output destination
+    // displayed on the card so the saved workflow matches what the user sees.
+    // On legacy update proposals lacking an owner/routing in the spec and with
+    // no override, omit them so an unrelated edit preserves existing settings.
     const chosenOwner = allowCardOverrides
-      ? (edited?.owner ?? ownerOverride())
+      ? (explicitOwner ?? (isUpdate() ? undefined : displayedOwner()))
       : undefined
+    const chosenOwnerAgentId = allowCardOverrides
+      ? chosenOwner?.agentId?.trim() || ""
+      : writeSpecOwnerAgentId(drafted)
     const chosenRouting = allowCardOverrides
-      ? (edited?.outputRouting ?? routingOverride())
+      ? (edited?.outputRouting ??
+        routingOverride() ??
+        (spec().outputRouting
+          ? normalizeWorkflowRouting(spec().outputRouting)
+          : isUpdate()
+            ? undefined
+            : displayedRouting()))
       : undefined
+    const {
+      owner: _legacyOwner,
+      ownerAgentId: _draftOwnerAgentId,
+      ...restDrafted
+    } = drafted
     const withRouting: RecipeWriteSpec = {
-      ...drafted,
-      ...(chosenOwner ? { owner: chosenOwner } : {}),
+      ...restDrafted,
+      ...(chosenOwnerAgentId ? { ownerAgentId: chosenOwnerAgentId } : {}),
       ...(chosenRouting ? { outputRouting: chosenRouting } : {}),
     }
     const base = plan ? { ...withRouting, plan } : withRouting
@@ -2156,10 +2194,8 @@ export const RecipeApprovalCard: Component<{
             >
               <WorkflowOwnershipFields
                 compact
-                owner={ownerOverride() ?? spec().owner ?? undefined}
-                outputRouting={
-                  routingOverride() ?? spec().outputRouting ?? undefined
-                }
+                owner={displayedOwner()}
+                outputRouting={displayedRouting()}
                 onChangeOwner={setOwnerOverride}
                 onChangeRouting={setRoutingOverride}
                 disabled={

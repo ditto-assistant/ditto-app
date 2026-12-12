@@ -169,4 +169,22 @@ describe("WorkflowOwnershipFields", () => {
       agentUserId: "",
     })
   })
+
+  it("normalizes space main agent IDs to the Main Agent option without adding a duplicate raw entry", () => {
+    render(() => (
+      <WorkflowOwnershipFields
+        owner={{ agentId: "main:app_team_u1", agentUserId: "u1" }}
+        outputRouting={normalizeWorkflowRouting(undefined)}
+        onChangeOwner={vi.fn()}
+        onChangeRouting={vi.fn()}
+      />
+    ))
+
+    const ownerSelect = screen.getByTestId(
+      "workflow-owner-select"
+    ) as HTMLSelectElement
+    expect(ownerSelect.value).toBe("main")
+    const values = [...ownerSelect.options].map((o) => o.value)
+    expect(values).toEqual(["main", "agent-triage"])
+  })
 })
