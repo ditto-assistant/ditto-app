@@ -1,3 +1,4 @@
+import { simulatorGenUIForPrompt } from "@/simulator/streams/promptFixtures"
 import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
@@ -512,6 +513,26 @@ describe("GenerativeCardRuntime", () => {
 
   // A compact card lives fully interactive inside the bubble — the user sees
   // the card (and later, their answer) in the transcript itself.
+  it("keeps a multi-question form inline without opening the drawer", () => {
+    const form = simulatorGenUIForPrompt("gen ui form")
+    expect(genUICardSize(form)).toBe("inline")
+    expect(genUICardSize(form, "deck")).toBe("huge")
+    const inputs = form?.inputs as unknown[]
+    expect(
+      genUICardSize({ ...longGenUICard(), inputs: inputs.slice(0, 1) })
+    ).toBe("long")
+    render(() =>
+      renderGenerativeCard(form, {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    expect(
+      document.querySelectorAll(".gen-ui-inline .gen-ui-field")
+    ).toHaveLength(1)
+    expect(screen.getByText("Step 1 of 8")).toBeInTheDocument()
+  })
+
   it("renders a compact card fully inside the chat bubble", () => {
     const match = matchGenerativeCard(genUICard("inline"))
     expect(canOwnAttentionDeckSlot(match!)).toBe(true)

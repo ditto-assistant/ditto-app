@@ -17,6 +17,7 @@ import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
 import { ChevronRight } from "@/components/shell/AppIcons"
+import { removeNotification } from "@/components/notifications/notificationList"
 import { reviveGenUICard } from "@/components/shell/genUIDeckIndex"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
@@ -173,7 +174,15 @@ const CARD_ADAPTERS = [
       value={value}
       showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
-      onSubmitted={context.onResponseSubmitted}
+      pageQuestions={
+        context.placement === "chat" || context.placement === "deck"
+      }
+      onSubmitted={(result) => {
+        context.onResponseSubmitted?.(result)
+        if (context.placement === "chat" && value.uiId) {
+          removeNotification(`genui:${value.uiId}`)
+        }
+      }}
       onItemActivate={context.onItemActivate}
     />
   )),
@@ -652,10 +661,21 @@ export function latestGenerativeCardResult(
  */
 export type GenUICardSize = "inline" | "long" | "huge"
 
-export function genUICardSize(record: unknown): GenUICardSize {
+export function genUICardSize(
+  record: unknown,
+  placement: "chat" | "deck" = "chat"
+): GenUICardSize {
   const parsed = GenUICardTransportSchema.safeParse(record)
   if (!parsed.success) return "inline"
   const card = parsed.data
+  // Chat renders one question at a time, even for long questionnaires.
+  if (
+    placement === "chat" &&
+    card.inputs.length > 1 &&
+    !card.billingControl &&
+    !card.settingControl
+  )
+    return "inline"
   const items = card.sections.reduce(
     (count, section) => count + ("items" in section ? section.items.length : 0),
     0
