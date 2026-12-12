@@ -184,12 +184,17 @@ jobs:
           set -euo pipefail
           tag_sha=$(git rev-list -n 1 "refs/tags/v$VERSION" 2>/dev/null || true)
           [ "$tag_sha" = "$GITHUB_SHA" ] || exit 0
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" |
-            jq -e --arg tag "v$VERSION" '.tag_name == $tag and .draft == false and .prerelease == false'; then
-            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Could not verify the published app release v$VERSION. Skipping Chrome packaging."
+          err="$RUNNER_TEMP/chrome-release-api-error"
+          if ! release_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "::warning::No published GitHub Release for v$VERSION. Skipping Chrome packaging."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
           fi
+          [ "$release_tag" = "v$VERSION" ] || { echo "No published stable release for v$VERSION."; exit 0; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   desktop_release:
     # GITHUB_TOKEN-created tags do not trigger another workflow. Dispatch only
