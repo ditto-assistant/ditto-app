@@ -667,6 +667,24 @@ export async function signInWithIsolatedBrowser(
     const pollOnce = async (): Promise<boolean> => {
       if (settled) return true
       try {
+        // A login can finish in the same poll that loses its last page.
+        // A disposed private context can also reject the final read. Still
+        // check for a closed window then, without consulting the default jar.
+        const cookieResult = await cdp
+          .call<{
+            cookies?: readonly BrowserCookie[]
+          }>("Storage.getCookies", browserContextId ? { browserContextId } : {})
+          .catch(() => undefined)
+        if (settled) return true
+        if (cookieResult) {
+          const selectCookies =
+            options.selectCookies ?? selectGoogleMessagesCookies
+          const selection = selectCookies(cookieResult?.cookies ?? [])
+          if (selection.ready) {
+            finish({ ok: true, cookies: { ...selection.cookies } })
+            return true
+          }
+        }
         const targetResult = await cdp.call<{
           targetInfos?: readonly { type?: string; browserContextId?: string }[]
         }>("Target.getTargets")
@@ -690,18 +708,6 @@ export async function signInWithIsolatedBrowser(
             finishOutcome({ status: "launch-failed" })
             return true
           }
-        }
-        if (browserContextId && pageCount === 0) return false
-        const cookieResult = await cdp.call<{
-          cookies?: readonly BrowserCookie[]
-        }>("Storage.getCookies", browserContextId ? { browserContextId } : {})
-        if (settled) return true
-        const selectCookies =
-          options.selectCookies ?? selectGoogleMessagesCookies
-        const selection = selectCookies(cookieResult?.cookies ?? [])
-        if (selection.ready) {
-          finish({ ok: true, cookies: { ...selection.cookies } })
-          return true
         }
       } catch {
         // Transient CDP error while closing or navigating; exit/close handlers

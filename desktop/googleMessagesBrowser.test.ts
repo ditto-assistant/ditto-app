@@ -244,6 +244,7 @@ describe("signInWithIsolatedBrowser", () => {
       let child!: FakeChildProcess
       let ws!: FakeCdpWebSocket
       let pollCount = 0
+      let targetCount = 0
 
       const outcome = await signInWithIsolatedBrowser({
         privateWindow,
@@ -295,7 +296,11 @@ describe("signInWithIsolatedBrowser", () => {
             }
             if (method === "Target.getTargets") {
               return {
-                targetInfos: [{ type: "page", browserContextId: "login" }],
+                // The last window disappears as the second cookie read becomes ready.
+                targetInfos:
+                  ++targetCount === 1
+                    ? [{ type: "page", browserContextId: "login" }]
+                    : [],
               }
             }
             if (method === "Browser.close") {
@@ -374,7 +379,11 @@ describe("signInWithIsolatedBrowser", () => {
           new FakeCdpWebSocket((method) => {
             if (method === "Target.createBrowserContext")
               return { browserContextId: "login" }
-            if (method === "Storage.getCookies") return { cookies: [] }
+            if (method === "Storage.getCookies") {
+              if (privateWindow && targetPolls > 0)
+                throw new Error("Context disposed")
+              return { cookies: [] }
+            }
             if (method === "Target.getTargets") {
               targetPolls += 1
               return {
