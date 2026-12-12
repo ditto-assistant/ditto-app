@@ -7,6 +7,8 @@ import {
 
 describe("YouTube subtitle attachments", () => {
   it.each([
+    ["captions", "text/vtt", "text/vtt"],
+    ["captions", "application/x-subrip", "application/x-subrip"],
     ["talk.SRT", "", "application/x-subrip"],
     ["talk.vtt", "text/plain", "text/vtt"],
     ["talk.srt", "application/octet-stream", "application/x-subrip"],
@@ -26,7 +28,8 @@ describe("YouTube subtitle attachments", () => {
           },
           vi.fn()
         )
-      expect(route(false).unsupported).toEqual([file])
+      expect(route(false).subtitlesDisabledCount).toBe(1)
+      expect(route(false).unsupported).toEqual([])
       expect(route(true, false).unsupportedDocumentCount).toBe(1)
       expect(route(true).documents).toEqual([file])
       expect(getEffectiveFileType(file)).toBe(expected)

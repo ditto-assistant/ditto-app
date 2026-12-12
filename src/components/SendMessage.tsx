@@ -8918,6 +8918,9 @@ export default function SendMessage(props: SendMessageProps) {
         )
       }
     }
+    if (routing.subtitlesDisabledCount > 0) {
+      toast.error(t(msg("Subtitle uploads are disabled for this account.")))
+    }
     if (routing.docxDisabledCount > 0) {
       toast.error(
         t(msg("Word document support is not enabled for this account yet."))

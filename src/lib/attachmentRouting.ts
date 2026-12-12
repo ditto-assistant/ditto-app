@@ -39,6 +39,10 @@ export type UploadedDocumentContentType =
   | typeof DOCX_CONTENT_TYPE
 
 function subtitleType(file: File) {
+  const mime = file.type.split(";")[0]?.trim().toLowerCase()
+  if (mime === "text/vtt") return "text/vtt"
+  if (mime === "text/srt" || mime === "application/x-subrip")
+    return "application/x-subrip"
   if (/\.srt$/i.test(file.name)) return "application/x-subrip"
   if (/\.vtt$/i.test(file.name)) return "text/vtt"
   return null
@@ -93,6 +97,7 @@ export type AttachmentRouting = {
   unsupportedAudioCount: number
   /** .docx files rejected because the docx flag is off for this account. */
   docxDisabledCount: number
+  subtitlesDisabledCount: number
 }
 
 export type AttachmentRoutingCapabilities = {
@@ -134,6 +139,7 @@ export function routeAttachmentFiles(
     unsupportedDocumentCount: 0,
     unsupportedAudioCount: 0,
     docxDisabledCount: 0,
+    subtitlesDisabledCount: 0,
   }
 
   for (const file of files) {
@@ -146,7 +152,7 @@ export function routeAttachmentFiles(
     }
 
     if (subtitleType(file)) {
-      if (!capabilities.subtitlesEnabled) routing.unsupported.push(file)
+      if (!capabilities.subtitlesEnabled) routing.subtitlesDisabledCount += 1
       else if (!capabilities.supportsFileInput)
         routing.unsupportedDocumentCount += 1
       else routing.documents.push(file)
