@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -6,12 +6,62 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { conversationContext } from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
+import {
+  sourceLabel,
+  fileGroup,
+  sourceGroup,
+  groupCounts,
+} from "./conversationLibrary"
 import "./ConversationContext.css"
 
-export default function ConversationContext() {
+export default function ConversationContext(props: { threadId?: string } = {}) {
   const history = useConversationHistory()
   const viewer = useArtifactViewer()
   const context = createMemo(() => conversationContext(history.messages()))
+  const t = useT()
+  const [selection, setSelection] = createSignal<"files" | "links">()
+  const [filter, setFilter] = createSignal("")
+  const [limit, setLimit] = createSignal(4)
+  const links = () =>
+    (selection() ?? (context().files.length ? "files" : "links")) === "links"
+  createEffect(
+    () => props.threadId,
+    () => {
+      setSelection(undefined)
+      setFilter("")
+      setLimit(4)
+    }
+  )
+  const labels = {
+    images: () => t(msg("Images")),
+    pages: () => t(msg("Web pages")),
+    documents: () => t(msg("Documents")),
+    tables: () => t(msg("Spreadsheets")),
+    media: () => t(msg("Audio and video")),
+    other: () => t(msg("Other files")),
+  }
+  const groups = createMemo(() =>
+    links()
+      ? groupCounts(context().sources.map(sourceGroup))
+      : groupCounts(context().files.map(fileGroup))
+  )
+  const files = createMemo(() =>
+    links()
+      ? []
+      : context().files.filter((f) => !filter() || fileGroup(f) === filter())
+  )
+  const sources = createMemo(() =>
+    !links()
+      ? []
+      : context().sources.filter(
+          (s) => !filter() || sourceGroup(s) === filter()
+        )
+  )
+  const choose = (tab: "files" | "links", group = "") => {
+    setSelection(tab)
+    setFilter(group)
+    setLimit(4)
+  }
   const hasContent = () =>
     context().files.length +
       context().sources.length +
@@ -45,12 +95,63 @@ export default function ConversationContext() {
         </p>
       </Show>
       <Show when={context().files.length + context().sources.length > 0}>
-        <section aria-labelledby="v2-context-files-heading">
-          <h3 id="v2-context-files-heading">
-            <T>Files & links</T>{" "}
-            <span>{context().files.length + context().sources.length}</span>
-          </h3>
-          <For each={context().files}>
+        <section
+          class="chat-library"
+          aria-label={t(msg("Shared in this chat"))}
+        >
+          <div class="library-switch">
+            <button
+              type="button"
+              aria-pressed={!links() ? "true" : "false"}
+              onClick={() => choose("files")}
+            >
+              <T>Files</T> <span>{context().files.length}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={links() ? "true" : "false"}
+              onClick={() => choose("links")}
+            >
+              <T>Links</T> <span>{context().sources.length}</span>
+            </button>
+          </div>
+          <Show when={groups().length > 1}>
+            <div class="library-groups">
+              <button
+                type="button"
+                aria-pressed={!filter() ? "true" : "false"}
+                onClick={() => choose(links() ? "links" : "files")}
+              >
+                <T>Recent</T>
+              </button>
+              <For each={groups()} keyed={(entry) => entry[0]}>
+                {(entry) => (
+                  <button
+                    type="button"
+                    aria-pressed={filter() === entry()[0] ? "true" : "false"}
+                    onClick={() =>
+                      choose(links() ? "links" : "files", entry()[0])
+                    }
+                  >
+                    {links()
+                      ? entry()[0]
+                      : labels[entry()[0] as keyof typeof labels]?.()}{" "}
+                    <span>{entry()[1]}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show when={!files().length && !sources().length}>
+            <p class="context-note">
+              {links() ? (
+                <T>No links in these messages.</T>
+              ) : (
+                <T>No files in these messages.</T>
+              )}
+            </p>
+          </Show>
+          <For each={files().slice(0, limit())}>
             {(file) => (
               <button
                 type="button"
@@ -77,7 +178,7 @@ export default function ConversationContext() {
               </button>
             )}
           </For>
-          <For each={context().sources}>
+          <For each={sources().slice(0, limit())}>
             {(source) => (
               <a
                 class="context-source"
@@ -87,15 +188,30 @@ export default function ConversationContext() {
               >
                 <Link size={18} aria-hidden="true" />
                 <span>
-                  <strong>{source.title}</strong>
-                  <Show when={source.title !== new URL(source.url).hostname}>
-                    <small>{new URL(source.url).hostname}</small>
-                  </Show>
+                  <strong>{sourceLabel(source)}</strong>
+                  <small>{new URL(source.url).hostname}</small>
                 </span>
                 <ArrowUpRight size={14} aria-hidden="true" />
               </a>
             )}
           </For>
+          <Show when={files().length + sources().length > 4}>
+            <button
+              class="context-load-more"
+              type="button"
+              onClick={() =>
+                setLimit(
+                  limit() < files().length + sources().length ? limit() + 12 : 4
+                )
+              }
+            >
+              {limit() < files().length + sources().length ? (
+                <T>Show more</T>
+              ) : (
+                <T>Show less</T>
+              )}
+            </button>
+          </Show>
         </section>
       </Show>
       <Show when={history.hasNextPage() || history.hasUnrevealedPages()}>
