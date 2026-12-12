@@ -1,0 +1,164 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
+
+vi.mock("@capacitor/core", () => ({
+  registerPlugin: vi.fn(() => ({ read: vi.fn() })),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI: vi.fn() }))
+vi.mock("@/lib/analytics", () => ({ isAnalyticsSuppressed: () => false }))
+vi.mock("@/lib/platform", () => ({ isNativeAndroidPlatform: () => false }))
+
+import {
+  PLAY_REFERRER_DONE_KEY,
+  type PlayReferrerDeps,
+  reportPlayInstallReferrer,
+  resetPlayInstallReferrerForTest,
+} from "./playInstallReferrer"
+
+const NOW = Date.parse("2026-12-16T18:00:00Z")
+const match = { status: "match" as const, utmCampaign: "dec26-x-brief-01" }
+
+function user(createdAgoMs = 60_000): User {
+  return {
+    uid: "u1",
+    metadata: { creationTime: new Date(NOW - createdAgoMs).toUTCString() },
+  } as unknown as User
+}
+
+function deps(over: Partial<PlayReferrerDeps> = {}) {
+  const store = new Map<string, string>()
+  const d: PlayReferrerDeps = {
+    isAndroid: () => true,
+    suppressed: () => false,
+    read: vi.fn(async () => match),
+    ask: vi.fn(async () => true),
+    currentUid: () => "u1",
+    post: vi.fn(async () => ({ ok: true, definitive: true })),
+    storage: () => ({
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => void store.set(k, v),
+    }),
+    now: () => NOW,
+    ...over,
+  }
+  return { d, store }
+}
+
+describe("reportPlayInstallReferrer", () => {
+  beforeEach(() => resetPlayInstallReferrerForTest())
+
+  it("asks first, then sends only the campaign label once", async () => {
+    const { d, store } = deps()
+    expect(await reportPlayInstallReferrer(user(), d)).toBe("sent")
+    expect(d.ask).toHaveBeenCalledTimes(1)
+    expect(d.post).toHaveBeenCalledWith(
+      { utmCampaign: "dec26-x-brief-01", consent: true },
+      expect.anything()
+    )
+    expect(store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+    resetPlayInstallReferrerForTest()
+    expect(await reportPlayInstallReferrer(user(), d)).toBe("done")
+    expect(d.read).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends nothing when the person says no, and never asks again", async () => {
+    const { d, store } = deps({ ask: vi.fn(async () => false) })
+    expect(await reportPlayInstallReferrer(user(), d)).toBe("declined")
+    expect(d.post).not.toHaveBeenCalled()
+    expect(store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+  })
+
+  it("does nothing outside the flight horizon and survives blocked storage", async () => {
+    const before = deps({ now: () => Date.parse("2026-12-16T16:03:59Z") })
+    expect(await reportPlayInstallReferrer(user(), before.d)).toBe("skipped")
+    const after = deps({ now: () => Date.parse("2026-12-21T16:04:00Z") })
+    expect(await reportPlayInstallReferrer(user(), after.d)).toBe("skipped")
+    expect(before.d.read).not.toHaveBeenCalled()
+    expect(after.d.read).not.toHaveBeenCalled()
+    const blocked = deps({
+      storage: () => {
+        throw new Error("SecurityError")
+      },
+    })
+    expect(await reportPlayInstallReferrer(user(), blocked.d)).toBe(
+      "retry_later"
+    )
+    expect(blocked.d.read).not.toHaveBeenCalled()
+  })
+
+  it("does nothing off Android or when analytics is suppressed", async () => {
+    const web = deps({ isAndroid: () => false })
+    expect(await reportPlayInstallReferrer(user(), web.d)).toBe("skipped")
+    const optedOut = deps({ suppressed: () => true })
+    expect(await reportPlayInstallReferrer(user(), optedOut.d)).toBe("skipped")
+    expect(web.d.read).not.toHaveBeenCalled()
+    expect(optedOut.d.read).not.toHaveBeenCalled()
+    expect(optedOut.d.ask).not.toHaveBeenCalled()
+  })
+
+  it("re-checks consent and the account after reading and after asking", async () => {
+    let calls = 0
+    const optOut = deps({ suppressed: () => calls++ > 1 })
+    expect(await reportPlayInstallReferrer(user(), optOut.d)).toBe("skipped")
+    expect(optOut.d.ask).toHaveBeenCalledTimes(1)
+    expect(optOut.d.post).not.toHaveBeenCalled()
+
+    resetPlayInstallReferrerForTest()
+    let uid = "u1"
+    const switched = deps({
+      currentUid: () => uid,
+      ask: vi.fn(async () => {
+        uid = "u2"
+        return true
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), switched.d)).toBe("skipped")
+    expect(switched.d.post).not.toHaveBeenCalled()
+    expect(switched.store.has(PLAY_REFERRER_DONE_KEY)).toBe(false)
+  })
+
+  it("never reads the referrer for an existing account", async () => {
+    const { d, store } = deps()
+    expect(await reportPlayInstallReferrer(user(25 * 3600_000), d)).toBe("done")
+    expect(d.read).not.toHaveBeenCalled()
+    expect(d.ask).not.toHaveBeenCalled()
+    expect(store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+  })
+
+  it("stops for a non-qualifying referrer without asking and retries an unavailable one later", async () => {
+    const none = deps({
+      read: vi.fn(async () => ({ status: "none" as const })),
+    })
+    expect(await reportPlayInstallReferrer(user(), none.d)).toBe("none")
+    expect(none.d.ask).not.toHaveBeenCalled()
+    expect(none.store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+
+    resetPlayInstallReferrerForTest()
+    const down = deps({
+      read: vi.fn(async () => ({ status: "unavailable" as const })),
+    })
+    expect(await reportPlayInstallReferrer(user(), down.d)).toBe("retry_later")
+    expect(down.store.has(PLAY_REFERRER_DONE_KEY)).toBe(false)
+    // At most one attempt per launch.
+    expect(await reportPlayInstallReferrer(user(), down.d)).toBe("skipped")
+    expect(down.d.read).toHaveBeenCalledTimes(1)
+  })
+
+  it("retries a transient post failure on a later launch and never throws", async () => {
+    const flaky = deps({
+      post: vi.fn(async () => ({ ok: false, definitive: false })),
+    })
+    expect(await reportPlayInstallReferrer(user(), flaky.d)).toBe("retry_later")
+    expect(flaky.store.has(PLAY_REFERRER_DONE_KEY)).toBe(false)
+
+    resetPlayInstallReferrerForTest()
+    const broken = deps({
+      read: vi.fn(async () => {
+        throw new Error("binder died")
+      }),
+    })
+    expect(await reportPlayInstallReferrer(user(), broken.d)).toBe(
+      "retry_later"
+    )
+  })
+})
