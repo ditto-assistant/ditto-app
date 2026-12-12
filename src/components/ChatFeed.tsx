@@ -263,6 +263,17 @@ import {
 } from "@/lib/foregroundNotifications"
 import { UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
+import { useChatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
+import HistoryImportTurn from "./chat-message/HistoryImportTurn"
+import {
+  createHistoryImportChat,
+  HistoryImportContext,
+  privateHistoryScope,
+} from "./chat-message/historyImportChat"
 import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
 import ChatMessage, {
@@ -406,7 +417,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const t = useT()
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant } = conversationHistory
-  const { isLoading: isAuthLoading, user: authUser } = useAuth()
+  const {
+    isLoading: isAuthLoading,
+    user: authUser,
+    isCurrentPrincipal,
+  } = useAuth()
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
   const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
@@ -1663,6 +1678,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // leads back. Off, nothing here is fetched or drawn.
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const surfaceCoordinator = useSurfaceCoordinator()
+  const termsHeld = useChatHeldForConsent()
+  const historyScope = createMemo(() => {
+    if (
+      !isCurrentPrincipal() ||
+      termsHeld() ||
+      !showComposer() ||
+      (mainSurface() !== "chat" && mainSurface() !== "new-chat") ||
+      activeGroupChatId() ||
+      activePersonalPRThread() ||
+      activeCodeTask() ||
+      activeConnectorSession()
+    )
+      return null
+    const id = activeThreadId()
+    if (id && id !== MAIN_SESSION_ID) {
+      if (getSharedAgentForThread(id) || isSharedAgentsLoading()) return null
+      const session = sessions().find((row) => row.id === id)
+      if (
+        !session ||
+        session.type !== "chat" ||
+        session.kgID ||
+        (session.threadKind &&
+          session.threadKind !== "normal" &&
+          session.threadKind !== "main")
+      )
+        return null
+    }
+    return privateHistoryScope(
+      authUser()?.uid,
+      activeGraph(),
+      activeHostAgentId(),
+      id,
+      pendingAgentThread()
+    )
+  })
+  const historyChat = createHistoryImportChat(historyScope, () => {
+    setReserveLatestTurn(false)
+    feedScroll?.toLatest({ reason: "send" })
+  })
+
   // The agent whose main chat is on screen, or "" on any other thread. A
   // thread id is not an agent id: an agent's main thread can have its own.
   // A Space's Main is its own agent (`main:<kg>`), never personal Main.
@@ -2538,7 +2593,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   <ChatScroller
                     class={cn(
                       "messages-container",
-                      showHome() && "home-surface-active"
+                      showHome() &&
+                        !historyChat.current() &&
+                        "home-surface-active"
                     )}
                     scrollViewClassName="messages-scroll-view"
                     resetKey={feedKey()}
@@ -2579,6 +2636,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           <ConversationSkeleton />
                         </Match>
 
+                        <Match
+                          when={
+                            historyChat.current() &&
+                            (showHome() ||
+                              (!hasContent() &&
+                                !chatDisplayMessages().length &&
+                                !foldedThreads().length))
+                          }
+                        >
+                          {null}
+                        </Match>
                         <Match when={showHome() && !activeThreadId()}>
                           <HomeSurface />
                         </Match>
@@ -2648,61 +2716,85 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           <AccessibleKnowledgeGraphsContext
                             value={accessibleGraphs}
                           >
-                            <MessagesList
-                              reserveLatestTurn={reserveLatestTurn()}
-                              messages={chatDisplayMessages()}
-                              failedPrompts={visibleFailedPrompts()}
-                              streamingAssistant={streamingAssistant()}
-                              userAvatarSrc={userAvatarSrc()}
-                              ownerName={ownerName()}
-                              resolveSender={resolveSenderTag()}
-                              actorUID={authUser()?.uid}
-                              kgID={activeKgID()}
-                              canModerate={canModerateActiveGraph()}
-                              workflowFromChat={workflowFromChatEnabled()}
-                              workflowSuggestions={
-                                workflowFromChatEnabled() &&
-                                workflowSuggestionsEnabled()
-                              }
-                              collapseCrossAgentMessages={collapseCrossAgentMessagesEnabled()}
-                              hostAgentId={activeHostAgentId()}
-                              sessionId={activeAgentID()}
-                              isStreaming={!!streamingAssistant()}
-                              isSummarizing={liveMode.isSummarizing()}
-                              hasEarlierMessages={
-                                conversationHistory.hasNextPage() ||
-                                conversationHistory.hasUnrevealedPages()
-                              }
-                              movingConversationPairId={moveConversation.movingPairId()}
-                              queuedConversationPairId={
-                                queuedMove()?.id ?? null
-                              }
-                              onMoveConversation={moveConversationFrom}
-                              movedFrom={movedFrom()}
-                              foldedThreads={foldedThreads()}
-                              onOpenFoldedThread={openFoldedThread}
-                              foldedThreadOrigin={foldedThreadOrigin() !== null}
-                              onBackToMainChat={backToMainChat}
-                              movingConversationBack={moveConversation.movingBack()}
-                              onMoveConversationBack={() =>
-                                void moveConversation.moveBack()
-                              }
-                              retryAvailable={chatSocket.supports(
-                                CHAT_FAILED_TURN_RETRY_CAPABILITY
-                              )}
-                              onRetryFailed={retryFailedPrompt}
-                              onDismissFailed={dismissFailedPrompt}
-                              onJumpToReplyTarget={(target) =>
-                                void jumpToReplyTarget(target)
-                              }
-                              olderLoadError={activeOlderLoadError()?.error}
-                              retryingOlderLoad={retryingOlderLoad()}
-                              onRetryOlderLoad={() => void retryOlderMessages()}
-                            />
+                            <HistoryImportContext value={historyChat}>
+                              <MessagesList
+                                reserveLatestTurn={reserveLatestTurn()}
+                                messages={chatDisplayMessages()}
+                                failedPrompts={visibleFailedPrompts()}
+                                streamingAssistant={streamingAssistant()}
+                                userAvatarSrc={userAvatarSrc()}
+                                ownerName={ownerName()}
+                                resolveSender={resolveSenderTag()}
+                                actorUID={authUser()?.uid}
+                                kgID={activeKgID()}
+                                canModerate={canModerateActiveGraph()}
+                                workflowFromChat={workflowFromChatEnabled()}
+                                workflowSuggestions={
+                                  workflowFromChatEnabled() &&
+                                  workflowSuggestionsEnabled()
+                                }
+                                collapseCrossAgentMessages={collapseCrossAgentMessagesEnabled()}
+                                hostAgentId={activeHostAgentId()}
+                                sessionId={activeAgentID()}
+                                isStreaming={!!streamingAssistant()}
+                                isSummarizing={liveMode.isSummarizing()}
+                                hasEarlierMessages={
+                                  conversationHistory.hasNextPage() ||
+                                  conversationHistory.hasUnrevealedPages()
+                                }
+                                movingConversationPairId={moveConversation.movingPairId()}
+                                queuedConversationPairId={
+                                  queuedMove()?.id ?? null
+                                }
+                                onMoveConversation={moveConversationFrom}
+                                movedFrom={movedFrom()}
+                                foldedThreads={foldedThreads()}
+                                onOpenFoldedThread={openFoldedThread}
+                                foldedThreadOrigin={
+                                  foldedThreadOrigin() !== null
+                                }
+                                onBackToMainChat={backToMainChat}
+                                movingConversationBack={moveConversation.movingBack()}
+                                onMoveConversationBack={() =>
+                                  void moveConversation.moveBack()
+                                }
+                                retryAvailable={chatSocket.supports(
+                                  CHAT_FAILED_TURN_RETRY_CAPABILITY
+                                )}
+                                onRetryFailed={retryFailedPrompt}
+                                onDismissFailed={dismissFailedPrompt}
+                                onJumpToReplyTarget={(target) =>
+                                  void jumpToReplyTarget(target)
+                                }
+                                olderLoadError={activeOlderLoadError()?.error}
+                                retryingOlderLoad={retryingOlderLoad()}
+                                onRetryOlderLoad={() =>
+                                  void retryOlderMessages()
+                                }
+                              />
+                            </HistoryImportContext>
                           </AccessibleKnowledgeGraphsContext>
                         </Match>
                       </Switch>
                     </Loading>
+                    <HistoryImportTurn
+                      chat={historyChat}
+                      onNewChat={(vendor) => {
+                        // An explicit child bypasses Home placement, which can
+                        // otherwise route the question into an existing chat.
+                        const main = resolveMainAgentIdentity(
+                          "",
+                          sidebarAgents(),
+                          sessions()
+                        )
+                        const draft = {
+                          agentId: main.agentId,
+                          agentName: main.name,
+                        }
+                        historyChat.tryHistory(vendor, draft)
+                        surfaceCoordinator.openNewChat(draft)
+                      }}
+                    />
                   </ChatScroller>
                 </div>
               </FeedCardChat>
@@ -2759,7 +2851,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
                 }
               >
-                {props.sendMessage}
+                <HistoryImportContext value={historyChat}>
+                  {props.sendMessage}
+                </HistoryImportContext>
               </Loading>
             </div>
           </Show>

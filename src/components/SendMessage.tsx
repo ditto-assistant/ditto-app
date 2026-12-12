@@ -171,6 +171,15 @@ import {
   type PendingDeleteScope,
   setPendingDeleteHost,
 } from "@/lib/pendingMessageDeletes"
+import { useHistoryImportChat } from "./chat-message/historyImportChat"
+import {
+  detectHistoryFile,
+  historyImportIntent,
+  isHistoryFileCandidate,
+  isHistoryPaste,
+  isSkillFile,
+  mentionsSkillImport,
+} from "@/lib/chatHistoryIntent"
 import { AttachmentUploadOfflineError } from "@/lib/attachmentUploads"
 import {
   composerAttachmentUploads,
@@ -1343,6 +1352,24 @@ export default function SendMessage(props: SendMessageProps) {
   // the per-agent draft store while preserving the ordinary chat draft
   // verbatim.
   const composerSurfaces = useSurfaceCoordinator()
+  const historyChat = useHistoryImportChat()
+  const historyScope = () => historyChat?.scope() ?? null
+  const historyBlocked = () =>
+    t(msg("Open a private Main chat in your Personal Space to import history."))
+  const separateHistory = () =>
+    t(msg("Import history and skills in separate messages."))
+  const incompleteHistory = () =>
+    t(
+      msg(
+        "The export looks incomplete. Choose the original file or paste the complete JSON."
+      )
+    )
+  const historyBusy = () =>
+    t(
+      msg(
+        "Finish or dismiss your current import before choosing another export."
+      )
+    )
   const temporaryComposerActive = (): boolean => mainSurface() === "temporary"
   // Code mode's start view borrows this composer to write a new code task:
   // same mentions, drafts and keyboard as Chats, but submit hands the prompt
@@ -6315,6 +6342,54 @@ export default function SendMessage(props: SendMessageProps) {
     // retain the existing navigation guards.
     const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
+    // Never interpret a replay, an edit or an agent-authored card answer as
+    // authorization to start a native import. Only consume this draft's text.
+    if (
+      historyChat &&
+      !pinnedTargetThreadID &&
+      !submittedGenUIAction &&
+      !submittedGenUIMeta &&
+      !messageEdit &&
+      !submittedCodeThreadID &&
+      !options.voiceAgent
+    ) {
+      const intent = historyImportIntent(submittedMessageText)
+      if (intent) {
+        const block = (reason: string) => {
+          toast.info(reason)
+          return { status: "blocked" as const, reason }
+        }
+        if (!historyScope()) return block(historyBlocked())
+        if (mentionsSkillImport(submittedMessageText))
+          return block(separateHistory())
+        if (intent.incomplete) return block(incompleteHistory())
+        if (
+          images().length ||
+          audios().length ||
+          documents().length ||
+          replyingTo() ||
+          composerMentions().length
+        ) {
+          return block(
+            t(
+              msg(
+                "Import history separately from other attachments, mentions and replies."
+              )
+            )
+          )
+        }
+        if (
+          !historyChat.present(
+            intent,
+            intent.file ? "" : submittedMessageText.trim()
+          )
+        ) {
+          return block(historyBusy())
+        }
+        setComposerText("")
+        return { status: "started" }
+      }
+    }
     let messageEditDeleted = false
     // On the legacy /prompt path without chat commands, block editing a sent
     // message while the active agent is still responding; non-edit follow-ups
@@ -7071,6 +7146,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
         targetThreadId = created.ok.id
+        historyChat?.created(pendingAgent, userID, targetThreadId)
         consumesPendingAgent = true
         createdPendingThreads.set(pendingAgent, {
           kgID: target.kgID,
@@ -8840,6 +8916,12 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
+    if (historyChat && Array.from(files).some(isHistoryFileCandidate)) {
+      const picked = Array.from(files)
+      event.currentTarget.value = ""
+      void routePickedFiles(picked, "picker")
+      return
+    }
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
@@ -8946,6 +9028,78 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const staleFileSelection = () =>
+    toast.info(
+      t(
+        msg(
+          "The account or chat changed. Choose the files again to attach them."
+        )
+      )
+    )
+
+  // The ordinary attachment queue starts uploading on selection, before
+  // Send. Divert exports here, before size validation or any queue writes.
+  const routePickedFiles = async (files: File[], source: "picker" | "drop") => {
+    let ordinaryFiles = files
+    if (historyChat && files.some(isHistoryFileCandidate)) {
+      const account = activeComposerAccountScope()
+      const scope = historyScope()
+      const draft = composerScopeKey()
+      const types = await Promise.all(files.map(detectHistoryFile))
+      const index = types.findIndex((type) => type !== null)
+      const skills = index >= 0 ? await Promise.all(files.map(isSkillFile)) : []
+      if (
+        composerDisposed ||
+        !isCurrentPrincipal() ||
+        accountTransitionMasked() ||
+        account !== activeComposerAccountScope() ||
+        draft !== composerScopeKey() ||
+        scope !== historyScope()
+      ) {
+        staleFileSelection()
+        return
+      }
+      if (index >= 0) {
+        if (!scope || consentHold()) {
+          toast.info(historyBlocked())
+        } else if (
+          files.length !== 1 ||
+          skills[index] ||
+          mentionsSkillImport(composerText())
+        ) {
+          toast.info(
+            t(
+              msg(
+                "Choose one history export separately from skills and other files."
+              )
+            )
+          )
+        } else {
+          const detected = types[index]
+          if (
+            !historyChat.present({
+              file: files[index],
+              vendor: detected && detected !== "unknown" ? detected : undefined,
+            })
+          ) {
+            toast.info(historyBusy())
+          }
+          return
+        }
+        // A mixed selection can contain several exports or a SKILL.md.
+        // Keep only ordinary attachments, in the order the user chose them.
+        ordinaryFiles = files.filter((_, i) => types[i] === null && !skills[i])
+        if (!ordinaryFiles.length) return
+      }
+    }
+    const routing = routeAttachmentFiles(
+      ordinaryFiles,
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, source)
+  }
+
   const handleDocumentUpload = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
@@ -8959,12 +9113,9 @@ export default function SendMessage(props: SendMessageProps) {
     // Route by real file type, NOT by the fact that this is the document
     // picker. Android's system picker ignores our `accept` filter, so users
     // routinely pick screenshots here; those belong in the image lane.
-    const routing = routeAttachmentFiles(
-      Array.from(files),
-      attachmentCapabilities(),
-      (message) => toast.error(message)
-    )
-    await commitAttachmentRouting(routing, "picker")
+    const picked = Array.from(files)
+    event.currentTarget.value = ""
+    await routePickedFiles(picked, "picker")
   }
 
   const handleAudioUpload = (
@@ -8981,6 +9132,12 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
+    if (historyChat && Array.from(files).some(isHistoryFileCandidate)) {
+      const picked = Array.from(files)
+      event.currentTarget.value = ""
+      void routePickedFiles(picked, "picker")
+      return
+    }
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
@@ -9539,20 +9696,17 @@ export default function SendMessage(props: SendMessageProps) {
 
     // Same routing as the file pickers — one implementation so the two entry
     // points can never disagree about what a file is.
-    const routing = routeAttachmentFiles(
-      Array.from(files),
-      attachmentCapabilities(),
-      (message) => toast.error(message)
-    )
-    await commitAttachmentRouting(routing, "drop")
+    await routePickedFiles(Array.from(files), "drop")
   }
 
   /** `accept` for the shared menu's files lane: exactly what this composer
    *  can take, so the picker does not offer what routing would reject. */
+  const historyAccept = () => (historyScope() ? ",.zip,.json,.jsonl,.jex" : "")
   const documentPickerAccept = () =>
-    docxEnabled()
+    (docxEnabled()
       ? "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx,audio/*"
-      : "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv,audio/*"
+      : "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv,audio/*") +
+    historyAccept()
 
   /**
    * Everything the shared attach menu picks — camera roll, photo library, or
@@ -9569,12 +9723,7 @@ export default function SendMessage(props: SendMessageProps) {
       gate()
       return
     }
-    const routing = routeAttachmentFiles(
-      picked,
-      attachmentCapabilities(),
-      (message) => toast.error(message)
-    )
-    await commitAttachmentRouting(routing, "picker")
+    await routePickedFiles(picked, "picker")
   }
 
   const startVoiceRecording = () => {
@@ -10552,6 +10701,66 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const attachTextarea = (textarea: ComposerTextElement) => {
+    // Capture before the rich editor, the long-paste Markdown converter and
+    // draft persistence can see the export (including embedded commands).
+    textarea.addEventListener(
+      "paste",
+      (event: ClipboardEvent) => {
+        const data = event.clipboardData
+        if (!data || !historyChat) return
+        const files = Array.from(data.files ?? [])
+        const text = data.getData?.("text/plain") ?? ""
+        const containsHistory = isHistoryPaste(text)
+        if (!containsHistory && !files.some(isHistoryFileCandidate)) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        if (!composerFieldBelongsToActiveAccount() || !isCurrentPrincipal()) {
+          if (files.length) staleFileSelection()
+          else toast.info(t(msg("Wait for account switching to finish")))
+          return
+        }
+        if (files.length && containsHistory) {
+          toast.info(
+            t(msg("Paste the history separately from file attachments."))
+          )
+          return
+        }
+        if (files.length) {
+          // The rich editor delegates file pastes. Keep accompanying plain
+          // text at the selection, without putting an export in the draft.
+          if (text) {
+            const before = composerText()
+            const start = textarea.selectionStart ?? before.length
+            const end = textarea.selectionEnd ?? start
+            setComposerText(before.slice(0, start) + text + before.slice(end))
+            scheduleMentionTextareaFocus({
+              force: true,
+              caretPosition: start + text.length,
+            })
+          }
+          void routePickedFiles(files, "picker")
+          return
+        }
+        if (consentHold() || !historyScope()) {
+          toast.info(historyBlocked())
+          return
+        }
+        // Commands in an export are inert. If the surrounding request
+        // asks for a skill, block both routes rather than send private JSON.
+        if (mentionsSkillImport(text) || mentionsSkillImport(composerText())) {
+          toast.info(separateHistory())
+          return
+        }
+        const pasted = historyImportIntent(text)
+        if (pasted?.incomplete) {
+          toast.info(incompleteHistory())
+          return
+        }
+        if (pasted?.file && !historyChat.present(pasted))
+          toast.info(historyBusy())
+      },
+      true
+    )
     textAreaRef = textarea
     composerFieldAccountScope = null
     composerFieldInputKey = null
@@ -12587,9 +12796,10 @@ export default function SendMessage(props: SendMessageProps) {
                   type="file"
                   multiple
                   accept={
-                    docxEnabled()
+                    (docxEnabled()
                       ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
-                      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
+                      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
+                    historyAccept()
                   }
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}

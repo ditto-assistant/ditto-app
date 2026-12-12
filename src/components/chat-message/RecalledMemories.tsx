@@ -9,6 +9,7 @@ import {
 import { createLazyRead } from "@/lib/lazyRead"
 import { useFeedChanged } from "./feedChanged"
 import { msg, useT } from "@/i18n"
+import { useHistoryImportChat } from "./historyImportChat"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useCloseEnclosingDialog } from "@/lib/overlayMount"
 import { MemoryOrb } from "@/components/chat/MemoryOrb"
@@ -122,7 +123,7 @@ export default function RecalledMemories(props: {
   return (
     <Show when={data()}>
       {(recalled) => {
-        const { viewMemory } = useMemoryViewer()
+        const { viewMemory } = useMemoryViewer(useHistoryImportChat()?.recalled)
         const closeDialog = useCloseEnclosingDialog()
         const openMemory = (memory: SeedMemory) => {
           closeDialog()

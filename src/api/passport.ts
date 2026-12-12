@@ -1,10 +1,26 @@
+import type { User } from "firebase/auth"
 import { z } from "zod"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { fetchDittoAPI, parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import {
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+} from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
+
+// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
+// oversized upload is rejected before the multipart round-trip — and, for the
+// folder/zip path, before zipFilesToFile reads every file into memory (which
+// could OOM the tab on a multi-GB vault).
+export const MAX_PASSPORT_UPLOAD_BYTES = 200 * 1024 * 1024
+
+/** Pin a multi-step import to its original authenticated principal. */
+interface ImportRequest {
+  user: User
+  signal?: AbortSignal
+}
 
 export const PassportVendorIDSchema = z.enum([
   "chatgpt",
@@ -129,16 +145,32 @@ export type PassportVerificationKey = z.infer<
  * dropdown without hard-coding it on the client (so Phase 3 adapters appear
  * automatically once the backend registers them).
  */
-export function listPassportVendors(): Promise<Result<PassportVendor[]>> {
-  return fetchDittoAPI("/api/v5/passport/vendors", PassportVendorListSchema)
+export function listPassportVendors(
+  request?: ImportRequest
+): Promise<Result<PassportVendor[]>> {
+  return fetchDittoAPI(
+    "/api/v5/passport/vendors",
+    PassportVendorListSchema,
+    request
+  )
 }
 
 /**
  * Polls a passport job for its current status, counts, and (when preview is
  * ready) sample sessions.
  */
-export function getPassportJob(jobID: string): Promise<Result<PassportJob>> {
-  return fetchDittoAPI(`/api/v5/passport/jobs/${jobID}`, PassportJobSchema)
+export function getPassportJob(
+  jobID: string,
+  request?: ImportRequest
+): Promise<Result<PassportJob>> {
+  return fetchDittoAPI(
+    `/api/v5/passport/jobs/${encodeURIComponent(jobID)}`,
+    PassportJobSchema,
+    {
+      ...request,
+      cache: "no-store",
+    }
+  )
 }
 
 export interface CommitPassportOptions {
@@ -156,16 +188,18 @@ export function commitPassportImport(
   opts: CommitPassportOptions = {},
   // The active knowledge graph alias ("main"/omitted = main KG). When set to an
   // app/dedicated graph, the commit writes the imported memories into THAT graph.
-  kg?: string
+  kg?: string,
+  request?: ImportRequest
 ): Promise<Result<PassportJob>> {
   const body =
     opts.includeSessions && opts.includeSessions.length > 0
       ? { includeSessions: opts.includeSessions }
       : undefined
-  const base = `/api/v5/passport/jobs/${jobID}/commit`
+  const base = `/api/v5/passport/jobs/${encodeURIComponent(jobID)}/commit`
   const url =
     kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
   return fetchDittoAPI(url, PassportJobSchema, {
+    ...request,
     method: "POST",
     body,
   })
@@ -173,61 +207,25 @@ export function commitPassportImport(
 
 /**
  * Uploads a passport payload (e.g. a ChatGPT export ZIP) to the backend for
- * preview. Multipart-form rather than JSON because the payload is a blob;
- * uses {@link parseDittoErrorResponse} so 4xx/5xx surface as typed Ditto
- * errors (DittoBackendError / ProblemDetailError) instead of opaque
- * "HTTP 4xx: {…}" strings.
+ * preview. fetchDittoAPI passes FormData through without setting a content type.
  */
 export async function uploadPassportImport(
   vendor: PassportVendorID,
   file: File,
   // The active knowledge graph alias ("main"/omitted = main KG). Targets the
   // import preview (and therefore the eventual commit) at that graph.
-  kg?: string
+  kg?: string,
+  request?: ImportRequest
 ): Promise<Result<PassportJob>> {
-  try {
-    const form = new FormData()
-    form.append("file", file, file.name)
-    // URL already carries ?vendor=, so the graph is appended with &kg=.
-    const kgSuffix = kg && kg !== "main" ? `&kg=${encodeURIComponent(kg)}` : ""
-    const url = `${getAPIBaseURL()}/api/v5/passport/import?vendor=${encodeURIComponent(vendor)}${kgSuffix}`
-    const response = await fetchWithDittoHeaders(url, {
-      method: "POST",
-      body: form,
-    })
-    if (response.status === 401) {
-      return { err: new AuthRequiredError() }
-    }
-    const text = await response.text()
-    if (!response.ok) {
-      return { err: parseDittoErrorResponse(response, text) }
-    }
-    let raw: unknown
-    try {
-      raw = JSON.parse(text)
-    } catch (parseErr) {
-      return {
-        err: new ResponseValidationError(
-          "Invalid passport response: malformed JSON",
-          { cause: parseErr }
-        ),
-      }
-    }
-    const parsed = PassportJobSchema.safeParse(raw)
-    if (!parsed.success) {
-      return {
-        err: new ResponseValidationError(
-          `Invalid passport response: ${parsed.error.message}`,
-          { cause: parsed.error }
-        ),
-      }
-    }
-    return { ok: parsed.data }
-  } catch (error) {
-    return {
-      err: error instanceof Error ? error : new Error("Unknown upload error"),
-    }
-  }
+  const form = new FormData()
+  form.append("file", file, file.name)
+  const params = new URLSearchParams({ vendor })
+  if (kg && kg !== "main") params.set("kg", kg)
+  return fetchDittoAPI(`/api/v5/passport/import?${params}`, PassportJobSchema, {
+    ...request,
+    method: "POST",
+    body: form,
+  })
 }
 
 /**
@@ -239,6 +237,8 @@ export async function uploadPassportImport(
 export async function pollPassportJob(
   jobID: string,
   options: {
+    request?: ImportRequest
+    onProgress?: (job: PassportJob) => void
     until?: (job: PassportJob) => boolean
     timeoutMs?: number
     initialDelayMs?: number
@@ -249,9 +249,14 @@ export async function pollPassportJob(
   const deadline = Date.now() + timeoutMs
   let last: Result<PassportJob> | undefined
   while (Date.now() < deadline) {
-    last = await getPassportJob(jobID)
+    if (options.request?.signal?.aborted)
+      return { err: new DOMException("Aborted", "AbortError") }
+    last = await getPassportJob(jobID, options.request)
     if ("err" in last) return last
     const job = last.ok
+    if (!job)
+      return { err: new ResponseValidationError("Missing passport job") }
+    options.onProgress?.(job)
     const terminal = job.status === "done" || job.status === "error"
     if (terminal || options.until?.(job)) return last
     await new Promise((resolve) => setTimeout(resolve, delay))
@@ -408,7 +413,8 @@ export async function getPassportVerificationKey(
 /** Foreground unlock: credentials are not placed in the import job. */
 export async function unlockPassport(
   file: File,
-  credential: string
+  credential: string,
+  request?: ImportRequest
 ): Promise<Result<File>> {
   try {
     const form = new FormData()
@@ -416,10 +422,11 @@ export async function unlockPassport(
     const recovery = /^ditto_rec_[0-9a-f]{64}$/.test(credential.trim())
     form.append("credential", recovery ? credential.trim() : credential)
     form.append("recovery", String(recovery))
-    const response = await fetchWithDittoHeaders(
-      `${getAPIBaseURL()}/api/v5/passport/unlock`,
-      { method: "POST", body: form }
-    )
+    const url = `${getAPIBaseURL()}/api/v5/passport/unlock`
+    const options = { method: "POST", body: form, signal: request?.signal }
+    const response = request
+      ? await fetchWithDittoHeadersForUser(request.user, url, options)
+      : await fetchWithDittoHeaders(url, options)
     if (response.status === 401) return { err: new AuthRequiredError() }
     if (!response.ok)
       return { err: parseDittoErrorResponse(response, await response.text()) }

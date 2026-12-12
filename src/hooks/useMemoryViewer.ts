@@ -1,9 +1,12 @@
 import { createStore } from "solid-js"
+import { getActiveAuth } from "@/lib/firebase"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   fetchMemoryByPairID,
   fetchMemoryBySourcePairID,
 } from "@/api/getSingleMemory"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { msg, useT } from "@/i18n"
@@ -33,7 +36,7 @@ function cachedMemory(key: string) {
   return hit.memory
 }
 
-export function useMemoryViewer() {
+export function useMemoryViewer(onRecalled?: (source?: string) => void) {
   const t = useT()
   const [loadingIds, setLoadingIds] = createStore<Record<string, boolean>>({})
   const isLoading = (pairID: string) => loadingIds[pairID] ?? false
@@ -49,64 +52,79 @@ export function useMemoryViewer() {
   // `graph` names the graph the memory is in when that is known and is not
   // the one being viewed ("" = the person's main memory, where their facts
   // come from); left out, the active graph is used.
-  const viewMemory = async (pairID: string, graph?: string) => {
+  async function openMemory(
+    kind: "pair" | "source",
+    pairID: string,
+    graph?: string
+  ) {
     const kg = graph ?? activeKgID()
-    if (kg === undefined) {
+    const uid = getActiveAuth().currentUser?.uid
+    if (!uid) {
+      toast.error(t(msg("Sign in to open this memory.")))
+      return
+    }
+    if (kind === "pair" && kg === undefined) {
       toast.error(t(msg("Wait for the workspace to finish loading.")))
       return
     }
-    const cacheKey = `${kg}|${pairID}`
-    const cached = cachedMemory(cacheKey)
+    // The source endpoint has no graph parameter. While the graph resolves, bind
+    // the request to the original route and skip the graph-scoped cache.
+    const alias = kg === undefined ? activeGraphAlias() : undefined
+    const sameSpace = () =>
+      graph !== undefined ||
+      (kg === undefined ? activeGraphAlias() === alias : activeKgID() === kg)
+    const cacheKey =
+      kg === undefined ? null : JSON.stringify([uid, kg, kind, pairID])
+    const loadingKey = kind === "source" ? sourceLoadingKey(pairID) : pairID
+    const cached = cacheKey && cachedMemory(cacheKey)
     if (cached) {
       setPendingMemory(cached)
+      if (kind === "pair") onRecalled?.(cached.source)
       return
     }
     setLoadingIds((draft) => {
-      draft[pairID] = true
+      draft[loadingKey] = true
     })
     try {
-      const memoryResult = await fetchMemoryByPairID(pairID, kg)
-      memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
+      const memoryResult =
+        kind === "source"
+          ? await fetchMemoryBySourcePairID(pairID)
+          : await fetchMemoryByPairID(pairID, kg)
+      if (getActiveAuth().currentUser?.uid !== uid) return
+      // A source lookup has no graph parameter, but a pending viewer belongs
+      // to the Space that requested it. Never open its contents in another.
+      if (!sameSpace()) {
+        toast.info(
+          t(
+            msg(
+              "The workspace changed. Return to the original Space to open this memory."
+            )
+          )
+        )
+        return
+      }
+      if (cacheKey)
+        memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
+      if (kind === "pair") onRecalled?.(memoryResult.source)
     } catch (error) {
-      console.error(`Failed to load memory: ${error}`)
-      toast.error(
-        t(msg("Failed to load memory: {{error}}"), { error: String(error) })
-      )
+      if (getActiveAuth().currentUser?.uid === uid && sameSpace()) {
+        notifyError(error, t, {
+          operation: t(msg("Couldn’t open this memory")),
+          where: "Memory viewer",
+        })
+      }
     } finally {
       setLoadingIds((draft) => {
-        draft[pairID] = false
+        draft[loadingKey] = false
       })
     }
   }
 
-  const viewMemoryBySourcePairID = async (sourcePairID: string) => {
-    const key = sourceLoadingKey(sourcePairID)
-    const cached = cachedMemory(key)
-    if (cached) {
-      setPendingMemory(cached)
-      return
-    }
-    setLoadingIds((draft) => {
-      draft[key] = true
-    })
-    try {
-      const memoryResult = await fetchMemoryBySourcePairID(sourcePairID)
-      memoryViewCache.set(key, { memory: memoryResult, at: Date.now() })
-      setPendingMemory(memoryResult)
-    } catch (error) {
-      console.error(`Failed to load source memory: ${error}`)
-      toast.error(
-        t(msg("Failed to load source memory: {{error}}"), {
-          error: String(error),
-        })
-      )
-    } finally {
-      setLoadingIds((draft) => {
-        draft[key] = false
-      })
-    }
-  }
+  const viewMemory = (pairID: string, graph?: string) =>
+    openMemory("pair", pairID, graph)
+  const viewMemoryBySourcePairID = (sourcePairID: string) =>
+    openMemory("source", sourcePairID)
 
   return {
     viewMemory,
