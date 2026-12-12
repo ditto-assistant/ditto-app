@@ -11,7 +11,10 @@ import {
   addSimulatorConversation,
   simulatorSeedMemories,
 } from "@/simulator/mockChatState"
-import { simulatorScenario } from "@/simulator/simulatorScenario"
+import {
+  isNewUserScenario,
+  simulatorScenario,
+} from "@/simulator/simulatorScenario"
 import {
   demoMemoryPersonaActive,
   demoPersonaAboutMeReply,
@@ -30,6 +33,10 @@ import {
   simulatorGenUIForPrompt,
 } from "./promptFixtures"
 import { guideTurn, runGuideTurn } from "./guideInChat"
+import {
+  googleWorkspaceDemoTurnFor,
+  runGoogleWorkspaceDemoTurn,
+} from "./googleWorkspaceDemo"
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
@@ -65,6 +72,15 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   if (script) return runScriptedStream(opts, script, recordSimulatorTurn)
   // ?scenario=x-repost-demo: write and post an X post, then share it to the
   // connected chats, each through its real approval card.
+  // The connect-google-workspace demo video's payoff: the week, from the
+  // calendar and inbox just connected. Brand-new accounts only (the video
+  // records ?scenario=empty), so Maya's default simulator is unchanged.
+  if (
+    isNewUserScenario() &&
+    !opts.a2uiAction &&
+    googleWorkspaceDemoTurnFor(inputText)
+  )
+    return runGoogleWorkspaceDemoTurn(opts, recordSimulatorTurn)
   const xRepostTurn = opts.a2uiAction ? null : xRepostDemoTurnFor(inputText)
   if (xRepostTurn)
     return runXRepostDemoTurn(opts, xRepostTurn, recordSimulatorTurn)
