@@ -154,4 +154,62 @@ describe("useInlineActionConfirm", () => {
     expect(esc.defaultPrevented).toBe(false)
     expect(onConfirm).not.toHaveBeenCalled()
   })
+
+  it("releases without swallowing Escape when detached or behind a focused dialog", () => {
+    vi.useFakeTimers()
+    const onConfirm = vi.fn()
+    const [showBtn, setShowBtn] = createSignal(true)
+
+    function Harness() {
+      const confirm = useInlineActionConfirm("scope-a")
+      return (
+        <div>
+          {showBtn() && (
+            <button type="button" {...confirm.props("delete", onConfirm)}>
+              {confirm.isArmed("delete") ? "Confirm delete?" : "Delete"}
+            </button>
+          )}
+          <div role="dialog">
+            <button type="button">Close modal</button>
+          </div>
+        </div>
+      )
+    }
+
+    render(() => <Harness />)
+    flush()
+
+    // Armed trigger behind a focused dialog disarms without consuming Escape.
+    const button = screen.getByRole("button", { name: "Delete" })
+    const modalBtn = screen.getByRole("button", { name: "Close modal" })
+    fireEvent.click(button)
+    flush()
+    expect(button).toHaveTextContent("Confirm delete?")
+    modalBtn.focus()
+    const escInDialog = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(escInDialog)
+    flush()
+    expect(escInDialog.defaultPrevented).toBe(false)
+    expect(button).toHaveTextContent("Delete")
+
+    // Detached trigger disarms without consuming Escape.
+    fireEvent.click(button)
+    flush()
+    expect(button).toHaveTextContent("Confirm delete?")
+    setShowBtn(false)
+    flush()
+    const escAfterDetach = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(escAfterDetach)
+    flush()
+    expect(escAfterDetach.defaultPrevented).toBe(false)
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
 })

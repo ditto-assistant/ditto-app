@@ -1105,6 +1105,7 @@ export function useSidebarContextMenus() {
               id: "archive-thread",
               label: t(msg("Archive")),
               icon: () => <Archive size={15} />,
+              disabled: archivingThreadIds.has(session.id),
               onSelect: archiveThread,
             },
           ]

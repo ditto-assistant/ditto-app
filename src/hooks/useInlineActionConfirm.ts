@@ -13,6 +13,8 @@ interface ArmedAction {
 export interface InlineActionConfirmOptions {
   /** Auto-disarm timeout in milliseconds (defaults to 3000ms). */
   timeoutMs?: number
+  /** Optional handler invoked when an async or sync `onConfirm` callback throws. */
+  onError?: (error: unknown) => void
 }
 
 export interface InlineActionConfirmController {
@@ -103,6 +105,25 @@ export function useInlineActionConfirm(
         "keydown",
         (event) => {
           if (event.key !== "Escape") return
+          // Detached triggers or triggers behind a focused overlay/dialog must
+          // disarm without swallowing Escape meant for active UI.
+          if (element) {
+            if (!element.isConnected) {
+              release()
+              return
+            }
+            const activeEl = doc?.activeElement
+            const activeOverlay =
+              activeEl instanceof Element
+                ? activeEl.closest(
+                    '[role="dialog"], [role="alertdialog"], [role="menu"]'
+                  )
+                : null
+            if (activeOverlay && !activeOverlay.contains(element)) {
+              release()
+              return
+            }
+          }
           event.preventDefault()
           event.stopPropagation()
           release()
@@ -152,12 +173,14 @@ export function useInlineActionConfirm(
           current.element === event.currentTarget
         ) {
           disarmEntry(current)
+          const handleError = (error: unknown) => {
+            if (options?.onError) options.onError(error)
+            else console.error("Inline confirm action failed:", error)
+          }
           try {
-            void Promise.resolve(onConfirm()).catch((error) => {
-              console.error("Inline confirm action failed:", error)
-            })
+            void Promise.resolve(onConfirm()).catch(handleError)
           } catch (error) {
-            console.error("Inline confirm action failed:", error)
+            handleError(error)
           }
         } else {
           arm(action, event.currentTarget)
