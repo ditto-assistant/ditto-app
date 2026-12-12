@@ -987,4 +987,20 @@ test("PUBLISHED_COMPANION_EXTENSION_ID defaults to the Chrome Web Store ID (DITT
   assert.deepEqual(registered.allowedOrigins, [
     "chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh/",
   ]);
+
+  // Environment override (DITTO_COMPANION_EXTENSION_ID) still takes precedence
+  // over the pinned store ID for local unpacked development and QA.
+  const envBridge = new BrowserCompanionBridge({
+    runtime: makeFakeRuntime(path.join(tmpDir, "env-profile")),
+    importer: makeFakeImporter(),
+    userDataDir: path.join(tmpDir, "env-user-data"),
+    envExtensionId: EXT_ID_ALLOWED,
+  });
+  t.after(() => envBridge.close());
+  assert.equal(envBridge.status().extensionId, EXT_ID_ALLOWED);
+  assert.equal(envBridge.status().extensionIdSource, "env");
+  const envRegistered = await envBridge.registerNativeHost();
+  assert.equal(envRegistered.nativeHostRegistered, true);
+  assert.equal(envRegistered.extensionId, EXT_ID_ALLOWED);
+  assert.deepEqual(envRegistered.allowedOrigins, [extensionOriginForId(EXT_ID_ALLOWED)]);
 });

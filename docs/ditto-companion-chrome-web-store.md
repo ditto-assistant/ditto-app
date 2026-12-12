@@ -81,7 +81,7 @@ The Chrome Web Store package includes the HTML, JavaScript, styles, and assets f
 3. **Submit for CWS review** (recommend `Unlisted` first for internal dogfooding, then `Public` when `local_computers` launches).
 4. **Published extension ID pinned (`DITTO-3656`).**
    - `PUBLISHED_COMPANION_EXTENSION_ID` in `desktop/runtime/src/browser-companion-bridge.cjs` and the hosted `frame-ancestors` CSP header in `firebase.json`, `firebase.v2.json`, and `public/_headers` are pinned to `mfomnbkcgpacpknanlcfhbcofpcjjhoh`. The packaged extension loads the sidebar from its own Chrome extension origin.
-   - Developers and QA can still override the extension ID for a local unpacked build via the `DITTO_COMPANION_EXTENSION_ID` environment variable or the **Developer / unpacked extension ID** field inside **Settings › On this computer › Local browser**.
+   - Developers and QA can still override the pinned extension ID for a local unpacked build via the `DITTO_COMPANION_EXTENSION_ID` environment variable (which takes precedence over `PUBLISHED_COMPANION_EXTENSION_ID`).
 
 ## Automated releases
 
