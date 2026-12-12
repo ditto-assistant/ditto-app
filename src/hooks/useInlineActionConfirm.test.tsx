@@ -196,12 +196,18 @@ describe("useInlineActionConfirm", () => {
     expect(escInDialog.defaultPrevented).toBe(false)
     expect(button).toHaveTextContent("Delete")
 
-    // Detached trigger disarms without consuming Escape.
+    // Detached trigger disarms without consuming Escape, and a remounted
+    // replacement is not falsely shown as armed.
     fireEvent.click(button)
     flush()
     expect(button).toHaveTextContent("Confirm delete?")
     setShowBtn(false)
     flush()
+    setShowBtn(true)
+    flush()
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveTextContent(
+      "Delete"
+    )
     const escAfterDetach = new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,

@@ -1282,9 +1282,29 @@ export default function BotSidebar(props: {
                               ? t(msg("Click again to delete"))
                               : undefined
                           }
-                          {...sectionDeleteConfirm.props(group().id, () =>
-                            sections.remove(group().id)
-                          )}
+                          {...sectionDeleteConfirm.props(group().id, () => {
+                            const sidebar =
+                              document.activeElement?.closest(".bot-sidebar")
+                            void Promise.resolve(
+                              sections.remove(group().id)
+                            ).finally(() => {
+                              queueMicrotask(() => {
+                                if (
+                                  !sidebar ||
+                                  (document.activeElement &&
+                                    document.activeElement !== document.body &&
+                                    sidebar.contains(document.activeElement))
+                                ) {
+                                  return
+                                }
+                                sidebar
+                                  .querySelector<HTMLButtonElement>(
+                                    ".bot-heading button:not(.bot-section-remove), .bot-row__main"
+                                  )
+                                  ?.focus({ preventScroll: true })
+                              })
+                            })
+                          })}
                         >
                           <Show
                             when={sectionDeleteConfirm.isArmed(group().id)}

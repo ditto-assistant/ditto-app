@@ -156,7 +156,8 @@ export function useInlineActionConfirm(
     return (
       current !== null &&
       current.scopeKey === resolveScope() &&
-      current.action === action
+      current.action === action &&
+      (!current.element || current.element.isConnected)
     )
   }
 

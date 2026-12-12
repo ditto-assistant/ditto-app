@@ -300,7 +300,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const onDeleteDirect = deleteMemory
     ? () => {
         if (props.source === "onboarding") return
-        triggerHaptic(HapticPattern.Light)
         void deleteMemory(props.menuProps.id, { kgID: props.kgID })
       }
     : undefined
