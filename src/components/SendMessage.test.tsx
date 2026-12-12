@@ -9605,6 +9605,128 @@ describe("SendMessage", () => {
       })
       client.clear()
     })
+
+    it("keeps Code thread waiting when fallback stream-status reports idle during an active Code job", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-active-job"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-running")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockResolvedValue({
+        jobs: [
+          {
+            id: "job-running",
+            threadId: thread,
+            status: "running",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
+        expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+          thread,
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(false)
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
+    })
+
+    it("clears Code thread waiting when fallback stream-status reports idle after the Code job is terminal", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-completed-job"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-completed")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockResolvedValue({
+        jobs: [
+          {
+            id: "job-completed",
+            threadId: thread,
+            status: "completed",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => {
+          expect(codeJobs.list).toHaveBeenCalled()
+          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+            thread,
+            false,
+            undefined,
+            ""
+          )
+          expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        })
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
+    })
   })
 
   describe("stop generation", () => {

@@ -17,9 +17,11 @@ import { useOptionalChatSocket } from "@/contexts/ChatSocketContext"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
+import { isNewThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import {
   chatQueueKey,
   type ChatQueueState,
@@ -676,8 +678,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   }
 
   let mountedComposerSocketHandlers = 0
+  let composerHandlerMountSeq = 0
   const registerComposerSocketHandler = (): CallbackDisposer => {
     mountedComposerSocketHandlers += 1
+    composerHandlerMountSeq += 1
     let active = true
     return () => {
       if (!active) return
@@ -687,6 +691,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         mountedComposerSocketHandlers - 1
       )
     }
+  }
+
+  // Resolve the active server session identity for socket/queue checks, matching
+  // SendMessage's `activeThreadId() ?? MAIN_SESSION_ID` semantics. Local-only
+  // New Thread drafts (`__new_thread__:<agentId>`) exist only while no server
+  // thread is selected, so the active server session is Main.
+  const activeServerSessionID = (): string => {
+    const id = promptStorage.agentId()
+    if (!id || isNewThreadDraftAgentID(id)) return MAIN_SESSION_ID
+    return id
   }
 
   // Keep per-thread and global waiting flags synced from the realtime socket
@@ -719,7 +733,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         graphID: string,
         excludeEvent?: ChatSocketEvent
       ) => {
-        const activeSessionID = promptStorage.agentId() || MAIN_SESSION_ID
+        const activeSessionID = activeServerSessionID()
         const isActiveThread =
           sessionID === activeSessionID && graphID === activeGraph().kgID
         const queueState = queryClient?.getQueryData<ChatQueueState>(
@@ -741,6 +755,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         if (
           !uid ||
           !syncSessionID ||
+          activeCodeThreadId() === syncSessionID ||
+          !!codeThreadJobId(syncSessionID) ||
           conversation?.isSessionStreaming(syncSessionID, syncGraphID) ||
           isArtifactAssistantStreamActive() ||
           queueHasOtherRunningRow(syncSessionID, syncGraphID)
@@ -752,6 +768,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         if (pendingSyncStatusChecks.has(inflightKey)) return
         pendingSyncStatusChecks.add(inflightKey)
         const checkGen = syncCheckGeneration.get(scopeKey) ?? 0
+        const checkMountSeq = composerHandlerMountSeq
         void (async () => {
           try {
             const status = await getStreamStatus(uid, {
@@ -760,6 +777,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             })
             if (
               disposed ||
+              mountedComposerSocketHandlers > 0 ||
+              composerHandlerMountSeq !== checkMountSeq ||
               user()?.uid !== uid ||
               status.isStreaming ||
               (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
@@ -887,11 +906,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             isWaitingForResponse() &&
             activeGraph().ready
           ) {
-            verifyScopeIdle(
-              uid,
-              promptStorage.agentId() || MAIN_SESSION_ID,
-              activeGraph().kgID
-            )
+            verifyScopeIdle(uid, activeServerSessionID(), activeGraph().kgID)
           }
           return
         }
@@ -899,7 +914,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         if (!activeGraph().ready) return
         const intent = promptStatusComposerIntent(event, {
           selfUid: user()?.uid ?? "",
-          sessionId: promptStorage.agentId() || MAIN_SESSION_ID,
+          sessionId: activeServerSessionID(),
           kgID: activeGraph().kgID,
         })
         if (intent === null || isArtifactAssistantStreamActive()) return

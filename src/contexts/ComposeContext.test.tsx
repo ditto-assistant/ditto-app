@@ -893,4 +893,109 @@ describe("ComposeProvider unmounted-composer WebSocket waiting sync", () => {
 
     expect(compose().isThreadWaiting("social", "")).toBe(false)
   })
+
+  it("treats Main as the active server session during an explicit New Thread draft", async () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "__new_thread__:social"
+    llmMock.getStreamStatus.mockResolvedValueOnce({ isStreaming: false })
+    const compose = renderComposeProvider()
+
+    // 1. Terminal queue message for Main clears Main waiting even with no cached queue.
+    compose().setThreadWaiting("main", true, "main", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "message",
+      status: "completed",
+      threadID: "main",
+      agentID: "main",
+      graphID: "",
+      messageID: "m-main-1",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("main", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+
+    // 2. prompt.status for Main resolves against Main, not the local draft ID.
+    socketMock.emit({
+      type: "prompt.status",
+      graphID: "",
+      data: {
+        isStreaming: true,
+        authorUID: "user-a",
+        sessionID: "main",
+      },
+    } as ChatSocketEvent)
+    flush()
+    expect(compose().isWaitingForResponse()).toBe(true)
+
+    socketMock.emit({
+      type: "prompt.status",
+      graphID: "",
+      data: {
+        isStreaming: false,
+        authorUID: "user-a",
+        sessionID: "main",
+      },
+    } as ChatSocketEvent)
+    flush()
+    expect(compose().isWaitingForResponse()).toBe(false)
+
+    // 3. Fallback user-level sync.required queries Main, not __new_thread__:social.
+    compose().setIsWaitingForResponse(true)
+    flush()
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() => {
+      expect(llmMock.getStreamStatus).toHaveBeenCalledWith("user-a", {
+        sessionId: "main",
+        kgID: "",
+      })
+      expect(compose().isWaitingForResponse()).toBe(false)
+    })
+  })
+
+  it("ignores stale idle-status replies that resolve after the composer remounts", async () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+    llmMock.getStreamStatus.mockImplementationOnce(
+      () =>
+        new Promise<{ isStreaming: boolean }>((resolve) => {
+          resolveStatus = resolve
+        })
+    )
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    // sync.required starts getStreamStatus while SendMessage is unmounted.
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+    await waitFor(() => expect(resolveStatus).toBeDefined())
+
+    // Composer remounts and submits a new turn before the old check settles.
+    const release = compose().registerComposerSocketHandler?.()
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    resolveStatus!({ isStreaming: false })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(true)
+    expect(compose().isWaitingForResponse()).toBe(true)
+    release?.()
+  })
 })
