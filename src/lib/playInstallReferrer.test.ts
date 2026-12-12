@@ -62,6 +62,16 @@ describe("reportPlayInstallReferrer", () => {
     expect(d.read).toHaveBeenCalledTimes(1)
   })
 
+  it("reports a definitive rejection as rejected, not sent, and never retries it", async () => {
+    const { d, store } = deps({
+      post: vi.fn(async () => ({ ok: false, definitive: true })),
+    })
+    expect(await reportPlayInstallReferrer(user(), d)).toBe("rejected")
+    expect(d.post).toHaveBeenCalledTimes(1)
+    expect(d.wait).not.toHaveBeenCalled()
+    expect(store.get(PLAY_REFERRER_DONE_KEY)).toBe("1")
+  })
+
   it("sends nothing when the person says no, and never asks again", async () => {
     const { d, store } = deps({ ask: vi.fn(async () => false) })
     expect(await reportPlayInstallReferrer(user(), d)).toBe("declined")

@@ -124,6 +124,7 @@ export type PlayReferrerOutcome =
   | "done"
   | "declined"
   | "sent"
+  | "rejected"
   | "send_failed"
   | "none"
   | "retry_later"
@@ -178,7 +179,9 @@ export async function reportPlayInstallReferrer(
       // The person may have opted out, switched accounts, or aged out.
       if (!eligible()) return "skipped"
       const result = await deps.post(body, user)
-      if (result.ok || result.definitive) return "sent"
+      if (result.ok) return "sent"
+      // The backend refused the report (400): final, not retried, not sent.
+      if (result.definitive) return "rejected"
       const delay = PLAY_REFERRER_RETRY_DELAYS_MS[attempt]
       if (delay === undefined) return "send_failed"
       await deps.wait(delay)

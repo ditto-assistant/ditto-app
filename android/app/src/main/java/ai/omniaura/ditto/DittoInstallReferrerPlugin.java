@@ -51,6 +51,9 @@ public class DittoInstallReferrerPlugin extends Plugin {
         }
         InstallReferrerClient client = InstallReferrerClient.newBuilder(context).build();
         AtomicBoolean settled = new AtomicBoolean(false);
+        // Once the read is on the worker, its own result (or the timeout)
+        // settles the call; a late disconnect must not discard a good read.
+        AtomicBoolean reading = new AtomicBoolean(false);
         Handler handler = new Handler(Looper.getMainLooper());
         // The timeout stays armed until finish(): it covers connecting and the
         // Binder read on the worker, and finish() runs once either way.
@@ -71,12 +74,15 @@ public class DittoInstallReferrerPlugin extends Plugin {
                         }
                         // This callback may arrive on the UI thread; the
                         // synchronous IPC and parsing run on the bridge worker.
+                        reading.set(true);
                         getBridge().execute(() -> finish(call, client, settled, handler, timeout, readDetails(client)));
                     }
 
                     @Override
                     public void onInstallReferrerServiceDisconnected() {
-                        finish(call, client, settled, handler, timeout, status("unavailable"));
+                        if (DittoInstallReferrerPolicy.disconnectEndsRead(reading.get())) {
+                            finish(call, client, settled, handler, timeout, status("unavailable"));
+                        }
                     }
                 }
             );

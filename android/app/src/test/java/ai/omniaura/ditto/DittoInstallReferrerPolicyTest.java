@@ -95,6 +95,12 @@ public class DittoInstallReferrerPolicyTest {
     }
 
     @Test
+    public void aDisconnectNeverOverridesAStartedRead() {
+        assertTrue(DittoInstallReferrerPolicy.disconnectEndsRead(false));
+        assertFalse(DittoInstallReferrerPolicy.disconnectEndsRead(true));
+    }
+
+    @Test
     public void readsOnlyFreshNeverUpdatedInstalls() {
         long now = 1_800_000_000_000L;
         long max = DittoInstallReferrerPolicy.MAX_INSTALL_AGE_MILLIS;

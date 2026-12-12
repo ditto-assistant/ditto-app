@@ -57,6 +57,16 @@ public final class DittoInstallReferrerPolicy {
         return nowSeconds >= FLIGHT_START_SECONDS && nowSeconds < HORIZON_END_SECONDS;
     }
 
+    /**
+     * Whether a service disconnect should end the read as unavailable. Not
+     * once the Binder read has started on the worker: that read's own result
+     * (a match, or unavailable if the connection is gone) or the timeout
+     * settles the call, so a disconnect cannot discard a successful read.
+     */
+    public static boolean disconnectEndsRead(boolean readStarted) {
+        return !readStarted;
+    }
+
     /** Play's server-side timestamp when present, else the device-side one. */
     public static long preferServer(long serverSeconds, long deviceSeconds) {
         return serverSeconds > 0 ? serverSeconds : deviceSeconds;
