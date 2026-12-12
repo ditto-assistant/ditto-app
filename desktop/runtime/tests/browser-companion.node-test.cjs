@@ -21,6 +21,7 @@ const {
 const {
   BrowserCompanionBridge,
   NATIVE_MANIFEST_FILENAME,
+  PUBLISHED_COMPANION_EXTENSION_ID,
 } = require("../src/browser-companion-bridge.cjs");
 const { ComputerLocalPolicy } = require("../src/computer-local-policy.cjs");
 const { LocalBrowserDriver } = require("../src/local-browser-driver.cjs");
@@ -957,4 +958,49 @@ test("Chrome email return scrubs the code for success, rejection and a closed pa
     assert.deepEqual(replacements, [pathname]);
     assert.match(status.textContent, outcome === "success" ? /Return to/ : /Request a new link/);
   }
+});
+
+test("PUBLISHED_COMPANION_EXTENSION_ID defaults to the Chrome Web Store ID (DITTO-3656)", async (t) => {
+  assert.equal(PUBLISHED_COMPANION_EXTENSION_ID, "mfomnbkcgpacpknanlcfhbcofpcjjhoh");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-companion-published-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const profileDir = path.join(tmpDir, "browser-profile");
+  const userDataDir = path.join(tmpDir, "user-data");
+  const runtime = makeFakeRuntime(profileDir);
+  const bridge = new BrowserCompanionBridge({
+    runtime,
+    importer: makeFakeImporter(),
+    userDataDir,
+    envExtensionId: "",
+  });
+  t.after(() => bridge.close());
+
+  const initial = bridge.status();
+  assert.equal(initial.publicationPending, false);
+  assert.equal(initial.extensionId, "mfomnbkcgpacpknanlcfhbcofpcjjhoh");
+  assert.equal(initial.extensionIdSource, "published");
+
+  const registered = await bridge.registerNativeHost();
+  assert.equal(registered.nativeHostRegistered, true);
+  assert.equal(registered.extensionId, "mfomnbkcgpacpknanlcfhbcofpcjjhoh");
+  assert.deepEqual(registered.allowedOrigins, [
+    "chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh/",
+  ]);
+
+  // Environment override (DITTO_COMPANION_EXTENSION_ID) still takes precedence
+  // over the pinned store ID for local unpacked development and QA.
+  const envBridge = new BrowserCompanionBridge({
+    runtime: makeFakeRuntime(path.join(tmpDir, "env-profile")),
+    importer: makeFakeImporter(),
+    userDataDir: path.join(tmpDir, "env-user-data"),
+    envExtensionId: EXT_ID_ALLOWED,
+  });
+  t.after(() => envBridge.close());
+  assert.equal(envBridge.status().extensionId, EXT_ID_ALLOWED);
+  assert.equal(envBridge.status().extensionIdSource, "env");
+  const envRegistered = await envBridge.registerNativeHost();
+  assert.equal(envRegistered.nativeHostRegistered, true);
+  assert.equal(envRegistered.extensionId, EXT_ID_ALLOWED);
+  assert.deepEqual(envRegistered.allowedOrigins, [extensionOriginForId(EXT_ID_ALLOWED)]);
 });

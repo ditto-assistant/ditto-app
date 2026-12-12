@@ -20,15 +20,13 @@ const {
   validateHostToExtensionMessage,
 } = require("./browser-companion-protocol.cjs");
 
-// Pinned Chrome Web Store ID for HeyDitto once published under Omni Aura's
-// CWS developer account (see docs/ditto-companion-chrome-web-store.md).
-// Remains empty until CWS upload; developers/QA can configure a local unpacked ID
-// via DITTO_COMPANION_EXTENSION_ID or the Local Browser drawer.
-// TODO(DITTO-3656): When pinning PUBLISHED_COMPANION_EXTENSION_ID here, also
-// tighten `frame-ancestors 'self' chrome-extension:` in firebase.json,
-// firebase.v2.json, and public/_headers to
-// `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>`.
-const PUBLISHED_COMPANION_EXTENSION_ID = "";
+// Pinned Chrome Web Store ID for HeyDitto under Omni Aura's CWS developer
+// account (see docs/ditto-companion-chrome-web-store.md). Matched by
+// `frame-ancestors 'self' chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh`
+// in firebase.json, firebase.v2.json, and public/_headers (DITTO-3656).
+// Developers/QA can override with a local unpacked ID via the
+// DITTO_COMPANION_EXTENSION_ID environment variable.
+const PUBLISHED_COMPANION_EXTENSION_ID = "mfomnbkcgpacpknanlcfhbcofpcjjhoh";
 
 const COMPANION_DIRNAME = "companion";
 const HOST_SCRIPT_FILENAME = "host-stdio.cjs";
@@ -264,11 +262,11 @@ class BrowserCompanionBridge {
       }
       return { id: clean, source: "custom" };
     }
-    if (this.publishedExtensionId) {
-      return { id: this.publishedExtensionId, source: "published" };
-    }
     if (this.envExtensionId) {
       return { id: this.envExtensionId, source: "env" };
+    }
+    if (this.publishedExtensionId) {
+      return { id: this.publishedExtensionId, source: "published" };
     }
     if (this.customExtensionId) {
       return { id: this.customExtensionId, source: "custom" };
