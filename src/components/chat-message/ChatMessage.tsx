@@ -282,7 +282,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     isVoiceAgentMessage({ metadata: props.memoryMetadata })
   const t = useT()
   const assistantDisplayName = useThinkingAgentName()
-  const { confirmMemoryDeletion } = createMemoryDeletion()
+  const { deleteMemory, confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
   const isWritable = useOptionalQueryClient()
     ? useSelectedKgWritable()
@@ -296,6 +296,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     // cancelled (useMemoryDeletion → pendingMessageDeletes, ditto-app#4064).
     confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
   }
+
+  const onDeleteDirect = deleteMemory
+    ? () => {
+        if (props.source === "onboarding") return
+        void deleteMemory(props.menuProps.id, { kgID: props.kgID })
+      }
+    : undefined
 
   // Shared with the copy action below — collects the plain text for this
   // message from whichever representation is populated (v2 parts preferred,
@@ -1090,6 +1097,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               onEdit,
               onReply,
               onDelete,
+              onDeleteDirect,
               onBeforeOpen: readWholeTextForActions,
             })
           }}

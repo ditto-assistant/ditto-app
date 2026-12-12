@@ -98,6 +98,22 @@
   color: var(--destructive, var(--app-danger, #e5484d));
 }
 
+.ditto-context-menu__item[data-confirming="true"],
+.ditto-context-menu__item[data-confirming="true"][data-active="true"] {
+  background: var(--primary, var(--app-accent, #2563eb));
+  color: var(--primary-foreground, #ffffff);
+}
+
+.ditto-context-menu__item[data-danger="true"][data-confirming="true"],
+.ditto-context-menu__item[data-danger="true"][data-confirming="true"][data-active="true"] {
+  background: var(--destructive, var(--app-danger, #e5484d));
+  color: var(--destructive-foreground, var(--app-danger-ink, #ffffff));
+}
+
+.ditto-context-menu__item[data-confirming="true"] .ditto-context-menu__icon {
+  opacity: 1;
+}
+
 .ditto-context-menu__item[aria-disabled="true"] {
   opacity: 0.45;
   pointer-events: none;
@@ -143,6 +159,19 @@
   width: 15px;
   height: 15px;
   margin-left: 6px;
+}
+
+.ditto-context-menu__confirm-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 .ditto-context-menu__chevron {

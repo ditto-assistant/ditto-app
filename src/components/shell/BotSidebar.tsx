@@ -34,7 +34,7 @@ import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useInlineActionConfirm } from "@/hooks/useInlineActionConfirm"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -276,7 +276,7 @@ export default function BotSidebar(props: {
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
-  const confirm = useConfirmationDialog()
+  const archivingAgentIds = new Set<string>()
   // Hidden at once on archive, before the directory refetch lands.
   const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
   const others = createMemo(() =>
@@ -512,6 +512,22 @@ export default function BotSidebar(props: {
   }
 
   const kgID = useActiveGraphKgID()
+  const sectionDeleteConfirm = useInlineActionConfirm(
+    () => kgID() || "personal"
+  )
+  const armedSectionDeleteLabel = createMemo(() => {
+    for (const section of sections.sections()) {
+      if (sectionDeleteConfirm.isArmed(section.id)) {
+        return t(
+          msg(
+            "Confirm delete section {{name}}. Press again to delete, or press Escape to cancel."
+          ),
+          { name: section.name }
+        )
+      }
+    }
+    return ""
+  })
   let autoRequests = 0
   let lastLoaded = 0
   let lastKgID: string | undefined
@@ -736,38 +752,27 @@ export default function BotSidebar(props: {
     }
   }
   // Archive, not delete: the agent leaves the pane and its chats stay in
-  // Archive, so it can come back.
-  const archiveAgent = (agent: ChatAgent): void => {
-    confirm.showConfirmationDialog({
-      title: t(msg("Archive {{name}}?"), { name: agent.name }),
-      content: () => (
-        <p>
-          <T>
-            It leaves your agents. Its chats stay in Archive, and you can undo
-            this.
-          </T>
-        </p>
-      ),
-      confirmLabel: t(msg("Archive agent")),
-      variant: "destructive",
-      onConfirm: async () => {
-        try {
-          await updateAgent.mutate({
-            agentId: agent.id,
-            input: { status: "archived" },
-          })
-        } catch {
-          return
-        }
-        setArchivedFlag(agent.id, true)
-        if (isActive(agent)) surfaces.openMainAgent()
-        toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
-          duration: 8_000,
-          action: {
-            label: t(msg("Undo")),
-            onClick: () => void restoreAgent(agent),
-          },
-        })
+  // Archive, so it can come back immediately via Undo or from Archived.
+  const archiveAgent = async (agent: ChatAgent): Promise<void> => {
+    if (archivingAgentIds.has(agent.id)) return
+    archivingAgentIds.add(agent.id)
+    try {
+      await updateAgent.mutate({
+        agentId: agent.id,
+        input: { status: "archived" },
+      })
+    } catch {
+      return
+    } finally {
+      archivingAgentIds.delete(agent.id)
+    }
+    setArchivedFlag(agent.id, true)
+    if (isActive(agent)) surfaces.openMainAgent()
+    toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
+      duration: 8_000,
+      action: {
+        label: t(msg("Undo")),
+        onClick: () => void restoreAgent(agent),
       },
     })
   }
@@ -1258,29 +1263,70 @@ export default function BotSidebar(props: {
                         <button
                           type="button"
                           class="bot-heading__action bot-section-remove"
-                          aria-label={t(msg("Delete section {{name}}"), {
-                            name: group().name,
-                          })}
-                          onClick={() =>
-                            confirm.showConfirmationDialog({
-                              title: t(msg("Delete section {{name}}?"), {
-                                name: group().name,
-                              }),
-                              content: () => (
-                                <p>
-                                  <T>
-                                    Agents and chats stay available after the
-                                    section is deleted.
-                                  </T>
-                                </p>
-                              ),
-                              confirmLabel: t(msg("Delete section")),
-                              variant: "destructive",
-                              onConfirm: () => sections.remove(group().id),
-                            })
+                          data-confirming={
+                            sectionDeleteConfirm.isArmed(group().id)
+                              ? "true"
+                              : undefined
                           }
+                          aria-label={
+                            sectionDeleteConfirm.isArmed(group().id)
+                              ? t(msg("Confirm delete section {{name}}"), {
+                                  name: group().name,
+                                })
+                              : t(msg("Delete section {{name}}"), {
+                                  name: group().name,
+                                })
+                          }
+                          title={
+                            sectionDeleteConfirm.isArmed(group().id)
+                              ? t(msg("Click again to delete"))
+                              : undefined
+                          }
+                          {...sectionDeleteConfirm.props(group().id, () => {
+                            const sidebar =
+                              document.activeElement?.closest(".bot-sidebar")
+                            const section =
+                              document.activeElement?.closest(
+                                ".bot-heading"
+                              )?.parentElement
+                            const nextSection = section?.nextElementSibling
+                            const previousSection =
+                              section?.previousElementSibling
+                            void Promise.resolve(
+                              sections.remove(group().id)
+                            ).finally(() => {
+                              queueMicrotask(() => {
+                                if (
+                                  !sidebar ||
+                                  (document.activeElement &&
+                                    document.activeElement !== document.body &&
+                                    sidebar.contains(document.activeElement))
+                                ) {
+                                  return
+                                }
+                                const headingButton =
+                                  ".bot-heading button:not(.bot-section-remove)"
+                                const target =
+                                  nextSection?.querySelector<HTMLButtonElement>(
+                                    headingButton
+                                  ) ??
+                                  previousSection?.querySelector<HTMLButtonElement>(
+                                    headingButton
+                                  ) ??
+                                  sidebar.querySelector<HTMLButtonElement>(
+                                    `${headingButton}, .bot-row__main`
+                                  )
+                                target?.focus({ preventScroll: true })
+                              })
+                            })
+                          })}
                         >
-                          <BrandIcon name="trash" size={14} />
+                          <Show
+                            when={sectionDeleteConfirm.isArmed(group().id)}
+                            fallback={<BrandIcon name="trash" size={14} />}
+                          >
+                            <BrandIcon name="check" size={14} />
+                          </Show>
                         </button>
                       </Show>
                     </h4>
@@ -1643,6 +1689,14 @@ export default function BotSidebar(props: {
           </Show>
         </Match>
       </Switch>
+      <span
+        class="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="bot-section-delete-status"
+      >
+        {armedSectionDeleteLabel()}
+      </span>
     </div>
   )
 }

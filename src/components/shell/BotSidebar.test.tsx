@@ -102,6 +102,7 @@ const mocks = vi.hoisted(() => ({
   fileAgent: vi.fn(),
   unfileAgent: vi.fn(),
   renameSection: vi.fn(),
+  removeSection: vi.fn(),
   foldThreads: false,
   graphAlias: "main",
   graphState: null as null | {
@@ -174,7 +175,7 @@ vi.mock("@/hooks/useChatSections", () => ({
     fileAgent: mocks.fileAgent,
     unfileAgent: mocks.unfileAgent,
     rename: mocks.renameSection,
-    remove: vi.fn(),
+    remove: mocks.removeSection,
   }),
 }))
 
@@ -2033,15 +2034,12 @@ describe("BotSidebar", () => {
     ).toBeNull()
   })
 
-  it("archives an agent after confirming, hides it at once and offers undo", async () => {
+  it("archives an agent immediately without confirmation, hides it at once, and offers undo", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
-    expect(mocks.updateAgent).not.toHaveBeenCalled()
-    const config = mocks.confirm.mock.calls[0]![0] as {
-      onConfirm: () => Promise<void>
-    }
-    await config.onConfirm()
+    await Promise.resolve()
     flush()
+    expect(mocks.confirm).not.toHaveBeenCalled()
     expect(mocks.updateAgent).toHaveBeenCalledWith({
       agentId: "ops",
       input: { status: "archived" },
@@ -2066,26 +2064,46 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
-  // Click handlers run with no reactive owner. Building the confirmation's
-  // <T> content there throws NoOwnerError in production Solid; dev Solid only
-  // warns, so the warning is the signal (DITTO-1936).
-  it("asks to archive an agent or delete a section from an ownerless click", () => {
-    mocks.agentsAvailable = true
-    mocks.sections = [
-      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
-    ]
-    render(() => <BotSidebar />)
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
-    fireEvent.click(screen.getByRole("button", { name: "Delete section Work" }))
-    const ownerless = warn.mock.calls.filter((args) =>
-      args.some((arg) => String(arg).includes("NO_OWNER"))
-    )
-    warn.mockRestore()
-    expect(ownerless).toEqual([])
-    expect(mocks.confirm).toHaveBeenCalledTimes(2)
-    for (const [config] of mocks.confirm.mock.calls) {
-      expect(config.content).toBeTypeOf("function")
+  it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
+    vi.useFakeTimers()
+    try {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+      ]
+      render(() => <BotSidebar />)
+
+      const removeBtn = screen.getByRole("button", {
+        name: "Delete section Work",
+      })
+      fireEvent.click(removeBtn)
+      flush()
+
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(mocks.removeSection).not.toHaveBeenCalled()
+      expect(removeBtn).toHaveAttribute("data-confirming", "true")
+      expect(removeBtn).toHaveAccessibleName("Confirm delete section Work")
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        /Confirm delete section Work/
+      )
+
+      // Disarms automatically after 3 seconds.
+      vi.advanceTimersByTime(3_000)
+      flush()
+      expect(removeBtn).not.toHaveAttribute("data-confirming")
+      expect(removeBtn).toHaveAccessibleName("Delete section Work")
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        ""
+      )
+
+      // Two clicks within the window delete the section directly.
+      fireEvent.click(removeBtn)
+      flush()
+      fireEvent.click(removeBtn)
+      flush()
+      expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+    } finally {
+      vi.useRealTimers()
     }
   })
 

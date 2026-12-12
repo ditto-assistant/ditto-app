@@ -182,6 +182,7 @@ const sampleConnectorSession: Session = {
 describe("useSidebarContextMenus", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    updateThread.mockResolvedValue(undefined)
     pinWriteSeq = 0
     captureScopeReturnsUndefined = false
   })
@@ -831,5 +832,179 @@ describe("useSidebarContextMenus", () => {
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "New section" }))
     expect(onNewSection).toHaveBeenCalledOnce()
+  })
+
+  it("renders Archive agent and Archive chat as non-destructive and archives immediately with undo", async () => {
+    const onArchiveAgent = vi.fn()
+    const queryClient = new QueryClient()
+    const { toast } = await import("@/lib/toast")
+    const archivableChat: Session = {
+      ...sampleConnectorSession,
+      id: "chat-quarterly",
+      type: "chat",
+      threadKind: "normal",
+      title: "Quarterly plan",
+      metadata: {},
+    }
+
+    function ArchiveHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="archive-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, sampleAgent, {
+                onArchive: onArchiveAgent,
+              })
+            }
+          >
+            Agent
+          </button>
+          <button
+            type="button"
+            data-testid="archive-thread-btn"
+            onContextMenu={(e) =>
+              menus.openThreadContextMenu(e, archivableChat)
+            }
+          >
+            Thread
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <ArchiveHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    // Agent archive is not styled red (danger) and runs immediately.
+    fireEvent.contextMenu(screen.getByTestId("archive-agent-btn"), {
+      clientX: 40,
+      clientY: 160,
+    })
+    flush()
+    const archiveAgentItem = screen.getByRole("menuitem", {
+      name: "Archive agent",
+    })
+    expect(archiveAgentItem).not.toHaveAttribute("data-danger")
+    fireEvent.click(archiveAgentItem)
+    flush()
+    expect(onArchiveAgent).toHaveBeenCalledTimes(1)
+
+    // Chat archive is not styled red (danger), archives immediately without a
+    // confirmation dialog, and provides an Undo toast.
+    fireEvent.contextMenu(screen.getByTestId("archive-thread-btn"), {
+      clientX: 40,
+      clientY: 200,
+    })
+    flush()
+    const archiveThreadItem = screen.getByRole("menuitem", { name: "Archive" })
+    expect(archiveThreadItem).not.toHaveAttribute("data-danger")
+    fireEvent.click(archiveThreadItem)
+    await waitFor(() =>
+      expect(updateThread).toHaveBeenCalledWith("chat-quarterly", {
+        status: "archived",
+        pinned: false,
+      })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Chat archived",
+        expect.objectContaining({
+          duration: 8_000,
+          action: expect.objectContaining({ label: "Undo" }),
+        })
+      )
+    )
+  })
+
+  it("shares the in-flight chat archive guard across separate menu hook instances", async () => {
+    let resolveArchive!: () => void
+    updateThread.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveArchive = resolve
+        })
+    )
+    const queryClient = new QueryClient()
+    const archivableChat: Session = {
+      ...sampleConnectorSession,
+      id: "chat-shared-guard",
+      type: "chat",
+      threadKind: "normal",
+      title: "Shared guard chat",
+      metadata: {},
+    }
+
+    function DualInstanceHarness() {
+      const firstMenus = useSidebarContextMenus()
+      const secondMenus = useSidebarContextMenus()
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="first-menu-btn"
+            onContextMenu={(e) =>
+              firstMenus.openThreadContextMenu(e, archivableChat)
+            }
+          >
+            First
+          </button>
+          <button
+            type="button"
+            data-testid="second-menu-btn"
+            onContextMenu={(e) =>
+              secondMenus.openThreadContextMenu(e, archivableChat)
+            }
+          >
+            Second
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <DualInstanceHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.contextMenu(screen.getByTestId("first-menu-btn"), {
+      clientX: 40,
+      clientY: 160,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }))
+    flush()
+    expect(updateThread).toHaveBeenCalledTimes(1)
+
+    fireEvent.contextMenu(screen.getByTestId("second-menu-btn"), {
+      clientX: 40,
+      clientY: 200,
+    })
+    flush()
+    const secondArchive = screen.getByRole("menuitem", { name: "Archive" })
+    expect(secondArchive).toBeDisabled()
+    fireEvent.click(secondArchive)
+    flush()
+    expect(updateThread).toHaveBeenCalledTimes(1)
+
+    resolveArchive()
+    await Promise.resolve()
+    await Promise.resolve()
   })
 })
