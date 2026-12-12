@@ -174,6 +174,19 @@ export async function getDittoCodeInstallation(
   return DittoCodeInstallationSchema.parse(await res.json())
 }
 
+const PersonalPRAuthorSchema = z.object({
+  login: z.string(),
+  avatarUrl: z.string().optional().default(""),
+})
+
+const PersonalPRLabelSchema = z.object({
+  name: z.string(),
+  color: z.string().optional().default(""),
+})
+
+export type PersonalPRAuthor = z.infer<typeof PersonalPRAuthorSchema>
+export type PersonalPRLabel = z.infer<typeof PersonalPRLabelSchema>
+
 const PersonalPullRequestSchema = z.object({
   id: z.number(),
   number: z.number(),
@@ -182,6 +195,16 @@ const PersonalPullRequestSchema = z.object({
   url: z.string(),
   updatedAt: z.string(),
   state: z.enum(["open", "closed", "merged"]).optional(),
+  draft: z.boolean().optional(),
+  author: PersonalPRAuthorSchema.nullable().optional(),
+  comments: z.number().optional(),
+  labels: z.array(PersonalPRLabelSchema).optional(),
+  baseRef: z.string().optional(),
+  headRef: z.string().optional(),
+  headSha: z.string().optional(),
+  additions: z.number().optional(),
+  deletions: z.number().optional(),
+  changedFiles: z.number().optional(),
 })
 
 const PersonalPullRequestPageSchema = z.object({
@@ -191,11 +214,46 @@ const PersonalPullRequestPageSchema = z.object({
   hasMore: z.boolean(),
 })
 
+const PersonalPullRequestDetailSchema = z.object({
+  number: z.number(),
+  repository: z.string(),
+  repositoryId: z.number(),
+  url: z.string().optional(),
+  title: z.string(),
+  body: z.string().optional().default(""),
+  state: z.enum(["open", "closed"]),
+  draft: z.boolean().optional().default(false),
+  author: PersonalPRAuthorSchema.nullable().optional(),
+  baseSha: z.string(),
+  headSha: z.string(),
+  baseRef: z.string().optional().default(""),
+  headRef: z.string().optional().default(""),
+  additions: z.number().optional().default(0),
+  deletions: z.number().optional().default(0),
+  changedFiles: z.number().optional().default(0),
+  commits: z.number().optional().default(0),
+  comments: z.number().optional().default(0),
+  reviewComments: z.number().optional().default(0),
+  labels: z.array(PersonalPRLabelSchema).optional().default([]),
+  mergedAt: z.string().nullable().optional(),
+  updatedAt: z.string().nullable().optional(),
+})
+
+export type PersonalPullRequestDetail = z.infer<
+  typeof PersonalPullRequestDetailSchema
+>
+
 export type PersonalPullRequest = Omit<
   z.infer<typeof PersonalPullRequestSchema>,
   "id"
 > & { id: number | string }
 export type PersonalPullRequestKind = "review-requested" | "authored"
+
+export interface PersonalPRConversationDetail {
+  threadId: string
+  actor: { id: number; login: string }
+  pullRequest: PersonalPullRequestDetail
+}
 
 export class GitHubPRConversationDeletedError extends Error {
   constructor() {
@@ -233,10 +291,21 @@ export async function listPersonalPRConversations(
           threadId: z.string(),
           repository: z.string(),
           repositoryId: z.number(),
+          url: z.string().optional(),
           number: z.number(),
           title: z.string(),
           state: z.enum(["open", "closed"]),
+          draft: z.boolean().optional(),
+          author: PersonalPRAuthorSchema.nullable().optional(),
+          baseRef: z.string().optional(),
+          headRef: z.string().optional(),
+          headSha: z.string().optional(),
+          additions: z.number().optional(),
+          deletions: z.number().optional(),
+          changedFiles: z.number().optional(),
+          labels: z.array(PersonalPRLabelSchema).optional(),
           mergedAt: z.string().nullable(),
+          updatedAt: z.string().nullable().optional(),
         })
       ),
       unavailable: z.number(),
@@ -249,13 +318,40 @@ export async function listPersonalPRConversations(
       number: item.number,
       title: item.title,
       repository: item.repository,
-      url: "",
-      updatedAt: "",
+      url:
+        item.url || `https://github.com/${item.repository}/pull/${item.number}`,
+      updatedAt: item.updatedAt ?? "",
       state: item.mergedAt ? ("merged" as const) : item.state,
+      draft: item.draft,
+      author: item.author ?? undefined,
+      baseRef: item.baseRef,
+      headRef: item.headRef,
+      headSha: item.headSha,
+      additions: item.additions,
+      deletions: item.deletions,
+      changedFiles: item.changedFiles,
+      labels: item.labels,
     })),
     incomplete: data.unavailable > 0,
     hasMore: data.hasMore,
   }
+}
+
+export async function getPersonalPRConversation(
+  userId: string,
+  threadId: string
+): Promise<PersonalPRConversationDetail> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/github/pull-request-conversations/${encodeURIComponent(threadId)}`
+  )
+  if (!res.ok) throw new Error("Couldn't load pull request details")
+  return z
+    .object({
+      threadId: z.string().min(1),
+      actor: z.object({ id: z.number(), login: z.string() }),
+      pullRequest: PersonalPullRequestDetailSchema,
+    })
+    .parse(await res.json())
 }
 
 export async function openPersonalPullRequest(
@@ -279,6 +375,7 @@ export async function openPersonalPullRequest(
     .object({
       threadId: z.string().min(1),
       actor: z.object({ id: z.number(), login: z.string() }),
+      pullRequest: PersonalPullRequestDetailSchema.optional(),
     })
     .parse(await res.json())
 }

@@ -10,11 +10,16 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   navigate: vi.fn(),
   updateThread: vi.fn(),
+  connectGitHub: vi.fn(),
+  setActiveGraphAlias: vi.fn(),
+  rememberPersonalPRThread: vi.fn(),
   DeletedError: class extends Error {},
   uid: (): string => "alice",
   version: (): number => 1,
   statusVersion: (): number => mocks.version(),
   graphStatus: (): string => "main",
+  connected: (): boolean => true,
+  reauthorizationRequired: (): boolean => false,
   connection: () => ({ id: "alice-connection", githubUserId: 11 }),
 }))
 vi.mock("@/api/github", () => ({
@@ -32,6 +37,14 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ status: mocks.graphStatus() }),
 }))
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: (...args: unknown[]) =>
+    mocks.setActiveGraphAlias(...args),
+}))
+vi.mock("@/lib/codeThreads", () => ({
+  rememberPersonalPRThread: (...args: unknown[]) =>
+    mocks.rememberPersonalPRThread(...args),
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: mocks.navigate }),
 }))
@@ -48,11 +61,15 @@ vi.mock("@/hooks/useGitHub", () => ({
     },
     get data() {
       return {
-        connected: true,
-        reauthorizationRequired: false,
-        connection: mocks.connection(),
+        connected: mocks.connected(),
+        reauthorizationRequired: mocks.reauthorizationRequired(),
+        connection: mocks.connected() ? mocks.connection() : null,
       }
     },
+  }),
+  useGitHubOAuth: () => ({
+    connect: mocks.connectGitHub,
+    isConnecting: () => false,
   }),
 }))
 
@@ -496,4 +513,83 @@ it("archives and restores a PR conversation from Code", async () => {
       status: "active",
     })
   )
+})
+
+it("groups settled conversations under Settled and filters PRs by search", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.connected = () => true
+  mocks.reauthorizationRequired = () => false
+  mocks.graphStatus = () => "main"
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockResolvedValue(page([]))
+  mocks.conversations.mockResolvedValue({
+    items: [
+      {
+        ...pr,
+        id: "open-thread",
+        number: 10,
+        title: "Open feature PR",
+        state: "open" as const,
+      },
+      {
+        ...pr,
+        id: "merged-thread",
+        number: 11,
+        title: "Merged bugfix PR",
+        state: "merged" as const,
+      },
+    ],
+    incomplete: false,
+    hasMore: false,
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(screen.getByRole("button", { name: "Conversations" }))
+  await screen.findByRole("button", { name: /^Open feature PR/ })
+  expect(screen.getByRole("heading", { name: "Settled" })).toBeInTheDocument()
+  const search = screen.getByRole("searchbox", { name: "Filter pull requests" })
+  await fireEvent.input(search, { target: { value: "bugfix" } })
+  expect(screen.queryByRole("button", { name: /^Open feature PR/ })).toBeNull()
+  expect(
+    screen.getByRole("button", { name: /^Merged bugfix PR/ })
+  ).toBeInTheDocument()
+})
+
+it("offers one-click Switch to Personal Space and Connect GitHub actions", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.graphStatus = () => "team"
+  mocks.setActiveGraphAlias.mockReset()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const { unmount } = render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Switch to Personal Space" })
+  )
+  expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+  unmount()
+
+  mocks.graphStatus = () => "main"
+  mocks.connected = () => false
+  mocks.connectGitHub.mockReset()
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }))
+  expect(mocks.connectGitHub).toHaveBeenCalledTimes(1)
+  mocks.connected = () => true
 })
