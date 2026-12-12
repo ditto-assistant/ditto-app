@@ -457,7 +457,7 @@ const server = http.createServer((req, res) => {
   req.on("end", () => {
     const parsed = JSON.parse(body || "{}");
     if (req.url === "/v1/connect") {
-      for (const stage of ["fetch Messages configuration", "start Google-account pairing: failed to prepare gaia pairing", "start Google-account pairing: failed to prepare gaia pairing: HTTP 401", "start Google-account pairing: failed to prepare gaia pairing: unexpected http 429", "start Google-account pairing: failed to prepare gaia pairing: HTTP 503", "start Google-account pairing: failed to prepare gaia pairing: Post private", "start Google-account pairing: failed to prepare gaia pairing: context deadline exceeded", "start Google-account pairing: client init timed out", "start Google-account pairing: error processing server init", "start Google-account pairing"]) {
+      for (const stage of ["fetch Messages configuration", "start Google-account pairing: failed to prepare gaia pairing", "start Google-account pairing: failed to prepare gaia pairing: HTTP 401", "start Google-account pairing: failed to prepare gaia pairing: HTTP 403", "start Google-account pairing: failed to prepare gaia pairing: unexpected http 429", "start Google-account pairing: failed to prepare gaia pairing: HTTP 503", "start Google-account pairing: failed to prepare gaia pairing: Post private", "start Google-account pairing: failed to prepare gaia pairing: context deadline exceeded", "start Google-account pairing: client init timed out", "start Google-account pairing: error processing server init", "start Google-account pairing"]) {
         process.stdout.write(JSON.stringify({
           service: "google-messages-bridge",
           message: "failed to start Google Messages pairing",
@@ -542,7 +542,10 @@ process.on("SIGTERM", () => {
       expect(logError.mock.calls).toEqual([
         ["Google Messages pairing failed during configuration"],
         ["Google Messages pairing failed during device lookup (unknown error)"],
-        ["Google Messages pairing failed during device lookup (access denied)"],
+        [
+          "Google Messages pairing failed during device lookup (unauthenticated 401)",
+        ],
+        ["Google Messages pairing failed during device lookup (forbidden 403)"],
         ["Google Messages pairing failed during device lookup (rate limited)"],
         ["Google Messages pairing failed during device lookup (service error)"],
         ["Google Messages pairing failed during device lookup (network error)"],

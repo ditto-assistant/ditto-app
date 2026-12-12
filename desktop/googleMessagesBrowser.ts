@@ -62,6 +62,8 @@ export interface CdpWebSocket {
 export interface IsolatedBrowserSignInOptions {
   readonly binaryPath: string
   readonly signInUrl: string
+  /** Google Messages requires private browsing even in an ephemeral profile. */
+  readonly privateWindow?: boolean
   readonly timeoutMs: number
   readonly pollIntervalMs?: number
   readonly startupTimeoutMs?: number
@@ -134,7 +136,8 @@ export function parseDevToolsActivePort(
  */
 export function buildIsolatedBrowserArgs(
   profileDir: string,
-  signInUrl: string
+  signInUrl: string,
+  privateWindow = false
 ): string[] {
   return [
     `--user-data-dir=${profileDir}`,
@@ -150,7 +153,7 @@ export function buildIsolatedBrowserArgs(
     "--test-type",
     "--disable-blink-features=AutomationControlled",
     "--window-size=560,760",
-    `--app=${signInUrl}`,
+    privateWindow ? "--no-startup-window" : `--app=${signInUrl}`,
   ]
 }
 
@@ -493,7 +496,11 @@ export async function signInWithIsolatedBrowser(
   try {
     child = spawnProcess(
       options.binaryPath,
-      buildIsolatedBrowserArgs(profileDir, options.signInUrl)
+      buildIsolatedBrowserArgs(
+        profileDir,
+        options.signInUrl,
+        options.privateWindow
+      )
     )
   } catch {
     await cleanupProfile(profileDir)
@@ -528,6 +535,7 @@ export async function signInWithIsolatedBrowser(
     return { status: "launch-failed" }
   }
 
+  let browserContextId: string | undefined
   let cdp: CdpClient
   try {
     cdp = await connectCdp(endpoint.url, CDP_CALL_TIMEOUT_MS, createWebSocket)
@@ -541,6 +549,42 @@ export async function signInWithIsolatedBrowser(
       }
     }
     return { status: "launch-failed" }
+  }
+
+  // A fresh user-data-dir alone still opens a regular Chrome session.
+  // Create the private context ourselves so the login, cookie selection and
+  // window-close detection all refer to that same context.
+  if (options.privateWindow && cancelledCode === null) {
+    try {
+      const context = await cdp.call<{ browserContextId: string }>(
+        "Target.createBrowserContext",
+        { disposeOnDetach: true }
+      )
+      if (
+        typeof context?.browserContextId !== "string" ||
+        !context.browserContextId
+      )
+        throw new Error("Missing private browser context")
+      browserContextId = context.browserContextId
+      if (cancelledCode === null) {
+        await cdp.call("Target.createTarget", {
+          browserContextId,
+          url: options.signInUrl,
+          newWindow: true,
+          width: 560,
+          height: 760,
+        })
+      }
+    } catch {
+      await shutdownBrowserProcess(child, () =>
+        cdp.call("Browser.close").then(() => undefined)
+      )
+      cdp.close()
+      await cleanupProfile(profileDir)
+      return cancelledCode === null
+        ? { status: "launch-failed" }
+        : { status: "completed", result: { ok: false, code: cancelledCode } }
+    }
   }
 
   if (cancelledCode !== null) {
@@ -623,24 +667,32 @@ export async function signInWithIsolatedBrowser(
     const pollOnce = async (): Promise<boolean> => {
       if (settled) return true
       try {
-        const cookieResult = await cdp.call<{
-          cookies?: readonly BrowserCookie[]
-        }>("Storage.getCookies")
+        // A login can finish in the same poll that loses its last page.
+        // A disposed private context can also reject the final read. Still
+        // check for a closed window then, without consulting the default jar.
+        const cookieResult = await cdp
+          .call<{
+            cookies?: readonly BrowserCookie[]
+          }>("Storage.getCookies", browserContextId ? { browserContextId } : {})
+          .catch(() => undefined)
         if (settled) return true
-        const selectCookies =
-          options.selectCookies ?? selectGoogleMessagesCookies
-        const selection = selectCookies(cookieResult?.cookies ?? [])
-        if (selection.ready) {
-          finish({ ok: true, cookies: { ...selection.cookies } })
-          return true
+        if (cookieResult) {
+          const selectCookies =
+            options.selectCookies ?? selectGoogleMessagesCookies
+          const selection = selectCookies(cookieResult?.cookies ?? [])
+          if (selection.ready) {
+            finish({ ok: true, cookies: { ...selection.cookies } })
+            return true
+          }
         }
-
         const targetResult = await cdp.call<{
-          targetInfos?: readonly { type?: string }[]
+          targetInfos?: readonly { type?: string; browserContextId?: string }[]
         }>("Target.getTargets")
         if (settled) return true
         const pageCount = (targetResult?.targetInfos ?? []).filter(
-          (target) => target.type === "page"
+          (target) =>
+            target.type === "page" &&
+            (!browserContextId || target.browserContextId === browserContextId)
         ).length
         if (pageCount > 0) {
           sawPageTarget = true
