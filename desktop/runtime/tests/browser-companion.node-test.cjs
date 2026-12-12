@@ -601,6 +601,39 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
   );
 });
 
+test("Chrome Web Store package contains only the root manifest.json", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ext-manifest-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const mod = await import(
+    pathToFileURL(path.join(repoRoot, "scripts/build-ditto-companion-extension.mjs")).href,
+  );
+  const rendererDir = path.join(tmp, "renderer");
+  const rendererPage = path.join(rendererDir, "extensions/ditto-companion");
+  const wavegrids = path.join(rendererDir, "assets/brand-kit/wavegrids");
+  fs.mkdirSync(rendererPage, { recursive: true });
+  fs.mkdirSync(wavegrids, { recursive: true });
+  fs.writeFileSync(path.join(rendererPage, "renderer.html"), "<!doctype html>");
+  fs.writeFileSync(path.join(rendererDir, "assets/main-test.js"), "export {}");
+  fs.writeFileSync(path.join(wavegrids, "manifest.json"), "{}");
+  fs.writeFileSync(path.join(wavegrids, "example.png"), "poster");
+  const options = {
+    extensionDir: path.join(repoRoot, "extensions/ditto-companion"),
+    outDir: tmp,
+    rendererDir,
+  };
+  const result = mod.packageCompanionExtension(options);
+  const archive = fs.readFileSync(result.zipPath);
+  assert.equal(archive.includes("assets/brand-kit/wavegrids/manifest.json"), false);
+  assert.equal(archive.includes("assets/brand-kit/wavegrids/example.png"), true);
+
+  fs.writeFileSync(path.join(rendererDir, "assets/manifest.json"), "{}");
+  assert.throws(
+    () => mod.packageCompanionExtension(options),
+    /only the root manifest\.json\. Found assets\/manifest\.json/,
+  );
+});
+
 test("companion bridge hardens UTF-8 token auth, unauthenticated client counts, paused hand-back, and local STOP resume", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-companion-harden-"));
   const profileDir = path.join(tmpDir, "profile");

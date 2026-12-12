@@ -313,6 +313,7 @@ const RENDERER_PUBLIC_METADATA = new Set([
   "sw.js",
   "manifest.webmanifest",
   "manifest-dark.webmanifest",
+  "assets/brand-kit/wavegrids/manifest.json",
 ])
 const RENDERER_CONNECT_ORIGINS = [
   "https://api.heyditto.ai",
@@ -418,6 +419,14 @@ export function packageCompanionExtension({
   if (version !== undefined) manifest.version = version
   validateCompanionManifest(manifest, extensionDir)
   const entries = packageFiles(extensionDir, manifest, rendererDir)
+  const nestedManifest = entries.find(({ name }) =>
+    name.toLowerCase().endsWith("/manifest.json")
+  )
+  if (nestedManifest) {
+    throw new Error(
+      `Chrome Web Store packages allow only the root manifest.json. Found ${nestedManifest.name}.`
+    )
+  }
   const zip1 = buildDeterministicZip(entries)
   const sha1 = createHash("sha256").update(zip1).digest("hex")
 
