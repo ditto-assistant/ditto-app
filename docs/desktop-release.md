@@ -242,7 +242,7 @@ require `DITTO_DESKTOP_REQUIRE_SIGNING=true` to fail closed if missing):
 | Mode                                    | Environment variables                                                                                                                            |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Azure Trusted Signing (recommended)** | `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME`, plus the three OIDC IDs below |
-| **PFX / EV certificate**                | `WIN_CSC_LINK` (or `CSC_LINK`), `WIN_CSC_KEY_PASSWORD`, optional `WIN_PUBLISHER_NAME`, `WIN_CERTIFICATE_SUBJECT_NAME`, `WIN_TIMESTAMP_URL`       |
+| **PFX / EV certificate**                | `WIN_CSC_LINK` (or `CSC_LINK`), `WIN_CSC_KEY_PASSWORD`, `WIN_PUBLISHER_NAME`, optional `WIN_CERTIFICATE_SUBJECT_NAME`, `WIN_TIMESTAMP_URL`       |
 
 To build a Windows release artifact manually, dispatch **Actions → Desktop
 Release** with `platform=windows` (or `platform=all`).
@@ -260,7 +260,7 @@ Add these repository secrets to ditto-app:
   - Before enabling Azure, restrict the GitHub environment `windows-signing` to the protected `main` branch. Trust only `repo:ditto-assistant/ditto-app:environment:windows-signing` with audience `api://AzureADTokenExchange`. Grant the signing role only at the validated certificate profile. The separate `windows-build` environment must have no Azure grants.
   - Dispatch on main with ref main or its exact dispatch SHA. Use verification-only mode before publishing. The pinned app-builder-lib patch lets TrustedSigning use the Azure CLI session from azure/login. Remove that hunk when upgrading to a builder that delegates authentication validation to TrustedSigning.
   - Azure Artifact Signing uses repository variables `WIN_AZURE_TENANT_ID`, `WIN_AZURE_CLIENT_ID`, `WIN_AZURE_SUBSCRIPTION_ID` and `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME` (variables)
-  - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and optional `WIN_PUBLISHER_NAME`, `WIN_TIMESTAMP_URL` (variables)
+  - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and `WIN_PUBLISHER_NAME`, optional `WIN_TIMESTAMP_URL` (variables)
 - **Shared**:
   - `DESKTOP_RELEASES_TOKEN`: a fine-grained token with Contents read/write on
     `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and

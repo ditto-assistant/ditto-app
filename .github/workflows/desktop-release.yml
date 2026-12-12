@@ -518,7 +518,7 @@ jobs:
           WIN_AZURE_SIGNING_ENDPOINT: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ENDPOINT || '' }}
           WIN_AZURE_SIGNING_ACCOUNT: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT || '' }}
           WIN_AZURE_SIGNING_CERT_PROFILE: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_CERT_PROFILE || '' }}
-          WIN_AZURE_USE_CLI: ${{ steps.azure.outcome == 'success' && 'true' || 'false' }}
+          WIN_AZURE_USE_CLI: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && 'true' || 'false' }}
           VITE_APP_VERSION: ${{ steps.version.outputs.version }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -547,7 +547,7 @@ jobs:
         shell: pwsh
         env:
           SIGNED: ${{ inputs.signed }}
-          EXPECTED_PUBLISHER: ${{ steps.azure.outcome == 'success' && vars.WIN_PUBLISHER_NAME || '' }}
+          EXPECTED_PUBLISHER: ${{ inputs.signed && vars.WIN_PUBLISHER_NAME || '' }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -557,16 +557,15 @@ jobs:
           if (-not (Test-Path $installer)) { throw "Missing $installer" }
           if (-not (Test-Path $exe)) { throw "Missing $exe" }
           if ($env:SIGNED -eq "true") {
+            if ([string]::IsNullOrWhiteSpace($env:EXPECTED_PUBLISHER)) { throw "Missing Windows publisher" }
             foreach ($target in @($installer, $exe)) {
               $sig = Get-AuthenticodeSignature -FilePath $target
-              if ($env:EXPECTED_PUBLISHER) {
-                $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
-                if ($publisher -cne $env:EXPECTED_PUBLISHER -or !$sig.TimeStamperCertificate) {
-                  throw "Unexpected signing identity or missing timestamp for $target"
-                }
-              }
-              if ($sig.Status -ne "Valid") {
+              if (!$sig.SignerCertificate -or $sig.Status -ne "Valid") {
                 throw "Authenticode signature invalid for ${target}: $($sig.Status) ($($sig.StatusMessage))"
+              }
+              $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
+              if ($publisher -cne $env:EXPECTED_PUBLISHER -or !$sig.TimeStamperCertificate) {
+                throw "Unexpected signing identity or missing timestamp for $target"
               }
             }
           }

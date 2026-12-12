@@ -183,6 +183,15 @@ Remove these hunks once upstream handles deferred refs and Escape ownership.
 
 The app-builder-lib 26.8.1 patch backports [electron-builder #9769](https://github.com/electron-userland/electron-builder/commit/a356198ec7c54c7795659342bff36d9a5162cd93).
 The previous NSIS template could crash during silent installation while
-reading the per-user program folder. Drop this patch when the pinned template
+reading the per-user program folder. Drop only the NSIS hunk when the pinned template
 includes the bounded copy and balanced register restoration. Verify the
 packaged app, silent install, installed app launch and uninstall on Windows.
+
+## Windows Artifact Signing
+
+The same app-builder-lib patch lets TrustedSigning use the Azure CLI session
+from azure/login when WIN_AZURE_USE_CLI is true. Drop the Azure hunk once
+the pinned builder delegates authentication to TrustedSigning without
+requiring environment credentials. Verify a signed Windows build, including
+the publisher and timestamp on both binaries. Remove the patch file and
+its Bun registration only after both fixes are upstream.

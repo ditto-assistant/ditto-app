@@ -237,6 +237,11 @@ test("Windows Azure signing pins main and verifies publisher and timestamp", asy
   assert.match(job.steps[0].run, /GITHUB_REF -cne 'refs\/heads\/main'/)
   assert.match(checkout.with.ref, /github.sha \|\| inputs.ref/)
   assert.doesNotMatch(JSON.stringify(job), /AZURE_CLIENT_SECRET/)
+  assert.match(
+    verify.env.EXPECTED_PUBLISHER,
+    /inputs.signed && vars.WIN_PUBLISHER_NAME/
+  )
+  assert.match(verify.run, /IsNullOrWhiteSpace/)
   assert.match(verify.run, /publisher -cne \$env:EXPECTED_PUBLISHER/)
   assert.match(verify.run, /TimeStamperCertificate/)
 })
