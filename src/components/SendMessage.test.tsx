@@ -2740,14 +2740,29 @@ describe("history imports in the composer", () => {
   }
   afterEach(() => rememberHistoryImport(scope, null))
 
-  function pasteFiles(files: File[]) {
+  function pasteFiles(files: File[], text = "") {
     const event = new Event("paste", { bubbles: true, cancelable: true })
     Object.defineProperty(event, "clipboardData", {
-      value: { files: createMockFileList(files), getData: () => "" },
+      value: { files: createMockFileList(files), getData: () => text },
     })
     fireEvent(screen.getByTestId("chat-composer-textarea"), event)
     expect(event.defaultPrevented).toBe(true)
   }
+
+  it("asks for history and files separately when both are on the clipboard", () => {
+    const { chat } = setup()
+    pasteFiles(
+      [createTestFile("note.md", "text/markdown")],
+      '{"vendor":"paste","memories":[{"prompt":"private"}]}'
+    )
+    expect(toast.info).toHaveBeenCalledWith(
+      "Paste the history separately from file attachments."
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockMessage[0]()).toBe("")
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
 
   it("queues only the ordinary files in a mixed picker selection", async () => {
     const { chat, container } = setup()

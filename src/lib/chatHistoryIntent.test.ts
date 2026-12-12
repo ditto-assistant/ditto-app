@@ -96,6 +96,34 @@ describe("pasted export boundaries", () => {
     }
   )
 
+  it("protects exports following more than a probe window of prose", async () => {
+    const json = '{"vendor":"paste","memories":[{"prompt":"q","response":"a"}]}'
+    const text = "[example]" + "p".repeat(70 * 1024) + "\n" + json
+    expect(isHistoryPaste(text)).toBe(true)
+    expect(await historyImportIntent(text)?.file?.text()).toBe(json)
+  })
+
+  it("recovers standalone exports after broken prose only in chat", async () => {
+    const json = '{"vendor":"paste","memories":[{"prompt":"q","response":"a"}]}'
+    const text = '{"example":1\n'.repeat(128) + json
+    expect(await historyImportIntent(text)?.file?.text()).toBe(json)
+    expect(extractPastedJSON(text)).toBe(text)
+    expect(historyImportIntent("[\n" + json)).toEqual({
+      vendor: "paste",
+      incomplete: true,
+    })
+  })
+
+  it("ends a Claude transcript before unrelated JSON and quarantines partial records", async () => {
+    const line = '{"sessionId":"s","uuid":"a","type":"user"}'
+    const mixed = line + '\n{"ordinary":true}\n' + line
+    expect(await historyImportIntent(mixed)?.file?.text()).toBe(line)
+    expect(historyImportIntent(line + '\n{"sessionId":"s"')).toEqual({
+      vendor: "claude",
+      incomplete: true,
+    })
+  })
+
   it("prefers the fenced Settings export over examples in the preamble", () => {
     const json =
       '{"vendor":"paste","memories":[{"prompt":"question","response":"answer"}]}'

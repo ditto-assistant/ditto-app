@@ -10687,12 +10687,19 @@ export default function SendMessage(props: SendMessageProps) {
         if (!data || !historyChat) return
         const files = Array.from(data.files ?? [])
         const text = data.getData?.("text/plain") ?? ""
-        if (!isHistoryPaste(text) && !files.some(isHistoryFileCandidate)) return
+        const containsHistory = isHistoryPaste(text)
+        if (!containsHistory && !files.some(isHistoryFileCandidate)) return
         event.preventDefault()
         event.stopImmediatePropagation()
         if (!composerFieldBelongsToActiveAccount() || !isCurrentPrincipal()) {
           if (files.length) staleFileSelection()
           else toast.info(t(msg("Wait for account switching to finish")))
+          return
+        }
+        if (files.length && containsHistory) {
+          toast.info(
+            t(msg("Paste the history separately from file attachments."))
+          )
           return
         }
         if (files.length) {

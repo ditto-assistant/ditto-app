@@ -68,9 +68,18 @@ function jsonSource(prefix: string): PassportVendorID | null {
 const probeBytes = 64 * 1024
 
 function pasteSource(text: string): PassportVendorID | null {
-  const prefix = text.slice(0, probeBytes)
-  const start = prefix.search(/[[{]/)
-  return start < 0 ? null : jsonSource(prefix.slice(start))
+  // Only clipboard/submit paths call this. Skip arbitrarily long prose,
+  // probing overlapping windows rather than rescanning per opening brace.
+  const opening = /[[{]/g
+  while (opening.lastIndex < text.length) {
+    const match = opening.exec(text)
+    if (!match) break
+    const start = match.index
+    const source = jsonSource(text.slice(start, start + probeBytes))
+    if (source) return source
+    opening.lastIndex = start + probeBytes / 2
+  }
+  return null
 }
 
 export function isHistoryPaste(text: string): boolean {

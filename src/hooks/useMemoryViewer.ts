@@ -72,14 +72,13 @@ export function useMemoryViewer(onRecalled?: (source?: string) => void) {
       const memoryResult = await fetchMemoryByPairID(pairID, kg)
       if (getActiveAuth().currentUser?.uid !== uid) return
       if (graph === undefined && activeKgID() !== kg) {
-        if (activeKgID() === undefined)
-          toast.info(
-            t(
-              msg(
-                "Wait for the workspace to finish loading, then open the memory again."
-              )
+        toast.info(
+          t(
+            msg(
+              "The workspace changed. Return to the original Space to open this memory."
             )
           )
+        )
         return
       }
       memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })

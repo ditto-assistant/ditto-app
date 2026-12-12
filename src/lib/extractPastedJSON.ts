@@ -1,21 +1,37 @@
-/** Return the offset after one complete document, ignoring quoted delimiters. */
-function documentEnd(body: string, start: number): number {
+/** Inspect a single document without scanning any rejected prefix twice. */
+function documentBoundary(
+  body: string,
+  start: number,
+  recover = false
+): { end: number } | { restart: number } | null {
   let depth = 0
   let quoted = false
   for (let i = start; i < body.length; i++) {
     const char = body[i]
+    // A literal newline cannot occur inside a JSON string.
+    if (recover && char === "\n") quoted = false
     if (quoted && char === "\\") {
       i++
     } else if (char === '"') {
       quoted = !quoted
     } else if (!quoted) {
-      if (char === "{" || char === "[") depth++
+      if (char === "{" || char === "[") {
+        // A new document after broken prose cannot be a nested value
+        // unless preceded by a colon, comma or opening array bracket.
+        // Never recover an object inside a truncated export array.
+        if (recover && i > start) {
+          let previous = i - 1
+          while (previous > start && /\s/.test(body[previous])) previous--
+          if (!"[,:".includes(body[previous])) return { restart: i }
+        }
+        depth++
+      }
       if (char !== "}" && char !== "]") continue
       if (--depth !== 0) continue
-      return char === (body[start] === "[" ? "]" : "}") ? i + 1 : -1
+      return char === (body[start] === "[" ? "]" : "}") ? { end: i + 1 } : null
     }
   }
-  return -1
+  return null
 }
 
 /**
@@ -38,8 +54,13 @@ export function extractPastedJSON(
     const match = opening.exec(body)
     if (!match) break
     const start = match.index
-    const end = documentEnd(body, start)
-    if (end < 0) break
+    const boundary = documentBoundary(body, start, !!accepts)
+    if (!boundary) break
+    if ("restart" in boundary) {
+      opening.lastIndex = boundary.restart
+      continue
+    }
+    const { end } = boundary
     opening.lastIndex = end
     const candidate = body.slice(start, end)
     if (accepts) {
@@ -51,8 +72,12 @@ export function extractPastedJSON(
         record.lastIndex = end
         let last = end
         while (record.exec(body)) {
-          last = documentEnd(body, record.lastIndex)
-          if (last < 0) return ""
+          const next = documentBoundary(body, record.lastIndex)
+          if (!next || !("end" in next)) return ""
+          const continuation = body.slice(record.lastIndex, next.end)
+          if (!accepts(continuation) || !/"sessionId"\s*:/.test(continuation))
+            break
+          last = next.end
           record.lastIndex = last
         }
         return body.slice(start, last)
