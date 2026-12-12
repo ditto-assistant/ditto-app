@@ -1,6 +1,7 @@
 # Ditto App - Development Guide
 
 Deep reference docs (load only when working on those areas):
+
 - [PR previews, backend pinning, test accounts & hosted QA](docs/pr-previews.md)
 - [Solid 2 & Solid Query v6 contracts, `useDittoQuery` & decision tree](docs/solid-query.md)
 - [Versioning, semantic-release, Android & iOS version derivation](docs/versioning-and-releases.md)
@@ -11,6 +12,7 @@ Deep reference docs (load only when working on those areas):
 Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, and `tsgo` on PRs. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
 
 The core `main` validation baseline is maintained **green** (treat failures on your branch as real regressions):
+
 - `bun run typecheck` (`tsgo -p . && tsgo -p apps/auth`, covers `src/` and `scripts/`)
 - `bun run lint` / `bun run lint:fix` (`oxlint -c .oxlintrc.json`)
 - `bun run format:check` / `bun run format` (`oxfmt`)
@@ -42,6 +44,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 ## Adding a Settings tab (5 required places)
 
 Miss any one and the tab falls through to `general` or fails `capabilities:check`:
+
 1. `src/hooks/useHomeScreen.ts` — add id to `SettingsSurfaceTab` union **and** `normalizeSettingsSurfaceTab`.
 2. `src/components/modals/Settings/settingsNav.tsx` — add nav item.
 3. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
