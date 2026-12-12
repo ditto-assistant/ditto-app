@@ -1,4 +1,5 @@
-import { deepData, queryData } from "@/lib/queryData"
+import { useQueryClient } from "@tanstack/solid-query"
+import { deepData } from "@/lib/queryData"
 import "./UsageSettings.css"
 import { ChevronLeft, ChevronRight } from "lucide-solid"
 import {
@@ -8,10 +9,12 @@ import {
   createSignal,
   For,
   Show,
+  snapshot,
 } from "solid-js"
 import {
   type ReceiptLeg,
   type ReceiptPageAnchor,
+  type ReceiptsPage,
   type ReceiptSummaryLine,
   snapshotReceiptAnchor,
 } from "@/api/receipts"
@@ -22,7 +25,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
-import { useReceiptsPage } from "@/hooks/useReceiptsPage"
+import { receiptsPageKey, useReceiptsPage } from "@/hooks/useReceiptsPage"
+import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
+import { hasErrorStatus } from "@/types/errors"
 
 /** Receipts shown per page. Extra rows are fetched to know a next page exists. */
 export const RECEIPTS_PAGE_SIZE = 25
@@ -103,18 +108,51 @@ const ReceiptsSection: Component = () => {
     setDaysSignal(value)
     setAnchors(FIRST_PAGE)
   }
-  const query = useReceiptsPage(() => ({
+  const pageArgs = () => ({
     leg: leg(),
     app: app(),
     days: days(),
     page: page(),
     pageSize: RECEIPTS_PAGE_SIZE,
     anchor: anchors()[page()]!,
-  }))
-  const data = () => (query.isSuccess ? queryData(query) : undefined)
+  })
+  const query = useReceiptsPage(pageArgs)
+  const client = useQueryClient()
+  const key = () => receiptsPageKey(pageArgs(), user()?.uid)
+  const revision = useQueryCacheRevision(key)
+  const scope = () => JSON.stringify([user()?.uid, leg(), app(), days()])
+  const [displayed, setDisplayed] = createSignal<{
+    scope: string
+    page: ReceiptsPage
+  }>()
+  // Query v6's function placeholder receives no previous data. Keep a plain
+  // cache snapshot for page turns, scoped so filters/accounts never reuse it.
+  createEffect(
+    () => {
+      revision()
+      return {
+        scope: scope(),
+        page: snapshot(client.getQueryData<ReceiptsPage>(key())),
+      }
+    },
+    ({ scope, page }) => {
+      if (page) setDisplayed({ scope, page })
+    }
+  )
+  const data = () => {
+    const current = displayed()
+    if (
+      !user()?.uid ||
+      current?.scope !== scope() ||
+      hasErrorStatus(query.error, 401) ||
+      hasErrorStatus(query.error, 403)
+    )
+      return undefined
+    return current.page
+  }
   const rows = () => data()?.receipts ?? []
   const hasNext = () => data()?.hasNext === true
-  const loadingPage = () => query.isPlaceholderData === true
+  const loadingPage = () => !!data() && query.isFetching
   const [apps, setApps] = createSignal<[string, string][]>([])
   createEffect(
     () => user()?.uid,
@@ -242,7 +280,7 @@ const ReceiptsSection: Component = () => {
         ]}
         aria-busy={loadingPage() ? "true" : "false"}
       >
-        <Show when={query.isSuccess && Object.keys(totals()).length > 0}>
+        <Show when={data() && Object.keys(totals()).length > 0}>
           <dl class="receipt-totals mt-4 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
             <For each={Object.entries(totals())}>
               {([legId, entry]) => (
@@ -269,7 +307,7 @@ const ReceiptsSection: Component = () => {
         </Show>
 
         <div ref={(el) => (tableTop = el)} class="scroll-mt-4" />
-        <Show when={query.isPending}>
+        <Show when={query.isPending && !data()}>
           <div class="mt-4 space-y-2">
             <Skeleton class="h-8 w-full" />
             <Skeleton class="h-8 w-full" />
@@ -285,7 +323,7 @@ const ReceiptsSection: Component = () => {
             />
           </div>
         </Show>
-        <Show when={query.isSuccess && rows().length === 0}>
+        <Show when={data() && rows().length === 0}>
           <p class="mt-4 text-sm text-muted-foreground">
             <Show
               when={atFirstPage()}
@@ -295,7 +333,7 @@ const ReceiptsSection: Component = () => {
             </Show>
           </p>
         </Show>
-        <Show when={query.isSuccess && rows().length > 0}>
+        <Show when={data() && rows().length > 0}>
           <div class="receipts-table-wrap mt-4 overflow-x-auto">
             <table class="receipts-table w-full text-left text-sm">
               <thead class="text-xs text-muted-foreground">
@@ -356,7 +394,7 @@ const ReceiptsSection: Component = () => {
             </table>
           </div>
         </Show>
-        <Show when={query.isSuccess && (!atFirstPage() || hasNext())}>
+        <Show when={data() && (!atFirstPage() || hasNext())}>
           <nav
             class="receipts-pager mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
             aria-label={t(msg("Receipts pages"))}
