@@ -1387,4 +1387,75 @@ describe("InstagramCdpDriver", () => {
     expect(events).toEqual(["mark", "share-evaluate"])
     expect(onShareNotClicked).not.toHaveBeenCalled()
   })
+  it("releases the dispatch mark when the Share evaluate throws inside the page before clicking", async () => {
+    const events: string[] = []
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              {
+                targetId: "ig-tab-1",
+                type: "page",
+                url: "https://www.instagram.com/",
+              },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-share-exception" }
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: "https://www.instagram.com/",
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) return { result: { value: "clicked" } }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) {
+            // The script threw before el.click(), so nothing was dispatched.
+            events.push("share-evaluate")
+            return { exceptionDetails: { text: "TypeError" } }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 50,
+      shareTimeoutMs: 50,
+    })
+    const onShareNotClicked = vi.fn()
+    await expect(
+      driver.publishPost({
+        mediaPaths: ["/tmp/exception.jpg"],
+        caption: "Page exception",
+        expectedUsername: "studio.ditto",
+        onBeforeShareClick: () => events.push("mark"),
+        onShareNotClicked,
+      })
+    ).rejects.toThrow("Instagram page evaluation failed")
+    expect(events).toEqual(["mark", "share-evaluate"])
+    expect(onShareNotClicked).toHaveBeenCalledTimes(1)
+  })
 })

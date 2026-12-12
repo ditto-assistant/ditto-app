@@ -1255,7 +1255,14 @@ export class InstagramCdpDriver {
         try {
           outcome = await session.evaluate<string>(expr)
         } catch (err) {
-          mayHaveClicked = true
+          // `evaluate` reports a page-side script exception as code "failed".
+          // `el.click()` never rethrows listener errors, so that exception
+          // happened before the click and nothing was dispatched. Any other
+          // error (lost reply, navigation) may follow a click and stays
+          // ambiguous.
+          if (!(err instanceof InstagramCdpError && err.code === "failed")) {
+            mayHaveClicked = true
+          }
           throw err
         }
         if (outcome === "clicked") return
