@@ -527,6 +527,29 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
     /externally_connectable/,
   );
 
+  const extensionDir = path.join(repoRoot, "extensions/ditto-companion");
+  const manifest = JSON.parse(fs.readFileSync(path.join(extensionDir, "manifest.json"), "utf8"));
+  assert.throws(
+    () => mod.validateCompanionManifest({ ...manifest, host_permissions: [] }, extensionDir),
+    /host permissions must be exactly/,
+  );
+  assert.throws(
+    () =>
+      mod.validateCompanionManifest(
+        { ...manifest, host_permissions: [...manifest.host_permissions, "<all_urls>"] },
+        extensionDir,
+      ),
+    /host permissions must be exactly/,
+  );
+  assert.throws(
+    () =>
+      mod.validateCompanionManifest(
+        { ...manifest, optional_host_permissions: ["https://*.heyditto.ai/*"] },
+        extensionDir,
+      ),
+    /host permissions must be exactly/,
+  );
+
   // Source invariant validator blocks fetch() and window message listeners.
   assert.throws(
     () =>
@@ -553,6 +576,7 @@ test("reproducible Chrome Web Store packager validates narrow permissions and em
           manifest_version: 3,
           version: "0.1.0",
           permissions: ["sidePanel", "tabGroups", "nativeMessaging"],
+          host_permissions: ["https://app.heyditto.ai/*"],
           content_security_policy: {
             extension_pages:
               "script-src 'self'; object-src 'self'; frame-src https://app.heyditto.ai https://evil.example; connect-src 'none'",

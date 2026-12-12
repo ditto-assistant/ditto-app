@@ -23,6 +23,7 @@ import { deflateRawSync } from "node:zlib"
 
 const EXTENSION_DIR = resolve("extensions/ditto-companion")
 const EXPECTED_PERMISSIONS = ["nativeMessaging", "sidePanel", "tabGroups"]
+const EXPECTED_HOST_PERMISSION = "https://app.heyditto.ai/*"
 const FORBIDDEN_PERMISSIONS = new Set([
   "debugger",
   "cookies",
@@ -161,9 +162,6 @@ export function validateCompanionManifest(
       "manifest.json must not commit a static key (CWS assigns the production key)."
     )
   }
-  if ("host_permissions" in manifest && manifest.host_permissions?.length) {
-    throw new Error("Ditto Companion must not request host_permissions.")
-  }
   if ("externally_connectable" in manifest) {
     throw new Error(
       "Ditto Companion must not declare externally_connectable web origins (Hacktron Atlas invariant)."
@@ -182,6 +180,19 @@ export function validateCompanionManifest(
   if (JSON.stringify(perms) !== JSON.stringify(EXPECTED_PERMISSIONS)) {
     throw new Error(
       `manifest.json permissions must be exactly ${JSON.stringify(EXPECTED_PERMISSIONS)}, got ${JSON.stringify(perms)}.`
+    )
+  }
+  // Chrome shares the embedded app's first-party session with the side panel
+  // when the extension has host access to the app. Keep that access site-specific.
+  const hosts = manifest.host_permissions
+  if (
+    !Array.isArray(hosts) ||
+    hosts.length !== 1 ||
+    hosts[0] !== EXPECTED_HOST_PERMISSION ||
+    "optional_host_permissions" in manifest
+  ) {
+    throw new Error(
+      `manifest.json host permissions must be exactly ["${EXPECTED_HOST_PERMISSION}"].`
     )
   }
   const csp = manifest.content_security_policy?.extension_pages || ""

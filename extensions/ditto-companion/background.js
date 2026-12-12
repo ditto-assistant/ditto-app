@@ -72,7 +72,7 @@ async function updateActionBadge() {
       return
     }
     await chrome.action.setBadgeText({ text: "" })
-    await chrome.action.setTitle({ title: "Open Ditto Side Panel" })
+    await chrome.action.setTitle({ title: "Open HeyDitto Companion" })
   } catch {
     // Badge APIs are best-effort; never fail state updates.
   }
