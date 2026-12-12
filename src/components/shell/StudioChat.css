@@ -223,6 +223,15 @@ html
   pointer-events: none;
 }
 
+html
+  .product-shell.studio-shell
+  .audio-controls-overlay
+  + .composer-form-body
+  > .pixel-companion-clip
+  .pixel-companion-dismiss {
+  pointer-events: none;
+}
+
 /* In-card attachment previews */
 .product-shell .composer-attachments-tray {
   position: relative;
