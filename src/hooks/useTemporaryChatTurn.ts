@@ -115,9 +115,14 @@ export const ATTACHMENTS_ONLY_TEXT =
  */
 const CARRIED_DOCUMENTS = 4
 
-const CARRIED_DOCUMENT_TYPES = new Set<string>(["text/markdown", "text/csv"])
+const CARRIED_DOCUMENT_TYPES = new Set<string>([
+  "text/markdown",
+  "text/csv",
+  "text/vtt",
+  "application/x-subrip",
+])
 
-/** Markdown and CSV attached in earlier, finished turns of this chat. */
+/** Text documents attached in earlier, finished turns of this chat. */
 export function temporaryChatCarriedDocuments(
   messages: readonly TemporaryChatMessage[]
 ): PromptV2Content[] {

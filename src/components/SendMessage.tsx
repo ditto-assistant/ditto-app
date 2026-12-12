@@ -8932,6 +8932,8 @@ export default function SendMessage(props: SendMessageProps) {
       attachmentCapabilities(),
       (message) => toast.error(message)
     )
+    // Routing snapshots the FileList. Allow reselecting even a rejected file.
+    event.currentTarget.value = ""
     await commitAttachmentRouting(routing, "picker")
   }
 
