@@ -33,12 +33,22 @@ function makeFakeCipher(): SecretCipher {
 
 describe("PlaidLocalService", () => {
   let dir: string
+  const services = new Set<PlaidLocalService>()
+  function createService(
+    options: ConstructorParameters<typeof PlaidLocalService>[0]
+  ) {
+    const service = new PlaidLocalService(options)
+    services.add(service)
+    return service
+  }
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "ditto-plaid-service-"))
   })
 
   afterEach(() => {
+    for (const service of services) service.shutdown()
+    services.clear()
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -76,7 +86,7 @@ describe("PlaidLocalService", () => {
   it("flag-off path does nothing (zero network, zero vault/db writes, tool refuses)", async () => {
     const fetchSpy = vi.fn<PlaidFetchLike>()
     const logSpy = vi.fn()
-    const service = new PlaidLocalService({
+    const service = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -229,7 +239,7 @@ describe("PlaidLocalService", () => {
       return new Response("Not found", { status: 404 })
     }
 
-    const service = new PlaidLocalService({
+    const service = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -341,7 +351,7 @@ describe("PlaidLocalService", () => {
       return new Response("{}", { status: 200 })
     }
 
-    const service = new PlaidLocalService({
+    const service = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -380,7 +390,7 @@ describe("PlaidLocalService", () => {
   })
 
   it("classifies Plaid HTTP errors by endpoint and catches malformed vault errors in getStatus", async () => {
-    const linkFailService = new PlaidLocalService({
+    const linkFailService = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -396,7 +406,7 @@ describe("PlaidLocalService", () => {
       })
     ).toEqual({ ok: false, code: "link_failed" })
 
-    const exchangeFailService = new PlaidLocalService({
+    const exchangeFailService = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -432,7 +442,7 @@ describe("PlaidLocalService", () => {
   it("ignores invalid loopback callback probes and retrieves public_token via /link/token/get on token-less Hosted Link redirect", async () => {
     let capturedRedirect = ""
     let linkTokenGetCalled = false
-    const service = new PlaidLocalService({
+    const service = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -528,6 +538,8 @@ describe("PlaidLocalService", () => {
       expect(res.value.connected).toBe(true)
     }
 
+    service.shutdown()
+    services.delete(service)
     // Disconnecting with flag OFF must still revoke and wipe pre-existing local data.
     let removedOnFlagOff = false
     const revokeSpy: PlaidFetchLike = async (input) => {
@@ -537,7 +549,7 @@ describe("PlaidLocalService", () => {
         status: 200,
       })
     }
-    const teardownService = new PlaidLocalService({
+    const teardownService = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -560,7 +572,7 @@ describe("PlaidLocalService", () => {
 
   it("clearForSignOut attempts bounded best-effort /item/remove and still wipes locally on timeout", async () => {
     let removeAttempted = false
-    const service = new PlaidLocalService({
+    const service = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",
@@ -604,7 +616,7 @@ describe("PlaidLocalService", () => {
 
   it("syncs all saved connections across environments when connectionId is omitted", async () => {
     const syncedHosts: string[] = []
-    const service = new PlaidLocalService({
+    const service = createService({
       dir,
       cipher: makeFakeCipher(),
       platform: "darwin",

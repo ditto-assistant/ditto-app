@@ -266,6 +266,10 @@ test("channels resolveSidecarBinary prefers .exe/.cmd on Windows and buildSideca
   assert.equal(env.TEMP, "C:\\Temp");
   assert.equal("SECRET_TOKEN" in env, false);
 
+  assert.throws(
+    () => windowsBatchCommand("sidecar.cmd", "%TEMP%"),
+    /Unsupported character/,
+  );
   const command = windowsBatchCommand(
     'C:\\Program Files\\Ditto\\ditto-discord-sidecar.cmd',
     'C:\\Users\\Alice\\App Data\\state',

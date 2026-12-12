@@ -57,7 +57,11 @@ function classifyDiagnosticError(code, rawMessage) {
 }
 
 function quoteWindowsCmdArg(value) {
-  return `"${String(value).replaceAll('"', '""')}"`;
+  const text = String(value);
+  if (/[%"\r\n\0]/.test(text)) {
+    throw new Error("Unsupported character in Windows batch path.");
+  }
+  return `"${text}"`;
 }
 
 // cmd.exe /s strips one pair of surrounding quotes from the whole /c string.
@@ -128,7 +132,7 @@ class Sidecar {
     const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(this.binary);
     const spawnCmd = isWinCmd ? process.env.ComSpec || "cmd.exe" : this.binary;
     const spawnArgs = isWinCmd
-      ? ["/d", "/s", "/c", windowsBatchCommand(this.binary, this.stateDir)]
+      ? ["/d", "/v:off", "/s", "/c", windowsBatchCommand(this.binary, this.stateDir)]
       : ["--state-dir", this.stateDir];
     const child = spawn(spawnCmd, spawnArgs, {
       stdio: ["pipe", "pipe", "pipe"],
