@@ -111,6 +111,7 @@ export interface CreateAgentArtifactInput {
 }
 
 export interface UpdateAgentArtifactContentInput {
+  requireUnpublished?: boolean
   agentId: string
   artifactId: string
   content: string
@@ -455,6 +456,7 @@ export function updateAgentArtifactContent(
       user: options.user,
       body: {
         content: input.content,
+        ...(input.requireUnpublished ? { requireUnpublished: true } : {}),
         ...(input.path ? { path: input.path } : {}),
         title: input.title ?? "",
         ...(input.baseRevision !== undefined

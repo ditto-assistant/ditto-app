@@ -118,6 +118,7 @@ export async function postDiscussion(
     {
       ...target,
       baseRevision: current.revision,
+      requireUnpublished: true,
       content: entry + "\n\n" + current.content,
     },
     { user }
@@ -144,7 +145,7 @@ export function discussionPrompt(
   const stripScripts = (source: string, isHTML: boolean) =>
     isHTML
       ? source.replace(
-          /<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi,
+          /<script\b([^>]*)>[\s\S]*?(?:<\/script\s*>|$)/gi,
           (block, attributes: string) =>
             /application\/json/i.test(attributes) ? block : ""
         )

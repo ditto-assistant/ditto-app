@@ -108,6 +108,7 @@ describe("Space discussion", () => {
         agentId: "main",
         artifactId: "notes",
         baseRevision: 3,
+        requireUnpublished: true,
         content: "next\n\nprevious",
       },
       { user }
@@ -150,6 +151,14 @@ describe("Space discussion", () => {
     expect(note).toContain("    ### Hi")
     for (const line of note.split("\n"))
       expect(new TextEncoder().encode(line).length).toBeLessThan(2000)
+  })
+  it("excludes truncated executable scripts but preserves embedded JSON", () => {
+    const source =
+      '<script type="application/json">{"team":"A"}</script><script>runtime()'
+    const prompt = discussionPrompt("Explain", source, "", true, "", true)
+    expect(JSON.parse(prompt).document.text).toBe(
+      '<script type="application/json">{"team":"A"}</script>'
+    )
   })
   it("budgets JSON escapes in excerpts", () => {
     const prompt = discussionPrompt(

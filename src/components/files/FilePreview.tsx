@@ -2743,7 +2743,13 @@ export default function FilePreview(props: {
               )}
             </Show>
           </div>
-          <Show when={editable() && activeKgID() !== undefined}>
+          <Show
+            when={
+              editable() &&
+              activeKgID() !== undefined &&
+              (artifact()?.kgId ?? "") === activeKgID()
+            }
+          >
             <div class="preview-drawer-group" role="none">
               <DrawerAction
                 icon="trash"
