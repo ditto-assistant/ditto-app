@@ -303,14 +303,39 @@ const SIMULATOR_PERSONAL_PRS: SimulatorPersonalPR[] = [
 
 const openedSimulatorPRThreads = new Map<string, SimulatorPersonalPR>()
 
+const SIMULATOR_PR_REPO_IDS: Record<string, number> = {
+  "omniaura/ditto-app": 101,
+  "omniaura/backend": 102,
+  "omniaura/infra": 103,
+  "omniaura/brand-kit": 104,
+  "mayarivera/dotfiles": 105,
+}
+
+function simulatorRepositoryId(owner: string, repo: string): number {
+  const fullName = `${owner}/${repo}`
+  const known = SIMULATOR_PR_REPO_IDS[fullName]
+  if (known !== undefined) return known
+  let hash = 200
+  for (let i = 0; i < fullName.length; i += 1) {
+    hash = (hash * 31 + fullName.charCodeAt(i)) % 900_000
+  }
+  return 1000 + Math.abs(hash)
+}
+
 function ensureSimulatorPRSession(
   pr: SimulatorPersonalPR,
   threadId = pr.threadId,
-  initialStatus: "active" | "archived" = "active"
+  initialStatus: "active" | "archived" = "active",
+  restoreIfArchived = false
 ) {
   openedSimulatorPRThreads.set(threadId, pr)
   const existing = simulatorSessions.find((s) => s.id === threadId)
-  if (existing) return existing
+  if (existing) {
+    if (restoreIfArchived && existing.status === "archived") {
+      existing.status = "active"
+    }
+    return existing
+  }
   const now = pr.updatedAt
   const session = {
     id: threadId,
@@ -357,7 +382,7 @@ function toSimulatorPRListItem(pr: SimulatorPersonalPR) {
 function toSimulatorPRDetail(pr: SimulatorPersonalPR) {
   return {
     repository: `${pr.owner}/${pr.repo}`,
-    repositoryId: 100 + (pr.id % 10),
+    repositoryId: simulatorRepositoryId(pr.owner, pr.repo),
     number: pr.number,
     title: pr.title,
     body: pr.body,
@@ -462,7 +487,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
         .map(([threadId, pr]) => ({
           threadId,
           repository: `${pr.owner}/${pr.repo}`,
-          repositoryId: 100 + (pr.id % 10),
+          repositoryId: simulatorRepositoryId(pr.owner, pr.repo),
           number: pr.number,
           title: pr.title,
           url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`,
@@ -531,7 +556,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
         updatedAt: new Date().toISOString(),
         kind: "review-requested",
       }
-      ensureSimulatorPRSession(pr, pr.threadId, "active")
+      ensureSimulatorPRSession(pr, pr.threadId, "active", true)
       return {
         threadId: pr.threadId,
         actor: simulatorPRActor(),

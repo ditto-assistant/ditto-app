@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { personalPRThreadSummary } from "@/lib/codeThreads"
 import { PersonalPRBar } from "./PersonalPRBar"
 
 const mocks = vi.hoisted(() => ({
@@ -129,6 +130,11 @@ describe("PersonalPRBar", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Back to Code" }))
     expect(mocks.requestCode).toHaveBeenCalledTimes(1)
+    expect(personalPRThreadSummary("alice", "pr-thread-1")).toMatchObject({
+      repository: "acme/demo",
+      number: 42,
+      title: "Keep PR review threads in Code mode",
+    })
   })
 
   it("shows a settled notice when the PR is merged and supports archiving", async () => {

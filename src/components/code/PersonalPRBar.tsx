@@ -57,7 +57,7 @@ function PRStateIcon(props: { state: PersonalPRVisualState; size?: number }) {
 export function PersonalPRBar(props: { threadId: string }): JSX.Element {
   const t = useT()
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
   const graph = useActiveGraphState()
   const threads = useThreads()
   const oauth = useGitHubOAuth()
@@ -132,6 +132,7 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
 
   const toggleArchive = async () => {
     const uid = user()?.uid
+    const version = accountScopedStateVersion()
     if (!uid || archiving() || graph().status !== "main") return
     setArchiving(true)
     const nextArchived = !isArchived()
@@ -142,16 +143,20 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
           ? { status: "archived", pinned: false }
           : { status: "active" }
       )
+      if (user()?.uid !== uid || accountScopedStateVersion() !== version) return
       await queryClient.invalidateQueries({
         queryKey: ["personal-github-prs", uid],
       })
+      if (user()?.uid !== uid || accountScopedStateVersion() !== version) return
       toast.success(
         nextArchived
           ? t(msg("PR conversation archived"))
           : t(msg("PR conversation restored"))
       )
     } catch {
-      toast.error(t(msg("Couldn't update this conversation. Try again.")))
+      if (user()?.uid === uid && accountScopedStateVersion() === version) {
+        toast.error(t(msg("Couldn't update this conversation. Try again.")))
+      }
     } finally {
       setArchiving(false)
     }
