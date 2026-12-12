@@ -28,17 +28,19 @@ export const WorkflowAuthoringStartedCard: Component<{
 }> = (props) => {
   const compose = useOptionalComposeContext()
   const t = useT()
-  const canRetry = () =>
-    Boolean(compose) &&
-    (props.receipt.status === "failed" ||
-      props.receipt.status === "outcome_unknown")
+  const canRetry = () => Boolean(compose) && props.receipt.status === "failed"
   const handleTryAgain = () => {
     if (!compose) return
-    compose.setMessage(
+    const prompt =
       props.receipt.operation === "update"
         ? t(msg("Try that workflow update again."))
         : t(msg("Try creating that workflow again."))
-    )
+    const existing = compose.message()
+    if (!existing.trim()) {
+      compose.setMessage(prompt)
+    } else if (!existing.includes(prompt)) {
+      compose.appendToMessage(`\n${prompt}`)
+    }
     compose.focusMainInput()
   }
 
@@ -105,8 +107,8 @@ export const WorkflowAuthoringStartedCard: Component<{
               </Match>
               <Match when={props.receipt.status === "outcome_unknown"}>
                 <T>
-                  The request was interrupted before a draft finished. Nothing
-                  was saved or changed. Check this chat or try again.
+                  The request was interrupted and its outcome is unconfirmed.
+                  Check this chat for an update before trying again.
                 </T>
               </Match>
             </Switch>

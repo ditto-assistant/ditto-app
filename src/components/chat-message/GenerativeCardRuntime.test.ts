@@ -163,7 +163,7 @@ describe("GenerativeCardRuntime", () => {
     [
       "outcome_unknown",
       "Workflow outcome unconfirmed",
-      "The request was interrupted before a draft finished. Nothing was saved or changed. Check this chat or try again.",
+      "The request was interrupted and its outcome is unconfirmed. Check this chat for an update before trying again.",
     ],
   ] as const)(
     "renders a reconciled %s receipt accurately",

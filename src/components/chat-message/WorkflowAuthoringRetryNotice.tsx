@@ -19,7 +19,13 @@ export default function WorkflowAuthoringRetryNotice(props: {
 
   const handleTryAgain = () => {
     if (!compose) return
-    compose.setMessage(t(msg("Try that workflow change again.")))
+    const prompt = t(msg("Try that workflow change again."))
+    const existing = compose.message()
+    if (!existing.trim()) {
+      compose.setMessage(prompt)
+    } else if (!existing.includes(prompt)) {
+      compose.appendToMessage(`\n${prompt}`)
+    }
     compose.focusMainInput()
   }
 
@@ -37,7 +43,7 @@ export default function WorkflowAuthoringRetryNotice(props: {
             <T>Authoring could not start. Nothing was saved or changed.</T>
           }
         >
-          <T>Authoring was interrupted. Nothing was saved or changed.</T>
+          <T>Authoring was interrupted before a draft card was ready.</T>
         </Show>
       </span>
       <Show when={compose}>
@@ -45,7 +51,6 @@ export default function WorkflowAuthoringRetryNotice(props: {
           type="button"
           class="chat-reply-interrupted__retry min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={handleTryAgain}
-          aria-label={t(msg("Try workflow authoring again"))}
         >
           <RotateCcw size={14} aria-hidden="true" />
           <T>Try again</T>
