@@ -52,7 +52,14 @@ import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
 import type { JSX } from "@solidjs/web"
 
-type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv" | "subtitle"
+type MediaType =
+  | "image"
+  | "pdf"
+  | "audio"
+  | "video"
+  | "markdown"
+  | "csv"
+  | "subtitle"
 
 interface MediaViewerProps {
   url: string
@@ -92,7 +99,12 @@ export default function ImageViewer() {
     const mime = mediaMetadata().contentType?.split(";")[0].trim().toLowerCase()
     if (mime === "text/markdown" || mime === "text/x-markdown")
       return "markdown"
-    if (mime === "text/vtt" || mime === "text/srt" || mime === "application/x-subrip") return "subtitle"
+    if (
+      mime === "text/vtt" ||
+      mime === "text/srt" ||
+      mime === "application/x-subrip"
+    )
+      return "subtitle"
     if (mime === "text/csv") return "csv"
     if (mime === "application/pdf") return "pdf"
     if (mime?.startsWith("audio/")) return "audio"
