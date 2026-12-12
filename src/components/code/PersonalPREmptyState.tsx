@@ -255,6 +255,7 @@ export function PersonalPREmptyState(props: { threadId: string }): JSX.Element {
                     <button
                       type="button"
                       class="code-link"
+                      aria-expanded={expandedBody() ? "true" : "false"}
                       onClick={() => setExpandedBody((v) => !v)}
                     >
                       <Show

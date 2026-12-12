@@ -1,5 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { personalPRThreadSummary } from "@/lib/codeThreads"
 import { PersonalPRBar } from "./PersonalPRBar"
@@ -176,5 +180,29 @@ describe("PersonalPRBar", () => {
     expect(
       screen.getByRole("button", { name: "Connect GitHub" })
     ).toBeInTheDocument()
+  })
+
+  it("shows a waiting-for-network message when the PR fetch is paused offline", async () => {
+    mocks.getConversation.mockResolvedValue({
+      threadId: "pr-thread-offline",
+      actor: { id: 11, login: "alice" },
+      pullRequest: {
+        repository: "acme/demo",
+        number: 42,
+        title: "Offline test",
+        body: "",
+        url: "https://github.com/acme/demo/pull/42",
+        state: "open",
+        headSha: "8c3f9a12b4e7d0c5f6a1234567890abcdef12345",
+      },
+    })
+    onlineManager.setOnline(false)
+    try {
+      renderBar("pr-thread-offline")
+      await screen.findByText("Waiting for a network connection…")
+      expect(screen.queryByText("Loading pull request…")).toBeNull()
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 })

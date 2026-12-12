@@ -128,4 +128,33 @@ describe("PersonalPREmptyState", () => {
       screen.getByRole("button", { name: "Check CI and review feedback" })
     ).toBeInTheDocument()
   })
+
+  it("exposes aria-expanded on the description toggle button", async () => {
+    mocks.getConversation.mockResolvedValue({
+      threadId: "pr-thread-long-body",
+      actor: { id: 11, login: "alice" },
+      pullRequest: {
+        repository: "acme/demo",
+        number: 91,
+        title: "Long description PR",
+        body: "A".repeat(300),
+        url: "https://github.com/acme/demo/pull/91",
+        state: "open",
+        author: { login: "bob" },
+        headSha: "1122334455667788990011223344556677889900",
+      },
+    })
+
+    renderEmpty("pr-thread-long-body")
+
+    const toggle = await screen.findByRole("button", {
+      name: "Show full description",
+    })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.click(toggle)
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+  })
 })

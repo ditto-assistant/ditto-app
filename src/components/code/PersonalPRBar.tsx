@@ -254,9 +254,18 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
               </>
             )}
           </Show>
-          <Show when={!pr() && query.isPending && query.fetchStatus !== "idle"}>
+          <Show
+            when={!pr() && query.isPending && query.fetchStatus === "fetching"}
+          >
             <span>
               <T>Loading pull request…</T>
+            </span>
+          </Show>
+          <Show
+            when={!pr() && query.isPending && query.fetchStatus === "paused"}
+          >
+            <span>
+              <T>Waiting for a network connection…</T>
             </span>
           </Show>
         </div>
