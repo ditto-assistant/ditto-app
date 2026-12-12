@@ -72,13 +72,18 @@ export function oauthFormCapabilities(page: AuthPageData) {
         )
       : [],
   }))
+  // Match the authorization endpoint. Duplicate providers are invalid
+  // even across required and optional fields. Never repair a malformed
+  // authorization request into a broader or weaker one.
   const invalidReports =
+    (required.length > 0 && !canShare) ||
     new Set(providers).size !== providers.length ||
     providers.some(
       (p) => p !== "google_analytics" && p !== "google_search_console"
     )
   return {
     reports,
+    canShare,
     invalidReports,
     scope,
     bareClient,
@@ -343,7 +348,7 @@ export function parseOAuthConsentForm(
   if (!request) return null
   const links = selectedLinkAccountIDs(form, page, request.scope ?? "")
   if (links === null) return null
-  if (capability.reports.length) {
+  if (capability.canShare && capability.reports.length) {
     if (links.length) return null
     return {
       ...request,
