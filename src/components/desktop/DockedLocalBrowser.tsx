@@ -1,3 +1,4 @@
+import { Maximize2, Minimize2 } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -69,7 +70,13 @@ function isSecureUrl(url: string): boolean {
  * process `DockController` keeps the borderless `--app` Chrome window aligned.
  * Strictly gated behind the `local_computers` feature flag (default OFF).
  */
-export default function DockedLocalBrowser() {
+export default function DockedLocalBrowser(
+  props: {
+    expanded?: boolean
+    compactChat?: boolean
+    onExpand?: (value: boolean) => void
+  } = {}
+) {
   const t = useT()
   const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
@@ -515,27 +522,36 @@ export default function DockedLocalBrowser() {
     <Show when={isVisible()}>
       <aside
         class="fixed inset-y-0 right-0 z-30 flex min-w-0 flex-col border-l border-border bg-background shadow-lg"
-        style={{ width: `${dockedBrowserWidth()}px` }}
+        style={{
+          width: props.expanded ? "100%" : `${dockedBrowserWidth()}px`,
+          "z-index": props.expanded ? 45 : undefined,
+          "padding-bottom": props.expanded
+            ? props.compactChat
+              ? "60px"
+              : "min(42dvh, 400px)"
+            : undefined,
+        }}
         aria-label={t(msg("Docked Ditto Browser"))}
         data-testid="docked-local-browser"
       >
-        <div
-          class="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize hover:bg-primary/25 focus-visible:bg-primary/40 focus-visible:outline-none"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t(msg("Resize docked browser"))}
-          aria-valuemin={DOCKED_BROWSER_MIN_WIDTH}
-          aria-valuemax={clampDockedBrowserWidth(Number.MAX_SAFE_INTEGER)}
-          aria-valuenow={dockedBrowserWidth()}
-          tabindex={0}
-          data-testid="docked-browser-resizer"
-          onKeyDown={handleResizerKeyDown}
-          onPointerDown={beginResize}
-          onPointerMove={updateResize}
-          onPointerUp={finishResize}
-          onPointerCancel={finishResize}
-        />
-
+        <Show when={!props.expanded}>
+          <div
+            class="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize hover:bg-primary/25 focus-visible:bg-primary/40 focus-visible:outline-none"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t(msg("Resize docked browser"))}
+            aria-valuemin={DOCKED_BROWSER_MIN_WIDTH}
+            aria-valuemax={clampDockedBrowserWidth(Number.MAX_SAFE_INTEGER)}
+            aria-valuenow={dockedBrowserWidth()}
+            tabindex={0}
+            data-testid="docked-browser-resizer"
+            onKeyDown={handleResizerKeyDown}
+            onPointerDown={beginResize}
+            onPointerMove={updateResize}
+            onPointerUp={finishResize}
+            onPointerCancel={finishResize}
+          />
+        </Show>
         {/* Tab strip */}
         <div
           class="flex h-10 shrink-0 items-center gap-1 border-b border-border/70 bg-muted/40 px-2"
@@ -609,6 +625,24 @@ export default function DockedLocalBrowser() {
           </div>
 
           <div class="flex shrink-0 items-center gap-1 pl-1">
+            <Show when={props.onExpand}>
+              <button
+                type="button"
+                class="grid h-9 w-9 place-items-center rounded-md hover:bg-muted"
+                aria-label={
+                  props.expanded
+                    ? t(msg("Exit full view"))
+                    : t(msg("Expand browser"))
+                }
+                onClick={() => props.onExpand?.(!props.expanded)}
+              >
+                {props.expanded ? (
+                  <Minimize2 size={16} />
+                ) : (
+                  <Maximize2 size={16} />
+                )}
+              </button>
+            </Show>
             <Button
               type="button"
               variant="ghost"
