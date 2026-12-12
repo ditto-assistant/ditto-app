@@ -158,7 +158,7 @@ describe("GenerativeCardRuntime", () => {
     [
       "failed",
       "Workflow request failed",
-      "Ditto could not prepare this workflow. Check the follow-up in this chat for details.",
+      "Ditto could not prepare this workflow. Nothing was saved or changed. Check the follow-up in this chat or try again.",
     ],
     [
       "outcome_unknown",
