@@ -97,7 +97,7 @@ const SECRET_RULES: readonly PatternRule[] = [
   {
     category: "credential_assignment",
     regex:
-      /\b[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?:[:=]|:=|=>)\s*(?:"[^"\n]{1,512}"|'[^'\n]{1,512}'|[^\s"'<>]{1,512})/gi,
+      /\b[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?:[:=]|:=|=>)\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s"'<>]+)/gi,
   },
 ]
 
@@ -165,9 +165,16 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
     text = text.replace(rule.regex, (match) => {
       if (ALREADY_REDACTED_RE.test(match)) return match
       if (rule.category === "credential_assignment") {
-        // Require a digit or symbol in the assigned value so prose like
-        // "password: expired" is not falsely flagged.
-        const sepIdx = Math.max(match.indexOf("="), match.indexOf(":"))
+        // Require a digit or symbol in the assigned value after the FIRST
+        // assignment separator so prose like "password: expired" is not
+        // falsely flagged, while values containing an inner "=" or ":" still
+        // inspect the full value.
+        const eqIdx = match.indexOf("=")
+        const colonIdx = match.indexOf(":")
+        const sepIdx =
+          eqIdx >= 0 && colonIdx >= 0
+            ? Math.min(eqIdx, colonIdx)
+            : Math.max(eqIdx, colonIdx)
         const rhs = sepIdx >= 0 ? match.slice(sepIdx + 1) : match
         if (!/[0-9!#$%^&*+=/~]/.test(rhs)) return match
       }
@@ -210,17 +217,79 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
   }
 }
 
+const MAX_PEM_WINDOW_EXTENSION = 32 * 1024
+const MAX_LINE_SNAP_EXTENSION = 8 * 1024
+const BOUNDARY_SECRET_PREFIX_RE =
+  /(?:-----BEGIN |(?:gh[pousr]|github_pat)_|sk-(?:ant-|proj-|svcacct-)?|ditto_(?:mcp|inf|key)_|hip_|xox[abprs]-|A(?:KIA|SIA)|[rs]k_(?:live|test)_|AIza|ya29\.|glpat-|npm_|hf_|SG\.|eyJ)/g
+
+function findSafeWindowCut(
+  input: string,
+  pos: number,
+  targetEnd: number
+): number {
+  // 1. Prefer cutting right after a newline within MAX_LINE_SNAP_EXTENSION.
+  const nextNl = input.indexOf("\n", targetEnd)
+  if (nextNl !== -1 && nextNl - targetEnd <= MAX_LINE_SNAP_EXTENSION) {
+    return nextNl + 1
+  }
+
+  // 2. For oversized single lines, first check whether a known secret prefix
+  //    falls across the boundary band [targetEnd - 256, targetEnd + 32]; if so,
+  //    cut immediately before that prefix so the full token lands in the next
+  //    bounded window.
+  const bandStart = Math.max(pos + 1, targetEnd - 256)
+  const bandEnd = Math.min(input.length, targetEnd + 32)
+  const band = input.slice(bandStart, bandEnd)
+  BOUNDARY_SECRET_PREFIX_RE.lastIndex = 0
+  let prefixMatch: RegExpExecArray | null
+  let earliestCrossing = -1
+  while ((prefixMatch = BOUNDARY_SECRET_PREFIX_RE.exec(band)) !== null) {
+    const absIdx = bandStart + prefixMatch.index
+    if (absIdx > pos && absIdx < targetEnd) {
+      earliestCrossing = absIdx
+      break
+    }
+  }
+  if (earliestCrossing > pos) {
+    return earliestCrossing
+  }
+
+  // 3. Otherwise snap back to the last delimiter (whitespace/JSON punctuation)
+  //    within 4 KiB so normal tokens are never split mid-word.
+  const searchFloor = Math.max(pos + 1, targetEnd - 4096)
+  for (let i = targetEnd - 1; i >= searchFloor; i--) {
+    const code = input.charCodeAt(i)
+    if (
+      code === 0x20 || // space
+      code === 0x09 || // tab
+      code === 0x2c || // ,
+      code === 0x3b || // ;
+      code === 0x7b || // {
+      code === 0x7d || // }
+      code === 0x5b || // [
+      code === 0x5d // ]
+    ) {
+      return i + 1
+    }
+  }
+
+  // 4. Hard bounded fallback when an oversized line has no delimiters at all.
+  return targetEnd
+}
+
 /**
- * Incrementally scans a large text artifact in bounded line-aligned windows
- * (preserving multi-line PEM private key blocks across window boundaries) so
- * giant newline-dense files do not allocate unbounded line arrays or run
- * regexes over hundreds of megabytes in one shot.
+ * Incrementally scans a large text artifact in bounded windows (preserving
+ * multi-line private-key PEM blocks and secrets near boundaries) so giant
+ * newline-dense or single-line artifacts never allocate unbounded line arrays
+ * or bypass the window size bound.
  */
 export function scanAndRedactSecretsIncremental(
   input: string,
-  windowChars = 256 * 1024
+  windowChars = 256 * 1024,
+  onWindow?: (windowLength: number) => void
 ): SecretScanResult {
   if (!input || input.length <= windowChars) {
+    onWindow?.(input.length)
     return scanAndRedactSecrets(input)
   }
   const effectiveWindow = Math.max(4096, windowChars)
@@ -233,8 +302,8 @@ export function scanAndRedactSecretsIncremental(
     let end = Math.min(input.length, pos + effectiveWindow)
     if (end < input.length) {
       // Search ONLY the current window for private-key PEM headers so scanning
-      // stays linear and non-key PEM blocks (like CERTIFICATE) cannot bypass
-      // the window bound.
+      // stays linear and non-key PEM blocks (like CERTIFICATE) or unclosed
+      // headers cannot bypass the window bound.
       const windowSlice = input.slice(pos, end)
       const localPemIdx = windowSlice.lastIndexOf("-----BEGIN ")
       const pemStart = localPemIdx >= 0 ? pos + localPemIdx : -1
@@ -243,24 +312,33 @@ export function scanAndRedactSecretsIncremental(
         pemStart >= 0
           ? input.slice(
               pemStart,
-              pemHeaderEnd === -1 ? input.length : pemHeaderEnd
+              pemHeaderEnd === -1
+                ? Math.min(input.length, pemStart + 128)
+                : Math.min(pemHeaderEnd, pemStart + 128)
             )
           : ""
       const isPrivateKey =
         /^-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/.test(pemHeader)
-      const pemEnd = isPrivateKey ? input.indexOf("-----END ", pemStart) : -1
-      if (isPrivateKey && (pemEnd === -1 || pemEnd > end)) {
-        const afterEnd =
-          pemEnd >= 0 ? input.indexOf("\n", pemEnd) : input.length
-        end = afterEnd >= 0 ? afterEnd + 1 : input.length
+      const pemSearchEnd = Math.min(
+        input.length,
+        end + MAX_PEM_WINDOW_EXTENSION
+      )
+      const pemEnd = isPrivateKey
+        ? input.slice(pemStart, pemSearchEnd).indexOf("-----END ")
+        : -1
+      if (isPrivateKey && pemEnd >= 0 && pemStart + pemEnd > end) {
+        const absPemEnd = pemStart + pemEnd
+        const afterEnd = input.indexOf("\n", absPemEnd)
+        end =
+          afterEnd >= 0 && afterEnd - end <= MAX_PEM_WINDOW_EXTENSION
+            ? afterEnd + 1
+            : Math.min(input.length, absPemEnd + 64)
       } else {
-        // Always extend to the end of the current line (or EOF) so a secret
-        // inside an oversized line is never split across two scan windows.
-        const nextNl = input.indexOf("\n", end)
-        end = nextNl !== -1 ? nextNl + 1 : input.length
+        end = findSafeWindowCut(input, pos, end)
       }
     }
     const chunk = input.slice(pos, end)
+    onWindow?.(chunk.length)
     const res = scanAndRedactSecrets(chunk)
     parts.push(res.redactedText)
     total += res.findingCount

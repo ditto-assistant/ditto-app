@@ -80,14 +80,39 @@ describe("scanAndRedactSecrets", () => {
     expect(res.redactedText).toContain("[REDACTED:GITHUB_TOKEN]")
   })
 
-  it("never splits a credential inside an oversized >64 KiB single line", () => {
+  it("never splits a credential inside an oversized >64 KiB single line and stays window-bounded", () => {
     const prefix = "a".repeat(4090)
     const token = "ghp_OversizedLineBoundarySecret1234567890"
     const suffix = "b".repeat(70_000)
     const singleLongLine = `${prefix}${token}${suffix}`
-    const res = scanAndRedactSecretsIncremental(singleLongLine, 4096)
+    const windowSizes: number[] = []
+    const res = scanAndRedactSecretsIncremental(singleLongLine, 4096, (len) =>
+      windowSizes.push(len)
+    )
     expect(res.findingCount).toBe(1)
     expect(res.redactedText).not.toContain("ghp_OversizedLineBoundarySecret")
     expect(res.redactedText).toContain("[REDACTED:GITHUB_TOKEN]")
+    // Must process in multiple bounded windows instead of scanning the full 74 KiB at once.
+    expect(windowSizes.length).toBeGreaterThan(10)
+    expect(Math.max(...windowSizes)).toBeLessThanOrEqual(4096 + 8192)
+  })
+
+  it("redacts credential assignments with inner separators and values longer than 512 chars", () => {
+    const innerSep = "client_secret: 12345678=supersecretvalue"
+    const innerRes = scanAndRedactSecrets(innerSep)
+    expect(innerRes.findingCount).toBe(1)
+    expect(innerRes.redactedText).not.toContain("supersecretvalue")
+
+    const longBareTail = "TAILSECRET999999"
+    const longBare = `api_key=1${"x".repeat(600)}${longBareTail}`
+    const bareRes = scanAndRedactSecrets(longBare)
+    expect(bareRes.findingCount).toBe(1)
+    expect(bareRes.redactedText).not.toContain(longBareTail)
+
+    const longQuotedTail = "QUOTEDTAIL888888"
+    const longQuoted = `password: "1${"y".repeat(600)}${longQuotedTail}"`
+    const quotedRes = scanAndRedactSecrets(longQuoted)
+    expect(quotedRes.findingCount).toBe(1)
+    expect(quotedRes.redactedText).not.toContain(longQuotedTail)
   })
 })
