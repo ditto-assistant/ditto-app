@@ -1,15 +1,20 @@
 # Runs queued commands inside the interactive desktop session (Session 1+),
 # where windows can be drawn, clicked and screenshotted. SSH sessions cannot.
 # winvm.sh gui drops C:\ditto-agent\queue\<id>.ps1, triggers this task, and
-# waits for <id>.done.
+# waits for <id>.done: first line is the exit code, the rest is the output.
 $AgentDir = 'C:\ditto-agent'
 Get-ChildItem "$AgentDir\queue\*.ps1" | Sort-Object Name | ForEach-Object {
   $done = [IO.Path]::ChangeExtension($_.FullName, '.done')
+  $code = 1
   try {
     $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $_.FullName 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    if ($null -eq $code) { $code = 1 }
   } catch {
     $out = "ERROR: $($_.Exception.Message)"
   }
   Remove-Item $_.FullName -Force
-  Set-Content -Path $done -Value $out -Encoding UTF8
+  # Write to a temp name and rename, so the waiter never reads a half-written file.
+  Set-Content -Path "$done.tmp" -Value (@("$code") + $out) -Encoding UTF8
+  Move-Item -Force "$done.tmp" $done
 }

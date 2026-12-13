@@ -42,7 +42,8 @@ $W pull 'C:\Users\dittoqa\AppData\Roaming\<app>\logs\main.log' /tmp/   # path fr
   It cannot see or draw windows.
 - `gui <cmd>` runs PowerShell inside the logged-in desktop (via the `DittoGuiRunner` scheduled task): use it to launch
   apps, click with UI Automation, and screenshot. It needs someone logged in on the desktop.
-  If it says no interactive session ran the command, run `winvm.sh autologon` once, then `stop` + `start`.
+  A non-zero exit from the command makes `gui` (and `screenshot`) fail. If it times out because nobody is logged on,
+  run `winvm.sh autologon` once, then `stop` + `start`.
 - After a human disconnects RDP the desktop locks and screenshots go black. Run `winvm.sh console` (or have the human
   run it before disconnecting) to move the session back to the console unlocked.
 - UI driving: prefer Playwright `chromium.connectOverCDP` against `Ditto.exe --remote-debugging-port=9222`

@@ -108,6 +108,43 @@ power_state() {
 }
 
 nsg_name() { echo "${VM}NSG"; }
+role_name() { echo "Ditto WinVM self-deallocate ($RG)"; }
+
+# Give the VM's managed identity only read + deallocate on itself, so a process
+# inside the guest that grabs the token cannot run commands, resize or delete.
+grant_self_deallocate() {
+  local principal="$1" vm_id="$2" rg_id role def
+  rg_id="${vm_id%%/providers/*}"
+  role="$(role_name)"
+  if [[ -z "$(az_ role definition list --custom-role-only true --name "$role" --query '[0].name' -o tsv 2>/dev/null)" ]]; then
+    def="$(mktemp "${TMPDIR:-/tmp}/winvm-role.XXXXXX")"
+    cat >"$def" <<JSON
+{
+  "Name": "$role",
+  "Description": "Lets the Ditto Windows test VM deallocate itself when idle.",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/deallocate/action"
+  ],
+  "AssignableScopes": ["$rg_id"]
+}
+JSON
+    az_ role definition create --role-definition @"$def" -o none 2>/dev/null || {
+      rm -f "$def"
+      return 1
+    }
+    rm -f "$def"
+  fi
+  # New role definitions take a little while to replicate.
+  local tries=6
+  while ((tries-- > 0)); do
+    az_ role assignment create --assignee-object-id "$principal" \
+      --assignee-principal-type ServicePrincipal \
+      --role "$role" --scope "$vm_id" -o none 2>/dev/null && return 0
+    sleep 10
+  done
+  return 1
+}
 
 # Generate the admin password locally and keep it only in the macOS Keychain.
 ensure_password() {
@@ -117,6 +154,16 @@ ensure_password() {
     security add-generic-password -s "$KEYCHAIN_SERVICE" -a "$KEYCHAIN_ACCOUNT" -w "$pw" -U
     log "stored a new admin password in Keychain ($KEYCHAIN_SERVICE / $KEYCHAIN_ACCOUNT)"
   fi
+}
+
+# Write the password to a private temp file for `az ... --admin-password @file`,
+# so it never appears in a process argument list. Caller removes the file.
+password_file() {
+  local f
+  f="$(mktemp "${TMPDIR:-/tmp}/winvm-pw.XXXXXX")"
+  chmod 600 "$f"
+  get_password | tr -d '\n' >"$f"
+  echo "$f"
 }
 
 get_password() {
@@ -182,9 +229,31 @@ wait_port() {
 }
 
 # Run a PowerShell file on the VM via the Azure agent (no network access needed).
+# Run Command can return success while the guest script failed, so fail on any
+# "/failed" component status, and let callers check for their own success marker.
 run_command_file() {
-  az_ vm run-command invoke -g "$RG" -n "$VM" --command-id RunPowerShellScript \
-    --scripts @"$1" --query "value[].message" -o tsv
+  need python3
+  local out
+  out="$(az_ vm run-command invoke -g "$RG" -n "$VM" --command-id RunPowerShellScript \
+    --scripts @"$1" -o json)"
+  python3 -c '
+import json, sys
+res = json.load(sys.stdin)
+failed = False
+for v in res.get("value", []):
+    msg = (v.get("message") or "").strip()
+    if msg:
+        print(msg)
+    if str(v.get("code", "")).endswith("/failed"):
+        failed = True
+sys.exit(1 if failed else 0)
+' <<<"$out" || die "run-command reported a failed status on $VM (output above)"
+}
+
+create_failed() {
+  log "create did not finish; deallocating $VM so it stops billing"
+  log "fix the error above, then: winvm.sh start && winvm.sh bootstrap (or winvm.sh destroy)"
+  az_ vm deallocate -g "$RG" -n "$VM" --no-wait -o none 2>/dev/null || true
 }
 
 cmd_create() {
@@ -216,24 +285,31 @@ EOF
 
   ensure_password
   az_ group create -n "$RG" -l "$LOCATION" -o none
+  # Create the NSG first with no allow rules; allow_my_ip adds caller-only rules.
+  az_ network nsg create -g "$RG" -n "$(nsg_name)" -l "$LOCATION" -o none
+
+  local pwfile
+  pwfile="$(password_file)"
+  # From here on a failure must not leave a running VM without its safety nets
+  # (nightly shutdown, idle watcher). The deallocate is a no-op if nothing exists.
+  # shellcheck disable=SC2064 # expand pwfile now: it is local
+  trap "rm -f '$pwfile'; create_failed" EXIT
   az_ vm create -g "$RG" -n "$VM" -l "$LOCATION" \
     --image "$image" --size "$CPU_SIZE" \
     "${license_args[@]+"${license_args[@]}"}" \
     --security-type TrustedLaunch --enable-secure-boot true --enable-vtpm true \
-    --admin-username "$ADMIN" --admin-password "$(get_password)" \
+    --admin-username "$ADMIN" --admin-password @"$pwfile" \
     --storage-sku "$DISK_SKU" \
-    --public-ip-sku Standard --nsg-rule NONE \
+    --public-ip-sku Standard --nsg "$(nsg_name)" \
     --assign-identity '[system]' \
     -o none
+  rm -f "$pwfile"
   log "VM created"
 
-  # Let the VM deallocate itself when idle: scope the role to this VM only.
   local principal vm_id
   principal="$(az_ vm show -g "$RG" -n "$VM" --query identity.principalId -o tsv)"
   vm_id="$(az_ vm show -g "$RG" -n "$VM" --query id -o tsv)"
-  if ! az_ role assignment create --assignee-object-id "$principal" \
-    --assignee-principal-type ServicePrincipal \
-    --role "Virtual Machine Contributor" --scope "$vm_id" -o none 2>/dev/null; then
+  if ! grant_self_deallocate "$principal" "$vm_id"; then
     log "WARNING: could not grant the VM permission to deallocate itself (need Owner/User Access Administrator)."
     log "         The idle watcher will shut Windows down instead, which still bills compute until 'winvm stop'."
   fi
@@ -241,27 +317,53 @@ EOF
   az_ vm auto-shutdown -g "$RG" -n "$VM" --time "$SHUTDOWN_UTC" -o none
   allow_my_ip
   cmd_bootstrap
+  trap - EXIT
   log "done. Next: winvm.sh rdp"
 }
 
 cmd_bootstrap() {
   ensure_az
   [[ -f "$SSH_PUBKEY_FILE" ]] || die "no SSH public key at $SSH_PUBKEY_FILE"
-  local tmp
-  tmp="$(mktemp -t winvm-bootstrap).ps1"
-  # Inline the guest scripts so Run Command needs no download.
-  {
-    printf "\$AdminUser = '%s'\n" "$ADMIN"
-    printf "\$PublicKey = '%s'\n" "$(tr -d "\n'" <"$SSH_PUBKEY_FILE")"
-    printf "\$IdleMinutes = %d\n" "$IDLE_MINUTES"
-    printf "\$IdleWatchScript = @'\n%s\n'@\n" "$(cat "$GUEST_DIR/idle-watch.ps1")"
-    printf "\$GuiRunnerScript = @'\n%s\n'@\n" "$(cat "$GUEST_DIR/gui-runner.ps1")"
-    printf "\$ScreenshotScript = @'\n%s\n'@\n" "$(cat "$GUEST_DIR/screenshot.ps1")"
-    cat "$GUEST_DIR/bootstrap.ps1"
-  } >"$tmp"
-  log "bootstrapping guest (OpenSSH, idle watcher, GUI runner)… this takes a few minutes"
-  run_command_file "$tmp"
-  rm -f "$tmp"
+  [[ "$ADMIN" =~ ^[A-Za-z][A-Za-z0-9_-]{0,19}$ ]] || die "WINVM_ADMIN must be a plain Windows user name"
+  [[ "$IDLE_MINUTES" =~ ^[0-9]+$ ]] || die "WINVM_IDLE_MINUTES must be a whole number"
+  local public_key
+  public_key="$(single_public_key "$SSH_PUBKEY_FILE")"
+  (
+    tmp="$(mktemp "${TMPDIR:-/tmp}/winvm-bootstrap.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    render_bootstrap "$public_key" >"$tmp"
+    log "bootstrapping guest (OpenSSH, idle watcher, GUI runner)… this takes a few minutes"
+    out="$(run_command_file "$tmp")"
+    printf '%s\n' "$out" >&2
+    grep -q 'bootstrap complete' <<<"$out" || die "bootstrap did not report completion (output above)"
+  )
+}
+
+# Exactly one non-comment key line; quotes are stripped for the PowerShell literal.
+single_public_key() {
+  local key
+  key="$(awk 'NF && $1 !~ /^#/ { if (++n > 1) exit 1; print } END { if (n != 1) exit 1 }' "$1")" ||
+    die "$1 must contain exactly one public key"
+  printf '%s' "$key" | tr -d "'\r"
+}
+
+# Inline the guest scripts so Run Command needs no download.
+render_bootstrap() {
+  printf "\$AdminUser = '%s'\n" "$ADMIN"
+  printf "\$PublicKey = '%s'\n" "$1"
+  printf "\$IdleMinutes = %d\n" "$IDLE_MINUTES"
+  local name var
+  for name in idle-watch gui-runner screenshot set-autologon console-handoff; do
+    case "$name" in
+    idle-watch) var=IdleWatchScript ;;
+    gui-runner) var=GuiRunnerScript ;;
+    screenshot) var=ScreenshotScript ;;
+    set-autologon) var=SetAutologonScript ;;
+    console-handoff) var=ConsoleHandoffScript ;;
+    esac
+    printf "\$%s = @'\n%s\n'@\n" "$var" "$(cat "$GUEST_DIR/$name.ps1")"
+  done
+  cat "$GUEST_DIR/bootstrap.ps1"
 }
 
 cmd_start() {
@@ -347,6 +449,7 @@ cmd_install() {
   local exe="${1:?path to Ditto-*-win-x64.exe}"
   local name
   name="$(basename "$exe")"
+  [[ "$name" =~ ^[A-Za-z0-9._+-]+\.exe$ ]] || die "installer name must be a plain .exe file name: $name"
   cmd_push "$exe" "$AGENT_DIR\\in\\$name"
   log "installing $name silently"
   vm_ssh "Start-Process -Wait -FilePath '$AGENT_DIR\\in\\$name' -ArgumentList '/S'; Get-ChildItem \"\$env:LOCALAPPDATA\\Programs\" | Select-Object Name"
@@ -358,28 +461,35 @@ cmd_gui() {
   local id cmd
   id="$(date +%s)-$RANDOM"
   cmd="$*"
-  printf '%s' "$cmd" | vm_ssh "\$c = [Console]::In.ReadToEnd(); Set-Content -Path '$AGENT_DIR\\queue\\$id.ps1' -Value \$c -Encoding UTF8; schtasks /run /tn DittoGuiRunner | Out-Null; \$o='$AGENT_DIR\\queue\\$id.done'; for(\$i=0;\$i -lt 120 -and -not (Test-Path \$o);\$i++){Start-Sleep 1}; if(Test-Path \$o){Get-Content \$o; Remove-Item \$o}else{Write-Error 'no interactive session ran the command (is someone logged in? try: winvm.sh autologon)'; exit 1}"
+  # The runner writes "<exit code>" on the first line of <id>.done, then the output.
+  # Wait up to an hour: the task queues behind a running instance (30-min limit each).
+  printf '%s' "$cmd" | vm_ssh "\$c = [Console]::In.ReadToEnd(); Set-Content -Path '$AGENT_DIR\\queue\\$id.ps1' -Value \$c -Encoding UTF8; schtasks /run /tn DittoGuiRunner | Out-Null; \$o='$AGENT_DIR\\queue\\$id.done'; for(\$i=0;\$i -lt 3600 -and -not (Test-Path \$o);\$i++){Start-Sleep 1}; if(-not (Test-Path \$o)){Write-Error 'timed out waiting for the GUI command (is anyone logged on to the desktop? try: winvm.sh autologon)'; exit 124}; \$lines = @(Get-Content \$o); Remove-Item \$o; \$lines | Select-Object -Skip 1; exit [int]\$lines[0]"
 }
 
 cmd_screenshot() {
   local out="${1:-winvm-$(date +%Y%m%d-%H%M%S).png}"
   local remote="$AGENT_DIR\\out\\screen.png"
-  cmd_gui "& '$AGENT_DIR\\screenshot.ps1' -Path '$remote'" >/dev/null
+  # cmd_gui fails (and set -e stops us) if the capture failed, so we never pull a stale image.
+  cmd_gui "Remove-Item -ErrorAction SilentlyContinue '$remote'; & '$AGENT_DIR\\screenshot.ps1' -Path '$remote'; if (-not \$?) { exit 1 }" >/dev/null
   cmd_pull "$remote" "$out"
   echo "$out"
 }
 
+# tscon needs SYSTEM, so this triggers the DittoConsoleHandoff task (runs as SYSTEM).
 cmd_console() {
-  cmd_gui "\$id = (Get-Process -Id \$PID).SessionId; tscon.exe \$id /dest:console; 'session ' + \$id + ' moved to console'"
+  vm_ssh "\$r='$AGENT_DIR\\out\\console-handoff.result'; Remove-Item -ErrorAction SilentlyContinue \$r; schtasks /run /tn DittoConsoleHandoff | Out-Null; for(\$i=0;\$i -lt 60 -and -not (Test-Path \$r);\$i++){Start-Sleep 1}; if(-not (Test-Path \$r)){Write-Error 'console handoff did not finish'; exit 1}; \$lines = @(Get-Content \$r); \$lines | Select-Object -Skip 1; exit [int]\$lines[0]"
 }
 
 cmd_autologon() {
-  get_password | vm_ssh "\$p = [Console]::In.ReadLine(); & '$AGENT_DIR\\Autologon64.exe' /accepteula '$ADMIN' . \$p; 'autologon enabled for $ADMIN (stored as an LSA secret)'"
+  # The password travels on stdin only; set-autologon.ps1 stores it as an LSA secret
+  # without passing it to any other process.
+  get_password | vm_ssh "& '$AGENT_DIR\\set-autologon.ps1' -UserName '$ADMIN'"
   log "takes effect on next boot: winvm.sh stop && winvm.sh start"
 }
 
 cmd_busy() {
   local minutes="${1:-60}"
+  [[ "$minutes" =~ ^[0-9]{1,4}$ ]] || die "usage: winvm.sh busy [minutes]"
   vm_ssh "Set-Content -Path '$AGENT_DIR\\busy-until' -Value ((Get-Date).ToUniversalTime().AddMinutes($minutes).ToString('o'))"
   log "idle watcher paused for $minutes minutes"
 }
@@ -406,9 +516,12 @@ cmd_destroy() {
   ensure_az
   log "this deletes resource group $RG and EVERYTHING in it (VM, disk, IP)"
   confirm "Delete resource group $RG"
-  az_ group delete -n "$RG" --yes --no-wait
+  log "deleting (takes a few minutes)…"
+  az_ group delete -n "$RG" --yes
+  # Only forget the password once the VM is really gone.
   security delete-generic-password -s "$KEYCHAIN_SERVICE" -a "$KEYCHAIN_ACCOUNT" >/dev/null 2>&1 || true
-  log "deletion started"
+  az_ role definition delete --name "$(role_name)" -o none 2>/dev/null || true
+  log "deleted"
 }
 
 main() {

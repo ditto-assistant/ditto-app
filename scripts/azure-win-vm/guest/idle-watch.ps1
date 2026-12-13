@@ -5,28 +5,47 @@ $ErrorActionPreference = 'Stop'
 $AgentDir = 'C:\ditto-agent'
 $stamp = "$AgentDir\last-active"
 $log = "$AgentDir\idle-watch.log"
-$idleMinutes = [int](Get-Content "$AgentDir\idle-minutes" -ErrorAction SilentlyContinue)
+$idleMinutes = 0
+try { $idleMinutes = [int](Get-Content "$AgentDir\idle-minutes" -ErrorAction SilentlyContinue) } catch { }
 if ($idleMinutes -le 0) { $idleMinutes = 45 }
 $now = (Get-Date).ToUniversalTime()
 
 function Write-Log($msg) { Add-Content -Path $log -Value "$($now.ToString('o')) $msg" }
+function Reset-Stamp { Set-Content -Path $stamp -Value $now.ToString('o') }
 
 $busy = $false
-# Remote Desktop: an active session whose name is rdp-tcp#N means a client is attached.
-$sessions = (query user 2>$null) -join "`n"
+# Remote Desktop: an active session named rdp-tcp#N means a client is attached.
+# With nobody logged on, `query user` exits 1 and writes to stderr; run it through
+# cmd so PowerShell 5.1 does not turn that into a terminating error.
+$sessions = (cmd.exe /c 'query user 2>nul') -join "`n"
 if ($sessions -match 'rdp-tcp#\d+\s+\d+\s+Active') { $busy = $true }
 # Open SSH or RDP connections (agents running commands, file copies).
 $conns = Get-NetTCPConnection -State Established -LocalPort 22, 3389 -ErrorAction SilentlyContinue
 if ($conns) { $busy = $true }
-$until = Get-Content "$AgentDir\busy-until" -ErrorAction SilentlyContinue
-if ($until -and ([datetime]::Parse($until).ToUniversalTime() -gt $now)) { $busy = $true }
+# A malformed lease is ignored rather than aborting every run.
+try {
+  $until = Get-Content "$AgentDir\busy-until" -ErrorAction SilentlyContinue
+  if ($until -and ([datetime]::Parse($until).ToUniversalTime() -gt $now)) { $busy = $true }
+} catch { }
 
 if ($busy -or -not (Test-Path $stamp)) {
-  Set-Content -Path $stamp -Value $now.ToString('o')
+  Reset-Stamp
   exit 0
 }
 
-$last = [datetime]::Parse((Get-Content $stamp)).ToUniversalTime()
+try {
+  $last = [datetime]::Parse((Get-Content $stamp)).ToUniversalTime()
+} catch {
+  Reset-Stamp
+  exit 0
+}
+# A stamp from before this boot is stale (winvm.sh stop, the nightly shutdown or
+# the portal deallocated the VM): start counting idle time from now.
+$boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()
+if ($last -lt $boot) {
+  Reset-Stamp
+  exit 0
+}
 if (($now - $last).TotalMinutes -lt $idleMinutes) { exit 0 }
 
 Write-Log "idle for $([int]($now - $last).TotalMinutes)m; deallocating"

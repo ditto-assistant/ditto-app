@@ -1,6 +1,7 @@
 # Guest bootstrap for the Ditto Windows 11 test VM. Runs as SYSTEM through
 # `az vm run-command`. winvm.sh prepends these variables:
-#   $AdminUser, $PublicKey, $IdleMinutes, $IdleWatchScript, $GuiRunnerScript, $ScreenshotScript
+#   $AdminUser, $PublicKey, $IdleMinutes, $IdleWatchScript, $GuiRunnerScript,
+#   $ScreenshotScript, $SetAutologonScript, $ConsoleHandoffScript
 # Safe to re-run.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -36,6 +37,9 @@ if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction Silentl
     -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
 }
 
+# Windows 11 defaults to Restricted, which blocks the helper scripts run over SSH.
+Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy RemoteSigned -Force
+
 # --- Keep the desktop awake so agents can screenshot it --------------------
 powercfg /change monitor-timeout-ac 0
 powercfg /change standby-timeout-ac 0
@@ -46,18 +50,22 @@ Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalizatio
 Set-Content -Path "$AgentDir\idle-watch.ps1" -Value $IdleWatchScript -Encoding UTF8
 Set-Content -Path "$AgentDir\gui-runner.ps1" -Value $GuiRunnerScript -Encoding UTF8
 Set-Content -Path "$AgentDir\screenshot.ps1" -Value $ScreenshotScript -Encoding UTF8
+Set-Content -Path "$AgentDir\set-autologon.ps1" -Value $SetAutologonScript -Encoding UTF8
+Set-Content -Path "$AgentDir\console-handoff.ps1" -Value $ConsoleHandoffScript -Encoding UTF8
 Set-Content -Path "$AgentDir\idle-minutes" -Value $IdleMinutes
-
-# Sysinternals Autologon stores the password as an LSA secret (not plaintext in the registry).
-if (-not (Test-Path "$AgentDir\Autologon64.exe")) {
-  Invoke-WebRequest -UseBasicParsing -Uri 'https://live.sysinternals.com/Autologon64.exe' -OutFile "$AgentDir\Autologon64.exe"
-}
 
 # Google Chrome (Ditto's local-profile features need it).
 if (-not (Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe")) {
   $msi = "$env:TEMP\chrome.msi"
   Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -OutFile $msi
-  Start-Process msiexec.exe -Wait -ArgumentList "/i `"$msi`" /qn /norestart"
+  # This runs as SYSTEM: refuse anything not validly signed by Google.
+  $sig = Get-AuthenticodeSignature -FilePath $msi
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|, )O=Google LLC(,|$)') {
+    Remove-Item $msi -Force
+    throw "Chrome MSI signature check failed: $($sig.Status) $($sig.SignerCertificate.Subject)"
+  }
+  $p = Start-Process msiexec.exe -Wait -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru
+  if ($p.ExitCode -ne 0) { throw "Chrome install failed with exit code $($p.ExitCode)" }
   Remove-Item $msi -Force
 }
 
@@ -78,4 +86,10 @@ $guiSettings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -ExecutionT
 Register-ScheduledTask -TaskName 'DittoGuiRunner' -Action $guiAction -Principal $guiPrincipal `
   -Settings $guiSettings -Force | Out-Null
 
-Write-Output 'bootstrap complete: sshd, idle watcher, GUI runner, Autologon, Chrome'
+# Console handoff: tscon needs SYSTEM, so `winvm.sh console` triggers this task.
+$handoffAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$AgentDir\console-handoff.ps1`" -UserName $AdminUser"
+Register-ScheduledTask -TaskName 'DittoConsoleHandoff' -Action $handoffAction -Principal $idlePrincipal -Force | Out-Null
+
+Write-Output 'bootstrap complete: sshd, idle watcher, GUI runner, console handoff, Chrome'
+
