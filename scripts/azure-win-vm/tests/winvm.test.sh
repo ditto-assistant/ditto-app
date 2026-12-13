@@ -137,9 +137,14 @@ check "refused create never deallocates" '! grep -q "vm deallocate" "$WORK/calls
 check "refused create never calls vm create" '! grep -q "az vm create" "$WORK/calls"'
 if MOCK_GROUP_EXISTS=true run create --yes; then ok "create proceeds in an existing group without the VM"; else bad "create proceeds in an existing group without the VM: $(cat "$WORK/out")"; fi
 
+if MOCK_FAIL="group exists" run create --yes; then bad "create aborts when the group lookup fails"; else ok "create aborts when the group lookup fails"; fi
+check "failed group lookup never creates or deallocates" '! grep -q "az vm create\|vm deallocate\|network nsg create" "$WORK/calls"'
+
 # --- state prints only the power state --------------------------------------
 if MOCK_POWER=deallocated run state; then ok "state runs"; else bad "state runs"; fi
 check "state prints just the power state" '[[ "$(cat "$WORK/out")" == deallocated ]]'
+if MOCK_FAIL="get-instance-view" run state; then ok "state exits 0 when the lookup fails"; else bad "state exits 0 when the lookup fails"; fi
+check "state prints unknown when the lookup fails" '[[ "$(tail -1 "$WORK/out")" == unknown ]]'
 
 # --- create failure after the VM exists deallocates it --------------------
 if MOCK_FAIL="vm auto-shutdown" run create --yes; then bad "create fails when auto-shutdown fails"; else ok "create fails when auto-shutdown fails"; fi

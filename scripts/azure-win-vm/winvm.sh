@@ -301,8 +301,11 @@ EOF
 
   # Refuse to touch an existing VM: the failure cleanup below deallocates $VM,
   # which must never hit a machine from an earlier run that someone is using.
-  if [[ "$(az_ group exists -n "$RG")" == true ]]; then
-    local existing
+  # Plain assignments, not $(…) inside [[ ]], so a failed lookup stops us (set -e)
+  # before the trap below exists.
+  local group_exists existing
+  group_exists="$(az_ group exists -n "$RG")"
+  if [[ "$group_exists" == true ]]; then
     existing="$(az_ vm list -g "$RG" --query "[?name=='$VM'].name | [0]" -o tsv)"
     [[ -z "$existing" ]] || die "$VM already exists in $RG; use 'winvm.sh bootstrap' to re-run setup, or 'destroy' first"
   fi
@@ -420,7 +423,8 @@ cmd_stop() {
 cmd_state() {
   ensure_az
   local state
-  state="$(power_state)"
+  # For scripts: a failed lookup prints "unknown" (and exits 0) rather than nothing.
+  state="$(power_state || true)"
   echo "${state:-unknown}"
 }
 

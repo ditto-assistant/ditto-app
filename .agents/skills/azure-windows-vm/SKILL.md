@@ -30,9 +30,9 @@ All commands go through `scripts/azure-win-vm/winvm.sh` (run `winvm.sh help`). I
 W=scripts/azure-win-vm/winvm.sh
 was="$($W state)"                          # running | deallocated | stopped | …
 $W start                                   # ~1-2 min; prints the IP
-# Stop on exit only if this run started it. If it was already running, someone may
-# be using it: ask the user before stopping it.
-[[ "$was" == running ]] || trap '$W stop' EXIT
+# Stop on exit only if it was off before this run. If it was running, starting or
+# unknown, someone else may be using it: ask the user before stopping it.
+if [[ "$was" == deallocated || "$was" == stopped ]]; then trap '$W stop' EXIT; fi
 $W install dist/Ditto-*-win-x64.exe        # push + silent NSIS install (per-user)
 $W gui '$exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Ditto.exe | Select-Object -First 1; Start-Process $exe.FullName'
 $W screenshot /tmp/win.png                 # then Read /tmp/win.png to look at it
