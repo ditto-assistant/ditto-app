@@ -45,6 +45,10 @@ import {
   runXRepostDemoTurn,
   xRepostDemoTurnFor,
 } from "@/simulator/scenarios/xRepostDemo"
+import {
+  isOaxacaTripPrompt,
+  runOaxacaTripTurn,
+} from "@/simulator/scenarios/oaxacaTrip"
 
 export type PromptOptions = Parameters<typeof prompt>[0]
 
@@ -84,6 +88,10 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   const xRepostTurn = opts.a2uiAction ? null : xRepostDemoTurnFor(inputText)
   if (xRepostTurn)
     return runXRepostDemoTurn(opts, xRepostTurn, recordSimulatorTurn)
+  // ?scenario=oaxaca-trip: a page from a memory and the latest email, sent
+  // to a friend through the page-link and Google Messages approval cards.
+  if (!opts.a2uiAction && isOaxacaTripPrompt(inputText))
+    return runOaxacaTripTurn(opts, recordSimulatorTurn)
   opts.onOpen?.()
   // A card response (an a2ui submit) answers fast, like the other
   // fixtures. The default stream below is ~150 setTimeout ticks for

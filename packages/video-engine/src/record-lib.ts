@@ -44,7 +44,8 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Scene.upload allocates the file whole; scene-compile keeps the same cap. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
-const CURSOR_INIT = () => {
+/** The drawn macOS cursor (`window.__cur`), installed into every recorded page. */
+export const CURSOR_INIT = () => {
   if (window.top !== window) return
   const install = () => {
     if (document.getElementById("__cur")) return

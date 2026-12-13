@@ -19,6 +19,7 @@ import {
 } from "./connectedSendReviewRequests"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { xRepostDemoResponse } from "./scenarios/xRepostDemo"
+import { oaxacaTripResponse } from "./scenarios/oaxacaTrip"
 
 export type ReviewQuestionMode = "fields" | "validation" | "pending" | "failure"
 type ReviewResponse = {
@@ -122,6 +123,8 @@ export async function feedbackReviewResponse(
   if (send) return send
   const xRepost = await xRepostDemoResponse(path, method, body)
   if (xRepost) return xRepost
+  const oaxaca = await oaxacaTripResponse(path, method, body)
+  if (oaxaca) return oaxaca
   const match = path.match(
     /\/recipe-runs\/(review-question-[^/?]+)(\/answer)?(?:\?|$)/
   )
