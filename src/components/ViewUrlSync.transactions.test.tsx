@@ -112,6 +112,7 @@ function mount(path: string, launchTap = false) {
         <button onClick={() => surface.openSettings("preferences")}>
           Appearance
         </button>
+        <button onClick={() => surface.openSettings("general")}>Account</button>
         <button onClick={() => surface.returnFromSettings()}>
           Back from Settings
         </button>
@@ -444,6 +445,22 @@ describe("Settings is one history entry", () => {
     window.history.back()
     await waitFor(() => expect(mainSurface()).toBe("chat"))
     expect(window.location.pathname).toBe("/chat/demo-thread")
+  })
+
+  it("keeps Account on /settings/account and General on /settings/preferences (DITTO-2859)", async () => {
+    mount("/settings/account")
+    await waitFor(() => expect(mainSurface()).toBe("settings"))
+    expect(window.location.pathname).toBe("/settings/account")
+
+    fireEvent.click(screen.getByText("Appearance"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/preferences")
+    )
+
+    fireEvent.click(screen.getByText("Account"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/account")
+    )
   })
 })
 

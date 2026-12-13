@@ -329,6 +329,7 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
       expect(errorMocks.notifyError.mock.calls[0]?.[0]).toBe(error)
       expect(errorMocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
         operation: "Couldn't open that chat",
+        transient: true,
       })
     }
   )

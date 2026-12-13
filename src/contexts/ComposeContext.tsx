@@ -17,7 +17,11 @@ import { useOptionalChatSocket } from "@/contexts/ChatSocketContext"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
-import { isNewThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
+import {
+  isNewThreadDraftAgentID,
+  newThreadDraftAgentID,
+  pendingAgentThreadResetSeq,
+} from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -290,6 +294,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // the new scope's own draft — each thread keeps its own in-progress text.
   let previousDraftScope: string | null = null
   let previousAccountScope: string | null = null
+  let previousNewThreadResetSeq: number | null = null
   // Identity of the draft last applied, so each resolved value is applied at
   // most once and reading the composer's own text cannot feed back into a loop.
   let lastAppliedHydration: string | null = null
@@ -297,14 +302,20 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     () => ({
       draftScope: promptStorage.scopeKey(),
       accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      resetSeq: pendingAgentThreadResetSeq(),
       // Track late server drafts without subscribing to the composer's own text.
       resolved: promptStorage.hydration(),
     }),
-    ({ draftScope, accountScope, resolved }) => {
+    ({ draftScope, accountScope, resetSeq, resolved }) => {
       const accountChanged =
         previousAccountScope !== null && previousAccountScope !== accountScope
       const scopeChanged =
         previousDraftScope !== null && previousDraftScope !== draftScope
+      const newThreadRestarted =
+        previousNewThreadResetSeq !== null &&
+        previousNewThreadResetSeq !== resetSeq &&
+        newThreadDraftAgentID() !== null
+      previousNewThreadResetSeq = resetSeq
       if (accountChanged) {
         setEditingMessage(null)
         setReplyingToSignal(null)
@@ -329,6 +340,23 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setIsOpen(false)
         pendingReturnFocus = null
         lastAppliedHydration = null
+      }
+      if (newThreadRestarted && !accountChanged) {
+        // Clicking New Thread again while already composing a New Thread for
+        // the same agent starts a fresh blank thread instead of carrying the
+        // unsent draft forward (DITTO-2586).
+        setEditingMessage(null)
+        setReplyingToSignal(null)
+        composerBeforeEdit = null
+        setLocalMessage("")
+        setUserHasTyped(false)
+        setClearedDraftPrompt(null)
+        lastAppliedHydration = null
+        previousDraftScope = draftScope
+        previousAccountScope = accountScope
+        setAppliedAccountScope(accountScope)
+        untrack(() => promptStorage.discardPrompt())
+        return
       }
       if (scopeChanged) {
         // An edit belongs to the thread where it started. Do not carry the edit

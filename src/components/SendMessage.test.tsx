@@ -8671,12 +8671,35 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const sendBtn = screen.getByLabelText("Send message")
+      expect(sendBtn).toBeDisabled()
       fireEvent.click(sendBtn)
 
       // Should not call prompt
       await vi.waitFor(() => {
         expect(mockPrompt).not.toHaveBeenCalled()
       })
+    })
+
+    it("blocks whitespace-only messages on Enter and disables Send without error toasts (DITTO-2675)", async () => {
+      mockHasAudioInput[1](false)
+      mockMessage[1]("   \n\t  ")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      expect(sendBtn).toBeDisabled()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      flush()
+      await Promise.resolve()
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalled()
+
+      // Non-whitespace text enables Send again.
+      fireEvent.input(textarea, { target: { value: "Hello" } })
+      flush()
+      expect(sendBtn).toBeEnabled()
     })
 
     it("keeps an empty edit open and explains how to recover", async () => {
@@ -17418,8 +17441,11 @@ describe("Code mode new-task composer", () => {
       // Settle the start even on failure, or it leaks into the next test.
       resolve({ status: "started", jobId: "busy-run" })
       await waitFor(() =>
-        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
       )
+      expect(screen.getByLabelText("Send message")).toBeDisabled()
+      fireEvent.input(textarea, { target: { value: "Follow-up task" } })
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
       unregister()
     }
   })

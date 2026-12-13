@@ -94,8 +94,13 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     variant?: string
     size?: string
+    type?: "button" | "submit" | "reset"
   }) => (
-    <button onClick={props.onClick} disabled={props.disabled}>
+    <button
+      type={props.type ?? "button"}
+      onClick={props.onClick}
+      disabled={props.disabled}
+    >
       {props.children}
     </button>
   ),
@@ -504,6 +509,87 @@ describe("NewThreadModal", () => {
       expect(mockCreateThread).not.toHaveBeenCalled()
     }
   )
+
+  it("saves the renamed chat when pressing Enter in Edit chat (DITTO-2805)", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValueOnce(closeHandler)
+    mockEditingSession = {
+      id: "child-chat",
+      agentId: "main",
+      threadKind: "normal",
+      title: "Original chat title",
+      type: "chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-09-16T12:00:00Z",
+      updatedAt: "2026-09-16T12:00:00Z",
+    }
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByRole("textbox", { name: "Chat name" })
+    // Pressing Enter with no changes does not submit.
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    // Pressing Enter while IME composing does not submit.
+    fireEvent.input(input, { target: { value: "QA rename 1520" } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    // Pressing Enter submits the renamed title and closes the dialog.
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("child-chat", {
+      title: "QA rename 1520",
+    })
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+  })
+
+  it("saves the renamed agent when pressing Enter in Edit agent, but not from memory search (DITTO-2805)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = {
+      id: "agent-main",
+      agentId: "agent-main",
+      threadKind: "main",
+      title: "Ditto",
+      type: "chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-09-16T12:00:00Z",
+      updatedAt: "2026-09-16T12:00:00Z",
+    }
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+
+    const nameInput = screen.getByRole("textbox", { name: "Agent name" })
+    fireEvent.input(nameInput, { target: { value: "Ditto Renamed" } })
+    flush()
+
+    // Pressing Enter inside memory search must not save and close the editor.
+    const searchInput = screen.getByPlaceholderText(
+      "Search subjects or memories..."
+    )
+    fireEvent.keyDown(searchInput, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    // Pressing Enter in the Agent name field submits cleanly.
+    fireEvent.keyDown(nameInput, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
+      title: "Ditto Renamed",
+      allowedTools: [],
+    })
+  })
 
   it.each(["main", undefined] as const)(
     "keeps agent settings for a %s main thread",

@@ -7,6 +7,7 @@ import { SessionSchema } from "@/api/sessions"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
+  pendingAgentThreadResetSeq,
   setPersonalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
@@ -212,6 +213,31 @@ describe("useSurfaceCoordinator", () => {
       flush()
       flush()
       expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
+
+  it("signals a fresh draft reset when opening an explicit New Thread (DITTO-2586)", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      const before = pendingAgentThreadResetSeq()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      expect(pendingAgentThreadResetSeq()).toBe(before)
+
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      })
+      flush()
+      expect(pendingAgentThreadResetSeq()).toBe(before + 1)
+
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      })
+      flush()
+      expect(pendingAgentThreadResetSeq()).toBe(before + 2)
       dispose()
     })
   })

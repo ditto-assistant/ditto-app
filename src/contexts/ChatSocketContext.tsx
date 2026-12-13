@@ -245,6 +245,7 @@ export function surfaceFailedMessageEvent(
     toast.error(title, {
       description: failure.message,
       duration: 10_000,
+      retention: "transient",
       action: { label: addCreditsLabel, onClick: openBilling },
       cancel: { label: connectKeyLabel, onClick: openKeys },
     })
@@ -289,6 +290,7 @@ export function surfaceFailedMessageEvent(
     toast.error(title, {
       description: notificationFailure.message,
       duration: 10_000,
+      retention: "transient",
       action: { label: manageKeysLabel, onClick: openKeys },
     })
     fileErrorNotification(
@@ -314,6 +316,7 @@ export function surfaceFailedMessageEvent(
   toast.error(title, {
     description: failure.message,
     duration: 10_000,
+    retention: "transient",
     ...(primary ? { action: primary } : {}),
   })
   // The toast is brief; the drawer keeps it, with its reference.
@@ -668,6 +671,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     notifyError({ code: event.code, ref: event.ref }, t, {
       operation: t(msg("Something went wrong with the chat connection.")),
       where: "Chat connection",
+      transient: true,
     })
   }
 

@@ -500,7 +500,8 @@ export function useComposioConnectionCompletion(
             if (!warned.has(warnKey)) {
               warned.add(warnKey)
               toast.error(
-                "Couldn't verify the connected account yet. We'll retry."
+                "Couldn't verify the connected account yet. We'll retry.",
+                { retention: "transient" }
               )
             }
             continue

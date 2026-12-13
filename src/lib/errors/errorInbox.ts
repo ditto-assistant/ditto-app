@@ -113,6 +113,7 @@ export function fileErrorNotification(
   context: {
     where?: string
     id?: string
+    retention?: "transient" | "history"
     runtime?: NotificationRuntime
     actions?: { id: string; label: string; role: "primary" | "secondary" }[]
   } = {}
@@ -122,6 +123,7 @@ export function fileErrorNotification(
     const key = coalesceKey(ue, context.where)
     if (seenRecently(key, now)) return
 
+    const retention = context.retention ?? "history"
     const revision = getNotificationScopeRevision()
     const localId = context.id ? `err:${context.id}` : `err:${key}`
     if (context.runtime) setNotificationRuntime(localId, context.runtime)
@@ -135,7 +137,7 @@ export function fileErrorNotification(
       timestamp: now,
       feedback: {
         status: "error",
-        retention: "history",
+        retention,
         duration: 8000,
         dismissible: true,
         actions: context.actions,
@@ -150,6 +152,8 @@ export function fileErrorNotification(
         retryable: ue.retryable,
       },
     })
+
+    if (retention === "transient") return
 
     const durable = sink
     if (!durable) return

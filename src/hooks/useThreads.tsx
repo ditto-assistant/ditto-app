@@ -711,6 +711,7 @@ export function ThreadProvider(props: {
         operation: t(msg("Couldn't open that chat")),
         where: "Chat",
         id: `chat-unreadable-${unreadable.id}`,
+        transient: true,
       })
     }
   )

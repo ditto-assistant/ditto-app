@@ -258,6 +258,26 @@ describe("fileErrorNotification", () => {
 
     expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(2)
   })
+
+  it("keeps transient errors out of the unread drawer and server inbox (DITTO-3586)", async () => {
+    installSink()
+    fileErrorNotification(serverError(), {
+      where: "Chat connection",
+      retention: "transient",
+    })
+    flushSolid()
+    await flush()
+
+    expect(notificationPeek()?.title).toBe("Couldn't approve the action")
+    expect(notificationList()).toHaveLength(0)
+    expect(unreadNotificationCount()).toBe(0)
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
+
+    dismissNotificationPeek()
+    flushSolid()
+    expect(notificationPeek()).toBeUndefined()
+    expect(notificationList()).toHaveLength(0)
+  })
 })
 
 describe("notifyError", () => {
@@ -277,6 +297,29 @@ describe("notifyError", () => {
     expect(entry?.title).toBe("Couldn't rename the chat")
     expect(entry?.error?.ref).toBe("abc123")
     expect(entry?.error?.where).toBe("Chats › rename")
+  })
+
+  it("shows transient error toasts without persisting unread notifications (DITTO-3586)", async () => {
+    installSink()
+    notifyError(
+      new DittoHTTPError(404, "stream_not_found", {
+        referenceId: "ref-chat-404",
+      }),
+      (key) => key,
+      {
+        operation: "Couldn't open that chat",
+        where: "Chat",
+        id: "chat-unreadable-missing",
+        transient: true,
+      }
+    )
+    flushSolid()
+    await flush()
+
+    expect(notificationPeek()?.title).toBe("Couldn't open that chat")
+    expect(notificationList()).toHaveLength(0)
+    expect(unreadNotificationCount()).toBe(0)
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
   })
 })
 
