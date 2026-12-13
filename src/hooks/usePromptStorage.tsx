@@ -5,6 +5,7 @@ import { newThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
 import { useThreads } from "@/hooks/useThreads"
 import type { DraftHydration, DraftMeta } from "@/lib/composerDrafts"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { isConnectorDittoChatSession } from "@/components/shell/connectorDittoChatState"
 
 interface PromptStorageData {
@@ -53,7 +54,7 @@ export function usePromptStorage(): PromptStorageData {
     // threads belong to the active graph, so pass it explicitly.
     kgID: () => activeGraph().kgID,
     enabled: () => activeGraph().ready,
-    localOnly: () => newThreadID() !== null,
+    localOnly: () => newThreadID() !== null || isOptimisticAgentId(agentId()),
   })
   const isPrivateConnectorChat = (): boolean =>
     isConnectorDittoChatSession(agentId())

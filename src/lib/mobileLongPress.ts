@@ -38,7 +38,10 @@ export interface MobileLongPressRowHandlers {
 }
 
 export interface MobileLongPressController {
-  rowHandlers: (open: MobileLongPressOpen) => MobileLongPressRowHandlers
+  rowHandlers: (
+    open: MobileLongPressOpen,
+    rowOptions?: { enabled?: () => boolean }
+  ) => MobileLongPressRowHandlers
   consumeSuppressedClick: (event: MouseEvent) => boolean
   dispose: () => void
 }
@@ -232,152 +235,172 @@ export function createMobileLongPress(options: {
   }
 
   const rowHandlers = (
-    open: MobileLongPressOpen
-  ): MobileLongPressRowHandlers => ({
-    onPointerDown: (event: PointerEvent) => {
-      // Any new pointer press starts fresh so prior post-long-press guards
-      // never interfere with the next deliberate tap or desktop right-click.
-      if (suppressedPointerId === null) {
-        clearClickSuppression()
-        clearContextMenuSuppression()
-      }
-      if (!options.enabled()) return
-      if (!isTouchLikePointer(event.pointerType)) return
-      if (!event.isPrimary) {
+    open: MobileLongPressOpen,
+    rowOptions?: { enabled?: () => boolean }
+  ): MobileLongPressRowHandlers => {
+    const isRowEnabled = (): boolean =>
+      rowOptions?.enabled ? rowOptions.enabled() : true
+    return {
+      onPointerDown: (event: PointerEvent) => {
+        // Any new pointer press starts fresh so prior post-long-press guards
+        // never interfere with the next deliberate tap or desktop right-click.
+        if (suppressedPointerId === null) {
+          clearClickSuppression()
+          clearContextMenuSuppression()
+        }
+        if (!options.enabled()) return
+        if (!isTouchLikePointer(event.pointerType)) return
+        if (!event.isPrimary) {
+          cancelActivePress()
+          return
+        }
+        if (!(event.currentTarget instanceof HTMLElement)) return
+        const target = event.currentTarget
         cancelActivePress()
-        return
-      }
-      if (!(event.currentTarget instanceof HTMLElement)) return
-      const target = event.currentTarget
-      cancelActivePress()
+        if (!isRowEnabled()) return
 
-      const pointerId = event.pointerId
-      const startX = event.clientX
-      const startY = event.clientY
-      setLongPressingAttr(target, true)
+        const pointerId = event.pointerId
+        const startX = event.clientX
+        const startY = event.clientY
+        setLongPressingAttr(target, true)
 
-      const timer = setTimeout(() => {
+        const timer = setTimeout(() => {
+          const current = activePress
+          if (!current || current.pointerId !== pointerId) return
+          cancelActivePress()
+          if (
+            !options.enabled() ||
+            !isRowEnabled() ||
+            !current.target.isConnected
+          )
+            return
+          clearDomSelection()
+          triggerGestureHaptic("menu-open")
+          armPostLongPressGuards(current.target, current.pointerId, true)
+          current.open({
+            x: current.lastX,
+            y: current.lastY,
+            returnFocusTo: current.target,
+          })
+        }, delayMs)
+
+        activePress = {
+          pointerId,
+          startX,
+          startY,
+          lastX: startX,
+          lastY: startY,
+          target,
+          open,
+          timer,
+        }
+
+        if (typeof window !== "undefined" && !scrollListenerAttached) {
+          scrollListenerAttached = true
+          window.addEventListener("scroll", onWindowScroll, {
+            capture: true,
+            passive: true,
+          })
+        }
+      },
+
+      onPointerMove: (event: PointerEvent) => {
         const current = activePress
-        if (!current || current.pointerId !== pointerId) return
-        cancelActivePress()
-        if (!options.enabled() || !current.target.isConnected) return
-        clearDomSelection()
-        triggerGestureHaptic("menu-open")
-        armPostLongPressGuards(current.target, current.pointerId, true)
-        current.open({
-          x: current.lastX,
-          y: current.lastY,
-          returnFocusTo: current.target,
-        })
-      }, delayMs)
+        if (!current || event.pointerId !== current.pointerId) return
+        current.lastX = event.clientX
+        current.lastY = event.clientY
+        if (
+          Math.hypot(
+            event.clientX - current.startX,
+            event.clientY - current.startY
+          ) > slopPx
+        ) {
+          cancelActivePress()
+        }
+      },
 
-      activePress = {
-        pointerId,
-        startX,
-        startY,
-        lastX: startX,
-        lastY: startY,
-        target,
-        open,
-        timer,
-      }
+      onPointerUp: (event: PointerEvent) => {
+        if (activePress?.pointerId === event.pointerId) {
+          cancelActivePress()
+        }
+        if (
+          suppressedPointerId !== null &&
+          event.pointerId === suppressedPointerId
+        ) {
+          schedulePostReleaseCleanup()
+        }
+      },
 
-      if (typeof window !== "undefined" && !scrollListenerAttached) {
-        scrollListenerAttached = true
-        window.addEventListener("scroll", onWindowScroll, {
-          capture: true,
-          passive: true,
-        })
-      }
-    },
+      onPointerCancel: (event: PointerEvent) => {
+        if (activePress?.pointerId === event.pointerId) {
+          cancelActivePress()
+        }
+        if (
+          suppressedPointerId !== null &&
+          event.pointerId === suppressedPointerId
+        ) {
+          schedulePostReleaseCleanup()
+        }
+      },
 
-    onPointerMove: (event: PointerEvent) => {
-      const current = activePress
-      if (!current || event.pointerId !== current.pointerId) return
-      current.lastX = event.clientX
-      current.lastY = event.clientY
-      if (
-        Math.hypot(
-          event.clientX - current.startX,
-          event.clientY - current.startY
-        ) > slopPx
-      ) {
-        cancelActivePress()
-      }
-    },
+      onContextMenu: (event: MouseEvent) => {
+        if (!isRowEnabled()) {
+          event.preventDefault()
+          cancelActivePress()
+          return
+        }
+        const target =
+          event.currentTarget instanceof HTMLElement
+            ? event.currentTarget
+            : null
+        if (
+          suppressContextMenuTarget &&
+          target &&
+          suppressContextMenuTarget === target
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
+        const inFlight = activePress
+        if (inFlight) {
+          cancelActivePress()
+        }
+        if (options.enabled() && inFlight && target) {
+          clearDomSelection()
+          triggerGestureHaptic("menu-open")
+          armPostLongPressGuards(target, inFlight.pointerId, false)
+        }
+        open(event)
+      },
 
-    onPointerUp: (event: PointerEvent) => {
-      if (activePress?.pointerId === event.pointerId) {
-        cancelActivePress()
-      }
-      if (
-        suppressedPointerId !== null &&
-        event.pointerId === suppressedPointerId
-      ) {
-        schedulePostReleaseCleanup()
-      }
-    },
-
-    onPointerCancel: (event: PointerEvent) => {
-      if (activePress?.pointerId === event.pointerId) {
-        cancelActivePress()
-      }
-      if (
-        suppressedPointerId !== null &&
-        event.pointerId === suppressedPointerId
-      ) {
-        schedulePostReleaseCleanup()
-      }
-    },
-
-    onContextMenu: (event: MouseEvent) => {
-      const target =
-        event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-      if (
-        suppressContextMenuTarget &&
-        target &&
-        suppressContextMenuTarget === target
-      ) {
+      onKeyDown: (event: KeyboardEvent) => {
+        if (!options.enabled() || !isRowEnabled()) return
+        const isContextKey =
+          event.key === "ContextMenu" ||
+          (event.key === "F10" &&
+            event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey)
+        if (!isContextKey || event.repeat) return
+        const target =
+          event.currentTarget instanceof HTMLElement
+            ? event.currentTarget
+            : null
+        if (!target) return
         event.preventDefault()
         event.stopPropagation()
-        return
-      }
-      const inFlight = activePress
-      if (inFlight) {
         cancelActivePress()
-      }
-      if (options.enabled() && inFlight && target) {
-        clearDomSelection()
-        triggerGestureHaptic("menu-open")
-        armPostLongPressGuards(target, inFlight.pointerId, false)
-      }
-      open(event)
-    },
-
-    onKeyDown: (event: KeyboardEvent) => {
-      if (!options.enabled()) return
-      const isContextKey =
-        event.key === "ContextMenu" ||
-        (event.key === "F10" &&
-          event.shiftKey &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey)
-      if (!isContextKey || event.repeat) return
-      const target =
-        event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-      if (!target) return
-      event.preventDefault()
-      event.stopPropagation()
-      cancelActivePress()
-      const rect = target.getBoundingClientRect()
-      open({
-        x: Math.round(rect.left + rect.width / 2),
-        y: Math.round(rect.bottom),
-        returnFocusTo: target,
-      })
-    },
-  })
+        const rect = target.getBoundingClientRect()
+        open({
+          x: Math.round(rect.left + rect.width / 2),
+          y: Math.round(rect.bottom),
+          returnFocusTo: target,
+        })
+      },
+    }
+  }
 
   const consumeSuppressedClick = (event: MouseEvent): boolean => {
     const suppressed = suppressedClickTarget
