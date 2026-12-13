@@ -769,7 +769,6 @@ export function NewThreadModal() {
               return
             }
             registerThreadMetadata?.(newSession, [realAgent])
-            unregisterThreadMetadata?.(optimisticId, optimisticId)
             migrateOptimisticComposerDraft(
               accountVersion,
               uid,
@@ -801,6 +800,7 @@ export function NewThreadModal() {
                 })
               }
             }
+            unregisterThreadMetadata?.(optimisticId, optimisticId)
             track("threads", {
               action: "create",
               context: creationContext,
@@ -820,10 +820,10 @@ export function NewThreadModal() {
               kgID,
               optimisticId
             )
-            unregisterThreadMetadata?.(optimisticId, optimisticId)
             if (stillInScope() && wasOptimisticActive) {
               setActiveThreadId(previousActiveThreadId)
             }
+            unregisterThreadMetadata?.(optimisticId, optimisticId)
             toast.error(errorMessage)
           }
         )

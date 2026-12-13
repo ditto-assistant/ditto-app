@@ -19,6 +19,7 @@ const SCROLLABLE_CLASS_SELECTOR = [
   "[class*='overflow-auto']",
   "[class*='overflow-y-scroll']",
   "[class*='overflow-scroll']",
+  "[class*='overflow-x-auto']",
 ].join(", ")
 
 const APP_ROOT_LOCK_ATTR = "data-modal-root-lock-count"

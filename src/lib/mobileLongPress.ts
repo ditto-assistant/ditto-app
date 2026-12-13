@@ -346,6 +346,7 @@ export function createMobileLongPress(options: {
       onContextMenu: (event: MouseEvent) => {
         if (!isRowEnabled()) {
           event.preventDefault()
+          cancelActivePress()
           return
         }
         const target =
