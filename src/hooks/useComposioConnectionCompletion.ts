@@ -732,7 +732,29 @@ export function useComposioConnectionCompletion(
       ) {
         void refresh({ callbackCompletedAt: callback.completedAt })
       }
-      if (!rows.some((row) => isPollablePending(row, callback))) return
+      const nextLegacyHoldExpiry = rows.reduce<number | undefined>(
+        (earliest, row) => {
+          if (row.authorizing !== undefined) return earliest
+          const expiresAt = row.started + COMPOSIO_AUTHORIZATION_HOLD_MS
+          if (expiresAt <= Date.now()) return earliest
+          return earliest === undefined
+            ? expiresAt
+            : Math.min(earliest, expiresAt)
+        },
+        undefined
+      )
+      const legacyHoldTimer =
+        nextLegacyHoldExpiry !== undefined
+          ? window.setTimeout(
+              () => setRevision((n) => n + 1),
+              Math.max(0, nextLegacyHoldExpiry - Date.now()) + 1
+            )
+          : undefined
+      if (!rows.some((row) => isPollablePending(row, callback))) {
+        return legacyHoldTimer !== undefined
+          ? () => window.clearTimeout(legacyHoldTimer)
+          : undefined
+      }
       if (authBackoffUid !== uid) {
         authBackoffUid = uid
         authRetryAfter = 0
@@ -766,6 +788,7 @@ export function useComposioConnectionCompletion(
         document.addEventListener("visibilitychange", onVisibilityChange)
       }
       return () => {
+        if (legacyHoldTimer !== undefined) window.clearTimeout(legacyHoldTimer)
         intervalActive = false
         window.clearInterval(timer)
         window.removeEventListener("focus", wake)

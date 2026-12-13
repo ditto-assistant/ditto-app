@@ -1150,3 +1150,48 @@ it("applies the 3-minute bound to legacy rows missing authorizing while explicit
     vi.useRealTimers()
   }
 })
+
+it("transitions a mounted consumer's legacy reconnect row from verifying to abandoned when the 3-minute hold expires", async () => {
+  vi.useFakeTimers()
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          slug: "gmail",
+          id: "ca-legacy-reconnect",
+          name: "Gmail",
+          started: Date.now(),
+          reconnect: true,
+        },
+      ])
+    )
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        {(() => {
+          useComposioConnectionCompletion()
+          return (
+            <span data-testid="reconnect-state">
+              {pendingComposioAppReconnect("completion-user", "gmail")
+                ?.verifying
+                ? "verifying"
+                : "abandoned"}
+              :{abandonedComposioReconnectSlugs("completion-user").join(",")}
+            </span>
+          )
+        })()}
+      </QueryClientProvider>
+    ))
+
+    expect(view.getByTestId("reconnect-state").textContent).toBe("verifying:")
+    expect(mocks.complete).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(COMPOSIO_AUTHORIZATION_HOLD_MS + 10)
+    expect(view.getByTestId("reconnect-state").textContent).toBe(
+      "abandoned:gmail"
+    )
+    expect(mocks.complete).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
