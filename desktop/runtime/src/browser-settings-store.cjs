@@ -32,6 +32,13 @@ const DEFAULT_PERMISSIONS = Object.freeze({
   posting: "ask",
 });
 
+const FAIL_CLOSED_PERMISSIONS = Object.freeze({
+  browsing: "deny",
+  downloads: "deny",
+  uploads: "deny",
+  posting: "deny",
+});
+
 function createDefaultSettings() {
   return {
     version: 1,
@@ -234,7 +241,15 @@ class BrowserSettingsStore {
       const parsed = JSON.parse(raw);
       this.state = this._sanitizeState(parsed);
     } catch {
-      this.state = createDefaultSettings();
+      // Fail closed when an existing settings file is corrupt or unreadable
+      // so previously saved per-site deny rules are never weakened into
+      // permissive defaults.
+      const failClosed = createDefaultSettings();
+      failClosed.defaultPermissions = { ...FAIL_CLOSED_PERMISSIONS };
+      failClosed.historyAccess = "deny";
+      failClosed.useSiteToolsByDefault = false;
+      failClosed.developerFullCdp = false;
+      this.state = failClosed;
     }
   }
 

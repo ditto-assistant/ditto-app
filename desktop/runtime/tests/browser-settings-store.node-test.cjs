@@ -247,3 +247,22 @@ test("LocalBrowserDriver enforces Website permissions browsing deny rule", async
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("BrowserSettingsStore fails closed when browser-settings.json is corrupt", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-browser-corrupt-"));
+  try {
+    fs.writeFileSync(path.join(tmpDir, "browser-settings.json"), "{not-valid-json", {
+      mode: 0o600,
+    });
+    const store = new BrowserSettingsStore({ dataDir: tmpDir });
+    assert.equal(store.checkPermission("https://example.com/", "browsing"), "deny");
+    assert.equal(store.checkPermission("https://example.com/", "downloads"), "deny");
+    assert.equal(store.checkPermission("https://example.com/", "uploads"), "deny");
+    assert.equal(store.checkPermission("https://example.com/", "posting"), "deny");
+    assert.equal(store.getSettings().historyAccess, "deny");
+    assert.equal(store.getSettings().useSiteToolsByDefault, false);
+    assert.equal(store.getSettings().developerFullCdp, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

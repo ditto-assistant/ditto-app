@@ -1032,7 +1032,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                 <Button
                   type="button"
                   size="sm"
-                  disabled={busy() || !newPattern().trim()}
+                  disabled={controlsDisabled() || !newPattern().trim()}
                   data-testid="browser-permissions-save-site"
                   onClick={() =>
                     void upsertSiteRule({
