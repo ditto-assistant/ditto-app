@@ -287,7 +287,7 @@ export interface PutSecretInput {
   provider?: SecretProvider
 }
 
-export type SecretProvider = "discord"
+export type SecretProvider = "discord" | "telegram_bot"
 
 /**
  * Create or replace a secret. Re-submitting an existing name rotates the value
