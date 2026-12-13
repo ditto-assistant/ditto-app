@@ -558,6 +558,8 @@ export function PromptSuggestionGhost(props: {
         data-prompt-suggestion-actions=""
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
+        aria-hidden={current() ? undefined : "true"}
+        inert={current() ? undefined : true}
         // Escape is shown as the dismiss shortcut; honour it here too, where
         // the textarea's own key handler does not see it.
         onKeyDown={(event) => {

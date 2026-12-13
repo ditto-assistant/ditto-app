@@ -150,6 +150,7 @@ import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
+import { getAllTabbableIn, isElementVisible } from "@/lib/tabbable"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { notifyError, sendErrorFeedback, toUserFacingError } from "@/lib/errors"
@@ -221,9 +222,13 @@ export default function FilePreview(props: {
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const documentReturnFocus =
     document.activeElement instanceof HTMLElement &&
-    document.activeElement !== document.body
+    document.activeElement !== document.body &&
+    document.activeElement !== document.documentElement
       ? document.activeElement
       : null
+  const documentReturnLayoutKey =
+    documentReturnFocus?.closest<HTMLElement>("[data-layout-key]")?.dataset
+      .layoutKey ?? null
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
@@ -1472,6 +1477,41 @@ export default function FilePreview(props: {
         ensureInitialFocus()
       })
     }
+    const previewNode = rootRef
+    const returnScope =
+      previewNode?.closest<HTMLElement>(".files-surface") ?? null
+    const isReturnFocusAvailable = (element: HTMLElement): boolean =>
+      element.isConnected &&
+      !element.matches(":disabled") &&
+      !element.closest('[aria-hidden="true"], [inert]') &&
+      isElementVisible(element)
+    const findReturnFocusTarget = (
+      agentId: string,
+      artifactId: string
+    ): HTMLElement | undefined => {
+      if (documentReturnFocus && isReturnFocusAvailable(documentReturnFocus)) {
+        return documentReturnFocus
+      }
+      if (!returnScope?.isConnected) return undefined
+      const candidateKeys = uniqueStrings(
+        [
+          documentReturnLayoutKey ?? "",
+          `ditto:${agentId}:${artifactId}`,
+          `${agentId}:${artifactId}`,
+        ].filter(Boolean)
+      )
+      for (const key of candidateKeys) {
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(key)
+            : key.replaceAll("\\", "\\\\").replaceAll('"', '\\"')
+        const rowButton = returnScope.querySelector<HTMLElement>(
+          `[data-layout-key="${escaped}"] button.library-row-main, [data-layout-key="${escaped}"] button.library-card-main, [data-layout-key="${escaped}"] button`
+        )
+        if (rowButton && isReturnFocusAvailable(rowButton)) return rowButton
+      }
+      return getAllTabbableIn(returnScope).find(isReturnFocusAvailable)
+    }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
         return
@@ -1511,8 +1551,9 @@ export default function FilePreview(props: {
         )
       )
         return
-      if (displayKind() === "markdown" && props.focusDocument) {
+      if (props.focusDocument) {
         event.preventDefault()
+        event.stopPropagation()
         runAfterSurfaceLeave(props.onBack)
         return
       }
@@ -1525,6 +1566,30 @@ export default function FilePreview(props: {
     return () => {
       if (mountFocusFrame) cancelAnimationFrame(mountFocusFrame)
       window.removeEventListener("keydown", onKeyDown)
+      if (!untrack(() => props.focusDocument)) return
+      const { agentId, artifactId } = untrack(() => props.target)
+      const activeAtUnmount = document.activeElement
+      const shouldRestore =
+        !activeAtUnmount ||
+        activeAtUnmount === document.body ||
+        activeAtUnmount === document.documentElement ||
+        (previewNode ? previewNode.contains(activeAtUnmount) : false)
+      if (!shouldRestore) return
+      queueMicrotask(() => {
+        if (previewNode?.isConnected) return
+        const activeNow = document.activeElement
+        if (
+          activeNow instanceof HTMLElement &&
+          activeNow !== document.body &&
+          activeNow !== document.documentElement &&
+          isReturnFocusAvailable(activeNow)
+        ) {
+          return
+        }
+        findReturnFocusTarget(agentId, artifactId)?.focus({
+          preventScroll: true,
+        })
+      })
     }
   })
 

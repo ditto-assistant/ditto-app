@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { AlertDialog } from "@kobalte/core/alert-dialog"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -9,6 +9,12 @@ import {
 } from "@/lib/modal-accessibility"
 
 import { Dialog, DialogContent } from "./dialog"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "./popover"
 
 function setVisibleRect(element: HTMLElement) {
   Object.defineProperty(element, "getBoundingClientRect", {
@@ -64,6 +70,7 @@ describe("DialogContent", () => {
   })
 
   afterEach(() => {
+    cleanup()
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
     document.body.innerHTML = ""
@@ -214,4 +221,132 @@ describe("DialogContent", () => {
       expect(screen.getByRole("button", { name: "App action" })).toBe(appButton)
     }
   )
+
+  it("restores focus to the opener button on Escape for a controlled dialog without DialogTrigger (DITTO-2838)", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+
+    function ControlledAppDialog() {
+      const [open, setOpen] = createSignal(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open Linear
+          </button>
+          <Dialog open={open()} onOpenChange={setOpen}>
+            <DialogContent>
+              <button type="button">Manage account</button>
+            </DialogContent>
+          </Dialog>
+        </>
+      )
+    }
+
+    render(() => <ControlledAppDialog />, { container: appRoot })
+    const opener = screen.getByRole("button", { name: "Open Linear" })
+    setVisibleRect(opener)
+    opener.focus()
+    expect(opener).toHaveFocus()
+
+    fireEvent.click(opener)
+    await Promise.resolve()
+    vi.advanceTimersByTime(100)
+
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toBeInTheDocument()
+
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await Promise.resolve()
+    vi.advanceTimersByTime(250)
+    await Promise.resolve()
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
+  it("restores focus to the opener button on Escape when a conditionally mounted dialog unmounts on close (DITTO-2838)", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+
+    function ConditionalAppDialog() {
+      const [selected, setSelected] = createSignal<string | null>(null)
+      return (
+        <>
+          <button type="button" onClick={() => setSelected("notion")}>
+            Open Notion
+          </button>
+          <Show when={selected()} keyed>
+            {(_slug) => (
+              <Dialog
+                open
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) setSelected(null)
+                }}
+              >
+                <DialogContent>
+                  <button type="button">Disconnect Notion</button>
+                </DialogContent>
+              </Dialog>
+            )}
+          </Show>
+        </>
+      )
+    }
+
+    render(() => <ConditionalAppDialog />, { container: appRoot })
+    const opener = screen.getByRole("button", { name: "Open Notion" })
+    setVisibleRect(opener)
+    opener.focus()
+    expect(opener).toHaveFocus()
+
+    fireEvent.click(opener)
+    await Promise.resolve()
+    vi.advanceTimersByTime(100)
+
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toBeInTheDocument()
+
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await Promise.resolve()
+    vi.advanceTimersByTime(250)
+    await Promise.resolve()
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
+  it("restores focus to the trigger when closing a non-modal Popover with Escape (DITTO-3835)", async () => {
+    render(() => (
+      <Popover>
+        <PopoverTrigger>Filter and sort files</PopoverTrigger>
+        <PopoverPortal>
+          <PopoverContent>
+            <button type="button">PDF</button>
+          </PopoverContent>
+        </PopoverPortal>
+      </Popover>
+    ))
+
+    const trigger = screen.getByRole("button", {
+      name: "Filter and sort files",
+    })
+    trigger.focus()
+    fireEvent.click(trigger)
+    await Promise.resolve()
+    vi.runAllTimers()
+
+    const pdfOption = screen.getByRole("button", { name: "PDF" })
+    pdfOption.focus()
+    expect(pdfOption).toHaveFocus()
+
+    fireEvent.keyDown(pdfOption, { key: "Escape" })
+    await Promise.resolve()
+    vi.runAllTimers()
+    await Promise.resolve()
+
+    expect(screen.queryByRole("button", { name: "PDF" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
 })

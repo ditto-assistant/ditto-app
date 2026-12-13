@@ -1783,6 +1783,8 @@ vi.mock("@/components/ui/tooltip", () => ({
       return <Dynamic component={props.as} {...rest} />
     if (props.as === "div")
       return <div class={props.class}>{props.children}</div>
+    if (props.as === "span")
+      return <span class={props.class}>{props.children}</span>
     return (
       <button
         disabled={props.disabled}
@@ -16425,6 +16427,123 @@ describe("SendMessage", () => {
       expect(
         screen.queryByTestId("chat-composer-textarea")
       ).not.toBeInTheDocument()
+    })
+
+    it("moves focus into the out-of-usage panel, dismisses on Escape, and restores focus to the composer (DITTO-3913)", async () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const card = screen.getByTestId("composer-usage-limit-card")
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      expect(card).toHaveAttribute("role", "region")
+
+      await Promise.resolve()
+      expect(document.activeElement).toBe(dismissButton)
+
+      fireEvent.keyDown(window, { key: "Escape" })
+      flush()
+      await Promise.resolve()
+
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(document.activeElement).toBe(textarea)
+    })
+
+    it("restores focus to the composer when dismissing the out-of-usage panel via Dismiss button (DITTO-3913)", async () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      dismissButton.focus()
+      fireEvent.click(dismissButton)
+      flush()
+      await Promise.resolve()
+
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(document.activeElement).toBe(textarea)
+    })
+
+    it("focuses the composer on '/' outside inputs and keeps Alt+C working after dismissing usage options (DITTO-2823)", async () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      fireEvent.click(dismissButton)
+      flush()
+      await Promise.resolve()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      textarea.blur()
+      expect(document.activeElement).not.toBe(textarea)
+
+      fireEvent.keyDown(window, { key: "/" })
+      expect(document.activeElement).toBe(textarea)
+
+      textarea.blur()
+      expect(document.activeElement).not.toBe(textarea)
+
+      const focusShortcut = mockCreateHotkey.mock.calls.find((call) =>
+        matchesMockHotkey(call, { key: "C", alt: true })
+      ) as [unknown, () => void] | undefined
+      expect(focusShortcut).toBeDefined()
+      focusShortcut?.[1]()
+      expect(document.activeElement).toBe(textarea)
+    })
+
+    it("renders no unnamed buttons and keeps composer context chips focusable without invisible tab stops (DITTO-2666)", async () => {
+      const { container } = renderSendMessage()
+
+      const buttons = Array.from(container.querySelectorAll("button"))
+      expect(buttons.length).toBeGreaterThan(0)
+      for (const button of buttons) {
+        const accessibleName =
+          button.getAttribute("aria-label")?.trim() ||
+          button.textContent?.trim() ||
+          ""
+        expect(accessibleName).not.toBe("")
+        expect(button.closest("button")).toBe(button)
+        expect(button.querySelector("button")).toBeNull()
+      }
+
+      const contextDeck = container.querySelector<HTMLElement>(
+        ".composer-context-deck"
+      )
+      expect(contextDeck).not.toBeNull()
+      expect(contextDeck).toHaveAttribute("inert")
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.focus(textarea)
+      flush()
+
+      expect(contextDeck).not.toHaveAttribute("inert")
+      const recallChip = container.querySelector<HTMLButtonElement>(
+        ".composer-recall-chip"
+      )!
+      const modelChip = container.querySelector<HTMLButtonElement>(
+        ".composer-model-chip"
+      )!
+      expect(recallChip).toBeEnabled()
+      expect(recallChip.tabIndex).toBe(0)
+      expect(modelChip).toBeEnabled()
+      expect(modelChip).toHaveAttribute("tabindex", "0")
+
+      // Tabbing from the textarea to the context chip keeps the deck active
+      // instead of disabling the chip mid-transition and dropping focus to <body>.
+      fireEvent.blur(textarea, { relatedTarget: recallChip })
+      recallChip.focus()
+      fireEvent.focusIn(recallChip)
+      flush()
+
+      expect(recallChip).toBeEnabled()
+      expect(modelChip).toBeEnabled()
+      expect(document.activeElement).toBe(recallChip)
     })
   })
 

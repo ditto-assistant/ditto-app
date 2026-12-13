@@ -1206,9 +1206,50 @@ export default function Shell(props: ShellProps) {
           class="skip-link"
           aria-hidden={sidebarMounted() ? "true" : undefined}
           tabindex={sidebarMounted() ? -1 : undefined}
+          onClick={(event) => {
+            event.preventDefault()
+            chatMain?.focus({ preventScroll: true })
+          }}
         >
-          Skip to main content
+          <T>Skip to main content</T>
         </a>
+        <Show when={conversationSurface()}>
+          <a
+            href="#chat-composer"
+            class="skip-link skip-link-composer"
+            aria-hidden={sidebarMounted() ? "true" : undefined}
+            tabindex={sidebarMounted() ? -1 : undefined}
+            onClick={(event) => {
+              event.preventDefault()
+              const root = chatMain ?? document
+              const composerInput = root.querySelector<HTMLElement>(
+                '[data-testid="chat-composer-textarea"]'
+              )
+              if (
+                composerInput &&
+                !composerInput.matches(":disabled") &&
+                !composerInput.closest('[aria-hidden="true"], [inert]')
+              ) {
+                composerInput.focus({ preventScroll: true })
+                return
+              }
+              const usageCard = root.querySelector<HTMLElement>(
+                '[data-testid="composer-usage-limit-card"]'
+              )
+              const usageTarget =
+                usageCard?.querySelector<HTMLElement>(
+                  "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
+                ) ?? usageCard
+              if (usageTarget) {
+                usageTarget.focus({ preventScroll: true })
+                return
+              }
+              chatMain?.focus({ preventScroll: true })
+            }}
+          >
+            <T>Skip to message input</T>
+          </a>
+        </Show>
 
         <Show when={isDesktop()}>
           <aside
@@ -1326,6 +1367,7 @@ export default function Shell(props: ShellProps) {
             }}
             id="main-content"
             class="main-content"
+            tabindex="-1"
           >
             <Show when={floating()}>
               <button

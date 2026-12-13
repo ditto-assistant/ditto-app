@@ -27,6 +27,7 @@ import {
   setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
+import Library from "./Library"
 import type { ProjectSummary } from "./filesState"
 
 const artifact = {
@@ -1047,6 +1048,43 @@ describe("FilesDirectory", () => {
     directory.openArtifact(image)
     flush()
     expect(screen.getByRole("button", { name: "Open Project brief" })).toBe(row)
+  })
+
+  it("keeps the Library Images card button mounted when opening an image so ImageViewer can restore focus (DITTO-2838)", () => {
+    const image = {
+      ...artifact,
+      id: "img-grape-1",
+      title: "QA1620 Grape Label",
+      path: "QA1620 Grape Label.png",
+      originalFilename: "QA1620 Grape Label.png",
+      contentType: "image/png",
+      fileType: "png",
+      fileURL: "https://example.com/grape.png",
+    }
+    mocks.feed.loaded = [{ items: [image] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("images")
+    flush()
+    const cardButton = screen.getByRole("button", {
+      name: "Open QA1620 Grape Label",
+    })
+    cardButton.focus()
+    fireEvent.click(cardButton)
+    flush()
+    expect(cardButton.isConnected).toBe(true)
+    expect(
+      screen.getByRole("button", { name: "Open QA1620 Grape Label" })
+    ).toBe(cardButton)
   })
 
   it("opens a task's Projects directory instead of retaining an old file preview", async () => {
