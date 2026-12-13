@@ -37,7 +37,10 @@ function pointerEvent(
   return event
 }
 
-function attachRow(controller: ReturnType<typeof createMobileLongPress>) {
+function attachRow(
+  controller: ReturnType<typeof createMobileLongPress>,
+  rowOptions?: { enabled?: () => boolean }
+) {
   const button = document.createElement("button")
   button.type = "button"
   button.textContent = "Ditto"
@@ -45,7 +48,7 @@ function attachRow(controller: ReturnType<typeof createMobileLongPress>) {
 
   const open = vi.fn()
   const onClick = vi.fn()
-  const handlers = controller.rowHandlers(open)
+  const handlers = controller.rowHandlers(open, rowOptions)
 
   button.addEventListener("pointerdown", handlers.onPointerDown)
   button.addEventListener("pointermove", handlers.onPointerMove)
@@ -291,6 +294,108 @@ describe("createMobileLongPress", () => {
     expect(trailingCtx.defaultPrevented).toBe(true)
 
     other.remove()
+    controller.dispose()
+  })
+
+  it("skips long-press haptics and click suppression when rowOptions.enabled returns false", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const { button, open, onClick } = attachRow(controller, {
+      enabled: () => false,
+    })
+
+    button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 1,
+        clientX: 40,
+        clientY: 60,
+      })
+    )
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS + 100)
+    expect(open).not.toHaveBeenCalled()
+    expect(hapticsMock.triggerGestureHaptic).not.toHaveBeenCalled()
+    expect(button.getAttribute("data-long-pressing")).toBeNull()
+
+    button.dispatchEvent(pointerEvent("pointerup", { pointerId: 1 }))
+    button.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true })
+    )
+    expect(onClick).toHaveBeenCalledTimes(1)
+
+    const ctx = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    button.dispatchEvent(ctx)
+    expect(ctx.defaultPrevented).toBe(true)
+    expect(open).not.toHaveBeenCalled()
+
+    controller.dispose()
+  })
+
+  it("cancels an active long press on an enabled row when a second finger touches a disabled row", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const enabledRow = attachRow(controller)
+    const disabledRow = attachRow(controller, { enabled: () => false })
+
+    enabledRow.button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 1,
+        isPrimary: true,
+        clientX: 40,
+        clientY: 60,
+      })
+    )
+    expect(enabledRow.button.getAttribute("data-long-pressing")).toBe("true")
+
+    disabledRow.button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 2,
+        isPrimary: false,
+        clientX: 80,
+        clientY: 120,
+      })
+    )
+    expect(enabledRow.button.getAttribute("data-long-pressing")).toBeNull()
+
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS + 100)
+    expect(enabledRow.open).not.toHaveBeenCalled()
+    expect(disabledRow.open).not.toHaveBeenCalled()
+    expect(hapticsMock.triggerGestureHaptic).not.toHaveBeenCalled()
+
+    controller.dispose()
+  })
+
+  it("cancels an active long press on an enabled row when contextmenu fires on a disabled row", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const enabledRow = attachRow(controller)
+    const disabledRow = attachRow(controller, { enabled: () => false })
+
+    enabledRow.button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 1,
+        isPrimary: true,
+        clientX: 40,
+        clientY: 60,
+      })
+    )
+    expect(enabledRow.button.getAttribute("data-long-pressing")).toBe("true")
+
+    const ctx = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    disabledRow.button.dispatchEvent(ctx)
+    expect(ctx.defaultPrevented).toBe(true)
+    expect(enabledRow.button.getAttribute("data-long-pressing")).toBeNull()
+
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS + 100)
+    expect(enabledRow.open).not.toHaveBeenCalled()
+    expect(disabledRow.open).not.toHaveBeenCalled()
+
     controller.dispose()
   })
 })

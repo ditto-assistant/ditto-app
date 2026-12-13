@@ -24,6 +24,7 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
 import { memoryOrbPulseCount } from "@/lib/chatEmote"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
@@ -287,6 +288,10 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     let left = budget - mountedIds.size
     return all.filter((agent) => {
       if (mountedIds.has(agent.id)) return true
+      if (isOptimisticAgentId(agent.id) || isActive(agent)) {
+        mountedIds.add(agent.id)
+        return true
+      }
       if (left <= 0) return false
       left -= 1
       mountedIds.add(agent.id)
@@ -521,12 +526,13 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}
-            onContextMenu={(event) =>
+            onContextMenu={(event) => {
+              if (isOptimisticAgentId(agent().id)) return
               contextMenus.openAgentContextMenu(event, agent(), {
                 onShowHistory: () => openAgentHistory(agent()),
                 onNavigate: navigateToChats,
               })
-            }
+            }}
           >
             <AgentAvatar
               agent={agent()}
