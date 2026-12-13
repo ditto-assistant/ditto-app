@@ -6731,6 +6731,64 @@ describe("SendMessage", () => {
       }
     })
 
+    it("does not steal focus from another editable element on an explicit focus request", () => {
+      vi.useFakeTimers()
+      const otherInput = document.createElement("input")
+      otherInput.type = "text"
+      document.body.appendChild(otherInput)
+
+      try {
+        renderSendMessage()
+        flush()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        otherInput.focus()
+        expect(document.activeElement).toBe(otherInput)
+
+        callback?.()
+        flush()
+        vi.advanceTimersByTime(500)
+
+        expect(document.activeElement).toBe(otherInput)
+
+        // Explicit handoff callers (e.g. QuickSearch Enter selection) still
+        // move focus from their active input into the composer.
+        callback?.({ allowStealFromEditable: true })
+        flush()
+        vi.advanceTimersByTime(100)
+
+        expect(document.activeElement).toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+      } finally {
+        otherInput.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("focuses the composer on initial mount after refreshing on an agent thread URL", () => {
+      vi.useFakeTimers()
+      const prevDone = window.__dittoDesktopInitialComposerAutofocusDone
+      const prevReq = window.__dittoInitialComposerFocusRequest
+      delete window.__dittoDesktopInitialComposerAutofocusDone
+      delete window.__dittoInitialComposerFocusRequest
+      window.history.replaceState({}, "", "/chat/agent-thread-refresh")
+
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        flush()
+        vi.advanceTimersByTime(100)
+
+        expect(document.activeElement).toBe(textarea)
+      } finally {
+        window.__dittoDesktopInitialComposerAutofocusDone = prevDone
+        window.__dittoInitialComposerFocusRequest = prevReq
+        vi.useRealTimers()
+      }
+    })
+
     it("keeps the same mic while Live switches to Send and back on mobile", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()

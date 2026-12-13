@@ -29,7 +29,11 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import {
+  FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
+  FLAG_FOLD_THREADS,
+} from "@/api/features"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useFeature } from "@/hooks/useFeatures"
@@ -187,6 +191,10 @@ export default function BotSidebar(props: {
   const t = useT()
   const { locale } = useAppLocale()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const focusComposerOnAgentSwitch = useFeature(
+    FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
+  )
+  const compose = useOptionalComposeContext()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
@@ -715,6 +723,7 @@ export default function BotSidebar(props: {
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
+    const switchingAgent = !isActive(agent)
     openAfterPaint(agent, () => {
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
@@ -724,6 +733,9 @@ export default function BotSidebar(props: {
         surfaces.openThread(mainThreadOf(agent))
       }
       props.onNavigate?.()
+      if (switchingAgent && focusComposerOnAgentSwitch()) {
+        compose?.focusMainInput()
+      }
     })
   }
   const openRecent = (agent: ChatAgent, session: Session): void => {

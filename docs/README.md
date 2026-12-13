@@ -33,5 +33,5 @@ For end-user guides, CLI docs, MCP setup, and downloads, visit **[heyditto.ai/do
 - [UI Stability CI](ui-stability-ci.md) — Simulator stability and scroll regression harnesses
 - [Local QA](local-qa.md) — Team local-QA Firebase setup via Secret Manager
 - [PR Previews](pr-previews.md) — Unified Firebase + backend PR preview environments
-- [Architecture Notes](architecture/) — Chat pagination, live camera mode, native iOS notifications, Suspense boundaries, and video studio
+- [Architecture Notes](architecture/) — Chat pagination, live camera mode, native iOS notifications, Suspense boundaries, composer agent-switch focus, and video studio
 - [Historical Notes Archive](archive/) — Archived past migration and refactor summaries
