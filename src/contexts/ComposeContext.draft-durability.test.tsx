@@ -216,6 +216,67 @@ describe("New Thread drafts", () => {
     openNewThread("research")
     expect(compose().message()).toBe("starter")
   })
+
+  it("clears the unsent draft when clicking New Thread again for the same agent (DITTO-2586)", () => {
+    const { compose } = mountComposer()
+    compose().setMessage("kept on Main")
+    flush()
+    openNewThread("main")
+    expect(compose().message()).toBe("")
+    compose().setMessage("DRAFT2108 do not send")
+    compose().setImages([new File(["img"], "photo.png", { type: "image/png" })])
+    compose().setDocuments([
+      new File(["doc"], "notes.pdf", { type: "application/pdf" }),
+    ])
+    compose().setAudios([new File(["aud"], "clip.wav", { type: "audio/wav" })])
+    flush()
+    expect(compose().message()).toBe("DRAFT2108 do not send")
+    expect(compose().images()).toHaveLength(1)
+    expect(compose().documents()).toHaveLength(1)
+    expect(compose().audios()).toHaveLength(1)
+
+    // Starting another New Thread for the same agent starts clean instead of
+    // carrying the unsent draft or its attachments forward.
+    openNewThread("main")
+    expect(compose().message()).toBe("")
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+
+    // Main's own draft stays untouched.
+    openMain()
+    expect(compose().message()).toBe("kept on Main")
+  })
+
+  it("clears an abandoned New Thread draft when opening a fresh New Thread (DITTO-2586)", () => {
+    const { compose } = mountComposer()
+    compose().setMessage("kept on Main")
+    flush()
+    startNewAgentThread(
+      { agentId: "main", agentName: "Ditto" },
+      { fresh: true }
+    )
+    flush()
+    compose().setMessage("abandoned draft")
+    flush()
+
+    // Leave to Main, then click New Thread again with fresh: true.
+    openMain()
+    expect(compose().message()).toBe("kept on Main")
+
+    startNewAgentThread(
+      { agentId: "main", agentName: "Ditto" },
+      { fresh: true }
+    )
+    flush()
+    expect(compose().message()).toBe("")
+
+    // Reloading afterwards does not resurrect the discarded New Thread draft.
+    openMain()
+    expect(compose().message()).toBe("kept on Main")
+    openNewThread("main")
+    expect(compose().message()).toBe("")
+  })
 })
 
 describe("Ditto composer draft durability", () => {

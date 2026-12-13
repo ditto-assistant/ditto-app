@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { SETTINGS_TAB_LAYOUTS } from "@/lib/navigationSpaces"
+import {
+  navigationPathForTab,
+  SETTINGS_TAB_LAYOUTS,
+} from "@/lib/navigationSpaces"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   currentLiveSurfaceKey,
   findLiveDestination,
@@ -54,7 +58,7 @@ describe("live destination registry", () => {
   // a Settings page now (DITTO-2472).
   it("covers every Settings page except staff/desktop-only tabs, under /settings", () => {
     for (const [group, tabs] of Object.entries(SETTINGS_TAB_LAYOUTS)) {
-      for (const tab of tabs as readonly string[]) {
+      for (const tab of tabs as readonly SettingsSurfaceTab[]) {
         const entry = findLiveDestination(`${group}.${tab}`)
         if (tab === "dev" || tab === "local-computer") {
           expect(entry).toBeNull()
@@ -64,7 +68,7 @@ describe("live destination registry", () => {
         expect(entry!.key).toBe(`${group}.${tab}`)
         expect(entry!.target).toEqual({
           kind: "view",
-          path: `/settings/${tab}`,
+          path: navigationPathForTab(tab),
         })
       }
     }

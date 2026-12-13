@@ -4090,6 +4090,13 @@ export default function SendMessage(props: SendMessageProps) {
         isAnySessionStreaming())
   )
   const composerHasText = createMemo(() => composerText().trim().length > 0)
+  const composerHasSendableInput = createMemo(
+    () =>
+      composerHasText() ||
+      promptComposing() ||
+      (!codeComposerActive() &&
+        (images().length > 0 || documents().length > 0 || audios().length > 0))
+  )
   const composerHasContent = createMemo(
     () =>
       composerHasText() ||
@@ -6432,7 +6439,7 @@ export default function SendMessage(props: SendMessageProps) {
       return { status: "blocked", reason: "Edited message cannot be empty." }
     }
     if (
-      submittedMessageText === "" &&
+      submittedMessageText.trim() === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -9052,7 +9059,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (routing.docxDisabledCount > 0) {
       toast.error(
-        t(msg("Word document support is not enabled for this account yet."))
+        t(msg("Word document support is not enabled for this account yet.")),
+        { retention: "transient" }
       )
     }
     if (routing.unsupported.length > 0) {
@@ -9062,7 +9070,8 @@ export default function SendMessage(props: SendMessageProps) {
             "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
           ),
           { count: routing.unsupported.length }
-        )
+        ),
+        { retention: "transient" }
       )
     }
   }
@@ -12730,7 +12739,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   disabled={
                                     (showStopInSendSlot() && stoppingHere()) ||
                                     (!showStopInSendSlot() &&
-                                      (showSalesPitch() ||
+                                      ((!editingMessage() &&
+                                        !composerHasSendableInput()) ||
+                                        showSalesPitch() ||
                                         isUploading() ||
                                         isAuthLoading() ||
                                         sendLatchBlocks() ||

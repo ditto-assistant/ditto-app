@@ -3011,7 +3011,7 @@
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/settings/general",
+      "deepLink": "/settings/account",
       "exampleQueries": [
         "how do I change my name",
         "update my email",

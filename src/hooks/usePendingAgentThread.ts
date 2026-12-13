@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 
 /**
  * A thread the user asked for but that does not exist yet.
@@ -30,9 +30,28 @@ export interface PendingAgentThread {
 
 const [pendingAgentThread, setPendingAgentThreadSignal] =
   createSignal<PendingAgentThread | null>(null)
+const [pendingAgentThreadResetSeq, setPendingAgentThreadResetSeq] =
+  createSignal(0)
 
-export function startNewAgentThread(target: PendingAgentThread) {
+export function startNewAgentThread(
+  target: PendingAgentThread,
+  options?: { fresh?: boolean }
+) {
+  const current = untrack(pendingAgentThread)
+  const isExplicitNewThread = !target.main && !target.continueMain
+  const restartingSameExplicitNewThread =
+    isExplicitNewThread &&
+    !!current &&
+    !current.main &&
+    !current.continueMain &&
+    current.agentId === target.agentId
   setPendingAgentThreadSignal(target)
+  if (
+    isExplicitNewThread &&
+    (options?.fresh || restartingSameExplicitNewThread)
+  ) {
+    setPendingAgentThreadResetSeq((seq) => seq + 1)
+  }
 }
 
 export function clearPendingAgentThread() {
@@ -69,4 +88,9 @@ export const isNewThreadDraftAgentID = (
  */
 const [personalMainIsEmpty, setPersonalMainIsEmpty] = createSignal(false)
 
-export { pendingAgentThread, personalMainIsEmpty, setPersonalMainIsEmpty }
+export {
+  pendingAgentThread,
+  pendingAgentThreadResetSeq,
+  personalMainIsEmpty,
+  setPersonalMainIsEmpty,
+}

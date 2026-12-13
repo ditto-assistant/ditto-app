@@ -217,6 +217,8 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     ["/settings/models", "models"],
     ["/settings/apps", "apps"],
     ["/settings/preferences", "preferences"],
+    ["/settings/account", "general"],
+    ["/settings/general", "general"],
   ] as const)("opens %s as Settings → %s", (path, settingsTab) => {
     expect(parsePathToView(path)).toEqual({
       surface: "settings",
@@ -243,6 +245,7 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     ["storage", "/settings/storage"],
     ["secrets", "/settings/secrets"],
     ["preferences", "/settings/preferences"],
+    ["general", "/settings/account"],
   ] as const)("round trips tab %s through %s", (settingsTab, path) => {
     expect(
       buildViewPath({

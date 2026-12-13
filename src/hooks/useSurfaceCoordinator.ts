@@ -195,7 +195,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       showChat()
       setActiveThreadId(null)
       startNewAgentThread(
-        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
+        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true },
+        agent && !agent.main && !agent.continueMain
+          ? { fresh: true }
+          : undefined
       )
       requestNewChat()
     }
