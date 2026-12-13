@@ -75,7 +75,11 @@ export function FindingFeedback(props: {
           ? "Thanks: marked useful."
           : `Thanks: marked ${FEEDBACK_LABEL[verdict].toLowerCase()}. Managers see it; GitHub doesn't change.`,
       );
-      await props.onChanged?.();
+      try {
+        await props.onChanged?.();
+      } catch {
+        setProblem("Feedback saved. Reload to see updated counts.");
+      }
     } catch (cause) {
       setProblem(reviewSaveProblem(cause));
     } finally {

@@ -57,7 +57,7 @@ export function formatRelative(
         return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
       };
       const days = Math.round((midnight(date.getTime()) - midnight(now)) / 86_400_000);
-      if (days) return formatter.format(days, "day");
+      if (days && (seconds < 0 || abs >= size)) return formatter.format(days, "day");
       continue;
     }
     if (abs < size) continue;

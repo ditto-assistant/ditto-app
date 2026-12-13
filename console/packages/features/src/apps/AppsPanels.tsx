@@ -998,6 +998,7 @@ function AdminKeys(props: { appId: string; canManage: boolean }) {
                       <Show when={props.canManage && !key().revoked}>
                         <IconButton
                           label={`Edit ${key().name}`}
+                          disabled={!scopes().length}
                           size="sm"
                           onClick={() => {
                             setEditing(editing()?.id === key().id ? null : key());
@@ -1050,6 +1051,7 @@ function AdminKeys(props: { appId: string; canManage: boolean }) {
                             tone="dark"
                             size="sm"
                             busy={update.isPending}
+                            disabled={!scopes().length}
                             onClick={() => update.mutate(key())}
                           >
                             Save key

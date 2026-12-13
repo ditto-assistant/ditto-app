@@ -27,6 +27,10 @@ describe("format helpers", () => {
 });
 
 describe("formatRelative calendar days", () => {
+  it("preserves a short countdown across midnight", () => {
+    const now = new Date(2026, 0, 1, 23, 55).getTime();
+    expect(formatRelative(new Date(now + 25 * 60_000), "never", now)).toBe("in 25 minutes");
+  });
   it("counts days by the calendar across a month boundary", () => {
     const now = new Date(2026, 0, 1, 0, 4).getTime();
     expect(formatRelative(new Date(2025, 11, 30, 22, 0), "never", now)).toBe("2 days ago");

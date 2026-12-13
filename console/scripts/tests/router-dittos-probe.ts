@@ -29,10 +29,12 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   await fetch(`${mockBase}/__sim/reset?scenario=org-owner`, { method: "POST" });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  await page.goto(`${appBase}/endpoints/${endpointId}?scenario=org-owner&company=personal`, {
-    waitUntil: "domcontentloaded",
-  });
-  await page.getByRole("tab", { name: "Dittos" }).click();
+  await page.goto(
+    `${appBase}/endpoints/${endpointId}?scenario=org-owner&company=personal&tab=behavior&section=memory`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
   const owner = page.getByRole("combobox", { name: "Session owner" });
   await owner.waitFor();
   await page.waitForFunction(

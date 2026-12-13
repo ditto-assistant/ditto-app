@@ -43,7 +43,14 @@ export function EndpointSessions(props: { endpoint: InferenceEndpoint }) {
         Every client session mirrors into a Ditto thread. Coding-agent sessions (Claude Code, Codex)
         get their own nested thread.
       </p>
-      <Show when={retained.isReady()} fallback={<LoadingRows />}>
+      <Show
+        when={retained.isReady()}
+        fallback={
+          <Show when={sessions.isError} fallback={<LoadingRows />}>
+            <p role="alert">Could not load sessions.</p>
+          </Show>
+        }
+      >
         <Show
           when={(retained.data()?.length ?? 0) > 0}
           fallback={

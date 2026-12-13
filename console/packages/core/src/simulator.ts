@@ -297,7 +297,7 @@ export function installSimulatorControls(): SimulatorControls {
     readShared(sharedRunKey(initial.scenario)) ??
     crypto.randomUUID();
   writeSession(tabRunKey(initial.scenario), run);
-  writeShared(sharedRunKey(initial.scenario), run);
+  if (!readShared(sharedRunKey(initial.scenario))) writeShared(sharedRunKey(initial.scenario), run);
   const apiBase = getSimulatorAPIBase();
   const controls = createMutable<SimulatorControls>({
     run,

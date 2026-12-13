@@ -276,7 +276,7 @@ export function FindingsPanel(props: {
       // a way to show it, rather than dropping them.
       if (
         !target &&
-        JSON.stringify(filters()) !== JSON.stringify(emptyFindingFilters()) &&
+        (active() || Boolean(filters().dismissed)) &&
         props.findings.some((f) => findingAnchor(f.id) === hash)
       ) {
         setMissing(false);

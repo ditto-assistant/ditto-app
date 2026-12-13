@@ -252,12 +252,13 @@ const clipboard = (page: Page) =>
 
 /** The smallest height among elements, for the 44px touch-target rule. */
 const minHeight = (page: Page, selector: string) =>
-  page.$$eval(selector, (els) =>
-    els
+  page.$$eval(selector, (els) => {
+    const minHeight = els
       .filter((el) => (el as HTMLElement).offsetParent !== null)
       .map((el) => Math.round(el.getBoundingClientRect().height))
-      .reduce((min, h) => Math.min(min, h), Infinity),
-  );
+      .reduce((min, h) => Math.min(min, h), Infinity);
+    return Number.isFinite(minHeight) ? minHeight : 0;
+  });
 
 /**
  * Opens every finding that is not withheld. The run page opens only the first critical or

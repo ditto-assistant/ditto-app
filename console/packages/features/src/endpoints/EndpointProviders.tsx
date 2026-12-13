@@ -67,7 +67,14 @@ export function EndpointProviders(props: { endpoint: InferenceEndpoint }) {
           ]}
         />
       </div>
-      <Show when={retained.isReady()} fallback={<LoadingRows rows={2} />}>
+      <Show
+        when={retained.isReady()}
+        fallback={
+          <Show when={stats.isError} fallback={<LoadingRows rows={2} />}>
+            <p role="alert">Could not load provider statistics.</p>
+          </Show>
+        }
+      >
         <Show
           when={rows().length > 0}
           fallback={

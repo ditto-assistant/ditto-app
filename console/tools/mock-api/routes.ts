@@ -708,7 +708,12 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
   if (path === "/api/v5/company-invitations") return json({ invitations: myInvitations });
   if (path === "/api/v5/company-join-options") return json({ companies: joinOptions });
   if ((match = m(/^\/api\/v5\/company-invite-links\/([^/]+)$/))) {
-    const token = decodeURIComponent(match[1]!);
+    let token: string;
+    try {
+      token = decodeURIComponent(match[1]!);
+    } catch {
+      return problem(400, "invalid invitation token");
+    }
     const link = Object.values(inviteLinks)
       .flat()
       .find((l) => l.token === token);

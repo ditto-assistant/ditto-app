@@ -118,7 +118,17 @@ export const SETTINGS_FIELD_INPUT: {
   privateRouting: () => ({}),
   billing: (value) => ({ billingMode: value as BillingMode }),
   keyIds: (value) => ({ providerKeyIds: value }),
-  limit: (value) => ({ spendLimitTokens: usdToCredits(value) }),
+  limit: (value) => {
+    const credits = usdToCredits(value);
+    if (
+      !Number.isFinite(value) ||
+      !Number.isSafeInteger(credits) ||
+      value < 0 ||
+      (value > 0 && credits === 0)
+    )
+      throw new Error("Enter a valid spend limit, or 0 for no limit.");
+    return { spendLimitTokens: credits };
+  },
   period: (value) => ({ spendPeriod: value as SpendPeriod }),
   depth: (value) => ({ memoryDepth: value }),
   rounds: (value) => ({ maxToolRounds: value }),

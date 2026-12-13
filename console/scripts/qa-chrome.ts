@@ -143,10 +143,12 @@ async function run() {
     stdout: "ignore",
     stderr: "inherit",
   });
-  await waitFor(`${mockBase}/__sim/scenarios`);
-  const servers = selectedConsoles.map((c) => serveSPA(c.dist, c.port));
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const servers: ReturnType<typeof serveSPA>[] = [];
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    await waitFor(`${mockBase}/__sim/scenarios`);
+    for (const c of selectedConsoles) servers.push(serveSPA(c.dist, c.port));
+    browser = await chromium.launch({ channel: "chrome", headless: true });
     for (const scenario of scenarios) {
       const qa = scenario.qa;
       const expectedStatus = (status: number) =>
@@ -419,9 +421,12 @@ async function run() {
       }
     }
   } finally {
-    await browser.close();
-    for (const server of servers) server.stop(true);
-    mock.kill();
+    try {
+      await browser?.close();
+    } finally {
+      mock.kill();
+      for (const server of servers) server.stop(true);
+    }
   }
 
   const report = findings

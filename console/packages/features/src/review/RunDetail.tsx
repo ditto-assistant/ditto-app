@@ -1317,20 +1317,26 @@ function RunView(props: {
       ),
       confirmLabel: approval ? "Approve and run" : repost ? "Post again" : "Retry review",
       onConfirm: async () => {
+        const before = {
+          status: props.run.status,
+          createdAt: props.run.createdAt,
+          id: props.run.id,
+          companyId: props.companyId,
+        };
         setRetrying(true);
         try {
           await retry();
         } catch (cause) {
           if (isNetworkError(cause)) {
             // No answer: read the run again before saying anything about it.
-            const now = await reviewAPI.run(props.companyId, props.run.id).catch(() => null);
+            const now = await reviewAPI.run(before.companyId, before.id).catch(() => null);
             if (!now)
               throw new Error(
                 "Couldn't reach Ditto, so it can't tell whether the retry was queued. Reload this page to see the review's status.",
               );
             const went =
-              now.run.status !== props.run.status ||
-              (now.run.createdAt ?? "") !== (props.run.createdAt ?? "");
+              now.run.status !== before.status ||
+              (now.run.createdAt ?? "") !== (before.createdAt ?? "");
             await invalidate(
               ["review-run", props.uid, props.companyId, props.run.id],
               reviewKey(props.uid, props.companyId),

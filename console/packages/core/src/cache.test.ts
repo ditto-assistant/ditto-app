@@ -106,7 +106,12 @@ describe("summarizeCache", () => {
 
   it("excludes write-only turns from the hit rate", () => {
     const write = { promptTokens: 100, cacheWriteInputTokens: 20 };
-    expect(summarizeCache([write]).hitRate).toBeNull();
+    expect(summarizeCache([write])).toMatchObject({
+      hitRate: null,
+      cacheWriteInputTokens: 20,
+      uncachedInputTokens: 100,
+      freshInputTokens: 80,
+    });
     expect(summarizeCache([write, { promptTokens: 100, cachedInputTokens: 50 }]).hitRate).toBe(0.5);
   });
   it("keeps cache writes separate from cache reads", () => {

@@ -345,6 +345,7 @@ export function useGitHubConnect(uid: () => string, onError: (message: string) =
             return;
           }
           window.removeEventListener("message", receive);
+          clearInterval(timer);
           void reviewAPI.callback(owner, event.data.code, auth.state, redirect).then(
             () => finish(),
             (e: unknown) => finish(new Error(errorMessage(e))),
