@@ -157,7 +157,10 @@ import {
   detectBrowserContext,
   directAcquisitionDestination,
   isGoogleDocsNotionDestination,
+  onboardingDestination,
+  parseOnboardingAcquisition,
 } from "@/lib/onboardingIntent"
+import { rememberLanding } from "@/lib/landingNote"
 import type { JSX } from "@solidjs/web"
 import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
 
@@ -440,25 +443,23 @@ const LoginForm = (props: LoginFormProps) => {
   // `next` is accepted as an alias for `redirect` so externally-documented URLs
   // like /login?next=/mcp/newkey work without changes here.
   //
-  // Email-link signup leaves the app and returns to a BARE /login (Firebase's
-  // verification/reset link has no way to carry our ?redirect=). To preserve the
-  // join-a-company intent across that round-trip we also stash the destination in
-  // localStorage (see pendingRedirect): persist it when present on this load, and
-  // fall back to it when the URL has none. OAuth keeps working via the in-memory
-  // snapshot; this only adds recovery for the link-out flows.
+  // Email links already carry the destination. Never recover campaign
+  // credit from a different tab's pending invite or older client.
   const explicitDestination = searchParams.redirect ?? searchParams.next
-  const pendingDestination = getPendingRedirect()
+  const pendingDestination = getPendingRedirect(pendingGoogleRedirect)
   const directAcquisition =
-    !explicitDestination &&
-    !pendingDestination &&
-    location.pathname.startsWith("/signup")
+    !explicitDestination && location.pathname.startsWith("/signup")
       ? directAcquisitionDestination(
           new URLSearchParams(window.location.search)
         )
       : ""
-  if (explicitDestination) setPendingRedirect(explicitDestination)
+  if (
+    explicitDestination &&
+    !campaignOfDestination(explicitDestination).utm_campaign
+  )
+    setPendingRedirect(explicitDestination)
   const postLoginDestination =
-    explicitDestination || pendingDestination || directAcquisition || "/"
+    explicitDestination || directAcquisition || pendingDestination || "/"
   // A brand-new account lands in the app itself: HomeScreen's gate opens the
   // one welcome modal (which also collects the Terms). Deep links (templates,
   // invites, device claims) keep their destination and are asked for the terms
@@ -468,6 +469,17 @@ const LoginForm = (props: LoginFormProps) => {
   // counts sign-up views, completions, and auth failures per ad (DITTO-2748),
   // including whether auth ran in X's in-app WebView. Ids only.
   const campaign = campaignOfDestination(postLoginDestination)
+  // Firebase session changes are broadcast to idle tabs. Only the tab
+  // completing authentication may route this UID through its campaign.
+  let authenticatedHere: string | undefined
+  const claimCampaign = (user: User, newAccount = false) => {
+    authenticatedHere = user.uid
+    if (!campaign.utm_campaign || !newAccount) return
+    // The account switch can unmount /onboarding before its query settles.
+    // Stage only allowlisted fields. Sending still waits for both consents.
+    const url = new URL(postLoginDestination, window.location.origin)
+    rememberLanding(user.uid, parseOnboardingAcquisition(url.searchParams))
+  }
   const browserContext = detectBrowserContext()
   // /login and /signup share this form, so a switch between them is a new view.
   createEffect(
@@ -545,9 +557,20 @@ const LoginForm = (props: LoginFormProps) => {
   })
 
   const sendVerificationEmail = async (targetUser: User) => {
-    await withActionCodeSettingsFallback((settings) =>
-      sendEmailVerification(targetUser, settings)
-    )
+    await withActionCodeSettingsFallback((settings) => {
+      if (!settings || !campaign.utm_campaign)
+        return sendEmailVerification(targetUser, settings)
+      // Carry the template through verification, without sharing campaign
+      // credit via the next bare login on this browser.
+      const params = new URL(postLoginDestination, window.location.origin)
+        .searchParams
+      for (const key of Array.from(params.keys())) {
+        if (key.startsWith("utm_")) params.delete(key)
+      }
+      const url = new URL(settings.url)
+      url.searchParams.set("redirect", onboardingDestination(params))
+      return sendEmailVerification(targetUser, { ...settings, url: url.href })
+    })
     startVerificationResendCooldown()
   }
 
@@ -647,6 +670,10 @@ const LoginForm = (props: LoginFormProps) => {
         // Intent is being honored now — drop the stashed copy so it can't hijack a
         // later unrelated sign-in.
         clearPendingRedirect()
+        if (campaign.utm_campaign && authenticatedHere !== user?.uid) {
+          navigate("/")
+          return
+        }
         navigate(redirect)
       }
     }
@@ -734,6 +761,7 @@ const LoginForm = (props: LoginFormProps) => {
         setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
         return
       }
+      claimCampaign(user)
       await prepareProviderLink(user)
 
       track("login", {
@@ -862,6 +890,8 @@ const LoginForm = (props: LoginFormProps) => {
       return
     }
 
+    authenticatedHere = user.uid
+    if (options?.newAccount) claimCampaign(user, true)
     const userResult = await getUser()
     if (pending && !matchesPendingLink(user, pending)) {
       await prepareProviderLink(user, pending)
@@ -872,6 +902,7 @@ const LoginForm = (props: LoginFormProps) => {
       options?.newAccount ?? (userResult.err !== undefined || !existingProfile)
 
     if (isNewUser) {
+      if (!options?.newAccount) claimCampaign(user, true)
       localStorage.removeItem("hasSeenTOS")
     }
 
@@ -1386,7 +1417,6 @@ const LoginForm = (props: LoginFormProps) => {
       const includeNames =
         via === "signup" ||
         (via === "resend" && emailLinkSentFor() === "signup")
-      if (directAcquisition) setPendingRedirect(directAcquisition)
       await sendEmailSignInLink(auth, trimmed, {
         returnTo:
           postLoginDestination === "/" ? undefined : postLoginDestination,
@@ -2234,6 +2264,7 @@ const LoginForm = (props: LoginFormProps) => {
       )
       const user = userCredential.user
 
+      claimCampaign(user, true)
       // Save user data to backend before sending verification email so a
       // rate-limited or failed verification send cannot leave the account
       // without its first and last name.
