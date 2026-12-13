@@ -4015,25 +4015,24 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // references. Background refetches parse fresh objects from both APIs;
   // Solid's <For> keys by item identity, so using those objects here would
   // remount every row and could clamp scrollTop while the timeline is replaced.
-  const timeline = createMemo(() =>
-    buildChatTimeline(props.messages, props.failedPrompts, {
+  // Grouping and inference belong to the exact snapshot rendered by For.
+  // A queued downstream computation could otherwise read a retired timeline
+  // during a thread switch and pass a non-iterable value to agentActivityGroups.
+  const timeline = createMemo(() => {
+    const entries = buildChatTimeline(props.messages, props.failedPrompts, {
       hasEarlierMessages: props.hasEarlierMessages,
       dayDividers: true,
       foldedThreads: props.foldedThreads,
     })
-  )
-  const inferencePresentation = createMemo(() =>
-    projectFeedInferenceTurns(
-      timeline().flatMap((entry) =>
+    const inferencePresentation = projectFeedInferenceTurns(
+      entries.flatMap((entry) =>
         entry.kind === "memory" ? [entry.message] : []
       )
     )
-  )
-  // DITTO-2489: runs of agent traffic collapse into one row. The latest turn
-  // and a live one never join a run: the scroll controller needs them on screen
-  // (agentActivityGroups).
-  const activityGroups = createMemo(() =>
-    agentActivityGroups(timeline(), {
+    // DITTO-2489: runs of agent traffic collapse into one row. The latest turn
+    // and a live one never join a run: the scroll controller needs them on screen
+    // (agentActivityGroups).
+    const activityGroups = agentActivityGroups(entries, {
       isNote: (message) =>
         agentActivityNoteKind(message, { pending: false }) !== null,
       senderOf: (message) => agentActivitySender(message),
@@ -4044,7 +4043,16 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         message.id.startsWith("remote-") ||
         message.id.startsWith("sending-"),
     })
-  )
+    return entries.map((entry) => ({
+      key: entry.key,
+      entry,
+      position: activityGroups.get(entry.key),
+      inference:
+        entry.kind === "memory"
+          ? inferencePresentation.get(entry.message.id)
+          : undefined,
+    }))
+  })
   // Open groups, by member key: a group stays open while any of its members
   // does, so it survives growing or a page of older rows loading above it.
   const [openMembers, setOpenMembers] = createSignal<ReadonlySet<string>>(
@@ -4060,7 +4068,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   createEffect(
     () => {
       const key = auditOpenKey()
-      return key !== null && !timeline().some((entry) => entry.key === key)
+      return key !== null && !timeline()?.some((entry) => entry.key === key)
     },
     (gone) => {
       if (gone) setAuditOpenKey(null)
@@ -4084,9 +4092,10 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     // hydration while its old row was still reading a narrowed Show value.
     // Solid updates the keyed accessor in place for surviving turn IDs.
     <For each={timeline()} keyed={(row) => row.key}>
-      {(entry) => {
-        const entryKey = untrack(entry).key
-        const groupPosition = () => activityGroups().get(entryKey)
+      {(row) => {
+        const entryKey = untrack(row).key
+        const entry = () => row()?.entry
+        const groupPosition = () => row()?.position
         const groupHeader = () => {
           const position = groupPosition()
           return position?.index === 0 ? position.group : undefined
@@ -4175,9 +4184,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                               : current
                         )
                       }
-                      inferencePresentation={inferencePresentation().get(
-                        message().id
-                      )}
+                      inferencePresentation={row()?.inference}
                       streamingAssistant={props.streamingAssistant}
                       userAvatarSrc={props.userAvatarSrc}
                       resolveSender={props.resolveSender}
