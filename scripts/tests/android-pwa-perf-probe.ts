@@ -116,13 +116,22 @@ function median(values: number[]): number {
   return percentile(values, 50)
 }
 
+function medianOrNull(values: Array<number | null>): number | null {
+  const valid = values.filter((v): v is number => v !== null)
+  return valid.length > 0 ? median(valid) : null
+}
+
 function summarizeLongTasks(tasks: LongTaskEntry[]) {
   const count = tasks.length
   const totalMs =
     Math.round(tasks.reduce((s, t) => s + t.duration, 0) * 100) / 100
   const maxMs =
     Math.round(tasks.reduce((m, t) => Math.max(m, t.duration), 0) * 100) / 100
-  return { longTaskCount: count, longTaskTotalMs: totalMs, longTaskMaxMs: maxMs }
+  return {
+    longTaskCount: count,
+    longTaskTotalMs: totalMs,
+    longTaskMaxMs: maxMs,
+  }
 }
 
 async function installObservers(page: Page) {
@@ -266,7 +275,9 @@ async function measureOneRun(
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 })
   await page.waitForFunction(
     () =>
-      Boolean((window as unknown as { __dittoSimulator?: unknown }).__dittoSimulator),
+      Boolean(
+        (window as unknown as { __dittoSimulator?: unknown }).__dittoSimulator
+      ),
     { timeout: 20_000 }
   )
   await page.waitForTimeout(800)
@@ -290,7 +301,9 @@ async function measureOneRun(
       const nameInput = page
         .locator('#thread-editor-name, [data-testid="v2-new-agent-name"]')
         .first()
-      await nameInput.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {})
+      await nameInput
+        .waitFor({ state: "visible", timeout: 10_000 })
+        .catch(() => {})
       const t1 = performance.now()
       await page.waitForTimeout(150)
       const perf = await readPerf(page)
@@ -321,7 +334,12 @@ async function measureOneRun(
     const count = await agentButtons.count()
     let targetIdx = -1
     for (let i = 0; i < Math.min(count, 10); i++) {
-      if (await agentButtons.nth(i).isVisible().catch(() => false)) {
+      if (
+        await agentButtons
+          .nth(i)
+          .isVisible()
+          .catch(() => false)
+      ) {
         targetIdx = i
         if (i > 0) break
       }
@@ -335,7 +353,9 @@ async function measureOneRun(
           '[data-testid="chat-composer-textarea"], [data-testid="message-textarea"], textarea'
         )
         .first()
-      await composer.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {})
+      await composer
+        .waitFor({ state: "visible", timeout: 10_000 })
+        .catch(() => {})
       const t1 = performance.now()
       await page.waitForTimeout(200)
       const perf = await readPerf(page)
@@ -360,7 +380,9 @@ async function measureOneRun(
     await page.evaluate(async () => {
       const sim = (
         window as unknown as {
-          __dittoSimulator?: { openThread?: (id: string) => Promise<void> | void }
+          __dittoSimulator?: {
+            openThread?: (id: string) => Promise<void> | void
+          }
         }
       ).__dittoSimulator
       await sim?.openThread?.("sim-history-long")
@@ -399,7 +421,9 @@ async function measureOneRun(
     await resetPerf(page)
     const scrollResult = await page.evaluate(async () => {
       const scroller =
-        (document.querySelector(".messages-scroll-view") as HTMLElement | null) ??
+        (document.querySelector(
+          ".messages-scroll-view"
+        ) as HTMLElement | null) ??
         (document.querySelector(
           '[data-testid="chat-feed-scroll"]'
         ) as HTMLElement | null) ??
@@ -565,20 +589,20 @@ async function main() {
     runs,
     viewport: { width: 412, height: 915 },
     medians: {
-      newAgentButtonMs: median(
-        results.map((r) => r.newAgentButton.clickToVisibleMs ?? 0)
+      newAgentButtonMs: medianOrNull(
+        results.map((r) => r.newAgentButton.clickToVisibleMs)
       ),
       newAgentLongTasks: median(
         results.map((r) => r.newAgentButton.longTaskCount)
       ),
-      agentSwitchingMs: median(
-        results.map((r) => r.agentSwitching.clickToVisibleMs ?? 0)
+      agentSwitchingMs: medianOrNull(
+        results.map((r) => r.agentSwitching.clickToVisibleMs)
       ),
       agentSwitchingLongTasks: median(
         results.map((r) => r.agentSwitching.longTaskCount)
       ),
-      threadOpenMs: median(
-        results.map((r) => r.threadOpen.clickToVisibleMs ?? 0)
+      threadOpenMs: medianOrNull(
+        results.map((r) => r.threadOpen.clickToVisibleMs)
       ),
       threadOpenLongTasks: median(
         results.map((r) => r.threadOpen.longTaskCount)

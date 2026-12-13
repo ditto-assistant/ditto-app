@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   getPerfMetricsSummary,
   isPerfProfilerEnabled,
   markPerfInteractionEnd,
   markPerfInteractionStart,
+  PERF_PROFILER_STORAGE_KEY,
   resetPerfMetrics,
   setPerfProfilerEnabled,
 } from "./perfProfiler"
@@ -46,5 +47,25 @@ describe("perfProfiler", () => {
 
     resetPerfMetrics()
     expect(getPerfMetricsSummary().flows.agent_switch.count).toBe(0)
+  })
+
+  it("restores observers on module load when persisted opt-in is enabled", async () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    const MockObserver = vi.fn(function MockPerformanceObserver() {
+      return { observe, disconnect }
+    })
+    vi.stubGlobal("PerformanceObserver", MockObserver)
+    window.localStorage.setItem(PERF_PROFILER_STORAGE_KEY, "1")
+    vi.resetModules()
+    try {
+      const reloaded = await import("./perfProfiler")
+      expect(reloaded.isPerfProfilerEnabled()).toBe(true)
+      expect(observe).toHaveBeenCalled()
+      reloaded.setPerfProfilerEnabled(false)
+    } finally {
+      vi.unstubAllGlobals()
+      window.localStorage.removeItem(PERF_PROFILER_STORAGE_KEY)
+    }
   })
 })

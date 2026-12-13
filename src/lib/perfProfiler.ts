@@ -215,3 +215,7 @@ export function getPerfMetricsSummary(): PerfMetricsSummary {
     flows,
   }
 }
+
+if (isPerfProfilerEnabled()) {
+  installPerfObservers()
+}

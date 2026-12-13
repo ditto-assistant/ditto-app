@@ -17,13 +17,13 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 
 ### Baseline Numbers (3-run medians)
 
-| Flow | Click-to-visible (ms) | Long tasks (>50 ms) | Long task max (ms) | Input delay p95 (ms) | Scroll jank (>32 ms / >50 ms) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| New-agent button | 467.79 (range 456.82 to 562.30) | 1 | 254 (range 253 to 301) | n/a | n/a |
-| Agent switching | 435.42 (range 388.46 to 462.26) | 2 | 211 (range 192 to 222) | n/a | n/a |
-| Thread open (`sim-history-long`) | 319.42 (range 299.82 to 323.55) | 1 | 253 (range 245 to 266) | n/a | n/a |
-| Scroll in long thread (5 DOM rows) | n/a | 0 | 0 | n/a | 0 / 0 (max frame 16.8 ms) |
-| Composer typing (37 keystrokes) | n/a | 2 | 63 (range 63 to 72) | 1.7 (range 1.6 to 2.2) | key-to-paint p50 23.2 ms, p95 51.8 ms, max 64.3 ms |
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 467.79 (range 456.82 to 562.30) |                   1 | 254 (range 253 to 301) |                    n/a |                                                n/a |
+| Agent switching                    | 435.42 (range 388.46 to 462.26) |                   2 | 211 (range 192 to 222) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 319.42 (range 299.82 to 323.55) |                   1 | 253 (range 245 to 266) |                    n/a |                                                n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |    63 (range 63 to 72) | 1.7 (range 1.6 to 2.2) | key-to-paint p50 23.2 ms, p95 51.8 ms, max 64.3 ms |
 
 ### Hotspot Investigated
 
