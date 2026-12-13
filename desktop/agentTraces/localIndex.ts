@@ -56,11 +56,15 @@ export interface AgentTraceIndexUpsertSummary {
   readonly countsByCategory: Readonly<Partial<Record<SecretCategory, number>>>
 }
 
+export const DEFAULT_MAX_SEARCH_SCAN_ROWS = 5_000
+
 export interface AgentTraceSearchOptions {
   readonly query?: string
   readonly adapterId?: string
   readonly limit?: number
   readonly includeQuarantined?: boolean
+  /** Caps synchronous candidate rows scanned per search call (default 5,000). */
+  readonly maxScanRows?: number
 }
 
 export interface AgentTraceIndexStats {
@@ -284,11 +288,18 @@ export class AgentTraceLocalIndex {
     }
 
     const pageSize = queryTerms.length > 0 ? 500 : limit
+    const maxScanRows = Math.max(
+      limit,
+      Math.min(options.maxScanRows ?? DEFAULT_MAX_SEARCH_SCAN_ROWS, 50_000)
+    )
     const matches: IndexedTraceRecord[] = []
+    let scannedRows = 0
     let cursorTs: number | null = null
     let cursorId: string | null = null
 
-    while (matches.length < limit) {
+    while (matches.length < limit && scannedRows < maxScanRows) {
+      const remainingBudget = maxScanRows - scannedRows
+      const fetchLimit = Math.min(pageSize, remainingBudget)
       const clauses = [...baseClauses]
       const params: Array<string | number> = [...baseParams]
       if (cursorTs !== null && cursorId !== null) {
@@ -302,13 +313,14 @@ export class AgentTraceLocalIndex {
         .prepare(
           `SELECT record_id, timestamp_ms, payload_blob FROM agent_trace_records ${where} ORDER BY timestamp_ms DESC, record_id DESC LIMIT ?`
         )
-        .all(...params, pageSize) as Array<{
+        .all(...params, fetchLimit) as Array<{
         record_id: string
         timestamp_ms: number
         payload_blob: Uint8Array
       }>
 
       if (rows.length === 0) break
+      scannedRows += rows.length
 
       for (const row of rows) {
         cursorTs = row.timestamp_ms
@@ -340,7 +352,7 @@ export class AgentTraceLocalIndex {
         }
       }
 
-      if (rows.length < pageSize) break
+      if (rows.length < fetchLimit) break
     }
     return matches
   }
@@ -388,6 +400,7 @@ export class AgentTraceLocalIndex {
       try {
         rmSync(candidate, { force: true })
       } catch (error) {
+        if (suffix !== "") continue
         if ((error as NodeJS.ErrnoException)?.code === "ENOENT") continue
         throw error
       }

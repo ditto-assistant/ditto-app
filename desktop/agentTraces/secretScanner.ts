@@ -97,7 +97,7 @@ const SECRET_RULES: readonly PatternRule[] = [
   {
     category: "credential_assignment",
     regex:
-      /\b(?:[a-z0-9]+[-_]?){0,3}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?:[:=]|:=|=>)\s*(?:"[^"\n]*[0-9!#$%^&*+=/~][^"\n]*"|'[^'\n]*[0-9!#$%^&*+=/~][^'\n]*'|[^\s"'<>]*[0-9!#$%^&*+=/~][^\s"'<>]*)/gi,
+      /\b[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?:[:=]|:=|=>)\s*(?:"[^"\n]{1,512}"|'[^'\n]{1,512}'|[^\s"'<>]{1,512})/gi,
   },
 ]
 
@@ -164,6 +164,13 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
     rule.regex.lastIndex = 0
     text = text.replace(rule.regex, (match) => {
       if (ALREADY_REDACTED_RE.test(match)) return match
+      if (rule.category === "credential_assignment") {
+        // Require a digit or symbol in the assigned value so prose like
+        // "password: expired" is not falsely flagged.
+        const sepIdx = Math.max(match.indexOf("="), match.indexOf(":"))
+        const rhs = sepIdx >= 0 ? match.slice(sepIdx + 1) : match
+        if (!/[0-9!#$%^&*+=/~]/.test(rhs)) return match
+      }
       // Preserve a leading underscore separator when a boundary rule matched it.
       if (match.startsWith("_")) {
         return `_${recordMatch(rule.category)}`
@@ -225,18 +232,32 @@ export function scanAndRedactSecretsIncremental(
   while (pos < input.length) {
     let end = Math.min(input.length, pos + effectiveWindow)
     if (end < input.length) {
-      // Align cut on a newline boundary and never split inside a PEM block.
-      const pemStart = input.lastIndexOf("-----BEGIN ", end)
-      const pemEnd = pemStart >= pos ? input.indexOf("-----END ", pemStart) : -1
-      if (pemStart >= pos && (pemEnd === -1 || pemEnd > end)) {
+      // Search ONLY the current window for private-key PEM headers so scanning
+      // stays linear and non-key PEM blocks (like CERTIFICATE) cannot bypass
+      // the window bound.
+      const windowSlice = input.slice(pos, end)
+      const localPemIdx = windowSlice.lastIndexOf("-----BEGIN ")
+      const pemStart = localPemIdx >= 0 ? pos + localPemIdx : -1
+      const pemHeaderEnd = pemStart >= 0 ? input.indexOf("\n", pemStart) : -1
+      const pemHeader =
+        pemStart >= 0
+          ? input.slice(
+              pemStart,
+              pemHeaderEnd === -1 ? input.length : pemHeaderEnd
+            )
+          : ""
+      const isPrivateKey =
+        /^-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/.test(pemHeader)
+      const pemEnd = isPrivateKey ? input.indexOf("-----END ", pemStart) : -1
+      if (isPrivateKey && (pemEnd === -1 || pemEnd > end)) {
         const afterEnd =
           pemEnd >= 0 ? input.indexOf("\n", pemEnd) : input.length
         end = afterEnd >= 0 ? afterEnd + 1 : input.length
       } else {
+        // Always extend to the end of the current line (or EOF) so a secret
+        // inside an oversized line is never split across two scan windows.
         const nextNl = input.indexOf("\n", end)
-        if (nextNl !== -1 && nextNl - end < 64 * 1024) {
-          end = nextNl + 1
-        }
+        end = nextNl !== -1 ? nextNl + 1 : input.length
       }
     }
     const chunk = input.slice(pos, end)

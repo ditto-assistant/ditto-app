@@ -79,4 +79,15 @@ describe("scanAndRedactSecrets", () => {
     expect(res.redactedText).toContain("[REDACTED:PRIVATE_KEY_BLOCK]")
     expect(res.redactedText).toContain("[REDACTED:GITHUB_TOKEN]")
   })
+
+  it("never splits a credential inside an oversized >64 KiB single line", () => {
+    const prefix = "a".repeat(4090)
+    const token = "ghp_OversizedLineBoundarySecret1234567890"
+    const suffix = "b".repeat(70_000)
+    const singleLongLine = `${prefix}${token}${suffix}`
+    const res = scanAndRedactSecretsIncremental(singleLongLine, 4096)
+    expect(res.findingCount).toBe(1)
+    expect(res.redactedText).not.toContain("ghp_OversizedLineBoundarySecret")
+    expect(res.redactedText).toContain("[REDACTED:GITHUB_TOKEN]")
+  })
 })

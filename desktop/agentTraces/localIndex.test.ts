@@ -121,6 +121,13 @@ describe("AgentTraceLocalIndex", () => {
     const found = reopened.search({ query: "needle-in-oldest-record" })
     expect(found).toHaveLength(1)
     expect(found[0]?.recordId).toBe("rec-0")
+
+    // Respects maxScanRows budget so non-matching queries stay bounded.
+    const budgeted = reopened.search({
+      query: "needle-in-oldest-record",
+      maxScanRows: 100,
+    })
+    expect(budgeted).toHaveLength(0)
     reopened.destroyAll()
   })
 })
