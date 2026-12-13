@@ -532,7 +532,7 @@ const kubernetes: Destination = {
         // --from-file=…=/dev/stdin, not --from-literal, which is argv.
         code: pipe(
           ctx,
-          `kubectl create secret generic ${shq(name)} --namespace ${shq(namespace)} --from-file=${key}=/dev/stdin`,
+          `kubectl create secret generic ${shq(name)} --namespace ${shq(namespace)} --from-file=${shq(key)}=/dev/stdin`,
         ),
       },
       {

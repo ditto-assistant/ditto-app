@@ -2705,6 +2705,12 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
         })),
       });
     }
+    if (endpoint.companyId && (rest === "keys" || /^keys\/[^/]+$/.test(rest))) {
+      const rights = endpointRights(endpoint);
+      const allowed =
+        method === "GET" ? rights?.use : method === "POST" ? rights?.mint : rights?.manage;
+      if (!allowed) return problem(404, "inference endpoint not found");
+    }
     if (rest === "keys" && method === "GET") return json({ keys: endpointKeys[endpoint.id] ?? [] });
     if (rest === "keys" && method === "POST") {
       const input = await body<{

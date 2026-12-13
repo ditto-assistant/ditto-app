@@ -1268,6 +1268,9 @@ test("personal endpoints and organization moves respect the current account", as
   personal.createdByUid = "another-account";
   expect((await request(personal.id, "PATCH")).status).toBe(404);
   const source = state.companies.find((c) => c.id === org.companyId)!;
+  source.role = "";
+  expect((await request(org.id + "/keys", "POST")).status).toBe(404);
+  expect((await request(org.id + "/keys/key", "DELETE")).status).toBe(404);
   source.role = "member";
   const before = JSON.stringify(state.endpointAccess);
   const member = state.members[source.id]!.find((m) => m.status === "active")!;

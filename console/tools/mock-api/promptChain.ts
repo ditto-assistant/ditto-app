@@ -196,7 +196,8 @@ export async function appendPromptRevision(
 ) {
   const key = `${endpointId}:${harness}`;
   const chain = (chains[key] ??= []) as unknown as PromptRevision[];
-  return withPromptChainLock(key, async () => {
+  // Allocation scans all chains, so hold the simulator lock through the digest and append.
+  return withPromptChainLock("prompt-sequence", async () => {
     const rev: PromptRevision = {
       seq: nextPromptSeq(chains),
       recordedAt: promptStorageTime(new Date()),

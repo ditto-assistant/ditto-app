@@ -318,7 +318,7 @@ export function partitionSelection(
     }
     if (sharedChosen.length) shared.push({ ...source, tools: sharedTools, chosen: sharedChosen });
   }
-  const pinnedFirst = [...memberApps.map((app) => member.get(app)!)];
+  const pinnedFirst = Array.from(pinned, (app) => member.get(app)!);
   const rest = [...member.values()]
     .filter((found) => !found.pinned && found.chosen.length > 0)
     .sort((a, b) => a.key.localeCompare(b.key));

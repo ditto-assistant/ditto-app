@@ -111,6 +111,8 @@ export function slugify(value: string, max = 64) {
 
 export function truncateMiddle(value: string, max = 24) {
   if (value.length <= max) return value;
-  const half = Math.max(4, Math.floor((max - 1) / 2));
+  if (max <= 0) return "";
+  if (max <= 2) return value.slice(0, max - 1) + "…";
+  const half = Math.floor((max - 1) / 2);
   return `${value.slice(0, half)}…${value.slice(-half)}`;
 }

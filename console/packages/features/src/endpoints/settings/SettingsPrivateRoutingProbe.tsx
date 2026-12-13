@@ -74,8 +74,18 @@ function PrivateRoutingProbe(props: { endpoint: InferenceEndpoint }) {
   const [busy, setBusy] = createSignal(false);
   let active: AbortController | undefined;
   onCleanup(() => active?.abort());
-  createEffect(on(scope, () => active?.abort(), { defer: true }));
   const [error, setError] = createSignal<unknown>();
+  createEffect(
+    on(
+      scope,
+      () => {
+        active?.abort();
+        setError(undefined);
+        setResult(undefined);
+      },
+      { defer: true },
+    ),
+  );
   const [result, setResult] = createSignal<{ scope: string; value: PrivateProbeResult }>();
   const visibleResult = () => (result()?.scope === scope() ? result()?.value : undefined);
   const run = async () => {

@@ -72,7 +72,14 @@ function serveSPA(dir: string, port: number) {
   return Bun.serve({
     port,
     fetch(request) {
-      const path = decodeURIComponent(new URL(request.url).pathname);
+      let path: string;
+      try {
+        path = decodeURIComponent(new URL(request.url).pathname);
+      } catch {
+        return new Response(null, { status: 400 });
+      }
+      if (path.includes("\0") || path.split(/[\\/]/).includes(".."))
+        return new Response(null, { status: 400 });
       const file = join(dir, path);
       if (path !== "/" && existsSync(file) && statSync(file).isFile()) {
         const ext = path.slice(path.lastIndexOf("."));

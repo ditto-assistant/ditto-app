@@ -143,6 +143,18 @@ const baseOf = (state: unknown) => {
 };
 const tokenOf = (state: unknown) => plainState(state)[OVERLAY] as string | undefined;
 
+function pushOverlayEntry(token: string) {
+  const state = window.history.state;
+  const base = baseOf(state);
+  History.prototype.pushState.call(
+    window.history,
+    { ...plainState(state), [OVERLAY]: token },
+    "",
+    window.location.href,
+  );
+  dummy = { token, base, done: false };
+}
+
 function installBackListener() {
   if (installed || typeof window === "undefined") return;
   installed = true;
@@ -167,7 +179,11 @@ function installBackListener() {
         if (!left.done && overlays.length) {
           // Back with a menu open: close it and stay on the page, whose own
           // entry this is (the router has nothing to do).
+          const beforeClose = window.location.href;
           overlays.pop()!.close();
+          const outer = overlays.at(-1);
+          if (outer && !dummy && window.location.href === beforeClose)
+            pushOverlayEntry(outer.token);
           return;
         }
         // Back from a spent dummy onto its twin: take the Back the person
@@ -202,15 +218,7 @@ export function useBackCloses(isOpen: Accessor<boolean>, close: () => void) {
           return;
         }
         if (dummy) return; // an outer menu already owns it
-        const state = window.history.state;
-        const base = baseOf(state);
-        History.prototype.pushState.call(
-          window.history,
-          { ...plainState(state), [OVERLAY]: token },
-          "",
-          window.location.href,
-        );
-        dummy = { token, base, done: false };
+        pushOverlayEntry(token);
         return;
       }
       if (!open && token) {

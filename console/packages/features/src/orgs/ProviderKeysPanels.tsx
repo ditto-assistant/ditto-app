@@ -303,7 +303,10 @@ export function OrgProviderKeysPanel(props: {
           />
         </Field>
       ),
-      onConfirm: () => rotate.mutateAsync({ keyId: key.id, key: next.trim() }),
+      onConfirm: async () => {
+        if (!next.trim()) throw new Error("Enter a new provider key.");
+        return rotate.mutateAsync({ keyId: key.id, key: next.trim() });
+      },
     });
   };
   return (

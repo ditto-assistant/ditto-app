@@ -1,3 +1,4 @@
+import { getAPIBase } from "./api-base";
 import { isSimulator } from "./simulator";
 
 /**
@@ -104,11 +105,16 @@ function waitForCallback(popup: Window): Promise<OAuthPopupOutcome> {
       resolve(outcome);
     };
 
+    const apiOrigin = new URL(getAPIBase(), window.location.href).origin;
     const onMessage = (event: MessageEvent): void => {
       // Only our own callback page may end this flow. Without the origin check
       // any page the popup visits could post a success and we would report a
       // connection that never happened.
-      if (event.origin !== window.location.origin) return;
+      if (
+        event.source !== popup ||
+        (event.origin !== window.location.origin && event.origin !== apiOrigin)
+      )
+        return;
       const data = event.data as { type?: string; success?: boolean; message?: string } | null;
       if (!data?.type || !CALLBACK_MESSAGE_TYPES.includes(data.type)) return;
       try {

@@ -20,6 +20,8 @@ describe("format helpers", () => {
     expect(formatBytes(412_000)).toBe("402 KB");
     expect(initialsOf("Pat Lee")).toBe("PL");
     expect(initialsOf("")).toBe("?");
+    for (let max = 0; max < 10; max++)
+      expect(truncateMiddle("abcdefghij", max).length).toBeLessThanOrEqual(max);
     expect(truncateMiddle("5f1c9e1e-0d3b-4c58-8b3d-6c1a1a0f0002", 12)).toBe("5f1c9…f0002");
   });
 });

@@ -90,6 +90,16 @@ export function MoveEndpointLocation(props: {
   const move = createMutation(() => ({
     mutationFn: async () => {
       const endpoint = props.endpoint;
+      const destination = target();
+      if (
+        endpoint.companyId &&
+        !retained
+          .data()
+          ?.some(
+            (g) => g.companyID === endpoint.companyId && (g.isMain ? "" : g.kgID) === destination,
+          )
+      )
+        throw new Error("Choose a space in this organization.");
       const agents = await chatAgentAPI.list({ kg: endpoint.kgId });
       const agent = agents.find((a) =>
         a.connections.some((c) => c.kind === "inference_endpoint" && c.refId === endpoint.id),
@@ -98,7 +108,7 @@ export function MoveEndpointLocation(props: {
         throw new Error(
           "The endpoint's agent could not be found. Refresh the endpoint and try again.",
         );
-      await chatAgentAPI.move(agent.id, endpoint.kgId, target());
+      await chatAgentAPI.move(agent.id, endpoint.kgId, destination);
     },
     onSuccess: () => {
       toast.success("Router and its sessions moved to the selected space");
@@ -110,6 +120,7 @@ export function MoveEndpointLocation(props: {
     <div class="stack-sm">
       <MemoryLocationPicker
         value={target()}
+        companyId={props.endpoint.companyId ?? undefined}
         onChange={setTarget}
         disabled={props.disabled || move.isPending}
       />

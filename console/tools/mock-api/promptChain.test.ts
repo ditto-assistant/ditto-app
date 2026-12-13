@@ -107,6 +107,23 @@ describe("the mock's policy reader", () => {
 // same seq and prevHash, and the panel then reports "History does not verify"
 // on a chain nothing tampered with — a false alarm on its single most
 // important claim.
+it("assigns unique sequence numbers across concurrent chains", async () => {
+  const chains: Record<string, unknown[]> = {};
+  const revisions = await Promise.all(
+    ["one", "two"].map((id) =>
+      appendPromptRevision(
+        chains,
+        id,
+        "codex",
+        { prompt: "test", mode: "replace" },
+        "uid-pat",
+        "console",
+      ),
+    ),
+  );
+  expect(revisions.map((r) => r.seq)).toEqual([1, 2]);
+});
+
 describe("concurrent appends to one chain", () => {
   it("serialises, so the chain stays linked and verifiable", async () => {
     const chains: Record<string, unknown[]> = {};

@@ -1037,9 +1037,10 @@ function SettingsForm(props: {
     // Offered only when no other review repository uses it, and never on by
     // default: keys and other traffic on the endpoint are invisible from here.
     const deletable = Boolean(ep && !others.length && props.canManage);
-    const limit = ep?.spendLimitTokens
-      ? `a ${formatCreditsUsd(ep.spendLimitTokens)} spend limit`
-      : "no spend limit";
+    const limit =
+      ep?.spendLimitTokens != null && ep.spendLimitTokens >= 0
+        ? `a ${formatCreditsUsd(ep.spendLimitTokens)} spend limit`
+        : "no spend limit";
     const keepsHistory = Boolean(props.keepsHistory);
     let alsoDelete = false;
     confirm({

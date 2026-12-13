@@ -183,7 +183,7 @@ export function EndpointSettings(props: {
   bare?: boolean;
 }) {
   const draft = props.draft;
-  const [savingPanel, setSavingPanel] = createSignal("");
+  const [savingPanels, setSavingPanels] = createSignal<string[]>([]);
   const [optionsError, setOptionsError] = createSignal("");
 
   /**
@@ -384,10 +384,13 @@ export function EndpointSettings(props: {
                   {/* Primary only while there is something to save. */}
                   <Pill
                     tone={panelDirty(panel) ? "coral" : "ghost"}
-                    busy={save.isPending && savingPanel() === panel.id}
+                    busy={savingPanels().includes(panel.id)}
                     onClick={() => {
-                      setSavingPanel(panel.id);
-                      save.mutate(panel, { onSettled: () => setSavingPanel("") });
+                      if (savingPanels().includes(panel.id)) return;
+                      setSavingPanels((ids) => [...ids, panel.id]);
+                      const release = () =>
+                        setSavingPanels((ids) => ids.filter((id) => id !== panel.id));
+                      void save.mutateAsync(panel).then(release, release);
                     }}
                   >
                     Save {panel.title.toLowerCase()}

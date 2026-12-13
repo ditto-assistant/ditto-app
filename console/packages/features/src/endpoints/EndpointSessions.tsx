@@ -138,7 +138,14 @@ export function SessionTraces(props: { sessionId: string }) {
     }
   };
   return (
-    <Show when={retained.isReady()} fallback={<LoadingRows rows={2} />}>
+    <Show
+      when={retained.isReady()}
+      fallback={
+        <Show when={traces.isError} fallback={<LoadingRows rows={2} />}>
+          <p role="alert">{errorMessage(traces.error, "Could not load traces")}</p>
+        </Show>
+      }
+    >
       <Show
         when={(retained.data()?.traces.length ?? 0) > 0}
         fallback={
