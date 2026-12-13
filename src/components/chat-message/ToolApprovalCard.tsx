@@ -412,6 +412,7 @@ export const ToolApprovalCard: Component<{
     "approve" | "always" | "reject" | null
   >(null)
   // "Always allow" was what landed, for the outcome line.
+  const [reviewAlways, setReviewAlways] = createSignal(false)
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
@@ -497,6 +498,7 @@ export const ToolApprovalCard: Component<{
       setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
+      setReviewAlways(false)
       setAlwaysAllowed(false)
       setLocalDraft(undefined)
       setLocalEmailDraft({})
@@ -1030,6 +1032,7 @@ export const ToolApprovalCard: Component<{
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
+    setReviewAlways(false)
     decisionInFlight = true
     const generation = decisionGeneration
     setDecisionError("")
@@ -2065,7 +2068,7 @@ export const ToolApprovalCard: Component<{
                           fallback={
                             <T>
                               Nothing is read unless you choose Allow once or
-                              Always allow.
+                              Always approve.
                             </T>
                           }
                         >
@@ -2243,13 +2246,13 @@ export const ToolApprovalCard: Component<{
                       size="sm"
                       variant="outline"
                       class="min-h-11 sm:min-h-9"
-                      onClick={() => void decide("always")}
+                      onClick={() => setReviewAlways(true)}
                       disabled={state() !== "pending"}
                       data-tool-approval-always
                     >
                       <Show
                         when={deciding() === "always"}
-                        fallback={<T>Always allow</T>}
+                        fallback={<T>Always approve</T>}
                       >
                         <Loader2
                           size={14}
@@ -2259,6 +2262,55 @@ export const ToolApprovalCard: Component<{
                         <T>Running…</T>
                       </Show>
                     </Button>
+                    <Show when={reviewAlways() && state() === "pending"}>
+                      <div class="w-full space-y-2 rounded-md border p-3 text-sm">
+                        <Show
+                          when={row()?.chatAppRead}
+                          fallback={
+                            <>
+                              <p>
+                                <T>
+                                  Run now and skip this prompt for future
+                                  matching calls in this space.
+                                </T>
+                              </p>
+                              <p class="[overflow-wrap:anywhere]">
+                                {row()?.standingApproval?.scopeSummary ||
+                                  row()?.standingApproval?.actionLabel ||
+                                  row()?.toolName}{" "}
+                                {row()?.standingApproval?.targetLabel}
+                              </p>
+                              <p>
+                                <T>
+                                  Review or revoke in Settings → Standing
+                                  approvals.
+                                </T>
+                              </p>
+                            </>
+                          }
+                        >
+                          {(read) => (
+                            <p>
+                              <T>
+                                Allow future reads without asking for this app
+                                in this space.
+                              </T>{" "}
+                              {read().appName} · {read().spaceName}
+                            </p>
+                          )}
+                        </Show>
+                        <Button size="sm" onClick={() => void decide("always")}>
+                          <T>Confirm always approve</T>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReviewAlways(false)}
+                        >
+                          <T>Cancel</T>
+                        </Button>
+                      </div>
+                    </Show>
                   </Show>
                   <Button
                     size="sm"
