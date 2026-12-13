@@ -35,7 +35,7 @@ export function chatTooLong(
 const DISCORD_MASS_MENTION = /@(?:everyone|here)\b/i
 
 export function withoutDiscordEmails(text: string): string {
-  return text.replace(/[\p{L}\p{N}]@[a-z0-9-]+(?:\.[a-z0-9-]+)+/giu, " ")
+  return text.replace(/[\p{L}\p{N}][_%+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+/giu, " ")
 }
 
 /** True when text contains a Discord @everyone or @here mass mention. */
