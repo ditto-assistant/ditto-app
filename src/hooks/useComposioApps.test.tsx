@@ -445,4 +445,78 @@ describe("useComposioApps", () => {
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
   })
+
+  it("stops 3s catalog refetch polling when a connecting app's OAuth popup was abandoned (DITTO-3705)", async () => {
+    vi.useFakeTimers()
+    try {
+      const connectingPage = {
+        apps: [
+          {
+            slug: "googlecalendar",
+            name: "Google Calendar",
+            description: "Manage calendar events.",
+            categories: ["calendar"],
+            toolCount: 47,
+            triggerCount: 0,
+            authSchemes: ["OAUTH2"],
+            noAuth: false,
+            iconUrl: "https://assets.example.com/gcal.png",
+            source: "composio" as const,
+            connections: [
+              { id: "ca-gcal", status: "INITIATED" as const, alias: "" },
+            ],
+            connectionStatus: "connecting" as const,
+            maxConnections: 10,
+          },
+        ],
+        total: 1,
+        categories: ["calendar"],
+      }
+      mocks.listComposioApps.mockResolvedValue({ ok: connectingPage })
+
+      // While actively authorizing, catalog polls every 3s.
+      localStorage.setItem(
+        "apps:pending-composio:user-1",
+        JSON.stringify([
+          {
+            slug: "googlecalendar",
+            id: "ca-gcal",
+            started: Date.now(),
+            authorizing: true,
+          },
+        ])
+      )
+      renderWithClient(() => useComposioApps())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.listComposioApps).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(mocks.listComposioApps).toHaveBeenCalledTimes(2)
+
+      // Once popup is closed/abandoned (authorizing: false) and on reload, 3s polling stops.
+      cleanup()
+      queryClient.clear()
+      mocks.listComposioApps.mockClear()
+      localStorage.setItem(
+        "apps:pending-composio:user-1",
+        JSON.stringify([
+          {
+            slug: "googlecalendar",
+            id: "ca-gcal",
+            started: Date.now(),
+            authorizing: false,
+          },
+        ])
+      )
+      renderWithClient(() => useComposioApps())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.listComposioApps).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(12_000)
+      expect(mocks.listComposioApps).toHaveBeenCalledTimes(1)
+    } finally {
+      localStorage.clear()
+      vi.useRealTimers()
+    }
+  })
 })

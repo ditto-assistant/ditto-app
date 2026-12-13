@@ -234,11 +234,10 @@ function CardBody(props: {
       if (connectAttempt?.notFinished) return "not_finished"
     }
     const attempt = uid ? pendingComposioAppReconnect(uid, app.slug) : undefined
-    return current === "connected" && attempt
-      ? attempt.verifying
-        ? "connecting"
-        : "needs_attention"
-      : current
+    if (attempt && (current === "connected" || current === "connecting")) {
+      return attempt.verifying ? "connecting" : "needs_attention"
+    }
+    return current
   }
   const connected = createMemo(() =>
     props.apps.filter((app) => effectiveStatus(app) === "connected")

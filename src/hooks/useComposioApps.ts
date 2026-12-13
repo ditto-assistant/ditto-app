@@ -1,4 +1,5 @@
 import {
+  isComposioAppAbandoned,
   removePendingComposioConnection,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
@@ -107,12 +108,21 @@ export function useComposioApps(
       // fetch time. Connection state changes in another window, so a restored
       // copy older than this is revalidated rather than shown as current.
       staleTime: 30_000,
-      refetchInterval: (catalogQuery) =>
-        catalogQuery.state.data?.pages.some((page) =>
-          page.apps.some((app) => app.connectionStatus === "connecting")
+      refetchInterval: (catalogQuery) => {
+        if (!userId) return false
+        return catalogQuery.state.data?.pages.some((page) =>
+          page.apps.some(
+            (app) =>
+              app.connectionStatus === "connecting" &&
+              !(
+                typeof isComposioAppAbandoned === "function" &&
+                isComposioAppAbandoned(userId, app.slug)
+              )
+          )
         )
           ? 3_000
-          : false,
+          : false
+      },
       // Returning from Composio's hosted connection flow is the primary status
       // refresh path. The backend owns account polling; the browser only
       // refreshes this catalog and consumes its normalized connection status.
