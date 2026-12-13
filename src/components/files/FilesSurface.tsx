@@ -28,6 +28,12 @@ import {
 import FileDirectoryList from "@/components/files/FileDirectoryList"
 import Library from "@/components/files/Library"
 import { SidebarSpaceSwitcher } from "@/components/shell/WorkspaceStrip"
+import {
+  clearPendingFilePreviewReturnFocusOrigin,
+  type FilePreviewReturnFocusOrigin,
+  peekFilePreviewReturnFocusOrigin,
+  scheduleFilePreviewFocusReturn,
+} from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import MemoryGraphFiles from "@/components/files/MemoryGraphFiles"
 import {
@@ -80,6 +86,64 @@ export default function FilesSurface() {
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const isWide = useMediaQuery("(min-width: 1280px)")
   const directory = useFilesDirectory()
+  let surfaceRef: HTMLElement | undefined
+  let documentPaneRef: HTMLElement | undefined
+  let lastOpenReturnOrigin: FilePreviewReturnFocusOrigin | null = null
+  let lastOpenTarget: {
+    agentId: string
+    artifactId: string
+    projectKey: string | null
+  } | null = null
+
+  createEffect(
+    () => (directory.view() === "editor" ? directory.previewTarget() : null),
+    (target, previous) => {
+      if (target) {
+        const remembered = peekFilePreviewReturnFocusOrigin(surfaceRef)
+        if (remembered) {
+          lastOpenReturnOrigin = remembered
+        } else if (!previous) {
+          lastOpenReturnOrigin = null
+        }
+        lastOpenTarget = {
+          agentId: target.artifact?.agentId || target.agentId,
+          artifactId: target.artifact?.id || target.artifactId,
+          projectKey: target.project
+            ? `project:${target.project.agentId}:${target.project.projectDir}`
+            : null,
+        }
+        documentPaneRef =
+          surfaceRef?.querySelector<HTMLElement>(".files-document-pane") ??
+          undefined
+        return
+      }
+      if (previous && lastOpenTarget) {
+        const closedTarget = lastOpenTarget
+        const closedOrigin = lastOpenReturnOrigin
+        const closedPane =
+          documentPaneRef ??
+          surfaceRef?.querySelector<HTMLElement>(".files-document-pane") ??
+          null
+        lastOpenTarget = null
+        lastOpenReturnOrigin = null
+        documentPaneRef = undefined
+        clearPendingFilePreviewReturnFocusOrigin()
+        scheduleFilePreviewFocusReturn({
+          source: "surface",
+          origin: closedOrigin,
+          scope: surfaceRef ?? null,
+          closingRoot: closedPane,
+          layoutKeys: [closedTarget.projectKey],
+          identities: [
+            {
+              agentId: closedTarget.agentId,
+              artifactId: closedTarget.artifactId,
+            },
+          ],
+        })
+      }
+    }
+  )
   const previewBackLabel = () =>
     isWide()
       ? t(msg("Close file preview"))
@@ -90,6 +154,9 @@ export default function FilesSurface() {
 
   return (
     <section
+      ref={(element) => {
+        surfaceRef = element
+      }}
       class={[
         "depth-surface files-surface",
         {

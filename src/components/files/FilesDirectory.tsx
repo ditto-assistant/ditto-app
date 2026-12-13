@@ -1,3 +1,8 @@
+import {
+  cancelFilePreviewFocusReturn,
+  clearPendingFilePreviewReturnFocusOrigin,
+  rememberFilePreviewReturnFocusOrigin,
+} from "@/components/files/filePreviewFocusReturn"
 import { queryData } from "@/lib/queryData"
 import { uploadFile } from "@/api/userContent"
 import {
@@ -1209,6 +1214,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       return
     }
     setRightSidebarOpen(false)
+    cancelFilePreviewFocusReturn()
+    if (!project) {
+      rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
+    }
     noteOpenedArtifact(artifact)
     persistSelection({ artifactId: artifact.id, agentId: artifact.agentId })
     publishRoute(artifact.id, artifact.agentId)
@@ -1234,6 +1243,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (!id) return
     if (deferSurfaceLeave(() => openArtifactById(id, agentId))) return
     invalidateProjectOpen()
+    cancelFilePreviewFocusReturn()
+    rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
     persistSelection({ artifactId: id, agentId })
     publishRoute(id, agentId)
     // Without an owning agent the detail read fans out across every known
@@ -1265,6 +1276,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     (_value, previous) => {
       if (previous === undefined) return
       // Never carry a seeded file or pending selection into another principal/graph.
+      cancelFilePreviewFocusReturn()
+      clearPendingFilePreviewReturnFocusOrigin()
       setPreviewTarget(null)
       setSelectedArtifact(null)
       setView("list")
@@ -1313,6 +1326,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const openProject = async (project: ProjectSummary): Promise<void> => {
     invalidateProjectOpen()
+    cancelFilePreviewFocusReturn()
+    rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
     const revision = projectOpenRevision
     const userId = user()?.uid
     const surface = mainSurface()

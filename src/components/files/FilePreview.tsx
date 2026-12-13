@@ -80,7 +80,12 @@ import {
   type DocumentAssistantSubmission,
   documentInstructionAllowsFormatting,
 } from "@/lib/documentAssistant"
-import { fileIdentity } from "@/lib/filePreferences"
+import {
+  cancelFilePreviewFocusReturn,
+  captureFilePreviewReturnFocusOrigin,
+  consumeFilePreviewReturnFocusOrigin,
+  scheduleFilePreviewFocusReturn,
+} from "@/components/files/filePreviewFocusReturn"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -151,7 +156,6 @@ import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
-import { getAllTabbableIn, isElementVisible } from "@/lib/tabbable"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { notifyError, sendErrorFeedback, toUserFacingError } from "@/lib/errors"
@@ -221,15 +225,11 @@ export default function FilePreview(props: {
   }
   const t = useT()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
-  const documentReturnFocus =
-    document.activeElement instanceof HTMLElement &&
-    document.activeElement !== document.body &&
-    document.activeElement !== document.documentElement
-      ? document.activeElement
-      : null
-  const documentReturnLayoutKey =
-    documentReturnFocus?.closest<HTMLElement>("[data-layout-key]")?.dataset
-      .layoutKey ?? null
+  const previewReturnOrigin = untrack(() => props.focusDocument)
+    ? (consumeFilePreviewReturnFocusOrigin() ??
+      captureFilePreviewReturnFocusOrigin())
+    : captureFilePreviewReturnFocusOrigin()
+  const documentReturnFocus = previewReturnOrigin?.element ?? null
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
@@ -1430,12 +1430,71 @@ export default function FilePreview(props: {
     </button>
   )
 
+  let lastFocusDocument = Boolean(untrack(() => props.focusDocument))
+  let lastTargetIdentity = untrack(() => ({
+    agentId: props.target.agentId,
+    artifactId: props.target.artifactId,
+  }))
+  let lastResolvedIdentity: { agentId?: string; artifactId?: string } | null =
+    untrack(() =>
+      props.target.artifact
+        ? {
+            agentId: props.target.artifact.agentId,
+            artifactId: props.target.artifact.id,
+          }
+        : null
+    )
+  let lastProjectKey: string | null = untrack(() =>
+    props.target.project
+      ? `project:${props.target.project.agentId}:${props.target.project.projectDir}`
+      : null
+  )
+  createEffect(
+    () =>
+      [
+        Boolean(props.focusDocument),
+        props.target.agentId,
+        props.target.artifactId,
+        props.target.project?.agentId ?? null,
+        props.target.project?.projectDir ?? null,
+        artifact()?.agentId ?? null,
+        artifact()?.id ?? null,
+      ] as const,
+    ([
+      focusDoc,
+      targetAgentId,
+      targetArtifactId,
+      projectAgentId,
+      projectDir,
+      resolvedAgentId,
+      resolvedArtifactId,
+    ]) => {
+      lastFocusDocument = focusDoc
+      lastTargetIdentity = {
+        agentId: targetAgentId,
+        artifactId: targetArtifactId,
+      }
+      lastResolvedIdentity =
+        resolvedArtifactId || resolvedAgentId
+          ? {
+              agentId: resolvedAgentId ?? undefined,
+              artifactId: resolvedArtifactId ?? undefined,
+            }
+          : null
+      lastProjectKey =
+        projectAgentId && projectDir
+          ? `project:${projectAgentId}:${projectDir}`
+          : null
+    }
+  )
+
   createEffect(fullscreen, (contain) => {
     if (!contain || !rootRef) return
     return containFocusedDocument(
       rootRef,
       documentReturnFocus,
-      rootRef.closest<HTMLElement>(".files-surface")
+      rootRef.closest<HTMLElement>(".files-surface"),
+      { restoreFocusOnClose: !props.focusDocument }
     )
   })
 
@@ -1450,6 +1509,9 @@ export default function FilePreview(props: {
   })
 
   onSettled(() => {
+    if (lastFocusDocument) {
+      cancelFilePreviewFocusReturn()
+    }
     let mountFocusFrame = 0
     const ensureInitialFocus = () => {
       if (disposed || !rootRef?.isConnected) return
@@ -1480,38 +1542,9 @@ export default function FilePreview(props: {
     }
     const previewNode = rootRef
     const returnScope =
-      previewNode?.closest<HTMLElement>(".files-surface") ?? null
-    const isReturnFocusAvailable = (element: HTMLElement): boolean =>
-      element.isConnected &&
-      !element.matches(":disabled") &&
-      !element.closest('[aria-hidden="true"], [inert]') &&
-      isElementVisible(element)
-    const findReturnFocusTarget = (
-      agentId: string,
-      artifactId: string
-    ): HTMLElement | undefined => {
-      if (documentReturnFocus && isReturnFocusAvailable(documentReturnFocus)) {
-        return documentReturnFocus
-      }
-      if (!returnScope?.isConnected) return undefined
-      const identity = fileIdentity({ agentId, id: artifactId })
-      const candidateKeys = uniqueStrings(
-        [documentReturnLayoutKey ?? "", `ditto:${identity}`, identity].filter(
-          Boolean
-        )
-      )
-      for (const key of candidateKeys) {
-        const escaped =
-          typeof CSS !== "undefined" && typeof CSS.escape === "function"
-            ? CSS.escape(key)
-            : key.replaceAll("\\", "\\\\").replaceAll('"', '\\"')
-        const rowButton = returnScope.querySelector<HTMLElement>(
-          `[data-layout-key="${escaped}"] button.library-row-main, [data-layout-key="${escaped}"] button.library-card-main, [data-layout-key="${escaped}"] button`
-        )
-        if (rowButton && isReturnFocusAvailable(rowButton)) return rowButton
-      }
-      return getAllTabbableIn(returnScope).find(isReturnFocusAvailable)
-    }
+      previewNode?.closest<HTMLElement>(".files-surface") ??
+      previewReturnOrigin?.scope ??
+      null
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
         return
@@ -1566,29 +1599,17 @@ export default function FilePreview(props: {
     return () => {
       if (mountFocusFrame) cancelAnimationFrame(mountFocusFrame)
       window.removeEventListener("keydown", onKeyDown)
-      if (!untrack(() => props.focusDocument)) return
-      const { agentId, artifactId } = untrack(() => props.target)
-      const activeAtUnmount = document.activeElement
-      const shouldRestore =
-        !activeAtUnmount ||
-        activeAtUnmount === document.body ||
-        activeAtUnmount === document.documentElement ||
-        (previewNode ? previewNode.contains(activeAtUnmount) : false)
-      if (!shouldRestore) return
-      queueMicrotask(() => {
-        if (previewNode?.isConnected) return
-        const activeNow = document.activeElement
-        if (
-          activeNow instanceof HTMLElement &&
-          activeNow !== document.body &&
-          activeNow !== document.documentElement &&
-          isReturnFocusAvailable(activeNow)
-        ) {
-          return
-        }
-        findReturnFocusTarget(agentId, artifactId)?.focus({
-          preventScroll: true,
-        })
+      if (!lastFocusDocument) return
+      scheduleFilePreviewFocusReturn({
+        source: "preview",
+        origin: previewReturnOrigin,
+        scope: returnScope,
+        closingRoot: previewNode ?? rootRef ?? null,
+        layoutKeys: [lastProjectKey],
+        identities: [
+          ...(lastResolvedIdentity ? [lastResolvedIdentity] : []),
+          lastTargetIdentity,
+        ],
       })
     }
   })
