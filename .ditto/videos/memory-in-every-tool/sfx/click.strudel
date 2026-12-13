@@ -1,0 +1,6 @@
+// Mouse click: a synthesized muted noise tick plus a low grain on NOTE (pure synth).
+setcpm(60)
+stack(
+  s("white").attack(0.001).decay(0.018).sustain(0).bpf(2800).bpq(2).gain(0.45),
+  note("NOTE").s("sine").attack(0.001).decay(0.04).sustain(0).gain(0.25)
+)

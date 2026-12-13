@@ -1,0 +1,3 @@
+// SFX template: one muted Rhodes stab in E-flat minor (FluidR3_GM MIT). NOTE is replaced per variant.
+setcps(0.5)
+note("NOTE").s("gm_epiano1:1").velocity(VEL).lpf(LPF).decay(DEC).sustain(0).release(0.08).room(0.12).gain(0.9)

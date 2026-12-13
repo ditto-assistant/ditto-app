@@ -75,6 +75,18 @@ import {
 } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
+  publishALinkFiles,
+  publishALinkTimestamp,
+} from "./scenarios/publishALink"
+import {
+  isPersonalityReadScenario,
+  PERSONALITY_READ_CONVERSATIONS,
+  personalityReadAssessments,
+  personalityReadJobStatus,
+  personalityReadRateLimit,
+  withPersonalityReadExtension,
+} from "./scenarios/personalityRead"
+import {
   awaitSimulatorLatency,
   beginSimulatorRequest,
   decodeSimulatorBody,
@@ -148,6 +160,8 @@ import { getSimulatorGoogleStatus } from "./mockGoogleState"
 import {
   isEmptyAccountScenario,
   isNewUserScenario,
+  isPublishALinkScenario,
+  simulatorDemoMode,
   simulatorScenario,
   simulatorTermsState,
 } from "./simulatorScenario"
@@ -189,6 +203,10 @@ import {
   demoPersonaGraph,
   isDemoPersonaPair,
 } from "./demoMemoryPersona"
+import {
+  demoChatGPTImported,
+  demoChatGPTImportInsight,
+} from "./demoChatGPTImport"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -362,7 +380,17 @@ const makeArtifact = (
   ...overrides,
 })
 
-let simulatorArtifacts = [
+// ?scenario=publish-a-link: only a few everyday documents, newest first.
+const publishALinkArtifacts = () =>
+  publishALinkFiles.map((file) =>
+    makeArtifact(file.id, file.path, file.title, file.content, {
+      createdAt: publishALinkTimestamp(file.ageMinutes),
+      updatedAt: publishALinkTimestamp(file.ageMinutes),
+      sourcePairID: `${file.id}-pair`,
+    })
+  )
+
+const defaultSimulatorArtifacts: SimulatorArtifact[] = [
   makeArtifact(
     "sim-artifact-markdown",
     "reports/google-drive-access-rollout.md",
@@ -586,6 +614,10 @@ let simulatorArtifacts = [
     )
   }),
 ]
+
+let simulatorArtifacts = isPublishALinkScenario()
+  ? publishALinkArtifacts()
+  : defaultSimulatorArtifacts
 
 /** Artifact state shared with src/simulator/routes (bytes, project writes). */
 export const simulatorArtifactsSnapshot = (): readonly SimulatorArtifact[] =>
@@ -6948,7 +6980,9 @@ const handleSimulatorRequest = (
       }
       instructionViews.set(agentId, view)
     }
-    return { handled: true, status: 200, body: view }
+    // ?scenario=personality-read: the backend's live personality adapter.
+    const body = agentId ? view : withPersonalityReadExtension(view)
+    return { handled: true, status: 200, body }
   }
 
   if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
@@ -7232,7 +7266,9 @@ const handleSimulatorRequest = (
           ? largeSpaceMemoryCount(
               LARGE_SPACE_SPECS[benchmarkSpaceForPath(path)!]
             )
-          : 0,
+          : isPersonalityReadScenario()
+            ? PERSONALITY_READ_CONVERSATIONS
+            : 0,
       },
     }
   }
@@ -7558,6 +7594,12 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    if (isPersonalityReadScenario())
+      return {
+        handled: true,
+        status: 200,
+        body: { results: personalityReadAssessments() },
+      }
     const results = isEmptyAccountScenario()
       ? []
       : [
@@ -7690,6 +7732,12 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/job-status/.test(path)) {
+    if (isPersonalityReadScenario())
+      return {
+        handled: true,
+        status: 200,
+        body: personalityReadJobStatus(SIMULATOR_USER_ID),
+      }
     return {
       handled: true,
       status: 200,
@@ -7706,6 +7754,8 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/rate-limit/.test(path)) {
+    if (isPersonalityReadScenario())
+      return { handled: true, status: 200, body: personalityReadRateLimit() }
     return {
       handled: true,
       status: 200,
@@ -7951,7 +8001,11 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: simulatorInsightReport,
+      // `?demo` after a ChatGPT import: the persona's own report.
+      body:
+        simulatorDemoMode() && demoChatGPTImported()
+          ? demoChatGPTImportInsight(simulatorTimestamp)
+          : simulatorInsightReport,
     }
   }
 
@@ -9232,8 +9286,10 @@ const handleSimulatorRequest = (
       ).toISOString(),
       leg: "byok",
       serviceName: "chat",
-      model: "anthropic/claude-sonnet-5",
-      provider: "anthropic",
+      // Two own keys, so the own-key filter lists more than one provider.
+      ...(index % 3 === 0
+        ? { model: "anthropic/claude-sonnet-5", provider: "anthropic" }
+        : { model: "openai/gpt-5.5", provider: "openai" }),
       dittoTokens: 0,
       estimatedTokens: 4_000,
       inputTokens: 300,
@@ -9242,6 +9298,21 @@ const handleSimulatorRequest = (
       cachedInputTokens: 0,
     }))
     const allReceipts = [
+      // The newest call ran on the person's own OpenAI key.
+      {
+        id: 9103,
+        timestamp: simulatorTimestamp,
+        leg: "byok",
+        serviceName: "chat",
+        model: "openai/gpt-5.5",
+        provider: "openai",
+        dittoTokens: 0,
+        estimatedTokens: 8_800,
+        inputTokens: 640,
+        outputTokens: 210,
+        totalTokens: 850,
+        cachedInputTokens: 0,
+      },
       {
         id: 9101,
         timestamp: simulatorTimestamp,
@@ -9249,8 +9320,8 @@ const handleSimulatorRequest = (
         serviceName: "chat",
         model: "openai/gpt-5.6-luna",
         provider: "openai",
-        dittoTokens: 42_000,
-        estimatedTokens: 42_000,
+        dittoTokens: 12_400_000,
+        estimatedTokens: 12_400_000,
         inputTokens: 1_200,
         outputTokens: 380,
         totalTokens: 1_580,
@@ -9265,26 +9336,12 @@ const handleSimulatorRequest = (
         model: "screener",
         provider: "openai",
         billing: "user",
-        dittoTokens: 15_500,
-        estimatedTokens: 15_500,
+        dittoTokens: 3_100_000,
+        estimatedTokens: 3_100_000,
         inputTokens: 900,
         outputTokens: 120,
         totalTokens: 1_020,
         cachedInputTokens: 300,
-      },
-      {
-        id: 9103,
-        timestamp: simulatorTimestamp,
-        leg: "byok",
-        serviceName: "chat",
-        model: "anthropic/claude-sonnet-5",
-        provider: "anthropic",
-        dittoTokens: 0,
-        estimatedTokens: 8_800,
-        inputTokens: 640,
-        outputTokens: 210,
-        totalTokens: 850,
-        cachedInputTokens: 0,
       },
       ...byokHistory,
     ]
@@ -9305,16 +9362,16 @@ const handleSimulatorRequest = (
           {
             leg: "ditto",
             calls: 1,
-            dittoTokens: 42_000,
-            estimatedTokens: 42_000,
+            dittoTokens: 12_400_000,
+            estimatedTokens: 12_400_000,
           },
           {
             leg: "ditto",
             appID: "sim-app-dittobench",
             appName: "DittoBench",
             calls: 1,
-            dittoTokens: 15_500,
-            estimatedTokens: 15_500,
+            dittoTokens: 3_100_000,
+            estimatedTokens: 3_100_000,
           },
           {
             leg: "byok",

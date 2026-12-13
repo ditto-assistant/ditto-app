@@ -9,6 +9,7 @@
  */
 import type { Memory } from "@/types/memory"
 import { makeSimulatorMemory } from "./mockChatState"
+import { DEMO_CHATGPT_IMPORTED_PAIRS } from "./demoChatGPTImport"
 import { simulatorDemoMode } from "./simulatorScenario"
 
 export const demoMemoryPersonaActive = (): boolean => simulatorDemoMode()
@@ -522,7 +523,8 @@ export function demoPersonaGraph(
  */
 export function demoPersonaAboutMeReply(
   inputText: string,
-  isDeleted: (pairID: string) => boolean
+  isDeleted: (pairID: string) => boolean,
+  options: { chatGPTImported?: boolean } = {}
 ): { text: string; recalled: string[] } | null {
   if (
     !/\bwhat (do|else do) you (actually |really )?know about me\b/i.test(
@@ -537,6 +539,7 @@ export function demoPersonaAboutMeReply(
       /\bmoved to ([a-z][a-z'-]*(?: [a-z][a-z'-]*)*?)(?=\s*(?:in|on|last|this|back|and|but|because|when|where|what|so)\b|\s*[.!?,;]|\s*$)/i
     )?.[1]
     ?.replace(/\b[a-z]/g, (c) => c.toUpperCase())
+  if (options.chatGPTImported && !movedTo) return importedAboutMe(isDeleted)
   const austin = !isDeleted(DEMO_AUSTIN_PAIR)
   const home = movedTo
     ? `living in ${movedTo} with Sam and your corgi, Biscuit`
@@ -556,6 +559,26 @@ export function demoPersonaAboutMeReply(
     "3e9a7c51-0d4b-4a8e-b6f2-71c5e8d2a043",
     "b47d2e90-5a1c-4c3f-8e6d-0f9a3b7c2e18",
     "c9b2e5d7-1f8a-4e3c-b740-2a6d8f1e5c09",
+    "0a4f7e3b-8d2c-4a95-9c61-7b3e5d9f2a18",
+  ].filter((id) => !isDeleted(id))
+  return { text, recalled }
+}
+
+/**
+ * After a `?demo` ChatGPT import (demoChatGPTImport.ts), the answer leads with
+ * the work history that came over and recalls those memories first.
+ */
+function importedAboutMe(isDeleted: (pairID: string) => boolean): {
+  text: string
+  recalled: string[]
+} {
+  const text =
+    "Quite a bit, now that your ChatGPT history is here. You're a senior product designer at Fernway, leading the onboarding redesign: you want to cut the care-team step, and you name color tokens by meaning, not by hue. " +
+    "Your patient interviews showed people check dosage reminders from the lock screen. " +
+    "Outside work, you're training for the Chicago Marathon, aiming for under four hours, and you and Sam are planning a spring trip to Kyoto."
+  const recalled = [
+    ...DEMO_CHATGPT_IMPORTED_PAIRS.map((pair) => pair.id),
+    "3e9a7c51-0d4b-4a8e-b6f2-71c5e8d2a043",
     "0a4f7e3b-8d2c-4a95-9c61-7b3e5d9f2a18",
   ].filter((id) => !isDeleted(id))
   return { text, recalled }

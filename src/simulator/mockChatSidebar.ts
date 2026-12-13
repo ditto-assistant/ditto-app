@@ -3,6 +3,7 @@ import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isPublishALinkScenario } from "./simulatorScenario"
 import { simulatorFlagOn } from "./simulatorFlags"
 import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
@@ -214,7 +215,11 @@ function scopedSessions(
   // through here, so a chat app whose flag is off (discord) has no threads
   // anywhere, as the app's own gate hides it.
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === status && chatAppEnabled(session)
+    (session) =>
+      session.status === status &&
+      chatAppEnabled(session) &&
+      // publish-a-link films a personal account with no chat apps connected.
+      (!isPublishALinkScenario() || providerFor(session) === "ditto")
   )
 }
 
