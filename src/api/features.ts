@@ -117,6 +117,10 @@ export const FLAG_AGENT_GROUP_CHATS = "agent_group_chats"
 // with me" sidebar section and owner share management. Ships off globally
 // (omniaura.ai override); fails closed.
 export const FLAG_SHARED_AGENTS = "shared_agents"
+// Per-agent unique email addresses (<agent>@<handle>.agents.heyditto.ai) backed
+// by AWS SES with Plus (1) and Pro (10) limits (DITTO-3137). Ships off globally
+// with no overrides until the SES/SNS infrastructure exists; fails closed.
+export const FLAG_AGENT_EMAIL = "agent_email"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection
