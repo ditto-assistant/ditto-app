@@ -1,12 +1,12 @@
 import type { JSX } from "@solidjs/web"
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
   For,
   Show,
   untrack,
-  type Accessor,
 } from "solid-js"
 import {
   ArrowDown,

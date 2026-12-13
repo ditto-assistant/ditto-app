@@ -20,6 +20,7 @@ import {
   missingGrantedFeatures,
   missingRequiredFeatures,
   parseRoster,
+  previewQAPassword,
   provisionRequestBody,
   prScope,
   publicProvisionFailure,
@@ -30,7 +31,6 @@ import {
   rosterFromPRBody,
   unknownFeaturesFromRejection,
   unknownFeaturesMessage,
-  previewQAPassword,
 } from "../../scripts/preview-test-accounts"
 
 const secret = "unit-test-secret-that-is-long-enough"

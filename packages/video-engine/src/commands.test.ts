@@ -513,6 +513,18 @@ describe("scene-compile", () => {
       expect(re.test(bad)).toBe(false)
   })
 
+  test("scene parameters reflect the steps, not literal text", () => {
+    expect(sceneModule("s1", [{ type: "page.x lib.scrollTo" }])).toContain(
+      "scene({ s }:"
+    )
+    expect(sceneModule("s2", [{ click: { text: "Go" } }])).toContain(
+      "scene({ s, page }:"
+    )
+    expect(sceneModule("s3", [{ scroll: { text: "Go" } }])).toContain(
+      "scene({ page, lib }:"
+    )
+  })
+
   test("the generated module runs against the Scene API", async () => {
     const dir = tmp()
     const file = join(dir, "s1.ts")

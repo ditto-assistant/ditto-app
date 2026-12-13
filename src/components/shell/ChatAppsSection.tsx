@@ -17,7 +17,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { triggerGestureHaptic } from "@/lib/haptics"
 import { preloadLocalChats } from "@/desktop/lazy-local-chats"
-import { localServices, type LocalService } from "@/desktop/local-chat-model"
+import { type LocalService, localServices } from "@/desktop/local-chat-model"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import {
   APP_LABELS,

@@ -3233,7 +3233,7 @@ html:not(.dark) .studio-shell.product-shell {
 @media (prefers-reduced-motion: no-preference) {
   .studio-shell.product-shell
     .shell-stage:not(:has(.details-divider:active)):not([data-floating])
-    > main#main-content {
+    > .main-content#main-content {
     transition: margin-right 210ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }

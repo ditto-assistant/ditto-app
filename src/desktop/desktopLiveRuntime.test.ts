@@ -6,8 +6,8 @@ import type {
 } from "@/types/desktop"
 import {
   createDesktopLiveSessionExtension,
-  type DesktopLiveExtensionMessage,
   describeFrontmostApp,
+  type DesktopLiveExtensionMessage,
 } from "./desktopLiveRuntime"
 
 function deferred<T>() {

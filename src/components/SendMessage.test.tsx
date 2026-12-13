@@ -5639,8 +5639,11 @@ describe("SendMessage", () => {
         // Reactive observers stay lazy until `@` starts (no Suspense/polling).
         expect(mockUseMCPServersList.mock.calls[0]?.[0]?.()).toBe(false)
         expect(
-          (mockUseComposioApps.mock.calls[0]?.[0]?.() as { enabled: boolean })
-            .enabled
+          (
+            mockUseComposioApps.mock.calls[0]?.[0]?.() as
+              | { enabled: boolean }
+              | undefined
+          )?.enabled
         ).toBe(false)
         // Idle warming is scheduled, never run synchronously during render.
         expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)

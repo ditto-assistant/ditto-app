@@ -7,10 +7,10 @@ import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { conversationContext } from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
 import {
-  sourceLabel,
   fileGroup,
-  sourceGroup,
   groupCounts,
+  sourceGroup,
+  sourceLabel,
 } from "./conversationLibrary"
 import "./ConversationContext.css"
 

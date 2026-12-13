@@ -1,7 +1,7 @@
 // Mic capture worklet: resamples the context rate to 16 kHz off the main
 // thread and posts 40 ms PCM16 chunks (transferred, not copied) with their RMS.
 
-import { INPUT_SAMPLE_RATE, createDownsampler, float32ToInt16, rms } from "./pcm.js";
+import { createDownsampler, float32ToInt16, INPUT_SAMPLE_RATE, rms } from "./pcm.js";
 
 const CHUNK_SAMPLES = INPUT_SAMPLE_RATE / 25;
 

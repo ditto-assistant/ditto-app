@@ -27,13 +27,13 @@ import {
   SecretMetadataSchema,
   SecretsVocabularySchema,
   setupKeyring,
-  setupKeyringWithWallet,
   type SetupKeyringResponse,
+  setupKeyringWithWallet,
   type SetupWalletKeyringInput,
   type UnlockInput,
   unlockSecrets,
-  verifyWalletVaultUnlock,
   type VerifyWalletUnlockResponse,
+  verifyWalletVaultUnlock,
   type WalletUnlockProof,
 } from "@/api/secrets"
 import { toast } from "@/lib/toast"

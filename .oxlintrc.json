@@ -121,6 +121,16 @@
   },
   "overrides": [
     {
+      "files": ["src/**/*.tsx", "src/**/*.ts"],
+      "rules": {
+        "react/immutability": "off",
+        "react/purity": "off",
+        "react/static-components": "off",
+        "react/globals": "off",
+        "react/refs": "off"
+      }
+    },
+    {
       "files": ["desktop/runtime/**/*.cjs", "scripts/**/*.cjs"],
       "rules": {
         "import/no-commonjs": "off"

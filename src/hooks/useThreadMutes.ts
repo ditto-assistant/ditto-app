@@ -5,8 +5,8 @@ import {
   listMutedThreads,
   listThreadMuteAudit,
   type MutedThread,
-  type MuteThreadRequest,
   muteThread,
+  type MuteThreadRequest,
   type ThreadMuteAuditEntry,
   unmuteThread,
 } from "@/api/threadMutes"

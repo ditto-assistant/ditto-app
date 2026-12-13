@@ -33,9 +33,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Paperclip,
-  Pause,
   PencilLine,
-  Play,
   Plus,
   Redo2,
   RefreshCw,
@@ -176,12 +174,12 @@ import {
   useAgentArtifactsInfinite,
   useAgentProjects,
   useCreateAgentArtifact,
-  useUploadSpaceAudioArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
   useRenameAgentArtifact,
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
+  useUploadSpaceAudioArtifact,
 } from "@/hooks/useAgentArtifacts"
 import {
   useAdoptHippiusStorageObject,
@@ -307,6 +305,7 @@ import {
   artifactDisplayKind,
   artifactViewerCapabilities,
   deployedAppFrameURL,
+  getArtifactKindLabel,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -317,7 +316,6 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
-  getArtifactKindLabel,
   legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {
@@ -369,7 +367,6 @@ import {
 } from "@/lib/artifactDrop"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { getPlatformInfo } from "@/lib/platform"
-import { formatMediaTime } from "@/lib/time"
 import {
   cn,
   isAudioFile,
@@ -846,9 +843,6 @@ const safeExternalOpenURL = (value: string) => {
     return ""
   }
 }
-
-const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
-  attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
 
 const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
@@ -11677,197 +11671,6 @@ const ArtifactListSkeleton: Component = () => (
   </div>
 )
 
-const ArtifactAudioPreview: Component<{
-  url: string
-  openURL: string
-  filename: string
-  onDownload?: () => void
-}> = (props) => {
-  const t = useT()
-  const [isPlaying, setIsPlaying] = createSignal(false)
-  const [currentTime, setCurrentTime] = createSignal(0)
-  const [duration, setDuration] = createSignal(0)
-  const [hasPlaybackError, setHasPlaybackError] = createSignal(false)
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let audioRef!: HTMLAudioElement
-
-  onSettled(() => {
-    const audio = audioRef
-    if (!audio) return
-
-    const syncDuration = () =>
-      setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
-    const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
-    const handlePlay = () => {
-      setHasPlaybackError(false)
-      setIsPlaying(true)
-    }
-    const handlePause = () => setIsPlaying(false)
-    const handleEnded = () => {
-      setIsPlaying(false)
-      setCurrentTime(0)
-    }
-    const handleError = () => {
-      setIsPlaying(false)
-      setHasPlaybackError(true)
-    }
-
-    audio.addEventListener("durationchange", syncDuration)
-    audio.addEventListener("loadedmetadata", syncDuration)
-    audio.addEventListener("timeupdate", handleTimeUpdate)
-    audio.addEventListener("play", handlePlay)
-    audio.addEventListener("pause", handlePause)
-    audio.addEventListener("ended", handleEnded)
-    audio.addEventListener("error", handleError)
-
-    return () => {
-      audio.removeEventListener("durationchange", syncDuration)
-      audio.removeEventListener("loadedmetadata", syncDuration)
-      audio.removeEventListener("timeupdate", handleTimeUpdate)
-      audio.removeEventListener("play", handlePlay)
-      audio.removeEventListener("pause", handlePause)
-      audio.removeEventListener("ended", handleEnded)
-      audio.removeEventListener("error", handleError)
-    }
-  })
-
-  const progressPercent = () =>
-    duration() > 0 ? Math.min((currentTime() / duration()) * 100, 100) : 0
-
-  const handlePlayPause = async () => {
-    const audio = audioRef
-    if (!audio) return
-
-    if (isPlaying()) {
-      audio.pause()
-      return
-    }
-
-    try {
-      setHasPlaybackError(false)
-      await audio.play()
-    } catch (error) {
-      console.error("Failed to play audio artifact:", error)
-      setHasPlaybackError(true)
-    }
-  }
-
-  const handleSeek = (
-    event: InputEvent & { currentTarget: HTMLInputElement }
-  ) => {
-    const audio = audioRef
-    if (!audio || duration() <= 0) return
-
-    const nextTime = (parseFloat(event.currentTarget.value) / 100) * duration()
-    audio.currentTime = nextTime
-    setCurrentTime(nextTime)
-  }
-
-  createEffect(
-    () => props.url,
-    () => {
-      setIsPlaying(false)
-      setCurrentTime(0)
-      setDuration(0)
-      setHasPlaybackError(false)
-      audioRef?.load()
-    }
-  )
-
-  return (
-    <div class="flex h-full min-h-0 flex-col bg-muted/10 p-4 sm:p-6">
-      <div class="mx-auto flex min-h-full w-full max-w-3xl items-center">
-        <section class="w-full rounded-md border border-border bg-card p-4 shadow-sm sm:p-6">
-          <div class="flex min-w-0 items-start gap-4">
-            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
-              <Volume2 class="h-6 w-6" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-base font-semibold">{props.filename}</p>
-              <p class="mt-1 text-xs text-muted-foreground">
-                <T>Audio attachment</T>
-              </p>
-            </div>
-          </div>
-
-          <audio ref={audioRef} src={props.url} preload="metadata" />
-
-          <div class="mt-6 flex items-center gap-3">
-            <Button
-              size="icon"
-              variant="outline"
-              class="h-11 w-11 shrink-0 rounded-full"
-              onClick={() => {
-                void handlePlayPause()
-              }}
-              aria-label={
-                isPlaying() ? t(msg("Pause audio")) : t(msg("Play audio"))
-              }
-            >
-              <Show when={isPlaying()} fallback={<Play class="h-5 w-5" />}>
-                <Pause class="h-5 w-5" />
-              </Show>
-            </Button>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="w-10 text-right text-xs tabular-nums text-muted-foreground">
-                  {formatMediaTime(currentTime())}
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={progressPercent()}
-                  onInput={handleSeek}
-                  disabled={duration() <= 0}
-                  class="h-2 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary disabled:cursor-not-allowed disabled:opacity-60"
-                  style={{
-                    background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`,
-                  }}
-                  aria-label={t(msg("Audio progress"))}
-                />
-                <span class="w-10 text-xs tabular-nums text-muted-foreground">
-                  {formatMediaTime(duration())}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <Show when={hasPlaybackError()}>
-            <p class="mt-3 text-xs text-destructive">
-              <T>
-                This audio file could not be played inline. Open it in a browser
-                tab to try the original file.
-              </T>
-            </p>
-          </Show>
-
-          <div class="mt-5 flex flex-wrap justify-end gap-2">
-            <Show when={props.onDownload}>
-              {(onDownload) => (
-                <Button variant="outline" onClick={() => onDownload()()}>
-                  <Download class="h-4 w-4" />
-                  <T>Download</T>
-                </Button>
-              )}
-            </Show>
-            <Button
-              variant="outline"
-              onClick={() =>
-                window.open(props.openURL, "_blank", "noopener,noreferrer")
-              }
-            >
-              <ExternalLink class="h-4 w-4" />
-              <T>Open file</T>
-            </Button>
-          </div>
-        </section>
-      </div>
-    </div>
-  )
-}
-
 const sourceEditorTheme = EditorView.theme({
   "&": {
     backgroundColor: "hsl(var(--background))",
@@ -12331,9 +12134,6 @@ export const ArtifactBody: Component<{
     props.artifact.title ||
     props.artifact.path ||
     "Artifact"
-  const audioURL = () => getAttachmentPreviewURL(props.attachment) || openURL()
-  const audioOpenURL = () =>
-    getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)

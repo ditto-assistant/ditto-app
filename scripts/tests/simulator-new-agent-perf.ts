@@ -15,7 +15,7 @@
  *   4. A 500 failure on creation rolls back the optimistic row, restores the
  *      previous chat, shows an error notice, and leaves zero phantom agents.
  */
-import { spawn, type ChildProcess } from "node:child_process"
+import { type ChildProcess, spawn } from "node:child_process"
 import { existsSync, readFileSync, unlinkSync } from "node:fs"
 import { chromium, type Page } from "playwright"
 

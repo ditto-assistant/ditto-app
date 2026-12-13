@@ -50,7 +50,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
   }
 
   // Make scores a getter for reactivity
-  const scores = () => dimensions().map(([_, dim]) => dim.score)
+  const scores = () => dimensions().map(([, dim]) => dim.score)
 
   return (
     <div class="flex flex-col items-center gap-2">

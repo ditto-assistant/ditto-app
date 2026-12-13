@@ -946,8 +946,9 @@ describe("mock chat sidebar handler", () => {
 
   it("bulk marks provider and all unread chats read via POST /chat-sidebar/read-all", () => {
     const countsBefore = handleMockChatSidebar(`${base}/counts`)
+    if (!countsBefore) throw new Error("Missing countsBefore response")
     const providersBefore = (
-      countsBefore?.body as {
+      countsBefore.body as {
         providers: Array<{ provider: string; unread?: number }>
       }
     ).providers
@@ -964,13 +965,16 @@ describe("mock chat sidebar handler", () => {
       }),
     })
     expect(markedProvider?.status).toBe(200)
+    if (!markedProvider) throw new Error("Missing markedProvider response")
     expect(
-      (markedProvider?.body as { markedChats: number }).markedChats
+      (markedProvider.body as { markedChats: number }).markedChats
     ).toBeGreaterThan(0)
 
     const countsAfterProvider = handleMockChatSidebar(`${base}/counts`)
+    if (!countsAfterProvider)
+      throw new Error("Missing countsAfterProvider response")
     const updatedProvider = (
-      countsAfterProvider?.body as {
+      countsAfterProvider.body as {
         providers: Array<{ provider: string; unread?: number }>
       }
     ).providers.find((entry) => entry.provider === unreadConnector!.provider)
@@ -982,9 +986,8 @@ describe("mock chat sidebar handler", () => {
     })
     expect(markedAll?.status).toBe(200)
     const countsAfterAll = handleMockChatSidebar(`${base}/counts`)
-    expect((countsAfterAll?.body as { unreadTotal: number }).unreadTotal).toBe(
-      0
-    )
+    if (!countsAfterAll) throw new Error("Missing countsAfterAll response")
+    expect((countsAfterAll.body as { unreadTotal: number }).unreadTotal).toBe(0)
   })
 
   it("filters sidebar list by status=archived without leaking active chats", () => {

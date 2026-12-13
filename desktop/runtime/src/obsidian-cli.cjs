@@ -535,7 +535,7 @@ function formatYamlFrontmatterValue(raw) {
     value === "" ||
     value.trim() !== value ||
     /[:#"']/.test(value) ||
-    /^[-?:,\[\]{}#&*!|>%@`~]/.test(value) ||
+    /^[-?:,[\]{}#&*!|>%@`~]/.test(value) ||
     /^(true|false|yes|no|on|off|null|y|n|\.nan|\.inf|-\.inf|\+\.inf)$/i.test(value)
   ) {
     return JSON.stringify(value)

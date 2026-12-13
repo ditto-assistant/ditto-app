@@ -8,8 +8,8 @@ import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
   rightPaneTab,
-  rightSidebarFullscreen,
   rightSidebarDirectPreview,
+  rightSidebarFullscreen,
   setRightPaneTab,
   setRightSidebarDirectPreview,
   setRightSidebarFullscreen,

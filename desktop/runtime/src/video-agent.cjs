@@ -75,11 +75,6 @@ const STOP_CODES = new Set(["local_stopped", "video_studio_disabled", "video_ses
 const str = (description, extra = {}) => ({ type: "string", description, ...extra });
 const SLUG_P = str("Video project slug.");
 const SIM_P = str("Simulator id from sim_start.");
-const LOCATOR = {
-  type: "object",
-  description:
-    'Element to act on, from sim_snapshot: {"role","name"} (add "exact": true for an exact name), {"label"} for a form field, or {"text"}.',
-};
 const STEP = {
   type: "object",
   description:

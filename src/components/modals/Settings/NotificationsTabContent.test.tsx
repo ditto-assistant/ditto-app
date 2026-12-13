@@ -6,8 +6,8 @@ import { NotificationPreferencesSchema } from "@/api/notifications"
 import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
 import {
-  NOTIFICATION_KINDS,
   normalizeNotificationPreferences,
+  NOTIFICATION_KINDS,
   resolveNotificationPreference,
 } from "@/hooks/useNotificationInbox"
 

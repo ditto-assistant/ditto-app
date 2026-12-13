@@ -1,7 +1,7 @@
 import { z } from "zod"
 import {
-  TranscriptionResponseSchema,
   type TranscriptionResponse,
+  TranscriptionResponseSchema,
 } from "@/api/transcription"
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"

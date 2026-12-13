@@ -16,9 +16,9 @@ import {
   PEER_TALK_POLL_CAP_MS,
   peerMessageBytes,
   peerTalkFailure,
-  peerUsername,
   type PeerTalkFailure,
   type PeerTalkMessage,
+  peerUsername,
 } from "@/api/peerTalk"
 import ChatScroller from "@/components/chat/ChatScroller"
 import ChatMessage from "@/components/chat-message/ChatMessage"

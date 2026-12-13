@@ -5,10 +5,10 @@ import { notify } from "./notify"
 import { toastNotificationId } from "./toast"
 import {
   getNotification,
+  notificationList,
+  notificationPeek,
   resetNotificationsForTest,
   setNotificationScope,
-  notificationPeek,
-  notificationList,
   unreadNotificationCount,
 } from "@/components/notifications/notificationList"
 
@@ -45,6 +45,7 @@ describe("notify", () => {
     notify({ id: "job-7", surface: "notification", title: "Running" })
     notify({
       id: "job-7",
+      surface: "notification",
       severity: "critical",
       title: "Failed",
       body: "Try again",

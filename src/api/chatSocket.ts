@@ -47,10 +47,7 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
-import {
-  desktopMusicLease,
-  withDesktopMusicMetadata,
-} from "@/desktop/desktopMusicTools"
+import { withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
 import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
 import { withXLocalChatAccountsMetadata } from "@/desktop/xLocalChatAccounts"
 

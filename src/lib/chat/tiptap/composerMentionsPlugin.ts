@@ -64,7 +64,7 @@ export const ComposerMentionsDecorationExtension = Extension.create({
       new Plugin({
         key: composerMentionsKey,
         state: {
-          init: (_, state) => ({
+          init: () => ({
             mentions: [] as readonly ComposerContextMention[],
             decorations: DecorationSet.empty,
           }),

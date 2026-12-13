@@ -1587,27 +1587,37 @@ describe("InstagramWriteService", () => {
 
     // Both Memory and File ledgers never evict unresolved uncertain entries.
     const memLedger = new MemoryInstagramWriteProposalLedger()
-    const fileLedger = new FileInstagramWriteProposalLedger(
-      join(dir, "evict-ledger.json")
-    )
     const uncertainKey = "ig:deadbeefdeadbeefdeadbeefdeadbeef"
-    for (const ledger of [memLedger, fileLedger]) {
-      ledger.record({
-        proposalId: "ig-uncertain-sticky",
-        idempotencyKey: uncertainKey,
-        outcome: "uncertain",
-        executedAt: "2026-12-13T16:00:00.000Z",
-        receipt: { action: "create_post" },
-      })
-      for (let i = 0; i < 510; i += 1) {
-        ledger.record({
+    const evictionPath = join(dir, "evict-ledger.json")
+    const evictionEntries = Array.from(
+      { length: 510 },
+      (_, i) =>
+        ({
           proposalId: `ig-confirmed-${i}`,
           idempotencyKey: `ig:${i.toString(16).padStart(32, "0")}`,
           outcome: "confirmed",
           executedAt: "2026-12-13T16:01:00.000Z",
           receipt: { action: "create_post", postId: `p${i}` },
-        })
-      }
+        }) as const
+    )
+    // Seed the file at capacity, then exercise the real eviction path.
+    const evictionSeed = [
+      {
+        proposalId: "ig-uncertain-sticky",
+        idempotencyKey: uncertainKey,
+        outcome: "uncertain",
+        executedAt: "2026-12-13T16:00:00.000Z",
+        receipt: { action: "create_post" },
+      } as const,
+      ...evictionEntries.slice(0, 499),
+    ]
+    for (const entry of evictionSeed) memLedger.record(entry)
+    writeFileSync(evictionPath, JSON.stringify(evictionSeed))
+    const fileLedger = new FileInstagramWriteProposalLedger(evictionPath)
+    for (const ledger of [memLedger, fileLedger]) {
+      expect(ledger.get(evictionSeed[499]!.proposalId)).toBeDefined()
+      for (const entry of evictionEntries.slice(499)) ledger.record(entry)
+      expect(ledger.get(evictionEntries[0]!.proposalId)).toBeFalsy()
       expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
         proposalId: "ig-uncertain-sticky",
         outcome: "uncertain",
@@ -1616,19 +1626,26 @@ describe("InstagramWriteService", () => {
 
     // Recording a confirmed entry when the ledger is full of uncertain entries retains the new entry.
     const fullUncertainMem = new MemoryInstagramWriteProposalLedger()
-    const fullUncertainFile = new FileInstagramWriteProposalLedger(
-      join(dir, "full-uncertain-ig-ledger.json")
-    )
-    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
-      for (let i = 0; i < 500; i += 1) {
-        ledger.record({
+    const uncertainPath = join(dir, "full-uncertain-ig-ledger.json")
+    const uncertainEntries = Array.from(
+      { length: 500 },
+      (_, i) =>
+        ({
           proposalId: `ig-uncertain-fill-${i}`,
           idempotencyKey: `ig:${(10000 + i).toString(16).padStart(32, "0")}`,
           outcome: "uncertain",
           executedAt: "2026-12-13T16:00:00.000Z",
           receipt: { action: "create_post" },
-        })
-      }
+        }) as const
+    )
+    // Seed the file at capacity, then exercise the real eviction path.
+    for (const entry of uncertainEntries) fullUncertainMem.record(entry)
+    writeFileSync(uncertainPath, JSON.stringify(uncertainEntries))
+    const fullUncertainFile = new FileInstagramWriteProposalLedger(
+      uncertainPath
+    )
+    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
+      expect(ledger.get(uncertainEntries[499]!.proposalId)).toBeDefined()
       const confirmedKey = "ig:cafebabecafebabecafebabecafebabe"
       ledger.record({
         proposalId: "ig-confirmed-after-full-uncertain",

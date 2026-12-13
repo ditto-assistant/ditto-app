@@ -17,12 +17,12 @@ import {
   BROWSER_LAUNCHER_BUNDLE_ID,
   BROWSER_LAUNCHER_EXECUTABLE,
   BROWSER_LAUNCHER_OPEN_URL,
+  type BrowserLauncherRuntimeLike,
   createBrowserLauncherCoordinator,
   createBrowserLauncherInstaller,
   extractDittoBrowserLaunchUrlFromArgv,
   openOrFocusLocalBrowser,
   parseDittoBrowserLaunchUrl,
-  type BrowserLauncherRuntimeLike,
 } from "./browserLauncher"
 
 const tempDirs: string[] = []

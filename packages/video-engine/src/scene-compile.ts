@@ -152,7 +152,7 @@ function ms(v: unknown, at: string, max = 120_000): number {
   return Math.round(v)
 }
 
-function target(v: unknown, at: string): string {
+function targetExpression(v: unknown, at: string): string {
   if (typeof v !== "object" || v === null || Array.isArray(v)) {
     throw new StepError(`${at} must be a target object`)
   }
@@ -214,10 +214,19 @@ function target(v: unknown, at: string): string {
 
 /** Validates steps and returns the scene body, one statement per line. */
 export function compileSteps(steps: unknown): string[] {
+  return compileScene(steps).body
+}
+
+function compileScene(steps: unknown) {
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > MAX_STEPS) {
     throw new StepError(`steps must be an array of 1 to ${MAX_STEPS} steps`)
   }
-  return steps.flatMap((raw, i) => {
+  const bindings = new Set<string>()
+  const target = (value: unknown, at: string) => {
+    bindings.add("page")
+    return targetExpression(value, at)
+  }
+  const body = steps.flatMap((raw, i) => {
     const at = `steps[${i}]`
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       throw new StepError(`${at} must be an object`)
@@ -233,6 +242,7 @@ export function compileSteps(steps: unknown): string[] {
         throw new StepError(`${at}.${k} is not allowed with ${action}`)
       }
     }
+    bindings.add(action === "scroll" ? "lib" : "s")
     switch (action) {
       case "click": {
         const args = [target(s.click, `${at}.click`)]
@@ -318,14 +328,18 @@ export function compileSteps(steps: unknown): string[] {
       }
     }
   })
+  return { body, bindings }
 }
 
 export function sceneModule(name: string, steps: unknown): string {
-  const body = compileSteps(steps)
+  const { body, bindings } = compileScene(steps)
+  const params = ["s", "page", "lib"]
+    .filter((key) => bindings.has(key))
+    .join(", ")
   return `${GENERATED} from ${lit(name)}'s steps; edit the steps, not this file.
 export const steps = ${JSON.stringify(steps, null, 2)}
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ ${params} }: { s: any; page: any; lib: any }) {
 ${body.map((l) => `  ${l}`).join("\n")}
 }
 `

@@ -39,7 +39,6 @@ import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { useAuth } from "@/hooks/useAuth"
-import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { isDesktopApp } from "@/lib/platform"
 import ConsentGate, {
   LinkedAPIConsentGate,

@@ -1,4 +1,4 @@
-import { OctagonX, Plus, Play, Shield, ShieldOff, Trash2 } from "lucide-solid"
+import { OctagonX, Play, Plus, Shield, ShieldOff, Trash2 } from "lucide-solid"
 import { createSignal, For, onSettled, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import {

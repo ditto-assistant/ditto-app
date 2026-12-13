@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -1198,27 +1198,37 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     // Both Memory and File X ledgers preserve uncertain entries past the eviction cap.
     const dir = makeTempDir()
     const memLedger = new MemoryXWriteProposalLedger()
-    const fileLedger = new FileXWriteProposalLedger(
-      join(dir, "x-evict-ledger.json")
-    )
     const uncertainKey = "x:deadbeefdeadbeefdeadbeefdeadbeef"
-    for (const ledger of [memLedger, fileLedger]) {
-      ledger.record({
-        proposalId: "x-uncertain-sticky",
-        idempotencyKey: uncertainKey,
-        outcome: "uncertain",
-        executedAt: "2026-12-13T16:00:00.000Z",
-        receipt: { action: "reply_post", targetPostId: "189900112233" },
-      })
-      for (let i = 0; i < 510; i += 1) {
-        ledger.record({
+    const evictionPath = join(dir, "x-evict-ledger.json")
+    const evictionEntries = Array.from(
+      { length: 510 },
+      (_, i) =>
+        ({
           proposalId: `x-confirmed-${i}`,
           idempotencyKey: `x:${i.toString(16).padStart(32, "0")}`,
           outcome: "confirmed",
           executedAt: "2026-12-13T16:01:00.000Z",
           receipt: { action: "reply_post", postId: `${1000 + i}` },
-        })
-      }
+        }) as const
+    )
+    // Seed the file at capacity, then exercise the real eviction path.
+    const evictionSeed = [
+      {
+        proposalId: "x-uncertain-sticky",
+        idempotencyKey: uncertainKey,
+        outcome: "uncertain",
+        executedAt: "2026-12-13T16:00:00.000Z",
+        receipt: { action: "reply_post", targetPostId: "189900112233" },
+      } as const,
+      ...evictionEntries.slice(0, 499),
+    ]
+    for (const entry of evictionSeed) memLedger.record(entry)
+    writeFileSync(evictionPath, JSON.stringify(evictionSeed))
+    const fileLedger = new FileXWriteProposalLedger(evictionPath)
+    for (const ledger of [memLedger, fileLedger]) {
+      expect(ledger.get(evictionSeed[499]!.proposalId)).toBeDefined()
+      for (const entry of evictionEntries.slice(499)) ledger.record(entry)
+      expect(ledger.get(evictionEntries[0]!.proposalId)).toBeFalsy()
       expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
         proposalId: "x-uncertain-sticky",
         outcome: "uncertain",
@@ -1227,19 +1237,24 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
 
     // Recording a confirmed entry when the ledger is full of uncertain entries retains the new entry.
     const fullUncertainMem = new MemoryXWriteProposalLedger()
-    const fullUncertainFile = new FileXWriteProposalLedger(
-      join(dir, "x-full-uncertain-ledger.json")
-    )
-    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
-      for (let i = 0; i < 500; i += 1) {
-        ledger.record({
+    const uncertainPath = join(dir, "x-full-uncertain-ledger.json")
+    const uncertainEntries = Array.from(
+      { length: 500 },
+      (_, i) =>
+        ({
           proposalId: `x-uncertain-fill-${i}`,
           idempotencyKey: `x:${(10000 + i).toString(16).padStart(32, "0")}`,
           outcome: "uncertain",
           executedAt: "2026-12-13T16:00:00.000Z",
           receipt: { action: "reply_post", targetPostId: "189900112233" },
-        })
-      }
+        }) as const
+    )
+    // Seed the file at capacity, then exercise the real eviction path.
+    for (const entry of uncertainEntries) fullUncertainMem.record(entry)
+    writeFileSync(uncertainPath, JSON.stringify(uncertainEntries))
+    const fullUncertainFile = new FileXWriteProposalLedger(uncertainPath)
+    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
+      expect(ledger.get(uncertainEntries[499]!.proposalId)).toBeDefined()
       const confirmedKey = "x:cafebabecafebabecafebabecafebabe"
       ledger.record({
         proposalId: "x-confirmed-after-full-uncertain",

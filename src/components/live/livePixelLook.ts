@@ -4,8 +4,8 @@ import { activeBotFor } from "@/components/shell/activeBot"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import {
   PIXEL_PALETTES,
-  pixelLookFor,
   type PixelColor,
+  pixelLookFor,
   type PixelShape,
   storedPixelLook,
 } from "@/components/shell/PixelAvatar"

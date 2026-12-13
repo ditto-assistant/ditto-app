@@ -16,7 +16,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s, page }: { s: any; page: any; lib: any }) {
   await s.hold(600)
   await s.click(page.getByTestId("chat-composer-textarea").first())
   await s.type("Remember: the Lisbon trip is in May.", 30, 60)
