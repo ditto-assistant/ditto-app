@@ -16,7 +16,7 @@
  */
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { join } from "node:path"
 import { chromium, type Browser, type Page } from "playwright"
@@ -27,7 +27,7 @@ const FROZEN = new Date("2026-03-10T14:30:00Z").getTime()
 const SETTLE_MS = 1500
 const STABLE_MS = 750
 const MAX_SAMPLES = 14
-const READY_TIMEOUT_MS = 60_000
+const READY_TIMEOUT_MS = 120_000
 
 interface SimulatorConfig {
   serve: string
@@ -254,12 +254,16 @@ async function main(): Promise<number> {
   const scenarios = cfg.scenarios?.length ? cfg.scenarios : ["default"]
   let base = process.env.SIM_URL?.replace(/\/$/, "") ?? ""
   let server: ReturnType<typeof spawn> | undefined
+  let serveLogPath = ""
   if (!base) {
     const port = await freePort()
+    mkdirSync(join(root, ".tmp"), { recursive: true })
+    serveLogPath = join(root, ".tmp", `determinism-serve-${process.pid}.log`)
+    const serveLog = openSync(serveLogPath, "w")
     server = spawn(
       "bash",
       ["-c", cfg.serve.replaceAll("{port}", String(port))],
-      { cwd: root, stdio: "ignore", detached: true }
+      { cwd: root, stdio: ["ignore", serveLog, serveLog], detached: true }
     )
     base = `http://127.0.0.1:${port}`
   }
@@ -269,7 +273,21 @@ async function main(): Promise<number> {
     // Containers ship a small /dev/shm, which crashes Chromium tabs. Launched
     // inside the try so a failed launch still stops the server below.
     browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] })
-    await waitReady(base + (cfg.ready ?? "/"))
+    try {
+      await waitReady(base + (cfg.ready ?? "/"))
+    } catch (err) {
+      // Say why the simulator never came up (a missing binary, a crash).
+      if (serveLogPath) {
+        const tail = readFileSync(serveLogPath, "utf8")
+          .split("\n")
+          .slice(-20)
+          .join("\n")
+        console.error(
+          `determinism: the [simulator] serve command printed:\n${tail}`
+        )
+      }
+      throw err
+    }
     for (const scenario of scenarios) {
       const url = `${base}/?scenario=${encodeURIComponent(scenario)}`
       const first = await renderOnce(browser, url, viewport)

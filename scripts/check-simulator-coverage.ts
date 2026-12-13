@@ -61,9 +61,16 @@ const output = join(tmp, "probe.json")
 writeFileSync(input, JSON.stringify(extract.endpoints, null, 2))
 writeFileSync(output, "[]")
 
+// The TypeScript program behind extract is no longer needed: free it before
+// the probe starts its own Vite + jsdom process, so the two do not peak
+// together (the runner's container counts its in-memory filesystem too).
+Bun.gc(true)
+
+// bun itself rather than bunx: runners can lack a bunx binary on PATH.
 const probe = spawnSync(
-  "bunx",
+  process.execPath,
   [
+    "x",
     "vitest",
     "run",
     "--config",
