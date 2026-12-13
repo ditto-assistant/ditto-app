@@ -1910,7 +1910,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
     return answer.key
   })
-  const answerItems = createMemo(() => {
+  const answerItems = createMemo<DisplayItem[]>((previous) => {
     if (!props.compactAssistant) return displayItems()
     const items = displayItems().filter(
       (item) =>
@@ -1935,13 +1935,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       const fallback =
         cards.find(
           (card) =>
+            card?.kind === "personal_pr_panel" &&
+            card.focus.view === "diff" &&
+            card.focus.path
+        ) ??
+        cards.find(
+          (card) =>
             card?.kind === "personal_pr_panel" && card.focus.view === "diff"
-        ) ?? cards.find((card) => card?.kind === "personal_pr_panel")
-      const unique = panels.filter((item, index) => {
-        if (item.type !== "part") return true
+        ) ??
+        cards.find((card) => card?.kind === "personal_pr_panel")
+      const unique: DisplayItem[] = []
+      panels.forEach((item, index) => {
         const card = cards[index]
-        if (!card || card.kind !== "personal_pr_panel") return true
-        if (card.automatic && (explicit || card !== fallback)) return false
+        if (!card || card.kind !== "personal_pr_panel") {
+          unique.push(item)
+          return
+        }
+        if (card.automatic && (explicit || card !== fallback)) return
+        if (card.automatic && card.defer && props.isMessageStreaming) return
         // Explicit checks and the matching checks read differ in optional
         // metadata. Deduplicate by the actual revision and navigation target.
         const f = card.focus
@@ -1957,9 +1968,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           f.side ?? "head",
           f.offset ?? 0,
         ])
-        if (seen.has(key)) return false
+        if (seen.has(key)) return
         seen.add(key)
-        return true
+        // Streaming and persisted results have different tool ordinals
+        // and payloads. Preserve only the verified navigation instruction
+        // under a semantic key so the mounted read and user focus survive.
+        const panelKey = "pr-panel:" + key
+        const existing = previous?.find((part) => part.key === panelKey)
+        if (existing) unique.push(existing)
+        else if (item.type === "part")
+          unique.push({
+            ...item,
+            key: panelKey,
+            part: {
+              ...item.part,
+              toolCallResponse: {
+                ...item.part.toolCallResponse!,
+                output: JSON.stringify(card),
+              },
+            },
+          })
       })
       const moved = new Set(panels)
       return [...items.filter((item) => !moved.has(item)), ...unique]

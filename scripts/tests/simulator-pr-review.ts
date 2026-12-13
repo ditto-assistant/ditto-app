@@ -14,6 +14,12 @@ try {
       isMobile: true,
       hasTouch: true,
     })
+    const renderFailures: string[] = []
+    page.on("console", (msg) => {
+      if (/\[ChatFeedErrorBoundary\]|Stale read from/.test(msg.text()))
+        renderFailures.push(msg.text())
+    })
+    page.on("pageerror", (error) => renderFailures.push(error.message))
     const rows = page.locator(".personal-prs-row")
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true })
@@ -52,6 +58,16 @@ try {
     await page.goBack()
     await rows.first().waitFor()
     await button("Show bots").waitFor()
+    // Exercise hydrated messages, day markers and an inline card, not
+    // just empty threads. A silent boundary retry is a regression too.
+    for (let pass = 0; pass < 3; pass++) {
+      await rows.filter({ hasText: "Clear the active reminder" }).click()
+      await page.getByText(/selected time zone is passed/).waitFor()
+      await page.locator(".pr-code").first().waitFor()
+      assert.equal(await page.locator(".pr-code").count(), 1)
+      await button("Back to Code").click()
+      await rows.first().waitFor()
+    }
     const times: number[] = []
     for (let i = 0; i < 10; i++) {
       await rows.nth(i).click()
@@ -68,6 +84,7 @@ try {
     console.log(
       JSON.stringify({ width, times, medianMs: (sorted[4]! + sorted[5]!) / 2 })
     )
+    assert.deepEqual(renderFailures, [])
     await page.close()
   }
 } finally {

@@ -4022,16 +4022,12 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       foldedThreads: props.foldedThreads,
     })
   )
-  const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
     projectFeedInferenceTurns(
       timeline().flatMap((entry) =>
         entry.kind === "memory" ? [entry.message] : []
       )
     )
-  )
-  const timelineByKey = createMemo(
-    () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
   // DITTO-2489: runs of agent traffic collapse into one row. The latest turn
   // and a live one never join a run: the scroll controller needs them on screen
@@ -4064,7 +4060,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   createEffect(
     () => {
       const key = auditOpenKey()
-      return key !== null && !timelineByKey().has(key)
+      return key !== null && !timeline().some((entry) => entry.key === key)
     },
     (gone) => {
       if (gone) setAuditOpenKey(null)
@@ -4083,8 +4079,13 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   }
 
   return (
-    <For each={timelineKeys()}>
-      {(entryKey) => {
+    // The row and its value must have the same lifetime. A separately
+    // recomputed key -> entry map could lose the day or message during
+    // hydration while its old row was still reading a narrowed Show value.
+    // Solid updates the keyed accessor in place for surviving turn IDs.
+    <For each={timeline()} keyed={(row) => row.key}>
+      {(entry) => {
+        const entryKey = untrack(entry).key
         const groupPosition = () => activityGroups().get(entryKey)
         const groupHeader = () => {
           const position = groupPosition()
@@ -4099,7 +4100,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             auditOpenKey()
           )
         }
-        const entry = () => timelineByKey().get(entryKey)
         const memory = () => {
           const current = entry()
           return current?.kind === "memory" ? current.message : undefined
@@ -4130,8 +4130,8 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                 />
               )}
             </Show>
-            <Show when={dayStart()}>
-              {(at) => <ChatDayDivider at={at()} />}
+            <Show keyed when={dayStart()}>
+              {(at) => <ChatDayDivider at={at} />}
             </Show>
             <Show when={conversationStart()}>
               {(start) => (
