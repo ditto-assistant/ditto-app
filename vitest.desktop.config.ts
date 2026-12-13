@@ -9,6 +9,7 @@ export default defineConfig({
       "desktop/identity/**/*.test.ts",
       "desktop/transport/**/*.test.ts",
     ],
-    maxWorkers: 2,
+    // Avoid competing filesystem fixtures on Windows runners.
+    maxWorkers: process.platform === "win32" ? 1 : 2,
   },
 })
