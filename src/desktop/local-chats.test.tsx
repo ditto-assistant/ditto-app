@@ -101,6 +101,7 @@ const {
 vi.hoisted(() => {
   ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
     platform: "electron",
+    openExternal: vi.fn().mockResolvedValue({ ok: true }),
     channels: {
       channelStatus,
       channelConversations,
@@ -1297,6 +1298,36 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(surface.getByRole("button", { name: "Accounts (2)" })).toBeTruthy()
     })
+  })
+
+  it("offers separate web access only after pairing fails and only opens it on request", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const open = window.dittoDesktop!.openExternal
+    vi.mocked(open).mockClear()
+    const web = { name: "Open Google Messages for web" }
+    expect(surface.queryByRole("button", web)).toBeNull()
+    channelLogin.mockRejectedValueOnce(
+      new Error(
+        "Google requires an extra security check before it can show your phone."
+      )
+    )
+    await fireEvent.click(
+      await surface.findByRole("button", { name: "Sign in with Google" })
+    )
+    const button = await surface.findByRole("button", web)
+    expect(surface.getByText(/extra security check/)).toBeTruthy()
+    expect(surface.getByText(/won’t connect Ditto/)).toBeTruthy()
+    expect(open).not.toHaveBeenCalled()
+    await fireEvent.click(button)
+    expect(open).toHaveBeenCalledWith("https://messages.google.com/web/")
+    expect(channelLogin).toHaveBeenCalledTimes(1)
   })
 
   it("offers Google account pairing and returns to it after cancellation", async () => {

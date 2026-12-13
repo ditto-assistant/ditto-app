@@ -3128,6 +3128,17 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
   })
+  const openGoogleMessagesWeb = async () => {
+    try {
+      const result = await window.dittoDesktop?.openExternal(
+        "https://messages.google.com/web/"
+      )
+      if (result?.ok) return
+    } catch {
+      // Do not display browser errors that might contain private details.
+    }
+    toast.error("Open messages.google.com/web in your browser.")
+  }
   const connect = async (addAccount = false) => {
     const provider = service(),
       generation = ++loginGeneration
@@ -4086,22 +4097,39 @@ function LocalChatSurfaceInner(props: {
               when={state()?.status?.connected}
               fallback={
                 <>
-                  <p>
-                    {service() === "imessage"
-                      ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                      : state()?.status?.configured === false &&
-                          !state()?.status?.permissionDenied
-                        ? "This build needs the local chat component configured before sign-in is available."
-                        : service() === "slack"
-                          ? state()?.status?.permissionDenied
-                            ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-                            : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
-                          : service() === "discord"
-                            ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
-                            : service() === "googlemessages"
-                              ? "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
-                              : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
-                  </p>
+                  <Show
+                    when={service() === "googlemessages" && error() && !busy()}
+                    fallback={
+                      <p>
+                        {service() === "imessage"
+                          ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
+                          : state()?.status?.configured === false &&
+                              !state()?.status?.permissionDenied
+                            ? "This build needs the local chat component configured before sign-in is available."
+                            : service() === "slack"
+                              ? state()?.status?.permissionDenied
+                                ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+                                : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
+                              : service() === "discord"
+                                ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                                : service() === "googlemessages"
+                                  ? "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
+                                  : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                      </p>
+                    }
+                  >
+                    <p>
+                      Use Messages in your browser while Ditto is disconnected.
+                      Pairing there won’t connect Ditto.
+                    </p>
+                    <button
+                      type="button"
+                      class="ditto-local-primary-action"
+                      onClick={() => void openGoogleMessagesWeb()}
+                    >
+                      Open Google Messages for web
+                    </button>
+                  </Show>
                   <Show
                     when={
                       (service() === "discord" ||

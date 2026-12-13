@@ -457,6 +457,13 @@ const server = http.createServer((req, res) => {
   req.on("end", () => {
     const parsed = JSON.parse(body || "{}");
     if (req.url === "/v1/connect") {
+      for (const error of ["Google Messages requires additional verification", "Google Messages denied device lookup"]) {
+        process.stdout.write(JSON.stringify({
+          service: "google-messages-bridge",
+          message: "failed to start Google Messages pairing",
+          error,
+        }) + "\\n");
+      }
       for (const stage of ["fetch Messages configuration", "start Google-account pairing: failed to prepare gaia pairing", "start Google-account pairing: failed to prepare gaia pairing: HTTP 401", "start Google-account pairing: failed to prepare gaia pairing: HTTP 403", "start Google-account pairing: failed to prepare gaia pairing: unexpected http 429", "start Google-account pairing: failed to prepare gaia pairing: HTTP 503", "start Google-account pairing: failed to prepare gaia pairing: Post private", "start Google-account pairing: failed to prepare gaia pairing: context deadline exceeded", "start Google-account pairing: client init timed out", "start Google-account pairing: error processing server init", "start Google-account pairing"]) {
         process.stdout.write(JSON.stringify({
           service: "google-messages-bridge",
@@ -540,6 +547,10 @@ process.on("SIGTERM", () => {
       )
       await logged.promise
       expect(logError.mock.calls).toEqual([
+        [
+          "Google Messages pairing failed during device lookup (403, verification required, code 49)",
+        ],
+        ["Google Messages pairing failed during device lookup (forbidden 403)"],
         ["Google Messages pairing failed during configuration"],
         ["Google Messages pairing failed during device lookup (unknown error)"],
         [
@@ -649,6 +660,11 @@ process.on("SIGTERM", () => {
 
 describe("Google Messages phone pairing errors", () => {
   it.each([
+    [
+      "Google Messages requires additional verification",
+      "extra security check",
+    ],
+    ["Google Messages denied device lookup", "device list"],
     [
       "could not start pairing; check Google Messages on the Android phone and try again",
       "internet connection",

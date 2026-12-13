@@ -874,7 +874,19 @@ export class GoogleMessagesSidecarManager {
               typeof event.error !== "string"
             )
               continue
-            if (event.error.startsWith("fetch Messages configuration:")) {
+            if (
+              event.error === "Google Messages requires additional verification"
+            ) {
+              this.logError(
+                "Google Messages pairing failed during device lookup (403, verification required, code 49)"
+              )
+            } else if (event.error === "Google Messages denied device lookup") {
+              this.logError(
+                "Google Messages pairing failed during device lookup (forbidden 403)"
+              )
+            } else if (
+              event.error.startsWith("fetch Messages configuration:")
+            ) {
               this.logError(
                 "Google Messages pairing failed during configuration"
               )
