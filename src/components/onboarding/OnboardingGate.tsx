@@ -1,3 +1,4 @@
+import { observeAdConversion } from "@/lib/adConversion"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
 import { FLAG_CONVERSATIONAL_ONBOARDING } from "@/api/features"
@@ -59,6 +60,10 @@ export default function OnboardingGate() {
   const location = useLocation()
   const navigate = useNavigate()
   const { user } = useAuth()
+  createEffect(
+    () => user()?.uid ?? "",
+    (uid) => observeAdConversion(uid)
+  )
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
   const flagsAnswer = useFeaturesAnswer()
