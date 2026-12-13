@@ -35,6 +35,7 @@
     "check:notification-surfaces": "bun scripts/check-notification-surfaces.ts",
     "check:feed-scroll-writers": "bun scripts/check-feed-scroll-writers.ts",
     "check:simulator-coverage": "bun scripts/check-simulator-coverage.ts",
+    "test:simulator-gates": "bun test ./scripts/simulator-gates/gates.test.ts",
     "check": "oxlint && oxfmt --check",
     "check:fix": "oxlint --fix && oxfmt",
     "test": "vitest run",

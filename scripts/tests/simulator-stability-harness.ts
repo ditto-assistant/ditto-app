@@ -862,10 +862,12 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   const googleDialog = page.locator('[data-slot="dialog-content"]').filter({
     has: page.locator('[role="group"][aria-label="Toggle Gmail"]'),
   })
-  await googleDialog.getByText("maya@omniaura.ai", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
+  await googleDialog
+    .getByText("maya@northstar.example", { exact: true })
+    .waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
   if ((await googleDialog.getAttribute("role")) !== "dialog") {
     throw new Error("Google Workspace Manage surface is missing role=dialog")
   }
