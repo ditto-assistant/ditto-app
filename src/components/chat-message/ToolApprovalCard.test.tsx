@@ -1111,7 +1111,7 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
   })
 
-  it("Always allow approves with always and says so", async () => {
+  it("Always approve approves with always and says so", async () => {
     api.approve.mockResolvedValue({
       ok: highLevelRow("applied"),
       err: undefined,
@@ -1120,9 +1120,15 @@ describe("ToolApprovalCard for an operation-running tool", () => {
       .mockResolvedValueOnce(highLevelRow("pending"))
       .mockResolvedValue(highLevelRow("applied"))
     renderCards(highLevel())
-    const always = await screen.findByRole("button", { name: /always allow/i })
+    const always = await screen.findByRole("button", {
+      name: /always approve/i,
+    })
     await waitFor(() => expect(always).toBeEnabled())
     fireEvent.click(always)
+    expect(api.approve).not.toHaveBeenCalled()
+    fireEvent.click(
+      await screen.findByRole("button", { name: /confirm always approve/i })
+    )
     await waitFor(() =>
       expect(
         screen.getByText("Always allowed. Ditto is picking it up from here.")
@@ -1131,10 +1137,10 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(api.approve).toHaveBeenCalledWith("approval-1", { always: true })
   })
 
-  it("offers no Always allow when the backend did not", async () => {
+  it("offers no Always approve when the backend did not", async () => {
     renderCards(highLevel({ alwaysAllowKey: null }))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
-    expect(screen.queryByRole("button", { name: /always allow/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 
   it("a held send reads as ready to send", async () => {

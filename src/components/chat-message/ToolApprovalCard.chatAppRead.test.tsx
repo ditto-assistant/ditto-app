@@ -123,7 +123,7 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
     clearHydratedChatCardStates()
   })
 
-  it("renders the exact prompt with Allow once, Always allow, and Reject buttons", async () => {
+  it("renders the exact prompt with Allow once, Always approve, and Reject buttons", async () => {
     renderCard()
     expect(
       await screen.findByText(
@@ -135,7 +135,7 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
       name: /^Allow once$/i,
     })
     const alwaysAllowBtn = await screen.findByRole("button", {
-      name: /^Always allow$/i,
+      name: /^Always approve$/i,
     })
     const rejectBtn = await screen.findByRole("button", {
       name: /Reject/i,
@@ -171,10 +171,14 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
     })
     renderCard()
     const alwaysAllowBtn = await screen.findByRole("button", {
-      name: /^Always allow$/i,
+      name: /^Always approve$/i,
     })
     await waitFor(() => expect(alwaysAllowBtn).not.toBeDisabled())
     fireEvent.click(alwaysAllowBtn)
+    expect(api.approve).not.toHaveBeenCalled()
+    fireEvent.click(
+      await screen.findByRole("button", { name: /confirm always approve/i })
+    )
 
     await waitFor(() =>
       expect(api.approve).toHaveBeenCalledWith("chat-read-approval-1", {
@@ -203,7 +207,9 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
     expect(
       screen.queryByText("Allow this space to read your WhatsApp messages?")
     ).toBeNull()
-    expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /^Always approve$/i })
+    ).toBeNull()
     expect(
       screen.getByRole("button", { name: /^Approve$/i })
     ).toBeInTheDocument()
@@ -226,11 +232,13 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
       screen.queryByText("Allow this space to read your WhatsApp messages?")
     ).toBeNull()
     expect(screen.queryByRole("button", { name: /^Allow once$/i })).toBeNull()
-    expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /^Always approve$/i })
+    ).toBeNull()
     expect(screen.queryByRole("button", { name: /Reject/i })).toBeNull()
   })
 
-  it("hides Always allow and shows the requester when the owner views a member-triggered card", async () => {
+  it("hides Always approve and shows the requester when the owner views a member-triggered card", async () => {
     api.get.mockResolvedValue(
       chatReadRow("pending", {
         calledByUid: "member-2",
@@ -253,7 +261,9 @@ describe("ToolApprovalCard (space chat-app read gate)", () => {
       name: /^Allow once$/i,
     })
     await waitFor(() => expect(allowOnceBtn).not.toBeDisabled())
-    expect(screen.queryByRole("button", { name: /^Always allow$/i })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /^Always approve$/i })
+    ).toBeNull()
     expect(screen.getByRole("button", { name: /Reject/i })).toBeInTheDocument()
   })
 
