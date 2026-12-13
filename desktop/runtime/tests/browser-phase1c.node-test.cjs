@@ -441,6 +441,10 @@ test("BrowserExtensionManager validates manifests and ElectronBrowserRuntime wir
       uploads: "ask",
       posting: "ask",
     });
+    const askSession = new EventEmitter();
+    askSession.getUserAgent = () => "Mozilla/5.0 Chrome/150.0.0.0 Electron/35.0.0";
+    askSession.setUserAgent = () => {};
+    askSession.webRequest = { onBeforeSendHeaders: () => {} };
     let resolveConfirm;
     const askRuntime = new ElectronBrowserRuntime({
       profileDir: path.join(tmpDir, "profile-ask"),
@@ -450,7 +454,11 @@ test("BrowserExtensionManager validates manifests and ElectronBrowserRuntime wir
         new Promise((resolve) => {
           resolveConfirm = resolve;
         }),
-      electronModules: fakeElectron,
+      electronModules: {
+        app: { getName: () => "Ditto" },
+        session: { fromPartition: () => askSession },
+        BrowserWindow: class {},
+      },
     });
     askRuntime.getSession();
     let paused = false;
@@ -469,10 +477,11 @@ test("BrowserExtensionManager validates manifests and ElectronBrowserRuntime wir
     askItem.cancel = () => {
       cancelled = true;
     };
-    fakeSession.emit("will-download", {}, askItem);
+    askSession.emit("will-download", {}, askItem);
     assert.equal(paused, true);
     assert.equal(resumed, false);
     assert.equal(cancelled, false);
+    await new Promise((r) => setImmediate(r));
     resolveConfirm(true);
     await new Promise((r) => setImmediate(r));
     assert.equal(resumed, true);
