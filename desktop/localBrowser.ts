@@ -198,6 +198,11 @@ interface RegisterLocalBrowserOptions {
     params?: { reason?: string; note?: string }
   ) => Promise<unknown>
   onLocalStop?: (reason: string) => Promise<unknown>
+  onActivity?: (activity: {
+    driving?: boolean
+    activeTabIndices?: number[]
+    taskLabel?: string
+  }) => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   openExternal?: (url: string) => Promise<void>
@@ -589,6 +594,7 @@ export function registerLocalBrowser(
           taskLabel?: string
         }) => {
           companion?.updateDriverActivity(activity)
+          options.onActivity?.(activity)
         },
         logError: options.logError,
       })
@@ -738,6 +744,7 @@ export function registerLocalBrowser(
 
   const handleDeviceRevoked = () => {
     revoking = true
+    options.onActivity?.({ driving: false })
     launcherCoordinator.clearPending()
     try {
       mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 })
@@ -2004,6 +2011,7 @@ export function registerLocalBrowser(
       } else if (runtime) {
         await runtime.stopAutomation(reason)
       }
+      options.onActivity?.({ driving: false })
       companion?.updateLocalPolicyState()
     },
     syncCompanionControlState: (state) => {

@@ -431,6 +431,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     check: () => ipcRenderer.invoke("desktop:update", "check"),
     download: () => ipcRenderer.invoke("desktop:update", "download"),
     install: () => ipcRenderer.invoke("desktop:update", "install"),
+    setAutoUpdateWhenIdle: (enabled: boolean) =>
+      ipcRenderer.invoke(
+        "desktop:update",
+        "set-auto-update-when-idle",
+        Boolean(enabled)
+      ),
     onState(callback: (state: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)

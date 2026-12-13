@@ -225,6 +225,8 @@ export interface DittoDesktopUpdateSnapshot {
   failed: "check" | "download" | null
   checkedAt: number | null
   seq: number
+  autoUpdateWhenIdle?: boolean
+  idleRestartBlockedReasons?: string[]
 }
 
 /**
@@ -239,6 +241,8 @@ export interface DittoDesktopUpdatesAPI {
   download(): Promise<unknown>
   /** Quit, install the staged release and reopen. */
   install(): Promise<unknown>
+  /** Opt in or out of idle-only automatic downloads and restarts. */
+  setAutoUpdateWhenIdle?(enabled: boolean): Promise<unknown>
   onState(callback: (state: unknown) => void): () => void
 }
 

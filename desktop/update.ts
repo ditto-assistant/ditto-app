@@ -8,8 +8,21 @@ import {
 } from "electron"
 import type { WebContents } from "electron"
 import type { MacUpdater, NsisUpdater } from "electron-updater"
-import { join } from "node:path"
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs"
+import { dirname, join } from "node:path"
 import { BUNDLED_APP_ORIGIN } from "./bundledRenderer"
+import {
+  DEFAULT_AUTO_UPDATE_QUIET_MS,
+  DEFAULT_AUTO_UPDATE_SYSTEM_IDLE_SECONDS,
+  type LocalActivityRegistry,
+} from "./localActivityRegistry"
 import {
   UpdateController,
   type UpdateInfo,
@@ -21,7 +34,58 @@ import { closeWindowsForRestart } from "./updateRestart"
 const LATEST =
   "https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest"
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
+const IDLE_POLL_INTERVAL_MS = 60_000
+const UPDATE_PREFS_FILENAME = "update-preferences.json"
 export const UPDATE_STATE_CHANNEL = "desktop:update-state"
+
+function readAutoUpdatePreference(userDataDir?: string): boolean {
+  if (!userDataDir) return false
+  const prefsPath = join(userDataDir, UPDATE_PREFS_FILENAME)
+  try {
+    const stat = lstatSync(prefsPath)
+    if (stat.isSymbolicLink() || !stat.isFile()) return false
+    const parsed = JSON.parse(readFileSync(prefsPath, "utf8")) as unknown
+    return (
+      Boolean(parsed) &&
+      typeof parsed === "object" &&
+      (parsed as { autoUpdateWhenIdle?: unknown }).autoUpdateWhenIdle === true
+    )
+  } catch {
+    // Fail closed to default OFF if missing or corrupt.
+    return false
+  }
+}
+
+function writeAutoUpdatePreference(
+  userDataDir: string | undefined,
+  enabled: boolean
+): void {
+  if (!userDataDir) return
+  const prefsPath = join(userDataDir, UPDATE_PREFS_FILENAME)
+  mkdirSync(dirname(prefsPath), { recursive: true, mode: 0o700 })
+  try {
+    const existing = lstatSync(prefsPath)
+    if (existing.isSymbolicLink()) {
+      throw new Error("Refusing to write update preferences through symlink")
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err
+  }
+  const tmpPath = `${prefsPath}.${process.pid}.tmp`
+  writeFileSync(
+    tmpPath,
+    `${JSON.stringify({ autoUpdateWhenIdle: Boolean(enabled) }, null, 2)}\n`,
+    { mode: 0o600 }
+  )
+  renameSync(tmpPath, prefsPath)
+  if (process.platform !== "win32") {
+    try {
+      chmodSync(prefsPath, 0o600)
+    } catch {
+      // Best effort.
+    }
+  }
+}
 
 /**
  * What the renderer's update button draws. Sent on every change to each
@@ -51,16 +115,28 @@ export interface DesktopUpdateSnapshot {
   checkedAt: number | null
   /** Increases with every change; a renderer keeps the newest it has seen. */
   seq: number
+  /** Opt-in idle-only automatic download and restart preference (default OFF). */
+  autoUpdateWhenIdle: boolean
+  /** Human-readable blockers preventing an idle-only restart right now. */
+  idleRestartBlockedReasons: string[]
 }
 
-export type DesktopUpdateMethod = "state" | "check" | "download" | "install"
+export type DesktopUpdateMethod =
+  | "state"
+  | "check"
+  | "download"
+  | "install"
+  | "set-auto-update-when-idle"
 
 export interface DesktopUpdaterHandle {
   check: () => Promise<void>
   handle(
     method: unknown,
-    sender: WebContents
+    sender: WebContents,
+    arg?: unknown
   ): Promise<DesktopUpdateSnapshot | null>
+  /** Evaluates the idle-only auto-update gate immediately (also invoked by the periodic timer). */
+  evaluateIdleAutoUpdate?: () => Promise<boolean>
 }
 
 // This path runs only in packaged signed Apple-silicon macOS or Windows x64
@@ -72,6 +148,12 @@ export function installDesktopUpdater(options: {
   appOrigin: string
   signedBuild: boolean
   logError: (message: string, error?: unknown) => void
+  activityRegistry?: LocalActivityRegistry
+  getSystemIdleTimeSeconds?: () => number
+  onRestoreAfterIdleAbort?: () => void
+  userDataDir?: string
+  autoUpdateQuietMs?: number
+  autoUpdateSystemIdleSeconds?: number
 }): DesktopUpdaterHandle | undefined {
   const isMacArm64 = process.platform === "darwin" && process.arch === "arm64"
   const isWinX64 = process.platform === "win32" && process.arch === "x64"
@@ -103,9 +185,44 @@ export function installDesktopUpdater(options: {
   let lastKind: DesktopUpdateSnapshot["kind"] = "idle"
   // The restart in flight, so a second press joins it.
   let restarting: Promise<DesktopUpdateSnapshot> | undefined
+  let autoUpdateWhenIdle = readAutoUpdatePreference(options.userDataDir)
+  const minQuietMs = options.autoUpdateQuietMs ?? DEFAULT_AUTO_UPDATE_QUIET_MS
+  const minSystemIdleSeconds =
+    options.autoUpdateSystemIdleSeconds ??
+    DEFAULT_AUTO_UPDATE_SYSTEM_IDLE_SECONDS
   // Renderers whose bundle draws the update button. Dropped when the page
   // reloads (it may come back as an older bundle) or the contents go away.
   const listeners = new Set<WebContents>()
+
+  const getIdleBlockedReasons = (): string[] => {
+    if (!options.activityRegistry) return []
+    const snap = options.activityRegistry.snapshot()
+    const reasons = snap.activeWorkReasons.map((r) => r.label)
+    if (
+      reasons.length === 0 &&
+      autoUpdateWhenIdle &&
+      controller.state.kind === "ready"
+    ) {
+      if (snap.continuousQuietMs < minQuietMs) {
+        const remainingMin = Math.max(
+          1,
+          Math.ceil((minQuietMs - snap.continuousQuietMs) / 60_000)
+        )
+        reasons.push(
+          `Waiting for ${remainingMin} more minute${remainingMin === 1 ? "" : "s"} of continuous quiet`
+        )
+      }
+      if (typeof options.getSystemIdleTimeSeconds !== "function") {
+        reasons.push("Waiting for system input idle")
+      } else {
+        const idleSec = options.getSystemIdleTimeSeconds()
+        if (!Number.isFinite(idleSec) || idleSec < minSystemIdleSeconds) {
+          reasons.push("Waiting for system input idle")
+        }
+      }
+    }
+    return reasons
+  }
 
   const snapshot = (): DesktopUpdateSnapshot => {
     const state = controller.state
@@ -118,6 +235,8 @@ export function installDesktopUpdater(options: {
       failed: state.kind === "error" ? failed : null,
       checkedAt,
       seq,
+      autoUpdateWhenIdle,
+      idleRestartBlockedReasons: getIdleBlockedReasons(),
     }
   }
   const broadcast = () => {
@@ -291,9 +410,12 @@ export function installDesktopUpdater(options: {
       return
     }
     manual = isManual
-    await controller.check()
+    const checked = await controller.check()
     checkedAt = Date.now()
     broadcast()
+    if (autoUpdateWhenIdle && checked.kind === "available") {
+      await downloadQuietly()
+    }
   }
 
   async function downloadQuietly() {
@@ -301,7 +423,86 @@ export function installDesktopUpdater(options: {
       await checkQuietly(true)
     }
     if (controller.state.kind !== "available") return
-    await controller.download()
+    const downloaded = await controller.download()
+    if (autoUpdateWhenIdle && downloaded.kind === "ready") {
+      void evaluateIdleAutoUpdate().catch(logCheck)
+    }
+  }
+
+  async function evaluateIdleAutoUpdate(): Promise<boolean> {
+    if (!autoUpdateWhenIdle) return false
+    if (controller.state.kind !== "ready" || !updater) return false
+    if (restarting || dialogOpen) return false
+    if (!options.activityRegistry) return false
+    if (typeof options.getSystemIdleTimeSeconds !== "function") return false
+
+    const idleSec = options.getSystemIdleTimeSeconds()
+    if (!Number.isFinite(idleSec) || idleSec < minSystemIdleSeconds) {
+      return false
+    }
+    if (!options.activityRegistry.tryBeginDrain(minQuietMs)) {
+      return false
+    }
+
+    // Re-check OS idle time synchronously after acquiring the drain lock.
+    const recheckedIdleSec = options.getSystemIdleTimeSeconds()
+    if (
+      !Number.isFinite(recheckedIdleSec) ||
+      recheckedIdleSec < minSystemIdleSeconds ||
+      options.activityRegistry.wasDrainInterrupted()
+    ) {
+      options.activityRegistry.endDrain()
+      return false
+    }
+
+    const staged = updater
+    let installed = false
+    const attempt = closeWindowsForRestart({
+      windows: BrowserWindow.getAllWindows().sort(
+        (a, b) => Number(isAppWindow(b)) - Number(isAppWindow(a))
+      ),
+      // Never force-close or pop a modal during an unattended idle restart:
+      // any renderer beforeunload guard cleanly aborts the attempt.
+      confirm: () => false,
+      onAllClosed: () => {
+        if (
+          options.activityRegistry?.wasDrainInterrupted() ||
+          !options.activityRegistry?.isIdle()
+        ) {
+          options.activityRegistry?.endDrain()
+          options.onRestoreAfterIdleAbort?.()
+          return
+        }
+        installed = true
+        try {
+          staged.quitAndInstall()
+        } catch (error) {
+          app.relaunch()
+          app.quit()
+          throw error
+        }
+      },
+    })
+      .then((result) => {
+        if (result !== "closed" || !installed) {
+          options.activityRegistry?.endDrain()
+        }
+        broadcast()
+        return snapshot()
+      })
+      .catch((error: unknown) => {
+        options.activityRegistry?.endDrain()
+        options.logError("Idle desktop auto-update restart failed", error)
+        broadcast()
+        return snapshot()
+      })
+      .finally(() => {
+        restarting = undefined
+      })
+
+    restarting = attempt
+    await attempt
+    return installed
   }
 
   // The native dialogs remain for a renderer that cannot draw the button
@@ -411,10 +612,23 @@ export function installDesktopUpdater(options: {
     )
   setTimeout(() => void run(false), 30_000).unref()
   setInterval(() => void run(false), CHECK_INTERVAL).unref()
+  if (options.activityRegistry) {
+    setInterval(() => {
+      if (autoUpdateWhenIdle && controller.state.kind === "ready") {
+        void evaluateIdleAutoUpdate().catch(logCheck)
+      }
+    }, IDLE_POLL_INTERVAL_MS).unref()
+    options.activityRegistry.onChange(() => {
+      if (autoUpdateWhenIdle && controller.state.kind === "ready") {
+        broadcast()
+      }
+    })
+  }
 
   return {
     check: () => run(true),
-    async handle(method, sender) {
+    evaluateIdleAutoUpdate,
+    async handle(method, sender, arg) {
       switch (method as DesktopUpdateMethod) {
         case "state":
           if (!listeners.has(sender)) {
@@ -442,6 +656,27 @@ export function installDesktopUpdater(options: {
           return snapshot()
         case "install":
           return restart()
+        case "set-auto-update-when-idle": {
+          const next = Boolean(arg)
+          try {
+            writeAutoUpdatePreference(options.userDataDir, next)
+            autoUpdateWhenIdle = next
+            broadcast()
+            if (!dialogOpen) {
+              if (autoUpdateWhenIdle && controller.state.kind === "available") {
+                void downloadQuietly().catch(logCheck)
+              } else if (
+                autoUpdateWhenIdle &&
+                controller.state.kind === "ready"
+              ) {
+                void evaluateIdleAutoUpdate().catch(logCheck)
+              }
+            }
+          } catch (error) {
+            options.logError("Failed to persist auto-update preference", error)
+          }
+          return snapshot()
+        }
         default:
           return null
       }
