@@ -82,6 +82,7 @@ export type XWriteMediaAttachment = z.infer<typeof XWriteMediaAttachmentSchema>
 export const XWriteProposalSpecSchema = z.object({
   proposalId: z.string().min(1),
   toolCallId: z.string().optional(),
+  idempotencyKey: z.string().optional(),
   toolName: z.string().min(1),
   action: XWriteActionSchema,
   editable: z.boolean(),
@@ -200,6 +201,7 @@ export type XWriteErrorCode =
   | "not_connected"
   | "approval_required"
   | "already_executed"
+  | "duplicate_in_flight"
   | "outcome_uncertain"
   | "user_presence_unavailable"
   | "user_presence_denied"
@@ -348,6 +350,7 @@ function mapErrorCode(raw: string): XWriteErrorCode {
     case "not_connected":
     case "approval_required":
     case "already_executed":
+    case "duplicate_in_flight":
     case "outcome_uncertain":
     case "user_presence_unavailable":
     case "user_presence_denied":
@@ -374,6 +377,8 @@ function defaultMessageForCode(code: XWriteErrorCode): string {
       return "Explicit confirmation is required before this X action can run."
     case "already_executed":
       return "This X action was already sent."
+    case "duplicate_in_flight":
+      return "An identical X action is already executing. Wait for it to finish before trying again."
     case "outcome_uncertain":
       return "This X action was already dispatched and its outcome could not be confirmed. Check X directly before trying again."
     case "user_presence_denied":
@@ -531,6 +536,7 @@ export async function executeXWriteAction(
   // process owns confirmation under `always_ask` via native OS dialog.
   const result = await adapter.execute({
     proposalId: spec.proposalId,
+    ...(spec.idempotencyKey ? { idempotencyKey: spec.idempotencyKey } : {}),
     action: spec.action,
     ...(spec.action !== "repost" ? { text: resolvedText } : {}),
     ...(spec.targetPostId ? { targetPostId: spec.targetPostId } : {}),

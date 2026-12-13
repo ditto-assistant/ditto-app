@@ -16,6 +16,7 @@ export interface DesktopInstagramMediaFileInput {
 
 export interface DesktopInstagramWriteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: DesktopInstagramWriteAction
   readonly caption?: string
   readonly location?: string
@@ -250,6 +251,9 @@ export const instagramWritePreload = {
       action: request.action,
       ...(typeof request.proposalId === "string"
         ? { proposalId: request.proposalId }
+        : {}),
+      ...(typeof request.idempotencyKey === "string"
+        ? { idempotencyKey: request.idempotencyKey }
         : {}),
       ...(typeof request.caption === "string"
         ? { caption: request.caption }

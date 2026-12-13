@@ -37,6 +37,7 @@ import {
 } from "./xGraphqlOperations"
 import {
   FileXWriteProposalLedger,
+  MemoryXWriteProposalLedger,
   registerXWriteService,
   X_CREATE_NOTE_TWEET_QUERY_ID,
   X_CREATE_RETWEET_QUERY_ID,
@@ -1003,5 +1004,258 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(joinedLogs).not.toContain(AUTH_TOKEN_COOKIE)
     expect(joinedLogs).not.toContain(CT0_COOKIE)
     expect(joinedLogs).not.toContain(DM_PIN_SECRET)
+  })
+
+  it("suppresses a second x_reply_post card with the same idempotencyKey while executing, after timeout/unknown, and after confirmed publish", async () => {
+    let fetchStarted!: () => void
+    let releaseFirst!: () => void
+    const started = new Promise<void>((resolve) => {
+      fetchStarted = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+
+    const fetchSpy = vi.fn(async () => {
+      fetchStarted()
+      await gate
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: {
+              tweet_results: {
+                result: { rest_id: "1900123456789012345" },
+              },
+            },
+          },
+        }),
+        { status: 200 }
+      )
+    })
+
+    const ledgerPath = join(makeTempDir(), "x-idem-ledger.json")
+    const authManager = makeSeededAuthManager({ fetchImpl: fetchSpy })
+    const service = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+      ledger: new FileXWriteProposalLedger(ledgerPath),
+    })
+
+    const key = "x:aaaa1111bbbb2222cccc3333dddd4444"
+    const firstPromise = service.execute({
+      proposalId: "x-reply-card-1",
+      idempotencyKey: key,
+      action: "reply_post",
+      targetPostId: "189900112233",
+      text: "Thanks for sharing!",
+    })
+    await started
+
+    // Second card with different proposalId but same idempotencyKey is rejected while first executes.
+    await expect(
+      service.execute({
+        proposalId: "x-reply-card-2",
+        idempotencyKey: key,
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Thanks for sharing!",
+      })
+    ).rejects.toMatchObject({ code: "duplicate_in_flight" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    releaseFirst()
+    const receipt = await firstPromise
+    expect(receipt.postUrl).toBe(
+      "https://x.com/i/web/status/1900123456789012345"
+    )
+
+    // After reload, a third card with same idempotencyKey is rejected as already_executed.
+    const reloaded = new XWriteService({
+      authManager,
+      confirmWriteAction: async () => true,
+      ledger: new FileXWriteProposalLedger(ledgerPath),
+    })
+    await expect(
+      reloaded.execute({
+        proposalId: "x-reply-card-3",
+        idempotencyKey: key,
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Thanks for sharing!",
+      })
+    ).rejects.toMatchObject({ code: "already_executed" })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(reloaded.getProposalStatus("x-reply-card-3")).toMatchObject({
+      executed: true,
+      outcome: "confirmed",
+      receipt: {
+        postId: "1900123456789012345",
+        postUrl: "https://x.com/i/web/status/1900123456789012345",
+      },
+    })
+
+    // Timeout / network drop after dispatch marks uncertain and blocks retries on a second card.
+    const timeoutFetch = vi.fn(async () => {
+      throw new Error("socket timed out")
+    })
+    const timeoutKey = "x:99998888777766665555444433332222"
+    const timeoutSvc = new XWriteService({
+      authManager: makeSeededAuthManager({ fetchImpl: timeoutFetch }),
+      confirmWriteAction: async () => true,
+      ledger: new MemoryXWriteProposalLedger(),
+    })
+    await expect(
+      timeoutSvc.execute({
+        proposalId: "x-reply-timeout-1",
+        idempotencyKey: timeoutKey,
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Timeout reply",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+    expect(timeoutSvc.getProposalStatus("x-reply-timeout-1").outcome).toBe(
+      "uncertain"
+    )
+    expect(timeoutFetch).toHaveBeenCalledTimes(1)
+
+    await expect(
+      timeoutSvc.execute({
+        proposalId: "x-reply-timeout-2",
+        idempotencyKey: timeoutKey,
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Timeout reply",
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(timeoutFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("allows sequential intentional identical writes without explicit keys and never evicts uncertain ledger entries", async () => {
+    let callCount = 0
+    const fetchSpy = vi.fn(async () => {
+      callCount += 1
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: {
+              tweet_results: {
+                result: { rest_id: `190012345678900000${callCount}` },
+              },
+            },
+          },
+        }),
+        { status: 200 }
+      )
+    })
+    const svc = new XWriteService({
+      authManager: makeSeededAuthManager({ fetchImpl: fetchSpy }),
+      confirmWriteAction: async () => true,
+      ledger: new MemoryXWriteProposalLedger(),
+    })
+
+    // Two intentional identical replies with neither proposalId nor idempotencyKey succeed sequentially.
+    const r1 = await svc.execute({
+      action: "reply_post",
+      targetPostId: "189900112233",
+      text: "Thank you!",
+    })
+    const r2 = await svc.execute({
+      action: "reply_post",
+      targetPostId: "189900112233",
+      text: "Thank you!",
+    })
+    expect(r1.postId).toBe("1900123456789000001")
+    expect(r2.postId).toBe("1900123456789000002")
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    // Keyless write that times out after dispatch stays uncertain in the ledger and blocks identical retries.
+    const keylessTimeoutFetch = vi.fn(async () => {
+      throw new Error("socket timed out")
+    })
+    const keylessTimeoutSvc = new XWriteService({
+      authManager: makeSeededAuthManager({ fetchImpl: keylessTimeoutFetch }),
+      confirmWriteAction: async () => true,
+      ledger: new MemoryXWriteProposalLedger(),
+    })
+    await expect(
+      keylessTimeoutSvc.execute({
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Keyless timeout reply",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+    expect(keylessTimeoutFetch).toHaveBeenCalledTimes(1)
+
+    await expect(
+      keylessTimeoutSvc.execute({
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Keyless timeout reply",
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(keylessTimeoutFetch).toHaveBeenCalledTimes(1)
+
+    // Both Memory and File X ledgers preserve uncertain entries past the eviction cap.
+    const dir = makeTempDir()
+    const memLedger = new MemoryXWriteProposalLedger()
+    const fileLedger = new FileXWriteProposalLedger(
+      join(dir, "x-evict-ledger.json")
+    )
+    const uncertainKey = "x:deadbeefdeadbeefdeadbeefdeadbeef"
+    for (const ledger of [memLedger, fileLedger]) {
+      ledger.record({
+        proposalId: "x-uncertain-sticky",
+        idempotencyKey: uncertainKey,
+        outcome: "uncertain",
+        executedAt: "2026-12-13T16:00:00.000Z",
+        receipt: { action: "reply_post", targetPostId: "189900112233" },
+      })
+      for (let i = 0; i < 510; i += 1) {
+        ledger.record({
+          proposalId: `x-confirmed-${i}`,
+          idempotencyKey: `x:${i.toString(16).padStart(32, "0")}`,
+          outcome: "confirmed",
+          executedAt: "2026-12-13T16:01:00.000Z",
+          receipt: { action: "reply_post", postId: `${1000 + i}` },
+        })
+      }
+      expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
+        proposalId: "x-uncertain-sticky",
+        outcome: "uncertain",
+      })
+    }
+
+    // Recording a confirmed entry when the ledger is full of uncertain entries retains the new entry.
+    const fullUncertainMem = new MemoryXWriteProposalLedger()
+    const fullUncertainFile = new FileXWriteProposalLedger(
+      join(dir, "x-full-uncertain-ledger.json")
+    )
+    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
+      for (let i = 0; i < 500; i += 1) {
+        ledger.record({
+          proposalId: `x-uncertain-fill-${i}`,
+          idempotencyKey: `x:${(10000 + i).toString(16).padStart(32, "0")}`,
+          outcome: "uncertain",
+          executedAt: "2026-12-13T16:00:00.000Z",
+          receipt: { action: "reply_post", targetPostId: "189900112233" },
+        })
+      }
+      const confirmedKey = "x:cafebabecafebabecafebabecafebabe"
+      ledger.record({
+        proposalId: "x-confirmed-after-full-uncertain",
+        idempotencyKey: confirmedKey,
+        outcome: "confirmed",
+        executedAt: "2026-12-13T16:02:00.000Z",
+        receipt: { action: "reply_post", postId: "1900999999999999999" },
+      })
+      expect(ledger.get("x-confirmed-after-full-uncertain")).toMatchObject({
+        outcome: "confirmed",
+        receipt: { postId: "1900999999999999999" },
+      })
+      expect(ledger.findByIdempotencyKey(confirmedKey)).toMatchObject({
+        proposalId: "x-confirmed-after-full-uncertain",
+        outcome: "confirmed",
+      })
+    }
   })
 })
