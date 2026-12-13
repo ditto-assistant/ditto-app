@@ -1,4 +1,5 @@
 import {
+  removePendingComposioConnection,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
@@ -259,8 +260,16 @@ export function useDisconnectComposioApp() {
     Error,
     DisconnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, connectionId }) =>
-      unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    mutationFn: async ({ slug, connectionId }) => {
+      const uid = user()!.uid
+      const result = unwrap(
+        await disconnectComposioApp(uid, slug, connectionId)
+      )
+      // Stop any background /complete polling for a deleted or cancelled
+      // pending attempt immediately across tabs and reloads (DITTO-3705).
+      removePendingComposioConnection(uid, connectionId)
+      return result
+    },
     onSuccess: invalidateCaches,
   }))
 }

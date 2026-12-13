@@ -13,7 +13,10 @@ import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
-import { releaseComposioAppAuthorizations } from "@/hooks/useComposioConnectionCompletion"
+import {
+  COMPOSIO_AUTHORIZATION_HOLD_MS,
+  releaseComposioAppAuthorizations,
+} from "@/hooks/useComposioConnectionCompletion"
 import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import {
@@ -122,6 +125,26 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
   // The run lives in shared storage because the window making progress is the
   // popup, not this one. Mirror it into a signal and follow its updates.
+  // A running bundle with no progress past the authorization hold window is
+  // treated as abandoned so reopening the dialog never stays stuck on
+  // "Signing in…" after a closed popup (DITTO-2064).
+  let activePopup: ComposioConnectWindow | null = null
+  const readActiveBundleRun = (
+    uid: string | undefined,
+    now = Date.now()
+  ): ComposioBundleRun | null => {
+    const current = readComposioBundleRun(now)
+    if (
+      current?.status === "running" &&
+      now - current.updatedAt >= COMPOSIO_AUTHORIZATION_HOLD_MS &&
+      (!activePopup || activePopup.closed)
+    ) {
+      if (uid) releaseComposioAppAuthorizations(uid, current.startedAt)
+      clearComposioBundleRun()
+      return null
+    }
+    return current
+  }
   const [run, setRun] = createSignal<ComposioBundleRun | null>(
     readComposioBundleRun()
   )
@@ -131,8 +154,19 @@ export const GoogleWorkspaceBundleDialog: Component<{
     return current ? composioBundleStepStates(current) : {}
   }
   let finishedRunAt = 0
-  let activePopup: ComposioConnectWindow | null = null
-  onCleanup(onComposioConnectionComplete(() => setRun(readComposioBundleRun())))
+  onCleanup(
+    onComposioConnectionComplete(() => setRun(readActiveBundleRun(user()?.uid)))
+  )
+  createEffect(
+    () => ({ open: props.open, uid: user()?.uid }),
+    ({ open, uid }) => {
+      if (!open) return
+      const sync = () => setRun(readActiveBundleRun(uid))
+      sync()
+      window.addEventListener("focus", sync)
+      return () => window.removeEventListener("focus", sync)
+    }
+  )
 
   // A run ends in another window, so completion is observed rather than
   // awaited: report it once, refresh what the catalog now says, and let the
