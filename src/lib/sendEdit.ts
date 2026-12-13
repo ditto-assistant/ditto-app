@@ -32,7 +32,7 @@ export function chatTooLong(
   return !!maxBytes && sendBytes(text) > maxBytes
 }
 
-const DISCORD_MASS_MENTION = /@(?:everyone|here)\b/i
+const DISCORD_MASS_MENTION = /(^|[^\p{L}\p{N}._%+-])@(?:everyone|here)\b/iu
 
 /** True when text contains a Discord @everyone or @here mass mention. */
 export function containsDiscordMassMention(text: string): boolean {
