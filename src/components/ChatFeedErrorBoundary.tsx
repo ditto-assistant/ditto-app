@@ -172,16 +172,36 @@ const ChatFeedFallback: Component<{
       disposed = true
       clearTimeout(check)
     })
-    onSettled(() => {
+    const redraw = () => {
+      if (disposed) return
       props.reset()
-      check = setTimeout(() => {
-        if (!disposed) setRecurred(true)
-      }, 0)
+      if (!disposed)
+        check = setTimeout(() => {
+          if (!disposed) setRecurred(true)
+        }, 0)
+    }
+    onSettled(() => {
+      // On history hydration a stale branch can remain in the same flush.
+      // Wait for the old card subtree to leave before the single redraw.
+      if (prRetry && isStaleBranchRead(error)) {
+        check = setTimeout(redraw, 250)
+      } else {
+        redraw()
+      }
     })
+    createEffect(
+      () => props.resetKey,
+      (nextKey) => {
+        if (nextKey !== route && !disposed) {
+          clearTimeout(check)
+          props.reset()
+        }
+      }
+    )
     return (
       <Show when={recurred()}>
         <ChatFeedFallback
-          error={props.error}
+          error={error}
           reset={props.reset}
           resetKey={props.resetKey}
           staleRetry={staleRetry}
@@ -301,15 +321,20 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
   const staleRetry: StaleReadRetry = { lastAt: Number.NEGATIVE_INFINITY }
   return (
     <Errored
-      fallback={(error, reset) => (
-        <ChatFeedFallback
-          error={normalizeError(error())}
-          reset={reset}
-          resetKey={props.resetKey}
-          personalPR={props.personalPR}
-          staleRetry={staleRetry}
-        />
-      )}
+      fallback={(error, reset) => {
+        // Read the boundary while this branch is valid. The retry fallback
+        // may outlive the original accessor during a route transition.
+        const caught = normalizeError(untrack(error))
+        return (
+          <ChatFeedFallback
+            error={caught}
+            reset={reset}
+            resetKey={props.resetKey}
+            personalPR={props.personalPR}
+            staleRetry={staleRetry}
+          />
+        )
+      }}
     >
       {props.children}
     </Errored>

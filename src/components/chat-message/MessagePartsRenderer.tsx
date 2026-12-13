@@ -1942,7 +1942,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const card = cards[index]
         if (!card || card.kind !== "personal_pr_panel") return true
         if (card.automatic && (explicit || card !== fallback)) return false
-        const key = JSON.stringify(card)
+        // Explicit checks and the matching checks read differ in optional
+        // metadata. Deduplicate by the actual revision and navigation target.
+        const f = card.focus
+        const key = JSON.stringify([
+          card.threadId,
+          card.repository,
+          card.number,
+          card.baseSha,
+          f.headSha,
+          f.view,
+          f.path ?? "",
+          f.line ?? 0,
+          f.side ?? "head",
+          f.offset ?? 0,
+        ])
         if (seen.has(key)) return false
         seen.add(key)
         return true

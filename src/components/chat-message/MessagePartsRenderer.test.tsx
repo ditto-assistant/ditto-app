@@ -1765,6 +1765,46 @@ describe("MessagePartsRenderer activity grouping", () => {
       expect(screen.getAllByText(/original PR conversation/)).toHaveLength(1)
     }
   )
+  it("coalesces an explicit checks read and show call on one revision", () => {
+    const parts: ContentV2[] = []
+    for (const [id, name] of [
+      "get_personal_pr_checks",
+      "show_personal_pr",
+    ].entries()) {
+      parts.push(
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { name, id: String(id), args: "{}" },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: String(id),
+            output: JSON.stringify({
+              kind: "personal_pr_panel",
+              threadId: "different",
+              repository: "acme/demo",
+              number: 2,
+              baseSha: "a".repeat(40),
+              automatic: id === 0 ? false : undefined,
+              focus: { view: "checks", headSha: "b".repeat(40) },
+            }),
+          },
+        }
+      )
+    }
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="one-checks"
+        genUIEnabled
+        compactAssistant
+      />
+    ))
+    expect(screen.getAllByText(/original PR conversation/)).toHaveLength(1)
+  })
   it("promotes PR panels above collapsed tool activity and checks the thread", () => {
     const parts: ContentV2[] = [
       {

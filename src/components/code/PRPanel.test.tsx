@@ -256,3 +256,11 @@ it("bounds long inline patches around the exact line and preserves expansion", a
   await fireEvent.click(screen.getByText("Show all loaded lines"))
   expect(await screen.findByText("+statement60")).toBeVisible()
 })
+
+it("omits a provider link cut off mid-tag without losing the preceding row", () => {
+  expect(
+    reviewText(
+      'Updated · ReportLab <a href="https://example.org/scan?tab=dependenc…'
+    )
+  ).toBe("Updated · ReportLab")
+})

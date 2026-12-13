@@ -44,20 +44,22 @@ export function PRConversationCard(props: { card: PRCard | PRIssue }) {
       }
     >
       <Show
+        keyed
         when={props.card.kind === "personal_pr_panel" ? props.card : undefined}
         fallback={
           <Show
+            keyed
             when={
               props.card.kind === "personal_pr_file_issue"
                 ? props.card
                 : undefined
             }
           >
-            {(item) => <UnreadFile item={item()} />}
+            {(item) => <UnreadFile item={item} />}
           </Show>
         }
       >
-        {(item) => <PRCardBody card={item()} />}
+        {(item) => <PRCardBody card={item} />}
       </Show>
     </Show>
   )
@@ -142,10 +144,13 @@ function PRCardBody(props: { card: PRCard }) {
       pr.number !== c.number
     )
       return
-    return { ...pr, threadId: c.threadId }
+    // Only the immutable locator belongs in the viewer. Live metadata
+    // updates must not rebuild a panel at the same verified revision.
+    return c
   })
   return (
     <Show
+      keyed
       when={source()}
       fallback={
         <div class="pr-evidence">
@@ -163,8 +168,14 @@ function PRCardBody(props: { card: PRCard }) {
     >
       {(s) => (
         <PRPanel
-          source={s()}
-          initial={props.card.focus}
+          source={{
+            threadId: s.threadId,
+            number: s.number,
+            repository: s.repository,
+            headSha: s.focus.headSha,
+            baseSha: s.baseSha,
+          }}
+          initial={s.focus}
           actor={live.connection()?.githubUserId}
           connectionId={live.connection()?.id}
         />
