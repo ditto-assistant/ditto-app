@@ -1561,6 +1561,47 @@ export interface DittoDesktopLocalBrowserAPI {
   pickDownloadDirectory?(): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
   >
+  listExtensions?(): Promise<
+    DesktopLocalBrowserResult<
+      Array<{
+        id: string
+        name: string
+        version: string
+        manifestVersion?: number
+        path?: string
+      }>
+    >
+  >
+  loadUnpackedExtension?(): Promise<
+    DesktopLocalBrowserResult<{
+      id: string
+      name: string
+      version: string
+      manifestVersion?: number
+      path?: string
+      permissions?: string[]
+    }>
+  >
+  removeExtension?(
+    extensionId: string
+  ): Promise<DesktopLocalBrowserResult<{ removed: boolean; id: string }>>
+  listStagedDownloads?(): Promise<
+    DesktopLocalBrowserResult<
+      Array<{
+        id: string
+        filename: string
+        filePath: string
+        sizeBytes: number
+        sha256: string
+        contentType: string
+        sourceUrl: string
+        createdAt: string
+      }>
+    >
+  >
+  removeStagedDownload?(
+    stagedId: string
+  ): Promise<DesktopLocalBrowserResult<{ removed: boolean }>>
   listSiteSkills?(): Promise<DesktopLocalBrowserResult<unknown[]>>
   listBrowsingIssues?(): Promise<DesktopLocalBrowserResult<unknown[]>>
   onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void

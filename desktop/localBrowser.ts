@@ -214,13 +214,28 @@ export interface BrowserSettingsStoreLike {
   getAutonomousSocialOrigins(): string[]
   clearDownloadHistory(): Record<string, unknown>
   clearBrowsingHistory(): Record<string, unknown>
+  recordDownload?(item: Record<string, unknown>): Record<string, unknown>
   onChange(listener: (next: Record<string, unknown>) => void): () => void
+}
+
+export interface BrowserDownloadStagerLike {
+  stageBuffer(opts: Record<string, unknown>): Promise<Record<string, unknown>>
+  stageFromLocalFile(
+    opts: Record<string, unknown>
+  ): Promise<Record<string, unknown>>
+  listStaged(): Record<string, unknown>[]
+  resolveStagedPath(stagedId: string): string | null
+  removeStaged(stagedId: string): Promise<boolean>
+  pruneExpired(nowMs?: number): Promise<number>
+  clearAll(): Promise<void>
 }
 
 export interface LocalBrowserHandle {
   chatHost(): ChatHost | undefined
   getRuntime(): BrowserRuntime
   getDriver(): LocalBrowserDriverLike
+  getDownloadStager(): BrowserDownloadStagerLike
+  createCodeModeClient(opts?: Record<string, unknown>): Record<string, unknown>
   getSettings(): Record<string, unknown>
   getAutonomousSocialOrigins(): string[]
   stopAutomation(reason?: string): Promise<void>
@@ -252,6 +267,7 @@ export function registerLocalBrowser(
   let companion: BrowserCompanionBridgeLike | undefined
   let dock: DockControllerLike | undefined
   let settingsStore: BrowserSettingsStoreLike | undefined
+  let downloadStager: BrowserDownloadStagerLike | undefined
   let spaceSubscriptionId: number | null = null
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
@@ -411,17 +427,55 @@ export function registerLocalBrowser(
       })
       settingsStore.onChange((next) => {
         emitSettings(next)
-        const rtWithDevCdp = runtime as
+        const rtWithUpdates = runtime as
           | (BrowserRuntime & {
               setDeveloperFullCdp?: (enabled: boolean) => void
+              setDownloadsDir?: (dir: string) => Promise<string>
             })
           | undefined
-        if (typeof rtWithDevCdp?.setDeveloperFullCdp === "function") {
-          rtWithDevCdp.setDeveloperFullCdp(Boolean(next.developerFullCdp))
+        if (typeof rtWithUpdates?.setDeveloperFullCdp === "function") {
+          rtWithUpdates.setDeveloperFullCdp(Boolean(next.developerFullCdp))
+        }
+        if (
+          typeof rtWithUpdates?.setDownloadsDir === "function" &&
+          typeof next.downloadLocation === "string"
+        ) {
+          void rtWithUpdates
+            .setDownloadsDir(next.downloadLocation)
+            .catch((err) => {
+              options.logError(
+                "Failed to update browser downloads directory",
+                err
+              )
+            })
         }
       })
     }
     return settingsStore
+  }
+
+  const ensureDownloadStager = (): BrowserDownloadStagerLike => {
+    if (!downloadStager) {
+      const { BrowserDownloadStager } = options.nativeRequire(
+        runtimeModulePath("browser-download-staging.cjs")
+      ) as {
+        BrowserDownloadStager: new (
+          opts: Record<string, unknown>
+        ) => BrowserDownloadStagerLike
+      }
+      downloadStager = new BrowserDownloadStager({
+        stagingRoot: join(app.getPath("userData"), "ditto-browser-staging"),
+      })
+    }
+    return downloadStager
+  }
+
+  const clearStagedDownloadsBestEffort = async (): Promise<void> => {
+    try {
+      await ensureDownloadStager().clearAll()
+    } catch (error) {
+      options.logError("Failed to clear staged browser downloads", error)
+    }
   }
 
   const resolveActiveEngine = (): LocalBrowserEngineKind => {
@@ -459,6 +513,50 @@ export function registerLocalBrowser(
         }
         runtime = new ElectronBrowserRuntime({
           ...commonOpts,
+          downloadsDir:
+            typeof currentSettings.downloadLocation === "string" &&
+            currentSettings.downloadLocation.trim()
+              ? currentSettings.downloadLocation.trim()
+              : "",
+          browserSettings: store,
+          confirmDownload: async (req: { url?: string; filename?: string }) => {
+            if (revoking || closed) return false
+            const filename =
+              typeof req?.filename === "string" && req.filename.trim()
+                ? req.filename.trim()
+                : "file"
+            let originLabel = "this website"
+            if (typeof req?.url === "string" && req.url.trim()) {
+              try {
+                originLabel = new URL(req.url.trim()).origin
+              } catch {
+                originLabel = "this website"
+              }
+            }
+            const result = await dialog.showMessageBox({
+              type: "question",
+              buttons: ["Cancel", "Allow download"],
+              defaultId: 0,
+              cancelId: 0,
+              title: "Allow browser download?",
+              message: `Allow ${originLabel} to download "${filename}"?`,
+            })
+            if (revoking || closed) return false
+            return result.response === 1
+          },
+          onDownloadComplete: (record: Record<string, unknown>) => {
+            if (record?.state !== "completed") return
+            const savedPath =
+              typeof record.path === "string" && record.path.trim()
+                ? record.path.trim()
+                : typeof record.savePath === "string"
+                  ? record.savePath.trim()
+                  : ""
+            store.recordDownload?.({
+              ...record,
+              path: savedPath,
+            })
+          },
           developerFullCdp: Boolean(currentSettings.developerFullCdp),
           electronModules: { app, BrowserWindow, session },
         })
@@ -699,6 +797,7 @@ export function registerLocalBrowser(
     ])
       .then(async () => {
         await rt.close("device_revoked")
+        await clearStagedDownloadsBestEffort()
         return rt.wipeProfile()
       })
       .then(() => {
@@ -949,7 +1048,10 @@ export function registerLocalBrowser(
                   "Wait for the active browser operation to finish before wiping the profile.",
               }
             }
-            const op = rt.wipeProfile()
+            const op = (async () => {
+              await clearStagedDownloadsBestEffort()
+              return rt.wipeProfile()
+            })()
             activeImportOp = op
             try {
               return { ok: true, value: await op }
@@ -1592,6 +1694,7 @@ export function registerLocalBrowser(
             const store = ensureSettingsStore()
             const wipeOp = (async () => {
               await rt.wipeProfile()
+              await clearStagedDownloadsBestEffort()
               store.clearBrowsingHistory()
               store.clearDownloadHistory()
               return store.getSettings()
@@ -1636,6 +1739,114 @@ export function registerLocalBrowser(
               value: ensureSettingsStore().updateSettings({
                 downloadLocation: picked.filePaths[0],
               }),
+            }
+          }
+          case "extensions-list": {
+            const rtWithExt = rt as BrowserRuntime & {
+              listExtensions?: () => unknown[]
+            }
+            return {
+              ok: true,
+              value:
+                typeof rtWithExt.listExtensions === "function"
+                  ? rtWithExt.listExtensions()
+                  : [],
+            }
+          }
+          case "extensions-load-unpacked": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot load browser extensions while this device is being revoked.",
+              }
+            }
+            const rtWithExt = rt as BrowserRuntime & {
+              loadUnpackedExtension?: (dirPath: string) => Promise<unknown>
+            }
+            if (typeof rtWithExt.loadUnpackedExtension !== "function") {
+              return {
+                ok: false,
+                code: "extensions_unsupported",
+                error:
+                  "Active browser runtime does not support loading unpacked extensions.",
+              }
+            }
+            const parentWin = BrowserWindow.fromWebContents(event.sender)
+            const picked = parentWin
+              ? await dialog.showOpenDialog(parentWin, {
+                  title: "Load unpacked browser extension",
+                  properties: ["openDirectory"],
+                })
+              : await dialog.showOpenDialog({
+                  title: "Load unpacked browser extension",
+                  properties: ["openDirectory"],
+                })
+            if (picked.canceled || !picked.filePaths?.[0]) {
+              return { ok: false, code: "cancelled" }
+            }
+            if (revoking || closed) {
+              return {
+                ok: false,
+                code: revoking ? "device_revoked" : "closed",
+                error:
+                  "Cannot load browser extensions while this browser is closing or being revoked.",
+              }
+            }
+            return {
+              ok: true,
+              value: await rtWithExt.loadUnpackedExtension(picked.filePaths[0]),
+            }
+          }
+          case "extensions-remove": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot remove browser extensions while this device is being revoked.",
+              }
+            }
+            const rtWithExt = rt as BrowserRuntime & {
+              removeExtension?: (extensionId: string) => Promise<unknown>
+            }
+            if (typeof rtWithExt.removeExtension !== "function") {
+              return {
+                ok: false,
+                code: "extensions_unsupported",
+                error:
+                  "Active browser runtime does not support removing extensions.",
+              }
+            }
+            const extensionId =
+              typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: await rtWithExt.removeExtension(extensionId),
+            }
+          }
+          case "download-staging-list": {
+            return {
+              ok: true,
+              value: ensureDownloadStager().listStaged(),
+            }
+          }
+          case "download-staging-remove": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot modify staged files while this device is being revoked.",
+              }
+            }
+            const stagedId = typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: {
+                removed: await ensureDownloadStager().removeStaged(stagedId),
+              },
             }
           }
           default:
@@ -1770,6 +1981,20 @@ export function registerLocalBrowser(
     },
     getRuntime: () => ensureInstances().runtime,
     getDriver: () => ensureInstances().driver,
+    getDownloadStager: () => ensureDownloadStager(),
+    createCodeModeClient: (clientOpts: Record<string, unknown> = {}) => {
+      const { createBrowserCodeModeClient } = options.nativeRequire(
+        runtimeModulePath("browser-codemode-client.cjs")
+      ) as {
+        createBrowserCodeModeClient: (
+          opts: Record<string, unknown>
+        ) => Record<string, unknown>
+      }
+      return createBrowserCodeModeClient({
+        ...clientOpts,
+        driver: ensureInstances().driver,
+      })
+    },
     getSettings: () => ensureSettingsStore().getSettings(),
     getAutonomousSocialOrigins: () =>
       ensureSettingsStore().getAutonomousSocialOrigins(),
