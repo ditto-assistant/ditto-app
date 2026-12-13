@@ -4,6 +4,7 @@ import {
   reportErrorNotification,
 } from "@/api/notifications"
 import {
+  getNotification,
   getNotificationScopeRevision,
   type Notification,
   type NotificationRuntime,
@@ -62,7 +63,10 @@ export function setErrorInboxSink(next: ErrorInboxSink | null): void {
  */
 const COALESCE_MS = 30_000
 const MAX_DETAIL_CHARS = 2_000
-const recentlyFiled = new Map<string, number>()
+const recentlyFiled = new Map<
+  string,
+  { at: number; retention: "transient" | "history" }
+>()
 
 function coalesceKey(ue: UserFacingError, where: string | undefined): string {
   return ue.referenceId
@@ -70,13 +74,22 @@ function coalesceKey(ue: UserFacingError, where: string | undefined): string {
     : `local:${ue.title}|${ue.code ?? ""}|${where ?? ""}`
 }
 
-function seenRecently(key: string, now: number): boolean {
-  const last = recentlyFiled.get(key)
-  if (last !== undefined && now - last < COALESCE_MS) return true
-  recentlyFiled.set(key, now)
+function shouldCoalesce(
+  key: string,
+  retention: "transient" | "history",
+  now: number
+): boolean {
+  const prev = recentlyFiled.get(key)
+  if (prev !== undefined && now - prev.at < COALESCE_MS) {
+    // A durable filing must still upgrade an earlier transient filing for the
+    // same reference, while a later transient filing must never suppress or
+    // downgrade an already-filed durable entry.
+    if (prev.retention === "history" || retention === "transient") return true
+  }
+  recentlyFiled.set(key, { at: now, retention })
   if (recentlyFiled.size > 200) {
-    for (const [staleKey, at] of recentlyFiled) {
-      if (now - at >= COALESCE_MS) recentlyFiled.delete(staleKey)
+    for (const [staleKey, entry] of recentlyFiled) {
+      if (now - entry.at >= COALESCE_MS) recentlyFiled.delete(staleKey)
     }
   }
   return false
@@ -120,12 +133,18 @@ export function fileErrorNotification(
 ): void {
   try {
     const now = Date.now()
-    const key = coalesceKey(ue, context.where)
-    if (seenRecently(key, now)) return
-
     const retention = context.retention ?? "history"
-    const revision = getNotificationScopeRevision()
+    const key = coalesceKey(ue, context.where)
     const localId = context.id ? `err:${context.id}` : `err:${key}`
+    if (
+      retention === "transient" &&
+      getNotification(localId)?.feedback?.retention === "history"
+    ) {
+      return
+    }
+    if (shouldCoalesce(key, retention, now)) return
+
+    const revision = getNotificationScopeRevision()
     if (context.runtime) setNotificationRuntime(localId, context.runtime)
     upsertNotification({
       id: localId,

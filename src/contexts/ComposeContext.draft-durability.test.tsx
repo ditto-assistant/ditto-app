@@ -224,13 +224,24 @@ describe("New Thread drafts", () => {
     openNewThread("main")
     expect(compose().message()).toBe("")
     compose().setMessage("DRAFT2108 do not send")
+    compose().setImages([new File(["img"], "photo.png", { type: "image/png" })])
+    compose().setDocuments([
+      new File(["doc"], "notes.pdf", { type: "application/pdf" }),
+    ])
+    compose().setAudios([new File(["aud"], "clip.wav", { type: "audio/wav" })])
     flush()
     expect(compose().message()).toBe("DRAFT2108 do not send")
+    expect(compose().images()).toHaveLength(1)
+    expect(compose().documents()).toHaveLength(1)
+    expect(compose().audios()).toHaveLength(1)
 
     // Starting another New Thread for the same agent starts clean instead of
-    // carrying the unsent draft forward.
+    // carrying the unsent draft or its attachments forward.
     openNewThread("main")
     expect(compose().message()).toBe("")
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
 
     // Main's own draft stays untouched.
     openMain()

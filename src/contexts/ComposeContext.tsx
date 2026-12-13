@@ -303,10 +303,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       draftScope: promptStorage.scopeKey(),
       accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
       resetSeq: pendingAgentThreadResetSeq(),
+      isExplicitNewThread: newThreadDraftAgentID() !== null,
       // Track late server drafts without subscribing to the composer's own text.
       resolved: promptStorage.hydration(),
     }),
-    ({ draftScope, accountScope, resetSeq, resolved }) => {
+    ({ draftScope, accountScope, resetSeq, isExplicitNewThread, resolved }) => {
       const accountChanged =
         previousAccountScope !== null && previousAccountScope !== accountScope
       const scopeChanged =
@@ -314,7 +315,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       const newThreadRestarted =
         previousNewThreadResetSeq !== null &&
         previousNewThreadResetSeq !== resetSeq &&
-        newThreadDraftAgentID() !== null
+        isExplicitNewThread
       previousNewThreadResetSeq = resetSeq
       if (accountChanged) {
         setEditingMessage(null)
@@ -351,6 +352,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setLocalMessage("")
         setUserHasTyped(false)
         setClearedDraftPrompt(null)
+        setImages([])
+        setDocuments([])
+        setAudios([])
         lastAppliedHydration = null
         previousDraftScope = draftScope
         previousAccountScope = accountScope

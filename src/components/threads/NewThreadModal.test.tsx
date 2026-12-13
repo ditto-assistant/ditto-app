@@ -79,9 +79,16 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 vi.mock("@/components/modals/Modal", () => ({
-  default: (props: { title: string; children: JSX.Element }) => (
+  default: (props: {
+    title: string
+    children: JSX.Element
+    onRequestClose?: () => void
+  }) => (
     <div>
       <h1>{props.title}</h1>
+      <button type="button" onClick={() => props.onRequestClose?.()}>
+        Dismiss modal
+      </button>
       {props.children}
     </div>
   ),
@@ -589,6 +596,53 @@ describe("NewThreadModal", () => {
       title: "Ditto Renamed",
       allowedTools: [],
     })
+  })
+
+  it("ignores modal dismissal while a save is in flight so failed saves stay retryable", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeHandler)
+    mockEditingSession = {
+      id: "child-chat",
+      agentId: "main",
+      threadKind: "normal",
+      title: "Original chat title",
+      type: "chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-09-16T12:00:00Z",
+      updatedAt: "2026-09-16T12:00:00Z",
+    }
+    let rejectSave!: (error: Error) => void
+    mockUpdateThread.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject
+        })
+    )
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByRole("textbox", { name: "Chat name" })
+    fireEvent.input(input, { target: { value: "Pending rename" } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+
+    // While saving, backdrop/header/Escape dismissal must not close or clear state.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(closeHandler).not.toHaveBeenCalled()
+    expect(mockSetEditingSession).not.toHaveBeenCalled()
+
+    rejectSave(new Error("network error"))
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    // Once settled, dismissal works normally again.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
   })
 
   it.each(["main", undefined] as const)(

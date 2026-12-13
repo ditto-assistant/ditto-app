@@ -278,6 +278,60 @@ describe("fileErrorNotification", () => {
     expect(notificationPeek()).toBeUndefined()
     expect(notificationList()).toHaveLength(0)
   })
+
+  it("allows a durable filing to proceed after a transient filing for the same reference", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError(), {
+      where: "Chat connection",
+      retention: "transient",
+    })
+    flushSolid()
+    expect(notificationList()).toHaveLength(0)
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
+
+    fileErrorNotification(serverError(), {
+      where: "Workflows › approvals",
+      retention: "history",
+    })
+    flushSolid()
+    await flush()
+
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+  })
+
+  it("prevents a later transient filing from downgrading an existing durable entry", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError(), {
+      where: "Workflows › approvals",
+      retention: "history",
+    })
+    flushSolid()
+    await flush()
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+
+    fileErrorNotification(serverError(), {
+      where: "Chat connection",
+      retention: "transient",
+    })
+    flushSolid()
+    await flush()
+
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+  })
 })
 
 describe("notifyError", () => {

@@ -954,7 +954,9 @@ export function NewThreadModal() {
       }
       initialSize={{ width: 680, height: isEditingChat() ? 260 : 780 }}
       fixedCentered={isWidescreen()}
-      onRequestClose={handleClose}
+      onRequestClose={() => {
+        if (!isSaving()) handleClose()
+      }}
     >
       <form
         class="flex h-full min-h-0 min-w-0 flex-col"
