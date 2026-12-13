@@ -7,6 +7,7 @@
 # [simulator.gates], [simulator.ci] and [simulator.drift] drive Ditto Review's
 # "Ditto Simulator" pull request check and the scheduled Video Studio drift
 # job (DITTO-3935). Both run in sandboxed Ditto Code jobs, never on Ditto
+# (canary: verifies the gates in the Ditto Code runner; do not merge)
 # servers, and only from this file on the default branch: a pull request
 # cannot opt the repository in.
 
