@@ -86,6 +86,15 @@ describe("first-session setup fixture", () => {
     expect(main()).toHaveLength(1)
   })
 
+  it("turning replies off drops a Gmail reply already pending", async () => {
+    vi.useFakeTimers()
+    const { setup, main } = await load("?scenario=empty")
+    setup.scheduleSimulatorAppConnectedReply("gmail")
+    setup.setSimulatorAppConnectedReplies(false)
+    vi.advanceTimersByTime(setup.SIMULATED_INBOX_SCAN_MS)
+    expect(main()).toHaveLength(0)
+  })
+
   it("leaves the established account's Main alone", async () => {
     vi.useFakeTimers()
     const { setup, main } = await load("")

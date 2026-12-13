@@ -98,6 +98,11 @@ let appConnectedReplies = true
  */
 export function setSimulatorAppConnectedReplies(enabled: boolean): void {
   appConnectedReplies = enabled
+  if (enabled || gmailReplyTimer === undefined) return
+  // Off also drops a reply already waiting on its inbox pass.
+  clearTimeout(gmailReplyTimer)
+  gmailReplyTimer = undefined
+  gmailReplyScheduled = false
 }
 
 /**
