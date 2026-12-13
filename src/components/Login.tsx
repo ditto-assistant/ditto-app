@@ -487,7 +487,9 @@ const LoginForm = (props: LoginFormProps) => {
   createEffect(
     () => (location.pathname.startsWith("/signup") ? "signup" : "login"),
     (mode) => {
-      if (campaign.utm_campaign) {
+      // A verification link mounts /login to finish an existing attempt.
+      // The automatic callback is not another visit to the signup form.
+      if (campaign.utm_campaign && !incomingEmailLink) {
         track("campaign_signup_view", {
           ...campaign,
           browser_context: browserContext,

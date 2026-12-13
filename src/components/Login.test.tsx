@@ -27,7 +27,10 @@ const authStyles = readFileSync(
   "utf8"
 )
 
+vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
+
 const mocks = vi.hoisted(() => ({
+  track: vi.fn(),
   pathname: "/login",
   previewID: "" as string | undefined,
   searchParams: {} as Record<string, string>,
@@ -1263,6 +1266,23 @@ describe("Login", () => {
 
     const paid =
       "/onboarding?landing=home&utm_campaign=paid&utm_content=run01--worlds"
+
+    it.each([false, true])(
+      "counts form entry but not the email callback (callback=%s)",
+      (callback) => {
+        mocks.searchParams = { redirect: paid }
+        if (callback) openLink()
+        else mocks.pathname = "/signup"
+        mocks.track.mockClear()
+        render(() => <Login />)
+        flush()
+        expect(
+          mocks.track.mock.calls.filter(
+            ([name]) => name === "campaign_signup_view"
+          )
+        ).toHaveLength(callback ? 0 : 1)
+      }
+    )
 
     it("stages campaign context for a Google signup inferred from the profile lookup", async () => {
       mocks.searchParams = { redirect: paid }

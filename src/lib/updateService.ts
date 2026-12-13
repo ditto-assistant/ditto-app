@@ -968,9 +968,10 @@ export const CHUNK_ERROR_PATTERNS = [
 // Side-effect free, so error boundaries can branch on it during render.
 export const isOutdatedChunkError = (error: unknown): boolean => {
   const err = error as { message?: string; name?: string }
+  const message = typeof error === "string" ? error : err?.message
   return (
-    (!!err?.message &&
-      CHUNK_ERROR_PATTERNS.some((pattern) => err.message?.includes(pattern))) ||
+    (typeof message === "string" &&
+      CHUNK_ERROR_PATTERNS.some((pattern) => message.includes(pattern))) ||
     err?.name === "ChunkLoadError"
   )
 }
