@@ -54,6 +54,18 @@ const updating = () => new DOMException("Ditto is updating", "AbortError")
 self.fetch = (input, init) => {
   const request = input instanceof Request ? input : undefined
   const method = (init && init.method) || (request && request.method) || "GET"
+  // Workbox generateSW rejects networkTimeoutSeconds on NetworkOnly.
+  // Reject stalled document reads so its PrecacheFallbackPlugin runs.
+  // Do not re-wrap a navigation request or time out writes and API calls.
+  if (request?.mode === "navigate" && method === "GET") {
+    let timer
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Navigation timed out")), 10000)
+    })
+    return Promise.race([nativeFetch(input, init), deadline]).finally(() =>
+      clearTimeout(timer)
+    )
+  }
   // Only image GETs are tracked. Anything else passes through untouched,
   // including navigations, which cannot be re-wrapped with a RequestInit.
   if (!request || request.destination !== "image" || method !== "GET") {
@@ -124,4 +136,30 @@ self.addEventListener("message", (event) => {
     controller.abort(updating())
     entry.release()
   }
+})
+
+// Older cache-first workers can pin every new tab to an obsolete build.
+// Cross this boundary once, without navigating any existing window. Only
+// record the migration on activation, never during a possibly failed install.
+const migrationMarker = () => "ditto-online-v1:" + self.registration.scope
+self.addEventListener("install", (event) => {
+  if (!self.registration.active) return
+  event.waitUntil(
+    caches.has(migrationMarker()).then((migrated) => {
+      if (!migrated) return self.skipWaiting()
+    })
+  )
+})
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      // Leave old lazy chunks available for one release after migration.
+      if (await caches.has(migrationMarker())) {
+        await caches.delete("workbox-precache-v2-" + self.registration.scope)
+      } else {
+        await caches.open(migrationMarker())
+      }
+    })()
+  )
 })

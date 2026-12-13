@@ -1589,6 +1589,77 @@ describe("updateService silent auto-apply on safe resume", () => {
     vi.restoreAllMocks()
   })
 
+  it("updates an idle visible page without asking the user to clear caches", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+    vi.advanceTimersByTime(90_000)
+    document.dispatchEvent(new Event("pointerdown"))
+    vi.advanceTimersByTime(90_000)
+    expect(worker.postMessage).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(30_000)
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+    worker.state = "activated"
+    worker.dispatchEvent(new Event("statechange"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("protects blurred input and activity that resumes during activation", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+    const field = document.createElement("input")
+    document.body.append(field)
+    field.value = "unfinished"
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+    vi.advanceTimersByTime(120_000)
+    expect(worker.postMessage).not.toHaveBeenCalled()
+    field.remove()
+    const preset = document.createElement("input")
+    preset.value = "preset by app"
+    document.body.append(preset)
+    const form = document.createElement("form")
+    form.innerHTML =
+      "<textarea>initial</textarea><select><option>A</option><option>B</option></select>"
+    document.body.append(form)
+    for (const el of form.querySelectorAll<
+      HTMLTextAreaElement | HTMLSelectElement
+    >("textarea,select")) {
+      el.value = "B"
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+      el.value = el instanceof HTMLTextAreaElement ? "initial" : "A"
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    }
+    vi.advanceTimersByTime(120_000)
+    expect(worker.postMessage).toHaveBeenCalledOnce()
+    document.dispatchEvent(new Event("input"))
+    worker.state = "activated"
+    worker.dispatchEvent(new Event("statechange"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("never interrupts checkout after a long absence", async () => {
+    const { worker, registration } = makeWaitingRegistration()
+    const { initUpdateService, markAppBooted } = await freshImport()
+    window.location.href = "https://app.heyditto.ai/settings/usage?plan=pro"
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onRegistered?.(registration)
+    swCallbacks.onNeedRefresh?.()
+    setVisibility("hidden")
+    vi.advanceTimersByTime(180_000)
+    setVisibility("visible")
+    expect(worker.postMessage).not.toHaveBeenCalled()
+  })
+
   it("silently activates a waiting worker after being hidden >= 2 minutes", async () => {
     const { worker, registration } = makeWaitingRegistration()
     const {
