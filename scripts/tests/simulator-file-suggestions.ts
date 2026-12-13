@@ -14,7 +14,7 @@ const openFiles = async (page: import("playwright").Page): Promise<void> => {
   } else {
     await page
       .locator(".studio-panel-head")
-      .getByRole("button", { name: /^Apps, code and tools/ })
+      .getByRole("button", { name: /^Tools/ })
       .click()
     await page.getByRole("menuitem", { name: "Library", exact: true }).click()
   }

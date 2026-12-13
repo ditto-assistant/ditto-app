@@ -1,0 +1,437 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const EventEmitter = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  ElectronBrowserRuntime,
+  buildCleanChromeUserAgent,
+  isAllowedBrowserUrl,
+} = require("../src/electron-browser-runtime.cjs");
+
+function createFakeElectron() {
+  const createdWindows = [];
+  const beforeSendHandlers = [];
+  const sessionEmitter = new EventEmitter();
+  let currentUA =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.250 Electron/43.8.6 Ditto/1.2.3 Safari/537.36";
+  let storageCleared = false;
+  let cacheCleared = false;
+
+  const fakeSession = Object.assign(sessionEmitter, {
+    getUserAgent: () => currentUA,
+    setUserAgent: (ua) => {
+      currentUA = ua;
+    },
+    webRequest: {
+      onBeforeSendHeaders: (fn) => {
+        beforeSendHandlers.push(fn);
+      },
+    },
+    clearStorageData: async () => {
+      storageCleared = true;
+    },
+    clearCache: async () => {
+      cacheCleared = true;
+    },
+  });
+
+  let nextWinId = 10;
+
+  class FakeBrowserWindow extends EventEmitter {
+    constructor(opts) {
+      super();
+      this.id = nextWinId++;
+      this.opts = opts;
+      this.destroyed = false;
+      this.bounds = {
+        x: opts.x ?? 40,
+        y: opts.y ?? 50,
+        width: opts.width ?? 1280,
+        height: opts.height ?? 800,
+      };
+      this.minimized = false;
+      this.fullscreen = false;
+      this.focused = false;
+      this.currentUrl = "about:blank";
+      this.currentTitle = "Blank";
+      this.cdpCalls = [];
+
+      const dbgEmitter = new EventEmitter();
+      let attached = false;
+      const wcEmitter = new EventEmitter();
+      this.webContents = Object.assign(wcEmitter, {
+        getURL: () => this.currentUrl,
+        getTitle: () => this.currentTitle,
+        setWindowOpenHandler: (fn) => {
+          this.windowOpenHandler = fn;
+        },
+        debugger: Object.assign(dbgEmitter, {
+          isAttached: () => attached,
+          attach: (ver) => {
+            if (ver !== "1.3") throw new Error("expected 1.3");
+            attached = true;
+          },
+          detach: () => {
+            attached = false;
+            dbgEmitter.emit("detach", {}, "target closed");
+          },
+          sendCommand: async (method, params) => {
+            this.cdpCalls.push({ method, params });
+            if (method === "Page.navigate") {
+              this.currentUrl = params.url;
+              return { frameId: "frame-1" };
+            }
+            if (method === "Page.createIsolatedWorld") {
+              return { executionContextId: 42 };
+            }
+            if (method === "Runtime.evaluate") {
+              return { result: { value: "ok" } };
+            }
+            return {};
+          },
+        }),
+      });
+      createdWindows.push(this);
+    }
+
+    async loadURL(url) {
+      this.currentUrl = url;
+      this.currentTitle = url === "about:blank" ? "Blank" : `Title(${url})`;
+    }
+    getBounds() {
+      return { ...this.bounds };
+    }
+    setBounds(next) {
+      this.bounds = { ...this.bounds, ...next };
+    }
+    minimize() {
+      this.minimized = true;
+    }
+    restore() {
+      this.minimized = false;
+    }
+    isMinimized() {
+      return this.minimized;
+    }
+    setFullScreen(flag) {
+      this.fullscreen = Boolean(flag);
+    }
+    isFullScreen() {
+      return this.fullscreen;
+    }
+    focus() {
+      this.focused = true;
+    }
+    isDestroyed() {
+      return this.destroyed;
+    }
+    destroy() {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      this.emit("closed");
+    }
+  }
+
+  return {
+    electron: {
+      app: { getName: () => "Ditto" },
+      BrowserWindow: FakeBrowserWindow,
+      session: {
+        fromPartition: () => fakeSession,
+      },
+    },
+    createdWindows,
+    beforeSendHandlers,
+    fakeSession,
+    getState: () => ({ currentUA, storageCleared, cacheCleared }),
+  };
+}
+
+test("buildCleanChromeUserAgent strips Electron and Ditto tokens cleanly", () => {
+  const raw =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/1.0.0 Chrome/150.0.7871.250 Electron/43.8.6 Safari/537.36";
+  const cleaned = buildCleanChromeUserAgent(raw, "Ditto");
+  assert.equal(cleaned.includes("Electron/"), false);
+  assert.equal(cleaned.includes("Ditto/"), false);
+  assert.equal(cleaned.includes("Chrome/150.0.7871.250"), true);
+});
+
+test("isAllowedBrowserUrl enforces http/https/about:blank only", () => {
+  assert.equal(isAllowedBrowserUrl("https://example.com/path"), true);
+  assert.equal(isAllowedBrowserUrl("http://127.0.0.1:3000"), true);
+  assert.equal(isAllowedBrowserUrl("about:blank"), true);
+  assert.equal(isAllowedBrowserUrl("chrome://settings"), false);
+  assert.equal(isAllowedBrowserUrl("file:///etc/passwd"), false);
+  assert.equal(isAllowedBrowserUrl("javascript:alert(1)"), false);
+});
+
+test("ElectronBrowserRuntime launches in-process via webContents.debugger with allowlisted CDP and per-host UA", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-rt-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const fake = createFakeElectron();
+  const partitionDir = path.join(tmpDir, "userData", "Partitions", "ditto-browser");
+  fs.mkdirSync(partitionDir, { recursive: true });
+  fs.writeFileSync(path.join(partitionDir, "Cookies"), "dummy");
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
+    profileDir: path.join(tmpDir, "profile"),
+    downloadsDir: path.join(tmpDir, "downloads"),
+    electronModules: fake.electron,
+    perHostUserAgents: {
+      "accounts.google.com": "Mozilla/5.0 CustomGoogleUA Chrome/150.0.0.0 Safari/537.36",
+    },
+  });
+
+  const status = await runtime.launch({ initialUrl: "https://example.com/" });
+  assert.equal(status.running, true);
+  assert.equal(status.runtimeKind, "ditto-electron-debugger");
+  assert.equal(fake.createdWindows.length, 1);
+  assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), true);
+  assert.equal(fake.getState().currentUA.includes("Electron/"), false);
+
+  // Per-host UA override applies on accounts.google.com and falls back to clean UA elsewhere.
+  assert.equal(fake.beforeSendHandlers.length, 1);
+  let googleHeader = "";
+  fake.beforeSendHandlers[0](
+    { url: "https://accounts.google.com/v3/signin", requestHeaders: {} },
+    ({ requestHeaders }) => {
+      googleHeader = requestHeaders["User-Agent"];
+    },
+  );
+  assert.equal(googleHeader.includes("CustomGoogleUA"), true);
+
+  let otherHeader = "";
+  fake.beforeSendHandlers[0](
+    { url: "https://x.com/home", requestHeaders: {} },
+    ({ requestHeaders }) => {
+      otherHeader = requestHeaders["User-Agent"];
+    },
+  );
+  assert.equal(otherHeader.includes("Electron/"), false);
+  assert.equal(otherHeader.includes("Chrome/150.0.7871.250"), true);
+
+  // Target lifecycle & CDP forwarding work end-to-start.
+  const targets = await runtime.sendCdp("Target.getTargets");
+  assert.equal(targets.targetInfos.length, 1);
+  const targetId = targets.targetInfos[0].targetId;
+
+  const { sessionId } = await runtime.sendCdp("Target.attachToTarget", { targetId });
+  assert.ok(sessionId.startsWith("ditto-sess-"));
+
+  // With Developer Mode off, unscoped main-world Runtime.evaluate is blocked;
+  // evaluation requires an isolated executionContextId from Page.createIsolatedWorld.
+  await assert.rejects(
+    () => runtime.sendCdp("Runtime.evaluate", { expression: "document.cookie" }, { sessionId }),
+    (err) => err?.code === "cdp_isolated_context_required",
+  );
+  const isolatedWorld = await runtime.sendCdp(
+    "Page.createIsolatedWorld",
+    { frameId: "frame-1", worldName: "ditto-policy-probe" },
+    { sessionId },
+  );
+  const evalRes = await runtime.sendCdp(
+    "Runtime.evaluate",
+    { expression: "1+1", contextId: isolatedWorld.executionContextId },
+    { sessionId },
+  );
+  assert.equal(evalRes.result.value, "ok");
+
+  // Sensitive cookie/response-body CDP methods are blocked unless Developer Mode is enabled,
+  // while the trusted importer path allows ONLY cookie import/cleanup methods.
+  await assert.rejects(
+    () => runtime.sendCdp("Storage.getCookies", {}, { sessionId }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+  await assert.rejects(
+    () => runtime.sendCdp("Storage.setCookies", { cookies: [] }, { sessionId }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+  await assert.rejects(
+    () => runtime.sendCdp("Network.getCookies", {}, { sessionId }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+  await runtime.sendTrustedImporterCdp("Storage.setCookies", { cookies: [] });
+  await runtime.sendTrustedImporterCdp("Storage.getCookies", {});
+  await assert.rejects(
+    () => runtime.sendTrustedImporterCdp("Runtime.evaluate", { expression: "1" }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+
+  // Unknown windowId is rejected rather than falling back to the active window.
+  await assert.rejects(() => runtime.sendCdp("Browser.getWindowBounds", { windowId: 99999 }));
+  await assert.rejects(() =>
+    runtime.sendCdp("Browser.setWindowBounds", { windowId: 99999, bounds: { width: 800 } }),
+  );
+
+  // Non-web schemes are refused on Page.navigate.
+  await assert.rejects(() =>
+    runtime.sendCdp("Page.navigate", { url: "chrome://settings" }, { sessionId }),
+  );
+  await assert.rejects(() =>
+    runtime.sendCdp("Page.navigate", { url: "file:///etc/hosts" }, { sessionId }),
+  );
+
+  // Enabling developerFullCdp lifts the CDP method gate explicitly.
+  runtime.setDeveloperFullCdp(true);
+  await runtime.sendCdp("Storage.getCookies", {}, { sessionId });
+  runtime.setDeveloperFullCdp(false);
+
+  // Event relay propagates debugger messages to session subscribers.
+  const receivedEvents = [];
+  const unsub = runtime.onCdpEvent("Page.fileChooserOpened", (params, evSession) => {
+    receivedEvents.push({ params, evSession });
+  });
+  fake.createdWindows[0].webContents.debugger.emit(
+    "message",
+    {},
+    "Page.fileChooserOpened",
+    { backendNodeId: 42, mode: "selectSingle" },
+  );
+  unsub();
+  assert.equal(receivedEvents.length, 1);
+  assert.equal(receivedEvents[0].evSession, sessionId);
+  assert.equal(receivedEvents[0].params.backendNodeId, 42);
+
+  // Window bounds round-trip works for docked mode.
+  const updated = await runtime.setWindowBounds({ left: 100, top: 120, width: 1400, height: 900 });
+  assert.deepEqual(updated.bounds, {
+    left: 100,
+    top: 120,
+    width: 1400,
+    height: 900,
+    windowState: "normal",
+  });
+
+  // Download interception reserves collision-free paths for concurrent same-name downloads.
+  let savedPath1 = "";
+  let savedPath2 = "";
+  const dlItem1 = new EventEmitter();
+  dlItem1.getFilename = () => "../../evil/photo.png";
+  dlItem1.getURL = () => "https://example.com/photo.png";
+  dlItem1.setSavePath = (p) => {
+    savedPath1 = p;
+  };
+  const dlItem2 = new EventEmitter();
+  dlItem2.getFilename = () => "photo.png";
+  dlItem2.getURL = () => "https://example.com/photo-2.png";
+  dlItem2.setSavePath = (p) => {
+    savedPath2 = p;
+  };
+  fake.fakeSession.emit("will-download", {}, dlItem1);
+  fake.fakeSession.emit("will-download", {}, dlItem2);
+  assert.equal(savedPath1, path.join(tmpDir, "downloads", "photo.png"));
+  assert.equal(savedPath2, path.join(tmpDir, "downloads", "photo (1).png"));
+  dlItem1.emit("done", {}, "completed");
+  dlItem2.emit("done", {}, "completed");
+  assert.equal(runtime.getRecentDownloads().length, 2);
+
+  // Stale sessionId and stale targetId must be rejected, never routed to another live tab.
+  const tab2 = await runtime.sendCdp("Target.createTarget", { url: "https://example.org/" });
+  const { sessionId: tab2Session } = await runtime.sendCdp("Target.attachToTarget", { targetId: tab2.targetId });
+  await runtime.sendCdp("Target.closeTarget", { targetId: tab2.targetId });
+  await assert.rejects(() =>
+    runtime.sendCdp("Runtime.evaluate", { expression: "1+1" }, { sessionId: tab2Session }),
+  );
+  await assert.rejects(() =>
+    runtime.sendCdp("Target.getTargetInfo", { targetId: tab2.targetId }),
+  );
+  const closeStale = await runtime.sendCdp("Target.closeTarget", { targetId: tab2.targetId });
+  assert.equal(closeStale.success, false);
+  assert.equal(fake.createdWindows[0].isDestroyed(), false);
+
+  // stopAutomation detaches debugger without destroying the user's window, and re-launch does not duplicate CDP listeners.
+  await runtime.stopAutomation("user_pause");
+  assert.equal(runtime.isRunning(), false);
+  assert.equal(fake.createdWindows[0].isDestroyed(), false);
+  assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), false);
+
+  await runtime.launch();
+  const reattachEvents = [];
+  const unsubReattach = runtime.onCdpEvent("Page.loadEventFired", (p) => reattachEvents.push(p));
+  fake.createdWindows[0].webContents.debugger.emit("message", {}, "Page.loadEventFired", { ts: 1 });
+  unsubReattach();
+  assert.equal(reattachEvents.length, 1);
+
+  // wipeProfile closes windows, clears Electron session storage/cache, and removes both profileDir and partition storage.
+  const wiped = await runtime.wipeProfile();
+  assert.equal(wiped.wiped, true);
+  assert.equal(fake.createdWindows[0].isDestroyed(), true);
+  assert.equal(fake.getState().storageCleared, true);
+  assert.equal(fake.getState().cacheCleared, true);
+  assert.equal(fs.existsSync(path.join(tmpDir, "profile")), false);
+  assert.equal(fs.existsSync(partitionDir), false);
+});
+
+test("ElectronBrowserRuntime discards stale isolated world IDs when navigation completes mid-flight", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-epoch-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const fake = createFakeElectron();
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
+    profileDir: path.join(tmpDir, "profile"),
+    downloadsDir: path.join(tmpDir, "downloads"),
+    electronModules: fake.electron,
+  });
+
+  await runtime.launch({ initialUrl: "https://example.com/" });
+  const targets = await runtime.sendCdp("Target.getTargets");
+  const targetId = targets.targetInfos[0].targetId;
+  const { sessionId } = await runtime.sendCdp("Target.attachToTarget", { targetId });
+
+  // Intercept sendCommand on the window to delay the first Page.createIsolatedWorld.
+  const win = fake.createdWindows[0];
+  const origSend = win.webContents.debugger.sendCommand.bind(win.webContents.debugger);
+  let releaseDelayedCreate;
+  let createCount = 0;
+  win.webContents.debugger.sendCommand = async (method, params) => {
+    if (method === "Page.createIsolatedWorld") {
+      createCount += 1;
+      if (createCount === 1) {
+        await new Promise((resolve) => {
+          releaseDelayedCreate = resolve;
+        });
+        return { executionContextId: 101 };
+      }
+      return { executionContextId: 202 };
+    }
+    return origSend(method, params);
+  };
+
+  // Start Page.createIsolatedWorld, complete Page.navigate before it resolves, then let create resolve.
+  const delayedCreatePromise = runtime.sendCdp(
+    "Page.createIsolatedWorld",
+    { frameId: "frame-1", worldName: "ditto-policy-probe" },
+    { sessionId },
+  );
+  await runtime.sendCdp("Page.navigate", { url: "https://example.org/" }, { sessionId });
+  releaseDelayedCreate();
+  await delayedCreatePromise;
+
+  // Stale ID 101 from before navigation must NOT be accepted.
+  await assert.rejects(
+    () => runtime.sendCdp("Runtime.evaluate", { expression: "1+1", contextId: 101 }, { sessionId }),
+    (err) => err?.code === "cdp_isolated_context_required",
+  );
+
+  // Fresh post-navigation isolated world 202 IS recorded and accepted.
+  const fresh = await runtime.sendCdp(
+    "Page.createIsolatedWorld",
+    { frameId: "frame-1", worldName: "ditto-policy-probe" },
+    { sessionId },
+  );
+  assert.equal(fresh.executionContextId, 202);
+  const evalOk = await runtime.sendCdp(
+    "Runtime.evaluate",
+    { expression: "1+1", contextId: 202 },
+    { sessionId },
+  );
+  assert.equal(evalOk.result.value, "ok");
+
+  await runtime.close("done");
+});

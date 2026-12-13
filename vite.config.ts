@@ -4,6 +4,11 @@ import solidPulse from "@omniaura/solid-pulse/vite"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
+import {
+  legacyAssetRoute,
+  navigationRoute,
+  offlineShell,
+} from "./scripts/build/app-navigation"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
@@ -284,10 +289,13 @@ export default defineConfig(({ mode }) => ({
                     ? injectedVersion
                     : packageVersion
                   return {
-                    manifest: releaseNotesPrecache(
-                      entries,
-                      currentVersion
-                    ).filter((entry) => !payWithTaoChunks.has(entry.url)),
+                    manifest: releaseNotesPrecache(entries, currentVersion)
+                      .filter((entry) => !payWithTaoChunks.has(entry.url))
+                      .map((entry) =>
+                        entry.url === "index.html"
+                          ? { ...entry, url: offlineShell }
+                          : entry
+                      ),
                     warnings: [],
                   }
                 },
@@ -318,51 +326,24 @@ export default defineConfig(({ mode }) => ({
                 // (payWithTaoLazyChunks): their shared chunks have no fixed
                 // names for a glob to match.
               ],
-              cleanupOutdatedCaches: true,
+              // Keep the legacy precache available to the tabs we migrate.
+              // Workbox still prunes this namespace on every activation.
+              cacheId: "ditto-online",
+              cleanupOutdatedCaches: false,
               // Web push for the installed app: `push` shows FCM messages as
               // system notifications and `notificationclick` routes the tap
               // back into the app (src/lib/webPush.ts).
               // update-sw.js lets a requested update abort this worker's
               // open fetches instead of waiting for them (see that file).
               importScripts: ["push-sw.js", "update-sw.js"],
-              // A freshly-installed worker WAITS instead of taking over. This
-              // is what makes deferring an update safe: the running page keeps
-              // the exact asset set it booted with, so a lazy import after
-              // "Later" still resolves. With skipWaiting the new worker claims
-              // the page immediately and `cleanupOutdatedCaches` deletes the
-              // chunks the running build still needs — deferring would then
-              // mean a chunk error instead of a working app.
-              //
-              // The waiting worker is activated on demand by `applyUpdate()`
-              // (the user pressing Update), by the chunk-error recovery, or by
-              // the boot watchdog when the cached build fails to start.
+              // Routine releases wait for consent or a safe idle window.
+              // update-sw.js handles the one-time cache-first migration.
               skipWaiting: false,
               clientsClaim: false,
-              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
-              navigateFallback: "/index.html",
-              navigateFallbackDenylist: [
-                /^\/api/, // Don't cache API responses
-                // OAuth consent always loads the deployed build from the
-                // network (index.html is served no-store). A cached shell
-                // would show whatever consent screen this browser last
-                // installed — DITTO-1009's raw "org" row was a pre-Oct-1
-                // build — and the update prompt never reaches a one-off
-                // visitor arriving from another app's sign-in (DITTO-1057).
-                /^\/oauth\//,
-                // Returnable app-consent links must reach Hosting redirects too.
-                /^\/apps\/consent(?:\/|$)/,
-                // Branded Firebase Auth action handler: never serve a stale
-                // cached PWA shell that could drop one-time `oobCode` params.
-                /^\/auth\/action(?:\/|$)/,
-                // Firebase Hosting's reserved auth handler and helpers. The
-                // app shell must never answer them, or a sign-in that returns
-                // through this origin lands on "This link doesn't go anywhere".
-                /^\/__\//,
-                // Desktop 3.5.3's sign-in handoff. Newer desktops open
-                // /oauth/desktop-sign-in, which the rule above already covers.
-                /^\/connect\/desktop-google/,
-              ],
+              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+              navigateFallback: undefined,
               runtimeCaching: [
+                navigationRoute,
                 {
                   urlPattern: ({ url, sameOrigin }) =>
                     sameOrigin &&
@@ -404,6 +385,7 @@ export default defineConfig(({ mode }) => ({
                     expiration: { maxEntries: 40 },
                   },
                 },
+                legacyAssetRoute,
                 {
                   urlPattern: /^https:\/\/fonts\.googleapis\.com/,
                   handler: "StaleWhileRevalidate",

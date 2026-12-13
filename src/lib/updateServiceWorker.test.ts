@@ -69,6 +69,28 @@ const isOpen = (promise: Promise<unknown>) =>
 describe("update-sw.js", () => {
   afterEach(() => vi.useRealTimers())
 
+  it("bounds stalled navigations without timing out API calls", async () => {
+    vi.useFakeTimers()
+    class Navigation extends Request {
+      get mode(): RequestMode {
+        return "navigate"
+      }
+    }
+    const worker = loadWorker()
+    const navigation = worker.fetch(
+      new Navigation("https://assistant.heyditto.ai/chat")
+    )
+    const api = worker.fetch(
+      new Request("https://assistant.heyditto.ai/api/test")
+    )
+    const rejection = expect(navigation).rejects.toThrow("Navigation timed out")
+    await vi.advanceTimersByTimeAsync(10000)
+    await rejection
+    expect(await Promise.race([api, Promise.resolve("pending")])).toBe(
+      "pending"
+    )
+  })
+
   it("aborts the worker's open image fetches when an update asks it to", async () => {
     const worker = loadWorker()
     const avatar = worker.fetch(image("/a.png"))
@@ -186,4 +208,52 @@ describe("update-sw.js", () => {
     caller.abort(new DOMException("caller", "AbortError"))
     await expect(avatar).rejects.toMatchObject({ message: "caller" })
   })
+})
+
+describe("legacy service worker migration", () => {
+  it.each(["app", "assistant"])(
+    "migrates %s once and retains the outgoing assets through activation",
+    async (host) => {
+      const scope = "https://" + host + ".heyditto.ai/"
+      const legacy = "workbox-precache-v2-" + scope
+      const keys = new Set([legacy, "unrelated"])
+      const cacheStorage = {
+        has: async (name: string) => keys.has(name),
+        open: async (name: string) => keys.add(name),
+        delete: async (name: string) => keys.delete(name),
+      }
+      type Lifecycle = (event: {
+        waitUntil: (task: Promise<unknown>) => void
+      }) => void
+      const handlers = new Map<string, Lifecycle>()
+      const skipWaiting = vi.fn()
+      const worker = {
+        registration: { scope, active: false },
+        skipWaiting,
+        fetch: vi.fn(),
+        addEventListener: (name: string, fn: Lifecycle) =>
+          handlers.set(name, fn),
+      }
+      new Function("self", "caches", source)(worker, cacheStorage)
+      const fire = async (name: string) => {
+        const pending: Promise<unknown>[] = []
+        handlers.get(name)!({ waitUntil: (task) => pending.push(task) })
+        await Promise.all(pending)
+      }
+      await fire("install")
+      expect(skipWaiting).not.toHaveBeenCalled()
+      worker.registration.active = true
+      await fire("install")
+      // A failed precache installation must not suppress the next migration.
+      await fire("install")
+      expect(skipWaiting).toHaveBeenCalledTimes(2)
+      await fire("activate")
+      expect(keys.has(legacy)).toBe(true)
+      await fire("install")
+      expect(skipWaiting).toHaveBeenCalledTimes(2)
+      await fire("activate")
+      expect(keys.has(legacy)).toBe(false)
+      expect(keys.has("unrelated")).toBe(true)
+    }
+  )
 })

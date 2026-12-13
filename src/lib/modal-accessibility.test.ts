@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateModalFocusTrap,
+  cancelPendingModalFocusRestore,
   getModalReturnFocusDefault,
   lockAppRootForModal,
   restoreFocusAfterModalClose,
@@ -476,5 +477,57 @@ describe("modal-accessibility", () => {
 
     // DITTO-2108: scrollController.ts is the feed's only scroll writer.
     expect(scrollState.scrollTop).toBe(0)
+  })
+
+  it("defers background inert lock until after first paint and cancels return focus on override", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const opener = document.createElement("button")
+    const composer = document.createElement("textarea")
+    appRoot.append(opener, composer)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    const modalElement = document.createElement("div")
+    modalElement.dataset.modalRoot = "true"
+    modalElement.tabIndex = -1
+    modalRoot.appendChild(modalElement)
+    document.body.appendChild(modalRoot)
+
+    setVisibleRect(opener)
+    setVisibleRect(composer)
+    setVisibleRect(modalElement)
+
+    opener.focus()
+    const release = activateModalFocusTrap({
+      modalElement,
+      onClose: vi.fn(),
+    })
+
+    // Background lock is deferred past first paint so opening does not force
+    // a synchronous full-document style recalc before the dialog renders.
+    expect(appRoot.inert).toBeFalsy()
+    await Promise.resolve()
+    expect(document.activeElement).toBe(modalElement)
+
+    // After the post-paint task runs, background isolation is applied.
+    vi.runAllTimers()
+    expect(appRoot.inert).toBe(true)
+
+    // Closing lifts inert; an explicit focus transfer (e.g. composer focus)
+    // cancels pending modal return-focus so it never steals focus back.
+    release()
+    modalRoot.remove()
+    expect(appRoot.inert).toBe(false)
+    cancelPendingModalFocusRestore()
+    composer.focus()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(composer)
   })
 })

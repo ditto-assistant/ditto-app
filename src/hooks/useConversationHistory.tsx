@@ -1,6 +1,7 @@
 import type { MessageContext } from "@/types/messageContext"
 import { queryData } from "@/lib/queryData"
 import { latestStoreSnapshot } from "@/lib/latestStoreSnapshot"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { ToolCallResponse } from "@/types/memory"
 import {
   InfiniteData,
@@ -1935,7 +1936,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           pages,
           queryClient.getQueryData(key)
         ),
-      enabled: !!user()?.uid && activeKgID() !== undefined,
+      enabled:
+        !!user()?.uid &&
+        activeKgID() !== undefined &&
+        !isOptimisticAgentId(sessionID),
       // While the chat socket is OPEN every durable change to a thread (this
       // device, another device, a queued agent, a connector) arrives as a frame
       // that invalidates exactly that thread's feed, so a cached feed can be
@@ -5876,7 +5880,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     messages,
     streamingAssistant,
     hasActivePendingMessage,
-    isLoading: () => query.isPending && !hasActivePendingMessage(),
+    isLoading: () =>
+      !isOptimisticAgentId(currentConversationSessionId()) &&
+      query.isPending &&
+      !hasActivePendingMessage(),
     isPlaceholderData: () => query.isPlaceholderData,
     hasCachedFeed: () =>
       queryClient.getQueryData(

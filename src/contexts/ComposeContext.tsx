@@ -45,6 +45,7 @@ import {
   replyDraftFromDraftMeta,
   replyDraftToDraftMeta,
 } from "@/lib/messageReply"
+import { cancelPendingModalFocusRestore } from "@/lib/modal-accessibility"
 import type { JSX } from "@solidjs/web"
 
 type CallbackDisposer = () => void
@@ -728,6 +729,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const openComposeModal = () => setIsOpen(true)
   const closeComposeModal = () => setIsOpen(false)
   const focusMainInput = (options?: FocusMainInputOptions) => {
+    cancelPendingModalFocusRestore()
     if (returnFocusCallback) {
       pendingReturnFocus = null
       returnFocusCallback(options)

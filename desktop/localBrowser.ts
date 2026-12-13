@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   ipcMain,
   screen,
+  session,
   shell,
   systemPreferences,
 } from "electron"
@@ -166,10 +167,29 @@ export interface DockControllerLike {
   dispose(): void
 }
 
+export type LocalBrowserEngineKind = "system-chrome" | "ditto-electron"
+
+export function resolveLocalBrowserEngine(
+  explicit?: string,
+  env: NodeJS.ProcessEnv = process.env
+): LocalBrowserEngineKind {
+  const raw = (explicit ?? env.DITTO_BROWSER_ENGINE ?? "").trim().toLowerCase()
+  if (raw === "ditto-electron" || raw === "electron" || raw === "ditto") {
+    return "ditto-electron"
+  }
+  if (!raw || raw === "system-chrome") {
+    return "system-chrome"
+  }
+  throw new Error(
+    `Unknown browser engine "${raw}". Expected "system-chrome" or "ditto-electron".`
+  )
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
   getLocalPolicy: () => unknown
+  browserEngine?: LocalBrowserEngineKind
   onControlAction?: (
     action: "take-over" | "hand-back" | "resume",
     params?: { reason?: string; note?: string }
@@ -350,16 +370,11 @@ export function registerLocalBrowser(
       ? join(app.getAppPath(), `desktop/runtime/src/${name}`)
       : resolve(options.desktopMainDir, `../../desktop/runtime/src/${name}`)
 
+  const selectedEngine = resolveLocalBrowserEngine(options.browserEngine)
+
   const ensureInstances = () => {
     if (!runtime) {
-      const { SystemChromeCdpRuntime } = options.nativeRequire(
-        runtimeModulePath("browser-runtime.cjs")
-      ) as {
-        SystemChromeCdpRuntime: new (
-          opts: Record<string, unknown>
-        ) => BrowserRuntime
-      }
-      runtime = new SystemChromeCdpRuntime({
+      const commonOpts = {
         userDataDir: app.getPath("userData"),
         onChange: (next: unknown) => {
           emitStatus(next)
@@ -367,7 +382,29 @@ export function registerLocalBrowser(
           dock?.handleRuntimeStatusChange(next)
         },
         logError: options.logError,
-      })
+      }
+      if (selectedEngine === "ditto-electron") {
+        const { ElectronBrowserRuntime } = options.nativeRequire(
+          runtimeModulePath("electron-browser-runtime.cjs")
+        ) as {
+          ElectronBrowserRuntime: new (
+            opts: Record<string, unknown>
+          ) => BrowserRuntime
+        }
+        runtime = new ElectronBrowserRuntime({
+          ...commonOpts,
+          electronModules: { app, BrowserWindow, session },
+        })
+      } else {
+        const { SystemChromeCdpRuntime } = options.nativeRequire(
+          runtimeModulePath("browser-runtime.cjs")
+        ) as {
+          SystemChromeCdpRuntime: new (
+            opts: Record<string, unknown>
+          ) => BrowserRuntime
+        }
+        runtime = new SystemChromeCdpRuntime(commonOpts)
+      }
     }
     if (!driver) {
       const { LocalBrowserDriver } = options.nativeRequire(
@@ -1351,6 +1388,24 @@ export function registerLocalBrowser(
             return {
               ok: true,
               value: await comp.handleHandBack({ note }),
+            }
+          }
+          case "site-skills-list": {
+            const drvWithSkills = drv as LocalBrowserDriverLike & {
+              siteSkills?: { list?: () => unknown }
+            }
+            return {
+              ok: true,
+              value: drvWithSkills.siteSkills?.list?.() ?? [],
+            }
+          }
+          case "browsing-issues": {
+            const drvWithIssues = drv as LocalBrowserDriverLike & {
+              getBrowsingIssues?: () => unknown
+            }
+            return {
+              ok: true,
+              value: drvWithIssues.getBrowsingIssues?.() ?? [],
             }
           }
           default:

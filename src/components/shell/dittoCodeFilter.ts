@@ -1,4 +1,4 @@
-import { agentInferenceEndpointId, type ChatAgent } from "@/api/chatAgents"
+import type { ChatAgent } from "@/api/chatAgents"
 import { isInferenceSession, type Session } from "@/api/sessions"
 import {
   codeThreadJobId,
@@ -89,7 +89,6 @@ function stripInferenceIdPrefix(value: unknown): string {
  * - `kind === "inference_endpoint"`
  * - `inference:` or `external:inference-` prefixed agent / main-thread ID
  * - projected `metadata.inference.endpointId`
- * - a live `inference_endpoint` connection
  * - a backend-promoted sidebarApp / MCP container carrying an `inference:` prefix
  *
  * A person-made chat agent that merely has a display title starting with
@@ -102,7 +101,8 @@ export function isRouterEndpointAgent(agent: ChatAgent): boolean {
     hasInferenceIdPrefix(agent.mainThreadId)
   )
     return true
-  if (agentInferenceEndpointId(agent) !== null) return true
+  // A connection can point several ordinary agents (even Main) at one endpoint.
+  // Only its own history container belongs in Code.
   const inference = agent.metadata.inference
   if (inference && typeof inference === "object") {
     const endpointId = (inference as { endpointId?: unknown }).endpointId
