@@ -96,3 +96,21 @@ it("connects the selected agent, confirms a private code and tests only after pa
     scope: "demo",
   })
 })
+
+it("explains plan refusals without displaying server text", async () => {
+  api.mockRejectedValueOnce(
+    new Error("private input", { cause: { status: 402 } })
+  )
+  render(() => (
+    <TelegramBotSetup
+      secret={{ scope: "demo", name: "BOT_ONE" } as SecretMetadata}
+    />
+  ))
+  flush()
+  fireEvent.click(screen.getByRole("button", { name: "Manage bot" }))
+  await waitFor(() => {
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("paid chat plan")
+  })
+  expect(screen.queryByText(/private input/)).toBeNull()
+})

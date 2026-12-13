@@ -1,4 +1,9 @@
 import { createSignal, For, Show } from "solid-js"
+import {
+  AuthRequiredError,
+  getErrorStatus,
+  ResponseValidationError,
+} from "@/types/errors"
 import { z } from "zod"
 import type { SecretMetadata } from "@/api/secrets"
 import { Button } from "@/components/ui/button"
@@ -67,8 +72,11 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
       )
         setInfo(result)
       setState(result.state)
-    } catch {
-      setState("retry")
+    } catch (error) {
+      // Never render a raw response for a request containing a pairing code.
+      if (error instanceof ResponseValidationError) setState("version")
+      else if (error instanceof AuthRequiredError) setState("http401")
+      else setState("http" + (getErrorStatus(error) ?? "offline"))
     } finally {
       setCode("")
       setBusy(false)
@@ -76,6 +84,21 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
   }
   const message = () => {
     switch (state()) {
+      case "http401":
+        return t(msg("Sign in again to manage this bot."))
+      case "http402":
+        return t(msg("Connecting a bot requires a paid chat plan."))
+      case "http403":
+        return t(msg("Check account permissions and consent in Ditto."))
+      case "http429":
+        return t(msg("Too many requests. Wait a minute and try again."))
+      case "version":
+      case "http404":
+        return t(msg("Update Ditto and refresh to manage Telegram bots."))
+      case "httpoffline":
+        return t(msg("Check your internet connection and try again."))
+      case "retry":
+        return t(msg("Telegram is unavailable. Refresh status shortly."))
       case "disconnected":
         return t(
           msg(
