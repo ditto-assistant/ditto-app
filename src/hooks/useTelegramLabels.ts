@@ -30,7 +30,7 @@ export function useTelegramLabels() {
     has: (contact?: TelegramContact) =>
       !!contact &&
       contact.uid === user()?.uid &&
-      !!labels()?.has(contact.digest),
+      (labels()?.has(contact.digest) ?? contact.localOnly()),
     async save(contact: TelegramContact, enabled: boolean) {
       const owner = user()
       if (!owner || owner.uid !== contact.uid || pending() || !labels()) return
