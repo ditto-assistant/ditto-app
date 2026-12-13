@@ -8,13 +8,21 @@ import {
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
 
+import { Button } from "./button"
 import { Dialog, DialogContent } from "./dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./dropdown-menu"
 import {
   Popover,
   PopoverContent,
   PopoverPortal,
   PopoverTrigger,
 } from "./popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
 function setVisibleRect(element: HTMLElement) {
   Object.defineProperty(element, "getBoundingClientRect", {
@@ -437,5 +445,98 @@ describe("DialogContent", () => {
 
     expect(screen.queryByRole("button", { name: "PDF" })).toBeNull()
     expect(outside).toHaveFocus()
+  })
+
+  it("does not override a synchronous focus redirect during Popover Escape dismissal", async () => {
+    const redirected = document.createElement("button")
+    redirected.type = "button"
+    redirected.textContent = "Redirected target"
+    document.body.appendChild(redirected)
+
+    const redirectOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        redirected.focus()
+      }
+    }
+    window.addEventListener("keydown", redirectOnEscape)
+    try {
+      render(() => (
+        <Popover>
+          <PopoverTrigger>Filter and sort files</PopoverTrigger>
+          <PopoverPortal>
+            <PopoverContent>
+              <button type="button">PDF</button>
+            </PopoverContent>
+          </PopoverPortal>
+        </Popover>
+      ))
+
+      const trigger = screen.getByRole("button", {
+        name: "Filter and sort files",
+      })
+      trigger.focus()
+      fireEvent.click(trigger)
+      await Promise.resolve()
+      vi.runAllTimers()
+
+      const pdfOption = screen.getByRole("button", { name: "PDF" })
+      pdfOption.focus()
+      expect(pdfOption).toHaveFocus()
+
+      fireEvent.keyDown(pdfOption, { key: "Escape" })
+      await Promise.resolve()
+      vi.runAllTimers()
+      await Promise.resolve()
+
+      expect(screen.queryByRole("button", { name: "PDF" })).toBeNull()
+      expect(redirected).toHaveFocus()
+    } finally {
+      window.removeEventListener("keydown", redirectOnEscape)
+    }
+  })
+
+  it("renders a single focusable button with aria-describedby for polymorphic TooltipTrigger as Button and DropdownMenuTrigger (DITTO-2666)", async () => {
+    render(() => (
+      <div>
+        <Tooltip>
+          <TooltipTrigger as={Button} variant="ghost" aria-label="Open camera">
+            Cam
+          </TooltipTrigger>
+          <TooltipContent>Camera tooltip</TooltipContent>
+        </Tooltip>
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              as={DropdownMenuTrigger}
+              aria-label="Memory recall on"
+            >
+              Recall
+            </TooltipTrigger>
+            <TooltipContent>Memory recall tooltip</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Toggle</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ))
+
+    const buttons = screen.getAllByRole("button")
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      expect(button.closest("button")).toBe(button)
+    }
+
+    const cameraBtn = screen.getByRole("button", { name: "Open camera" })
+    fireEvent.focus(cameraBtn)
+    await Promise.resolve()
+    vi.advanceTimersByTime(50)
+    await Promise.resolve()
+
+    expect(cameraBtn.getAttribute("aria-describedby")).toBeTruthy()
+    const describedById = cameraBtn.getAttribute("aria-describedby")!
+    expect(document.getElementById(describedById)?.textContent).toContain(
+      "Camera tooltip"
+    )
   })
 })

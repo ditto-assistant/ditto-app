@@ -12374,17 +12374,16 @@ export default function SendMessage(props: SendMessageProps) {
                         when={isPhoneComposer() && !compactMobileComposer()}
                       >
                         <Tooltip>
-                          <TooltipTrigger as="span" class="inline-flex">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={openMobileMentionMenu}
-                              aria-label={t(msg("Add connected source"))}
-                              class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
-                              onPointerDown={vibrateLight}
-                            >
-                              <AtSign class="h-5 w-5" />
-                            </Button>
+                          <TooltipTrigger
+                            as={Button}
+                            variant="ghost"
+                            size="icon"
+                            onClick={openMobileMentionMenu}
+                            aria-label={t(msg("Add connected source"))}
+                            class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
+                            onPointerDown={vibrateLight}
+                          >
+                            <AtSign class="h-5 w-5" />
                           </TooltipTrigger>
                           <TooltipContent>
                             <T>Add connected source</T>
@@ -12400,26 +12399,25 @@ export default function SendMessage(props: SendMessageProps) {
                         }
                       >
                         <Tooltip>
-                          <TooltipTrigger as="span" class="inline-flex">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                if (isSimulator) return gate()
-                                if (rejectUnsupportedImageInput()) return
-                                track("media", {
-                                  action: "view",
-                                  context: "camera",
-                                })
-                                props.onCameraOpen()
-                              }}
-                              disabled={!!imageInputDisabledReason()}
-                              aria-label={t(msg("Open camera"))}
-                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={vibrateLight}
-                            >
-                              <Camera class="h-5 w-5" />
-                            </Button>
+                          <TooltipTrigger
+                            as={Button}
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isSimulator) return gate()
+                              if (rejectUnsupportedImageInput()) return
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            disabled={!!imageInputDisabledReason()}
+                            aria-label={t(msg("Open camera"))}
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Camera class="h-5 w-5" />
                           </TooltipTrigger>
                           <TooltipContent>
                             {imageInputDisabledReason() || t(msg("Camera"))}
@@ -12676,31 +12674,30 @@ export default function SendMessage(props: SendMessageProps) {
                         <div>
                           <DropdownMenu placement="top-end">
                             <Tooltip>
-                              <TooltipTrigger as="span" class="inline-flex">
-                                <DropdownMenuTrigger
-                                  aria-label={
-                                    memoryRecallEnabled()
-                                      ? t(msg("Memory recall on"))
-                                      : t(msg("Memory recall off"))
-                                  }
-                                  aria-pressed={
-                                    memoryRecallEnabled() ? "true" : "false"
-                                  }
+                              <TooltipTrigger
+                                as={DropdownMenuTrigger}
+                                aria-label={
+                                  memoryRecallEnabled()
+                                    ? t(msg("Memory recall on"))
+                                    : t(msg("Memory recall off"))
+                                }
+                                aria-pressed={
+                                  memoryRecallEnabled() ? "true" : "false"
+                                }
+                                class={cn(
+                                  "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
+                                  !memoryRecallEnabled() &&
+                                    "text-muted-foreground/60 ring-dashed"
+                                )}
+                                onPointerDown={vibrateLight}
+                              >
+                                <Brain
                                   class={cn(
-                                    "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
-                                    !memoryRecallEnabled() &&
-                                      "text-muted-foreground/60 ring-dashed"
+                                    "h-5 w-5",
+                                    !memoryRecallEnabled() && "opacity-50"
                                   )}
-                                  onPointerDown={vibrateLight}
-                                >
-                                  <Brain
-                                    class={cn(
-                                      "h-5 w-5",
-                                      !memoryRecallEnabled() && "opacity-50"
-                                    )}
-                                    aria-hidden="true"
-                                  />
-                                </DropdownMenuTrigger>
+                                  aria-hidden="true"
+                                />
                               </TooltipTrigger>
                               <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
                                 {memoryRecallEnabled()
@@ -12727,20 +12724,19 @@ export default function SendMessage(props: SendMessageProps) {
                           fallback={
                             <>
                               <Tooltip>
-                                <TooltipTrigger as="span" class="inline-flex">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={startMeetingMode}
-                                    disabled={
-                                      isUploading() || isWaitingForResponse()
-                                    }
-                                    aria-label={t(msg("Meeting mode"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                    onPointerDown={vibrateLight}
-                                  >
-                                    <FileText class="h-5 w-5" />
-                                  </Button>
+                                <TooltipTrigger
+                                  as={Button}
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={startMeetingMode}
+                                  disabled={
+                                    isUploading() || isWaitingForResponse()
+                                  }
+                                  aria-label={t(msg("Meeting mode"))}
+                                  class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <FileText class="h-5 w-5" />
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {isUploading()
@@ -12751,18 +12747,17 @@ export default function SendMessage(props: SendMessageProps) {
                                 </TooltipContent>
                               </Tooltip>
                               <Tooltip>
-                                <TooltipTrigger as="span" class="inline-flex">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={startVoiceRecording}
-                                    disabled={isUploading()}
-                                    aria-label={t(msg("Audio message"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                    onPointerDown={vibrateLight}
-                                  >
-                                    <Mic class="h-5 w-5" />
-                                  </Button>
+                                <TooltipTrigger
+                                  as={Button}
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={startVoiceRecording}
+                                  disabled={isUploading()}
+                                  aria-label={t(msg("Audio message"))}
+                                  class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <Mic class="h-5 w-5" />
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {isUploading()
@@ -12775,15 +12770,14 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <DropdownMenu>
                             <Tooltip>
-                              <TooltipTrigger as="span" class="inline-flex">
-                                <DropdownMenuTrigger
-                                  disabled={isUploading()}
-                                  aria-label={t(msg("Voice options"))}
-                                  class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                  onPointerDown={vibrateLight}
-                                >
-                                  <Mic class="h-5 w-5" />
-                                </DropdownMenuTrigger>
+                              <TooltipTrigger
+                                as={DropdownMenuTrigger}
+                                disabled={isUploading()}
+                                aria-label={t(msg("Voice options"))}
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={vibrateLight}
+                              >
+                                <Mic class="h-5 w-5" />
                               </TooltipTrigger>
                               <TooltipContent>
                                 {isUploading()

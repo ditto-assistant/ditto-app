@@ -4327,6 +4327,43 @@ describe("Shell desktop sidebar", () => {
     fireEvent.click(skipComposer)
     expect(document.activeElement).toBe(dismiss)
   })
+
+  it("falls back to main content when Skip to message input encounters a readonly or hidden composer (DITTO-2823)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    const [hidden, setHidden] = createSignal(false)
+    render(() => (
+      <Shell
+        chatFeed={
+          <div>
+            <div
+              data-testid="chat-composer-textarea"
+              aria-readonly="true"
+              contenteditable="false"
+              style={hidden() ? "display: none" : undefined}
+            >
+              Readonly composer
+            </div>
+          </div>
+        }
+      />
+    ))
+
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const main = document.getElementById("main-content")!
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(main)
+
+    setHidden(true)
+    flush()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(main)
+  })
 })
 
 it.each(["groupme", "GroupMe"])(

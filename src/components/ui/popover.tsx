@@ -69,6 +69,15 @@ function PopoverContent(
           ) {
             return
           }
+          const active = document.activeElement
+          const focusWasRedirected =
+            active instanceof HTMLElement &&
+            active.isConnected &&
+            active !== document.body &&
+            active !== document.documentElement &&
+            !(contentRef && contentRef.contains(active)) &&
+            !active.closest("[aria-hidden='true'], [inert], [hidden]")
+          if (focusWasRedirected) return
           trigger.focus({ preventScroll: true })
         })
       }}

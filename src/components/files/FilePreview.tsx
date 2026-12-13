@@ -80,6 +80,7 @@ import {
   type DocumentAssistantSubmission,
   documentInstructionAllowsFormatting,
 } from "@/lib/documentAssistant"
+import { fileIdentity } from "@/lib/filePreferences"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -1493,12 +1494,11 @@ export default function FilePreview(props: {
         return documentReturnFocus
       }
       if (!returnScope?.isConnected) return undefined
+      const identity = fileIdentity({ agentId, id: artifactId })
       const candidateKeys = uniqueStrings(
-        [
-          documentReturnLayoutKey ?? "",
-          `ditto:${agentId}:${artifactId}`,
-          `${agentId}:${artifactId}`,
-        ].filter(Boolean)
+        [documentReturnLayoutKey ?? "", `ditto:${identity}`, identity].filter(
+          Boolean
+        )
       )
       for (const key of candidateKeys) {
         const escaped =
