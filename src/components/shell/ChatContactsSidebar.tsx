@@ -58,6 +58,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ThreadTitle } from "./ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThinkingLabel } from "@/hooks/useThinkingAgentName"
+import { useTelegramLabels } from "@/hooks/useTelegramLabels"
 import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -1842,6 +1843,7 @@ function ScopedChatsPanel(props: {
 }) {
   const { registerThreadMetadata } = useThreads()
   const { user } = useAuth()
+  const labels = useTelegramLabels()
   const [localSearch, setLocalSearch] = createSignal("")
   const [archivedOpen, setArchivedOpen] = createSignal(false)
   createEffect(
@@ -1913,7 +1915,7 @@ function ScopedChatsPanel(props: {
         continue
       }
       const identity = contact.account + " · " + contact.peer
-      if (contact.labelled()) {
+      if (labels.has(contact)) {
         labelled.push({ ...row, detail: "AI agent · " + identity })
       } else {
         other.push({ ...row, detail: identity })

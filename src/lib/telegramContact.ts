@@ -1,8 +1,10 @@
+import { sha256 } from "@noble/hashes/sha2"
+import { bytesToHex } from "@noble/hashes/utils"
 import { createSignal } from "solid-js"
 import type { Connection } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 
-// A browser preference only. Never use a label as a send target, bot flag,
+// A display preference only. Never use a label as a send target, bot flag,
 // tool permission or instruction to reply.
 const [revision, refresh] = createSignal(0)
 
@@ -56,7 +58,12 @@ export function telegramContact(
   return {
     peer,
     account: account.displayName || account.name || "Telegram",
-    labelled() {
+    uid,
+    // Derive the same opaque preference on each device. Only the digest
+    // belongs in the user profile, never the peer ID or account binding.
+    digest: bytesToHex(sha256(key)),
+    legacyKey: key,
+    localOnly() {
       revision()
       try {
         return localStorage.getItem(key) === "1"
@@ -64,15 +71,15 @@ export function telegramContact(
         return false
       }
     },
-    toggle() {
+    forgetLocal() {
       try {
-        if (localStorage.getItem(key) === "1") localStorage.removeItem(key)
-        else localStorage.setItem(key, "1")
+        localStorage.removeItem(key)
         refresh((n) => n + 1)
-        return true
       } catch {
-        return false
+        // Account preferences remain usable with browser storage disabled.
       }
     },
   }
 }
+
+export type TelegramContact = NonNullable<ReturnType<typeof telegramContact>>

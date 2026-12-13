@@ -3164,8 +3164,11 @@ describe("ChatContactsSidebar", () => {
         capabilities: { canSend: true, sendMode: "user" },
       }),
     ])!
-    contact.toggle()
-    render(() => <ChatContactsSidebar />)
+    const client = new QueryClient()
+    client.setQueryData(["user", "user"], {
+      preferences: { telegramAgentLabels: [contact.digest] },
+    })
+    render(() => <ChatContactsSidebar />, { client })
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Telegram details" })
     )
@@ -3177,7 +3180,6 @@ describe("ChatContactsSidebar", () => {
     fireEvent.click(target)
     flush()
     expect(mocks.openThread).toHaveBeenCalledWith("dm-123")
-    contact.toggle()
   })
 
   it("does not show Workflows disclosure on non-agent contacts even when agent_panel_workflows is enabled", async () => {
