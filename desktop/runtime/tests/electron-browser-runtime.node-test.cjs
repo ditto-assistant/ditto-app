@@ -366,3 +366,72 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   assert.equal(fs.existsSync(path.join(tmpDir, "profile")), false);
   assert.equal(fs.existsSync(partitionDir), false);
 });
+
+test("ElectronBrowserRuntime discards stale isolated world IDs when navigation completes mid-flight", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-epoch-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const fake = createFakeElectron();
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
+    profileDir: path.join(tmpDir, "profile"),
+    downloadsDir: path.join(tmpDir, "downloads"),
+    electronModules: fake.electron,
+  });
+
+  await runtime.launch({ initialUrl: "https://example.com/" });
+  const targets = await runtime.sendCdp("Target.getTargets");
+  const targetId = targets.targetInfos[0].targetId;
+  const { sessionId } = await runtime.sendCdp("Target.attachToTarget", { targetId });
+
+  // Intercept sendCommand on the window to delay the first Page.createIsolatedWorld.
+  const win = fake.createdWindows[0];
+  const origSend = win.webContents.debugger.sendCommand.bind(win.webContents.debugger);
+  let releaseDelayedCreate;
+  let createCount = 0;
+  win.webContents.debugger.sendCommand = async (method, params) => {
+    if (method === "Page.createIsolatedWorld") {
+      createCount += 1;
+      if (createCount === 1) {
+        await new Promise((resolve) => {
+          releaseDelayedCreate = resolve;
+        });
+        return { executionContextId: 101 };
+      }
+      return { executionContextId: 202 };
+    }
+    return origSend(method, params);
+  };
+
+  // Start Page.createIsolatedWorld, complete Page.navigate before it resolves, then let create resolve.
+  const delayedCreatePromise = runtime.sendCdp(
+    "Page.createIsolatedWorld",
+    { frameId: "frame-1", worldName: "ditto-policy-probe" },
+    { sessionId },
+  );
+  await runtime.sendCdp("Page.navigate", { url: "https://example.org/" }, { sessionId });
+  releaseDelayedCreate();
+  await delayedCreatePromise;
+
+  // Stale ID 101 from before navigation must NOT be accepted.
+  await assert.rejects(
+    () => runtime.sendCdp("Runtime.evaluate", { expression: "1+1", contextId: 101 }, { sessionId }),
+    (err) => err?.code === "cdp_isolated_context_required",
+  );
+
+  // Fresh post-navigation isolated world 202 IS recorded and accepted.
+  const fresh = await runtime.sendCdp(
+    "Page.createIsolatedWorld",
+    { frameId: "frame-1", worldName: "ditto-policy-probe" },
+    { sessionId },
+  );
+  assert.equal(fresh.executionContextId, 202);
+  const evalOk = await runtime.sendCdp(
+    "Runtime.evaluate",
+    { expression: "1+1", contextId: 202 },
+    { sessionId },
+  );
+  assert.equal(evalOk.result.value, "ok");
+
+  await runtime.close("done");
+});

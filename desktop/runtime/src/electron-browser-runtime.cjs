@@ -222,6 +222,8 @@ class ElectronBrowserRuntime {
     this.sessions = new Map();
     /** @type {Map<string, Set<number>>} targetId -> isolated executionContextIds created via Page.createIsolatedWorld */
     this.isolatedContextIds = new Map();
+    /** @type {Map<string, number>} targetId -> monotonic navigation epoch invalidating in-flight createIsolatedWorld */
+    this.targetNavEpochs = new Map();
     /** @type {Map<string, Set<Function>>} method -> listeners */
     this.cdpListeners = new Map();
     this.requiresIsolatedEval = true;
@@ -646,6 +648,7 @@ class ElectronBrowserRuntime {
     }
     this.targets.delete(targetId);
     this.isolatedContextIds.delete(targetId);
+    this.targetNavEpochs.delete(targetId);
     this._emitCdpEvent("Target.targetDestroyed", { targetId }, "");
     for (const [sid, tid] of Array.from(this.sessions.entries())) {
       if (tid === targetId) this.sessions.delete(sid);
@@ -997,6 +1000,12 @@ class ElectronBrowserRuntime {
     }
     await this._ensureDebuggerAttached(entry);
 
+    const startEpoch = this.targetNavEpochs.get(entry.targetId) || 0;
+    if (cleanMethod === "Page.navigate" || cleanMethod === "Page.reload") {
+      this.targetNavEpochs.set(entry.targetId, startEpoch + 1);
+      this.isolatedContextIds.delete(entry.targetId);
+    }
+
     const sendPromise = entry.webContents.debugger.sendCommand(cleanMethod, params || {});
     let result;
     if (typeof opts.timeoutMs === "number" && opts.timeoutMs > 0) {
@@ -1011,14 +1020,18 @@ class ElectronBrowserRuntime {
       result = await sendPromise;
     }
     if (cleanMethod === "Page.createIsolatedWorld" && Number.isInteger(result?.executionContextId)) {
-      let set = this.isolatedContextIds.get(entry.targetId);
-      if (!set) {
-        set = new Set();
-        this.isolatedContextIds.set(entry.targetId, set);
+      const currentEpoch = this.targetNavEpochs.get(entry.targetId) || 0;
+      if (currentEpoch === startEpoch && this.targets.has(entry.targetId)) {
+        let set = this.isolatedContextIds.get(entry.targetId);
+        if (!set) {
+          set = new Set();
+          this.isolatedContextIds.set(entry.targetId, set);
+        }
+        set.add(result.executionContextId);
       }
-      set.add(result.executionContextId);
     }
     if (cleanMethod === "Page.navigate" || cleanMethod === "Page.reload") {
+      this.targetNavEpochs.set(entry.targetId, (this.targetNavEpochs.get(entry.targetId) || 0) + 1);
       this.isolatedContextIds.delete(entry.targetId);
     }
     return result;
