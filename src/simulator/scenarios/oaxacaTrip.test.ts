@@ -59,12 +59,11 @@ const fakeTimeouts = () =>
 
 /** Runs the turn until `id`'s approval row is open (hashing is real async). */
 async function untilOpen(id: string) {
-  for (let i = 0; i < 50; i++) {
+  await vi.waitFor(async () => {
     await vi.runAllTimersAsync()
-    if ((await oaxacaTripResponse(approval(id), "GET"))?.status === 200) return
-    await new Promise((resolve) => setImmediate(resolve))
-  }
-  throw new Error(`${id} never opened`)
+    const row = await oaxacaTripResponse(approval(id), "GET")
+    expect(row?.status).toBe(200)
+  })
 }
 
 async function decide(id: string, action: "approve" | "reject") {
