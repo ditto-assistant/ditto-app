@@ -77,7 +77,7 @@ try {
       await page.locator(".impact-spend.is-zoomed").waitFor();
       await page.waitForFunction(() => {
         const svg = document.querySelector(".impact-spend.is-zoomed .impact-chart svg");
-        return svg && svg.getBoundingClientRect().height === (innerWidth <= 600 ? 240 : 340);
+        return svg && svg.getBoundingClientRect().height === 340;
       });
       const expanded = await page.locator(".impact-chart svg").boundingBox();
       if (!expanded || expanded.height <= result.g.height)

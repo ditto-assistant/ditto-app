@@ -59,6 +59,10 @@ export function useApprovalDecision(onSettled: () => void) {
         toast.error(
           `${label} has not run yet: it needs a second confirmation${confirmationDeadline(approval)}`,
         );
+      } else if (approval.status === "applying") {
+        toast.success(`${label} is still running`);
+      } else if (approval.status !== "applied") {
+        toast.error(`${label} is now ${approval.status}`);
       } else if (input.always) {
         toast.success(`${label} ran, and will run without asking on this endpoint`);
       } else {

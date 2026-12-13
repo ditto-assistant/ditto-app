@@ -179,7 +179,9 @@ function TermsScreen(props: {
   const auth = useAuth();
   const client = useQueryClient();
   const userID = () => auth.user()?.userID ?? "";
-  const [agreed, setAgreed] = createSignal(false);
+  const consentKey = () => JSON.stringify([userID(), props.tosID, props.tosVersion]);
+  const [agreement, setAgreement] = createSignal("");
+  const agreed = () => agreement() === consentKey();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const [open, setOpen] = createSignal<"terms" | "ai" | null>(null);
@@ -191,15 +193,18 @@ function TermsScreen(props: {
 
   const accept = async () => {
     const uid = userID();
-    if (!uid || saving()) return;
+    if (!uid || saving() || !agreed()) return;
+    const key = consentKey();
+    const version = props.tosVersion;
     setSaving(true);
     setError("");
     try {
-      if (termsRecordedFor !== uid) {
+      if (termsRecordedFor !== key) {
         const result = await termsAPI.accept(uid, props.tosID);
         if (!result?.success) throw new Error("Unable to save consent. Please try again.");
-        termsRecordedFor = uid;
+        termsRecordedFor = key;
       }
+      if (key !== consentKey()) return;
       // As the app does: the one checkbox also covers AI processing, recorded
       // only when the account has not already given it. Decided from a fresh
       // read of the session's own rows, never from a pending or failed one:
@@ -210,14 +215,15 @@ function TermsScreen(props: {
         queryFn: termsAPI.acknowledgements,
         staleTime: 0,
       });
-      if (uid !== userID()) return;
+      if (key !== consentKey()) return;
       if (!hasAIDataConsent(existing)) await termsAPI.acceptAIDataConsent();
+      if (key !== consentKey()) return;
       void client.invalidateQueries({ queryKey: queryKeys.acknowledgements(uid) });
       // Set rather than refetched, as the app does: a read racing the write
       // could still say "not accepted".
       client.setQueryData<TermsStatus>(queryKeys.termsStatus(uid), {
         has_accepted: true,
-        tos_version: props.tosVersion,
+        tos_version: version,
         accepted_at: new Date().toISOString(),
       });
     } catch (cause) {
@@ -321,7 +327,7 @@ function TermsScreen(props: {
             disabled={saving()}
             onChange={(event) => {
               setError("");
-              setAgreed(event.currentTarget.checked);
+              setAgreement(event.currentTarget.checked ? consentKey() : "");
             }}
           />
           <span>

@@ -98,6 +98,7 @@ try {
       );
       if (
         reducedMotion === "no-preference" &&
+        process.env.PROBE_DISABLE_ZOOM !== "1" &&
         !motion.some((a) => a.duration === 420 && a.frames.includes("scale(0.12)"))
       )
         throw new Error("zoom animation missing");

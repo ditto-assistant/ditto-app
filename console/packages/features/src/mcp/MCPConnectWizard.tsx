@@ -466,9 +466,9 @@ export function MCPConnectWizard(props: MCPConnectWizardProps) {
                 <Show
                   when={connection().config.authType !== "oauth" || authorized()}
                   fallback={
-                    <Notice tone="coral" title="Not signed in yet">
-                      Its tools will not run until someone completes the sign-in. You can do that
-                      from the connection any time.
+                    <Notice tone="coral" title="Sign-in not confirmed">
+                      {authNote() ||
+                        "Check the connection list to confirm sign-in before using its tools."}
                     </Notice>
                   }
                 >

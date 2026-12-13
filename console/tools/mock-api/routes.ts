@@ -1499,6 +1499,12 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
   if (path === "/api/v5/mcp/tools") return json({ tools: mcpTools });
   if (path === "/api/v5/inference/tools") return json({ tools: mcpTools });
 
+  const mayDecideApproval = (approval: Record<string, Json>) => {
+    const companyId = String(approval.companyId ?? "");
+    if (!companyId || canManage(companyId)) return true;
+    const endpoint = endpoints.find((e) => e.id === String(approval.endpointId ?? ""));
+    return !!endpoint && endpoint.companyId === companyId && endpoint.createdByUid === user.userID;
+  };
   // History: every call, settled or not, newest first. Reading it needs deciding
   // authority, like the real endpoint — a member does not see results.
   if (path === "/api/v5/tool-approvals/history" && method === "GET") {
@@ -1514,7 +1520,7 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
     const rows = (toolApprovals as Record<string, Json>[])
       .filter((a) => {
         const companyId = String(a.companyId ?? "");
-        if (company ? companyId !== company : companyId && !canManage(companyId)) return false;
+        if (company ? companyId !== company : !mayDecideApproval(a)) return false;
         if (sensitive && a.tier !== "gated") return false;
         if (resolutions.length && !resolutions.includes(String(a.resolution ?? ""))) return false;
         if (statuses.length && !statuses.includes(String(a.status))) return false;
@@ -1527,15 +1533,6 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       nextBefore: rows.length > limit ? String(page[page.length - 1]!.createdAt) : "",
     });
   }
-  // Who may decide one row, as the real server's decidableApproval answers it:
-  // a company row needs a manager of that company; anyone else gets 404, never
-  // 403, so a caller who cannot decide does not learn the row exists.
-  const mayDecideApproval = (approval: Record<string, Json>) => {
-    const companyId = String(approval.companyId ?? "");
-    if (!companyId || canManage(companyId)) return true;
-    const endpoint = endpoints.find((e) => e.id === String(approval.endpointId ?? ""));
-    return !!endpoint && endpoint.createdByUid === user.userID;
-  };
   if ((match = path.match(/^\/api\/v5\/tool-approvals\/([^/]+)$/)) && method === "GET") {
     const one = toolApprovals.find((a) => (a as { id: string }).id === match![1]);
     if (!one) return problem(404, "tool approval not found");
@@ -2263,6 +2260,7 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       return problem(400, "providerOptions must be a JSON object");
     if (input.companyId && !canManage(String(input.companyId)))
       return problem(403, "this action requires the owner or admin role");
+    if (endpoints.length >= 10) return problem(402, "inference endpoint limit reached");
     const n = endpoints.length + 1;
     const slug = String(input.slug || `endpoint-${n}`);
     if (endpoints.some((e) => e.slug === slug))

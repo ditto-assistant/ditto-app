@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider, createQuery } from "@tanstack/solid-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { createQuery } from "./query";
 import { render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal, type JSX, Suspense } from "solid-js";
 import { describe, expect, it } from "vitest";

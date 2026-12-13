@@ -214,7 +214,7 @@ export const promptRevisionsAPI = {
   /** An endpoint's prompt history for one harness, newest first. */
   list(endpointId: string, harness: PromptHarness): Promise<PromptRevisionsPage> {
     return fetchDitto<PromptRevisionsPage>(
-      `/api/v5/inference/endpoints/${endpointId}/prompt-revisions?harness=${harness}`,
+      `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/prompt-revisions?harness=${harness}`,
       { headers: { "X-Ditto-Surface": "console" } },
     );
   },
@@ -224,11 +224,14 @@ export const promptRevisionsAPI = {
    * server appends rather than rewrites, which is why redo is possible at all.
    */
   revert(endpointId: string, harness: PromptHarness, seq: number): Promise<unknown> {
-    return fetchDitto(`/api/v5/inference/endpoints/${endpointId}/prompt-revisions/revert`, {
-      method: "POST",
-      body: { harness, seq },
-      headers: { "X-Ditto-Surface": "console" },
-    });
+    return fetchDitto(
+      `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/prompt-revisions/revert`,
+      {
+        method: "POST",
+        body: { harness, seq },
+        headers: { "X-Ditto-Surface": "console" },
+      },
+    );
   },
 };
 

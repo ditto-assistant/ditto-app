@@ -54,7 +54,8 @@ export function gitHubAccess(input: {
   repositoriesFailed?: boolean;
 }): GitHubAccess {
   const status = input.status;
-  if (!status) return input.statusFailed ? "error" : "loading";
+  if (input.statusFailed) return "error";
+  if (!status) return "loading";
   if (status.reauthorizationRequired) return "reconnect";
   if (!status.connected) return "connect";
   // A failed check is never read past, even over data an earlier one cached:

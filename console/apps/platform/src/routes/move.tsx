@@ -153,6 +153,7 @@ function MovePage() {
     }
   });
   const changeSource = (value: string) => {
+    setResults([]);
     setSource(value);
     setPicked(new Set<string>());
     setReviewing(false);

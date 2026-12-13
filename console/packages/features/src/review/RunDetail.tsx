@@ -358,14 +358,16 @@ function RunElsewhere(props: {
   const owner = useQuery(() => ({
     queryKey: ["review-run-owner", props.uid, access.workspaceName(), props.runId],
     queryFn: async () => {
+      let failed = false;
       for (const choice of others()) {
         try {
           await reviewAPI.run(choice.companyId, props.runId);
           return choice;
-        } catch {
-          // not in this one
+        } catch (cause) {
+          if (!isNotFound(cause)) failed = true;
         }
       }
+      if (failed) throw new Error("Some workspaces could not be checked.");
       return null;
     },
     retry: false,
@@ -394,9 +396,11 @@ function RunElsewhere(props: {
           when={lookup.data()}
           fallback={
             <p>
-              {!lookup.isReady()
-                ? "Looking in your other workspaces…"
-                : "It isn't in any workspace you can open. It may have been removed, or it belongs to an organization you're not a member of."}
+              {owner.isError
+                ? "Some workspaces could not be checked. Try again."
+                : !lookup.isReady()
+                  ? "Looking in your other workspaces…"
+                  : "It isn't in any workspace you can open. It may have been removed, or it belongs to an organization you're not a member of."}
             </p>
           }
         >

@@ -748,7 +748,15 @@ export function ConsoleShell(props: {
             class="topbar-brand"
             href="/"
             onClick={(event) => {
-              if (event.metaKey || event.ctrlKey) return;
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
               event.preventDefault();
               props.onNavigate("/");
             }}
@@ -854,7 +862,17 @@ export function PageHeader(props: {
                   <a
                     href={crumb.to}
                     onClick={(event) => {
-                      if (!props.onNavigate || !crumb.to) return;
+                      if (
+                        !props.onNavigate ||
+                        !crumb.to ||
+                        event.defaultPrevented ||
+                        event.button !== 0 ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
                       event.preventDefault();
                       props.onNavigate(crumb.to);
                     }}

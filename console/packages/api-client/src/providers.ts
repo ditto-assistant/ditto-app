@@ -92,7 +92,7 @@ export const personalKeysAPI = {
   remove(provider: string, label = "") {
     return fetchDitto<unknown>("/api/v5/key-storage", {
       method: "DELETE",
-      body: label ? { providers: [], keys: [{ provider, label }] } : { providers: [provider] },
+      body: { providers: [], keys: [{ provider, label }] },
     });
   },
   async shares(provider: string): Promise<ProviderKeyShare[]> {
