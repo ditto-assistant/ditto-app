@@ -1,0 +1,4 @@
+// @samples vcsl
+// key: a muted, low dusty tick (VCSL CC0 hihat)
+setcpm(84/4)
+s("hihat:VAR").speed(SPEED).hpf(1800).lpf(3600).decay(0.025).sustain(0).gain(0.45)

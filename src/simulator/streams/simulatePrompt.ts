@@ -20,6 +20,10 @@ import {
   demoPersonaAboutMeReply,
   demoPersonaSeedMemories,
 } from "@/simulator/demoMemoryPersona"
+import {
+  demoChatGPTImported,
+  demoChatGPTSeedMemories,
+} from "@/simulator/demoChatGPTImport"
 import { isSimulatorPairDeleted } from "@/simulator/routes/memoryFixtures"
 import {
   isWorkflowFromChatPrompt,
@@ -40,6 +44,7 @@ import {
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
+import { personalityReadTurn } from "@/simulator/scenarios/personalityRead"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
 import {
   runXRepostDemoTurn,
@@ -234,14 +239,28 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   )
   if (shared !== undefined) return shared
 
+  // ?scenario=personality-read: a brief, direct answer for a profile that is
+  // high in conscientiousness and low in agreeableness.
+  const personality = await personalityReadTurn(
+    opts,
+    inputText,
+    recordSimulatorTurn
+  )
+  if (personality !== undefined) return personality
+
   // `?demo` "what do you know about me?": a short answer grounded in the
   // demo persona's memories that still exist, with the ones it recalled as
   // the backend's `seed.memories`, so deleting a memory changes the answer.
   const aboutMe = demoMemoryPersonaActive()
-    ? demoPersonaAboutMeReply(inputText, isSimulatorPairDeleted)
+    ? demoPersonaAboutMeReply(inputText, isSimulatorPairDeleted, {
+        chatGPTImported: demoChatGPTImported(),
+      })
     : null
   if (aboutMe) {
-    const seedMemories = demoPersonaSeedMemories(aboutMe.recalled)
+    const seedMemories = [
+      ...demoChatGPTSeedMemories(aboutMe.recalled),
+      ...demoPersonaSeedMemories(aboutMe.recalled),
+    ]
     opts.onChatEmote?.({
       mood: "thinking",
       phase: "prompt",
