@@ -175,4 +175,40 @@ describe("ToolAccessMatrix", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Show .* more/i })).toBeNull()
   })
+
+  it("keeps pagination active when a broad filter matches many tools in a large catalog", () => {
+    const catalog: AutomationTool[] = [
+      ...makeToolkitTools("Slack", 10),
+      ...makeToolkitTools("Linear", 60),
+    ]
+
+    render(() => (
+      <ToolAccessMatrix
+        catalog={catalog}
+        allByDefault
+        priorityToolkits={["slack"]}
+        allowed=""
+        autoApprove=""
+        onAllowedChange={vi.fn()}
+        onAutoApproveChange={vi.fn()}
+      />
+    ))
+
+    const filter = screen.getByRole("textbox", { name: "Filter tools" })
+    fireEvent.input(filter, { target: { value: "Linear Action" } })
+    flush()
+
+    expect(
+      screen.getByRole("checkbox", { name: "Allow Linear Action 1" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("checkbox", { name: "Allow Linear Action 45" })
+    ).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /Show 20 more/i }))
+    flush()
+    expect(
+      screen.getByRole("checkbox", { name: "Allow Linear Action 45" })
+    ).toBeInTheDocument()
+  })
 })
