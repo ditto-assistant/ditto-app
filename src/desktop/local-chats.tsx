@@ -2903,6 +2903,7 @@ function LocalChatSurfaceInner(props: {
   const [busy, setBusy] = createSignal(false)
   const [addingAccount, setAddingAccount] = createSignal(false)
   const [error, setError] = createSignal("")
+  const [showAlternatives, setShowAlternatives] = createSignal(false)
   const [packetBusy, setPacketBusy] = createSignal(false)
   const [qr, setQR] = createSignal("")
   const [pairingEmoji, setPairingEmoji] = createSignal("")
@@ -3074,6 +3075,7 @@ function LocalChatSurfaceInner(props: {
     }
   }
   createEffect(service, (provider) => {
+    setShowAlternatives(false)
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
     const generation = ++loginGeneration
@@ -3139,13 +3141,17 @@ function LocalChatSurfaceInner(props: {
     }
     toast.error("Open messages.google.com/web in your browser.")
   }
-  const connect = async (addAccount = false) => {
+  const connect = async (
+    addAccount = false,
+    method: "google" | "qr" = "google"
+  ) => {
     const provider = service(),
       generation = ++loginGeneration
     const previousAccountIds = new Set(
       connectedAccounts().map((acct) => acct.accountId)
     )
     clearTimeout(qrExpiryTimer)
+    setShowAlternatives(false)
     setBusy(true)
     setAddingAccount(addAccount)
     setQR("")
@@ -3157,7 +3163,7 @@ function LocalChatSurfaceInner(props: {
         provider === "googlemessages"
           ? {
               ...(addAccount ? { addAccount: true } : {}),
-              method: "google" as const,
+              method,
             }
           : addAccount
             ? { addAccount: true }
@@ -4098,7 +4104,13 @@ function LocalChatSurfaceInner(props: {
               fallback={
                 <>
                   <Show
-                    when={service() === "googlemessages" && error() && !busy()}
+                    when={
+                      service() === "googlemessages" &&
+                      (error() || showAlternatives()) &&
+                      !busy() &&
+                      !state()?.status?.grantRequired &&
+                      state()?.status?.configured !== false
+                    }
                     fallback={
                       <p>
                         {service() === "imessage"
@@ -4113,11 +4125,24 @@ function LocalChatSurfaceInner(props: {
                               : service() === "discord"
                                 ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
                                 : service() === "googlemessages"
-                                  ? "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
+                                  ? qr()
+                                    ? "Scan the code below to pair this computer."
+                                    : "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
                                   : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                       </p>
                     }
                   >
+                    <p>
+                      If Device pairing on your phone offers “Switch to QR
+                      pairing”, you can connect Ditto with a QR code instead.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy()}
+                      onClick={() => void connect(false, "qr")}
+                    >
+                      Pair Ditto with a QR code
+                    </button>
                     <p>
                       Use Messages in your browser while Ditto is disconnected.
                       Pairing there won’t connect Ditto.
@@ -4532,7 +4557,7 @@ function LocalChatSurfaceInner(props: {
                       ? "Open Discord on your phone (signed into the account you want to add) → You → Settings → Scan QR Code"
                       : "Open Discord on your phone → You → Settings → Scan QR Code"
                     : service() === "googlemessages"
-                      ? "Open Google Messages on your Android phone → Profile icon → Device pairing → QR code scanner"
+                      ? "Google Messages → Profile icon → Device pairing → Switch to QR pairing → QR code scanner"
                       : "Telegram → Settings → Devices → Link Desktop Device"}
                 </p>
               </div>
@@ -4600,6 +4625,19 @@ function LocalChatSurfaceInner(props: {
                           ? "Sign in with Google"
                           : "Connect on this Mac"}
                 </button>
+                <Show
+                  when={service() === "googlemessages" && !error() && !busy()}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={showAlternatives() ? "true" : "false"}
+                    onClick={() => setShowAlternatives((v) => !v)}
+                  >
+                    {showAlternatives()
+                      ? "Hide other options"
+                      : "Other ways to connect"}
+                  </button>
+                </Show>
               </Show>
               <Show
                 when={
