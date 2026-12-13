@@ -9,11 +9,6 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import {
-  clearFocusedCodeRouter,
-  focusCodeRouter,
-  focusedCodeRouter,
-} from "./codeModeState"
 import { CodeRoutersSection } from "./CodeRoutersSection"
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   clearCodeTask: vi.fn(),
   isDesktop: true,
+  uid: "user-1",
 }))
 
 vi.mock("@/components/shell/agentPane", () => ({
@@ -46,7 +42,7 @@ vi.mock("@/components/shell/agentPane", () => ({
   }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ kgID: "" }),
@@ -147,18 +143,19 @@ beforeEach(() => {
   mocks.scopedHasMore = new Set()
   mocks.scopedPending = new Set()
   mocks.scopedError = new Set()
+  mocks.uid = "user-1"
   mocks.isDesktop = true
   mocks.fetchNextPage.mockReset()
   mocks.refetchLane.mockReset()
   mocks.registerThreadMetadata.mockReset()
   mocks.openThread.mockReset()
   mocks.clearCodeTask.mockReset()
-  clearFocusedCodeRouter()
+  localStorage.clear()
 })
 
 afterEach(() => {
   cleanup()
-  clearFocusedCodeRouter()
+  localStorage.clear()
 })
 
 describe("CodeRoutersSection", () => {
@@ -229,6 +226,10 @@ describe("CodeRoutersSection", () => {
     expect(section).toBeVisible()
     expect(onStatusChange).toHaveBeenLastCalledWith("has-routers")
 
+    await fireEvent.click(
+      within(section).getByRole("button", { name: /Routers/ })
+    )
+    flush()
     // Display names strip the `inference:` prefix.
     const laptopToggle = within(section).getByRole("button", {
       name: /laptop/,
@@ -292,74 +293,62 @@ describe("CodeRoutersSection", () => {
     expect(listBody).toHaveStyle({ display: "none" })
   })
 
-  it("auto-expands a Router requested via focusCodeRouter, consumes the request, and filters by searchQuery", () => {
-    const work = makeRouter("inference:work", { name: "inference:work" })
-    const dev = makeRouter("inference:dev", { name: "inference:dev" })
-    mocks.routers = () => [work, dev]
-    mocks.scopedRows["inference:dev"] = [
-      makeSession("dev-t1", { title: "Debug build", agentId: "inference:dev" }),
-    ]
-
+  it("archives only selected shortcuts, keeps search and restores after reload", async () => {
+    const rows = Array.from({ length: 43 }, (_, i) =>
+      makeRouter("inference:r" + i, { name: "router-" + i })
+    )
+    mocks.routers = () => rows
     const [query, setQuery] = createSignal("")
     const first = render(() => <CodeRoutersSection searchQuery={query} />)
-
-    focusCodeRouter("inference:dev")
+    const click = async (name: string | RegExp) => {
+      await fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+    }
+    expect(screen.getByRole("button", { name: /Routers/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+    await click("Manage Router shortcuts")
+    await click("Select all")
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(43)
+    await click("Archive (43)")
+    await click(/Routers/)
+    expect(screen.queryByRole("button", { name: /router-42/ })).toBeNull()
+    setQuery("router-42")
     flush()
-    expect(focusedCodeRouter()).toBeNull()
+    expect(screen.getByRole("button", { name: /router-42/ })).toBeVisible()
+    await click(/Routers/)
+    setQuery("router-4")
+    flush()
+    expect(screen.getByRole("button", { name: /Routers/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+    first.unmount()
+    mocks.uid = "user-2"
+    const other = render(() => <CodeRoutersSection />)
+    await click(/Routers/)
+    expect(screen.getByRole("button", { name: /router-42/ })).toBeVisible()
+    other.unmount()
+    mocks.uid = "user-1"
+    rows.push(makeRouter("inference:new", { name: "New endpoint" }))
+    render(() => <CodeRoutersSection />)
+    await click(/Routers/)
+    expect(screen.getByRole("button", { name: /New endpoint/ })).toBeVisible()
+    expect(screen.queryByRole("button", { name: /router-42/ })).toBeNull()
+    await click("Archived shortcuts (43)")
+    await click("Select all")
+    await click("Restore (43)")
+    expect(screen.getByRole("button", { name: /router-42/ })).toBeVisible()
+  })
+  it("reveals the active Router on a direct link", () => {
+    mocks.routers = () => [makeRouter("inference:dev", { name: "dev" })]
+    mocks.activeThreadId = "inference:dev"
+    render(() => <CodeRoutersSection />)
     expect(screen.getByRole("button", { name: /dev/ })).toHaveAttribute(
       "aria-expanded",
       "true"
     )
-    expect(screen.getByRole("button", { name: /^Debug build/ })).toBeVisible()
-
-    // Filtering hides non-matching Routers.
-    setQuery("work")
-    flush()
-    expect(screen.getByRole("button", { name: /work/ })).toBeVisible()
-    expect(screen.queryByRole("button", { name: /^dev/ })).toBeNull()
-
-    // Unmounting and remounting must not replay the already-handled focus request.
-    first.unmount()
-    setQuery("")
-    render(() => <CodeRoutersSection searchQuery={query} />)
-    expect(screen.getByRole("button", { name: /dev/ })).toHaveAttribute(
-      "aria-expanded",
-      "false"
-    )
-  })
-
-  it("retries scrolling a focused Router when the directory resolves from pending", async () => {
-    const [routers, setRouters] = createSignal<ChatAgent[]>([])
-    const [pending, setPending] = createSignal(true)
-    mocks.routers = routers
-    mocks.directoryPending = pending
-
-    render(() => <CodeRoutersSection />)
-    focusCodeRouter("inference:delayed")
-    flush()
-    // Request stays pending until the directory resolves.
-    expect(focusedCodeRouter()?.id).toBe("inference:delayed")
-
-    const scrollSpy = vi.fn()
-    const origScrollIntoView = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = scrollSpy
-    try {
-      setRouters([
-        makeRouter("inference:delayed", { name: "inference:delayed" }),
-      ])
-      setPending(false)
-      flush()
-      await Promise.resolve()
-
-      expect(focusedCodeRouter()).toBeNull()
-      expect(screen.getByRole("button", { name: /delayed/ })).toHaveAttribute(
-        "aria-expanded",
-        "true"
-      )
-      expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" })
-    } finally {
-      Element.prototype.scrollIntoView = origScrollIntoView
-    }
   })
 
   it("reports error status with a retry action when the directory fails with no Routers", async () => {
@@ -383,6 +372,8 @@ describe("CodeRoutersSection", () => {
     ]
     render(() => <CodeRoutersSection />)
 
+    await fireEvent.click(screen.getByRole("button", { name: /Routers/ }))
+    flush()
     const dotBtn = screen.getByRole("button", { name: /Router dot/ })
     const dashBtn = screen.getByRole("button", { name: /Router dash/ })
     await fireEvent.click(dotBtn)

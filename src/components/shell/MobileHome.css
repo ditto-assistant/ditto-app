@@ -32,9 +32,9 @@
 .mobile-home__space .workspace-trigger {
   width: auto;
   max-width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 12px 6px 10px;
-  gap: 6px;
+  gap: 12px;
   border: 0;
   border-radius: var(--app-radius-pill, 999px);
   background: var(--app-raised);

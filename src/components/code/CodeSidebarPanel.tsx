@@ -129,6 +129,7 @@ export function CodeSidebarPanel(props: {
     createSignal<RemoteSessionsStatus>("pending")
   const [routersStatus, setRoutersStatus] =
     createSignal<CodeRoutersStatus>("empty")
+  const [showEmpty, setShowEmpty] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
   const [statusFilter, setStatusFilter] = createSignal<CodeTaskFilter>("all")
   const [workflowExpanded, setWorkflowExpanded] = createSignal<
@@ -236,8 +237,18 @@ export function CodeSidebarPanel(props: {
     else collapsed.add(key)
     setPrefs({ collapsed: [...collapsed] })
   }
+  const shownGroups = createMemo(() =>
+    groups().filter(
+      (group) => group.tasks.length || group.pinned || showEmpty()
+    )
+  )
+  const movable = createMemo(() =>
+    shownGroups()
+      .filter((g) => !g.pinned && g.repo.key !== NO_REPO_KEY)
+      .map((g) => g.repo.key)
+  )
   const move = (key: string, direction: -1 | 1) => {
-    const visible = groupCodeTasksByRepo(tasks(), {
+    const all = groupCodeTasksByRepo(tasks(), {
       sort: prefs().sort,
       pinned: prefs().pinned,
       order: prefs().order,
@@ -248,7 +259,7 @@ export function CodeSidebarPanel(props: {
       .map((group) => group.repo.key)
     setPrefs({
       sort: "manual",
-      order: moveRepoInOrder(visible, key, direction),
+      order: moveRepoInOrder(all, key, direction, movable()),
     })
   }
 
@@ -637,12 +648,6 @@ export function CodeSidebarPanel(props: {
       [...seen].filter(([, count]) => count > 1).map(([name]) => name)
     )
   })
-  const unpinnedCount = () => groups().filter((group) => !group.pinned).length
-  const unpinnedIndex = (group: CodeTaskGroup) =>
-    groups()
-      .filter((entry) => !entry.pinned)
-      .indexOf(group)
-
   return (
     <nav class="code-panel" aria-label={t(msg("Code tasks"))}>
       <Show
@@ -686,7 +691,14 @@ export function CodeSidebarPanel(props: {
         onStatusChange={setRemoteSessionsStatus}
       />
       <CodePRSidebarSection onNavigate={props.onNavigate} />
-      <Show when={tasks().length > 0 || isFiltered()}>
+      <Show
+        when={
+          tasks().length > 0 ||
+          isFiltered() ||
+          routersStatus() === "has-routers" ||
+          routersStatus() === "stale"
+        }
+      >
         <div class="code-filter-bar" data-testid="code-filter-bar">
           <div class="code-filter-search">
             <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -819,15 +831,31 @@ export function CodeSidebarPanel(props: {
           </section>
         </Match>
         <Match when={true}>
-          <For each={groups()}>
+          <For each={shownGroups()}>
             {(group) => (
               <RepoSection
                 group={group}
-                index={unpinnedIndex(group)}
-                count={unpinnedCount()}
+                index={movable().indexOf(group.repo.key)}
+                count={movable().length}
               />
             )}
           </For>
+          <Show
+            when={groups().some(
+              (group) => !group.pinned && !group.tasks.length
+            )}
+          >
+            <button
+              type="button"
+              class="code-link min-h-11"
+              aria-expanded={showEmpty() ? "true" : "false"}
+              onClick={() => setShowEmpty((v) => !v)}
+            >
+              {showEmpty()
+                ? t(msg("Hide empty projects"))
+                : t(msg("Show empty projects"))}
+            </button>
+          </Show>
         </Match>
       </Switch>
       <CodeRoutersSection

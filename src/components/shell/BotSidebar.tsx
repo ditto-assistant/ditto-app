@@ -9,7 +9,6 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { ChevronLeft } from "lucide-solid"
 import { afterNextPaint } from "@/lib/deferredOpen"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -72,6 +71,8 @@ import {
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
+import BackToAgents from "./BackToAgents"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
@@ -179,7 +180,7 @@ const AGENT_ROW_SLICE_MAX = 48
  * the agent's history, its drill-in, which loads them only when opened.
  * Opening an agent opens its conversation where it left off; a new thread is
  * started on purpose from the agent's ··· menu, and its full history is in the
- * same menu. Messaging apps and coding clients are in the launcher, not here.
+ * same menu. Messaging apps and coding clients share the Apps grid.
  */
 export default function BotSidebar(props: {
   onNavigate?: () => void
@@ -195,6 +196,7 @@ export default function BotSidebar(props: {
   const focusComposerOnAgentSwitch = useFeature(
     FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
   )
+  const chrome = useShellChrome()
   const compose = useOptionalComposeContext()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
@@ -1184,6 +1186,14 @@ export default function BotSidebar(props: {
             }}
           </Show>
           <ChatAppsSection
+            onConnect={
+              chrome.shows("settings")
+                ? () => {
+                    surfaces.openSettings("apps")
+                    props.onNavigate?.()
+                  }
+                : undefined
+            }
             apps={pane.apps}
             aiApps={pane.aiApps}
             mobile={props.mobile}
@@ -1810,17 +1820,7 @@ function UnifiedDiscordPane(props: {
       aria-label={APP_LABELS.discord}
     >
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
       </header>
       <div class="bot-threads__identity">
         <ConnectorLogo provider="discord" size={28} />
@@ -1903,17 +1903,7 @@ function UnifiedGoogleMessagesPane(props: {
       aria-label={APP_LABELS.googlemessages}
     >
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
       </header>
       <div class="bot-threads__identity">
         <ConnectorLogo provider="googlemessages" size={28} />
@@ -1950,17 +1940,7 @@ function LocalChatPane(props: {
   return (
     <section class="bot-threads" aria-label={title()}>
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
       </header>
       <div class="bot-threads__identity">
         <ConnectorLogo provider={props.service} size={28} />
@@ -2095,17 +2075,7 @@ function BotThreads(props: {
   return (
     <section class="bot-threads" aria-label={title()}>
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
         <span class="bot-threads__spacer" />
         <Show when={agent()}>
           {(current) => (

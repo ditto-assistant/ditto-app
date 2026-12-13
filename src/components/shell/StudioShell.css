@@ -146,9 +146,7 @@
   opacity: 0;
   transition: opacity 120ms ease;
 }
-.studio-sidebar
-  :is(.studio-create, .studio-nav-search):is(:hover, :focus-visible)
-  .studio-shortcut {
+.studio-sidebar .studio-create:is(:hover, :focus-visible) .studio-shortcut {
   opacity: 1;
 }
 /* New chat is the first row of this list, so the nav continues its rhythm. */
@@ -159,8 +157,7 @@
   margin-top: 2px;
   flex: none;
 }
-.studio-sidebar
-  :is(.sidebar-nav-button, .studio-nav-search, .studio-footer-settings) {
+.studio-sidebar .sidebar-nav-button {
   position: relative;
   display: flex;
   align-items: center;
@@ -179,16 +176,11 @@
   text-align: left;
   text-decoration: none;
 }
-.studio-sidebar
-  :is(.sidebar-nav-button, .studio-nav-search, .studio-footer-settings):is(
-    :hover,
-    .is-selected
-  ) {
+.studio-sidebar .sidebar-nav-button:is(:hover, .is-selected) {
   background: var(--app-studio-hover, var(--app-raised));
   color: var(--app-ink);
 }
-.studio-sidebar
-  :is(.sidebar-nav-button, .studio-footer-settings).is-selected::before {
+.studio-sidebar .sidebar-nav-button.is-selected::before {
   content: "";
   position: absolute;
   left: -12px;
@@ -208,9 +200,7 @@
 .studio-sidebar .sidebar-nav-button small {
   display: none;
 }
-.studio-sidebar
-  :is(.sidebar-nav-button, .studio-nav-search, .studio-footer-settings)
-  > .brand-icon {
+.studio-sidebar .sidebar-nav-button > .brand-icon {
   width: 16px !important;
   height: 16px !important;
   flex: none;
@@ -748,10 +738,6 @@
   flex: 1;
   min-width: 0;
 }
-.studio-footer-settings-icon.is-selected {
-  background: var(--app-studio-hover, var(--app-raised));
-  color: var(--app-ink);
-}
 .studio-sidebar.is-collapsed .studio-sidebar-footer {
   flex-direction: column-reverse;
   gap: 6px;
@@ -899,8 +885,6 @@
     .wordmark,
     .studio-create > span,
     .sidebar-nav-button > span,
-    .studio-nav-search > span,
-    .studio-footer-settings > span,
     .studio-sidebar-scroll,
     .studio-account-copy,
     .studio-account > .brand-icon
@@ -911,8 +895,6 @@
   :is(
     .studio-create,
     .sidebar-nav-button,
-    .studio-nav-search,
-    .studio-footer-settings,
     .studio-theme-toggle,
     .studio-account
   ) {
@@ -1361,10 +1343,6 @@ html .product-shell.studio-shell .settings-header-trigger {
   .desktop-sidebar .studio-sidebar:not(.is-collapsed) .studio-theme-toggle {
     padding-inline: 6px;
   }
-  .desktop-sidebar .studio-sidebar:not(.is-collapsed) .studio-footer-settings {
-    padding-inline: 4px;
-    gap: 4px;
-  }
   .studio-shell .desktop-sidebar .studio-sidebar {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1537,9 +1515,7 @@ html .product-shell.studio-shell .settings-header-trigger {
     gap: 0;
     padding: 4px 6px 8px;
   }
-  .studio-sidebar.is-mobile
-    .studio-primary-nav
-    :is(.sidebar-nav-button, .studio-nav-search) {
+  .studio-sidebar.is-mobile .studio-primary-nav .sidebar-nav-button {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1554,13 +1530,13 @@ html .product-shell.studio-shell .settings-header-trigger {
   }
   .studio-sidebar.is-mobile
     .studio-primary-nav
-    :is(.sidebar-nav-button, .studio-nav-search)
+    .sidebar-nav-button
     :is(small, kbd) {
     display: none;
   }
   .studio-sidebar.is-mobile
     .studio-primary-nav
-    :is(.sidebar-nav-button, .studio-nav-search)
+    .sidebar-nav-button
     :is(strong, span) {
     display: block;
     overflow: visible;
@@ -1583,13 +1559,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-sidebar.is-mobile .studio-theme-toggle {
     min-height: 44px;
   }
-  .studio-sidebar.is-mobile
-    :is(
-      .sidebar-nav-button,
-      .studio-nav-search,
-      .studio-footer-settings,
-      .studio-create
-    ) {
+  .studio-sidebar.is-mobile :is(.sidebar-nav-button, .studio-create) {
     min-height: 44px;
   }
   .studio-sidebar.is-mobile
@@ -1704,18 +1674,6 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 
 /* Temporary conversations keep their real on-device history and delete controls. */
-.studio-sidebar .studio-return-chats {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  border: 0;
-  background: transparent;
-  padding: 6px 10px;
-  margin-bottom: 12px;
-  font-size: 12px;
-  color: var(--app-muted);
-}
 .studio-sidebar .sidebar-section {
   padding: 0;
 }
@@ -2740,7 +2698,7 @@ html:not(.dark) .studio-shell.product-shell {
     max-width: 100%;
     height: 32px;
     min-height: 32px;
-    gap: 7px;
+    gap: 12px;
     margin-left: -4px;
     padding: 0 8px 0 4px;
     border-radius: 9px;
@@ -2970,7 +2928,7 @@ html:not(.dark) .studio-shell.product-shell {
   min-height: 34px;
   padding: 5px 8px;
   border-radius: 7px;
-  gap: 8px;
+  gap: 12px;
   color: var(--app-ink);
   font-size: 13px;
   font-weight: 600;

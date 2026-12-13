@@ -61,7 +61,7 @@ vi.mock("./agentPane", async (importOriginal) => {
 })
 vi.mock("./Launcher", () => ({
   default: () => (
-    <button type="button" aria-label="Apps, code and tools">
+    <button type="button" aria-label="Tools">
       Launcher
     </button>
   ),
@@ -115,7 +115,6 @@ const renderRail = () =>
     >
       <StudioRail
         account={<button type="button">Account menu</button>}
-        settings={<button type="button">Settings</button>}
         settingsNav={() => (
           <nav role="tablist" aria-label="Settings sections" />
         )}
@@ -195,7 +194,7 @@ describe("StudioRail", () => {
     expect(names).toEqual([
       "Search",
       "New chat",
-      "Apps, code and tools",
+      "Tools",
       "Code",
       "Ditto, 120 unread messages",
       "Telegram, 98 unread messages",
@@ -204,7 +203,6 @@ describe("StudioRail", () => {
       "subnet, subnet needs 2 approvals",
       "New agent",
       "Account menu",
-      "Settings",
     ])
     // The visible badge caps at 99+; waiting on you outranks unread.
     const ditto = within(rail).getByRole("button", { name: /^Ditto/ })
@@ -391,8 +389,9 @@ describe("StudioRail", () => {
       within(rail).getByRole("tablist", { name: "Settings sections" })
     ).toBeInTheDocument()
     expect(within(rail).queryByRole("button", { name: /^Ditto/ })).toBeNull()
-    // Search, New chat, the launcher, the account and Settings stay.
-    expect(within(rail).getByRole("button", { name: "Settings" })).toBeVisible()
+    expect(
+      within(rail).getByRole("button", { name: "Account menu" })
+    ).toBeVisible()
     expect(within(rail).getByRole("button", { name: "New chat" })).toBeVisible()
   })
 

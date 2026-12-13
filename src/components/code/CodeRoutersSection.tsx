@@ -28,11 +28,17 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { msg, T, useT } from "@/i18n"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { clearCodeTask } from "./codeModeState"
+import { Button } from "@/components/ui/button"
 import {
-  clearCodeTask,
-  clearFocusedCodeRouter,
-  focusedCodeRouter,
-} from "./codeModeState"
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { toast, type ToastId } from "@/lib/toast"
 import type { JSX } from "@solidjs/web"
 
 export type CodeRoutersStatus =
@@ -88,7 +94,50 @@ export function CodeRoutersSection(props: {
   const pane = useAgentPaneDirectory()
   const threads = useThreads()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
-  const [sectionCollapsed, setSectionCollapsed] = createSignal(false)
+  const { user } = useAuth()
+  const graph = useActiveGraphState()
+  const scope = () =>
+    user()?.uid
+      ? "ditto:router-shortcuts:" + JSON.stringify([user()?.uid, graph().kgID])
+      : ""
+  const [revision, refresh] = createSignal(0)
+  const [editing, setEditing] = createSignal<{
+    key: string
+    archived: boolean
+  }>()
+  let notice: ToastId | undefined
+  function clearUndo() {
+    if (notice !== undefined) toast.dismiss(notice)
+    notice = undefined
+  }
+  onCleanup(clearUndo)
+  createEffect(scope, () => {
+    clearUndo()
+    setEditing(undefined)
+  })
+  const [fold, setFold] = createSignal<{ key: string; collapsed: boolean }>()
+  function read(key: string): Set<string> {
+    const ids: unknown = JSON.parse(localStorage.getItem(key) ?? "[]")
+    return new Set(
+      Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []
+    )
+  }
+  const archived = createMemo(() => {
+    revision()
+    try {
+      return read(scope())
+    } catch {
+      return new Set<string>()
+    }
+  })
+  function changed(e: StorageEvent) {
+    if (!e.key || e.key === scope()) {
+      clearUndo()
+      refresh((v) => v + 1)
+    }
+  }
+  window.addEventListener("storage", changed)
+  onCleanup(() => window.removeEventListener("storage", changed))
   const [expandedRouters, setExpandedRouters] = createSignal<
     Record<string, boolean>
   >({})
@@ -97,19 +146,6 @@ export function CodeRoutersSection(props: {
   onCleanup(() => clearInterval(tick))
 
   const allRouters = pane.routers
-  const visibleRouters = createMemo(() => {
-    const query = props.searchQuery?.().trim().toLowerCase() ?? ""
-    if (!query) return allRouters()
-    return allRouters().filter((router) => {
-      const label = (routerEndpointName(router) || "").toLowerCase()
-      return (
-        label.includes(query) ||
-        router.name.toLowerCase().includes(query) ||
-        router.id.toLowerCase().includes(query)
-      )
-    })
-  })
-
   const activeRouterId = createMemo(() => {
     const activeId = threads.activeThreadId()
     if (!activeId) return ""
@@ -128,38 +164,75 @@ export function CodeRoutersSection(props: {
     return match?.id ?? ""
   })
 
-  // Opening a Router from the Launcher focuses and expands it here. Track the
-  // directory list too so a request issued while the directory is pending
-  // retries once the Router row arrives, and consume the request once applied
-  // so remounting the panel does not replay it.
+  const visibleRouters = createMemo(() => {
+    const query = props.searchQuery?.().trim().toLowerCase() ?? ""
+    if (!query)
+      return allRouters().filter(
+        (r) => !archived().has(r.id) || r.id === activeRouterId()
+      )
+    return allRouters().filter((router) => {
+      const label = (routerEndpointName(router) || "").toLowerCase()
+      return (
+        label.includes(query) ||
+        router.name.toLowerCase().includes(query) ||
+        router.id.toLowerCase().includes(query)
+      )
+    })
+  })
+
+  // A direct link or a search opens history, including archived shortcuts.
+  const foldKey = () =>
+    JSON.stringify([scope(), activeRouterId(), !!props.searchQuery?.().trim()])
+  const sectionCollapsed = () =>
+    fold()?.key === foldKey()
+      ? fold()!.collapsed
+      : !activeRouterId() && !props.searchQuery?.().trim()
+  const hiddenCount = () =>
+    allRouters().filter((r) => archived().has(r.id)).length
+  function apply(key: string, ids: string[], hide: boolean, undo = false) {
+    if (!key || key !== scope() || (undo && notice === undefined)) return
+    try {
+      const next = read(key)
+      const affected = ids.filter(
+        (id) => next.has(id) !== hide && allRouters().some((r) => r.id === id)
+      )
+      if (!affected.length) return
+      for (const id of affected)
+        if (hide) next.add(id)
+        else next.delete(id)
+      localStorage.setItem(key, JSON.stringify([...next]))
+      refresh((v) => v + 1)
+      setEditing(undefined)
+      clearUndo()
+      if (!undo)
+        notice = toast.success(
+          hide ? t(msg("Shortcuts archived")) : t(msg("Shortcuts restored")),
+          {
+            retention: "transient",
+            action: {
+              label: t(msg("Undo")),
+              onClick: () => apply(key, affected, !hide, true),
+            },
+          }
+        )
+    } catch {
+      toast.error(t(msg("Could not save shortcuts on this device.")))
+    }
+  }
+
+  // One extra page covers the common case when Code opens before Chat.
+  // Don't walk an arbitrarily large directory in the background.
+  const { directory } = pane
+  const more = () => directory?.hasNextPage?.()
+  let requested = ""
   createEffect(
-    () => ({
-      target: focusedCodeRouter(),
-      routers: visibleRouters(),
-      all: allRouters(),
-      pending: pane.directory?.isPending?.() ?? false,
-    }),
-    ({ target, routers, all, pending }) => {
-      if (!target) return
-      setSectionCollapsed(false)
-      setExpandedRouters((prev) => ({ ...prev, [target.id]: true }))
-      const present = routers.some((router) => router.id === target.id)
-      if (!present) {
-        if (!pending && !all.some((router) => router.id === target.id)) {
-          clearFocusedCodeRouter()
-        }
-        return
+    () =>
+      more() && !directory.isFetching() && !directory.isError() ? scope() : "",
+    (key) => {
+      if (key && requested !== key) {
+        requested = key
+        void directory.fetchNextPage()
       }
-      clearFocusedCodeRouter()
-      queueMicrotask(() => {
-        const escaped =
-          typeof CSS !== "undefined" && typeof CSS.escape === "function"
-            ? CSS.escape(target.id)
-            : target.id.replace(/["\\]/g, "\\$&")
-        document
-          .querySelector<HTMLElement>(`[data-code-router-id="${escaped}"]`)
-          ?.scrollIntoView?.({ block: "nearest" })
-      })
     }
   )
 
@@ -191,145 +264,198 @@ export function CodeRoutersSection(props: {
   const bodyId = "code-routers-list"
 
   return (
-    <Show
-      when={visibleRouters().length > 0}
-      fallback={
-        <Show when={status() === "error"}>
-          <p
-            class="studio-sidebar-status"
-            role="status"
-            data-testid="code-routers-error"
-          >
-            <T>Couldn't load routers.</T>{" "}
+    <>
+      <Show
+        when={
+          visibleRouters().length > 0 ||
+          (!props.searchQuery?.().trim() && hiddenCount() > 0)
+        }
+        fallback={
+          <Show when={status() === "error"}>
+            <p
+              class="studio-sidebar-status"
+              role="status"
+              data-testid="code-routers-error"
+            >
+              <T>Couldn't load routers.</T>{" "}
+              <button
+                type="button"
+                class="code-link"
+                onClick={() => void pane.directory?.refetch?.()}
+              >
+                <T>Retry</T>
+              </button>
+            </p>
+          </Show>
+        }
+      >
+        <section
+          class="studio-section code-repo-section code-routers-section"
+          aria-label={t(msg("Routers"))}
+          data-testid="code-routers-section"
+        >
+          <div class="studio-section-head">
             <button
               type="button"
-              class="code-link"
-              onClick={() => void pane.directory?.refetch?.()}
+              class="studio-section-toggle"
+              aria-expanded={!sectionCollapsed() ? "true" : "false"}
+              aria-controls={bodyId}
+              onClick={() =>
+                setFold({ key: foldKey(), collapsed: !sectionCollapsed() })
+              }
             >
-              <T>Retry</T>
+              <span>
+                <T>Routers</T>
+              </span>
+              <span
+                class="code-active-count code-routers-count"
+                aria-label={t(msg("{{count}} routers"), {
+                  count: visibleRouters().length,
+                })}
+              >
+                {visibleRouters().length}
+              </span>
+              <BrandIcon name="down" size={12} />
             </button>
-          </p>
-        </Show>
-      }
-    >
-      <section
-        class="studio-section code-repo-section code-routers-section"
-        aria-label={t(msg("Routers"))}
-        data-testid="code-routers-section"
-      >
-        <div class="studio-section-head">
-          <button
-            type="button"
-            class="studio-section-toggle"
-            aria-expanded={!sectionCollapsed() ? "true" : "false"}
-            aria-controls={bodyId}
-            onClick={() => setSectionCollapsed((prev) => !prev)}
-          >
-            <span>
-              <T>Routers</T>
-            </span>
-            <span
-              class="code-active-count code-routers-count"
-              aria-label={t(msg("{{count}} routers"), {
-                count: visibleRouters().length,
-              })}
+            <button
+              type="button"
+              class="code-link min-h-11"
+              aria-label={t(msg("Manage Router shortcuts"))}
+              disabled={!scope()}
+              onClick={() =>
+                setEditing({
+                  key: scope(),
+                  archived: hiddenCount() === allRouters().length,
+                })
+              }
             >
-              {visibleRouters().length}
-            </span>
-            <BrandIcon name="down" size={12} />
-          </button>
-        </div>
-        <div
-          id={bodyId}
-          class="studio-section-body"
-          hidden={sectionCollapsed()}
-          style={{ display: sectionCollapsed() ? "none" : undefined }}
-        >
-          <For each={visibleRouters()} keyed={(router) => router.id}>
-            {(router) => {
-              const label = () =>
-                routerEndpointName(router()) || t(msg("Router"))
-              const expanded = () => isRouterExpanded(router().id)
-              const threadsListId = () =>
-                `code-router-threads-${encodeURIComponent(router().id)}`
-              const unread = () => router().unreadMessages ?? 0
-              return (
-                <div
-                  class="code-router-group"
-                  data-code-router-group={router().id}
-                >
-                  <button
-                    type="button"
-                    class={[
-                      "code-router-toggle",
-                      { "is-expanded": expanded() },
-                    ]}
-                    aria-expanded={expanded() ? "true" : "false"}
-                    aria-controls={threadsListId()}
-                    data-code-router-id={router().id}
-                    onClick={() => toggleRouter(router().id)}
+              <T>Manage</T>
+            </button>
+          </div>
+          <Show when={editing()?.key === scope()}>
+            <RouterShortcuts
+              routers={allRouters}
+              archived={archived}
+              showArchived={!!editing()?.archived}
+              close={() => setEditing(undefined)}
+              save={(ids, hide) => apply(editing()?.key ?? "", ids, hide)}
+            />
+          </Show>
+          <div
+            id={bodyId}
+            class="studio-section-body"
+            hidden={sectionCollapsed()}
+            style={{ display: sectionCollapsed() ? "none" : undefined }}
+          >
+            <Show when={hiddenCount() > 0}>
+              <button
+                type="button"
+                class="code-link min-h-11"
+                onClick={() => setEditing({ key: scope(), archived: true })}
+              >
+                {t(msg("Archived shortcuts ({{count}})"), {
+                  count: hiddenCount(),
+                })}
+              </button>
+            </Show>
+            <For each={visibleRouters()} keyed={(router) => router.id}>
+              {(router) => {
+                const label = () =>
+                  routerEndpointName(router()) || t(msg("Router"))
+                const expanded = () => isRouterExpanded(router().id)
+                const threadsListId = () =>
+                  `code-router-threads-${encodeURIComponent(router().id)}`
+                const unread = () => router().unreadMessages ?? 0
+                return (
+                  <div
+                    class="code-router-group"
+                    data-code-router-group={router().id}
                   >
-                    <BrandIcon
-                      name="code-mode"
-                      size={14}
-                      class="code-router-icon"
-                      aria-hidden="true"
-                    />
-                    <span class="code-router-name" title={label()}>
-                      {label()}
-                    </span>
-                    <Show
-                      when={unread() > 0}
-                      fallback={
-                        <Show when={router().lastActivityAt}>
-                          <span class="code-task-age">
-                            {shortAge(router().lastActivityAt, now())}
-                          </span>
-                        </Show>
-                      }
+                    <button
+                      type="button"
+                      class={[
+                        "code-router-toggle",
+                        { "is-expanded": expanded() },
+                      ]}
+                      aria-expanded={expanded() ? "true" : "false"}
+                      aria-controls={threadsListId()}
+                      data-code-router-id={router().id}
+                      onClick={() => toggleRouter(router().id)}
                     >
-                      <span
-                        class="code-active-count code-router-unread"
-                        aria-label={
-                          unread() === 1
-                            ? t(msg("1 unread message"))
-                            : t(msg("{{count}} unread messages"), {
-                                count: unread(),
-                              })
+                      <BrandIcon
+                        name="code-mode"
+                        size={14}
+                        class="code-router-icon"
+                        aria-hidden="true"
+                      />
+                      <span class="code-router-name" title={label()}>
+                        {label()}
+                      </span>
+                      <Show
+                        when={unread() > 0}
+                        fallback={
+                          <Show when={router().lastActivityAt}>
+                            <span class="code-task-age">
+                              {shortAge(router().lastActivityAt, now())}
+                            </span>
+                          </Show>
                         }
                       >
-                        {unread() > 99 ? "99+" : unread()}
-                      </span>
-                    </Show>
-                    <BrandIcon
-                      name={expanded() ? "up" : "down"}
-                      size={12}
-                      class="code-router-chevron"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <Show when={expanded()}>
-                    <div
-                      id={threadsListId()}
-                      class="code-router-threads"
-                      role="region"
-                      aria-label={t(msg("{{name}} threads"), { name: label() })}
-                    >
-                      <CodeRouterThreads
-                        router={router()}
-                        isDesktop={isDesktop}
-                        now={now}
-                        onNavigate={props.onNavigate}
+                        <span
+                          class="code-active-count code-router-unread"
+                          aria-label={
+                            unread() === 1
+                              ? t(msg("1 unread message"))
+                              : t(msg("{{count}} unread messages"), {
+                                  count: unread(),
+                                })
+                          }
+                        >
+                          {unread() > 99 ? "99+" : unread()}
+                        </span>
+                      </Show>
+                      <BrandIcon
+                        name={expanded() ? "up" : "down"}
+                        size={12}
+                        class="code-router-chevron"
+                        aria-hidden="true"
                       />
-                    </div>
-                  </Show>
-                </div>
-              )
-            }}
-          </For>
-        </div>
-      </section>
-    </Show>
+                    </button>
+                    <Show when={expanded() && !sectionCollapsed()}>
+                      <div
+                        id={threadsListId()}
+                        class="code-router-threads"
+                        role="region"
+                        aria-label={t(msg("{{name}} threads"), {
+                          name: label(),
+                        })}
+                      >
+                        <CodeRouterThreads
+                          router={router()}
+                          isDesktop={isDesktop}
+                          now={now}
+                          onNavigate={props.onNavigate}
+                        />
+                      </div>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+        </section>
+      </Show>
+      <Show when={more()}>
+        <button
+          class="code-link min-h-11"
+          type="button"
+          disabled={directory.isFetching()}
+          onClick={() => void directory.fetchNextPage()}
+        >
+          <T>Load more Router shortcuts</T>
+        </button>
+      </Show>
+    </>
   )
 }
 
@@ -487,5 +613,110 @@ function CodeRouterThreads(props: {
         </button>
       </Show>
     </Show>
+  )
+}
+
+function RouterShortcuts(props: {
+  showArchived: boolean
+  routers: Accessor<ChatAgent[]>
+  archived: Accessor<Set<string>>
+  close: () => void
+  save: (ids: string[], hide: boolean) => void
+}) {
+  const t = useT()
+  const [restore, setRestore] = createSignal(props.showArchived)
+  const [selection, setSelection] = createSignal<string[]>([])
+  const rows = createMemo(() =>
+    props.routers().filter((r) => props.archived().has(r.id) === restore())
+  )
+  const selected = () =>
+    rows()
+      .filter((r) => selection().includes(r.id))
+      .map((r) => r.id)
+  return (
+    <Dialog open onOpenChange={(open) => !open && props.close()}>
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            <T>Router shortcuts</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Archive shortcuts in this space on this device. Endpoints keep
+              running. Search still finds archived shortcuts.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex justify-between">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSelection([])
+              setRestore(!restore())
+            }}
+          >
+            {restore() ? t(msg("Show active")) : t(msg("Show archived"))}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={!rows().length}
+            onClick={() =>
+              setSelection(
+                selected().length === rows().length
+                  ? []
+                  : rows().map((r) => r.id)
+              )
+            }
+          >
+            {selected().length && selected().length === rows().length
+              ? t(msg("Clear selection"))
+              : t(msg("Select all"))}
+          </Button>
+        </div>
+        <div class="max-h-[40dvh] overflow-y-auto">
+          <For
+            each={rows()}
+            keyed={(r) => r.id}
+            fallback={
+              <p>
+                {restore()
+                  ? t(msg("No archived shortcuts"))
+                  : t(msg("No active shortcuts"))}
+              </p>
+            }
+          >
+            {(r) => (
+              <label class="flex min-h-11 items-center gap-3 break-all">
+                <input
+                  type="checkbox"
+                  checked={selection().includes(r().id)}
+                  onChange={(e) =>
+                    setSelection(
+                      e.currentTarget.checked
+                        ? [...selection(), r().id]
+                        : selection().filter((id) => id !== r().id)
+                    )
+                  }
+                />
+                {routerEndpointName(r()) || t(msg("Router"))}
+              </label>
+            )}
+          </For>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={props.close}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            disabled={!selected().length}
+            onClick={() => props.save(selected(), !restore())}
+          >
+            {restore()
+              ? t(msg("Restore ({{count}})"), { count: selected().length })
+              : t(msg("Archive ({{count}})"), { count: selected().length })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

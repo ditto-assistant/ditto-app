@@ -298,6 +298,7 @@ vi.mock("@/hooks/useFriends", () => {
 })
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeatures: () => ({
     data: { features: {} },
     isLoading: false,
@@ -544,6 +545,7 @@ vi.mock("../files/FilesDirectory", () => ({
 }))
 
 vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => null,
   useComposeContext: () => ({
     focusMainInput: mocks.focusMainInput,
     setMessage: mocks.setMessage,
@@ -867,16 +869,16 @@ describe("V2 desktop content ownership", () => {
     expect(
       within(sidebar).getByRole("button", { name: "Back to agents" })
     ).toBeVisible()
-    expect(
-      within(sidebar).getByRole("button", { name: "Apps, code and tools" })
-    ).toBeVisible()
+    expect(within(sidebar).getByRole("button", { name: "Tools" })).toBeVisible()
     expect(
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
-    await fireEvent.click(
-      within(sidebar).getByRole("button", { name: "Settings" })
-    )
-    expect(mocks.requestSettings).toHaveBeenCalledTimes(1)
+    expect(
+      within(sidebar).getByRole("button", { name: /Account menu for/ })
+    ).toBeVisible()
+    expect(
+      within(sidebar).queryByRole("button", { name: "Settings" })
+    ).toBeNull()
     expect(
       within(main).getByRole("heading", { name: "Library", level: 1 })
     ).toBeInTheDocument()
@@ -1293,7 +1295,7 @@ describe("V2 desktop content ownership", () => {
       drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
     expect(
-      drawerQueries.getByRole("button", { name: "Apps, code and tools" })
+      drawerQueries.getByRole("button", { name: "Tools" })
     ).toBeInTheDocument()
     // The phone home: one list, search docked at the bottom, no New chat.
     expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
