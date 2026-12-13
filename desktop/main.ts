@@ -119,6 +119,11 @@ import {
 } from "./clipboardReadConsent"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
 import {
+  type ActivityLeaseHandle,
+  LocalActivityRegistry,
+  SCHEDULED_SOCIAL_WRITE_MARGIN_MS,
+} from "./localActivityRegistry"
+import {
   expectOAuthLoopbackState,
   startOAuthLoopback,
   stopOAuthLoopback,
@@ -937,6 +942,8 @@ registerComputerPermissions({
 })
 
 let computerRelayHandle: ComputerRelayHandle | undefined
+const localActivityRegistry = new LocalActivityRegistry()
+let activeBrowserLease: ActivityLeaseHandle | null = null
 let computerKillSwitchHandle:
   | {
       triggerLocalStop: (reason?: string) => Promise<unknown>
@@ -965,6 +972,23 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
     computerKillSwitchHandle
       ? computerKillSwitchHandle.triggerLocalStop(reason)
       : Promise.resolve(),
+  onActivity: (activity) => {
+    if (typeof activity.driving !== "boolean") return
+    if (activity.driving) {
+      if (!activeBrowserLease) {
+        activeBrowserLease = localActivityRegistry.acquireLease(
+          "browser",
+          "local-browser-turn",
+          activity.taskLabel
+            ? `Browser task: ${activity.taskLabel}`
+            : "Built-in browser task in progress"
+        )
+      }
+    } else if (activeBrowserLease) {
+      activeBrowserLease.release()
+      activeBrowserLease = null
+    }
+  },
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -990,6 +1014,10 @@ const computerKillSwitch = registerComputerKillSwitch({
         t.unref?.()
       }),
     ])
+    if (activeBrowserLease) {
+      activeBrowserLease.release()
+      activeBrowserLease = null
+    }
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
@@ -1222,6 +1250,62 @@ const instagramWriteService = registerInstagramWriteService({
     null,
 })
 instagramWriteServiceRef = instagramWriteService
+
+localActivityRegistry.registerProbe("instagram-scheduled-writes", (now) => {
+  const posts = instagramWriteService.listScheduledPosts()
+  const imminent = posts.filter((post) => {
+    if (post.status === "publishing") {
+      return true
+    }
+    if (post.status !== "scheduled") return false
+    const dueMs = Date.parse(post.scheduledFor)
+    return (
+      Number.isFinite(dueMs) && dueMs - now <= SCHEDULED_SOCIAL_WRITE_MARGIN_MS
+    )
+  })
+  return imminent.map((post) => ({
+    kind: "social_write" as const,
+    id: `instagram:${post.id}`,
+    label:
+      post.status === "publishing"
+        ? "Instagram post publish in progress"
+        : "Scheduled Instagram post due within 10 minutes",
+    since: now,
+  }))
+})
+
+localActivityRegistry.registerProbe("local-channels-runtime", (now) => {
+  if (!channelRuntime) return []
+  const statusFn = channelRuntime as unknown as {
+    hasActiveWork?: () => boolean
+    getActiveWorkReasons?: () => string[]
+  }
+  if (typeof statusFn.getActiveWorkReasons === "function") {
+    const labels = statusFn.getActiveWorkReasons()
+    if (Array.isArray(labels) && labels.length > 0) {
+      return labels.map((label, idx) => ({
+        kind: "local_channels" as const,
+        id: `channel-work-${idx}`,
+        label: String(label),
+        since: now,
+      }))
+    }
+  }
+  if (
+    typeof statusFn.hasActiveWork === "function" &&
+    statusFn.hasActiveWork()
+  ) {
+    return [
+      {
+        kind: "local_channels" as const,
+        id: "local-channels-active",
+        label: "Native chat bridge activity in progress",
+        since: now,
+      },
+    ]
+  }
+  return []
+})
 
 async function clearInstagramLocalForSignOut(): Promise<void> {
   try {
@@ -2254,9 +2338,9 @@ ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
 // The renderer's update button. Builds without the updater (development,
 // staging, unsigned) answer null and the button stays hidden.
 let desktopUpdater: DesktopUpdaterHandle | undefined
-ipcMain.handle("desktop:update", (event, method: unknown) => {
+ipcMain.handle("desktop:update", (event, method: unknown, arg?: unknown) => {
   if (!trustedSender(event)) return null
-  return desktopUpdater?.handle(method, event.sender) ?? null
+  return desktopUpdater?.handle(method, event.sender, arg) ?? null
 })
 
 // Handle `ditto://open-browser` handoffs from Ditto Browser.app (DITTO-3617).
@@ -2367,6 +2451,14 @@ if (hasSingleInstanceLock) {
         __DITTO_DESKTOP_SIGNED_RELEASE__,
       appOrigin: desktopAppOrigin,
       logError: logDesktopError,
+      activityRegistry: localActivityRegistry,
+      getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
+      onRestoreAfterIdleAbort: () => {
+        if (BrowserWindow.getAllWindows().length === 0) {
+          createMainWindow()
+        }
+      },
+      userDataDir: app.getPath("userData"),
     })
     desktopUpdater = updater
     createAppMenu(updater?.check)

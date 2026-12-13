@@ -1,5 +1,9 @@
 import { EventEmitter } from "node:events"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { LocalActivityRegistry } from "./localActivityRegistry"
 
 const fake = vi.hoisted(() => ({
   app: {
@@ -761,5 +765,120 @@ describe("desktop updater wiring", () => {
     })
     await api.handle("install", sender)
     expect(quitAndInstall).toHaveBeenCalledOnce()
+  })
+
+  it("gates opt-in idle-only auto-updates on continuous quiescence, OS idle, and beforeunload guards", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "ditto-update-idle-"))
+    try {
+      let clock = 10_000_000
+      let systemIdleSeconds = 60
+      const registry = new LocalActivityRegistry({ now: () => clock })
+      const quitAndInstall = vi.fn()
+      const native = autoUpdater as unknown as EventEmitter
+
+      class FakeMacUpdater extends EventEmitter {
+        updateConfigPath = ""
+        autoDownload = true
+        allowDowngrade = true
+        allowPrerelease = true
+        autoInstallOnAppQuit = false
+        setFeedURL = vi.fn()
+        checkForUpdates = vi.fn(async () => ({
+          isUpdateAvailable: true,
+          updateInfo: info,
+        }))
+        downloadUpdate = vi.fn(async () => {
+          queueMicrotask(() => native.emit("update-downloaded"))
+        })
+        quitAndInstall = quitAndInstall
+      }
+
+      const api = installDesktopUpdater({
+        nativeRequire: () => ({ MacUpdater: FakeMacUpdater }),
+        releaseChannel: "production",
+        appOrigin: "ditto-desktop://app",
+        signedBuild: true,
+        logError: vi.fn(),
+        activityRegistry: registry,
+        getSystemIdleTimeSeconds: () => systemIdleSeconds,
+        userDataDir: tempDir,
+      })!
+
+      const page = Object.assign(new EventEmitter(), {
+        isDestroyed: () => false,
+        send: vi.fn(),
+      })
+      const sender = page as unknown as Electron.WebContents
+
+      // Default OFF: enabling opt-in persists and auto-downloads.
+      const initial = await api.handle("state", sender)
+      expect(initial?.autoUpdateWhenIdle).toBe(false)
+
+      await api.handle("check", sender)
+      const optedIn = await api.handle(
+        "set-auto-update-when-idle",
+        sender,
+        true
+      )
+      expect(optedIn?.autoUpdateWhenIdle).toBe(true)
+
+      await vi.waitFor(async () => {
+        const snap = await api.handle("state", sender)
+        expect(snap?.kind).toBe("ready")
+      })
+
+      // Active browser lease blocks idle auto-restart and appears in snapshot reasons.
+      const browserLease = registry.acquireLease(
+        "browser",
+        "turn-1",
+        "Built-in browser turn in progress"
+      )
+      clock += 20 * 60_000
+      systemIdleSeconds = 600
+      expect(await api.evaluateIdleAutoUpdate?.()).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+      const blockedSnap = await api.handle("state", sender)
+      expect(blockedSnap?.idleRestartBlockedReasons).toContain(
+        "Built-in browser turn in progress"
+      )
+
+      // Release lease; must still wait full 10 min quiet window.
+      browserLease.release()
+      clock += 5 * 60_000
+      expect(await api.evaluateIdleAutoUpdate?.()).toBe(false)
+
+      // 10 min quiet reached, but OS idle < 5 min -> still blocked.
+      clock += 5 * 60_000
+      systemIdleSeconds = 120
+      expect(await api.evaluateIdleAutoUpdate?.()).toBe(false)
+
+      // Guarded window firing will-prevent-unload aborts cleanly without dialog.
+      systemIdleSeconds = 600
+      const guardedContents = Object.assign(new EventEmitter(), {
+        isDestroyed: () => false,
+        getURL: () => "ditto-desktop://app/",
+      })
+      const guardedWindow = Object.assign(new EventEmitter(), {
+        isDestroyed: () => false,
+        webContents: guardedContents,
+        close() {
+          guardedContents.emit("will-prevent-unload", {
+            preventDefault: vi.fn(),
+          })
+        },
+      })
+      fake.windows = [guardedWindow]
+      expect(await api.evaluateIdleAutoUpdate?.()).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+      expect(fake.dialog.showMessageBoxSync).not.toHaveBeenCalled()
+      expect(registry.isDraining()).toBe(false)
+
+      // Once no guarded window blocks close, idle restart proceeds cleanly.
+      fake.windows = []
+      expect(await api.evaluateIdleAutoUpdate?.()).toBe(true)
+      expect(quitAndInstall).toHaveBeenCalledOnce()
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
   })
 })
