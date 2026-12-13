@@ -446,7 +446,19 @@ describe("DeviceAuth", () => {
     // Chats are not part of a link until picked; disclosed only to accounts
     // that may use them.
     expect(screen.queryByTestId("device-link-chat-disclosure")).toBeNull()
+    expect(
+      screen.getByTestId("device-account-link-warning")
+    ).toBeInTheDocument()
 
+    // P2-7: intent=mcp_link must NEVER prefill the device code from ?code=...
+    const codeInput = screen.getByLabelText(
+      "Device verification code"
+    ) as HTMLInputElement
+    expect(codeInput.value).toBe("")
+    expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
+
+    fireEvent.input(codeInput, { target: { value: "ABCD-1234" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Link account" }))
     flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
@@ -454,6 +466,27 @@ describe("DeviceAuth", () => {
     await screen.findByRole("heading", { name: "Account linked" })
     expect(screen.getByText(/next Ditto tool call/)).toBeInTheDocument()
     expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
+  })
+
+  it("shows a prominent phishing warning when client is unverified or from another network", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "login" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "login",
+      client: "Ditto CLI",
+      client_version: "",
+      hostname: "suspicious-host",
+      expires_in: 540,
+      wants_endpoint: false,
+      client_unverified: true,
+      network_mismatch: true,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(
+      screen.getByTestId("device-unverified-client-warning")
+    ).toHaveTextContent(/different network/)
   })
 
   it("points an expired account link back at the agent", () => {

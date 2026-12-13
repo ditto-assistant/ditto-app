@@ -1,5 +1,36 @@
 const { WebContentsView } = require("electron");
 
+/**
+ * Installs deny-by-default permission handlers on an embedded agent browser
+ * session so arbitrary websites loaded in `persist:ditto-browser-*` partitions
+ * cannot silently inherit Electron's default-allow policy for microphone,
+ * camera, clipboard, geolocation, display capture, or USB/HID/serial devices
+ * (P1-2 / DITTO-3914).
+ */
+function installBrowserSessionPermissions(session) {
+  if (!session || session.__dittoBrowserPermissionsInstalled) return;
+  session.__dittoBrowserPermissionsInstalled = true;
+  if (typeof session.setPermissionCheckHandler === "function") {
+    session.setPermissionCheckHandler(() => false);
+  }
+  if (typeof session.setPermissionRequestHandler === "function") {
+    session.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
+    });
+  }
+  if (typeof session.setDisplayMediaRequestHandler === "function") {
+    session.setDisplayMediaRequestHandler((_request, callback) => {
+      callback({});
+    });
+  }
+  if (typeof session.setDevicePermissionHandler === "function") {
+    session.setDevicePermissionHandler(() => false);
+  }
+  if (typeof session.setUSBProtectedClassesHandler === "function") {
+    session.setUSBProtectedClassesHandler(() => []);
+  }
+}
+
 function browserUrl(raw) {
   if (typeof raw !== "string" || !raw.trim() || raw.length > 2048)
     throw new Error("Enter a web address.");
@@ -41,6 +72,7 @@ class DesktopBrowser {
         webSecurity: true,
       },
     });
+    installBrowserSessionPermissions(view.webContents.session);
     view.webContents.setWindowOpenHandler(({ url }) => {
       try {
         void this.navigate(browserUrl(url)).catch(() => {});
@@ -204,4 +236,4 @@ class DesktopBrowser {
   }
 }
 
-module.exports = { DesktopBrowser };
+module.exports = { DesktopBrowser, installBrowserSessionPermissions };

@@ -253,7 +253,7 @@ jobs:
 
       - name: Upload auth SSR artifact (not hosted)
         if: hashFiles('apps/auth/vite.config.ts') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: auth-ssr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
           path: |
@@ -475,7 +475,7 @@ jobs:
 
       - name: Upload unified preview QA evidence
         if: always() && steps.backend_alias.outputs.kind == 'branch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unified-preview-qa-${{ github.event.pull_request.number }}
           path: test-results/unified-preview
@@ -498,7 +498,7 @@ jobs:
 
       - name: Upload account switcher QA evidence
         if: always() && steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: account-switcher-qa-${{ github.event.pull_request.number }}
           path: test-results/account-switcher-preview
@@ -519,7 +519,7 @@ jobs:
 
       - name: Upload sidebar account switcher QA evidence
         if: always() && steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sidebar-account-switcher-qa-${{ github.event.pull_request.number }}
           path: test-results/sidebar-account-switcher-preview

