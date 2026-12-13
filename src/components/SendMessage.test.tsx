@@ -91,6 +91,7 @@ const localCards = vi.hoisted(() => ({ codeFollowups: false }))
 const mockPromptAutocomplete = createSignal(false)
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   usePromptAutocomplete: () => mockPromptAutocomplete[0],
+  useInlineCompletion: () => ({ enabled: () => true }),
 }))
 const mockPromptSuggestionStream = vi.hoisted(() => vi.fn())
 vi.mock("@/api/promptSuggestions", () => ({
@@ -2506,6 +2507,7 @@ describe("prompt autocomplete in the real composer", () => {
           .getAttribute("data-streaming")
       ).toBe("false")
     )
+    expect(fireEvent.keyDown(h.textarea, { key: " " })).toBe(true)
     fireEvent.keyDown(h.textarea, { key: "Tab", shiftKey: true })
     expect(h.textarea.value).toBe("Make a")
     fireEvent.compositionStart(h.textarea)
@@ -2527,37 +2529,71 @@ describe("prompt autocomplete in the real composer", () => {
     expect(shownGhost()).toBeNull()
   })
 
-  it("a successful real send unlocks a full followup while an untouched session offers no starter", async () => {
-    mockPromptAutocomplete[1](true)
-    mockPromptSuggestionStream.mockImplementation(
-      async (_user, _request, _signal, delta) => {
-        delta("Turn those decisions into a checklist.")
-        return true
-      }
-    )
-    mockActiveThreadId[1]("existing-thread")
-    renderSendMessage()
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
-    const textarea = screen.getByTestId(
-      "chat-composer-textarea"
-    ) as HTMLTextAreaElement
-    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
-    fireEvent.click(screen.getByLabelText("Send message"))
-    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-    await waitFor(() =>
-      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
-    )
-    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
-      mode: "followup",
-      agentId: "existing-thread",
-      prefix: "",
-    })
-    expect(textarea.value).toBe("")
-    expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
-      "Turn those decisions into a checklist."
-    )
-  })
+  it.each(["keyboard", "beforeinput"])(
+    "accepts a full followup after a real send via %s without sending",
+    async (source) => {
+      mockPromptAutocomplete[1](true)
+      mockPromptSuggestionStream.mockImplementation(
+        async (_user, _request, _signal, delta) => {
+          delta("Turn those decisions into a checklist.")
+          return true
+        }
+      )
+      mockActiveThreadId[1]("existing-thread")
+      renderSendMessage()
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, {
+        target: { value: "Summarize the decisions." },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+      )
+      expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+        mode: "followup",
+        agentId: "existing-thread",
+        prefix: "",
+      })
+      expect(textarea.value).toBe("")
+      expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+        "Turn those decisions into a checklist."
+      )
+      textarea.focus()
+      expect(screen.getByTestId("prompt-suggestion-accept")).toHaveTextContent(
+        "Press space to accept"
+      )
+      expect(screen.getByTestId("prompt-suggestion-key")).toHaveTextContent(
+        "Space"
+      )
+      const space = (data: string) =>
+        new InputEvent("beforeinput", {
+          inputType: "insertText",
+          data,
+          bubbles: true,
+          cancelable: true,
+        })
+      expect(fireEvent.keyDown(textarea, { key: " ", shiftKey: true })).toBe(
+        true
+      )
+      expect(fireEvent(textarea, space(" "))).toBe(true)
+      fireEvent.keyUp(textarea, { key: " " })
+      expect(fireEvent(textarea, space("x"))).toBe(true)
+      expect(textarea.value).toBe("")
+      expect(
+        source === "keyboard"
+          ? fireEvent.keyDown(textarea, { key: " " })
+          : fireEvent(textarea, space(" "))
+      ).toBe(false)
+      expect(textarea.value).toBe("Turn those decisions into a checklist.")
+      expect(mockPrompt).toHaveBeenCalledOnce()
+      expect(fireEvent(textarea, space(" "))).toBe(true)
+    }
+  )
 
   it("renders distinct Tab (Accept) and Esc (Dismiss) hint chips with labels, tooltips, and mirror parity", async () => {
     const h = await begin()
