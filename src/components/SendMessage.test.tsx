@@ -6751,6 +6751,16 @@ describe("SendMessage", () => {
         vi.advanceTimersByTime(500)
 
         expect(document.activeElement).toBe(otherInput)
+
+        // Explicit handoff callers (e.g. QuickSearch Enter selection) still
+        // move focus from their active input into the composer.
+        callback?.({ allowStealFromEditable: true })
+        flush()
+        vi.advanceTimersByTime(100)
+
+        expect(document.activeElement).toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
       } finally {
         otherInput.remove()
         vi.useRealTimers()

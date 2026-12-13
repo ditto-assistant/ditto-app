@@ -251,6 +251,39 @@ describe("ComposeProvider callback registration", () => {
     expect(laterFocus).not.toHaveBeenCalled()
   })
 
+  it("invalidates a pending focusMainInput request when navigation scope changes before registration", () => {
+    const [scopeKey, setScopeKey] = createSignal('["thread-a",""]')
+    promptStorageMock.scopeKey = scopeKey
+    const compose = renderComposeProvider()
+
+    compose().focusMainInput()
+    setScopeKey('["thread-b",""]')
+    flush()
+
+    const unrelatedFocus = vi.fn()
+    compose().registerReturnFocusCallback(unrelatedFocus)
+    expect(unrelatedFocus).not.toHaveBeenCalled()
+  })
+
+  it("clears a pending focusMainInput request when the account changes before registration", () => {
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-a",
+    })
+    const [accountVersion, setAccountVersion] = createSignal(0)
+    authMock.user = user
+    authMock.accountScopedStateVersion = accountVersion
+    const compose = renderComposeProvider()
+
+    compose().focusMainInput()
+    setAccountVersion(1)
+    setUser({ uid: "user-b" })
+    flush()
+
+    const nextAccountFocus = vi.fn()
+    compose().registerReturnFocusCallback(nextAccountFocus)
+    expect(nextAccountFocus).not.toHaveBeenCalled()
+  })
+
   it("ignores stale before-submit disposers", () => {
     const compose = renderComposeProvider()
     const disposeFirst = compose().registerBeforeSubmitCallback(() => "old")

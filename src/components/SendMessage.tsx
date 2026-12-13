@@ -10348,7 +10348,9 @@ export default function SendMessage(props: SendMessageProps) {
     surfaceReturnFocusTimer = window.setTimeout(decide, 0)
   }
 
-  const scheduleTextareaFocusForExplicitRequest = () => {
+  const scheduleTextareaFocusForExplicitRequest = (options?: {
+    allowStealFromEditable?: boolean
+  }) => {
     if (!shouldAutoFocusTextarea()) return
     if (textAreaRef && document.activeElement === textAreaRef) return
 
@@ -10360,11 +10362,11 @@ export default function SendMessage(props: SendMessageProps) {
     // Explicit desktop focus requests (such as clicking Reply, Edit, or
     // switching agents in the sidebar) intentionally move focus from the
     // triggering control into the composer, without stealing focus while the
-    // user is typing in another editable field. Focus synchronously so typing
-    // can begin immediately, then retry briefly only until focus lands or the
-    // user interacts elsewhere.
+    // user is typing in another editable field unless the caller explicitly
+    // hands off focus from an editable control (for example, QuickSearch).
     const activeElement = document.activeElement
-    if (isEditableElement(activeElement)) return
+    if (!options?.allowStealFromEditable && isEditableElement(activeElement))
+      return
     const focusOptions: { allowStealFrom?: Element | null } = {
       allowStealFrom: activeElement,
     }
@@ -10611,9 +10613,11 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    const unregisterReturnFocusCallback = registerReturnFocusCallback(() => {
-      scheduleTextareaFocusForExplicitRequest()
-    })
+    const unregisterReturnFocusCallback = registerReturnFocusCallback(
+      (options) => {
+        scheduleTextareaFocusForExplicitRequest(options)
+      }
+    )
 
     const handlePointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) {

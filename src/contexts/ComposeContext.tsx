@@ -19,6 +19,7 @@ import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { isNewThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
@@ -64,6 +65,12 @@ export interface ComposeSubmitReceipt {
 }
 
 type SubmitCallback = () => ComposeSubmitReceipt | Promise<ComposeSubmitReceipt>
+
+export interface FocusMainInputOptions {
+  allowStealFromEditable?: boolean
+}
+
+type ReturnFocusCallback = (options?: FocusMainInputOptions) => void
 
 export interface MessageEditDraft {
   pairID: string
@@ -164,8 +171,10 @@ interface ComposeContextType {
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
   closeComposeModal: () => void
-  registerReturnFocusCallback: (callback: () => void) => CallbackDisposer
-  focusMainInput: () => void
+  registerReturnFocusCallback: (
+    callback: ReturnFocusCallback
+  ) => CallbackDisposer
+  focusMainInput: (options?: FocusMainInputOptions) => void
 }
 
 const ComposeContext = createContext<ComposeContextType | null>(null)
@@ -317,6 +326,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           for (const id of Object.keys(state)) delete state[id]
         })
         setIsOpen(false)
+        pendingReturnFocus = null
         lastAppliedHydration = null
       }
       if (scopeChanged) {
@@ -611,9 +621,39 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   let submitCallbackToken = 0
   let beforeSubmitCallback: (() => string | null | undefined) | null = null
   let beforeSubmitCallbackToken = 0
-  let returnFocusCallback: (() => void) | null = null
+  let returnFocusCallback: ReturnFocusCallback | null = null
   let returnFocusCallbackToken = 0
-  let pendingReturnFocus = false
+  let pendingReturnFocus: {
+    accountScope: string
+    draftScope: string
+    surface: string
+    options?: FocusMainInputOptions
+  } | null = null
+
+  const currentFocusScope = () =>
+    untrack(() => ({
+      accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      draftScope: promptStorage.scopeKey(),
+      surface: mainSurface(),
+    }))
+
+  createEffect(
+    () => ({
+      accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      draftScope: promptStorage.scopeKey(),
+      surface: mainSurface(),
+    }),
+    ({ accountScope, draftScope, surface }) => {
+      if (!pendingReturnFocus) return
+      if (
+        pendingReturnFocus.accountScope !== accountScope ||
+        pendingReturnFocus.draftScope !== draftScope ||
+        pendingReturnFocus.surface !== surface
+      ) {
+        pendingReturnFocus = null
+      }
+    }
+  )
 
   const registerSubmitCallback = (callback: SubmitCallback) => {
     const token = ++submitCallbackToken
@@ -643,12 +683,20 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const registerReturnFocusCallback = (callback: () => void) => {
+  const registerReturnFocusCallback = (callback: ReturnFocusCallback) => {
     const token = ++returnFocusCallbackToken
     returnFocusCallback = callback
     if (pendingReturnFocus) {
-      pendingReturnFocus = false
-      callback()
+      const pending = pendingReturnFocus
+      const scope = currentFocusScope()
+      pendingReturnFocus = null
+      if (
+        pending.accountScope === scope.accountScope &&
+        pending.draftScope === scope.draftScope &&
+        pending.surface === scope.surface
+      ) {
+        callback(pending.options)
+      }
     }
     return () => {
       if (returnFocusCallbackToken !== token) return
@@ -679,13 +727,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   const openComposeModal = () => setIsOpen(true)
   const closeComposeModal = () => setIsOpen(false)
-  const focusMainInput = () => {
+  const focusMainInput = (options?: FocusMainInputOptions) => {
     if (returnFocusCallback) {
-      pendingReturnFocus = false
-      returnFocusCallback()
+      pendingReturnFocus = null
+      returnFocusCallback(options)
       return
     }
-    pendingReturnFocus = true
+    pendingReturnFocus = {
+      ...currentFocusScope(),
+      options,
+    }
   }
 
   let mountedComposerSocketHandlers = 0
