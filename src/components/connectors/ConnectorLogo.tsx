@@ -9,6 +9,7 @@ import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
+import dittoSvg from "./brand-icons/ditto.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
 import grokbotSvg from "./brand-icons/grokbot.svg?raw"
@@ -60,6 +61,9 @@ const MCP_BRAND_SVGS: Record<string, string> = {
   opencode: opencodeSvg,
   antigravity: antigravitySvg,
   openai: openaiSvg,
+  // The heyditto CLI (DITTO-3930). Monochrome: the sculpted D symbol from
+  // the brand kit, drawn in currentColor so it reads on both themes.
+  ditto: dittoSvg,
 }
 
 const BRAND_IMAGES: Record<string, string> = {
