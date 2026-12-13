@@ -139,10 +139,12 @@ vi.mock("@/hooks/useAppStore", () => ({
 
 vi.mock("@/hooks/useCompanies", () => ({
   useCompanies: () => pendingQuery(),
+  useSpaceMetrics: () => successQuery({ currentSubscribers: 0, series: [] }),
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => pendingQuery(),
+  findKnowledgeGraphByAlias: () => ({ isMain: true, mode: "personal" }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
 }))
 
@@ -182,7 +184,15 @@ vi.mock("@/components/UsernameAutocomplete", () => ({
 }))
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import {
+vi.mock("@/components/mobile/MobileEgressTunnel", () => ({
+  default: () => null,
+}))
+
+vi.mock("@/components/spaceTemplates/SpaceTemplatesSection", () => ({
+  SpaceTemplatesSection: () => null,
+}))
+
+import KnowledgeGraphsTabContent, {
   canEditVisibility,
   GraphIdentity,
   GraphSharingPanel,
@@ -205,6 +215,15 @@ const subscription = (
   createdAt: "",
   updatedAt: "",
   ...over,
+})
+
+it("mounts Space adoption on the personal Space when opening sharing settings", () => {
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <KnowledgeGraphsTabContent />
+    </QueryClientProvider>
+  ))
+  expect(screen.getByText("Space adoption")).toBeInTheDocument()
 })
 
 describe("GraphIdentity", () => {

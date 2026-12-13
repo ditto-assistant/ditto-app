@@ -1610,7 +1610,7 @@ export default function KnowledgeGraphsTabContent(props: {
       return `/api/v5/companies/${encodeURIComponent(company.id)}/metrics/subscribers`
     if (selectedAppId())
       return `/api/v5/graphs/${encodeURIComponent(selectedAppId())}/metrics/subscribers`
-    return isMainSelected() && activeAccessGraph()?.isMain
+    return activeAccessGraph()?.isMain
       ? "/api/v5/me/metrics/subscribers"
       : undefined
   })
