@@ -810,6 +810,15 @@ const completed = () => {
 
 /** POST /personality/assessment (pkg/api/v4/personality.go TriggerPersonalityAssessment). */
 export function startPersonalityReadJob() {
+  const done = completedAt()
+  if (done !== null && completed() && Date.now() < done + 24 * 3600_000) {
+    return {
+      success: false,
+      message: "Personality assessment rate limited",
+      jobId: "sim-personality-read-job",
+      status: "rate_limited",
+    }
+  }
   if (startedAt === null || completed()) startedAt = Date.now()
   return {
     success: true,
@@ -847,11 +856,12 @@ export function personalityReadRateLimit() {
     return { rateLimit: { canRun: true, hoursRemaining: 0 } }
   if (!completed()) return { rateLimit: { canRun: false, hoursRemaining: 0 } }
   const done = completedAt()!
+  const hoursRemaining = (done + 24 * 3600_000 - Date.now()) / 3600_000
   return {
     rateLimit: {
-      canRun: false,
+      canRun: hoursRemaining <= 0,
       lastAssessmentTime: iso(done),
-      hoursRemaining: (done + 24 * 3600_000 - Date.now()) / 3600_000,
+      hoursRemaining: Math.max(hoursRemaining, 0),
     },
   }
 }
@@ -978,7 +988,11 @@ export async function personalityReadTurn(
   inputText: string,
   record: RecordTurn
 ): Promise<string | undefined> {
-  if (!isPersonalityReadScenario() || !LAUNCH_QUESTION.test(inputText))
+  if (
+    !isPersonalityReadScenario() ||
+    !completed() ||
+    !LAUNCH_QUESTION.test(inputText)
+  )
     return undefined
   opts.onChatEmote?.({
     mood: "thinking",

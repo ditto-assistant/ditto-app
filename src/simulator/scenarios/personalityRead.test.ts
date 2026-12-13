@@ -7,12 +7,15 @@ import {
   isPersonalityReadScenario,
   mbtiResults,
   PERSONALITY_READ_JOB_MS,
+  PERSONALITY_READ_REPLY,
   personalityReadAssessments,
   personalityReadJobStatus,
   personalityReadRateLimit,
+  personalityReadTurn,
   startPersonalityReadJob,
   withPersonalityReadExtension,
 } from "./personalityRead"
+import type { PromptOptions } from "../streams/simulatePrompt"
 
 const setSearch = (search: string) => {
   window.sessionStorage.clear()
@@ -53,7 +56,7 @@ describe("personality-read scenario", () => {
     expect(discResults().secondary_style.name).toBe("Dominance")
   })
 
-  it("runs a job from none to processing to completed", () => {
+  it("runs a job from none to processing to completed", async () => {
     expect(isPersonalityReadScenario()).toBe(true)
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-12-07T10:00:00Z"))
@@ -63,6 +66,14 @@ describe("personality-read scenario", () => {
     expect(
       withPersonalityReadExtension(emptyView()).settings.extensions
     ).toEqual([])
+    const launchPrompt = "Should we launch Friday or run a beta first?"
+    const fakeOpts = {
+      input: [{ type: "text", content: launchPrompt }],
+      sessionId: "s",
+    } as unknown as PromptOptions
+    expect(
+      await personalityReadTurn(fakeOpts, launchPrompt, () => ({ id: "p-0" }))
+    ).toBeUndefined()
 
     startPersonalityReadJob()
     expect(personalityReadJobStatus("u").status.status).toBe("processing")
@@ -74,6 +85,11 @@ describe("personality-read scenario", () => {
     vi.advanceTimersByTime(PERSONALITY_READ_JOB_MS)
     expect(personalityReadJobStatus("u").status.status).toBe("completed")
     expect(personalityReadRateLimit().rateLimit.hoursRemaining).toBeCloseTo(24)
+    expect(startPersonalityReadJob()).toMatchObject({
+      success: false,
+      status: "rate_limited",
+    })
+    expect(personalityReadJobStatus("u").status.status).toBe("completed")
     const results = personalityReadAssessments()
     expect(results.map((r) => r.assessmentId)).toEqual([
       "big-five",
@@ -90,5 +106,21 @@ describe("personality-read scenario", () => {
       origin: "personality",
     })
     expect(view.effectivePrompt).toContain('"personalityType":"ISTJ"')
+
+    const replyPromise = personalityReadTurn(fakeOpts, launchPrompt, () => ({
+      id: "p-1",
+    }))
+    await vi.runAllTimersAsync()
+    expect(await replyPromise).toBe(PERSONALITY_READ_REPLY)
+
+    vi.advanceTimersByTime(24 * 3600_000 + 1000)
+    expect(personalityReadRateLimit().rateLimit).toMatchObject({
+      canRun: true,
+      hoursRemaining: 0,
+    })
+    expect(startPersonalityReadJob()).toMatchObject({
+      success: true,
+      status: "processing",
+    })
   })
 })

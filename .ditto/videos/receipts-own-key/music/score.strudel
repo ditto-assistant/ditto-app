@@ -91,9 +91,9 @@ const vibesA = note("<~ ~ ~ [~ ~ ~ ~ g4 bb4 c5]>")
 const vibesB = note("<~ [~ ~ ~ ~ g4 bb4 c5] ~ [~ ~ ~ ~ eb5 ~ d5]>")
 const vibesB2 = note("<~ [~ ~ ~ ~ bb4 c5 eb5] ~ [~ ~ ~ ~ f5 ~ eb5]>")
 const vibesLift = note("<[g5 ~ ~ ~ eb5 ~ d5] [~ ~ ~ ~ g4 bb4 c5] [eb5 ~ ~ ~ d5 ~ c5] [~ ~ ~ ~ b4 ~ d5]>")
-const vibes = (p, mask) => p.s("gm_vibraphone:3").attack(0.015).decay(0.9).sustain(0)
+const vibes = (p, mask, g = 0.14) => p.s("gm_vibraphone:3").attack(0.015).decay(0.9).sustain(0)
   .hpf(500).lpf(2400).pan(0.66).room(0.45).delay(0.15).delaytime(0.357)
-  .velocity("0.7 0.8 0.9").gain(0.14).mask(mask).orbit(4)
+  .velocity("0.7 0.8 0.9").gain(g).mask(mask).orbit(4)
 
 stack(
   swell("<Cm9 Cm9>", on(1, 2), 0.3),
@@ -115,5 +115,5 @@ stack(
   vibes(vibesA, on(6, 13)),
   vibes(vibesB, on(14, 18)),
   vibes(vibesB2, on(19, 23)),
-  vibes(vibesLift, on(24, 27)).gain(1.25),
+  vibes(vibesLift, on(24, 27), 0.175),
 )

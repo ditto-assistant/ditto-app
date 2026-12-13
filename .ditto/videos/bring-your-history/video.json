@@ -102,7 +102,7 @@
     }
   ],
   "music": {
-    "file": "music/track.master.wav",
+    "file": "music/track.wav",
     "gainDb": -13,
     "duckDb": -9,
     "voiceEq": true,
