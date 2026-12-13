@@ -144,16 +144,39 @@ test("BrowserDownloadStager verifies SHA-256, enforces quotas, rejects symlinks,
       (err) => err && err.code === "symlink_not_allowed",
     );
 
-    // Advance clock past retention and confirm expiration prunes disk.
+    // Advance clock past retention WITHOUT staging again: reads enforce expiry.
     clock += 2_000;
-    const removed = await stager.pruneExpired();
-    assert.equal(removed, 1);
+    assert.deepEqual(stager.listStaged(), []);
+    assert.equal(stager.resolveStagedPath(staged.id), null);
+    await stager.pruneExpired();
     assert.equal(fs.existsSync(staged.filePath), false);
 
-    // Fresh instance clearAll() sweeps orphaned files left on disk.
+    // removeStaged retains entry and returns false if disk deletion fails.
+    const sticky = await stager.stageBuffer({ filename: "sticky.txt", data: payload });
+    const origRm = fsp.rm;
+    fsp.rm = async () => {
+      throw new Error("EPERM simulated");
+    };
+    try {
+      const ok = await stager.removeStaged(sticky.id);
+      assert.equal(ok, false);
+      assert.equal(stager.resolveStagedPath(sticky.id), sticky.filePath);
+    } finally {
+      fsp.rm = origRm;
+    }
+    assert.equal(await stager.removeStaged(sticky.id), true);
+
+    // Fresh instance pruneExpired() sweeps stale stg_* directories left by a prior run.
     const orphan = await stager.stageBuffer({ filename: "orphan.txt", data: payload });
-    const freshStager = new BrowserDownloadStager({ stagingRoot });
-    await freshStager.clearAll();
+    const staleDate = new Date(clock - 10_000);
+    await fsp.utimes(path.dirname(orphan.filePath), staleDate, staleDate);
+    const freshStager = new BrowserDownloadStager({
+      stagingRoot,
+      retentionMs: 1_000,
+      now: () => clock,
+    });
+    const swept = await freshStager.pruneExpired();
+    assert.ok(swept >= 1);
     assert.equal(fs.existsSync(orphan.filePath), false);
 
     // Concurrent staging calls cannot race past maxTotalBytes.
@@ -409,6 +432,51 @@ test("BrowserExtensionManager validates manifests and ElectronBrowserRuntime wir
     assert.equal(settingsStore.getSettings().downloadHistory.length, 1);
     assert.equal(settingsStore.getSettings().downloadHistory[0].filename, "report.pdf");
     assert.equal(settingsStore.getSettings().downloadHistory[0].path, savedTo);
+
+    // Async confirmDownload pauses on "ask" and resumes on approval or cancels on denial.
+    settingsStore.upsertSitePermission({
+      pattern: "ask.example.com",
+      browsing: "allow",
+      downloads: "ask",
+      uploads: "ask",
+      posting: "ask",
+    });
+    let resolveConfirm;
+    const askRuntime = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile-ask"),
+      downloadsDir: path.join(tmpDir, "downloads-ask"),
+      browserSettings: settingsStore,
+      confirmDownload: () =>
+        new Promise((resolve) => {
+          resolveConfirm = resolve;
+        }),
+      electronModules: fakeElectron,
+    });
+    askRuntime.getSession();
+    let paused = false;
+    let resumed = false;
+    let cancelled = false;
+    const askItem = new EventEmitter();
+    askItem.getURL = () => "https://ask.example.com/archive.tar.gz";
+    askItem.getFilename = () => "archive.tar.gz";
+    askItem.setSavePath = () => {};
+    askItem.pause = () => {
+      paused = true;
+    };
+    askItem.resume = () => {
+      resumed = true;
+    };
+    askItem.cancel = () => {
+      cancelled = true;
+    };
+    fakeSession.emit("will-download", {}, askItem);
+    assert.equal(paused, true);
+    assert.equal(resumed, false);
+    assert.equal(cancelled, false);
+    resolveConfirm(true);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(resumed, true);
+    assert.equal(cancelled, false);
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true });
   }

@@ -500,6 +500,7 @@ class ElectronBrowserRuntime {
           }
           return;
         }
+        let needsConfirm = false;
         if (
           this.browserSettings &&
           typeof this.browserSettings.checkPermission === "function"
@@ -516,18 +517,7 @@ class ElectronBrowserRuntime {
             return;
           }
           if (decision === "ask") {
-            let allowed = false;
-            if (this.confirmDownload) {
-              try {
-                allowed = this.confirmDownload({
-                  url: downloadUrl,
-                  filename: typeof item.getFilename === "function" ? item.getFilename() : "download",
-                }) === true;
-              } catch {
-                allowed = false;
-              }
-            }
-            if (!allowed) {
+            if (!this.confirmDownload) {
               try {
                 item.cancel?.();
               } catch {
@@ -535,6 +525,7 @@ class ElectronBrowserRuntime {
               }
               return;
             }
+            needsConfirm = true;
           }
         }
         const rawFilename =
@@ -546,6 +537,13 @@ class ElectronBrowserRuntime {
         const { filename: safeName, destPath } = this._reserveDownloadPath(rawFilename);
         if (typeof item.setSavePath === "function") {
           item.setSavePath(destPath);
+        }
+        if (needsConfirm) {
+          try {
+            item.pause?.();
+          } catch {
+            // Best effort.
+          }
         }
         if (typeof item.once === "function") {
           item.once("done", (_doneEvent, state) => {
@@ -570,6 +568,33 @@ class ElectronBrowserRuntime {
           });
         } else {
           this.inFlightDownloadPaths.delete(destPath);
+        }
+        if (needsConfirm) {
+          void Promise.resolve()
+            .then(() =>
+              this.confirmDownload({
+                url: downloadUrl,
+                filename: rawFilename,
+              }),
+            )
+            .then((allowed) => {
+              if (allowed === true) {
+                item.resume?.();
+              } else {
+                this.inFlightDownloadPaths.delete(destPath);
+                item.cancel?.();
+                void fsp.rm(destPath, { force: true }).catch(() => {});
+              }
+            })
+            .catch(() => {
+              this.inFlightDownloadPaths.delete(destPath);
+              try {
+                item.cancel?.();
+              } catch {
+                // Best effort.
+              }
+              void fsp.rm(destPath, { force: true }).catch(() => {});
+            });
         }
       });
     }

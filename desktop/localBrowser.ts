@@ -519,7 +519,8 @@ export function registerLocalBrowser(
               ? currentSettings.downloadLocation.trim()
               : "",
           browserSettings: store,
-          confirmDownload: (req: { url?: string; filename?: string }) => {
+          confirmDownload: async (req: { url?: string; filename?: string }) => {
+            if (revoking || closed) return false
             const filename =
               typeof req?.filename === "string" && req.filename.trim()
                 ? req.filename.trim()
@@ -532,7 +533,7 @@ export function registerLocalBrowser(
                 originLabel = "this website"
               }
             }
-            const choice = dialog.showMessageBoxSync({
+            const result = await dialog.showMessageBox({
               type: "question",
               buttons: ["Cancel", "Allow download"],
               defaultId: 0,
@@ -540,7 +541,8 @@ export function registerLocalBrowser(
               title: "Allow browser download?",
               message: `Allow ${originLabel} to download "${filename}"?`,
             })
-            return choice === 1
+            if (revoking || closed) return false
+            return result.response === 1
           },
           onDownloadComplete: (record: Record<string, unknown>) => {
             if (record?.state !== "completed") return
@@ -1783,6 +1785,14 @@ export function registerLocalBrowser(
                 })
             if (picked.canceled || !picked.filePaths?.[0]) {
               return { ok: false, code: "cancelled" }
+            }
+            if (revoking || closed) {
+              return {
+                ok: false,
+                code: revoking ? "device_revoked" : "closed",
+                error:
+                  "Cannot load browser extensions while this browser is closing or being revoked.",
+              }
             }
             return {
               ok: true,

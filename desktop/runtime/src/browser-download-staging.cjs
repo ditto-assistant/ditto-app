@@ -232,8 +232,25 @@ class BrowserDownloadStager {
     };
   }
 
+  _isExpired(entry, nowMs = this.now()) {
+    return nowMs - entry.createdAtMs >= this.retentionMs;
+  }
+
   listStaged() {
-    return Array.from(this.entries.values())
+    const nowMs = this.now();
+    const active = [];
+    let hasExpired = false;
+    for (const entry of this.entries.values()) {
+      if (this._isExpired(entry, nowMs)) {
+        hasExpired = true;
+        continue;
+      }
+      active.push(entry);
+    }
+    if (hasExpired) {
+      void this.pruneExpired(nowMs).catch(() => {});
+    }
+    return active
       .sort((a, b) => b.createdAtMs - a.createdAtMs)
       .map((entry) => this._publicRecord(entry));
   }
@@ -242,6 +259,11 @@ class BrowserDownloadStager {
     const key = typeof stagedId === "string" ? stagedId.trim() : "";
     const entry = this.entries.get(key);
     if (!entry) return null;
+    const nowMs = this.now();
+    if (this._isExpired(entry, nowMs)) {
+      void this.removeStaged(key).catch(() => {});
+      return null;
+    }
     if (!fs.existsSync(entry.filePath)) {
       this.entries.delete(key);
       return null;
@@ -253,14 +275,15 @@ class BrowserDownloadStager {
     const key = typeof stagedId === "string" ? stagedId.trim() : "";
     const entry = this.entries.get(key);
     if (!entry) return false;
-    this.entries.delete(key);
     const itemDir = path.dirname(entry.filePath);
     try {
       this._assertWithinRoot(itemDir);
       await fsp.rm(itemDir, { recursive: true, force: true });
     } catch {
-      // Best-effort cleanup.
+      // Keep the entry so the caller can retry deletion and quota remains accurate.
+      return false;
     }
+    this.entries.delete(key);
     return true;
   }
 
@@ -269,9 +292,29 @@ class BrowserDownloadStager {
     let removed = 0;
     for (const [id, entry] of Array.from(this.entries.entries())) {
       if (entry.createdAtMs <= cutoff) {
-        await this.removeStaged(id);
-        removed += 1;
+        if (await this.removeStaged(id)) {
+          removed += 1;
+        }
       }
+    }
+    // Also sweep stale staging directories left on disk by prior runs.
+    try {
+      const rootStat = await fsp.lstat(this.stagingRoot);
+      if (rootStat.isDirectory() && !rootStat.isSymbolicLink()) {
+        const children = await fsp.readdir(this.stagingRoot);
+        for (const child of children) {
+          if (this.entries.has(child) || !child.startsWith("stg_")) continue;
+          const childPath = this._assertWithinRoot(path.join(this.stagingRoot, child));
+          const childStat = await fsp.lstat(childPath).catch(() => null);
+          if (!childStat || childStat.isSymbolicLink()) continue;
+          if (childStat.mtimeMs <= cutoff) {
+            await fsp.rm(childPath, { recursive: true, force: true }).catch(() => {});
+            removed += 1;
+          }
+        }
+      }
+    } catch {
+      // Staging root may not exist yet.
     }
     return removed;
   }
