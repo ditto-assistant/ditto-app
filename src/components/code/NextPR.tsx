@@ -93,11 +93,12 @@ export function NextPR(props: {
       <button
         type="button"
         class="code-task-bar-button"
+        title={queue()?.remaining[0]?.title}
         disabled={busy()}
         onClick={() => void next()}
       >
         <Show when={!busy()} fallback={<T>Opening…</T>}>
-          <T>Next PR</T> →
+          <T>Next PR</T> #{queue()?.remaining[0]?.number} →
         </Show>
       </button>
       <Show when={error()}>

@@ -1,3 +1,4 @@
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 
 import type { ContentV2 } from "@/api/getMemories"
@@ -131,7 +132,9 @@ export default function RecalledMemories(props: {
         }
         const memories = () => recalled().memories
         const visibleMemories = () =>
-          expanded() ? memories() : memories().slice(0, INLINE_PILLS)
+          expanded()
+            ? memories()
+            : memories().slice(0, activePersonalPRThreadId() ? 0 : INLINE_PILLS)
         const hiddenCount = () =>
           expanded()
             ? 0

@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { createSignal, flush } from "solid-js"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
 import { PRConversationCard, PRPanel } from "./PRPanel"
-import { descriptionText, runLink, splitPatch } from "./prEvidence"
+import { descriptionText, reviewText, runLink, splitPatch } from "./prEvidence"
 const mock = vi.hoisted(() => ({ fetch: vi.fn(), active: (): string => "t" }))
 vi.mock("@/lib/fetch", () => ({ fetchWithDittoHeaders: mock.fetch }))
 vi.mock("@/firebaseConfig", () => ({
@@ -84,6 +84,9 @@ it("displays verified tool evidence inline and opens the changed line on that he
     baseSha + "/src/foo.ts#L21"
   )
   expect(mock.fetch).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole("button", { name: "Files" })).toBeNull()
+  await fireEvent.click(screen.getByLabelText("Close evidence"))
+  expect(screen.getByText("Reopen evidence")).toBeVisible()
 })
 it("does not fetch for an old head or an unrelated thread", () => {
   render(() => (
@@ -210,4 +213,14 @@ it("resets dual gutters per hunk and strips template markup", () => {
     )
   ).toBe("hello")
   expect(runLink("javascript:void(0)")).toBeUndefined()
+})
+
+it("reads an expanded tool response as a target only, never replaying private source", () => {
+  const value = parsePRCard(
+    JSON.stringify({ ...card, file: { content: "hidden".repeat(2500) } })
+  )
+  expect(value).toEqual(parsePRCard(card))
+  expect(reviewText("### Review\n**Fixed** in `a.go`")).toBe(
+    "Review\nFixed in a.go"
+  )
 })

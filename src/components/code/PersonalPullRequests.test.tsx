@@ -1,3 +1,4 @@
+import { queueIdentity, readQueue } from "./prQueue"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
@@ -645,4 +646,48 @@ it("restores the human filter, query and scroll when returning from a review", a
       121
     )
   )
+})
+
+it("advances in the displayed order and remembers an expanded inbox", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.connected = () => true
+  mocks.reauthorizationRequired = () => false
+  mocks.graphStatus = () => "main"
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockResolvedValue(page([]))
+  mocks.conversations.mockResolvedValue({
+    items: [
+      { ...pr, id: "first", title: "First open", number: 10, state: "open" },
+      {
+        ...pr,
+        id: "settled",
+        title: "Settled change",
+        number: 11,
+        state: "merged",
+      },
+      { ...pr, id: "second", title: "Second open", number: 12, state: "open" },
+    ],
+    incomplete: false,
+    hasMore: false,
+  })
+  mocks.open
+    .mockReset()
+    .mockResolvedValue({ actor: { id: 11 }, threadId: "first" })
+  mocks.navigate.mockClear()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PersonalPullRequests />
+    </QueryClientProvider>
+  ))
+  await fireEvent.click(await screen.findByText("Expand inbox"))
+  await fireEvent.click(screen.getByRole("button", { name: "Conversations" }))
+  await fireEvent.click(await screen.findByText("First open"))
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("first"))
+  const queue = readQueue(client, queueIdentity("alice", 1, mocks.connection()))
+  expect(queue?.remaining.map((row) => row.number)).toEqual([12, 11])
+  expect(queue?.focused).toBe(true)
 })
