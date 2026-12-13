@@ -1887,10 +1887,21 @@ describe("BrowserSurface live view auto-recovery", () => {
     )
     render(() => <BrowserSurface />)
     await settle()
+    // Fast recovery attempts must use the same budget as the timer.
+    setVisibility("hidden")
+    setVisibility("visible")
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
     for (let i = 0; i < 8; i++) {
       await vi.advanceTimersByTimeAsync(37_000)
       await settle()
     }
+    expect(createBrowserSession).toHaveBeenCalledTimes(7)
+    setVisibility("hidden")
+    setVisibility("visible")
+    setOnline(false)
+    setOnline(true)
+    await settle()
     expect(createBrowserSession).toHaveBeenCalledTimes(7)
     expect(screen.getByText(/Automatic retries paused/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Try again now" }))

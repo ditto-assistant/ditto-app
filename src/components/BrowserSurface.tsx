@@ -556,7 +556,8 @@ export default function BrowserSurface() {
       const delay = liveViewReconnectDelay(autoReconnectAttempts())
       autoReconnectTimer = setTimeout(() => {
         autoReconnectTimer = undefined
-        if (disposed || !needsRecovery() || !canAutoRecover()) return
+        if (disposed || exhausted() || !needsRecovery() || !canAutoRecover())
+          return
         setAutoReconnectAttempts((count) => count + 1)
         reconnect({ auto: true })
       }, delay)
@@ -572,9 +573,9 @@ export default function BrowserSurface() {
   // visible to a read until the next flush, so offline()/pageHidden() would
   // still report the old value here.
   const reconnectNowIfNeeded = (now: { online: boolean; visible: boolean }) => {
-    if (!now.online || !now.visible) return
+    if (!now.online || !now.visible || exhausted()) return
     if (disposed || !needsRecovery() || minimized() || handingBack()) return
-    setAutoReconnectAttempts(0)
+    setAutoReconnectAttempts((count) => count + 1)
     reconnect({ auto: true })
   }
 
