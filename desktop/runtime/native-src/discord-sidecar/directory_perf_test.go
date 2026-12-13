@@ -337,3 +337,29 @@ func TestListConversationsRESTFallbackParallelizesDMsAndGuilds(t *testing.T) {
 		t.Fatalf("got %d conversations, want 2: %+v", len(got.convs), got.convs)
 	}
 }
+
+func TestWaitForAccountReadyTimesOutOnlyOnce(t *testing.T) {
+	acct := &discordAccount{
+		id:      "self-1",
+		readyCh: make(chan struct{}),
+	}
+	app := &sidecar{}
+
+	app.waitForAccountReady(acct, 15*time.Millisecond)
+	if acct.readyReceived {
+		t.Fatal("readyReceived must remain false after wait timeout")
+	}
+
+	// Second wait must return immediately instead of sleeping another full timeout.
+	start := time.Now()
+	app.waitForAccountReady(acct, 2*time.Second)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("second waitForAccountReady blocked for %v after prior timeout", elapsed)
+	}
+
+	// Late READY arrival must still mark readyReceived safely without panicking.
+	acct.markReady()
+	if !acct.readyReceived {
+		t.Fatal("late markReady must still set readyReceived")
+	}
+}

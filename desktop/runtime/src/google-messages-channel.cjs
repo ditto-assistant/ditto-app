@@ -755,7 +755,8 @@ class GoogleMessagesChannel {
     const saved =
       inspection && inspection.state === "valid"
         ? inspection.record
-        : inspection && inspection.state === "empty"
+        : inspection &&
+            (inspection.state === "absent" || inspection.state === "empty")
           ? null
           : this.readSavedSession() || null
     if (saved) {

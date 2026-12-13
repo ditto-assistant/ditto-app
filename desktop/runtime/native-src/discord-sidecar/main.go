@@ -90,14 +90,19 @@ type discordAccount struct {
 	legacy         bool
 }
 
+func (a *discordAccount) finishReadyWait() {
+	if a == nil || a.readyCh == nil {
+		return
+	}
+	a.readyOnce.Do(func() { close(a.readyCh) })
+}
+
 func (a *discordAccount) markReady() {
 	if a == nil {
 		return
 	}
 	a.readyReceived = true
-	if a.readyCh != nil {
-		a.readyOnce.Do(func() { close(a.readyCh) })
-	}
+	a.finishReadyWait()
 }
 
 func (a *discordAccount) accountID() string {
@@ -1871,12 +1876,14 @@ func (s *sidecar) waitForAccountReady(acct *discordAccount, timeout time.Duratio
 		case <-acct.readyCh:
 		case <-s.ctx.Done():
 		case <-timer.C:
+			acct.finishReadyWait()
 		}
 		return
 	}
 	select {
 	case <-acct.readyCh:
 	case <-timer.C:
+		acct.finishReadyWait()
 	}
 }
 

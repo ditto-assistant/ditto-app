@@ -2470,3 +2470,44 @@ test("GoogleMessagesChannel warm open bounds synchronous vault reads across stat
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel status inspects vault only once when persistence vault is absent", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "gm-absent-vault-"));
+  let inspectCalls = 0;
+  let readCalls = 0;
+  const vault = {
+    available: () => true,
+    inspect: () => {
+      inspectCalls += 1;
+      return { state: "absent" };
+    },
+    read: () => {
+      readCalls += 1;
+      return null;
+    },
+    save: () => {},
+    clear: () => {},
+  };
+  const gm = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    isSessionPersistenceEnabled: () => true,
+    getOwnerAccountHash: () => "owner-hash-1",
+    backgroundSyncIntervalMs: 0,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async () => ({}),
+      stop: async () => {},
+    },
+  });
+  try {
+    const status = await gm.status();
+    assert.equal(status.connected, false);
+    assert.equal(inspectCalls, 1, "absent vault must only be inspected once");
+    assert.equal(readCalls, 0, "absent vault must not fall back to vault.read()");
+  } finally {
+    await gm.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
