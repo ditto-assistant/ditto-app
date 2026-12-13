@@ -1473,4 +1473,142 @@ describe("InstagramWriteService", () => {
     ).rejects.toMatchObject({ code: "outcome_uncertain" })
     expect(timeoutPublish).toHaveBeenCalledTimes(1)
   })
+
+  it("derives fallback idempotency key from staged media content digest, allows deliberate repost after confirmation, and never evicts uncertain ledger entries", async () => {
+    const dir = makeTempDir()
+    const pngA = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64"
+    )
+    const pngB = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+
+    const firstStarted = Promise.withResolvers<void>()
+    const firstGate = Promise.withResolvers<void>()
+    let publishCalls = 0
+    const publishPost = vi.fn(
+      async (input: { onBeforeShareClick?: () => void }) => {
+        const callIndex = ++publishCalls
+        input.onBeforeShareClick?.()
+        if (callIndex === 1) {
+          firstStarted.resolve()
+          await firstGate.promise
+        }
+        return {
+          postId: `C9staged${callIndex}`,
+          postUrl: `https://www.instagram.com/p/C9staged${callIndex}/`,
+        }
+      }
+    )
+
+    const fetchFn = vi.fn(async (url: string) => {
+      const body = url.includes("art-b") ? pngB : pngA
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      })
+    }) as unknown as typeof fetch
+
+    const svc = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new MemoryInstagramWriteProposalLedger(),
+      allowedMediaRoots: [dir],
+      stagedArtifactsDir: join(dir, "staged"),
+      fetchFn,
+      now: () => Date.parse("2026-12-13T16:00:00.000Z"),
+    })
+
+    const staged1 = await svc.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [{ artifactId: "art-a", name: "slide.png" }],
+    })
+    const staged2 = await svc.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [{ artifactId: "art-a", name: "slide.png" }],
+    })
+    const stagedDistinct = await svc.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [{ artifactId: "art-b", name: "slide.png" }],
+    })
+    // Different UUID staging directories for identical bytes.
+    expect(staged1[0]!.filePath).not.toBe(staged2[0]!.filePath)
+
+    // Without an explicit idempotencyKey, a second card with the same staged
+    // artifact bytes is blocked while the first is in-flight.
+    const firstPromise = svc.execute({
+      proposalId: "ig-staged-1",
+      action: "create_post",
+      caption: "Staged carousel",
+      mediaFiles: [{ filePath: staged1[0]!.filePath }],
+    })
+    await firstStarted.promise
+
+    await expect(
+      svc.execute({
+        proposalId: "ig-staged-2",
+        action: "create_post",
+        caption: "Staged carousel",
+        mediaFiles: [{ filePath: staged2[0]!.filePath }],
+      })
+    ).rejects.toMatchObject({ code: "duplicate_in_flight" })
+
+    // Distinct image bytes remain distinct and are NOT blocked.
+    const distinctRes = await svc.execute({
+      proposalId: "ig-staged-distinct",
+      action: "create_post",
+      caption: "Staged carousel",
+      mediaFiles: [{ filePath: stagedDistinct[0]!.filePath }],
+    })
+    expect(distinctRes.postId).toBe("C9staged2")
+
+    firstGate.resolve()
+    const firstRes = await firstPromise
+    expect(firstRes.postId).toBe("C9staged1")
+
+    // After confirmation, a deliberate second proposal with identical content
+    // and NO explicit idempotencyKey is allowed to execute.
+    const secondIntentRes = await svc.execute({
+      proposalId: "ig-staged-deliberate-2",
+      action: "create_post",
+      caption: "Staged carousel",
+      mediaFiles: [{ filePath: staged2[0]!.filePath }],
+    })
+    expect(secondIntentRes.postId).toBe("C9staged3")
+
+    // Both Memory and File ledgers never evict unresolved uncertain entries.
+    const memLedger = new MemoryInstagramWriteProposalLedger()
+    const fileLedger = new FileInstagramWriteProposalLedger(
+      join(dir, "evict-ledger.json")
+    )
+    const uncertainKey = "ig:deadbeefdeadbeefdeadbeefdeadbeef"
+    for (const ledger of [memLedger, fileLedger]) {
+      ledger.record({
+        proposalId: "ig-uncertain-sticky",
+        idempotencyKey: uncertainKey,
+        outcome: "uncertain",
+        executedAt: "2026-12-13T16:00:00.000Z",
+        receipt: { action: "create_post" },
+      })
+      for (let i = 0; i < 510; i += 1) {
+        ledger.record({
+          proposalId: `ig-confirmed-${i}`,
+          idempotencyKey: `ig:${i.toString(16).padStart(32, "0")}`,
+          outcome: "confirmed",
+          executedAt: "2026-12-13T16:01:00.000Z",
+          receipt: { action: "create_post", postId: `p${i}` },
+        })
+      }
+      expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
+        proposalId: "ig-uncertain-sticky",
+        outcome: "uncertain",
+      })
+    }
+  })
 })

@@ -899,6 +899,10 @@ export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
     .string()
     .nullish()
     .transform((v) => v ?? undefined),
+  claimToken: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
 })
 export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
 
@@ -964,6 +968,7 @@ export function setChatCardStatus(
     action?: string
     toolName?: string
     releaseApplying?: boolean
+    claimToken?: string
   }
 ): Promise<Result<ChatCardStatusRead>> {
   return fetchDittoAPI(

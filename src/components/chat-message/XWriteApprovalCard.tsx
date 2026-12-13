@@ -147,6 +147,7 @@ export interface XWriteCardPersistDecision {
   action?: string
   toolName?: string
   releaseApplying?: boolean
+  claimToken?: string
 }
 
 export interface XWriteCardPersistResult {
@@ -155,9 +156,13 @@ export interface XWriteCardPersistResult {
   status?: string
   outcome?: string
   conflictCardId?: string
+  claimToken?: string
   postId?: string
   postUrl?: string
 }
+
+const STALE_APPLYING_RECOVERY_MS = 10 * 60_000
+const DEFAULT_POLL_INTERVAL_MS = 3_000
 
 export type XWriteCardLoadedStatus =
   | "pending"
@@ -201,6 +206,8 @@ export const XWriteApprovalCard: Component<{
   toolCallId?: string
   executeOptions?: ExecuteXWriteOptions
   persistence?: XWriteCardPersistence
+  staleApplyingRecoveryMs?: number
+  pollIntervalMs?: number
 }> = (props) => {
   const t = useT()
   const reportOutcome = useCardOutcome({ repeatable: true })
@@ -231,6 +238,15 @@ export const XWriteApprovalCard: Component<{
   const [settledProposalId, setSettledProposalId] = createSignal<string | null>(
     null
   )
+  const [pendingServerSync, setPendingServerSync] = createSignal<{
+    proposalId: string
+    decision: XWriteCardPersistDecision
+    outcomeDecision?: "approved" | "failed" | "unknown"
+    outcomeTitle: string
+  } | null>(null)
+  let localExecuting = false
+  let applyingObservedSinceMs: number | null = null
+  let reconcilingSync = false
 
   let lastProposalId = spec().proposalId
   // Solid 2 createEffect(compute, effect) tracks proposalId changes cleanly.
@@ -239,6 +255,8 @@ export const XWriteApprovalCard: Component<{
     (id) => {
       if (id !== lastProposalId) {
         lastProposalId = id
+        applyingObservedSinceMs = null
+        setPendingServerSync(null)
         setDraftText(spec().text ?? "")
         setLocalPin("")
         setPinPrompted(false)
@@ -298,10 +316,29 @@ export const XWriteApprovalCard: Component<{
               (ledgerRes.status.outcome === undefined &&
                 ledgerRes.status.executed)
             ) {
+              const wasPollingApplying = applyingObservedSinceMs !== null
+              applyingObservedSinceMs = null
               if (ledgerRes.status.receipt) {
                 setReceipt(ledgerRes.status.receipt)
               }
               setCardState("sent")
+              if (wasPollingApplying) {
+                const r = ledgerRes.status.receipt
+                void persistSettledAndReport(
+                  {
+                    status: "applied",
+                    outcome: "posted",
+                    ...(r?.postId ? { postId: r.postId } : {}),
+                    ...(!isDM() && r?.postUrl ? { postUrl: r.postUrl } : {}),
+                    ...(r?.targetPostId
+                      ? { targetPostId: r.targetPostId }
+                      : {}),
+                    ...currentBaseMeta(),
+                  },
+                  "approved",
+                  safeOutcomeTitle()
+                )
+              }
               return
             }
             if (ledgerRes.status.outcome === "in_flight") {
@@ -309,7 +346,24 @@ export const XWriteApprovalCard: Component<{
               return
             }
             if (ledgerRes.status.outcome === "uncertain") {
+              const wasPollingApplying = applyingObservedSinceMs !== null
+              applyingObservedSinceMs = null
               setCardState("uncertain")
+              if (wasPollingApplying) {
+                void persistSettledAndReport(
+                  {
+                    status: "failed",
+                    outcome: "unknown",
+                    error: t(
+                      msg("Outcome unknown. Check X directly before retrying.")
+                    ),
+                    errorCode: "outcome_uncertain",
+                    ...currentBaseMeta(),
+                  },
+                  "unknown",
+                  safeOutcomeTitle()
+                )
+              }
               return
             }
           }
@@ -325,27 +379,26 @@ export const XWriteApprovalCard: Component<{
         (cardState() === "pending" || cardState() === "submitting")
       ) {
         try {
-          let loaded: XWriteCardLoadedStatus = "pending"
+          let loaded: XWriteCardLoadedStatus
           if (props.persistence?.loadStatus) {
             loaded = await props.persistence.loadStatus(currentToolCallId)
           } else {
             const uid = getUserId()
-            if (uid) {
-              const res = await getChatCardStatus(uid, currentToolCallId)
-              if (res.ok) {
-                loaded = {
-                  status: res.ok.status,
-                  outcome: res.ok.outcome,
-                  postId: res.ok.postId,
-                  postUrl: res.ok.postUrl,
-                }
-              }
+            if (!uid) return
+            const res = await getChatCardStatus(uid, currentToolCallId)
+            if (!res.ok) return
+            loaded = {
+              status: res.ok.status,
+              outcome: res.ok.outcome,
+              postId: res.ok.postId,
+              postUrl: res.ok.postUrl,
             }
           }
           const loadedObj =
             typeof loaded === "string" ? { status: loaded } : loaded
           if (spec().proposalId === currentProposalId) {
             if (loadedObj.status === "applied") {
+              applyingObservedSinceMs = null
               if (loadedObj.postId || loadedObj.postUrl) {
                 setReceipt({
                   action: spec().action,
@@ -358,13 +411,111 @@ export const XWriteApprovalCard: Component<{
               loadedObj.status === "unknown" ||
               (loadedObj.status === "failed" && loadedObj.outcome === "unknown")
             ) {
+              applyingObservedSinceMs = null
               setCardState("uncertain")
             } else if (loadedObj.status === "applying") {
               setCardState("submitting")
+              if (!localExecuting) {
+                const now = Date.now()
+                if (applyingObservedSinceMs === null) {
+                  applyingObservedSinceMs = now
+                }
+                const staleMs =
+                  props.staleApplyingRecoveryMs ?? STALE_APPLYING_RECOVERY_MS
+                if (now - applyingObservedSinceMs >= staleMs) {
+                  let recheckOutcome = ledgerOutcome
+                  let recheckReceipt: XWriteExecutionReceipt | undefined
+                  if (activeAdapter.getProposalStatus) {
+                    const recheck = await activeAdapter
+                      .getProposalStatus(currentProposalId)
+                      .catch(() => null)
+                    if (recheck?.ok) {
+                      recheckOutcome = recheck.status.outcome
+                      recheckReceipt = recheck.status.receipt
+                    }
+                  }
+                  if (spec().proposalId === currentProposalId) {
+                    if (recheckOutcome === "confirmed") {
+                      applyingObservedSinceMs = null
+                      if (recheckReceipt) setReceipt(recheckReceipt)
+                      setCardState("sent")
+                      await persistSettledAndReport(
+                        {
+                          status: "applied",
+                          outcome: "posted",
+                          ...(recheckReceipt?.postId
+                            ? { postId: recheckReceipt.postId }
+                            : {}),
+                          ...(!isDM() && recheckReceipt?.postUrl
+                            ? { postUrl: recheckReceipt.postUrl }
+                            : {}),
+                          ...(recheckReceipt?.targetPostId
+                            ? { targetPostId: recheckReceipt.targetPostId }
+                            : {}),
+                          ...currentBaseMeta(),
+                        },
+                        "approved",
+                        safeOutcomeTitle()
+                      )
+                    } else if (recheckOutcome === "uncertain") {
+                      applyingObservedSinceMs = null
+                      setCardState("uncertain")
+                      await persistSettledAndReport(
+                        {
+                          status: "failed",
+                          outcome: "unknown",
+                          error: t(
+                            msg(
+                              "Outcome unknown. Check X directly before retrying."
+                            )
+                          ),
+                          errorCode: "outcome_uncertain",
+                          ...currentBaseMeta(),
+                        },
+                        "unknown",
+                        safeOutcomeTitle()
+                      )
+                    } else if (recheckOutcome === "in_flight") {
+                      applyingObservedSinceMs = now
+                    } else {
+                      const rel = await persistCardDecision({
+                        status: "pending",
+                        releaseApplying: true,
+                        ...currentBaseMeta(),
+                      })
+                      if (
+                        spec().proposalId === currentProposalId &&
+                        !rel.claimError
+                      ) {
+                        if (rel.status === "applied") {
+                          applyingObservedSinceMs = null
+                          setCardState("sent")
+                        } else if (
+                          rel.status === "unknown" ||
+                          rel.outcome === "unknown"
+                        ) {
+                          applyingObservedSinceMs = null
+                          setCardState("uncertain")
+                        } else if (
+                          rel.status === "dismissed" ||
+                          rel.status === "superseded"
+                        ) {
+                          applyingObservedSinceMs = null
+                          setCardState("dismissed")
+                        } else if (rel.status !== "applying") {
+                          applyingObservedSinceMs = null
+                          setCardState("pending")
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             } else if (
               loadedObj.status === "dismissed" ||
               loadedObj.status === "superseded"
             ) {
+              applyingObservedSinceMs = null
               setCardState("dismissed")
             } else if (
               cardState() === "submitting" &&
@@ -373,7 +524,10 @@ export const XWriteApprovalCard: Component<{
                 (loadedObj.status === "failed" &&
                   loadedObj.outcome !== "unknown"))
             ) {
+              applyingObservedSinceMs = null
               setCardState("pending")
+            } else {
+              applyingObservedSinceMs = null
             }
           }
         } catch {
@@ -395,7 +549,10 @@ export const XWriteApprovalCard: Component<{
       void refreshStatusAndSettlement()
 
       const onFocus = () => {
-        if (active) void refreshStatusAndSettlement()
+        if (active) {
+          void flushPendingServerSync()
+          void refreshStatusAndSettlement()
+        }
       }
       if (typeof window !== "undefined") {
         window.addEventListener("focus", onFocus)
@@ -416,10 +573,34 @@ export const XWriteApprovalCard: Component<{
       if (state !== "submitting" || typeof window === "undefined") return
       const timer = window.setInterval(() => {
         void refreshStatusAndSettlement()
-      }, 3_000)
+      }, props.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS)
       return () => window.clearInterval(timer)
     }
   )
+
+  createEffect(
+    () => [pendingServerSync(), spec().proposalId] as const,
+    ([pending, id]) => {
+      if (
+        !pending ||
+        pending.proposalId !== id ||
+        typeof window === "undefined"
+      )
+        return
+      const timer = window.setInterval(() => {
+        void flushPendingServerSync()
+      }, props.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS)
+      return () => window.clearInterval(timer)
+    }
+  )
+
+  const currentBaseMeta = () => ({
+    proposalId: spec().proposalId,
+    ...(spec().idempotencyKey ? { idempotencyKey: spec().idempotencyKey } : {}),
+    action: spec().action,
+    toolName: spec().toolName,
+    ...(spec().targetPostId ? { targetPostId: spec().targetPostId } : {}),
+  })
 
   const persistCardDecision = async (
     decision: XWriteCardPersistDecision
@@ -454,6 +635,7 @@ export const XWriteApprovalCard: Component<{
         ...(decision.action ? { action: decision.action } : {}),
         ...(decision.toolName ? { toolName: decision.toolName } : {}),
         ...(decision.releaseApplying ? { releaseApplying: true } : {}),
+        ...(decision.claimToken ? { claimToken: decision.claimToken } : {}),
       })
       if (res.err) {
         if (getErrorStatus(res.err) === 409) {
@@ -478,12 +660,52 @@ export const XWriteApprovalCard: Component<{
         status: res.ok.status,
         outcome: res.ok.outcome,
         conflictCardId: res.ok.conflictCardId,
+        claimToken: res.ok.claimToken,
         postId: res.ok.postId,
         postUrl: res.ok.postUrl,
       }
     } catch {
       // Best-effort; Desktop ledger already guards executed proposals locally.
       return { claimError: true }
+    }
+  }
+
+  const persistSettledAndReport = async (
+    decision: XWriteCardPersistDecision,
+    outcomeDecision: "approved" | "failed" | "unknown" | undefined,
+    outcomeTitle: string
+  ): Promise<void> => {
+    const res = await persistCardDecision(decision)
+    if (res.claimError) {
+      setPendingServerSync({
+        proposalId: spec().proposalId,
+        decision,
+        outcomeDecision,
+        outcomeTitle,
+      })
+      return
+    }
+    setPendingServerSync(null)
+    if (outcomeDecision) {
+      reportOutcome(outcomeDecision, outcomeTitle)
+    }
+  }
+
+  const flushPendingServerSync = async (): Promise<void> => {
+    const pending = pendingServerSync()
+    if (!pending || pending.proposalId !== spec().proposalId || reconcilingSync)
+      return
+    reconcilingSync = true
+    try {
+      const res = await persistCardDecision(pending.decision)
+      if (!res.claimError && pendingServerSync() === pending) {
+        setPendingServerSync(null)
+        if (pending.outcomeDecision) {
+          reportOutcome(pending.outcomeDecision, pending.outcomeTitle)
+        }
+      }
+    } finally {
+      reconcilingSync = false
     }
   }
 
@@ -571,222 +793,256 @@ export const XWriteApprovalCard: Component<{
 
   const onApprove = async () => {
     if (!canApprove()) return
+    localExecuting = true
     setCardState("submitting")
     setErrorMsg("")
-    const baseMeta = {
-      proposalId: spec().proposalId,
-      ...(spec().idempotencyKey
-        ? { idempotencyKey: spec().idempotencyKey }
-        : {}),
-      action: spec().action,
-      toolName: spec().toolName,
-      ...(spec().targetPostId ? { targetPostId: spec().targetPostId } : {}),
-    }
-    const claim = await persistCardDecision({
-      status: "applying",
-      outcome: "executing",
-      ...baseMeta,
-    })
-    if (claim.claimError) {
-      setLocalPin("")
-      setCardState("error")
-      setErrorMsg(
-        t(
-          msg(
-            "Could not reserve this approval on the server. Try again in a moment."
-          )
-        )
-      )
-      return
-    }
-    if (claim.conflict || (claim.status && claim.status !== "applying")) {
-      setLocalPin("")
-      if (claim.status === "applied") {
-        if (claim.postId || claim.postUrl) {
-          setReceipt({
-            action: spec().action,
-            ...(claim.postId ? { postId: claim.postId } : {}),
-            ...(claim.postUrl ? { postUrl: claim.postUrl } : {}),
-          })
-        }
-        setCardState("sent")
-        return
-      }
-      if (claim.status === "unknown" || claim.outcome === "unknown") {
-        setCardState("uncertain")
-        return
-      }
-      if (claim.status === "dismissed" || claim.status === "superseded") {
-        setCardState("dismissed")
-        return
-      }
-      setCardState("error")
-      setErrorMsg(t(msg("An approval for this X action is already executing.")))
-      return
-    }
-    const pinSnapshot = needsPinInput() ? localPin().trim() : undefined
+    const baseMeta = currentBaseMeta()
     try {
-      const result = await executeXWriteAction(
-        props.proposal,
-        {
-          approvedByUserClick: true,
-          editedText: spec().editable ? draftText() : undefined,
-          localDmPin: pinSnapshot,
-        },
-        props.executeOptions
-      )
-      setLocalPin("")
-      if (isDM()) {
-        setDraftText("")
-      }
-      setReceipt(result)
-      setCardState("sent")
-      await persistCardDecision({
-        status: "applied",
-        outcome: "posted",
-        ...(result.postId ? { postId: result.postId } : {}),
-        ...(!isDM() && result.postUrl ? { postUrl: result.postUrl } : {}),
-        ...(result.targetPostId ? { targetPostId: result.targetPostId } : {}),
+      const claim = await persistCardDecision({
+        status: "applying",
+        outcome: "executing",
         ...baseMeta,
       })
-      // Report only non-secret decision & safe action label; never cookies/PIN/DM text.
-      reportOutcome("approved", safeOutcomeTitle())
-    } catch (err) {
-      setLocalPin("")
-      const code =
-        err && typeof err === "object" && "code" in err
-          ? String((err as { code?: unknown }).code)
-          : ""
-      const exactMessage =
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to complete X action"))
-
-      if (code === "duplicate_in_flight") {
-        await persistCardDecision({
-          status: "pending",
-          releaseApplying: true,
-          ...baseMeta,
-        })
+      if (claim.claimError) {
+        setLocalPin("")
         setCardState("error")
-        setErrorMsg(exactMessage)
+        setErrorMsg(
+          t(
+            msg(
+              "Could not reserve this approval on the server. Try again in a moment."
+            )
+          )
+        )
         return
       }
-
-      const activeAdapter = adapter()
-      let ledgerOutcome: string | undefined
-      let ledgerReceipt: XWriteExecutionReceipt | undefined
-      if (
-        code !== "approval_required" &&
-        code !== "user_presence_denied" &&
-        activeAdapter.getProposalStatus
-      ) {
-        const check = await activeAdapter
-          .getProposalStatus(spec().proposalId)
-          .catch(() => null)
-        if (check?.ok) {
-          ledgerOutcome = check.status.outcome
-          ledgerReceipt = check.status.receipt
+      if (claim.conflict || (claim.status && claim.status !== "applying")) {
+        setLocalPin("")
+        if (claim.status === "applied") {
+          if (claim.postId || claim.postUrl) {
+            setReceipt({
+              action: spec().action,
+              ...(claim.postId ? { postId: claim.postId } : {}),
+              ...(claim.postUrl ? { postUrl: claim.postUrl } : {}),
+            })
+          }
+          setCardState("sent")
+          return
         }
-      }
-
-      if (code === "outcome_uncertain" || ledgerOutcome === "uncertain") {
-        // Dispatched with unconfirmed outcome: block re-sending, never claim
-        // "Sent" or persist `applied`, and record outcome="unknown" so the agent
-        // receives the unknown status without retrying.
-        setCardState("uncertain")
-        await persistCardDecision({
-          status: "failed",
-          outcome: "unknown",
-          error: exactMessage,
-          errorCode: "outcome_uncertain",
-          ...baseMeta,
-        })
-        reportOutcome("unknown", safeOutcomeTitle())
+        if (claim.status === "unknown" || claim.outcome === "unknown") {
+          setCardState("uncertain")
+          return
+        }
+        if (claim.status === "dismissed" || claim.status === "superseded") {
+          setCardState("dismissed")
+          return
+        }
+        if (
+          !claim.conflictCardId &&
+          (claim.status === "pending" ||
+            (claim.status === "failed" && claim.outcome !== "unknown"))
+        ) {
+          setCardState("pending")
+          return
+        }
+        setCardState("error")
+        setErrorMsg(
+          t(msg("An approval for this X action is already executing."))
+        )
         return
       }
-      if (ledgerOutcome === "confirmed" && code !== "already_executed") {
-        if (ledgerReceipt) setReceipt(ledgerReceipt)
+      const releaseMeta = claim.claimToken
+        ? { ...baseMeta, claimToken: claim.claimToken }
+        : baseMeta
+      const pinSnapshot = needsPinInput() ? localPin().trim() : undefined
+      try {
+        const result = await executeXWriteAction(
+          props.proposal,
+          {
+            approvedByUserClick: true,
+            editedText: spec().editable ? draftText() : undefined,
+            localDmPin: pinSnapshot,
+          },
+          props.executeOptions
+        )
+        setLocalPin("")
+        if (isDM()) {
+          setDraftText("")
+        }
+        setReceipt(result)
         setCardState("sent")
-        await persistCardDecision({
-          status: "applied",
-          outcome: "posted",
-          ...(ledgerReceipt?.postId ? { postId: ledgerReceipt.postId } : {}),
-          ...(!isDM() && ledgerReceipt?.postUrl
-            ? { postUrl: ledgerReceipt.postUrl }
-            : {}),
-          ...baseMeta,
-        })
-        reportOutcome("approved", safeOutcomeTitle())
-        return
-      }
-      if (code === "already_executed") {
-        if (ledgerOutcome === "in_flight") {
+        // Report only non-secret decision & safe action label; never cookies/PIN/DM text.
+        await persistSettledAndReport(
+          {
+            status: "applied",
+            outcome: "posted",
+            ...(result.postId ? { postId: result.postId } : {}),
+            ...(!isDM() && result.postUrl ? { postUrl: result.postUrl } : {}),
+            ...(result.targetPostId
+              ? { targetPostId: result.targetPostId }
+              : {}),
+            ...baseMeta,
+          },
+          "approved",
+          safeOutcomeTitle()
+        )
+      } catch (err) {
+        setLocalPin("")
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : ""
+        const exactMessage =
+          err instanceof Error
+            ? err.message
+            : t(msg("Failed to complete X action"))
+
+        if (code === "duplicate_in_flight") {
           await persistCardDecision({
             status: "pending",
             releaseApplying: true,
-            ...baseMeta,
+            ...releaseMeta,
           })
           setCardState("error")
           setErrorMsg(exactMessage)
           return
         }
-        // Only mark "sent" and persist `applied` if main confirms the receipt;
-        // otherwise surface uncertain outcome.
-        if (ledgerOutcome === "confirmed" || ledgerReceipt) {
-          if (ledgerReceipt) setReceipt(ledgerReceipt)
-          setCardState("sent")
-          await persistCardDecision({
-            status: "applied",
-            outcome: "posted",
-            ...(ledgerReceipt?.postId ? { postId: ledgerReceipt.postId } : {}),
-            ...(!isDM() && ledgerReceipt?.postUrl
-              ? { postUrl: ledgerReceipt.postUrl }
-              : {}),
-            ...baseMeta,
-          })
-          reportOutcome("approved", safeOutcomeTitle())
+
+        const activeAdapter = adapter()
+        let ledgerOutcome: string | undefined
+        let ledgerReceipt: XWriteExecutionReceipt | undefined
+        if (
+          code !== "approval_required" &&
+          code !== "user_presence_denied" &&
+          activeAdapter.getProposalStatus
+        ) {
+          const check = await activeAdapter
+            .getProposalStatus(spec().proposalId)
+            .catch(() => null)
+          if (check?.ok) {
+            ledgerOutcome = check.status.outcome
+            ledgerReceipt = check.status.receipt
+          }
+        }
+
+        if (code === "outcome_uncertain" || ledgerOutcome === "uncertain") {
+          // Dispatched with unconfirmed outcome: block re-sending, never claim
+          // "Sent" or persist `applied`, and record outcome="unknown" so the agent
+          // receives the unknown status without retrying.
+          setCardState("uncertain")
+          await persistSettledAndReport(
+            {
+              status: "failed",
+              outcome: "unknown",
+              error: exactMessage,
+              errorCode: "outcome_uncertain",
+              ...baseMeta,
+            },
+            "unknown",
+            safeOutcomeTitle()
+          )
           return
         }
-        setCardState("uncertain")
-        await persistCardDecision({
-          status: "failed",
-          outcome: "unknown",
-          error: exactMessage,
-          errorCode: "outcome_uncertain",
-          ...baseMeta,
-        })
-        reportOutcome("unknown", safeOutcomeTitle())
-        return
-      }
-      if (code === "approval_required" || code === "user_presence_denied") {
-        await persistCardDecision({
-          status: "pending",
-          releaseApplying: true,
-          ...baseMeta,
-        })
+        if (ledgerOutcome === "confirmed" && code !== "already_executed") {
+          if (ledgerReceipt) setReceipt(ledgerReceipt)
+          setCardState("sent")
+          await persistSettledAndReport(
+            {
+              status: "applied",
+              outcome: "posted",
+              ...(ledgerReceipt?.postId
+                ? { postId: ledgerReceipt.postId }
+                : {}),
+              ...(!isDM() && ledgerReceipt?.postUrl
+                ? { postUrl: ledgerReceipt.postUrl }
+                : {}),
+              ...baseMeta,
+            },
+            "approved",
+            safeOutcomeTitle()
+          )
+          return
+        }
+        if (code === "already_executed") {
+          if (ledgerOutcome === "in_flight") {
+            await persistCardDecision({
+              status: "pending",
+              releaseApplying: true,
+              ...releaseMeta,
+            })
+            setCardState("error")
+            setErrorMsg(exactMessage)
+            return
+          }
+          // Only mark "sent" and persist `applied` if main confirms the receipt;
+          // otherwise surface uncertain outcome.
+          if (ledgerOutcome === "confirmed" || ledgerReceipt) {
+            if (ledgerReceipt) setReceipt(ledgerReceipt)
+            setCardState("sent")
+            await persistSettledAndReport(
+              {
+                status: "applied",
+                outcome: "posted",
+                ...(ledgerReceipt?.postId
+                  ? { postId: ledgerReceipt.postId }
+                  : {}),
+                ...(!isDM() && ledgerReceipt?.postUrl
+                  ? { postUrl: ledgerReceipt.postUrl }
+                  : {}),
+                ...baseMeta,
+              },
+              "approved",
+              safeOutcomeTitle()
+            )
+            return
+          }
+          setCardState("uncertain")
+          await persistSettledAndReport(
+            {
+              status: "failed",
+              outcome: "unknown",
+              error: exactMessage,
+              errorCode: "outcome_uncertain",
+              ...baseMeta,
+            },
+            "unknown",
+            safeOutcomeTitle()
+          )
+          return
+        }
+        if (code === "approval_required" || code === "user_presence_denied") {
+          await persistCardDecision({
+            status: "pending",
+            releaseApplying: true,
+            ...releaseMeta,
+          })
+          setCardState("error")
+          setErrorMsg(exactMessage)
+          return
+        }
+        if (code === "x_dm_pin_required" && encryptedDmSupported()) {
+          setPinPrompted(true)
+        }
+        if (code === "not_connected" || code === "stopped") {
+          void refreshStatusAndSettlement()
+        }
         setCardState("error")
         setErrorMsg(exactMessage)
-        return
+        await persistSettledAndReport(
+          {
+            status: "failed",
+            outcome: "failed",
+            error: exactMessage,
+            errorCode: code || "failed",
+            ...baseMeta,
+          },
+          !(code === "x_dm_pin_required" && encryptedDmSupported())
+            ? "failed"
+            : undefined,
+          safeOutcomeTitle()
+        )
       }
-      if (code === "x_dm_pin_required" && encryptedDmSupported()) {
-        setPinPrompted(true)
-      }
-      if (code === "not_connected" || code === "stopped") {
-        void refreshStatusAndSettlement()
-      }
-      setCardState("error")
-      setErrorMsg(exactMessage)
-      await persistCardDecision({
-        status: "failed",
-        outcome: "failed",
-        error: exactMessage,
-        errorCode: code || "failed",
-        ...baseMeta,
-      })
-      if (!(code === "x_dm_pin_required" && encryptedDmSupported())) {
-        reportOutcome("failed", safeOutcomeTitle())
-      }
+    } finally {
+      localExecuting = false
     }
   }
 

@@ -260,7 +260,7 @@ export interface XWriteLedgerEntry {
 
 export interface XWriteProposalLedger {
   get(proposalId: string): XWriteLedgerEntry | null
-  findByIdempotencyKey?(idempotencyKey: string): XWriteLedgerEntry | null
+  findByIdempotencyKey(idempotencyKey: string): XWriteLedgerEntry | null
   record(entry: XWriteLedgerEntry): void
   remove?(proposalId: string): void
 }
@@ -279,17 +279,24 @@ export class MemoryXWriteProposalLedger implements XWriteProposalLedger {
   findByIdempotencyKey(idempotencyKey: string): XWriteLedgerEntry | null {
     const trimmed = idempotencyKey.trim()
     if (!trimmed) return null
+    let confirmedMatch: XWriteLedgerEntry | null = null
     for (const entry of this.entries.values()) {
-      if (entry.idempotencyKey === trimmed) return entry
+      if (entry.idempotencyKey !== trimmed) continue
+      if (entry.outcome === "uncertain") return entry
+      confirmedMatch = entry
     }
-    return null
+    return confirmedMatch
   }
 
   record(entry: XWriteLedgerEntry): void {
     this.entries.set(entry.proposalId, entry)
     if (this.entries.size > LEDGER_MAX_ENTRIES) {
-      const oldest = this.entries.keys().next().value
-      if (oldest) this.entries.delete(oldest)
+      for (const [key, existing] of this.entries) {
+        if (this.entries.size <= LEDGER_MAX_ENTRIES) break
+        if (existing.outcome !== "uncertain") {
+          this.entries.delete(key)
+        }
+      }
     }
   }
 
@@ -398,10 +405,13 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
     this.ensureLoaded()
     const trimmed = idempotencyKey.trim()
     if (!trimmed) return null
+    let confirmedMatch: XWriteLedgerEntry | null = null
     for (const entry of this.cache.values()) {
-      if (entry.idempotencyKey === trimmed) return entry
+      if (entry.idempotencyKey !== trimmed) continue
+      if (entry.outcome === "uncertain") return entry
+      confirmedMatch = entry
     }
-    return null
+    return confirmedMatch
   }
 
   record(entry: XWriteLedgerEntry): void {
@@ -419,10 +429,13 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
       ),
     }
     this.cache.set(sanitized.proposalId, sanitized)
-    while (this.cache.size > LEDGER_MAX_ENTRIES) {
-      const oldest = this.cache.keys().next().value
-      if (!oldest) break
-      this.cache.delete(oldest)
+    if (this.cache.size > LEDGER_MAX_ENTRIES) {
+      for (const [key, existing] of this.cache) {
+        if (this.cache.size <= LEDGER_MAX_ENTRIES) break
+        if (existing.outcome !== "uncertain") {
+          this.cache.delete(key)
+        }
+      }
     }
     this.flush()
   }
@@ -981,7 +994,12 @@ export class XWriteService {
         true
       )
     }
-    const idempotencyKey =
+    // Only caller-supplied operation identities participate in durable ledger
+    // deduplication so later intentional identical writes without an explicit
+    // key are never blocked. In-flight deduplication still uses a content-based
+    // fallback key to stop concurrent duplicate dispatches.
+    const durableIdempotencyKey = rawIdempotencyKey
+    const inFlightKey =
       rawIdempotencyKey || this.deriveFallbackIdempotencyKey(request)
 
     if (proposalId) {
@@ -1007,16 +1025,17 @@ export class XWriteService {
       }
     }
 
-    if (idempotencyKey) {
-      if (this.inFlightIdempotencyKeys.has(idempotencyKey)) {
-        throw new XWriteServiceError(
-          "duplicate_in_flight",
-          "An identical X action is already executing. Wait for it to finish before trying again.",
-          true
-        )
-      }
-      const prevByKey = this.ledger.findByIdempotencyKey?.(idempotencyKey)
-      if (prevByKey && prevByKey.proposalId !== proposalId) {
+    if (inFlightKey && this.inFlightIdempotencyKeys.has(inFlightKey)) {
+      throw new XWriteServiceError(
+        "duplicate_in_flight",
+        "An identical X action is already executing. Wait for it to finish before trying again.",
+        true
+      )
+    }
+
+    if (durableIdempotencyKey) {
+      const prevByKey = this.ledger.findByIdempotencyKey(durableIdempotencyKey)
+      if (prevByKey && (prevByKey.proposalId !== proposalId || !proposalId)) {
         if (prevByKey.outcome === "confirmed") {
           if (proposalId) {
             this.ledger.record({ ...prevByKey, proposalId })
@@ -1038,18 +1057,20 @@ export class XWriteService {
     if (proposalId) {
       this.inFlightProposals.add(proposalId)
     }
-    if (idempotencyKey) {
-      this.inFlightIdempotencyKeys.add(idempotencyKey)
+    if (inFlightKey) {
+      this.inFlightIdempotencyKeys.add(inFlightKey)
     }
 
-    const ledgerProposalId = proposalId || idempotencyKey
+    const ledgerProposalId = proposalId || durableIdempotencyKey
     let dispatched = false
     const markDispatched = () => {
       if (!ledgerProposalId || dispatched) return
       dispatched = true
       this.ledger.record({
         proposalId: ledgerProposalId,
-        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(durableIdempotencyKey
+          ? { idempotencyKey: durableIdempotencyKey }
+          : {}),
         outcome: "uncertain",
         receipt: {
           action: request.action,
@@ -1067,7 +1088,9 @@ export class XWriteService {
       if (ledgerProposalId) {
         this.ledger.record({
           proposalId: ledgerProposalId,
-          ...(idempotencyKey ? { idempotencyKey } : {}),
+          ...(durableIdempotencyKey
+            ? { idempotencyKey: durableIdempotencyKey }
+            : {}),
           outcome: "confirmed",
           receipt,
           executedAt: new Date(this.now()).toISOString(),
@@ -1092,8 +1115,8 @@ export class XWriteService {
       if (proposalId) {
         this.inFlightProposals.delete(proposalId)
       }
-      if (idempotencyKey) {
-        this.inFlightIdempotencyKeys.delete(idempotencyKey)
+      if (inFlightKey) {
+        this.inFlightIdempotencyKeys.delete(inFlightKey)
       }
     }
   }

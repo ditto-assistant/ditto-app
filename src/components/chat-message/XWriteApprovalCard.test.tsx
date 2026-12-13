@@ -2,6 +2,8 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import * as recipesApi from "@/api/recipes"
+import * as authHooks from "@/hooks/useAuth"
 import type { XLocalStatus } from "@/lib/xLocalAuth"
 import {
   parseXWriteProposal,
@@ -720,5 +722,200 @@ describe("XWriteApprovalCard", () => {
     )
     expect(executeSpy).not.toHaveBeenCalled()
     expect(outcomeMock).not.toHaveBeenCalled()
+  })
+
+  it("restores pending when a claim conflict returns pending or retryable failed status", async () => {
+    const saveStatus = vi.fn(async () => ({
+      conflict: true,
+      status: "pending",
+    }))
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      execute: vi.fn(),
+    }
+
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({
+          proposalId: "prop-x-conflict-pending",
+          toolCallId: "tc-x-conflict-pending",
+          toolName: "x_reply_post",
+          action: "reply_post",
+          targetPostId: "189900112233",
+          text: "Retryable conflict",
+        })}
+        toolCallId="tc-x-conflict-pending"
+        executeOptions={{ adapter }}
+        persistence={{ loadStatus: async () => "pending", saveStatus }}
+      />
+    ))
+
+    const approveBtn = screen.getByTestId(
+      "x-write-approve-button"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(approveBtn.disabled).toBe(false))
+    fireEvent.click(approveBtn)
+
+    await waitFor(() => expect(saveStatus).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(approveBtn.disabled).toBe(false))
+    expect(screen.queryByTestId("x-write-error")).toBeNull()
+  })
+
+  it("recovers an abandoned applying claim safely after reconciling with the desktop ledger", async () => {
+    let serverStatus: "applying" | "pending" = "applying"
+    const saveStatus = vi.fn(
+      async (_id, decision: { status: string; releaseApplying?: boolean }) => {
+        if (decision.releaseApplying && decision.status === "pending") {
+          serverStatus = "pending"
+          return { status: "pending" }
+        }
+        return { status: decision.status }
+      }
+    )
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      getProposalStatus: async (proposalId) => ({
+        ok: true,
+        status: { proposalId, executed: false, outcome: "pending" },
+      }),
+      execute: vi.fn(),
+    }
+
+    const r1 = render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({
+          proposalId: "prop-x-stale-abandoned",
+          toolCallId: "tc-x-stale-abandoned",
+          toolName: "x_reply_post",
+          action: "reply_post",
+          targetPostId: "189900112233",
+          text: "Abandoned applying claim",
+        })}
+        toolCallId="tc-x-stale-abandoned"
+        executeOptions={{ adapter }}
+        staleApplyingRecoveryMs={15}
+        pollIntervalMs={20}
+        persistence={{
+          loadStatus: async () => serverStatus,
+          saveStatus,
+        }}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(saveStatus).toHaveBeenCalledWith(
+        "tc-x-stale-abandoned",
+        expect.objectContaining({ status: "pending", releaseApplying: true })
+      )
+    )
+    const btn = screen.getByTestId(
+      "x-write-approve-button"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(btn.disabled).toBe(false))
+    r1.unmount()
+
+    // When the desktop ledger reports uncertain, stale recovery marks uncertain instead of re-arming.
+    let ledgerOutcome: "pending" | "uncertain" = "pending"
+    const uncertainSave = vi.fn(async () => ({
+      status: "failed",
+      outcome: "unknown",
+    }))
+    const uncertainAdapter: XWriteBridgeAdapter = {
+      getStatus: async () => makeStatus(),
+      getProposalStatus: async (proposalId) => ({
+        ok: true,
+        status: { proposalId, executed: false, outcome: ledgerOutcome },
+      }),
+      execute: vi.fn(),
+    }
+
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({
+          proposalId: "prop-x-stale-uncertain",
+          toolCallId: "tc-x-stale-uncertain",
+          toolName: "x_reply_post",
+          action: "reply_post",
+          targetPostId: "189900112233",
+          text: "Uncertain applying claim",
+        })}
+        toolCallId="tc-x-stale-uncertain"
+        executeOptions={{ adapter: uncertainAdapter }}
+        staleApplyingRecoveryMs={15}
+        pollIntervalMs={20}
+        persistence={{
+          loadStatus: async () => {
+            ledgerOutcome = "uncertain"
+            return "applying"
+          },
+          saveStatus: uncertainSave,
+        }}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("x-write-uncertain-outcome")).toBeTruthy()
+    )
+    expect(screen.queryByTestId("x-write-approve-button")).toBeNull()
+    expect(uncertainSave).toHaveBeenCalledWith(
+      "tc-x-stale-uncertain",
+      expect.objectContaining({ status: "failed", outcome: "unknown" })
+    )
+  })
+
+  it("keeps approval disabled when submitting and backend status read fails with no ledger entry", async () => {
+    const authSpy = vi.spyOn(authHooks, "useAuth").mockReturnValue({
+      user: () => ({ uid: "user-submitting-1" }),
+    } as unknown as ReturnType<typeof authHooks.useAuth>)
+    let statusCalls = 0
+    const getStatusSpy = vi
+      .spyOn(recipesApi, "getChatCardStatus")
+      .mockImplementation(async () => {
+        statusCalls += 1
+        if (statusCalls === 1) {
+          return {
+            ok: {
+              status: "applying",
+            } as recipesApi.ChatCardStatusRead,
+          }
+        }
+        return { err: new Error("temporary network error") }
+      })
+    try {
+      const adapter: XWriteBridgeAdapter = {
+        getStatus: async () => makeStatus(),
+        getProposalStatus: async () => ({
+          ok: false,
+          code: "not_connected",
+          message: "unavailable",
+        }),
+        execute: vi.fn(),
+      }
+      render(() => (
+        <XWriteApprovalCard
+          proposal={fixture({
+            proposalId: "prop-x-read-fail",
+            toolCallId: "tc-x-read-fail",
+            toolName: "x_reply_post",
+            action: "reply_post",
+            targetPostId: "189900112233",
+            text: "Submitting read failure",
+          })}
+          toolCallId="tc-x-read-fail"
+          executeOptions={{ adapter }}
+          pollIntervalMs={20}
+          staleApplyingRecoveryMs={60_000}
+        />
+      ))
+
+      await waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(2))
+      const approveBtn = screen.getByTestId(
+        "x-write-approve-button"
+      ) as HTMLButtonElement
+      expect(approveBtn.disabled).toBe(true)
+    } finally {
+      getStatusSpy.mockRestore()
+      authSpy.mockRestore()
+    }
   })
 })

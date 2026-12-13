@@ -191,9 +191,7 @@ export interface InstagramWriteLedgerEntry {
 
 export interface InstagramWriteProposalLedger {
   get(proposalId: string): InstagramWriteLedgerEntry | null
-  findByIdempotencyKey?(
-    idempotencyKey: string
-  ): InstagramWriteLedgerEntry | null
+  findByIdempotencyKey(idempotencyKey: string): InstagramWriteLedgerEntry | null
   record(entry: InstagramWriteLedgerEntry): void
   remove?(proposalId: string): void
 }
@@ -245,17 +243,24 @@ export class MemoryInstagramWriteProposalLedger implements InstagramWriteProposa
   ): InstagramWriteLedgerEntry | null {
     const trimmed = idempotencyKey.trim()
     if (!trimmed) return null
+    let confirmedMatch: InstagramWriteLedgerEntry | null = null
     for (const entry of this.entries.values()) {
-      if (entry.idempotencyKey === trimmed) return entry
+      if (entry.idempotencyKey !== trimmed) continue
+      if (entry.outcome === "uncertain") return entry
+      confirmedMatch = entry
     }
-    return null
+    return confirmedMatch
   }
 
   record(entry: InstagramWriteLedgerEntry): void {
     this.entries.set(entry.proposalId, entry)
     if (this.entries.size > LEDGER_MAX_ENTRIES) {
-      const oldest = this.entries.keys().next().value
-      if (oldest) this.entries.delete(oldest)
+      for (const [key, existing] of this.entries) {
+        if (this.entries.size <= LEDGER_MAX_ENTRIES) break
+        if (existing.outcome !== "uncertain") {
+          this.entries.delete(key)
+        }
+      }
     }
   }
 
@@ -355,10 +360,13 @@ export class FileInstagramWriteProposalLedger implements InstagramWriteProposalL
     this.ensureLoaded()
     const trimmed = idempotencyKey.trim()
     if (!trimmed) return null
+    let confirmedMatch: InstagramWriteLedgerEntry | null = null
     for (const entry of this.cache.values()) {
-      if (entry.idempotencyKey === trimmed) return entry
+      if (entry.idempotencyKey !== trimmed) continue
+      if (entry.outcome === "uncertain") return entry
+      confirmedMatch = entry
     }
-    return null
+    return confirmedMatch
   }
 
   record(entry: InstagramWriteLedgerEntry): void {
@@ -375,10 +383,13 @@ export class FileInstagramWriteProposalLedger implements InstagramWriteProposalL
         entry.receipt as unknown as Record<string, unknown>
       ),
     })
-    while (this.cache.size > LEDGER_MAX_ENTRIES) {
-      const oldest = this.cache.keys().next().value
-      if (!oldest) break
-      this.cache.delete(oldest)
+    if (this.cache.size > LEDGER_MAX_ENTRIES) {
+      for (const [key, existing] of this.cache) {
+        if (this.cache.size <= LEDGER_MAX_ENTRIES) break
+        if (existing.outcome !== "uncertain") {
+          this.cache.delete(key)
+        }
+      }
     }
     this.flush()
   }
@@ -1510,23 +1521,26 @@ export class InstagramWriteService {
           true
         )
       }
-      const prevByKey = this.ledger.findByIdempotencyKey?.(idempotencyKey)
-      if (prevByKey && prevByKey.proposalId !== proposalId) {
+      const prevByKey = this.ledger.findByIdempotencyKey(idempotencyKey)
+      if (prevByKey && (prevByKey.proposalId !== proposalId || !proposalId)) {
         if (prevByKey.outcome === "confirmed") {
-          if (proposalId) {
-            this.ledger.record({ ...prevByKey, proposalId })
+          if (rawIdempotencyKey) {
+            if (proposalId) {
+              this.ledger.record({ ...prevByKey, proposalId })
+            }
+            throw new InstagramWriteServiceError(
+              "already_executed",
+              "This Instagram post was already published on an earlier approval card.",
+              true
+            )
           }
+        } else {
           throw new InstagramWriteServiceError(
-            "already_executed",
-            "This Instagram post was already published on an earlier approval card.",
+            "outcome_uncertain",
+            "An earlier approval for this Instagram post ended with an unknown outcome. Check Instagram before retrying.",
             true
           )
         }
-        throw new InstagramWriteServiceError(
-          "outcome_uncertain",
-          "An earlier approval for this Instagram post ended with an unknown outcome. Check Instagram before retrying.",
-          true
-        )
       }
     }
 
@@ -1537,7 +1551,8 @@ export class InstagramWriteService {
       this.inFlightIdempotencyKeys.add(idempotencyKey)
     }
 
-    const ledgerProposalId = proposalId || idempotencyKey
+    const ledgerProposalId =
+      proposalId || rawIdempotencyKey || `fallback-${randomUUID()}`
     let dispatched = false
     try {
       const result = await this.executeInner(
@@ -1608,6 +1623,27 @@ export class InstagramWriteService {
     }
   }
 
+  private hashMediaFileForFallbackKey(filePath: string): string {
+    const trimmed = filePath.trim()
+    if (!trimmed) return ""
+    try {
+      const info = fs.lstatSync(trimmed)
+      if (
+        info.isSymbolicLink() ||
+        !info.isFile() ||
+        info.size > INSTAGRAM_MAX_IMAGE_BYTES
+      ) {
+        return `path:${trimmed}`
+      }
+      const digest = createHash("sha256")
+        .update(fs.readFileSync(trimmed))
+        .digest("hex")
+      return `sha256:${digest}`
+    } catch {
+      return `path:${trimmed}`
+    }
+  }
+
   private deriveFallbackIdempotencyKey(
     request: InstagramWriteExecuteRequest
   ): string {
@@ -1622,7 +1658,9 @@ export class InstagramWriteService {
       (request.location ?? "").trim(),
       (request.scheduledFor ?? "").trim(),
       (request.scheduledPostId ?? "").trim(),
-      (request.mediaFiles ?? []).map((m) => m.filePath.trim()),
+      (request.mediaFiles ?? []).map((m) =>
+        this.hashMediaFileForFallbackKey(m.filePath)
+      ),
     ])
     return `ig:${createHash("sha256").update(payload).digest("hex").slice(0, 32)}`
   }

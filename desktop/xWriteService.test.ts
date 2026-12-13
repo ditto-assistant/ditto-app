@@ -1129,4 +1129,73 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     ).rejects.toMatchObject({ code: "outcome_uncertain" })
     expect(timeoutFetch).toHaveBeenCalledTimes(1)
   })
+
+  it("allows sequential intentional identical writes without explicit keys and never evicts uncertain ledger entries", async () => {
+    let callCount = 0
+    const fetchSpy = vi.fn(async () => {
+      callCount += 1
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: {
+              tweet_results: {
+                result: { rest_id: `190012345678900000${callCount}` },
+              },
+            },
+          },
+        }),
+        { status: 200 }
+      )
+    })
+    const svc = new XWriteService({
+      authManager: makeSeededAuthManager({ fetchImpl: fetchSpy }),
+      confirmWriteAction: async () => true,
+      ledger: new MemoryXWriteProposalLedger(),
+    })
+
+    // Two intentional identical replies with neither proposalId nor idempotencyKey succeed sequentially.
+    const r1 = await svc.execute({
+      action: "reply_post",
+      targetPostId: "189900112233",
+      text: "Thank you!",
+    })
+    const r2 = await svc.execute({
+      action: "reply_post",
+      targetPostId: "189900112233",
+      text: "Thank you!",
+    })
+    expect(r1.postId).toBe("1900123456789000001")
+    expect(r2.postId).toBe("1900123456789000002")
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    // Both Memory and File X ledgers preserve uncertain entries past the eviction cap.
+    const dir = makeTempDir()
+    const memLedger = new MemoryXWriteProposalLedger()
+    const fileLedger = new FileXWriteProposalLedger(
+      join(dir, "x-evict-ledger.json")
+    )
+    const uncertainKey = "x:deadbeefdeadbeefdeadbeefdeadbeef"
+    for (const ledger of [memLedger, fileLedger]) {
+      ledger.record({
+        proposalId: "x-uncertain-sticky",
+        idempotencyKey: uncertainKey,
+        outcome: "uncertain",
+        executedAt: "2026-12-13T16:00:00.000Z",
+        receipt: { action: "reply_post", targetPostId: "189900112233" },
+      })
+      for (let i = 0; i < 510; i += 1) {
+        ledger.record({
+          proposalId: `x-confirmed-${i}`,
+          idempotencyKey: `x:${i.toString(16).padStart(32, "0")}`,
+          outcome: "confirmed",
+          executedAt: "2026-12-13T16:01:00.000Z",
+          receipt: { action: "reply_post", postId: `${1000 + i}` },
+        })
+      }
+      expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
+        proposalId: "x-uncertain-sticky",
+        outcome: "uncertain",
+      })
+    }
+  })
 })

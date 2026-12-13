@@ -840,4 +840,143 @@ describe("InstagramWriteApprovalCard", () => {
     expect(executeSpy).not.toHaveBeenCalled()
     expect(outcomeMock).not.toHaveBeenCalled()
   })
+
+  it("retries persisting a successful execution when the first applied write returns claimError", async () => {
+    let appliedAttempts = 0
+    const saveStatus = vi.fn(async (_id, decision: { status: string }) => {
+      if (decision.status === "applying") {
+        return { status: "applying", claimToken: "tok-1" }
+      }
+      if (decision.status === "applied") {
+        appliedAttempts += 1
+        if (appliedAttempts === 1) {
+          return { claimError: true }
+        }
+        return { status: "applied", outcome: "posted", postId: "C9retry1" }
+      }
+      return {}
+    })
+    const adapter = makeAdapter({
+      execute: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          action: "create_post" as const,
+          postId: "C9retry1",
+          postUrl: "https://www.instagram.com/p/C9retry1/",
+        },
+      })),
+    })
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={{
+          ok: true,
+          kind: "instagram_write_proposal",
+          status: "awaiting_confirmation",
+          executionTarget: "device_local",
+          neverAutoPost: true,
+          requiresExplicitApproval: true,
+          message: "",
+          spec: {
+            proposalId: "ig-post-sync-retry",
+            toolCallId: "tc-ig-sync-retry",
+            idempotencyKey: "ig:12121212121212121212121212121212",
+            toolName: "instagram_create_post",
+            action: "create_post",
+            postKind: "single",
+            editable: true,
+            caption: "Sync retry post",
+          },
+        }}
+        toolCallId="tc-ig-sync-retry"
+        executeOptions={{ adapter }}
+        pollIntervalMs={20}
+        initialMediaSlides={[
+          {
+            filePath: "/tmp/one.jpg",
+            fileName: "one.jpg",
+            mimeType: "image/jpeg",
+            sizeBytes: 1024,
+          },
+        ]}
+        persistence={{ loadStatus: async () => "pending", saveStatus }}
+      />
+    ))
+
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(approveBtn.disabled).toBe(false))
+    fireEvent.click(approveBtn)
+
+    await waitFor(() => expect(appliedAttempts).toBe(2))
+    await waitFor(() =>
+      expect(outcomeMock).toHaveBeenCalledWith("approved", "Post to Instagram")
+    )
+    expect(screen.queryByTestId("instagram-write-approve-btn")).toBeNull()
+  })
+
+  it("records repeated cancellation as applied/cancelled when Desktop reports Scheduled post is already cancelled.", async () => {
+    const saveStatus = vi.fn(async (_id, decision: { status: string }) =>
+      decision.status === "applying"
+        ? { status: "applying", claimToken: "tok-cancel" }
+        : { status: decision.status }
+    )
+    const adapter = makeAdapter({
+      execute: vi.fn(async () => ({
+        ok: false as const,
+        code: "already_executed",
+        message: "Scheduled post is already cancelled.",
+      })),
+    })
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={{
+          ok: true,
+          kind: "instagram_write_proposal",
+          status: "awaiting_confirmation",
+          executionTarget: "device_local",
+          neverAutoPost: true,
+          requiresExplicitApproval: true,
+          message: "",
+          spec: {
+            proposalId: "ig-cancel-repeat",
+            toolCallId: "tc-ig-cancel-repeat",
+            toolName: "instagram_cancel_scheduled_post",
+            action: "cancel_scheduled_post",
+            scheduledPostId: "sched-1",
+            editable: false,
+          },
+        }}
+        toolCallId="tc-ig-cancel-repeat"
+        executeOptions={{ adapter }}
+        persistence={{ loadStatus: async () => "pending", saveStatus }}
+      />
+    ))
+
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(approveBtn.disabled).toBe(false))
+    fireEvent.click(approveBtn)
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Scheduled Instagram post cancelled/i)
+      ).toBeTruthy()
+    )
+    expect(screen.queryByTestId("instagram-write-approve-btn")).toBeNull()
+    expect(saveStatus).toHaveBeenCalledWith(
+      "tc-ig-cancel-repeat",
+      expect.objectContaining({
+        status: "applied",
+        outcome: "cancelled",
+      })
+    )
+    expect(outcomeMock).toHaveBeenCalledWith(
+      "approved",
+      "Cancel scheduled Instagram post"
+    )
+  })
 })
