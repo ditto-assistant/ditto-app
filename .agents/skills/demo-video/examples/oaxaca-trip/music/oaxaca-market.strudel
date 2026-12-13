@@ -1,0 +1,22 @@
+// @samples tidal-drum-machines
+// Saturday Market, Oaxaca
+// omnisynth compose · Ditto Router (anthropic/claude-sonnet-5.5)
+// brief: light trip-hop with jazz fusion color: dusty brushed boom-bap drums, warm Rhodes ninth chords, round upright-style bass, a little nylon guitar lick, unhurried and sunny like a Saturday morning market 
+// @samples tidal-drum-machines
+setcpm(86/4)
+const prog = "<Dm9 G13 C^9 Am7>"
+const keys = chord(prog).voicing().s("gm_epiano1").struct("x ~ ~ x ~ ~ x ~").lpf(2600).room(0.35).gain(0.4)
+const softKeys = chord(prog).voicing().s("gm_epiano1").struct("x ~ ~ ~ ~ ~ ~ ~").lpf(2200).room(0.5).gain(0.35)
+const bass = note("<[d2 ~ ~ a2 ~ d3 ~ ~] [g2 ~ ~ d3 ~ f3 ~ ~] [c2 ~ ~ g2 ~ e3 ~ ~] [a1 ~ ~ e2 ~ g2 ~ ~]>").s("gm_acoustic_bass").lpf(900).gain(0.7)
+const kick = s("bd ~ ~ ~ ~ ~ bd ~, ~ ~ ~ ~ sd ~ ~ ~").bank("AkaiMPC60").gain("0.6 0.4 0.4").lpf(3500)
+const brush = s("hh*8").bank("AkaiMPC60").gain("[0.22 0.12]*4").hpf(3000).lpf(8000).degradeBy(0.15)
+const drums = stack(kick, brush).swingBy(1/6, 4)
+const lick = note("<[~ a4 d5 ~ f5 e5 ~ ~] [~ ~ g4 b4 d5 ~ c5 ~] [e5 ~ d5 ~ c5 ~ g4 ~] [~ a4 ~ c5 e5 ~ ~ ~]>").s("gm_acoustic_guitar_nylon").room(0.3).gain(0.35)
+const sparkle = s("hh*2").bank("AkaiMPC60").gain(0.1).hpf(5000)
+arrange(
+  [2, stack(softKeys, sparkle)],
+  [6, stack(keys, drums.mask("<0 1 1 1 1 1>"), bass.mask("<0 0 1 1 1 1>"))],
+  [4, stack(keys, drums, bass, lick.mask("<1 0 1 1>"))],
+  [6, stack(keys, drums, bass, lick.mask("<0 1 1 0 1 1>"))],
+  [4, softKeys.lpf(1800).postgain(0.9)]
+)

@@ -2305,7 +2305,7 @@ export default function SendMessage(props: SendMessageProps) {
     createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
     createSignal<number | null>(null)
-  const { gate, isSimulator } = useSimulatorGate()
+  const { gate, isSimulator, scripted } = useSimulatorGate()
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
   const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
@@ -9906,7 +9906,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const startDictation = () => {
-    if (isSimulator) return gate()
+    if (isSimulator && !scripted("dictation")) return gate()
     flushDictationWrapUp()
     track("media", { action: "view", context: "dictation" })
     setDictationBaseText(composerText())

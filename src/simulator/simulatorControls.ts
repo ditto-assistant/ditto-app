@@ -86,6 +86,13 @@ import {
 } from "./scenarios/workflowFromChat"
 // Seeds the x-repost-demo connected chats when that scenario is open.
 import "./scenarios/xRepostDemo"
+// Seeds the oaxaca-trip conversation and its scripted voice line.
+import "./scenarios/oaxacaTrip"
+import {
+  type DictationScript,
+  setSimulatorDictationScript,
+  simulatorDictationScript,
+} from "./simulatorDictation"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -476,6 +483,14 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Script the composer's voice capture (see simulatorDictation.ts): the
+       * live transcript reveals `text` word by word, and with `audioURL` the
+       * microphone plays that recording. `null` restores the default.
+       */
+      setDictationScript: (script: DictationScript | null) => void
+      /** The current dictation script, or null. */
+      dictationScript: () => DictationScript | null
       /**
        * Create a chat whose history is exactly `items`, served as the
        * conversations endpoint's raw JSON (so the app's own schema parses
@@ -1652,6 +1667,8 @@ export function installSimulatorControls(
         ...(simulatorConversationsBySession.get(threadId) ?? []),
       ])
     },
+    setDictationScript: (script) => setSimulatorDictationScript(script),
+    dictationScript: () => simulatorDictationScript(),
     emitChatFrame: (frame) => {
       const emitted = emitSimulatorChatFrame(frame)
       if (!emitted) return false

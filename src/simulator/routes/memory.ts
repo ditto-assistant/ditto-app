@@ -25,6 +25,10 @@ import {
   simulatorUploadURL,
 } from "../mockUploads"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  simulatorBatchTranscript,
+  simulatorRealtimeToken,
+} from "../simulatorDictation"
 import { setLargeSpaceMemoryFeedback } from "../scenarios/largeSpace"
 import {
   editSimulatorSubject,
@@ -644,11 +648,19 @@ export const memoryRoutes: SimulatorRoute[] = [
     url: silentAudioURL(),
   })),
   route("POST", "/api/v4/users/:userID/transcribe", () => {
+    const scripted = simulatorBatchTranscript()
+    if (scripted !== null) return { text: scripted }
     const text = dictations[dictationCount % dictations.length]!
     dictationCount += 1
     return { text }
   }),
-  route("POST", "/api/v4/users/:userID/transcribe/realtime-token", () =>
-    failure(503, "realtime dictation unavailable in simulator")
+  // Scripted voice capture (see simulatorDictation.ts); otherwise the
+  // composer falls back to batch transcription.
+  route(
+    "POST",
+    "/api/v4/users/:userID/transcribe/realtime-token",
+    () =>
+      simulatorRealtimeToken() ??
+      failure(503, "realtime dictation unavailable in simulator")
   ),
 ]
