@@ -24,6 +24,7 @@ const focus = z.object({
 const card = z.object({
   kind: z.literal("personal_pr_panel"),
   automatic: z.boolean().optional(),
+  defer: z.boolean().optional(),
   threadId: z.string().min(1).max(128),
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
   number: z.number().int().positive(),

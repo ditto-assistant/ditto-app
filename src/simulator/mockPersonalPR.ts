@@ -1,4 +1,8 @@
-import { createSimulatorSession, simulatorRawResponse } from "./mockChatState"
+import {
+  addSimulatorPartsConversation,
+  createSimulatorSession,
+  simulatorRawResponse,
+} from "./mockChatState"
 
 // Repeatable Code → conversation → evidence → queue with no GitHub writes.
 const actor = { id: 1, login: "ditto-assistant" }
@@ -68,7 +72,48 @@ export function mockPersonalPR(url: URL, method: string) {
     if (!pullRequest) return
     const threadId =
       Array.from(threads).find(([, pr]) => pr === pullRequest)?.[0] ??
-      createSimulatorSession({ title: pullRequest.title }).id
+      createSimulatorSession({
+        title: pullRequest.title,
+        metadata: { personalPR: true },
+      }).id
+    if (!threads.has(threadId) && pullRequest.number === 117) {
+      addSimulatorPartsConversation(
+        threadId,
+        [{ type: "text", content: "Show the diff in format.ts" }],
+        [
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              name: "get_personal_pr_diff",
+              id: "sim-diff",
+              args: "{}",
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "sim-diff",
+              output: JSON.stringify({
+                kind: "personal_pr_panel",
+                automatic: true,
+                repository,
+                threadId,
+                number: pullRequest.number,
+                baseSha,
+                focus: { view: "diff", headSha },
+              }),
+            },
+          },
+          {
+            type: "text",
+            content:
+              "The selected time zone is passed to the formatter (format.ts:2).",
+          },
+        ]
+      )
+    }
     threads.set(threadId, pullRequest)
     return simulatorRawResponse({ threadId, actor, pullRequest })
   }

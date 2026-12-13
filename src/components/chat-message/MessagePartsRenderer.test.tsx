@@ -1765,6 +1765,49 @@ describe("MessagePartsRenderer activity grouping", () => {
       expect(screen.getAllByText(/original PR conversation/)).toHaveLength(1)
     }
   )
+  it("keeps an equivalent viewer mounted across the stream to history transition", () => {
+    const result = (id: string, defer = false): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "personal_pr_panel",
+          threadId: "different",
+          repository: "acme/demo",
+          number: 2,
+          baseSha: "a".repeat(40),
+          automatic: true,
+          defer,
+          focus: { view: "diff", headSha: "b".repeat(40) },
+          diff: { volatile: id },
+        }),
+      },
+    })
+    const [parts, setParts] = createSignal<ContentV2[]>([result("stream")])
+    const [stream, setStream] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="stable-pr"
+        genUIEnabled
+        compactAssistant
+        isMessageStreaming={stream()}
+      />
+    ))
+    const node = screen.getByText(/original PR conversation/)
+    setParts([{ type: "text", content: "Verdict" }, result("saved")])
+    setStream(false)
+    flush()
+    expect(screen.getByText(/original PR conversation/)).toBe(node)
+    setParts([result("later", true)])
+    setStream(true)
+    flush()
+    expect(screen.queryByText(/original PR conversation/)).toBeNull()
+    setStream(false)
+    flush()
+    expect(screen.getByText(/original PR conversation/)).toBeVisible()
+  })
   it("coalesces an explicit checks read and show call on one revision", () => {
     const parts: ContentV2[] = []
     for (const [id, name] of [

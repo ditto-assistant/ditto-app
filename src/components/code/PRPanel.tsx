@@ -458,10 +458,10 @@ export function PRPanel(props: {
               <T>Evidence ready</T>
             </span>
           </Show>
-          <Show when={diff()}>
+          <Show keyed when={diff()}>
             {(d) => (
               <>
-                <Show when={d().incomplete}>
+                <Show when={d.incomplete}>
                   <div class="pr-warning">
                     <T>
                       Partial diff. Check omitted files or lines before
@@ -471,8 +471,8 @@ export function PRPanel(props: {
                 </Show>
                 <div class="pr-caption">
                   {t(msg("Showing {{shown}} of {{total}} files"), {
-                    shown: d().files.length,
-                    total: d().totalFiles,
+                    shown: d.files.length,
+                    total: d.totalFiles,
                   })}{" "}
                   · <T>GitHub may omit lines</T>
                   <a
@@ -486,7 +486,7 @@ export function PRPanel(props: {
                 <Show
                   when={
                     target()?.path &&
-                    !d().files.some((f) => f.filename === target()?.path)
+                    !d.files.some((f) => f.filename === target()?.path)
                   }
                 >
                   <div class="pr-warning">
@@ -499,7 +499,7 @@ export function PRPanel(props: {
                     </button>
                   </div>
                 </Show>
-                <For each={d().files}>
+                <For each={d.files}>
                   {(file, i) => {
                     const selected = () => target()?.path === file.filename
                     const openFile = () =>
@@ -571,7 +571,7 @@ export function PRPanel(props: {
                     )
                   }}
                 </For>
-                <Show when={d().nextOffset}>
+                <Show when={d.nextOffset}>
                   {(next) => (
                     <button
                       type="button"
@@ -584,23 +584,21 @@ export function PRPanel(props: {
               </>
             )}
           </Show>
-          <Show when={snippet()}>
+          <Show keyed when={snippet()}>
             {(s) => (
               <>
                 <strong>
-                  {s().path} · {s().revision.slice(0, 7)}
+                  {s.path} · {s.revision.slice(0, 7)}
                 </strong>
                 <LineList
-                  lines={s()
-                    .content.split("\n")
-                    .map((text, i) => ({
-                      kind: "context",
-                      text,
-                      next: s().startLine + i,
-                    }))}
+                  lines={s.content.split("\n").map((text, i) => ({
+                    kind: "context",
+                    text,
+                    next: s.startLine + i,
+                  }))}
                   focus={target()?.line}
-                  url={blob(s().path, target()?.side === "base")}
-                  baseUrl={blob(s().path, true)}
+                  url={blob(s.path, target()?.side === "base")}
+                  baseUrl={blob(s.path, true)}
                 />
                 <Show
                   when={
@@ -619,7 +617,7 @@ export function PRPanel(props: {
                         activePersonalPRThreadId() !== props.source.threadId
                       )
                         return
-                      const file = s()
+                      const file = s
                       compose.setMessage(
                         t(
                           msg(
@@ -644,20 +642,20 @@ export function PRPanel(props: {
                     <T>Ask agent to recheck</T>
                   </button>
                 </Show>
-                <Show when={s().truncated}>
+                <Show when={s.truncated}>
                   <T>Excerpt shortened</T>
                 </Show>
               </>
             )}
           </Show>
-          <Show when={comments()}>
+          <Show keyed when={comments()}>
             {(c) => (
               <>
                 <Show
                   when={
-                    c().reviewsIncomplete ||
-                    c().reviewCommentsIncomplete ||
-                    c().issueCommentsIncomplete
+                    c.reviewsIncomplete ||
+                    c.reviewCommentsIncomplete ||
+                    c.issueCommentsIncomplete
                   }
                 >
                   <div class="pr-warning">
@@ -749,10 +747,10 @@ export function PRPanel(props: {
               </>
             )}
           </Show>
-          <Show when={checks()}>
+          <Show keyed when={checks()}>
             {(c) => (
               <>
-                <Show when={c().checkRunsIncomplete || c().statusesIncomplete}>
+                <Show when={c.checkRunsIncomplete || c.statusesIncomplete}>
                   <div class="pr-warning">
                     <T>Some checks may be missing.</T>
                   </div>
