@@ -163,7 +163,6 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
   for (const rule of SECRET_RULES) {
     rule.regex.lastIndex = 0
     text = text.replace(rule.regex, (match) => {
-      if (ALREADY_REDACTED_RE.test(match)) return match
       if (rule.category === "credential_assignment") {
         // Require a digit or symbol in the assigned value after the FIRST
         // assignment operator (treating multi-char operators like ":=" and "=>"
@@ -174,7 +173,19 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
         const rhs = sepMatch
           ? match.slice(sepMatch.index + sepMatch[0].length)
           : match
-        if (!/[0-9!#$%^&*+=/~]/.test(rhs)) return match
+        if (ALREADY_REDACTED_RE.test(match)) {
+          // Skip pure already-redacted values like `token=[REDACTED:GITHUB_TOKEN]`,
+          // but still redact if unredacted secret text surrounds an inner redaction
+          // (e.g. a quoted credential containing a redacted PEM block).
+          const remaining = rhs
+            .replace(/\[REDACTED:[A-Z0-9_]+\]/g, "")
+            .replace(/["'\s]/g, "")
+          if (remaining.length === 0) return match
+        } else if (!/[0-9!#$%^&*+=/~]/.test(rhs)) {
+          return match
+        }
+      } else if (ALREADY_REDACTED_RE.test(match)) {
+        return match
       }
       // Preserve a leading underscore separator when a boundary rule matched it.
       if (match.startsWith("_")) {
@@ -348,16 +359,38 @@ function findStraddlingSecretStart(
   return earliest
 }
 
+function hasUnclosedPrivateKeyPem(chunk: string): boolean {
+  const lastBeginIdx = chunk.lastIndexOf("-----BEGIN ")
+  if (lastBeginIdx < 0) return false
+  const headerEnd = chunk.indexOf("\n", lastBeginIdx)
+  const header = chunk.slice(
+    lastBeginIdx,
+    headerEnd === -1
+      ? Math.min(chunk.length, lastBeginIdx + 128)
+      : Math.min(headerEnd, lastBeginIdx + 128)
+  )
+  return (
+    PRIVATE_KEY_BEGIN_RE.test(header) &&
+    !PRIVATE_KEY_END_RE.test(chunk.slice(lastBeginIdx))
+  )
+}
+
 function findSafeWindowCut(
   input: string,
   pos: number,
   targetEnd: number
 ): number {
-  // 1. Prefer cutting right after a newline within MAX_LINE_SNAP_EXTENSION.
-  //    Non-PEM secrets never cross newlines, so newline cuts are always safe.
+  // 1. Prefer cutting right after a newline within MAX_LINE_SNAP_EXTENSION,
+  //    unless a PEM header starts inside the snap extension (stop before it so
+  //    the next window handles the PEM block cleanly).
   const nextNl = input.indexOf("\n", targetEnd)
   if (nextNl !== -1 && nextNl - targetEnd <= MAX_LINE_SNAP_EXTENSION) {
-    return nextNl + 1
+    const snappedEnd = nextNl + 1
+    const nextPem = input.indexOf("-----BEGIN ", targetEnd)
+    if (nextPem !== -1 && nextPem < snappedEnd) {
+      return targetEnd
+    }
+    return snappedEnd
   }
 
   // 2. For oversized single lines, start from a whitespace boundary within
@@ -479,7 +512,6 @@ export function scanAndRedactSecretsIncremental(
     }
 
     let end = Math.min(input.length, pos + effectiveWindow)
-    let entersPemContinuation = false
     let entersCredentialContinuation: '"' | "'" | "unquoted" | null = null
 
     if (end < input.length) {
@@ -517,25 +549,27 @@ export function scanAndRedactSecretsIncremental(
             afterEnd >= 0 && afterEnd - end <= MAX_PEM_WINDOW_EXTENSION
               ? afterEnd + 1
               : absEndMarkerEnd
-        } else {
-          // PEM end lies beyond MAX_PEM_WINDOW_EXTENSION (or is unclosed).
-          // Keep this window bounded; scanAndRedactSecrets redacts the header
-          // and first chunk of body, and continuation windows discard the rest.
-          entersPemContinuation = true
         }
+        // Otherwise keep `end` bounded; `hasUnclosedPrivateKeyPem(chunk)` below
+        // enables PEM continuation redaction for subsequent windows.
       } else {
         end = findSafeWindowCut(input, pos, end)
-        // Check if a single credential assignment starts right at `pos` and
-        // still runs past `end` (wider than one window).
-        const splitAtStart = findSplitCredentialAssignment(input, pos, end)
-        if (splitAtStart && splitAtStart.start === pos) {
+      }
+
+      // Guard BOTH branches so neither PEM extension nor newline/delimiter cuts
+      // can leave a credential assignment split across `end`.
+      const splitCred = findSplitCredentialAssignment(input, pos, end)
+      if (splitCred) {
+        if (splitCred.start > pos) {
+          end = splitCred.start
+        } else {
           const extLimit = Math.min(
             input.length,
             end + MAX_CREDENTIAL_EXTENSION
           )
           let extendedEnd = -1
-          if (splitAtStart.quote) {
-            const qIdx = input.indexOf(splitAtStart.quote, end)
+          if (splitCred.quote) {
+            const qIdx = input.indexOf(splitCred.quote, end)
             const nlIdx = input.indexOf("\n", end)
             if (
               qIdx !== -1 &&
@@ -557,7 +591,7 @@ export function scanAndRedactSecretsIncremental(
           if (extendedEnd !== -1) {
             end = extendedEnd
           } else {
-            entersCredentialContinuation = splitAtStart.quote ?? "unquoted"
+            entersCredentialContinuation = splitCred.quote ?? "unquoted"
           }
         }
       }
@@ -566,12 +600,16 @@ export function scanAndRedactSecretsIncremental(
     if (entersCredentialContinuation !== null) {
       // Single credential assignment exceeds window + extension: redact the
       // entire first window and discard continuation bytes in later windows.
-      onWindow?.(end - pos)
+      const rawChunk = input.slice(pos, end)
+      onWindow?.(rawChunk.length)
       parts.push("[REDACTED:CREDENTIAL_ASSIGNMENT]")
       counts.credential_assignment = (counts.credential_assignment ?? 0) + 1
       total++
       pos = end
       pendingCredentialClose = entersCredentialContinuation
+      if (hasUnclosedPrivateKeyPem(rawChunk)) {
+        inPrivateKeyPem = true
+      }
       continue
     }
 
@@ -585,7 +623,7 @@ export function scanAndRedactSecretsIncremental(
       counts[key] = (counts[key] ?? 0) + (cnt ?? 0)
     }
     pos = end
-    if (entersPemContinuation) {
+    if (pos < input.length && hasUnclosedPrivateKeyPem(chunk)) {
       inPrivateKeyPem = true
     }
   }

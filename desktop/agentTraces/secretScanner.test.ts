@@ -194,4 +194,26 @@ describe("scanAndRedactSecrets", () => {
     expect(unclosedRes.redactedText).toContain("prefix")
     expect(Math.max(...unclosedWindows)).toBeLessThanOrEqual(4096 + 64)
   })
+
+  it("never leaks PEM body when header starts inside newline snap extension or credential wraps a PEM block", () => {
+    // 1. Header starts just after window boundary (4096) but before the line's newline.
+    const snapBodyMarker = "SNAP_PEM_BODY_SECRET_112233"
+    const prefix = "a".repeat(4120)
+    const snappedPem = `${prefix} -----BEGIN RSA PRIVATE KEY-----\n${"QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\n".repeat(200)}${snapBodyMarker}\n-----END RSA PRIVATE KEY-----\nafter_snap`
+    const snapRes = scanAndRedactSecretsIncremental(snappedPem, 4096)
+    expect(snapRes.findingCount).toBeGreaterThanOrEqual(1)
+    expect(snapRes.redactedText).not.toContain(snapBodyMarker)
+    expect(snapRes.redactedText).not.toContain("QUFBQUFB")
+    expect(snapRes.redactedText).toContain("after_snap")
+
+    // 2. Quoted credential begins before a PEM block and its closing quote lies past the PEM END marker.
+    const credPrefix = "CRED_PREFIX_SECRET_9911"
+    const credSuffix = "CRED_SUFFIX_SECRET_8822"
+    const wrapped = `${"z ".repeat(2000)}password = "${credPrefix} -----BEGIN RSA PRIVATE KEY----- ${"QUFBQUFB".repeat(600)} -----END RSA PRIVATE KEY----- ${"tail ".repeat(900)}${credSuffix}" trailing_safe`
+    const wrappedRes = scanAndRedactSecretsIncremental(wrapped, 4096)
+    expect(wrappedRes.findingCount).toBeGreaterThanOrEqual(1)
+    expect(wrappedRes.redactedText).not.toContain(credPrefix)
+    expect(wrappedRes.redactedText).not.toContain(credSuffix)
+    expect(wrappedRes.redactedText).toContain("trailing_safe")
+  })
 })
