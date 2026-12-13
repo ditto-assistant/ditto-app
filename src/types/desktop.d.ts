@@ -1407,6 +1407,7 @@ export interface DittoDesktopLocalBrowserAPI {
   dockClose?(): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
   >
+  dockChatSize?(mini: boolean): Promise<{ ok: boolean }>
   dockSetRect?(
     rect: DesktopLocalBrowserDockRect
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>

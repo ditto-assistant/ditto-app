@@ -62,6 +62,28 @@ private func resolveDesktopAppURL() -> URL? {
 // child PID to the foreground without touching any other Chrome profile or
 // requesting Automation/Accessibility TCC permissions.
 let arguments = CommandLine.arguments
+// Emit only visibility changes, never another application's identity.
+// EOF on the parent pipe also covers an unexpected Desktop exit.
+if arguments.count == 4, arguments[1] == "--watch-chat" {
+  guard let owner = Int32(arguments[2]), let browser = Int32(arguments[3]),
+        owner == getppid(), browser > 1 else { exit(64) }
+  func updateChat() {
+    let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    print(pid == owner || pid == browser ? "show" : "hide")
+    fflush(stdout)
+  }
+  let center = NSWorkspace.shared.notificationCenter
+  let observer = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                    object: nil, queue: .main) { _ in updateChat() }
+  FileHandle.standardInput.readabilityHandler = { pipe in
+    if pipe.availableData.isEmpty { exit(0) }
+  }
+  updateChat()
+  RunLoop.main.run()
+  center.removeObserver(observer)
+  exit(0)
+}
+
 if arguments.count == 3, arguments[1] == "--activate-pid" {
   guard let pid = Int32(arguments[2]), pid > 1 else {
     exit(64)

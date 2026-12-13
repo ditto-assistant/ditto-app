@@ -73,6 +73,7 @@ function isSecureUrl(url: string): boolean {
 export default function DockedLocalBrowser(
   props: {
     expanded?: boolean
+    nativeChat?: boolean
     compactChat?: boolean
     onExpand?: (value: boolean) => void
   } = {}
@@ -525,11 +526,12 @@ export default function DockedLocalBrowser(
         style={{
           width: props.expanded ? "100%" : `${dockedBrowserWidth()}px`,
           "z-index": props.expanded ? 45 : undefined,
-          "padding-bottom": props.expanded
-            ? props.compactChat
-              ? "60px"
-              : "min(42dvh, 400px)"
-            : undefined,
+          "padding-bottom":
+            props.expanded && !props.nativeChat
+              ? props.compactChat
+                ? "60px"
+                : "min(42dvh, 400px)"
+              : undefined,
         }}
         aria-label={t(msg("Docked Ditto Browser"))}
         data-testid="docked-local-browser"
