@@ -103,6 +103,16 @@ check "no Virtual Machine Contributor grant" '! grep -q "Virtual Machine Contrib
 check "role is assigned at the VM scope" 'grep -q -- "role assignment create .*--scope /subscriptions/sub/resourceGroups/ditto-win-test/providers/Microsoft.Compute/virtualMachines/ditto-win11" "$WORK/calls"'
 check "successful create does not deallocate" '! grep -q "vm deallocate" "$WORK/calls"'
 check "Windows 11 uses the newest Pro image" 'grep -q -- "--image MicrosoftWindowsDesktop:windows-11:win11-25h2-pro:latest" "$WORK/calls"'
+check "embedded guest scripts round-trip exactly" 'python3 - "$WORK/rendered-bootstrap.ps1" "$GUEST" <<"PY"
+import base64, re, sys
+text = open(sys.argv[1]).read()
+names = {"IdleWatchScript": "idle-watch", "GuiRunnerScript": "gui-runner", "ScreenshotScript": "screenshot",
+         "SetAutologonScript": "set-autologon", "ConsoleHandoffScript": "console-handoff"}
+for var, name in names.items():
+    m = re.search(r"^\$" + var + r" = .*FromBase64String\(\x27([A-Za-z0-9+/=]+)\x27\)\)$", text, re.M)
+    assert m, var
+    assert base64.b64decode(m.group(1)) == open(f"{sys.argv[2]}/{name}.ps1", "rb").read(), name
+PY'
 check "rendered bootstrap carries exactly one key" '[[ "$(grep -c "^\$PublicKey = " "$WORK/rendered-bootstrap.ps1")" == 1 ]]'
 
 # --- create failure after the VM exists deallocates it --------------------
@@ -154,11 +164,29 @@ check "Keychain entry is deleted after the group" '[[ "$(line_of "group delete")
 
 # --- PowerShell syntax ----------------------------------------------------
 if command -v pwsh >/dev/null 2>&1; then
+  cat >"$WORK/parse.ps1" <<'PS'
+param([string]$Path)
+$errs = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$errs)
+if ($errs) { $errs | ForEach-Object { Write-Host "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
+PS
   for f in "$GUEST"/*.ps1 "$WORK/rendered-bootstrap.ps1"; do
-    if pwsh -NoProfile -Command '$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e); if ($e) { $e | ForEach-Object { Write-Host $_ }; exit 1 }' "$f"; then
+    if pwsh -NoProfile -File "$WORK/parse.ps1" "$f"; then
       ok "pwsh parses $(basename "$f")"
     else bad "pwsh parses $(basename "$f")"; fi
   done
+  # Evaluate the rendered variable header in PowerShell and compare to the sources.
+  # The first 8 lines are the variables winvm.sh prepends (3 scalars + 5 scripts).
+  { echo 'param([string]$Guest)'; head -8 "$WORK/rendered-bootstrap.ps1"; } >"$WORK/header.ps1"
+  cat >>"$WORK/header.ps1" <<'PS'
+$pairs = @{ IdleWatchScript = 'idle-watch'; GuiRunnerScript = 'gui-runner'; ScreenshotScript = 'screenshot'; SetAutologonScript = 'set-autologon'; ConsoleHandoffScript = 'console-handoff' }
+foreach ($k in $pairs.Keys) {
+  $want = [IO.File]::ReadAllText((Join-Path $Guest ($pairs[$k] + '.ps1')))
+  if ((Get-Variable -Name $k -ValueOnly) -ne $want) { Write-Host "mismatch: $k"; exit 1 }
+}
+if ($AdminUser -ne 'dittoqa' -or $IdleMinutes -ne 45 -or -not $PublicKey.StartsWith('ssh-ed25519 ')) { Write-Host 'bad scalars'; exit 1 }
+PS
+  if pwsh -NoProfile -File "$WORK/header.ps1" "$GUEST"; then ok "pwsh decodes embedded scripts byte-for-byte"; else bad "pwsh decodes embedded scripts byte-for-byte"; fi
 else
   echo "skip PowerShell parse checks (pwsh not installed)"
 fi

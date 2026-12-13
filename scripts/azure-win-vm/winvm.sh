@@ -361,7 +361,9 @@ render_bootstrap() {
     set-autologon) var=SetAutologonScript ;;
     console-handoff) var=ConsoleHandoffScript ;;
     esac
-    printf "\$%s = @'\n%s\n'@\n" "$var" "$(cat "$GUEST_DIR/$name.ps1")"
+    # Base64, not a here-string: guest scripts may contain their own '@ lines.
+    printf "\$%s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))\n" \
+      "$var" "$(base64 <"$GUEST_DIR/$name.ps1" | tr -d '\n')"
   done
   cat "$GUEST_DIR/bootstrap.ps1"
 }

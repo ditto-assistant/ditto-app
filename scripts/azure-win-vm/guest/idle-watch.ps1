@@ -6,11 +6,11 @@ $AgentDir = 'C:\ditto-agent'
 $stamp = "$AgentDir\last-active"
 $log = "$AgentDir\idle-watch.log"
 $idleMinutes = 0
-try { $idleMinutes = [int](Get-Content "$AgentDir\idle-minutes" -ErrorAction SilentlyContinue) } catch { }
+try { $idleMinutes = [int](Get-Content "$AgentDir\idle-minutes" -ErrorAction SilentlyContinue) } catch { $idleMinutes = 0 }
 if ($idleMinutes -le 0) { $idleMinutes = 45 }
 $now = (Get-Date).ToUniversalTime()
 
-function Write-Log($msg) { Add-Content -Path $log -Value "$($now.ToString('o')) $msg" }
+function Add-IdleLog($msg) { Add-Content -Path $log -Value "$($now.ToString('o')) $msg" }
 function Reset-Stamp { Set-Content -Path $stamp -Value $now.ToString('o') }
 
 $busy = $false
@@ -26,7 +26,7 @@ if ($conns) { $busy = $true }
 try {
   $until = Get-Content "$AgentDir\busy-until" -ErrorAction SilentlyContinue
   if ($until -and ([datetime]::Parse($until).ToUniversalTime() -gt $now)) { $busy = $true }
-} catch { }
+} catch { $until = $null }
 
 if ($busy -or -not (Test-Path $stamp)) {
   Reset-Stamp
@@ -48,7 +48,7 @@ if ($last -lt $boot) {
 }
 if (($now - $last).TotalMinutes -lt $idleMinutes) { exit 0 }
 
-Write-Log "idle for $([int]($now - $last).TotalMinutes)m; deallocating"
+Add-IdleLog "idle for $([int]($now - $last).TotalMinutes)m; deallocating"
 Remove-Item $stamp -Force
 try {
   $h = @{ Metadata = 'true' }
@@ -56,10 +56,10 @@ try {
   $tok = Invoke-RestMethod -Headers $h -Uri 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/'
   $uri = "https://management.azure.com/subscriptions/$($meta.subscriptionId)/resourceGroups/$($meta.resourceGroupName)/providers/Microsoft.Compute/virtualMachines/$($meta.name)/deallocate?api-version=2024-07-01"
   Invoke-RestMethod -Method Post -Uri $uri -Headers @{ Authorization = "Bearer $($tok.access_token)" } | Out-Null
-  Write-Log 'deallocate requested'
+  Add-IdleLog 'deallocate requested'
 } catch {
   # No managed-identity permission: shutting down Windows still leaves the VM
   # "Stopped" (compute billed) until someone runs `winvm.sh stop`.
-  Write-Log "deallocate failed ($($_.Exception.Message)); shutting down Windows instead"
+  Add-IdleLog "deallocate failed ($($_.Exception.Message)); shutting down Windows instead"
   Stop-Computer -Force
 }
