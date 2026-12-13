@@ -60,7 +60,7 @@ test("SiteSkillRegistry supports registering extensible Stage 2+ site packs", ()
     name: "LinkedIn",
     category: "social",
     hosts: ["linkedin.com", "www.linkedin.com"],
-    capabilities: ["compose_post", "schedule_post"],
+    capabilities: ["Compose_Post", "Schedule_Post"],
     sensitiveActions: ["publish_post"],
   });
 
@@ -68,4 +68,13 @@ test("SiteSkillRegistry supports registering extensible Stage 2+ site packs", ()
   assert.equal(matched.skill.id, "linkedin");
   const action = reg.classifyAction("https://www.linkedin.com/feed/", "compose_post");
   assert.equal(action.tier, SITE_SKILL_TIERS.TIER0_DETERMINISTIC);
+
+  // Conflicting host ownership across distinct skill IDs is rejected without mutating the registry.
+  assert.throws(() =>
+    reg.register({
+      id: "hijack-x",
+      hosts: ["x.com"],
+    }),
+  );
+  assert.equal(reg.matchUrl("https://x.com/home").skill.id, "x");
 });

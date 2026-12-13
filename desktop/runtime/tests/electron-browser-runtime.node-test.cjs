@@ -171,7 +171,11 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const fake = createFakeElectron();
+  const partitionDir = path.join(tmpDir, "userData", "Partitions", "ditto-browser");
+  fs.mkdirSync(partitionDir, { recursive: true });
+  fs.writeFileSync(path.join(partitionDir, "Cookies"), "dummy");
   const runtime = new ElectronBrowserRuntime({
+    userDataDir: path.join(tmpDir, "userData"),
     profileDir: path.join(tmpDir, "profile"),
     downloadsDir: path.join(tmpDir, "downloads"),
     electronModules: fake.electron,
@@ -269,31 +273,62 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
     windowState: "normal",
   });
 
-  // Download interception saves safely inside downloadsDir and tracks recent downloads.
-  let savedPath = "";
-  const dlItem = new EventEmitter();
-  dlItem.getFilename = () => "../../evil/photo.png";
-  dlItem.getURL = () => "https://example.com/photo.png";
-  dlItem.setSavePath = (p) => {
-    savedPath = p;
+  // Download interception reserves collision-free paths for concurrent same-name downloads.
+  let savedPath1 = "";
+  let savedPath2 = "";
+  const dlItem1 = new EventEmitter();
+  dlItem1.getFilename = () => "../../evil/photo.png";
+  dlItem1.getURL = () => "https://example.com/photo.png";
+  dlItem1.setSavePath = (p) => {
+    savedPath1 = p;
   };
-  fake.fakeSession.emit("will-download", {}, dlItem);
-  assert.equal(savedPath, path.join(tmpDir, "downloads", "photo.png"));
-  dlItem.emit("done", {}, "completed");
-  assert.equal(runtime.getRecentDownloads().length, 1);
-  assert.equal(runtime.getRecentDownloads()[0].filename, "photo.png");
+  const dlItem2 = new EventEmitter();
+  dlItem2.getFilename = () => "photo.png";
+  dlItem2.getURL = () => "https://example.com/photo-2.png";
+  dlItem2.setSavePath = (p) => {
+    savedPath2 = p;
+  };
+  fake.fakeSession.emit("will-download", {}, dlItem1);
+  fake.fakeSession.emit("will-download", {}, dlItem2);
+  assert.equal(savedPath1, path.join(tmpDir, "downloads", "photo.png"));
+  assert.equal(savedPath2, path.join(tmpDir, "downloads", "photo (1).png"));
+  dlItem1.emit("done", {}, "completed");
+  dlItem2.emit("done", {}, "completed");
+  assert.equal(runtime.getRecentDownloads().length, 2);
 
-  // stopAutomation detaches debugger without destroying the user's window.
+  // Stale sessionId and stale targetId must be rejected, never routed to another live tab.
+  const tab2 = await runtime.sendCdp("Target.createTarget", { url: "https://example.org/" });
+  const { sessionId: tab2Session } = await runtime.sendCdp("Target.attachToTarget", { targetId: tab2.targetId });
+  await runtime.sendCdp("Target.closeTarget", { targetId: tab2.targetId });
+  await assert.rejects(() =>
+    runtime.sendCdp("Runtime.evaluate", { expression: "1+1" }, { sessionId: tab2Session }),
+  );
+  await assert.rejects(() =>
+    runtime.sendCdp("Target.getTargetInfo", { targetId: tab2.targetId }),
+  );
+  const closeStale = await runtime.sendCdp("Target.closeTarget", { targetId: tab2.targetId });
+  assert.equal(closeStale.success, false);
+  assert.equal(fake.createdWindows[0].isDestroyed(), false);
+
+  // stopAutomation detaches debugger without destroying the user's window, and re-launch does not duplicate CDP listeners.
   await runtime.stopAutomation("user_pause");
   assert.equal(runtime.isRunning(), false);
   assert.equal(fake.createdWindows[0].isDestroyed(), false);
   assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), false);
 
-  // wipeProfile closes windows, clears Electron session storage/cache, and removes profileDir.
+  await runtime.launch();
+  const reattachEvents = [];
+  const unsubReattach = runtime.onCdpEvent("Page.loadEventFired", (p) => reattachEvents.push(p));
+  fake.createdWindows[0].webContents.debugger.emit("message", {}, "Page.loadEventFired", { ts: 1 });
+  unsubReattach();
+  assert.equal(reattachEvents.length, 1);
+
+  // wipeProfile closes windows, clears Electron session storage/cache, and removes both profileDir and partition storage.
   const wiped = await runtime.wipeProfile();
   assert.equal(wiped.wiped, true);
   assert.equal(fake.createdWindows[0].isDestroyed(), true);
   assert.equal(fake.getState().storageCleared, true);
   assert.equal(fake.getState().cacheCleared, true);
   assert.equal(fs.existsSync(path.join(tmpDir, "profile")), false);
+  assert.equal(fs.existsSync(partitionDir), false);
 });

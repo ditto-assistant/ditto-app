@@ -111,7 +111,9 @@ function validateSkillDefinition(skill) {
         ? skill.preferredTransport.trim()
         : "supervised_browser",
     supportsAutonomousLocalWrite: Boolean(skill.supportsAutonomousLocalWrite),
-    capabilities: Array.isArray(skill.capabilities) ? skill.capabilities.map(String) : [],
+    capabilities: Array.isArray(skill.capabilities)
+      ? skill.capabilities.map((c) => String(c).trim().toLowerCase()).filter(Boolean)
+      : [],
     forbiddenPathPrefixes: Array.isArray(skill.forbiddenPathPrefixes)
       ? skill.forbiddenPathPrefixes.map((p) => String(p).toLowerCase())
       : [],
@@ -138,6 +140,19 @@ class SiteSkillRegistry {
 
   register(rawSkill) {
     const skill = validateSkillDefinition(rawSkill);
+    const uniqueHosts = [];
+    const seen = new Set();
+    for (const h of skill.hosts) {
+      const owner = this.hostIndex.get(h);
+      if (owner && owner !== skill.id) {
+        throw new Error(`Host "${h}" is already registered to site skill "${owner}".`);
+      }
+      if (!seen.has(h)) {
+        seen.add(h);
+        uniqueHosts.push(h);
+      }
+    }
+    skill.hosts = uniqueHosts;
     const existing = this.skillsById.get(skill.id);
     if (existing) {
       for (const h of existing.hosts) {

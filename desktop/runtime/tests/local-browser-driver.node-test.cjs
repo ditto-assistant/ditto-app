@@ -1722,18 +1722,34 @@ test("LocalBrowserDriver Stage 1 upgrades: AX diffs, file chooser upload, 0-999 
   assert.equal(normClick.isError, false);
   assert.deepEqual(clickedCoords[0], { x: 500, y: 200 });
 
-  // 5. File chooser interception upload attaches local files without opening OS dialog and restores intercept=false.
-  const uploadRes = await driver.call("computer_browser_upload", {
+  // 5. File chooser interception upload fails closed without explicit file-scoped consent,
+  // and attaches approved files (including symlinks to regular files) without OS picker.
+  const unapprovedUpload = await driver.call("computer_browser_upload", {
     role: "button",
     name: "Add photos or video",
     files: [sampleFile],
   });
+  assert.equal(unapprovedUpload.isError, true);
+  assert.equal(unapprovedUpload.structuredContent.code, "upload_approval_required");
+  assert.equal(uploadedPayloads.length, 0);
+
+  const symlinkFile = path.join(tmpDir, "post-link.png");
+  fs.symlinkSync(sampleFile, symlinkFile);
+  const uploadRes = await driver.call(
+    "computer_browser_upload",
+    {
+      role: "button",
+      name: "Add photos or video",
+      files: [symlinkFile],
+    },
+    { approvedUploadFiles: [sampleFile] },
+  );
   assert.equal(uploadRes.isError, false);
   assert.equal(uploadRes.structuredContent.uploaded, true);
   assert.equal(uploadRes.structuredContent.fileCount, 1);
   assert.equal(uploadedPayloads.length, 1);
   assert.equal(uploadedPayloads[0].backendNodeId, 777);
-  assert.deepEqual(uploadedPayloads[0].files, [sampleFile]);
+  assert.deepEqual(uploadedPayloads[0].files, [fs.realpathSync(sampleFile)]);
   assert.deepEqual(interceptCalls, [true, false]);
 
   // 6. Tab ownership states track agent_ephemeral tabs and explicit deliverable marking.

@@ -456,6 +456,7 @@ class LocalBrowserDriver {
     autoLaunch = true,
     onActivity = null,
     onBrowsingIssue = null,
+    onApproveUpload = null,
     siteSkills = null,
     logError = () => {},
   } = {}) {
@@ -467,6 +468,7 @@ class LocalBrowserDriver {
     this.autoLaunch = autoLaunch;
     this.onActivity = typeof onActivity === "function" ? onActivity : null;
     this.onBrowsingIssue = typeof onBrowsingIssue === "function" ? onBrowsingIssue : null;
+    this.onApproveUpload = typeof onApproveUpload === "function" ? onApproveUpload : null;
     this.siteSkills = siteSkills || new SiteSkillRegistry();
     this.logError = typeof logError === "function" ? logError : () => {};
 
@@ -1068,6 +1070,7 @@ class LocalBrowserDriver {
       }
 
       let targetedIframe = null;
+      let effectiveProbeArgs = args;
       try {
         const refArg = typeof args.ref === "string" ? args.ref.trim() : "";
         const selectorArg = typeof args.selector === "string" ? args.selector.trim() : "";
@@ -1081,8 +1084,20 @@ class LocalBrowserDriver {
           args.y !== null &&
           Number.isFinite(rawX) &&
           Number.isFinite(rawY);
-        const pointX = hasPointArg ? Math.round(rawX) : "null";
-        const pointY = hasPointArg ? Math.round(rawY) : "null";
+        let scaledX = hasPointArg ? Math.round(rawX) : null;
+        let scaledY = hasPointArg ? Math.round(rawY) : null;
+        const coordSpace =
+          typeof args.coord_space === "string" ? args.coord_space.trim().toLowerCase() : "";
+        if (hasPointArg && coordSpace === "normalized_1000") {
+          const vp = await this._getViewportDimensions(sessionId);
+          const clampedX = Math.max(0, Math.min(999, rawX));
+          const clampedY = Math.max(0, Math.min(999, rawY));
+          scaledX = Math.round((clampedX / 1000) * vp.width);
+          scaledY = Math.round((clampedY / 1000) * vp.height);
+          effectiveProbeArgs = { ...args, x: scaledX, y: scaledY };
+        }
+        const pointX = hasPointArg ? scaledX : "null";
+        const pointY = hasPointArg ? scaledY : "null";
         const probed = await this._evalInIsolatedWorld(
           sessionId,
           `(() => {
@@ -1185,7 +1200,7 @@ class LocalBrowserDriver {
         try {
           const iframeProbe = await this._probeChildFrames(sessionId, childFrames, {
             targetedIframe,
-            args,
+            args: effectiveProbeArgs,
           });
           if (iframeProbe.sensitivePageKind) {
             sensitivePageKind = pickHigherSensitiveKind(
@@ -1545,10 +1560,10 @@ class LocalBrowserDriver {
           result = await this._handleWait(args, inspectedTargetId);
           break;
         case "upload_files":
-          result = await this._handleUploadFiles(args, inspectedTargetId, realOrigin);
+          result = await this._handleUploadFiles(args, inspectedTargetId, realOrigin, callContext);
           break;
         case "select_option":
-          result = await this._handleSelectOption(args, inspectedTargetId);
+          result = await this._handleSelectOption(args, inspectedTargetId, realOrigin);
           break;
         case "report_issue": {
           const recorded = this.recordBrowsingIssue({
@@ -2495,7 +2510,7 @@ class LocalBrowserDriver {
     return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
   }
 
-  async _handleUploadFiles(args, targetId = "", authorizedOrigin = "") {
+  async _handleUploadFiles(args, targetId = "", authorizedOrigin = "", callContext = null) {
     const rawPaths = Array.isArray(args.files)
       ? args.files
       : typeof args.file === "string" && args.file.trim()
@@ -2515,20 +2530,63 @@ class LocalBrowserDriver {
       const absPath = path.resolve(rawPath.trim());
       let stat;
       try {
-        stat = fs.lstatSync(absPath);
+        stat = fs.statSync(absPath);
       } catch {
         throw new Error(`Upload file does not exist: ${path.basename(absPath)}`);
       }
       if (!stat.isFile()) {
         throw new Error(`Upload path is not a regular file: ${path.basename(absPath)}`);
       }
-      resolvedFiles.push(absPath);
+      resolvedFiles.push(fs.realpathSync(absPath));
     }
 
     const target = await this._resolveTargetById(
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
+    const cdpPreInfo = await this._readCdpTargetInfo(target);
+    const currentOrigin = cdpPreInfo.origin || "";
+    if (authorizedOrigin && currentOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
+      return makeLocalRefusal(
+        "origin_changed",
+        `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${currentOrigin || "unknown"} before upload.`,
+      );
+    }
+
+    // Enforce explicit file-scoped consent before attaching any local file to a web page.
+    let approved = false;
+    const contextApproved = Array.isArray(callContext?.approvedUploadFiles)
+      ? new Set(
+          callContext.approvedUploadFiles
+            .filter((p) => typeof p === "string" && p.trim())
+            .map((p) => {
+              try {
+                return fs.realpathSync(path.resolve(p.trim()));
+              } catch {
+                return path.resolve(p.trim());
+              }
+            }),
+        )
+      : null;
+    if (contextApproved && resolvedFiles.every((f) => contextApproved.has(f))) {
+      approved = true;
+    } else if (this.onApproveUpload) {
+      approved = Boolean(
+        await this.onApproveUpload({
+          files: resolvedFiles,
+          filenames: resolvedFiles.map((f) => path.basename(f)),
+          origin: currentOrigin || authorizedOrigin,
+          url: redactTabUrl(cdpPreInfo.url || ""),
+        }),
+      );
+    }
+    if (!approved) {
+      return makeLocalRefusal(
+        "upload_approval_required",
+        "Refused locally: explicit file-scoped user approval is required before uploading local files to a web page.",
+      );
+    }
+
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
 
@@ -2597,7 +2655,7 @@ class LocalBrowserDriver {
     }
   }
 
-  async _handleSelectOption(args, targetId = "") {
+  async _handleSelectOption(args, targetId = "", authorizedOrigin = "") {
     const valueArg = typeof args.value === "string" ? args.value : "";
     const optionLabelArg = typeof args.option_label === "string" ? args.option_label : "";
     if (!valueArg && !optionLabelArg) {
@@ -2607,10 +2665,26 @@ class LocalBrowserDriver {
       targetId,
       Number.isInteger(args.tab_index) ? args.tab_index : null,
     );
+    const preInfo = await this._readCdpTargetInfo(target);
+    if (authorizedOrigin && preInfo.origin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
+      return makeLocalRefusal(
+        "origin_changed",
+        `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${preInfo.origin || "unknown"} before select_option.`,
+      );
+    }
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
     const point = await this._locateElementPoint(sessionId, args);
+    this._throwIfHumanControlActive();
     await this._dispatchMouseClick(sessionId, point.x, point.y);
+    const midInfo = await this._readCdpTargetInfo(target);
+    if (authorizedOrigin && midInfo.origin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
+      return makeLocalRefusal(
+        "origin_changed",
+        `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${midInfo.origin || "unknown"} during select_option.`,
+      );
+    }
+    this._throwIfHumanControlActive();
     const selected = await this._evalInTarget(
       sessionId,
       `(() => {
@@ -2632,8 +2706,20 @@ class LocalBrowserDriver {
     if (!selected?.ok) {
       throw new Error(selected?.reason || "Failed to select option.");
     }
+    const postInfo = await this._readCdpTargetInfo(target);
+    const landedOrigin = postInfo.origin;
+    const sameOrigin =
+      !authorizedOrigin ||
+      (landedOrigin && landedOrigin.toLowerCase() === authorizedOrigin.toLowerCase());
     return makeMcpResult(
-      { ok: true, selectedValue: selected.value, selectedLabel: selected.label },
+      {
+        ok: true,
+        selectedValue: selected.value,
+        selectedLabel: selected.label,
+        url: redactTabUrl(postInfo.url || ""),
+        origin: landedOrigin,
+        ...(sameOrigin ? {} : { navigatedCrossOrigin: true }),
+      },
       `Selected option "${selected.label || selected.value}".`,
     );
   }
@@ -2642,26 +2728,34 @@ class LocalBrowserDriver {
     const waitMs = Math.max(100, Math.min(15_000, Number(args.wait_ms) || 1000));
     const hasLocator = Boolean(args.ref || args.selector || args.role || args.name || args.label || args.target);
     if (hasLocator && targetId) {
+      this._throwIfHumanControlActive();
       const target = await this._resolveTargetById(targetId, Number.isInteger(args.tab_index) ? args.tab_index : null);
       const sessionId = await this._ensureSession(target.targetId);
       const deadline = Date.now() + waitMs;
       while (Date.now() < deadline) {
+        this._throwIfHumanControlActive();
+        let pt = null;
         try {
-          const pt = await this._locateElementPoint(sessionId, args);
-          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
-            return makeMcpResult(
-              { ok: true, found: true, x: pt.x, y: pt.y },
-              "Target element became visible.",
-            );
+          pt = await this._locateElementPoint(sessionId, args);
+        } catch (err) {
+          if (err && typeof err === "object" && err.code === "human_control_active") {
+            throw err;
           }
-        } catch {
-          // Keep polling until deadline.
+        }
+        this._throwIfHumanControlActive();
+        if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+          return makeMcpResult(
+            { ok: true, found: true, x: pt.x, y: pt.y },
+            "Target element became visible.",
+          );
         }
         await new Promise((r) => setTimeout(r, 150));
       }
+      this._throwIfHumanControlActive();
       throw new Error(`Timed out waiting ${waitMs}ms for target element.`);
     }
     await new Promise((r) => setTimeout(r, waitMs));
+    this._throwIfHumanControlActive();
     return makeMcpResult({ ok: true, waited_ms: waitMs }, `Waited ${waitMs}ms.`);
   }
 

@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -214,8 +215,28 @@ class ElectronBrowserRuntime {
     this.activeTargetId = "";
     this.sessionRef = null;
     this.downloadHandlerBound = false;
+    this.inFlightDownloadPaths = new Set();
     this.recentDownloads = [];
     this.cleanUserAgent = "";
+  }
+
+  _reserveDownloadPath(rawFilename) {
+    const safeName = sanitizeDownloadFilename(rawFilename);
+    const parsed = path.parse(safeName);
+    const baseName = parsed.name || "download";
+    const ext = parsed.ext || "";
+    for (let idx = 0; idx < 10_000; idx++) {
+      const candidateName = idx === 0 ? safeName : `${baseName} (${idx})${ext}`;
+      const candidatePath = path.join(this.downloadsDir, candidateName);
+      if (!this.inFlightDownloadPaths.has(candidatePath) && !fs.existsSync(candidatePath)) {
+        this.inFlightDownloadPaths.add(candidatePath);
+        return { filename: candidateName, destPath: candidatePath };
+      }
+    }
+    const fallbackName = `${baseName}-${Date.now()}${ext}`;
+    const fallbackPath = path.join(this.downloadsDir, fallbackName);
+    this.inFlightDownloadPaths.add(fallbackPath);
+    return { filename: fallbackName, destPath: fallbackPath };
   }
 
   getProfileDir() {
@@ -411,13 +432,13 @@ class ElectronBrowserRuntime {
           return;
         }
         const rawFilename = typeof item.getFilename === "function" ? item.getFilename() : "download";
-        const safeName = sanitizeDownloadFilename(rawFilename);
-        const destPath = path.join(this.downloadsDir, safeName);
+        const { filename: safeName, destPath } = this._reserveDownloadPath(rawFilename);
         if (typeof item.setSavePath === "function") {
           item.setSavePath(destPath);
         }
         if (typeof item.once === "function") {
           item.once("done", (_doneEvent, state) => {
+            this.inFlightDownloadPaths.delete(destPath);
             this.recentDownloads.unshift({
               filename: safeName,
               savePath: destPath,
@@ -429,6 +450,8 @@ class ElectronBrowserRuntime {
               this.recentDownloads.length = MAX_RECENT_DOWNLOADS;
             }
           });
+        } else {
+          this.inFlightDownloadPaths.delete(destPath);
         }
       });
     }
@@ -436,7 +459,10 @@ class ElectronBrowserRuntime {
     return sess;
   }
 
-  async _createTargetWindow(initialUrl = "about:blank", { windowBounds = null, show = this.showWindow } = {}) {
+  async _createTargetWindow(
+    initialUrl = "about:blank",
+    { windowBounds = null, show = this.showWindow, expectedGen = null } = {},
+  ) {
     const safeUrl = validateAppModeUrl(initialUrl || "about:blank");
     const electron = resolveElectronModules(this._electronModules);
     if (!this.sessionRef) {
@@ -507,16 +533,44 @@ class ElectronBrowserRuntime {
     if (typeof win.loadURL === "function") {
       await win.loadURL(safeUrl);
     }
+    // Cancellation guard: if stopAutomation() or close() bumped generation while
+    // loadURL() was awaiting, never attach the debugger afterwards.
+    if (expectedGen !== null && expectedGen !== this.generation) {
+      if (!this.automationPaused) {
+        this._removeTargetEntry(targetId);
+        if (typeof win.isDestroyed === "function" ? !win.isDestroyed() : true) {
+          win.destroy?.();
+        }
+      }
+      throw new Error("Browser launch cancelled.");
+    }
     await this._ensureDebuggerAttached(entry);
     return entry;
   }
 
+  _clearDebuggerListeners(entry) {
+    const dbg = entry?.webContents?.debugger;
+    if (!dbg) return;
+    if (entry.messageHandler) {
+      dbg.removeListener?.("message", entry.messageHandler);
+      entry.messageHandler = null;
+    }
+    if (entry.detachHandler) {
+      dbg.removeListener?.("detach", entry.detachHandler);
+      entry.detachHandler = null;
+    }
+  }
+
   async _ensureDebuggerAttached(entry) {
-    if (!entry || !entry.webContents || entry.debuggerAttached) return;
+    if (!entry || !entry.webContents) return;
     const dbg = entry.webContents.debugger;
     if (!dbg) {
       throw new Error("Electron WebContents does not expose debugger API.");
     }
+    if (entry.debuggerAttached && dbg.isAttached?.() && entry.messageHandler) {
+      return;
+    }
+    this._clearDebuggerListeners(entry);
     if (!dbg.isAttached?.()) {
       dbg.attach(CDP_PROTOCOL_VERSION);
     }
@@ -537,6 +591,7 @@ class ElectronBrowserRuntime {
     };
     entry.detachHandler = () => {
       entry.debuggerAttached = false;
+      this._clearDebuggerListeners(entry);
     };
     dbg.on?.("message", entry.messageHandler);
     dbg.on?.("detach", entry.detachHandler);
@@ -551,12 +606,7 @@ class ElectronBrowserRuntime {
     if (!entry) return;
     if (entry.webContents?.debugger) {
       try {
-        if (entry.messageHandler) {
-          entry.webContents.debugger.removeListener?.("message", entry.messageHandler);
-        }
-        if (entry.detachHandler) {
-          entry.webContents.debugger.removeListener?.("detach", entry.detachHandler);
-        }
+        this._clearDebuggerListeners(entry);
         if (entry.webContents.debugger.isAttached?.()) {
           entry.webContents.debugger.detach();
         }
@@ -633,9 +683,13 @@ class ElectronBrowserRuntime {
         await this._createTargetWindow(initialUrl, {
           windowBounds: options.windowBounds || null,
           show: options.headless ? false : this.showWindow,
+          expectedGen: gen,
         });
       } else {
         for (const entry of this.targets.values()) {
+          if (gen !== this.generation) {
+            throw new Error("Browser launch cancelled.");
+          }
           await this._ensureDebuggerAttached(entry);
         }
       }
@@ -683,13 +737,15 @@ class ElectronBrowserRuntime {
   }
 
   _resolveEntry({ targetId = "", sessionId = "" } = {}) {
-    if (sessionId && this.sessions.has(sessionId)) {
-      const mapped = this.sessions.get(sessionId);
-      const bySession = this.targets.get(mapped);
-      if (bySession) return bySession;
+    const cleanSessionId = typeof sessionId === "string" ? sessionId.trim() : "";
+    if (cleanSessionId) {
+      const mapped = this.sessions.get(cleanSessionId);
+      if (!mapped) return null;
+      return this.targets.get(mapped) || null;
     }
-    if (targetId && this.targets.has(targetId)) {
-      return this.targets.get(targetId);
+    const cleanTargetId = typeof targetId === "string" ? targetId.trim() : "";
+    if (cleanTargetId) {
+      return this.targets.get(cleanTargetId) || null;
     }
     if (this.activeTargetId && this.targets.has(this.activeTargetId)) {
       return this.targets.get(this.activeTargetId);
@@ -931,6 +987,7 @@ class ElectronBrowserRuntime {
     }
     // Detach debugger cleanly from all tabs while keeping windows open for the user.
     for (const entry of this.targets.values()) {
+      this._clearDebuggerListeners(entry);
       if (entry.debuggerAttached && entry.webContents?.debugger?.isAttached?.()) {
         try {
           entry.webContents.debugger.detach();
@@ -970,21 +1027,14 @@ class ElectronBrowserRuntime {
     return this.status();
   }
 
-  async wipeProfile() {
-    await this.close("profile_wipe");
-    if (this.sessionRef && typeof this.sessionRef.clearStorageData === "function") {
-      await this.sessionRef.clearStorageData().catch(() => {});
-    }
-    if (this.sessionRef && typeof this.sessionRef.clearCache === "function") {
-      await this.sessionRef.clearCache().catch(() => {});
-    }
-    this.recentDownloads = [];
-    const resolved = path.resolve(this.profileDir);
+  async _safeRemoveDir(dirPath) {
+    if (!dirPath) return;
+    const resolved = path.resolve(dirPath);
     let stat;
     try {
       stat = await fsp.lstat(resolved);
     } catch (err) {
-      if (err?.code === "ENOENT") return { wiped: true, profileDir: resolved };
+      if (err?.code === "ENOENT") return;
       throw err;
     }
     if (stat.isSymbolicLink()) {
@@ -996,7 +1046,41 @@ class ElectronBrowserRuntime {
       maxRetries: 5,
       retryDelay: 150,
     });
-    return { wiped: true, profileDir: resolved };
+  }
+
+  _resolvePartitionStoragePath() {
+    if (this.sessionRef && typeof this.sessionRef.getStoragePath === "function") {
+      const storagePath = this.sessionRef.getStoragePath();
+      if (typeof storagePath === "string" && storagePath.trim()) {
+        return path.resolve(storagePath.trim());
+      }
+    }
+    if (this.userDataDir && this.partition.startsWith("persist:")) {
+      const partitionName = this.partition.slice("persist:".length).trim();
+      if (partitionName && !partitionName.includes("/") && !partitionName.includes("\\") && partitionName !== "..") {
+        return path.resolve(this.userDataDir, "Partitions", partitionName);
+      }
+    }
+    return "";
+  }
+
+  async wipeProfile() {
+    await this.close("profile_wipe");
+    if (this.sessionRef && typeof this.sessionRef.clearStorageData === "function") {
+      await this.sessionRef.clearStorageData().catch(() => {});
+    }
+    if (this.sessionRef && typeof this.sessionRef.clearCache === "function") {
+      await this.sessionRef.clearCache().catch(() => {});
+    }
+    this.recentDownloads = [];
+    this.inFlightDownloadPaths.clear();
+    const resolved = path.resolve(this.profileDir);
+    await this._safeRemoveDir(resolved);
+    const partitionDir = this._resolvePartitionStoragePath();
+    if (partitionDir && partitionDir !== resolved) {
+      await this._safeRemoveDir(partitionDir);
+    }
+    return { wiped: true, profileDir: resolved, ...(partitionDir ? { partitionDir } : {}) };
   }
 }
 
