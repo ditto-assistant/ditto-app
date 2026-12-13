@@ -1924,10 +1924,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
     if (panels.length) {
       const seen = new Set<string>()
-      const unique = panels.filter((item) => {
+      // A background status read must never displace an explicitly
+      // requested file, hunk or discussion. Keep error/recovery controls.
+      const cards = panels.map((item) =>
+        item.type === "part" ? prCardOf(item.part) : undefined
+      )
+      const explicit = cards.some(
+        (card) => card?.kind === "personal_pr_panel" && !card.automatic
+      )
+      const fallback =
+        cards.find(
+          (card) =>
+            card?.kind === "personal_pr_panel" && card.focus.view === "diff"
+        ) ?? cards.find((card) => card?.kind === "personal_pr_panel")
+      const unique = panels.filter((item, index) => {
         if (item.type !== "part") return true
-        const card = prCardOf(item.part)
+        const card = cards[index]
         if (!card || card.kind !== "personal_pr_panel") return true
+        if (card.automatic && (explicit || card !== fallback)) return false
         const key = JSON.stringify(card)
         if (seen.has(key)) return false
         seen.add(key)

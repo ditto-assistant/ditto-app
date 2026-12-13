@@ -1719,6 +1719,52 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
+  it.each([true, false])(
+    "shows one primary viewer when background CI and diff arrive, explicit=%s",
+    (explicit) => {
+      const parts: ContentV2[] = []
+      for (const [id, view] of [
+        "checks",
+        "diff",
+        ...(explicit ? ["comments"] : []),
+      ].entries()) {
+        const name =
+          view === "comments" ? "show_personal_pr" : "get_personal_pr_" + view
+        parts.push(
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { name, id: String(id), args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: String(id),
+              output: JSON.stringify({
+                kind: "personal_pr_panel",
+                threadId: "different",
+                repository: "acme/demo",
+                number: 2,
+                baseSha: "a".repeat(40),
+                automatic: view !== "comments",
+                focus: { view, headSha: "b".repeat(40) },
+              }),
+            },
+          }
+        )
+      }
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="background"
+          genUIEnabled
+          compactAssistant
+        />
+      ))
+      expect(screen.getAllByText(/original PR conversation/)).toHaveLength(1)
+    }
+  )
   it("promotes PR panels above collapsed tool activity and checks the thread", () => {
     const parts: ContentV2[] = [
       {

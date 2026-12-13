@@ -2235,3 +2235,12 @@
     max-width: 100%;
   }
 }
+
+/* Keep the task draft mounted but out of layout and keyboard navigation. */
+body:has(.code-start .personal-prs[data-focused])
+  .mobile-command-region:has(.composer-shell-root) {
+  display: none;
+}
+.personal-prs-filter-input::-webkit-search-cancel-button {
+  display: none;
+}

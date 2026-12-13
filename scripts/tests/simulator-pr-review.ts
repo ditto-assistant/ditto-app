@@ -22,6 +22,8 @@ try {
       new URL("/code?simGitHub=ready&simRouting=url", origin).href
     )
     await rows.first().waitFor()
+    await button("Expand inbox").click()
+    await page.locator(".composer-shell-root").waitFor({ state: "hidden" })
     await button("Hide bots").click()
     await rows.first().click()
     await button("Files").click()
@@ -60,6 +62,8 @@ try {
       times.push(Math.round(performance.now() - start))
       assert.equal(await button("Show bots").count(), 1)
     }
+    await button("Show tasks").click()
+    await page.locator(".composer-shell-root").waitFor({ state: "visible" })
     const sorted = times.toSorted((a, b) => a - b)
     console.log(
       JSON.stringify({ width, times, medianMs: (sorted[4]! + sorted[5]!) / 2 })

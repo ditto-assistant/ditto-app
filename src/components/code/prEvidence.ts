@@ -49,7 +49,22 @@ export function descriptionText(text: string) {
 
 // Reduce formatting noise without rendering third-party HTML or images.
 export function reviewText(text: string) {
+  // Provider summaries often contain partial HTML tables. Work on text
+  // only: even an inert document parser can initiate asset downloads.
   return text
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+    .replace(/<img\b[^>]*\balt=["']([^"'<>]*)["'][^>]*>/gi, "$1")
+    .replace(/<\/(?:td|th)>\s*<(?:td|th)\b[^>]*>/gi, " · ")
+    .replace(/<\/?(?:tr|summary|details|p|li|h[1-6])\b[^>]*>/gi, "\n")
+    .replace(/<br\b[^>]*>/gi, " ")
+    .replace(
+      /<\/?(?:table|thead|tbody|tfoot|th|td|a|sub|sup|span|img|strong|em|b|i|code|pre|div|ul|ol|picture|source|svg|path)\b[^>]*>/gi,
+      ""
+    )
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\n\s*\n/g, "\n")
     .replace(/^#{1,6}[ \t]+/gm, "")
     .replace(/\*\*([^*\n]+)\*\*/g, "$1")
     .replace(/`([^`\n]+)`/g, "$1")

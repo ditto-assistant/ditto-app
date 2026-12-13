@@ -653,7 +653,11 @@ export function PersonalPullRequests(): JSX.Element {
     <section
       ref={inbox}
       class="personal-prs"
-      data-focused={focused() ? "true" : undefined}
+      data-focused={
+        focused() && graph().status === "main" && connection()
+          ? "true"
+          : undefined
+      }
       aria-labelledby="personal-prs-title"
     >
       <div class="personal-prs-heading">
@@ -797,6 +801,43 @@ export function PersonalPullRequests(): JSX.Element {
               </T>
             </p>
           </Show>
+          {/* The filter and queue controls stay usable during a refresh. */}
+          <div class="pr-filters">
+            <div class="personal-prs-filter">
+              <Search
+                class="personal-prs-filter-icon h-3.5 w-3.5"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                class="personal-prs-filter-input"
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+                placeholder={t(msg("Filter by title, repo, or author…"))}
+                aria-label={t(msg("Filter pull requests"))}
+              />
+              <Show when={filter().length > 0}>
+                <button
+                  type="button"
+                  class="personal-prs-filter-clear"
+                  aria-label={t(msg("Clear filter"))}
+                  onClick={() => setFilter("")}
+                >
+                  <X class="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </Show>
+            </div>
+            <Show when={kind() === "review-requested"}>
+              <button
+                type="button"
+                class="code-task-bar-button"
+                aria-pressed={peopleOnly() ? "true" : "false"}
+                onClick={() => setPeopleOnly((v) => !v)}
+              >
+                {peopleOnly() ? t(msg("Show bots")) : t(msg("Hide bots"))}
+              </button>
+            </Show>
+          </div>
           <Show
             when={!query.isPending && (query.isError || !!result())}
             fallback={
@@ -840,42 +881,6 @@ export function PersonalPullRequests(): JSX.Element {
                   </p>
                 }
               >
-                <div class="pr-filters">
-                  <div class="personal-prs-filter">
-                    <Search
-                      class="personal-prs-filter-icon h-3.5 w-3.5"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      class="personal-prs-filter-input"
-                      value={filter()}
-                      onInput={(e) => setFilter(e.currentTarget.value)}
-                      placeholder={t(msg("Filter by title, repo, or author…"))}
-                      aria-label={t(msg("Filter pull requests"))}
-                    />
-                    <Show when={filter().length > 0}>
-                      <button
-                        type="button"
-                        class="personal-prs-filter-clear"
-                        aria-label={t(msg("Clear filter"))}
-                        onClick={() => setFilter("")}
-                      >
-                        <X class="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </Show>
-                  </div>
-                  <Show when={kind() === "review-requested"}>
-                    <button
-                      type="button"
-                      class="code-task-bar-button"
-                      aria-pressed={peopleOnly() ? "true" : "false"}
-                      onClick={() => setPeopleOnly((v) => !v)}
-                    >
-                      {peopleOnly() ? t(msg("Show bots")) : t(msg("Hide bots"))}
-                    </button>
-                  </Show>
-                </div>
                 <Show
                   when={filteredItems().length > 0}
                   fallback={
