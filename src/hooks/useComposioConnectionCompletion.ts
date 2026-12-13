@@ -47,10 +47,14 @@ const holdsAuthorization = (row: Pending) =>
 
 /**
  * Whether an attempt is still actively awaiting authorization (unreleased).
- * Unlike `holdsAuthorization` (the 3-minute overlap guard), this stays true
- * for the full 15-minute `lifetime` until the popup closes or is released.
+ * Explicit `authorizing: true` rows stay active for the full 15-minute
+ * `lifetime` until the popup closes or is released; legacy persisted rows
+ * without an `authorizing` flag retain the 3-minute hold bound.
  */
-const isActivelyAuthorizing = (row: Pending) => row.authorizing !== false
+const isActivelyAuthorizing = (row: Pending) =>
+  row.authorizing === true ||
+  (row.authorizing === undefined &&
+    Date.now() - row.started < COMPOSIO_AUTHORIZATION_HOLD_MS)
 
 const isReconnectVerifying = (row: Pending) =>
   isActivelyAuthorizing(row) || row.returned === true

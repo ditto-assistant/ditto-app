@@ -1100,3 +1100,53 @@ it("replays a stored untargeted initial-connect callback once on remount without
     vi.useRealTimers()
   }
 })
+
+it("applies the 3-minute bound to legacy rows missing authorizing while explicit authorizing: true rows keep verifying", async () => {
+  vi.useFakeTimers()
+  try {
+    const staleStarted = Date.now() - COMPOSIO_AUTHORIZATION_HOLD_MS - 1_000
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          slug: "hubspot",
+          id: "ca-legacy-missing-flag",
+          name: "HubSpot",
+          started: staleStarted,
+        },
+        {
+          slug: "notion",
+          id: "ca-explicit-active",
+          name: "Notion",
+          started: staleStarted,
+          authorizing: true,
+        },
+      ])
+    )
+    mocks.complete.mockResolvedValue({
+      ok: {
+        status: "pending",
+        connectedAccountId: "ca-explicit-active",
+        reused: false,
+      },
+    })
+
+    expect(isComposioAppAbandoned("completion-user", "hubspot")).toBe(true)
+    expect(isComposioAppAbandoned("completion-user", "notion")).toBe(false)
+
+    mount()
+    await vi.advanceTimersByTimeAsync(3_500)
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "notion",
+      "ca-explicit-active"
+    )
+    expect(mocks.complete).not.toHaveBeenCalledWith(
+      "completion-user",
+      "hubspot",
+      "ca-legacy-missing-flag"
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})
