@@ -10687,6 +10687,9 @@ button.search-result {
   width: min(84vw, 340px);
   border-right: 1px solid var(--app-line);
   background: var(--app-surface);
+  /* Stop inherited pointer-events changes on .sidebar-overlay.is-closing from
+     invalidating styles across the entire mobile sidebar DOM subtree. */
+  pointer-events: auto;
   box-shadow: 22px 0 54px rgb(0 0 0 / 0.22);
   animation: sidebar-in var(--app-motion-surface) var(--app-ease-out-expo) both;
 }
@@ -12475,6 +12478,14 @@ html.dark .mobile-sidebar-wave {
 
   .sidebar-overlay.is-closing {
     pointer-events: none;
+  }
+
+  .sidebar-overlay.is-closing .mobile-sidebar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: auto;
   }
 
   .sidebar-stage-dismiss {
