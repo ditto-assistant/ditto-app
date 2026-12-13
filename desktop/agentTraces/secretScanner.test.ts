@@ -195,4 +195,3 @@ describe("scanAndRedactSecrets", () => {
     expect(Math.max(...unclosedWindows)).toBeLessThanOrEqual(4096 + 64)
   })
 })
-

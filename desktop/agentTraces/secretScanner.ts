@@ -597,4 +597,3 @@ export function scanAndRedactSecretsIncremental(
     donationQuarantined: total > 0,
   }
 }
-
