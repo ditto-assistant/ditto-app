@@ -325,6 +325,8 @@ let channelRuntime:
         ...args: unknown[]
       ): Promise<unknown>
       onAccessChanged?: () => void
+      getActiveWorkReasons?: () => string[]
+      hasActiveWork?: () => boolean
       close(): Promise<void>
     }
   | undefined
@@ -1276,35 +1278,36 @@ localActivityRegistry.registerProbe("instagram-scheduled-writes", (now) => {
 
 localActivityRegistry.registerProbe("local-channels-runtime", (now) => {
   if (!channelRuntime) return []
-  const statusFn = channelRuntime as unknown as {
-    hasActiveWork?: () => boolean
-    getActiveWorkReasons?: () => string[]
+  if (typeof channelRuntime.getActiveWorkReasons === "function") {
+    const labels = channelRuntime.getActiveWorkReasons()
+    return labels.map((label, idx) => ({
+      kind: "local_channels" as const,
+      id: `channel-work-${idx}`,
+      label: String(label),
+      since: now,
+    }))
   }
-  if (typeof statusFn.getActiveWorkReasons === "function") {
-    const labels = statusFn.getActiveWorkReasons()
-    if (Array.isArray(labels) && labels.length > 0) {
-      return labels.map((label, idx) => ({
-        kind: "local_channels" as const,
-        id: `channel-work-${idx}`,
-        label: String(label),
-        since: now,
-      }))
-    }
+  if (typeof channelRuntime.hasActiveWork === "function") {
+    return channelRuntime.hasActiveWork()
+      ? [
+          {
+            kind: "local_channels" as const,
+            id: "local-channels-active",
+            label: "Native chat bridge activity in progress",
+            since: now,
+          },
+        ]
+      : []
   }
-  if (
-    typeof statusFn.hasActiveWork === "function" &&
-    statusFn.hasActiveWork()
-  ) {
-    return [
-      {
-        kind: "local_channels" as const,
-        id: "local-channels-active",
-        label: "Native chat bridge activity in progress",
-        since: now,
-      },
-    ]
-  }
-  return []
+  // Fail closed if a loaded channel runtime does not expose activity status.
+  return [
+    {
+      kind: "local_channels" as const,
+      id: "local-channels-unknown",
+      label: "Unable to verify native chat runtime idle state",
+      since: now,
+    },
+  ]
 })
 
 async function clearInstagramLocalForSignOut(): Promise<void> {

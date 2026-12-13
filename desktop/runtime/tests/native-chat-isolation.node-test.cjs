@@ -29,9 +29,33 @@ test("assertNativeChatIsolation rejects shared browser partition or overlapping 
     () =>
       assertNativeChatIsolation({
         channel: "discord",
+        browserProfileDir: "/tmp/ditto/browser-profile",
+        userDataDir: "/tmp/ditto",
+        channelDataDir: "/tmp/ditto/sidecars/discord",
         channelPartition: DEFAULT_ELECTRON_PARTITION,
       }),
     (err) => err && err.code === "native_chat_partition_violation",
+  );
+
+  // Missing or blank storage paths must fail closed.
+  assert.throws(
+    () =>
+      assertNativeChatIsolation({
+        channel: "discord",
+        channelPartition: "discord-captcha-1",
+      }),
+    (err) => err && err.code === "native_chat_storage_paths_required",
+  );
+
+  // Missing partition storage root for persistent browser partition must fail closed.
+  assert.throws(
+    () =>
+      assertNativeChatIsolation({
+        channel: "discord",
+        browserProfileDir: "/tmp/ditto/browser-profile",
+        channelDataDir: "/tmp/ditto/sidecars/discord",
+      }),
+    (err) => err && err.code === "native_chat_partition_storage_required",
   );
 
   assert.throws(
@@ -39,7 +63,20 @@ test("assertNativeChatIsolation rejects shared browser partition or overlapping 
       assertNativeChatIsolation({
         channel: "google_messages",
         browserProfileDir: "/tmp/ditto/browser-profile",
+        userDataDir: "/tmp/ditto",
         channelDataDir: "/tmp/ditto/browser-profile/google-messages",
+      }),
+    (err) => err && err.code === "native_chat_storage_overlap",
+  );
+
+  // Chat storage inside the Electron browser partition directory must be rejected.
+  assert.throws(
+    () =>
+      assertNativeChatIsolation({
+        channel: "telegram",
+        browserProfileDir: "/tmp/ditto/browser-profile",
+        userDataDir: "/tmp/ditto",
+        channelDataDir: "/tmp/ditto/Partitions/ditto-browser/telegram",
       }),
     (err) => err && err.code === "native_chat_storage_overlap",
   );
@@ -58,10 +95,38 @@ test("assertNativeChatIsolation rejects shared browser partition or overlapping 
   const ok = assertNativeChatIsolation({
     channel: "discord",
     browserProfileDir: "/tmp/ditto/browser-profile",
+    userDataDir: "/tmp/ditto",
     channelPartition: "discord-captcha-1-abc",
     channelDataDir: "/tmp/ditto/sidecars/discord",
   });
   assert.equal(ok.isolated, true);
+});
+
+test("ChannelRuntime reports in-flight operations and active sign-ins for LocalActivityRegistry", () => {
+  const { ChannelRuntime } = require("../channel-host.cjs");
+  const fakeRuntime = Object.create(ChannelRuntime.prototype);
+  fakeRuntime.operations = new Set();
+  fakeRuntime.loginInFlight = new Set();
+  fakeRuntime.pendingLoginUid = new Map();
+
+  assert.equal(fakeRuntime.hasActiveWork(), false);
+  assert.deepEqual(fakeRuntime.getActiveWorkReasons(), []);
+
+  let resolveOp;
+  const p = new Promise((resolve) => {
+    resolveOp = resolve;
+  });
+  fakeRuntime.track(p);
+  fakeRuntime.loginInFlight.add("discord");
+  assert.equal(fakeRuntime.hasActiveWork(), true);
+  assert.equal(fakeRuntime.getActiveWorkReasons().length, 2);
+
+  fakeRuntime.loginInFlight.delete("discord");
+  resolveOp();
+  return p.then(() => {
+    assert.equal(fakeRuntime.hasActiveWork(), false);
+    assert.deepEqual(fakeRuntime.getActiveWorkReasons(), []);
+  });
 });
 
 test("Native chat source modules never reference persist:ditto-browser and browser profile wipe preserves sibling chat data", async () => {

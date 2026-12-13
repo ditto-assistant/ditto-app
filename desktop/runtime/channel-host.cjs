@@ -1629,6 +1629,23 @@ class ChannelRuntime {
         throw new Error("Unsupported local chat relay operation.")
     }
   }
+  getActiveWorkReasons() {
+    const reasons = []
+    if (this.operations && this.operations.size > 0) {
+      reasons.push(`Native chat operations in flight (${this.operations.size})`)
+    }
+    const activeLogins = new Set([
+      ...(this.loginInFlight ? Array.from(this.loginInFlight) : []),
+      ...(this.pendingLoginUid ? Array.from(this.pendingLoginUid.keys()) : []),
+    ])
+    for (const service of activeLogins) {
+      reasons.push(`Native chat sign-in or pairing active (${service})`)
+    }
+    return reasons
+  }
+  hasActiveWork() {
+    return this.getActiveWorkReasons().length > 0
+  }
   stopExtraRelays() {
     for (const relay of this.extraRelays.values()) relay.stop()
     this.extraRelays.clear()

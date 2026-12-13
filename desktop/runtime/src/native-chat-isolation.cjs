@@ -50,21 +50,51 @@ function isSameOrNestedPath(a, b, platform = process.platform) {
   return false;
 }
 
+function resolveBrowserPartitionStorageDir({
+  browserPartition = DEFAULT_ELECTRON_PARTITION,
+  browserPartitionStorageDir = "",
+  userDataDir = "",
+} = {}) {
+  if (typeof browserPartitionStorageDir === "string" && browserPartitionStorageDir.trim()) {
+    return path.resolve(browserPartitionStorageDir.trim());
+  }
+  const cleanPartition = String(browserPartition || DEFAULT_ELECTRON_PARTITION).trim();
+  if (
+    typeof userDataDir === "string" &&
+    userDataDir.trim() &&
+    cleanPartition.startsWith("persist:")
+  ) {
+    const partitionName = cleanPartition.slice("persist:".length).trim();
+    if (
+      partitionName &&
+      !partitionName.includes("/") &&
+      !partitionName.includes("\\") &&
+      partitionName !== ".."
+    ) {
+      return path.resolve(userDataDir.trim(), "Partitions", partitionName);
+    }
+  }
+  return "";
+}
+
 /**
  * Enforces the Phase 4 isolation invariant between Ditto Browser
- * (`persist:ditto-browser`, `<userData>/browser-profile`) and every native chat
- * runtime (Discord, Google Messages, Telegram, iMessage, Slack).
+ * (`persist:ditto-browser`, `<userData>/browser-profile`, and its Electron
+ * partition storage directory) and every native chat runtime (Discord, Google
+ * Messages, Telegram, iMessage, Slack).
  *
  * Guarantees:
  * - Native chat partitions can never reuse or match Ditto Browser's partition.
  * - Native chat storage/profile/sidecar paths can never overlap Ditto Browser's
- *   profile directory so a browser wipe, reset, or sign-out never disrupts chat
- *   sessions or credentials.
+ *   profile directory or partition storage directory so a browser wipe, reset,
+ *   or sign-out never disrupts chat sessions or credentials.
  */
 function assertNativeChatIsolation({
   channel,
   browserPartition = DEFAULT_ELECTRON_PARTITION,
   browserProfileDir = "",
+  browserPartitionStorageDir = "",
+  userDataDir = "",
   channelPartition = "",
   channelDataDir = "",
 } = {}) {
@@ -92,18 +122,44 @@ function assertNativeChatIsolation({
   }
 
   if (
-    typeof browserProfileDir === "string" &&
-    browserProfileDir.trim() &&
-    typeof channelDataDir === "string" &&
-    channelDataDir.trim()
+    typeof browserProfileDir !== "string" ||
+    !browserProfileDir.trim() ||
+    typeof channelDataDir !== "string" ||
+    !channelDataDir.trim()
   ) {
-    if (isSameOrNestedPath(browserProfileDir, channelDataDir)) {
-      const err = new Error(
-        `Native chat channel "${cleanChannel}" storage path overlaps Ditto Browser profile directory.`,
-      );
-      err.code = "native_chat_storage_overlap";
-      throw err;
-    }
+    const err = new Error(
+      `Native chat channel "${cleanChannel}" isolation requires non-empty browserProfileDir and channelDataDir.`,
+    );
+    err.code = "native_chat_storage_paths_required";
+    throw err;
+  }
+
+  if (isSameOrNestedPath(browserProfileDir, channelDataDir)) {
+    const err = new Error(
+      `Native chat channel "${cleanChannel}" storage path overlaps Ditto Browser profile directory.`,
+    );
+    err.code = "native_chat_storage_overlap";
+    throw err;
+  }
+
+  const partitionStorageDir = resolveBrowserPartitionStorageDir({
+    browserPartition: cleanBrowserPartition,
+    browserPartitionStorageDir,
+    userDataDir,
+  });
+  if (cleanBrowserPartition.startsWith("persist:") && !partitionStorageDir) {
+    const err = new Error(
+      `Native chat channel "${cleanChannel}" isolation requires browserPartitionStorageDir or userDataDir for persistent browser partition "${cleanBrowserPartition}".`,
+    );
+    err.code = "native_chat_partition_storage_required";
+    throw err;
+  }
+  if (partitionStorageDir && isSameOrNestedPath(partitionStorageDir, channelDataDir)) {
+    const err = new Error(
+      `Native chat channel "${cleanChannel}" storage path overlaps Ditto Browser partition storage directory.`,
+    );
+    err.code = "native_chat_storage_overlap";
+    throw err;
   }
 
   return {
@@ -111,6 +167,7 @@ function assertNativeChatIsolation({
     channel: cleanChannel,
     browserPartition: cleanBrowserPartition,
     channelPartition: cleanChannelPartition,
+    browserPartitionStorageDir: partitionStorageDir,
   };
 }
 
@@ -118,4 +175,5 @@ module.exports = {
   NATIVE_CHAT_CHANNELS,
   assertNativeChatIsolation,
   isSameOrNestedPath,
+  resolveBrowserPartitionStorageDir,
 };
