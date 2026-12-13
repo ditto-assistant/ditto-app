@@ -125,7 +125,8 @@
   /** Smoothly scrolls the open page so `selector` sits `offset` px below the top. */
   function scrollPage(selector, offset = 12, ms = 1600) {
     const win = frame.contentWindow, doc = frame.contentDocument
-    const target = doc.querySelector(selector)
+    const target = doc && doc.querySelector(selector)
+    if (!target) return Promise.reject(new Error(`scrollPage: no element matches ${selector} in the page`))
     const from = win.scrollY, to = target.getBoundingClientRect().top + from - offset
     const t0 = performance.now()
     return new Promise((res) => {

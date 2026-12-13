@@ -244,22 +244,40 @@ const refuse = (status: number, message: string): Response => ({
   body: { error: message, message },
 })
 
-function editedText(raw: unknown): string | undefined {
+/**
+ * The send card's edit, as connectedSendReviewRequests.ts reads it: no edit
+ * keeps the draft, a non-empty `text` replaces it, and an empty text or any
+ * other field is refused.
+ */
+function sendEdit(
+  raw: unknown
+):
+  | { text?: string }
+  | { error: "approval_edit_empty" | "approval_edit_not_allowed" } {
   let body = raw
   if (typeof raw === "string") {
     try {
-      body = JSON.parse(raw)
+      body = raw ? JSON.parse(raw) : undefined
     } catch {
-      return undefined
+      return { error: "approval_edit_not_allowed" }
     }
   }
   const edits =
     body && typeof body === "object"
-      ? (body as { edits?: { text?: unknown } }).edits
+      ? (body as { edits?: unknown }).edits
       : undefined
-  return typeof edits?.text === "string" && edits.text.trim()
-    ? edits.text.trim()
-    : undefined
+  if (edits === undefined || edits === null) return {}
+  if (typeof edits !== "object" || Array.isArray(edits))
+    return { error: "approval_edit_not_allowed" }
+  const fields = edits as Record<string, unknown>
+  for (const [key, value] of Object.entries(fields))
+    if (key !== "text" && value !== undefined && value !== null)
+      return { error: "approval_edit_not_allowed" }
+  if (fields.text === undefined || fields.text === null) return {}
+  if (typeof fields.text !== "string")
+    return { error: "approval_edit_not_allowed" }
+  const text = fields.text.trim()
+  return text ? { text } : { error: "approval_edit_empty" }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -289,7 +307,11 @@ export async function oaxacaTripResponse(
     row.settle("rejected")
     return view()
   }
-  if (id === OAXACA_SEND_APPROVAL_ID) row.text = editedText(body) ?? row.text
+  if (id === OAXACA_SEND_APPROVAL_ID) {
+    const edit = sendEdit(body)
+    if ("error" in edit) return refuse(400, edit.error)
+    row.text = edit.text ?? row.text
+  }
   row.status = "applying"
   await sleep(id === OAXACA_SEND_APPROVAL_ID ? 900 : 600)
   row.status = "applied"

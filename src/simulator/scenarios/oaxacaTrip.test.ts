@@ -193,6 +193,35 @@ describe("oaxaca-trip scenario", () => {
     expect(await run).toMatch(/Sent to Theo in Google Messages\.$/)
   })
 
+  it("refuses an empty send edit and keeps the card pending", async () => {
+    fakeTimeouts()
+    const { run } = startTurn()
+    await untilOpen(OAXACA_LINK_APPROVAL_ID)
+    await decide(OAXACA_LINK_APPROVAL_ID, "approve")
+    await untilOpen(OAXACA_SEND_APPROVAL_ID)
+    const send = approval(OAXACA_SEND_APPROVAL_ID, "approve")
+    for (const [body, error] of [
+      [{ edits: { text: "   " } }, "approval_edit_empty"],
+      [{ edits: { recipient: "Someone else" } }, "approval_edit_not_allowed"],
+    ] as const) {
+      const refused = await oaxacaTripResponse(send, "POST", body)
+      expect(refused).toMatchObject({ status: 400, body: { error } })
+    }
+    expect(
+      (await oaxacaTripResponse(approval(OAXACA_SEND_APPROVAL_ID), "GET"))?.body
+    ).toMatchObject({ status: "pending" })
+    const edited = oaxacaTripResponse(send, "POST", {
+      edits: { text: " See you Saturday! " },
+    })
+    await vi.runAllTimersAsync()
+    expect((await edited)?.body).toMatchObject({
+      status: "applied",
+      arguments: { text: "See you Saturday!" },
+    })
+    await vi.runAllTimersAsync()
+    await run
+  })
+
   it("sends nothing when the link is declined", async () => {
     fakeTimeouts()
     const { run } = startTurn()

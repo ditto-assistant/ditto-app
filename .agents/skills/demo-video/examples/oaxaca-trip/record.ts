@@ -21,13 +21,15 @@
  * All people, addresses and links are fictional. Run with Node (Playwright's
  * CDP attach to Electron hangs under Bun), after
  * `bunx electron-vite build --config electron.vite.config.ts`, the voice step
- * (`video-engine tts`) and a simulator build served on SIM_URL:
+ * (`video-engine tts`; the recorder pads its maya.wav into build/mic.wav) and
+ * a simulator build served on SIM_URL:
  *
  *   bunx tsx record.ts <work-dir> [--narrow]
  *
  * `--narrow` records the same run in a 560x960 window, for the portrait cut.
  */
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { launchDesktop } from "../../../../../packages/video-engine/src/desktop"
 import { Scene, SIM_URL, sleep } from "../../../../../packages/video-engine/src/record-lib"
@@ -56,7 +58,12 @@ try {
   }
 
   // The voiced line (padded 0.5 s) as the microphone, its timings as the transcript.
-  const wav = readFileSync(`${W}/build/mic.wav`).toString("base64")
+  const mic = `${W}/build/mic.wav`
+  if (!existsSync(mic)) {
+    mkdirSync(`${W}/build`, { recursive: true })
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", `${W}/audio/vo/maya.wav`, "-af", "adelay=500:all=1,apad=pad_dur=1", "-ac", "1", mic])
+  }
+  const wav = readFileSync(mic).toString("base64")
   const align = JSON.parse(readFileSync(`${W}/audio/vo/maya.align.json`, "utf8"))
   await page.evaluate(
     ({ wav, align }) => {

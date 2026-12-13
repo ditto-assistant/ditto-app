@@ -15,7 +15,7 @@
  * this with Node through tsx (`bunx tsx record.ts`).
  */
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { type Browser, chromium, type Page } from "playwright"
@@ -31,7 +31,7 @@ export interface DesktopApp {
 export interface LaunchDesktopOptions {
   /** ditto-app checkout (default: the one this package lives in). */
   repo?: string
-  /** CDP port (default 9351). */
+  /** A fixed CDP port; by default each launch picks a free one. */
   port?: number
   /** Extra Chromium switches for the shell. */
   args?: string[]
@@ -68,13 +68,14 @@ export async function launchDesktop(
     throw new Error(
       "Build the shell first: bunx electron-vite build --config electron.vite.config.ts"
     )
-  const port = options.port ?? 9351
   const profile = mkdtempSync(join(tmpdir(), "ditto-desktop-sim-"))
+  // Port 0 by default: each launch gets its own CDP port, read back from the
+  // profile's DevToolsActivePort, so two recorders never attach to one shell.
   const shell = spawn(
     electronBinary(repo),
     [
       main,
-      `--remote-debugging-port=${port}`,
+      `--remote-debugging-port=${options.port ?? 0}`,
       `--user-data-dir=${profile}`,
       "--autoplay-policy=no-user-gesture-required",
       ...(options.args ?? []),
@@ -88,30 +89,70 @@ export async function launchDesktop(
       stdio: "ignore",
     }
   )
+  let spawnError: Error | undefined
+  shell.once("error", (error) => {
+    spawnError = error
+  })
+  const running = () =>
+    !spawnError && shell.exitCode === null && shell.signalCode === null
   const close = async () => {
-    if (shell.exitCode === null && shell.signalCode === null) {
-      const exited = new Promise((done) => shell.once("exit", done))
+    if (running()) {
+      const exited = new Promise<void>((done) =>
+        shell.once("exit", () => done())
+      )
       shell.kill()
-      await Promise.race([exited, sleep(5_000)])
+      const quit = await Promise.race([
+        exited.then(() => true),
+        sleep(5_000).then(() => false),
+      ])
+      if (!quit) {
+        shell.kill("SIGKILL")
+        await exited
+      }
     }
-    // Chromium can still be flushing the profile as it exits.
-    rmSync(profile, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 200,
-    })
+    // Best effort: Chromium can still be flushing the profile as it exits,
+    // and a cleanup failure must not hide the launch error.
+    try {
+      rmSync(profile, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 200,
+      })
+    } catch {}
+  }
+  const devToolsPort = async () => {
+    if (options.port) return options.port
+    const file = join(profile, "DevToolsActivePort")
+    for (let i = 0; i < 120; i++) {
+      if (spawnError) throw spawnError
+      if (!running()) throw new Error("Ditto Desktop exited before it opened")
+      const port = existsSync(file)
+        ? Number(readFileSync(file, "utf8").split("\n")[0])
+        : 0
+      if (port > 0) return port
+      await sleep(250)
+    }
+    throw new Error("Ditto Desktop never wrote its DevToolsActivePort")
   }
   try {
+    const port = await devToolsPort()
     let browser: Browser | undefined
+    let lastAttachError: unknown
     for (let i = 0; i < 60 && !browser; i++) {
+      if (spawnError) throw spawnError
       browser = await chromium
         .connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5_000 })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          lastAttachError = error
+          return undefined
+        })
       if (!browser) await sleep(500)
     }
     if (!browser)
-      throw new Error(`Ditto Desktop did not open its debugging port ${port}`)
+      throw new Error(
+        `Could not attach to Ditto Desktop on port ${port}${lastAttachError instanceof Error ? `: ${lastAttachError.message}` : ""}`
+      )
     let page: Page | undefined
     for (let i = 0; i < 60 && !page; i++) {
       page = browser

@@ -133,8 +133,9 @@ manifest = json.loads((WORK / "manifest/video.json").read_text())
 lines = manifest["vo"]
 align = {k: json.loads((VO / f"{k}.align.json").read_text()) for k in lines}
 dur = {k: sf.info(str(VO / f"{k}.wav")).duration for k in lines}
-# The mic opens on the click (take 1.91); the voiced take plays 0.5 s after.
-vo_at = {"maya": out_of("voice", 1.95 + 0.5), "nar": beat_start("memory") + 0.15}
+# The mic opens on the click plus getUserMedia (~40 ms); the voiced take plays 0.5 s after.
+MIC_LATENCY = 0.04
+vo_at = {"maya": out_of("voice", EV["mic"] + MIC_LATENCY + 0.5), "nar": beat_start("memory") + 0.15}
 
 
 def char_t(k, sub):
@@ -233,7 +234,7 @@ L = {
     "found": [(0, (360, 0, 880, 495)), (99, (380, 20, 840, 473))],
     "page": [(0, (0, 64, 1280, 720)), (99, (30, 70, 1220, 686))],
     "glide": [(0, (30, 70, 1220, 686)), (2.6, (110, 84, 1080, 608)), (99, (110, 84, 1080, 608))],
-    "link": [(0, (72, 50, 1208, 680)), (0.7, (372, 300, 853, 480)), (99, (372, 300, 853, 480))],
+    "link": [(0, (322, 56, 958, 539)), (0.7, (372, 300, 853, 480)), (99, (372, 300, 853, 480))],
     "send": [(0, (380, 200, 820, 461)), (2.6, (380, 200, 820, 461)), (4.1, (380, 290, 820, 461)), (99, (380, 290, 820, 461))],
 }
 # Portrait (X) crops: any aspect, scaled to 1080 wide and centred.
@@ -441,7 +442,7 @@ def tone(freq, dur_s, sr, decay, amp):
     return np.sin(2 * np.pi * freq * t) * np.exp(-t / decay) * amp
 
 
-def click(sr, rng, amp=0.16):
+def click(sr, rng, amp=0.26):
     n = int(0.03 * sr)
     x = rng.standard_normal(n) * np.exp(-np.arange(n) / (0.004 * sr))
     x = np.convolve(x, np.ones(6) / 6, mode="same")
@@ -484,12 +485,12 @@ def build_audio():
     tap = out_of("open", 8.45)
     for t_, f1, f2 in ((arrive, 1046.5, 1568.0),):
         i = int(t_ * sr)
-        p = tone(f1, 0.25, sr, 0.06, 0.06)
-        p2 = tone(f2, 0.3, sr, 0.08, 0.05)
+        p = tone(f1, 0.25, sr, 0.06, 0.045)
+        p2 = tone(f2, 0.3, sr, 0.08, 0.034)
         sfx[i:i + len(p)] += p[: n - i]
         j = i + int(0.07 * sr)
         sfx[j:j + len(p2)] += p2[: n - j]
-    c = click(sr, rng, 0.1)
+    c = click(sr, rng, 0.2)
     i = int(tap * sr)
     sfx[i:i + len(c)] += c[: n - i]
 
@@ -500,11 +501,24 @@ def build_audio():
         tmp = BUILD / "music48.wav"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(WORK / "music/track.wav"), "-ac", "1", "-ar", str(sr), str(tmp)], check=True)
         m, _ = sf.read(str(tmp))
-    m = np.pad(m, (0, max(0, n - len(m))))[:n]
+    # Desktop: the groove, started 1.4 s late so the beat lands after "ten
+    # thirty". Phone: the score's own soft-keys outro (bar 19 on), no drums
+    # or bass, crossfaded in on the cut.
+    lead = int(1.4 * sr)
+    desk = np.pad(m, (lead, 0))
+    desk = np.pad(desk, (0, max(0, n - len(desk))))[:n]
+    tail_from = int(18 * 4 * 60 / 86 * sr)
+    soft = m[tail_from:]
+    k0 = int((PHONE_AT - 0.3) * sr)
+    phone = np.zeros(n)
+    seg = soft[: n - k0]
+    phone[k0:k0 + len(seg)] = seg
+    xf = np.clip((np.arange(n) - k0) / (0.9 * sr), 0, 1)
+    m = desk * (1 - xf) + phone * xf
     tt = np.arange(n) / sr
     # level automation (dB): bed under the desktop, near silent on the phone reveal
     pts = [(0, -12), (0.9, -12), (2.0, -20), (beat_start("memory") - 0.3, -14), (beat_start("memory") + 0.2, -19),
-           (beat_start("found"), -12), (PHONE_AT - 0.4, -12), (PHONE_AT + 0.6, -32), (END_AT, -32), (END_AT + 1.0, -26), (TOTAL, -40)]
+           (beat_start("found"), -12), (PHONE_AT - 0.4, -12), (PHONE_AT + 0.6, -18), (END_AT, -18), (END_AT + 1.0, -16), (TOTAL, -28)]
     gdb = np.interp(tt, [p[0] for p in pts], [p[1] for p in pts])
     rms = lambda a: math.sqrt(np.mean(a[np.abs(a) > 1e-4] ** 2))
     m = m / rms(m) * rms(voice) * 10 ** (gdb / 20) * 10 ** (4 / 20)
@@ -519,11 +533,12 @@ def build_audio():
     mix = voice + m + sfx
     raw = BUILD / "mix_raw.wav"
     sf.write(str(raw), np.stack([mix, mix], axis=1), sr, subtype="FLOAT")
-    p = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(raw), "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(raw), "-af", "loudnorm=I=-16:TP=-1.5:LRA=25:print_format=json",
                         "-f", "null", "-"], capture_output=True, text=True)
     blk = p.stderr[p.stderr.rindex("Parsed_loudnorm"):]
     js = json.loads(blk[blk.index("{"):blk.rindex("}") + 1])
-    af = (f"loudnorm=I=-16:TP=-1.5:LRA=11:measured_I={js['input_i']}:measured_TP={js['input_tp']}:"
+    # LRA 25 keeps loudnorm linear: the quiet phone reveal must stay quiet.
+    af = (f"loudnorm=I=-16:TP=-1.5:LRA=25:measured_I={js['input_i']}:measured_TP={js['input_tp']}:"
           f"measured_LRA={js['input_lra']}:measured_thresh={js['input_thresh']}:offset={js['target_offset']}:linear=true")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-af", af + ",aresample=48000", "-c:a", "pcm_s24le",
                     str(BUILD / "mix.wav")], check=True)
@@ -602,8 +617,16 @@ if __name__ == "__main__":
     if ONLY == "cover":
         cover()
         sys.exit()
-    if ONLY in (None, "audio"):
+    if ONLY in (None, "audio", "remux"):
         build_audio()
+    if ONLY == "remux":
+        for f in OUT.glob(f"{NAME}-*.mp4"):
+            tmp = f.with_suffix(".tmp.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(f), "-i", str(BUILD / "mix.wav"), "-map", "0:v", "-map", "1:a",
+                            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(tmp)], check=True)
+            tmp.replace(f)
+            print("remuxed", f.name)
+        sys.exit()
     for k in ("x", "yt", "clean"):
         if ONLY in (None, k):
             render(k)
