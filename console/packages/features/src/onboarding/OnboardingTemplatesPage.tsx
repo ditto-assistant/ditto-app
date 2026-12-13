@@ -24,15 +24,27 @@ function idempotencyStore() {
 function installKey(userID: string, templateID: string) {
   const storageKey = idempotencyStorageKey(userID, templateID);
   const store = idempotencyStore();
-  const existing = store instanceof Map ? store.get(storageKey) : store.getItem(storageKey);
-  if (existing) return existing;
+  const fallback = unavailableStorage.get(storageKey);
+  if (fallback) return fallback;
+  if (!(store instanceof Map)) {
+    try {
+      const existing = store.getItem(storageKey);
+      if (existing) return existing;
+    } catch {
+      // Use the per-session key below when storage access is restricted.
+    }
+  }
   const generated = globalThis.crypto?.randomUUID?.();
   if (!generated)
     throw new Error(
       "Your browser cannot create a safe installation key. Please update it and try again.",
     );
-  if (store instanceof Map) store.set(storageKey, generated);
-  else store.setItem(storageKey, generated);
+  try {
+    if (store instanceof Map) store.set(storageKey, generated);
+    else store.setItem(storageKey, generated);
+  } catch {
+    unavailableStorage.set(storageKey, generated);
+  }
   return generated;
 }
 

@@ -19,7 +19,6 @@ import {
   formatCreditsUsd,
   formatDate,
   formatNumber,
-  readQueryData,
   usdToCredits,
   useAuth,
 } from "@heyditto/console-core";
@@ -358,7 +357,7 @@ export function OrgAllowancesPanel(props: { companyId: string; canManage?: boole
         until you grant it; then it caps them like a member. Leave the limit empty for unlimited.
       </p>
       <Show
-        when={active().length > 0 || (retainedMemberQuery.isReady() && retainedCredits.isReady())}
+        when={retainedCredits.isReady() && (active().length > 0 || retainedMemberQuery.isReady())}
         fallback={<LoadingRows rows={3} />}
       >
         <div class="table-wrap">
@@ -517,14 +516,14 @@ export function OrgUsagePanel(props: { companyId: string }) {
   const auth = useAuth();
   const [groupBy, setGroupBy] = createSignal<CompanyUsageGroup>("member");
   const usage = createQuery(() => ({
-    queryKey: queryKeys.companyUsage(props.companyId, groupBy()),
-    queryFn: () => companyInferenceAPI.usage(props.companyId, groupBy()),
+    queryKey: [...queryKeys.companyUsage(props.companyId, groupBy()), "window-with-rows"],
+    queryFn: () => companyInferenceAPI.usageWindow(props.companyId, groupBy()),
   }));
   const retainedUsage = createRetainedQuery({
     query: usage,
     scope: () => `${auth.user()?.userID ?? ""}:${props.companyId}:${groupBy()}`,
   });
-  const usageData = retainedUsage.data;
+  const usageData = () => retainedUsage.data()?.rows;
   // "By endpoint" buckets are endpoint ids (backend SummarizeCompanySpend):
   // named from the organization's endpoint list, else a short id.
   const endpoints = useEndpoints(() => props.companyId);
@@ -538,18 +537,9 @@ export function OrgUsagePanel(props: { companyId: string }) {
     // deleted endpoint, never a raw id.
     return endpoint?.name || endpoint?.slug || "Deleted endpoint";
   };
-  // The window the rows cover, as the backend reports it (its own query: the
-  // rows stay a plain, structurally shared array).
-  const windowQuery = createQuery(() => ({
-    queryKey: [...queryKeys.companyUsage(props.companyId, groupBy()), "window"],
-    queryFn: async () => {
-      const { from, to } = await companyInferenceAPI.usageWindow(props.companyId, groupBy());
-      return { from, to };
-    },
-  }));
   /** "Last month (Aug 30 – Sep 30, UTC)", from the window the backend reported. */
   const usageWindow = () => {
-    const rows = windowQuery.isSuccess ? readQueryData(windowQuery) : undefined;
+    const rows = retainedUsage.data();
     if (!rows?.from || !rows.to) return "";
     const day = (iso: string) =>
       new Date(iso).toLocaleDateString("en-US", {

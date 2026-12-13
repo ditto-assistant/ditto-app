@@ -33,7 +33,7 @@ vi.mock("@heyditto/api-client", async (importOriginal) => {
       patchProviderKey: mocks.patchProviderKey,
       credits: mocks.credits,
       checkout: mocks.checkout,
-      usage: mocks.usage,
+      usageWindow: mocks.usage,
       setAllowance: mocks.setAllowance,
     },
     companyAPI: { ...actual.companyAPI, members: mocks.members },
@@ -121,7 +121,7 @@ describe("quickSetupCommands", () => {
       baseUrl: "https://api.test/v1",
     });
     expect(c.name).toBe("DITTO_INFERENCE_KEY");
-    expect(c.awsCreate).toContain("'$DITTO_INFERENCE_KEY'");
+    expect(c.awsCreate).toContain('"$DITTO_INFERENCE_KEY"');
     expect(c.ghRecommended).toContain("--repo 'acme/app'");
   });
 });
@@ -588,7 +588,7 @@ describe("credits panels", () => {
   });
 
   it("labels BYOK usage as not billed by Ditto", async () => {
-    mocks.usage.mockResolvedValue([
+    const rows = [
       {
         bucket: "ditto",
         calls: 10,
@@ -607,7 +607,8 @@ describe("credits panels", () => {
         promptTokens: 1,
         completionTokens: 1,
       },
-    ]);
+    ];
+    mocks.usage.mockResolvedValue({ rows, from: "", to: "" });
     wrap(() => <OrgUsagePanel companyId="org-1" />);
     fireEvent.click(await screen.findByText("By billing leg"));
     await waitFor(() => expect(mocks.usage).toHaveBeenCalledWith("org-1", "leg"));

@@ -220,8 +220,10 @@ export function PromptStudio(props: {
    * have switched tabs; clearing "the current harness" would discard an edit in
    * progress on a harness this write never touched.
    */
-  const afterWrite = (forHarness: PromptHarness) => {
-    setDrafts((current) => ({ ...current, [forHarness]: undefined }));
+  const afterWrite = (job: { harness: PromptHarness; draft: Drafts[PromptHarness] }) => {
+    setDrafts((current) =>
+      current[job.harness] === job.draft ? { ...current, [job.harness]: undefined } : current,
+    );
     void history.refetch();
     props.onSaved();
   };
@@ -235,13 +237,18 @@ export function PromptStudio(props: {
    * harness was silently pinned to a frozen copy of its stock prompt, under a
    * green "saved" toast.
    */
-  const pending = () => ({ harness: harness(), text: text(), mode: mode() });
+  const pending = () => ({
+    harness: harness(),
+    text: text(),
+    mode: mode(),
+    draft: drafts()[harness()],
+  });
 
   const save = createMutation(() => ({
     mutationFn: (job: ReturnType<typeof pending>) => writePolicy(job.harness, job.text, job.mode),
     onSuccess: (_result, job) => {
       toast.success("Prompt saved and recorded");
-      afterWrite(job.harness);
+      afterWrite(job);
     },
     onError: (cause) => toast.error(errorMessage(cause)),
   }));
@@ -250,7 +257,7 @@ export function PromptStudio(props: {
     mutationFn: (job: ReturnType<typeof pending>) => writePolicy(job.harness, null, job.mode),
     onSuccess: (_result, job) => {
       toast.success("Reset to the harness prompt");
-      afterWrite(job.harness);
+      afterWrite(job);
     },
     onError: (cause) => toast.error(errorMessage(cause)),
   }));
@@ -304,13 +311,13 @@ export function PromptStudio(props: {
   const revert = createMutation(() => ({
     // Same capture-at-click-time rule as save: the harness is read here, not
     // after the request, so switching tabs cannot retarget a restore.
-    mutationFn: (job: { harness: PromptHarness; seq: number }) => {
+    mutationFn: (job: ReturnType<typeof pending> & { seq: number }) => {
       setRestoring(job.seq);
       return promptRevisionsAPI.revert(props.endpoint.id, job.harness, job.seq);
     },
     onSuccess: (_result, job) => {
       toast.success("Restored — the change is itself recorded");
-      afterWrite(job.harness);
+      afterWrite(job);
     },
     onError: (cause) => toast.error(errorMessage(cause)),
     onSettled: () => setRestoring(undefined),
@@ -619,7 +626,7 @@ export function PromptStudio(props: {
                       canManage={props.canManage}
                       busy={restoring() === rev.seq}
                       disabled={revert.isPending}
-                      onRestore={() => revert.mutate({ harness: harness(), seq: rev.seq })}
+                      onRestore={() => revert.mutate({ ...pending(), seq: rev.seq })}
                     />
                   )}
                 </For>

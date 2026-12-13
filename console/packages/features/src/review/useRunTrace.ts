@@ -166,7 +166,10 @@ export function useRunTrace(props: {
             // timeout: transient, so wait longer and try again.
             if (error instanceof APIError && (error.status === 429 || error.status === 408)) {
               failures += 1;
-              if (!props.live() && failures >= 3) throw error;
+              if (!props.live() && failures >= 3) {
+                setConnection("offline");
+                throw error;
+              }
               return Math.min(60_000, 5000 * 2 ** Math.min(failures - 1, 4));
             }
             if (error instanceof APIError && error.status >= 400 && error.status < 500) {

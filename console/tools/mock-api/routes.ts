@@ -1604,10 +1604,7 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       // organization disjunct a manager saw an empty queue here, and
       // ditto-app's notification pane reads exactly this list to tell a live
       // approval from a settled one.
-      rows = rows.filter((a) => {
-        const companyId = (a as { companyId: string }).companyId;
-        return !companyId || canManage(companyId);
-      });
+      rows = rows.filter((row) => mayDecideApproval(row as Record<string, Json>));
     }
     return json({ approvals: rows, canDecide });
   }
@@ -2244,7 +2241,10 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
         used: endpoints.length,
       });
     }
-    const list = (companyId ? endpoints.filter((e) => e.companyId === companyId) : endpoints)
+    const list = endpoints
+      .filter((e) =>
+        companyId ? e.companyId === companyId : e.companyId || e.createdByUid === user.userID,
+      )
       .map(endpointView)
       .filter((e) => !e.access || e.access.use);
     return json({
@@ -2363,7 +2363,8 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
   }
   if ((match = m(/^\/api\/v5\/inference\/endpoints\/([^/]+)(?:\/(.*))?$/))) {
     const endpoint = endpoints.find((e) => e.id === match![1]);
-    if (!endpoint) return problem(404, "inference endpoint not found");
+    if (!endpoint || (!endpoint.companyId && endpoint.createdByUid !== user.userID))
+      return problem(404, "inference endpoint not found");
     const rest = match[2] ?? "";
     if (rest === "agents") {
       const targetFor = (agent: Json) => ({
@@ -3022,6 +3023,8 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       );
     if (rest === "webhooks" && method === "GET") return json({ webhooks: [] });
     if (rest === "move" && method === "POST") {
+      if (endpoint.companyId && !canManage(endpoint.companyId))
+        return problem(403, "this action requires the owner or admin role");
       const input = await body<{ companyId?: string | null }>(request);
       if (input.companyId && !canManage(String(input.companyId)))
         return problem(403, "this action requires the owner or admin role");

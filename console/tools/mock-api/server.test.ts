@@ -1251,3 +1251,24 @@ test("a GET cannot reset simulator runs", async () => {
     sim.dispose();
   }
 });
+
+test("personal endpoints and organization moves respect the current account", async () => {
+  const state = createBaseState();
+  const personal = state.endpoints.find((e) => !e.companyId)!;
+  const org = state.endpoints.find((e) => e.companyId)!;
+  const request = (id: string, method: string) =>
+    handleConsoleRequest(
+      new Request("http://sim/api/v5/inference/endpoints/" + id, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+      state,
+    );
+  personal.createdByUid = "another-account";
+  expect((await request(personal.id, "PATCH")).status).toBe(404);
+  const source = state.companies.find((c) => c.id === org.companyId)!;
+  source.role = "member";
+  expect((await request(org.id + "/move", "POST")).status).toBe(403);
+  expect(org.companyId).toBe(source.id);
+});

@@ -171,7 +171,11 @@ export function stepState(
   // "done" and then flipping.
   if (profile.steps[id] === "completed") {
     if (id !== "github" || !signals.githubAccess) return "done";
-    if (gitHubAccessMissing(signals.githubAccess) || signals.githubAccess === "loading")
+    if (
+      gitHubAccessMissing(signals.githubAccess) ||
+      signals.githubAccess === "loading" ||
+      signals.githubAccess === "error"
+    )
       return "open";
     return "done";
   }

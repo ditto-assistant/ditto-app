@@ -92,6 +92,12 @@ function billingBoundary(estimate: NonNullable<ImpalaCostReport["standardEstimat
 }
 
 /** New fields are optional so this console can safely run against the older API. */
+const rate = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 10,
+});
+
 export function ImpalaCosts(props: { report: ImpalaCostReport; label: string }) {
   const usd = (n: number) => formatUsd(n, { precise: true });
   return (
@@ -110,9 +116,10 @@ export function ImpalaCosts(props: { report: ImpalaCostReport; label: string }) 
             your Ditto bill.
           </p>
           <p class="muted small" style={{ margin: 0 }}>
-            Rates per 1M tokens: {usd(estimate().inputPerMillion)} uncached input,{" "}
-            {usd(estimate().cachedInputPerMillion)} cached input, {usd(estimate().outputPerMillion)}{" "}
-            output including reasoning. No additional fees.
+            Rates per 1M tokens: {rate.format(estimate().inputPerMillion)} uncached input,{" "}
+            {rate.format(estimate().cachedInputPerMillion)} cached input,{" "}
+            {rate.format(estimate().outputPerMillion)} output including reasoning. No additional
+            fees.
           </p>
           <p class="small" style={{ margin: 0 }} data-testid="impala-free-usage">
             Free usage: {formatNumber(estimate().waivedCalls)} calls before{" "}

@@ -104,9 +104,12 @@ function mintCommand(slug: string, flags: string[]): string {
   return `npx @heyditto/cli@latest endpoints keys create ${slug} ${flags.join(" ")}`;
 }
 
+// Shell-quote a supplied value, but let the shell expand the fallback variable.
+const secretWord = (ctx: DestinationContext) => (ctx.key ? shq(ctx.key) : `"$${NAME_ENV}"`);
+
 /** A manual command with the value on stdin instead of argv. */
 function pipe(ctx: DestinationContext, command: string): string {
-  return `printf '%s' ${shq(ctx.key || `$${NAME_ENV}`)} | ${command}`;
+  return `printf '%s' ${secretWord(ctx)} | ${command}`;
 }
 
 function manualTitle(ctx: DestinationContext): string {
@@ -332,7 +335,6 @@ const onepassword: Destination = {
   blocks: (values, ctx) => {
     const title = val(values, onepassword.fields[0]);
     const vault = val(values, onepassword.fields[1]);
-    const secret = ctx.key || `$${NAME_ENV}`;
     return [
       {
         title: "Mint straight into 1Password",
@@ -342,7 +344,7 @@ const onepassword: Destination = {
         title: manualTitle(ctx),
         // An item template on stdin; `credential=<value>` assignments would be
         // argv, which 1Password's own docs warn about.
-        code: `printf ${shq(itemTemplate(title))} ${shq(secret)} | op item create --vault ${shq(vault)} -`,
+        code: `printf ${shq(itemTemplate(title))} ${secretWord(ctx)} | op item create --vault ${shq(vault)} -`,
       },
       {
         title: "Use it without printing it",
@@ -566,7 +568,7 @@ const fly: Destination = {
         title: manualTitle(ctx),
         // `fly secrets import` reads KEY=VALUE from stdin; `fly secrets set`
         // would put the value in argv.
-        code: `printf '%s=%s\\n' ${shq(name)} ${shq(ctx.key || `$${NAME_ENV}`)} | fly secrets import --app ${shq(app)}`,
+        code: `printf '%s=%s\\n' ${shq(name)} ${secretWord(ctx)} | fly secrets import --app ${shq(app)}`,
       },
       {
         title: "Use it",

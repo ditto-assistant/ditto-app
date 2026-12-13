@@ -1,7 +1,16 @@
 import type { DeveloperOverview } from "@heyditto/api-client";
 import { VisHeatmap, VisSingleContainer, VisTooltip } from "@unovis/solid";
 import { Sizing } from "@unovis/ts";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { Portal } from "solid-js/web";
 
 type ActivityDay = {
@@ -272,9 +281,11 @@ export function YearActivityCalendar(props: {
   const offset = createMemo(() => (rows() === 1 ? 0 : dayAsDate(days()[0]!).getUTCDay()));
   const columns = createMemo(() => Math.ceil((days().length + offset()) / rows()));
   const [reduced, setReduced] = createSignal(true);
+  const range = createMemo(() => `${days()[0]?.date}:${days().length}`);
   createEffect(() => {
+    range();
     dismiss();
-    setFocusedIndex(days().length - 1);
+    setFocusedIndex(untrack(days).length - 1);
     alignUnovisHitLayer();
   });
 

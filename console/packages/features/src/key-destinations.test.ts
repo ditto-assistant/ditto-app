@@ -125,6 +125,7 @@ describe("key destinations", () => {
         baseUrl: "https://api.test/v1",
       })[1];
       expect(manual.code).toContain("$DITTO_INFERENCE_KEY");
+      expect(manual.code).not.toContain("'$DITTO_INFERENCE_KEY'");
     }
   });
 

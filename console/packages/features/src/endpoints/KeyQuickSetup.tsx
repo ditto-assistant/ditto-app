@@ -142,7 +142,7 @@ export function KeyQuickSetup(props: {
         </div>
       </Show>
 
-      <Show when={current().cli}>
+      <Show when={props.canMint !== false && current().cli}>
         {(cli) => (
           <Notice
             icon={
@@ -163,7 +163,7 @@ export function KeyQuickSetup(props: {
 
       {/* Destinations that delegate to a CLI lead with that command, full width;
           the rest (coding agents) stay a pair of equal snippets. */}
-      <Show when={current().cli && blocks().length > 0}>
+      <Show when={props.canMint !== false && current().cli && blocks().length > 0}>
         <CodeBlock title={blocks()[0].title} code={blocks()[0].code} />
       </Show>
       <Show when={secondary().length > 0}>
