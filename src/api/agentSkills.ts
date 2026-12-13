@@ -14,7 +14,18 @@ export const AgentSkillSchema = z.object({
 })
 export type AgentSkill = z.infer<typeof AgentSkillSchema>
 
+export const SkillFolderSchema = z.object({
+  id: z.string(),
+  owner: z.string(),
+  home: z.string(),
+  revision: z.number().int().positive(),
+  files: z.record(z.string(), z.string()),
+  skill: AgentSkillSchema,
+  targets: z.array(z.string()).optional(),
+})
+export type SkillFolder = z.infer<typeof SkillFolderSchema>
 export const AgentSkillsSchema = z.object({
+  folders: z.array(SkillFolderSchema).optional(),
   scope: z.object({
     userId: z.string(),
     agentId: z.string(),
@@ -61,4 +72,33 @@ export function importAgentSkill(
       body: { text },
     }
   )
+}
+
+export function writeSkillFolder(
+  kg: string,
+  user: User,
+  body: {
+    action: "create" | "share" | "revoke" | "disconnect" | "delete" | "edit"
+    id?: string
+    target?: string
+    revision?: number
+    name?: string
+    files?: Record<string, string>
+  }
+) {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/skill-folders?kg=" + encodeURIComponent(kg),
+    z.object({ ok: z.literal(true) }),
+    { user, method: "POST", body }
+  )
+}
+
+export function availableSkills(view: AgentSkillsView) {
+  const local = new Set(view.skills.map((s) => s.name))
+  return [
+    ...view.skills,
+    ...(view.folders ?? [])
+      .map((f) => f.skill)
+      .filter((s) => !local.has(s.name)),
+  ]
 }

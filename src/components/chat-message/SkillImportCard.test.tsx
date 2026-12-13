@@ -102,6 +102,17 @@ describe("chat skill imports", () => {
     mocks.fetch.mockResolvedValue(catalog)
   })
 
+  it("offers the owner sharing from a custom agent in a team space", () => {
+    mocks.graph = () => ({ ready: true, canWrite: true, kgID: "team" })
+    mount({
+      agentId: "analyst",
+      kgId: "team",
+      owner: "user-1",
+      folderId: "7db2bc50-e317-48e2-8373-9ed74cf4fee2",
+    })
+    expect(screen.getByRole("button", { name: "Manage sharing" })).toBeTruthy()
+  })
+
   it("only accepts complete saves, including a workflow id for run actions", () => {
     for (const patch of [
       { status: "failed" },

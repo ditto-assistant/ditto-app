@@ -7,7 +7,11 @@ import {
   computeWrapUpStepIntervalMs,
 } from "@/lib/dictation/wrapUpReveal"
 import { readTrajectoryControl } from "@/lib/trajectoryControl"
-import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
+import {
+  AgentSkillsSchema,
+  agentSkillsUrl,
+  availableSkills,
+} from "@/api/agentSkills"
 import {
   getSharedAgentForThread,
   isSharedAgentsLoading,
@@ -3464,7 +3468,7 @@ export default function SendMessage(props: SendMessageProps) {
       const skills: MentionOption[] =
         !view || (requestedKg && view.scope.kgId !== requestedKg)
           ? []
-          : view.skills
+          : availableSkills(view)
               .filter(
                 (skill) =>
                   skill.enabled &&
