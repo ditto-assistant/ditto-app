@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   writeGate: null as any,
   principal: null as any,
   accountVersion: 1,
+  loginRevision: (): number => 1,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -176,12 +177,27 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   },
   useConnectorConnections: () => ({
     isPending: false,
+    get dataUpdatedAt() {
+      return h.loginRevision()
+    },
     data: [
+      {
+        provider: "telegram",
+        id: "personal",
+        get accountBinding() {
+          return "binding-" + h.loginRevision()
+        },
+        displayName: "Work",
+        status: "active",
+        capabilities: { canSend: true, sendMode: "user", sendHint: "" },
+      },
       { provider: "groupme", capabilities: { canSend: true, sendHint: "" } },
     ],
   }),
-  useConnectorParticipants: () => ({
-    isSuccess: true,
+  useConnectorParticipants: (_id: unknown, enabled: () => boolean) => ({
+    get isSuccess() {
+      return enabled()
+    },
     data: [
       {
         id: "55555555",
@@ -190,6 +206,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
         isSelf: false,
         isBot: false,
       },
+      { id: "123", name: "Helper", username: "", isBot: true, isSelf: false },
     ],
   }),
   useConnectorAutoSync: () => () => false,
@@ -233,7 +250,7 @@ const ownMessage = () => ({
 })
 let client: QueryClient
 let navigate: (sessionID: string) => void
-function mount(existing?: QueryClient) {
+function mount(existing?: QueryClient, telegram = false) {
   client =
     existing ??
     new QueryClient({
@@ -251,11 +268,14 @@ function mount(existing?: QueryClient) {
           {
             id: sessionID(),
             title: "Audit room",
-            metadata: {
-              provider: "groupme",
-              connector: "GroupMe",
-              connectorThreadKind: "group",
-            },
+            type: "external",
+            metadata: telegram
+              ? { provider: "telegram", threadId: "user:123", threadKind: "dm" }
+              : {
+                  provider: "groupme",
+                  connector: "GroupMe",
+                  connectorThreadKind: "group",
+                },
           } as any
         }
       />
@@ -334,6 +354,7 @@ beforeEach(() => {
   h.readGate = null
   h.writeGate = null
   h.principal = null
+  h.loginRevision = () => 1
   h.accountVersion = 1
   localStorage.clear()
   clearAllLocalDrafts()
@@ -1307,4 +1328,49 @@ it("completes consecutive @mentions and clears emptied drafts without a hydratio
   expect(readLocalDraft(scope)?.meta?.mentions).toEqual([
     { userId: "55555555", label: "Pat" },
   ])
+})
+
+it("keeps Telegram bot status separate from an AI label and sends only on submit", async () => {
+  h.messages = [
+    {
+      ...ownMessage(),
+      senderId: "123",
+      senderName: "Helper",
+      isFromSelf: false,
+      text: "Online",
+    },
+  ]
+  const view = mount(undefined, true)
+  await tick()
+  expect(view.getByText("Telegram bot")).toBeInTheDocument()
+  expect(view.getByText(/Sending as Work/)).toBeInTheDocument()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  flush()
+  expect(
+    view.getByText("Helper · AI agent", { selector: "span", exact: true })
+  ).toBeInTheDocument()
+  expect(h.sends).toHaveLength(0)
+  type("Status only")
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(1))
+  expect(h.sends[0]).toMatchObject({
+    sessionID: scope.agentID,
+    text: "Status only",
+  })
+})
+
+it("drops the Telegram AI label when a background refresh changes the login", async () => {
+  const [revision, setRevision] = createSignal(1)
+  h.loginRevision = revision
+  const view = mount(undefined, true)
+  await tick()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  flush()
+  expect(
+    view.getByRole("button", { name: "Remove AI agent label" })
+  ).toBeVisible()
+  setRevision(2)
+  flush()
+  expect(view.getByRole("button", { name: "Label as AI agent" })).toBeVisible()
+  expect(h.sends).toHaveLength(0)
 })
