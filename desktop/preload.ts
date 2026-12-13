@@ -14,6 +14,7 @@ import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
 import { plaidLocalPreload } from "./preloadPlaidLocal"
+import { agentTraceBackupPreload } from "./preloadAgentTraceBackup"
 import { xLocalAuthPreload } from "./preloadXLocalAuth"
 import { xWritePreload } from "./preloadXWrite"
 import { instagramLocalAuthPreload } from "./preloadInstagramLocalAuth"
@@ -302,6 +303,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   securityKeyBridge: securityKeyBridgePreload,
   plaidLocal: plaidLocalPreload,
+  agentTraceBackup: agentTraceBackupPreload,
   oauth: {
     authorize: (options: {
       authorizationUrl: string

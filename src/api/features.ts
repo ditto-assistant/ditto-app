@@ -209,6 +209,11 @@ export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
 export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
   "desktop_preserve_sessions_on_update"
 
+// Ditto Desktop local coding-agent trace discovery, encrypted local indexing,
+// and zero-knowledge chunked cloud backup (DITTO-3929). Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_DESKTOP_AGENT_TRACE_BACKUP = "desktop_agent_trace_backup"
+
 // Machine-level chat connectors: Discord, Google Messages and Telegram
 // sessions on Ditto Desktop belong to the computer, and Ditto accounts use
 // them through per-account grants that can be revoked at once. Switching the

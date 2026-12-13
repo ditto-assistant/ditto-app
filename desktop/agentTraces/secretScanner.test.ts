@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest"
+import { scanAndRedactSecrets } from "./secretScanner"
+
+describe("scanAndRedactSecrets", () => {
+  it("redacts API keys, GitHub PATs, AWS keys, PEM blocks, JWTs, and DB URLs", () => {
+    const sample = [
+      "export OPENAI_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456",
+      "export ANTHROPIC_API_KEY=sk-ant-api03-1234567890abcdefghijklmnop",
+      "gh auth token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+      "fine-grained: github_pat_11ABCDEFG_0123456789abcdefghijklmno",
+      "aws key: AKIAIOSFODNN7EXAMPLE",
+      "db: postgres://admin:Sup3rSecretPw!@db.internal.local:5432/prod",
+      "jwt: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+      "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC\n-----END PRIVATE KEY-----",
+      "ditto key: ditto_mcp_abcdef0123456789abcdef0123456789",
+    ].join("\n")
+
+    const result = scanAndRedactSecrets(sample)
+
+    expect(result.donationQuarantined).toBe(true)
+    expect(result.findingCount).toBeGreaterThanOrEqual(9)
+    expect(result.redactedText).not.toContain("sk-proj-")
+    expect(result.redactedText).not.toContain("sk-ant-")
+    expect(result.redactedText).not.toContain("ghp_")
+    expect(result.redactedText).not.toContain("github_pat_")
+    expect(result.redactedText).not.toContain("AKIAIOSFODNN7EXAMPLE")
+    expect(result.redactedText).not.toContain("Sup3rSecretPw!")
+    expect(result.redactedText).not.toContain(
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+    )
+    expect(result.redactedText).not.toContain(
+      "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC"
+    )
+    expect(result.redactedText).not.toContain("ditto_mcp_")
+    expect(result.redactedText).toContain("[REDACTED:PRIVATE_KEY_BLOCK]")
+    expect(result.redactedText).toContain("[REDACTED:GITHUB_TOKEN]")
+    expect(result.redactedText).toContain("[REDACTED:AWS_ACCESS_KEY]")
+  })
+
+  it("leaves ordinary code and prose untouched without false positives", () => {
+    const clean = [
+      "Fixed the race condition in pkg/services/resourcebilling/storage.go",
+      "Commit sha: 3236262b6c and file path /Users/dev/project/src/index.ts",
+      "The token expired after 30 minutes so we refreshed the session.",
+    ].join("\n")
+
+    const result = scanAndRedactSecrets(clean)
+    expect(result.findingCount).toBe(0)
+    expect(result.donationQuarantined).toBe(false)
+    expect(result.redactedText).toBe(clean)
+  })
+
+  it("flags high-entropy tokens in credential context", () => {
+    const line = "signing_secret: 9f8e7d6c5b4a39281726354453627180a9b8c7d6"
+    const result = scanAndRedactSecrets(line)
+    expect(result.findingCount).toBeGreaterThanOrEqual(1)
+    expect(result.donationQuarantined).toBe(true)
+    expect(result.redactedText).not.toContain(
+      "9f8e7d6c5b4a39281726354453627180a9b8c7d6"
+    )
+  })
+})

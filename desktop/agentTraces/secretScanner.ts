@@ -1,0 +1,203 @@
+/**
+ * Deterministic local secret scanner & redactor for coding-agent traces
+ * (DITTO-3929).
+ *
+ * Runs strictly on-device before any extracted text enters Ditto Desktop's
+ * local search index, and optionally before chunking when the user enables
+ * `scrubSecretsBeforeBackup`. Also marks records containing detected secrets
+ * with `donationQuarantined: true` for future DITTO-2969 donation pipelines.
+ */
+import type { SecretCategory, SecretScanResult } from "./types"
+
+interface PatternRule {
+  readonly category: SecretCategory
+  readonly regex: RegExp
+}
+
+const SECRET_RULES: readonly PatternRule[] = [
+  {
+    category: "private_key_block",
+    regex:
+      /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g,
+  },
+  {
+    category: "github_token",
+    regex: /(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}/g,
+  },
+  {
+    category: "openai_or_anthropic_key",
+    regex: /(?:\b|_)sk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{16,}/g,
+  },
+  {
+    category: "ditto_token",
+    regex: /(?:\b|_)ditto_(?:mcp|inf|key)_[A-Za-z0-9_-]{16,}/g,
+  },
+  {
+    category: "hippius_key",
+    regex: /(?:\b|_)hip_[A-Za-z0-9_-]{16,}/g,
+  },
+  {
+    category: "slack_token",
+    regex: /(?:\b|_)xox[abprs]-[A-Za-z0-9-]{10,}/g,
+  },
+  {
+    category: "aws_access_key",
+    regex: /(?:\b|_)A(?:KIA|SIA)[0-9A-Z]{16}\b/g,
+  },
+  {
+    category: "stripe_key",
+    regex: /(?:\b|_)[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g,
+  },
+  {
+    category: "google_key",
+    regex: /(?:\b|_)AIza[0-9A-Za-z_-]{35}/g,
+  },
+  {
+    category: "google_key",
+    regex: /(?:\b|_)ya29\.[0-9A-Za-z_-]{20,}/g,
+  },
+  {
+    category: "gitlab_token",
+    regex: /(?:\b|_)glpat-[A-Za-z0-9_-]{20,}/g,
+  },
+  {
+    category: "npm_token",
+    regex: /(?:\b|_)npm_[A-Za-z0-9]{36}/g,
+  },
+  {
+    category: "huggingface_token",
+    regex: /(?:\b|_)hf_[A-Za-z0-9]{24,}/g,
+  },
+  {
+    category: "sendgrid_key",
+    regex: /(?:\b|_)SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
+  },
+  {
+    category: "telegram_bot_token",
+    regex: /(?:\b|_)\d{8,10}:[A-Za-z0-9_-]{35}/g,
+  },
+  {
+    category: "jwt",
+    regex:
+      /(?:\b|_)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  },
+  {
+    category: "url_credentials",
+    regex: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s/@]+@/gi,
+  },
+  {
+    category: "auth_header",
+    regex:
+      /\bauthorization["']?\s*[:=]\s*["']?(?:bearer\s+[A-Za-z0-9._~+/=-]{16,}|basic\s+[A-Za-z0-9+/=]{12,}|token\s+[A-Za-z0-9._~+/=-]{16,})["']?/gi,
+  },
+  {
+    category: "auth_header",
+    regex: /\bbearer\s+[A-Za-z0-9._~+/=-]{20,}/gi,
+  },
+  {
+    category: "credential_assignment",
+    regex:
+      /\b(?:[a-z0-9]+[-_]?){0,3}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?:[:=]|:=|=>)\s*(?:"[^"\n]*[0-9!#$%^&*+=/~][^"\n]*"|'[^'\n]*[0-9!#$%^&*+=/~][^'\n]*'|[^\s"'<>]*[0-9!#$%^&*+=/~][^\s"'<>]*)/gi,
+  },
+]
+
+const CREDENTIAL_CONTEXT_RE =
+  /(?:^|[\s"'`:=_-])(?:secret|token|key|password|passwd|passphrase|auth|credential|bearer|private|signing|seed)(?:$|[\s"'`:=_-])/i
+
+const HIGH_ENTROPY_CANDIDATE_RE = /\b[A-Za-z0-9_+/=-]{20,128}\b/g
+const HEX_ONLY_RE = /^[0-9a-fA-F]+$/
+const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]+$/
+const ALREADY_REDACTED_RE = /\[REDACTED:[A-Z0-9_]+\]/
+
+export function shannonEntropy(input: string): number {
+  if (input.length === 0) return 0
+  const freq = new Map<string, number>()
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i] ?? ""
+    freq.set(ch, (freq.get(ch) ?? 0) + 1)
+  }
+  let entropy = 0
+  for (const count of freq.values()) {
+    const p = count / input.length
+    entropy -= p * Math.log2(p)
+  }
+  return entropy
+}
+
+function isHighEntropySecretToken(token: string): boolean {
+  if (token.length < 20 || token.length > 128) return false
+  if (token.includes("/") && !token.includes("=")) {
+    // Avoid flagging POSIX file paths.
+    return false
+  }
+  const hasDigit = /\d/.test(token)
+  const hasAlpha = /[A-Za-z]/.test(token)
+  if (!hasDigit || !hasAlpha) return false
+  const entropy = shannonEntropy(token)
+  if (HEX_ONLY_RE.test(token) || BASE58_RE.test(token)) {
+    return entropy > 3.0
+  }
+  return entropy > 4.5
+}
+
+export function scanAndRedactSecrets(input: string): SecretScanResult {
+  if (!input) {
+    return {
+      redactedText: input,
+      findingCount: 0,
+      countsByCategory: {},
+      donationQuarantined: false,
+    }
+  }
+
+  let text = input
+  const counts: Partial<Record<SecretCategory, number>> = {}
+  let total = 0
+
+  const recordMatch = (category: SecretCategory): string => {
+    counts[category] = (counts[category] ?? 0) + 1
+    total++
+    return `[REDACTED:${category.toUpperCase()}]`
+  }
+
+  for (const rule of SECRET_RULES) {
+    rule.regex.lastIndex = 0
+    text = text.replace(rule.regex, (match) => {
+      if (ALREADY_REDACTED_RE.test(match)) return match
+      // Preserve a leading underscore separator when a boundary rule matched it.
+      if (match.startsWith("_")) {
+        return `_${recordMatch(rule.category)}`
+      }
+      return recordMatch(rule.category)
+    })
+  }
+
+  // Secondary entropy pass only on lines containing credential keywords to
+  // keep false positives near zero on normal source code and commit SHAs.
+  const lines = text.split("\n")
+  let changed = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? ""
+    if (!CREDENTIAL_CONTEXT_RE.test(line)) continue
+    HIGH_ENTROPY_CANDIDATE_RE.lastIndex = 0
+    const updated = line.replace(HIGH_ENTROPY_CANDIDATE_RE, (candidate) => {
+      if (candidate.startsWith("REDACTED")) return candidate
+      if (!isHighEntropySecretToken(candidate)) return candidate
+      changed = true
+      return recordMatch("high_entropy_secret")
+    })
+    if (updated !== line) {
+      lines[i] = updated
+    }
+  }
+  if (changed) {
+    text = lines.join("\n")
+  }
+
+  return {
+    redactedText: text,
+    findingCount: total,
+    countsByCategory: counts,
+    donationQuarantined: total > 0,
+  }
+}
