@@ -250,7 +250,10 @@ function isAllowedApiPath(rawPath: string): boolean {
   }
   let decodedPathname = normalized.pathname
   try {
-    while (decodedPathname.includes("%")) {
+    if (decodedPathname.includes("%")) {
+      decodedPathname = decodeURIComponent(decodedPathname)
+    }
+    while (/%[0-9a-fA-F]{2}/.test(decodedPathname)) {
       const next = decodeURIComponent(decodedPathname)
       if (next === decodedPathname) {
         break
@@ -465,10 +468,18 @@ export class CustomFrontendManager {
       this.activeFork = null
     }
 
-    await this.options.sessionAdapter.destroyView(forkId)
-    await this.options.sessionAdapter.clearStorageData(partition)
-    if (wasActive) {
-      await this.options.sessionAdapter.fallbackToOfficialApp(BUNDLED_APP_URL)
+    try {
+      await this.options.sessionAdapter.destroyView(forkId)
+    } finally {
+      try {
+        await this.options.sessionAdapter.clearStorageData(partition)
+      } finally {
+        if (wasActive) {
+          await this.options.sessionAdapter.fallbackToOfficialApp(
+            BUNDLED_APP_URL
+          )
+        }
+      }
     }
   }
 }

@@ -21,9 +21,10 @@ function makeTempBundleDir(): string {
 
 function makeAdapter() {
   return {
-    clearStorageData: vi.fn<(partition: string) => void>(),
-    destroyView: vi.fn<(forkId: string) => void>(),
-    fallbackToOfficialApp: vi.fn<(officialUrl: string) => void>(),
+    clearStorageData: vi.fn<(partition: string) => Promise<void> | void>(),
+    destroyView: vi.fn<(forkId: string) => Promise<void> | void>(),
+    fallbackToOfficialApp:
+      vi.fn<(officialUrl: string) => Promise<void> | void>(),
   } satisfies CustomFrontendSessionAdapter
 }
 
@@ -263,6 +264,15 @@ describe("CustomFrontendManager", () => {
       expect(res.headers["x-ditto-internal-trace"]).toBeUndefined()
       expect(res.headers["x-ditto-user-id"]).toBeUndefined()
       expect(res.body).not.toContain("firebase-id-token-do-not-expose")
+
+      const percentRes = await manager.proxyApiRequest("community-minimal", {
+        method: "GET",
+        path: "/api/v5/files/100%25.png",
+      })
+      expect(percentRes.status).toBe(200)
+      expect(seenRequests[1]?.url).toBe(
+        "https://api.heyditto.ai/api/v5/files/100%25.png"
+      )
     })
 
     it("blocks disallowed sensitive endpoints and never leaks tokens in fetch errors", async () => {
@@ -421,6 +431,41 @@ describe("CustomFrontendManager", () => {
 
       await expect(pendingRequest).rejects.toThrow(
         'Custom frontend "community-minimal" has been revoked'
+      )
+    })
+
+    it("still clears storage and falls back to official UI if destroyView rejects during revoke", async () => {
+      const bundleDir = makeTempBundleDir()
+      const adapter = makeAdapter()
+      adapter.destroyView.mockRejectedValueOnce(new Error("view gone"))
+
+      const manager = new CustomFrontendManager({
+        apiBaseUrl: "https://api.heyditto.ai",
+        forkPreloadPath: "/app/dist-electron/preload/forkPreload.cjs",
+        getAuthToken: () => "secret-token",
+        isFeatureEnabled: () => true,
+        sessionAdapter: adapter,
+      })
+
+      await manager.loadFork({
+        bundleDir,
+        commitSha: "abcdef1",
+        id: "community-minimal",
+        mode: "bundle",
+        name: "Minimal",
+        repo: "example/ditto-minimal",
+      })
+
+      await expect(manager.revokeFork("community-minimal")).rejects.toThrow(
+        "view gone"
+      )
+      expect(manager.isRevoked("community-minimal")).toBe(true)
+      expect(manager.getActiveFork()).toBeNull()
+      expect(adapter.clearStorageData).toHaveBeenCalledWith(
+        "custom-frontend:community-minimal"
+      )
+      expect(adapter.fallbackToOfficialApp).toHaveBeenCalledWith(
+        BUNDLED_APP_URL
       )
     })
   })
