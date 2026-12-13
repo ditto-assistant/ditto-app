@@ -151,7 +151,15 @@ ensure_password() {
   if ! security find-generic-password -s "$KEYCHAIN_SERVICE" -a "$KEYCHAIN_ACCOUNT" >/dev/null 2>&1; then
     local pw
     pw="Dt$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 22)!9"
-    security add-generic-password -s "$KEYCHAIN_SERVICE" -a "$KEYCHAIN_ACCOUNT" -w "$pw" -U
+    # `security -i` reads the command from stdin, so the password is never in argv.
+    # (pw is [A-Za-z0-9] plus fixed "Dt"/"!9", so it needs no escaping inside quotes.)
+    security -i >/dev/null <<SEC || die "could not store the admin password in Keychain"
+add-generic-password -s "$KEYCHAIN_SERVICE" -a "$KEYCHAIN_ACCOUNT" -w "$pw" -U
+SEC
+    pw=""
+    # Interactive mode does not always report a failed command; confirm it stuck.
+    security find-generic-password -s "$KEYCHAIN_SERVICE" -a "$KEYCHAIN_ACCOUNT" >/dev/null 2>&1 ||
+      die "could not store the admin password in Keychain"
     log "stored a new admin password in Keychain ($KEYCHAIN_SERVICE / $KEYCHAIN_ACCOUNT)"
   fi
 }

@@ -63,7 +63,11 @@ cat >"$WORK/bin/security" <<EOF
 #!/usr/bin/env bash
 echo "security \$*" >>"\$WORK/calls"
 case "\$1" in
-find-generic-password) [[ " \$* " == *" -w "* ]] && echo '$SECRET'; exit 0 ;;
+-i) cat >>"\$WORK/security-stdin"; touch "\$WORK/keychain-created"; exit 0 ;;
+find-generic-password)
+  if [[ " \$* " == *" -w "* ]]; then echo '$SECRET'; exit 0; fi
+  if [[ -n "\${MOCK_NO_KEYCHAIN:-}" && ! -f "\$WORK/keychain-created" ]]; then exit 44; fi
+  exit 0 ;;
 esac
 exit 0
 EOF
@@ -114,6 +118,13 @@ for var, name in names.items():
     assert base64.b64decode(m.group(1)) == open(f"{sys.argv[2]}/{name}.ps1", "rb").read(), name
 PY'
 check "rendered bootstrap carries exactly one key" '[[ "$(grep -c "^\$PublicKey = " "$WORK/rendered-bootstrap.ps1")" == 1 ]]'
+
+# --- first create generates the password without putting it in argv -----
+rm -f "$WORK/security-stdin" "$WORK/keychain-created"
+if MOCK_NO_KEYCHAIN=1 run create --yes; then ok "create with no Keychain entry"; else bad "create with no Keychain entry: $(cat "$WORK/out")"; fi
+check "new password is stored via security -i stdin" 'grep -q "^add-generic-password .* -w \"Dt[A-Za-z0-9]\{22\}!9\" -U$" "$WORK/security-stdin"'
+check "new password never appears in argv" '! grep -q -- "$(sed -n "s/.* -w \"\([^\"]*\)\".*/\1/p" "$WORK/security-stdin")" "$WORK/calls"'
+check "security is never called with add-generic-password in argv" '! grep -q "^security add-generic-password" "$WORK/calls"'
 
 # --- create failure after the VM exists deallocates it --------------------
 if MOCK_FAIL="vm auto-shutdown" run create --yes; then bad "create fails when auto-shutdown fails"; else ok "create fails when auto-shutdown fails"; fi

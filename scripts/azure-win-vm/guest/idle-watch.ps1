@@ -49,17 +49,28 @@ if ($last -lt $boot) {
 if (($now - $last).TotalMinutes -lt $idleMinutes) { exit 0 }
 
 Add-IdleLog "idle for $([int]($now - $last).TotalMinutes)m; deallocating"
-Remove-Item $stamp -Force
-try {
-  $h = @{ Metadata = 'true' }
-  $meta = Invoke-RestMethod -Headers $h -Uri 'http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01'
-  $tok = Invoke-RestMethod -Headers $h -Uri 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/'
-  $uri = "https://management.azure.com/subscriptions/$($meta.subscriptionId)/resourceGroups/$($meta.resourceGroupName)/providers/Microsoft.Compute/virtualMachines/$($meta.name)/deallocate?api-version=2024-07-01"
-  Invoke-RestMethod -Method Post -Uri $uri -Headers @{ Authorization = "Bearer $($tok.access_token)" } | Out-Null
-  Add-IdleLog 'deallocate requested'
-} catch {
-  # No managed-identity permission: shutting down Windows still leaves the VM
-  # "Stopped" (compute billed) until someone runs `winvm.sh stop`.
-  Add-IdleLog "deallocate failed ($($_.Exception.Message)); shutting down Windows instead"
+# Retry transient metadata/ARM errors. The stamp is removed only once the
+# deallocate request is accepted, so a failed run stays eligible on the next tick.
+$deallocated = $false
+for ($attempt = 1; $attempt -le 3 -and -not $deallocated; $attempt++) {
+  try {
+    $h = @{ Metadata = 'true' }
+    $meta = Invoke-RestMethod -Headers $h -Uri 'http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01'
+    $tok = Invoke-RestMethod -Headers $h -Uri 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/'
+    $uri = "https://management.azure.com/subscriptions/$($meta.subscriptionId)/resourceGroups/$($meta.resourceGroupName)/providers/Microsoft.Compute/virtualMachines/$($meta.name)/deallocate?api-version=2024-07-01"
+    Invoke-RestMethod -Method Post -Uri $uri -Headers @{ Authorization = "Bearer $($tok.access_token)" } | Out-Null
+    Remove-Item $stamp -Force -ErrorAction SilentlyContinue
+    Add-IdleLog 'deallocate requested'
+    $deallocated = $true
+  } catch {
+    Add-IdleLog "deallocate attempt $attempt failed ($($_.Exception.Message))"
+    if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+  }
+}
+if (-not $deallocated) {
+  # Most likely no managed-identity permission. Shutting Windows down still leaves
+  # the VM "Stopped" (compute billed) until someone runs `winvm.sh stop`; the kept
+  # stamp predates the next boot, so it is reset then.
+  Add-IdleLog 'deallocate failed after retries; shutting down Windows instead'
   Stop-Computer -Force
 }
