@@ -1,3 +1,5 @@
+import { agentHandoffApprovalRow } from "./agentHandoffFixture"
+import { chatOverflowApprovalRow } from "./chatOverflowFixture"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -779,13 +781,8 @@ type SimulatorFeatureFlag = {
 }
 
 const simulatorFeatureFlagSeedKeys = [
-  "apps",
   "memory_facts",
-  "companies",
-  "dedicated_graphs",
-  "graph_sharing",
   "space_shared_mcp",
-  "company_group_chat",
   "automation_recipes",
   "code_mode",
   "native_billing",
@@ -799,22 +796,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
-  "multi_harness",
-  "gen_ui",
-  // The durable notification inbox: the bell's server-backed feed, the
-  // dismiss/read endpoints, and the Settings → Notifications tab.
-  "notifications",
-  // Settings → Apps and the chat-app bots it lists. Seeded so the Apps tab
-  // renders its real content in the simulator instead of the
-  // "not enabled for this account" empty state.
-  "chat_connectors",
-  // Sending from the native connector chat view (composer). On here so the
-  // Telegram/Discord sim threads exercise the live composer; Slack still shows
-  // the read-only bar via its connection's capabilities.canSend=false.
-  "chat_connectors_send",
-  "slack",
   "discord",
-  "whatsapp",
   "google_messages",
   // Demo visitors are on Strong, below the company-creating plan; the
   // temporary creation allowlist lets them reach "Create company" anyway.
@@ -856,10 +838,27 @@ let simulatorFeatureFlags: SimulatorFeatureFlag[] = [
         : [],
   })),
   {
+    key: "agent_direct_messaging",
+    description:
+      "Agents message other agents with message_agent; an approved handoff draws as a thread under the turn that asked for it",
+    enabled: true,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
+  {
     key: "collapse_cross_agent_messages",
     description:
       "Collapse cross-agent mention handoff replies into a preview with an inline expand control",
     enabled: false,
+    rolloutPct: 0,
+    minPlanTier: -1,
+    overrides: [],
+  },
+  {
+    key: "personal_pr_inbox",
+    description: "Conversational personal GitHub PR review inbox in Code mode",
+    enabled: true,
     rolloutPct: 0,
     minPlanTier: -1,
     overrides: [],
@@ -934,15 +933,6 @@ const resolvedSimulatorFeatures = () => ({
   ...Object.fromEntries(
     simulatorFeatureFlags.map((flag) => [flag.key, flag.enabled])
   ),
-  ...(typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).has("groupmeQA")
-    ? {
-        groupme_integration: true,
-        groupme_history_sync: !new URLSearchParams(window.location.search).has(
-          "groupmeSyncPaused"
-        ),
-      }
-    : {}),
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
@@ -2727,6 +2717,119 @@ const simulatorEncryptionProblem = (
   },
 })
 
+// "Talk to this agent" conversations, one per agent, kept for the page's life.
+type SimulatorPeerParty = {
+  handle: string
+  address: string
+  name: string
+  kind: string
+}
+type SimulatorPeerTalkParties = {
+  key: string
+  me: SimulatorPeerParty
+  agent: SimulatorPeerParty
+}
+type SimulatorPeerTalkMessage = {
+  message_id: string
+  thread_id: string
+  direction: "sent" | "received"
+  status: string
+  body: string
+  sent_at: string
+  from: SimulatorPeerParty
+  to: SimulatorPeerParty
+  fee_credits: number
+}
+const simulatorPeerTalkThreads = new Map<string, SimulatorPeerTalkMessage[]>()
+
+function simulatorPeerTalkParties(
+  username: string,
+  address: string
+): SimulatorPeerTalkParties {
+  return {
+    key: `${username}/${address}`,
+    me: {
+      handle: `@${simulatorUser.username}`,
+      address: "app",
+      name: `${simulatorUser.firstName} ${simulatorUser.lastName}`,
+      kind: "person",
+    },
+    agent: {
+      handle: `@${username}`,
+      address,
+      name: "Trip planner",
+      kind: "agent",
+    },
+  }
+}
+
+function simulatorPeerTalkMessages(
+  party: SimulatorPeerTalkParties
+): SimulatorPeerTalkMessage[] {
+  let thread = simulatorPeerTalkThreads.get(party.key)
+  if (!thread) {
+    const started = Date.now() - 10 * 60 * 1000
+    const row = (
+      index: number,
+      direction: "sent" | "received",
+      body: string
+    ): SimulatorPeerTalkMessage => ({
+      message_id: `peer-${party.key}-${index}`,
+      thread_id: `peer-thread-${party.key}`,
+      direction,
+      status: direction === "sent" ? "answered" : "delivered",
+      body,
+      sent_at: new Date(started + index * 60 * 1000).toISOString(),
+      from: direction === "sent" ? party.me : party.agent,
+      to: direction === "sent" ? party.agent : party.me,
+      fee_credits: 0,
+    })
+    thread = [
+      row(0, "sent", "Any ideas for a rainy weekend in Lisbon?"),
+      row(
+        1,
+        "received",
+        "Rain on Saturday, clearing Sunday. Try this:\n\n- **Saturday:** the tile museum, then a long lunch in Alfama\n- **Sunday:** the tram to Belém once it dries out\n\nWant train times to Sintra too?"
+      ),
+    ]
+    simulatorPeerTalkThreads.set(party.key, thread)
+  }
+  return thread
+}
+
+function simulatorPeerTalkSend(
+  party: SimulatorPeerTalkParties,
+  body: string
+): SimulatorPeerTalkMessage {
+  const thread = simulatorPeerTalkMessages(party)
+  const sent: SimulatorPeerTalkMessage = {
+    message_id: `peer-${party.key}-${thread.length}`,
+    thread_id: `peer-thread-${party.key}`,
+    direction: "sent",
+    status: "agent_answering",
+    body,
+    sent_at: new Date().toISOString(),
+    from: party.me,
+    to: party.agent,
+    fee_credits: 0,
+  }
+  thread.push(sent)
+  setTimeout(() => {
+    sent.status = "answered"
+    thread.push({
+      ...sent,
+      message_id: `peer-${party.key}-${thread.length}`,
+      direction: "received",
+      status: "delivered",
+      body: "Got it. I'll keep that in mind for the plan.",
+      sent_at: new Date().toISOString(),
+      from: party.agent,
+      to: party.me,
+    })
+  }, 4000)
+  return sent
+}
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -3475,6 +3578,17 @@ const handleSimulatorRequest = (
         },
       }
     }
+  }
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/tool-approvals/sim-agent-handoff-")
+  ) {
+    const approvalId = decodeURIComponent(
+      path.slice("/api/v5/tool-approvals/".length).split("?")[0] ?? ""
+    )
+    const row =
+      agentHandoffApprovalRow(approvalId) ?? chatOverflowApprovalRow(approvalId)
+    if (row) return { handled: true, status: 200, body: row }
   }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
@@ -4873,6 +4987,61 @@ const handleSimulatorRequest = (
       body: createSimulatorWalletChallenge({ address, cryptoType, purpose }),
     }
   }
+  // "Talk to this agent" (/talk/@username/<address>): one published agent
+  // with a short conversation. A send is answered a few seconds later, so the
+  // answering state and the poll that ends it are both visible.
+  {
+    const peerMatch = path.match(
+      /^\/api\/v5\/peer\/agents\/([^/?]+)\/([^/?]+)(\/messages)?(?:\?|$)/
+    )
+    if (peerMatch) {
+      const username = decodeURIComponent(peerMatch[1])
+      const address = decodeURIComponent(peerMatch[2])
+      const party = simulatorPeerTalkParties(username, address)
+      if (method === "GET" && !peerMatch[3]) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            agent: {
+              handle: party.agent.handle,
+              username,
+              address,
+              name: party.agent.name,
+              description:
+                "Plans weekend trips around the weather, trains and your budget.",
+              own: false,
+              price: {
+                fee_credits: 0,
+                fee_usd: "",
+                fee_label: "Free",
+                via: "public",
+              },
+              turn_deposit: {
+                fee_credits: 50_000_000,
+                fee_usd: "0.05",
+                fee_label: "50,000,000 credits (≈ $0.05)",
+              },
+              shared_note: "Only public travel plans and saved itineraries.",
+            },
+          },
+        }
+      }
+      if (method === "GET" && peerMatch[3]) {
+        return {
+          handled: true,
+          status: 200,
+          body: { messages: simulatorPeerTalkMessages(party) },
+        }
+      }
+      if (method === "POST" && peerMatch[3]) {
+        const body = (options.body ?? {}) as { body?: string }
+        const sent = simulatorPeerTalkSend(party, body.body ?? "")
+        return { handled: true, status: 200, body: { message: sent } }
+      }
+    }
+  }
+
   // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
   // and the public code lookup.
   if (method === "GET" && path === "/api/v5/referrals/me") {

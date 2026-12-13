@@ -53,11 +53,14 @@ import { getErrorStatus } from "@/types/errors"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 import type { JSX } from "@solidjs/web"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
 const HEADLINE_MAX_LEN = 100
+// Past this a subject description is clamped to a few lines with Show more.
+const LONG_DESCRIPTION_CHARS = 600
 const TITLE_FALLBACK = "Memory Pair"
 
 interface SubjectMemoryItem {
@@ -427,7 +430,9 @@ const SubjectList: Component<{
                     if (subject().privacy === "hidden") {
                       return `Hidden · ${countLabel}`
                     }
-                    const description = subject().description?.trim()
+                    const description = displaySubjectDescription(
+                      subject().description
+                    )
                     return description
                       ? `${countLabel} · ${description}`
                       : countLabel
@@ -456,8 +461,12 @@ const SubjectList: Component<{
                             pairCount: subject().pairCount,
                             privacy: subject().privacy,
                           }
-                          if (props.fileTray && !subject().pending)
-                            requestSubjectView(target)
+                          // The Library tray renders no subject detail, so a
+                          // click there must open the Memories surface. That
+                          // holds for an ingesting subject too: it and its
+                          // memories already exist, only its atlas edges are
+                          // still being built (DITTO-3868).
+                          if (props.fileTray) requestSubjectView(target)
                           else setActiveSubject(target)
                         }}
                         aria-current={isSelected() ? "page" : undefined}
@@ -564,6 +573,20 @@ const SubjectDetail: Component<{
     setNameValue(props.subject.name)
     setEditingName(true)
   }
+
+  // A description long enough to dominate the panel starts clamped. Subjects
+  // still waiting on backend refinement can carry thousands of characters of
+  // raw " | "-joined notes (DITTO-3724). Expansion is scoped to the subject id,
+  // so switching subjects starts clamped again without a reset effect.
+  const [expandedDescFor, setExpandedDescFor] = createSignal<string | null>(
+    null
+  )
+  // Pending " | " context shows as its first note until the backend refines
+  // it (DITTO-3869); editing still starts from the stored description.
+  const shownDescription = () =>
+    displaySubjectDescription(props.subject.description)
+  const descIsLong = () => shownDescription().length > LONG_DESCRIPTION_CHARS
+  const descExpanded = () => expandedDescFor() === props.subject.id
 
   const startEditDesc = () => {
     setDescValue(props.subject.description ?? "")
@@ -753,7 +776,7 @@ const SubjectDetail: Component<{
         fallback={
           <div class="group mt-2 mb-4">
             <Show
-              when={props.subject.description}
+              when={shownDescription()}
               fallback={
                 <Show when={writable()}>
                   <button
@@ -767,10 +790,34 @@ const SubjectDetail: Component<{
               }
             >
               <div class="flex items-start gap-2">
-                <div class="flex-1 text-sm leading-relaxed text-foreground/80">
-                  <MarkdownRenderer>
-                    {props.subject.description!}
-                  </MarkdownRenderer>
+                <div class="min-w-0 flex-1 text-sm leading-relaxed text-foreground/80">
+                  <div
+                    id={`subject-description-${props.subject.id}`}
+                    data-testid="subject-description"
+                    class={cn(
+                      "break-words",
+                      descIsLong() && !descExpanded() && "line-clamp-6"
+                    )}
+                  >
+                    <MarkdownRenderer>{shownDescription()}</MarkdownRenderer>
+                  </div>
+                  <Show when={descIsLong()}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedDescFor(
+                          descExpanded() ? null : props.subject.id
+                        )
+                      }}
+                      aria-expanded={descExpanded() ? "true" : "false"}
+                      aria-controls={`subject-description-${props.subject.id}`}
+                      class="mt-1 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+                    >
+                      <Show when={descExpanded()} fallback={<T>Show more</T>}>
+                        <T>Show less</T>
+                      </Show>
+                    </button>
+                  </Show>
                 </div>
                 <Show when={writable()}>
                   <button

@@ -87,7 +87,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   localStorage.clear()
   vi.clearAllMocks()
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
   const [uid, updateUid] = createSignal("tile-lifecycle-user")
   setUid = updateUid
   mocks.user = () => ({ uid: uid() })

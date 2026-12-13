@@ -241,6 +241,9 @@ export const persister = createAsyncStoragePersister({
  * paint the app on boot; they refetch when their screen opens.
  */
 const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
+  // Keep owner-only account labels and grant handles out of IndexedDB.
+  "oauth-consent-context",
+  "oauthGrants",
   "recipe-run",
   // Names of hidden/locked subjects (Settings -> Security).
   "subject-privacy",
@@ -252,6 +255,8 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "openRouterModels",
   "modelsV5",
   "agent-artifacts",
+  // The approval preview contains the complete unpublished HTML source.
+  "page-link-preview",
   "memory-search",
   "memory-graph",
   "memory-facts",

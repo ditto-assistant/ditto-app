@@ -6,6 +6,7 @@ import discordIcon from "@/components/connectors/brand-icons/discord.svg?raw"
 import slackIcon from "@/components/connectors/brand-icons/slack.svg?raw"
 import telegramIcon from "@/components/connectors/brand-icons/telegram.svg?raw"
 import whatsappIcon from "@/components/connectors/brand-icons/whatsapp.svg?raw"
+import xIcon from "@/components/connectors/brand-icons/x.svg?raw"
 import { resolveShareURL } from "@/lib/apiBase"
 import {
   brandedConnectorForMcpMention,
@@ -78,6 +79,8 @@ const appLabels: Record<string, string> = {
   supabase: "Supabase",
   telegram: "Telegram",
   whatsapp: "WhatsApp",
+  // X connected in Ditto Desktop (LOCAL_X_MENTION_ID).
+  "x-local": "X",
 }
 
 const appIcons: Record<string, string> = {
@@ -99,6 +102,7 @@ const appIcons: Record<string, string> = {
   slack: slackIcon,
   telegram: telegramIcon,
   whatsapp: whatsappIcon,
+  "x-local": xIcon,
 }
 
 export const humanizeContextMention = (value: string) =>

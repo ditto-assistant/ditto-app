@@ -66,9 +66,14 @@ or any other remote origin:
   vault migration without deleting credentials on failure, and surfaces a
   per-app reconnect state if an update or keychain change invalidates one app's
   session without disconnecting sibling apps. Explicit sign-out and switching
-  to a different Ditto account still clear local vaults. See
+  to a different Ditto account still clear local vaults, unless the
+  `desktop_machine_chat_connectors` flag (also OFF by default) makes Discord,
+  Google Messages and Telegram machine-level: then their sessions belong to the
+  computer, survive switches, sign-outs and updates, and each Ditto account
+  uses them only through a revocable grant stored in
+  `<userData>/machine-connector-grants.json`. See
   [docs/desktop-chat-sessions.md](./desktop-chat-sessions.md) for the full
-  storage map, update lifecycle, and migration contract.
+  storage map, update lifecycle, migration contract and grant model.
 - **Firebase API key & build mode**: Production Firebase Auth REST calls from
   `ditto-desktop://app` rely on the production key having no browser HTTP
   referrer allowlist (`allowMissingBrowserRestrictions: true` in
@@ -131,6 +136,11 @@ app bundle (main app, helper, and every sidecar) with
 
 The Fast Gate runs `bun run test:desktop-release` when a PR changes the Desktop
 release workflows, packaging, release tests, root package manifest, or lockfile.
+
+For a dry run, set `verify_only=true`. This uses a separate queue and keeps
+the verified artifacts in Actions. It skips draft creation, Windows attachment
+and publisher dispatch. For an unsigned check, also set `signed=false` and
+keep `prerelease=true`.
 
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true. Stable and prerelease builds share a queue because they can target the
@@ -229,10 +239,10 @@ uninstall), and uploads the installer as a workflow artifact.
 modes (both stamp SHA-256 Authenticode signatures with RFC 3161 timestamps and
 require `DITTO_DESKTOP_REQUIRE_SIGNING=true` to fail closed if missing):
 
-| Mode                                    | Environment variables                                                                                                                                                                                      |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Azure Trusted Signing (recommended)** | `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME`, plus Azure SP credentials (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`) |
-| **PFX / EV certificate**                | `WIN_CSC_LINK` (or `CSC_LINK`), `WIN_CSC_KEY_PASSWORD`, optional `WIN_PUBLISHER_NAME`, `WIN_CERTIFICATE_SUBJECT_NAME`, `WIN_TIMESTAMP_URL`                                                                 |
+| Mode                                    | Environment variables                                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Azure Trusted Signing (recommended)** | `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME`, plus the three OIDC IDs below |
+| **PFX / EV certificate**                | `WIN_CSC_LINK` (or `CSC_LINK`), `WIN_CSC_KEY_PASSWORD`, `WIN_PUBLISHER_NAME`, optional `WIN_CERTIFICATE_SUBJECT_NAME`, `WIN_TIMESTAMP_URL`       |
 
 To build a Windows release artifact manually, dispatch **Actions → Desktop
 Release** with `platform=windows` (or `platform=all`).
@@ -247,8 +257,10 @@ Add these repository secrets to ditto-app:
   - `APPLE_API_KEY_P8`: the contents of the App Store Connect `.p8` key
   - `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
 - **Windows** (configure either Azure Trusted Signing or PFX; consider placing signing secrets in a protected GitHub `environment` restricted to `main` and release tags before adding production Windows certificates):
-  - Azure Trusted Signing: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` (secrets) and `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME` (variables)
-  - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and optional `WIN_PUBLISHER_NAME`, `WIN_TIMESTAMP_URL` (variables)
+  - Before enabling Azure, restrict the GitHub environment `windows-signing` to the protected `main` branch. Trust only `repo:ditto-assistant/ditto-app:environment:windows-signing` with audience `api://AzureADTokenExchange`. Grant the signing role only at the validated certificate profile. The separate `windows-build` environment must have no Azure grants.
+  - Dispatch on main with ref main or its exact dispatch SHA. Use verification-only mode before publishing. The pinned app-builder-lib patch lets TrustedSigning use the Azure CLI session from azure/login. Remove that hunk when upgrading to a builder that delegates authentication validation to TrustedSigning.
+  - Azure Artifact Signing uses repository variables `WIN_AZURE_TENANT_ID`, `WIN_AZURE_CLIENT_ID`, `WIN_AZURE_SUBSCRIPTION_ID` and `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME` (variables)
+  - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and `WIN_PUBLISHER_NAME`, optional `WIN_TIMESTAMP_URL` (variables)
 - **Shared**:
   - `DESKTOP_RELEASES_TOKEN`: a fine-grained token with Contents read/write on
     `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and

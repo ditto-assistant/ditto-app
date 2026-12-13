@@ -161,13 +161,6 @@ const setMainSurface = (value: string): void => {
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
-// The menu reaches useAuth/useUser through its preference hook; the shell
-// tests only care that the header renders it.
-vi.mock("@/components/shell/ChatsSidebarMenu", () => ({
-  ChatsSidebarMenu: () => <button aria-label="Chats sidebar options" />,
-  default: () => <button aria-label="Chats sidebar options" />,
-}))
-
 vi.mock("@/lib/hotkeys", () => ({
   createHotkey: mocks.createHotkey,
 }))
@@ -320,20 +313,6 @@ vi.mock("@/components/shell/ContextRightPane", () => ({
   ),
 }))
 
-vi.mock("@/components/shell/SettingsButton", () => ({
-  default: (props: { onNavigate?: () => void }) => (
-    <button
-      type="button"
-      onClick={() => {
-        mocks.openSettings()
-        props.onNavigate?.()
-      }}
-    >
-      Settings control
-    </button>
-  ),
-}))
-
 vi.mock("@/components/shell/SidebarContext", () => ({
   default: (props: { forceDestination?: "chats"; forceSettings?: boolean }) => (
     <section
@@ -413,16 +392,6 @@ vi.mock("@/components/shell/WorkspaceStrip", () => ({
 
 vi.mock("@/components/modals/Settings/Settings", () => ({
   SettingsSurfaceContent: () => <div>Account settings detail</div>,
-}))
-
-vi.mock("@/components/shell/ThreadList", () => ({
-  default: (props: { onNavigate?: () => void }) => (
-    <section aria-label="Chats">
-      <button type="button" onClick={props.onNavigate}>
-        Saved chat
-      </button>
-    </section>
-  ),
 }))
 
 vi.mock("@/components/shell/ChatContactsSidebar", () => ({
@@ -4019,8 +3988,8 @@ describe("Shell desktop sidebar", () => {
         within(pane).queryByRole("button", { name: "New chat" })
       ).toBeNull()
       // One entry per page, each id its page's first visible tab. Every flag
-      // is off here, so Connectors opens on Use Ditto in other apps rather
-      // than Apps.
+      // is off here; Apps and the consoles link-out are no longer flagged, so
+      // Connectors opens on Apps and Developer on the consoles.
       const ids = within(navigation)
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
@@ -4035,14 +4004,14 @@ describe("Shell desktop sidebar", () => {
         "models",
         "groups",
         "workflows",
-        "ditto-mcp",
-        "dev",
+        "apps",
+        "consoles",
         "feedback",
       ])
       expect(ids).not.toContain("teleport")
       // The active tab selects the entry of the page that holds it: Agents
       // (a quiet tab) and Custom tools (MCP) both live on Connectors.
-      const entry = document.getElementById("studio-settings-tab-ditto-mcp")
+      const entry = document.getElementById("studio-settings-tab-apps")
       expect(entry).toHaveAttribute("aria-selected", "true")
       expect(entry).toHaveAccessibleName("Connectors")
       expect(
@@ -4056,9 +4025,9 @@ describe("Shell desktop sidebar", () => {
       )
       expect(mocks.openSettings).toHaveBeenCalledWith("models")
       await fireEvent.click(
-        document.getElementById("studio-settings-tab-ditto-mcp")!
+        document.getElementById("studio-settings-tab-apps")!
       )
-      expect(mocks.openSettings).toHaveBeenCalledWith("ditto-mcp")
+      expect(mocks.openSettings).toHaveBeenCalledWith("apps")
       await fireEvent.click(
         document.getElementById("studio-settings-tab-workflows")!
       )
@@ -4194,8 +4163,8 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    // Every flag is off here, so Connectors opens on Use Ditto in other apps.
-    ["models", "Models", "Connectors", "ditto-mcp"],
+    // Every flag is off here; Connectors still opens on Apps (no flag).
+    ["models", "Models", "Connectors", "apps"],
     ["mcp", "Connectors", "Workflows", "workflows"],
     ["mcp", "Connectors", "Models", "models"],
     ["ditto-mcp", "Connectors", "Models", "models"],

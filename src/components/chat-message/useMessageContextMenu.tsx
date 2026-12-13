@@ -47,6 +47,11 @@ export type MessageContextMenuInput = {
   onEdit?: () => void
   onReply?: () => void
   onDelete: () => void
+  /**
+   * Direct delete handler invoked after the inline two-step menu confirmation
+   * succeeds, avoiding a second modal/banner prompt.
+   */
+  onDeleteDirect?: () => void
   onBeforeOpen?: () => void
 }
 
@@ -264,11 +269,12 @@ export function useMessageContextMenu() {
           label: t(msg("Delete")),
           icon: () => <Trash size={15} />,
           danger: true,
+          confirm: { label: t(msg("Confirm delete?")) },
           disabled: input.isOptimistic,
           onSelect: () => {
             triggerHaptic(HapticPattern.Light)
             track("conversation", { action: "delete", entry: "context_menu" })
-            input.onDelete()
+            ;(input.onDeleteDirect ?? input.onDelete)()
           },
         }
       )

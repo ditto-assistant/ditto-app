@@ -1,5 +1,13 @@
+import type { JSX } from "@solidjs/web"
 import { Search } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Input } from "@/components/ui/input"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { msg, T, useT, Var } from "@/i18n"
@@ -70,7 +78,7 @@ export const WorkflowTemplateGallery: Component<{
           <h4 id="wf-starters-heading" class={sectionHeading}>
             <T>Or start from a ready-made one</T>
           </h4>
-          <label class="relative block w-full sm:w-56">
+          <label class="relative block w-full sm:w-72">
             <span class="sr-only">
               <T>Search ready-made workflows</T>
             </span>
@@ -84,7 +92,7 @@ export const WorkflowTemplateGallery: Component<{
               value={search()}
               onInput={(e) => setSearch(e.currentTarget.value)}
               placeholder={t(msg("Search: email, meals, money…"))}
-              class="h-11 pl-8 md:h-8"
+              class="h-11 pl-8 text-ellipsis md:h-8"
               data-testid="workflow-starters-search"
             />
           </label>
@@ -102,11 +110,7 @@ export const WorkflowTemplateGallery: Component<{
         {/* What kind of job. A search looks across all of them, so the
             groups step back while one is typed. */}
         <Show when={!searching() && cats().length > 0}>
-          <div
-            class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1"
-            role="group"
-            aria-label={t(msg("Kinds of workflow"))}
-          >
+          <ChipStrip label={t(msg("Kinds of workflow"))}>
             <Show when={popular().length > 0}>
               <GroupChip
                 label={t(msg("Popular"))}
@@ -123,7 +127,7 @@ export const WorkflowTemplateGallery: Component<{
                 />
               )}
             </For>
-          </div>
+          </ChipStrip>
         </Show>
 
         <Show
@@ -167,6 +171,71 @@ export const WorkflowTemplateGallery: Component<{
         </Show>
       </section>
     </Show>
+  )
+}
+
+/**
+ * The row of group chips. It scrolls sideways when the groups don't fit, and
+ * fades out at whichever edge has more chips past it, so a clipped chip reads
+ * as "scroll for more" (the scrollbar itself hides until hovered, and never
+ * shows on touch). The fade follows the scroll: none once at the end.
+ */
+const ChipStrip: Component<{ label: string; children: JSX.Element }> = (
+  props
+) => {
+  const [edges, setEdges] = createSignal({ start: false, end: false })
+  let el: HTMLDivElement | undefined
+  const measure = () => {
+    if (!el) return
+    const left = el.scrollLeft
+    const room = el.scrollWidth - el.clientWidth
+    const next = { start: left > 1, end: room - left > 1 }
+    const prev = edges()
+    if (prev.start !== next.start || prev.end !== next.end) setEdges(next)
+  }
+  // The strip's width changes with the page; what it holds changes as the
+  // catalog loads. Either can start or end the overflow.
+  const resized =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => measure())
+  const changed =
+    typeof MutationObserver === "undefined"
+      ? undefined
+      : new MutationObserver(() => measure())
+  onCleanup(() => {
+    resized?.disconnect()
+    changed?.disconnect()
+  })
+  const fade = 28
+  const mask = () => {
+    const { start, end } = edges()
+    if (!start && !end) return undefined
+    const from = start ? `transparent, #000 ${fade}px` : "#000"
+    const to = end ? `#000 calc(100% - ${fade}px), transparent` : "#000"
+    return `linear-gradient(to right, ${from}, ${to})`
+  }
+  return (
+    <div
+      ref={(node: HTMLDivElement) => {
+        el = node
+        resized?.observe(node)
+        changed?.observe(node, { childList: true, subtree: true })
+        queueMicrotask(measure)
+      }}
+      class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1"
+      style={{
+        "mask-image": mask(),
+        "-webkit-mask-image": mask(),
+      }}
+      data-fade-start={edges().start ? "" : undefined}
+      data-fade-end={edges().end ? "" : undefined}
+      onScroll={measure}
+      role="group"
+      aria-label={props.label}
+    >
+      {props.children}
+    </div>
   )
 }
 

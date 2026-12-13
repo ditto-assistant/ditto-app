@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   assertEncryptedPreviewTarget,
+  confirmEncryptedSeed,
   PREVIEW_SPECIALISTS,
   provisionEncryptedScenario,
 } from "../../scripts/preview-encrypted-scenario"
@@ -130,4 +131,34 @@ describe("encrypted preview scenario boundaries", () => {
     expect(writes).toEqual([])
     expect(Object.keys(result.agents)).toHaveLength(4)
   })
+})
+
+it("requires protection even when the backend explicitly declines seeding", () => {
+  const empty = { memoriesInserted: 0, memoriesSkipped: 0 }
+  const declined = {
+    ...empty,
+    memoriesUnavailable:
+      "Reviewed memory and embedding cost profiles are unavailable; no provider work was dispatched.",
+  }
+  const safe = { enrolled: true, unencryptedMemories: 0, memoryCount: 0 }
+  confirmEncryptedSeed(declined, safe, 6)
+  confirmEncryptedSeed(
+    { ...empty, memoriesSkipped: 6 },
+    { ...safe, memoryCount: 6 },
+    6
+  )
+  for (const bad of [
+    empty,
+    { ...declined, memoriesInserted: 1 },
+    { ...empty, memoriesUnavailable: "unknown" },
+  ])
+    expect(() => confirmEncryptedSeed(bad, safe, 6)).toThrow()
+  for (const bad of [
+    { enrolled: false },
+    { unencryptedMemories: 1 },
+    { memoryCount: undefined },
+  ])
+    expect(() =>
+      confirmEncryptedSeed(declined, { ...safe, ...bad }, 6)
+    ).toThrow()
 })

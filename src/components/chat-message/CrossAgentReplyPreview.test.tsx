@@ -109,6 +109,15 @@ describe("CrossAgentReplyPreview", () => {
     const toggle = screen.getByTestId("cross-agent-reply-toggle")
     expect(toggle.textContent).toContain("Main Agent")
     expect(toggle.textContent).toContain("replying…")
+    // FB-116: the live mark is the animated typing dots, not static text.
+    const indicator = screen.getByTestId("agent-replying-indicator")
+    expect(toggle.contains(indicator)).toBe(true)
+    expect(indicator.querySelector(".chat-typing-dots")?.children).toHaveLength(
+      3
+    )
+    expect(toggle.getAttribute("aria-label")).toBe(
+      "Main Agent, mentioned by Travel. Ditto is replying. Expand message from Main Agent"
+    )
     expect(toggle.textContent).toContain("Expand")
     expect(screen.getByTestId("mention-hop-cap-notice")).toHaveTextContent(
       "Mention chain paused at hop limit (3/3)"

@@ -19,6 +19,26 @@ const pair = (patch: Partial<Memory>): Memory =>
 const saved = { pending: false }
 
 describe("agentActivityNoteKind", () => {
+  it("keeps a saved workflow question inline without unfolding other saves", () => {
+    const question = pair({
+      messageOrigin: "system_notification",
+      source: "notification",
+      agentSaved: true,
+      output: [],
+      metadata: { workflowQuestion: { runId: "run", stepRunId: "step" } },
+    })
+    expect(agentActivityNoteKind(question, saved)).toBeNull()
+    expect(
+      agentActivityNoteKind({ ...question, agentSaved: undefined }, saved)
+    ).toBeNull()
+    expect(
+      agentActivityNoteKind({ ...question, messageOrigin: undefined }, saved)
+    ).toBe("saved")
+    expect(agentActivityNoteKind({ ...question, metadata: {} }, saved)).toBe(
+      "saved"
+    )
+  })
+
   it("folds an exchange only on the server-owned mcp origin", () => {
     expect(agentActivityNoteKind(pair({ messageOrigin: "mcp" }), saved)).toBe(
       "exchange"

@@ -2,6 +2,70 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "1 reply": {
+      "hash": "b5d25c000a81d43d",
+      "source": "1 reply"
+    },
+    "Collapse thread with {{agent}}": {
+      "hash": "4b723656668dbc0b",
+      "source": "Collapse thread with {{agent}}"
+    },
+    "Expand thread with {{agent}}": {
+      "hash": "56a1b666ba7e4d23",
+      "source": "Expand thread with {{agent}}"
+    },
+    "Open {0}’s chat": {
+      "hash": "c3892363c2e72118",
+      "source": "Open {0}’s chat"
+    },
+    "Replied in its own chat.": {
+      "hash": "fbaf7e4e8d395ace",
+      "source": "Replied in its own chat."
+    },
+    "Still working on it. The reply will be in {0}’s chat.": {
+      "hash": "a0a24be2b671f1ba",
+      "source": "Still working on it. The reply will be in {0}’s chat."
+    },
+    "The message was canceled before it was answered.": {
+      "hash": "88996bd05a9d76da",
+      "source": "The message was canceled before it was answered."
+    },
+    "This agent": {
+      "hash": "15af7e1b3e465601",
+      "source": "This agent"
+    },
+    "Thread with {{agent}}": {
+      "hash": "2b83db1c35124685",
+      "source": "Thread with {{agent}}"
+    },
+    "canceled": {
+      "hash": "f12fde684b2ed4c6",
+      "source": "canceled"
+    },
+    "couldn't reply": {
+      "hash": "42383d4ded12e1bd",
+      "source": "couldn't reply"
+    },
+    "sending…": {
+      "hash": "65ea0981f88b9777",
+      "source": "sending…"
+    },
+    "to {0}": {
+      "hash": "8c172e59b23a18a0",
+      "source": "to {0}"
+    },
+    "to {0} in {1}": {
+      "hash": "16b694bc53b5e607",
+      "source": "to {0} in {1}"
+    },
+    "working on it": {
+      "hash": "fe56231dc5d1f73c",
+      "source": "working on it"
+    },
+    "{0} couldn’t answer this message.": {
+      "hash": "3fc8cf7cd1f8f425",
+      "source": "{0} couldn’t answer this message."
+    },
     "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.": {
       "hash": "7c4d18abb8b435d4",
       "source": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto."

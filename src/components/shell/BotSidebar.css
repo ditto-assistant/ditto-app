@@ -164,8 +164,15 @@
 }
 
 .bot-heading:hover .bot-section-remove,
-.bot-section-remove:focus-visible {
+.bot-section-remove:focus-visible,
+.bot-section-remove[data-confirming="true"] {
   opacity: 1;
+}
+
+.bot-section-remove[data-confirming="true"],
+.bot-section-remove[data-confirming="true"]:hover {
+  background: var(--destructive, var(--app-danger, #e5484d));
+  color: var(--destructive-foreground, var(--app-danger-ink, #ffffff));
 }
 
 @media (hover: none) {

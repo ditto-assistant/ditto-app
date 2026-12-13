@@ -22,7 +22,22 @@ interface FirebaseConfig {
   }
 }
 
-const EXPECTED_FRAME_ANCESTORS = "frame-ancestors 'self' chrome-extension:"
+const EXPECTED_EXTENSION_ID = "mfomnbkcgpacpknanlcfhbcofpcjjhoh"
+const EXPECTED_FRAME_ANCESTORS = `frame-ancestors 'self' chrome-extension://${EXPECTED_EXTENSION_ID}`
+
+test("PUBLISHED_COMPANION_EXTENSION_ID matches the pinned Chrome Web Store ID", () => {
+  const source = readRepoFile(
+    "desktop/runtime/src/browser-companion-bridge.cjs"
+  )
+  const match = source.match(
+    /^const PUBLISHED_COMPANION_EXTENSION_ID = "([a-p]{32})";$/m
+  )
+  assert.ok(
+    match,
+    "desktop/runtime/src/browser-companion-bridge.cjs must pin a 32-char PUBLISHED_COMPANION_EXTENSION_ID"
+  )
+  assert.equal(match[1], EXPECTED_EXTENSION_ID)
+})
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(new URL(`../../${relativePath}`, import.meta.url), "utf8")

@@ -24,7 +24,7 @@ import {
 } from "./googleMessagesBrowser"
 import {
   buildFirefoxFallbackUserAgent,
-  selectGoogleMessagesCookies,
+  createGoogleMessagesLoginSelector,
 } from "./googleMessagesCookies"
 import { createSecureWebPreferences } from "./security"
 
@@ -138,11 +138,12 @@ function signInWithElectronFallback(
       void wipeSession(browserSession).finally(() => resolve(result))
     }
 
+    const selectCookies = createGoogleMessagesLoginSelector()
     const checkCookies = async (): Promise<boolean> => {
       if (settled || window.isDestroyed()) return true
       try {
         const cookies = await browserSession.cookies.get({})
-        const selection = selectGoogleMessagesCookies(cookies)
+        const selection = selectCookies(cookies)
         if (selection.ready) {
           finish({ ok: true, cookies: { ...selection.cookies } })
           return true
@@ -239,8 +240,10 @@ export async function signInToGoogleMessages(
       const outcome = await runIsolatedBrowser({
         binaryPath,
         signInUrl: SIGN_IN_URL,
+        privateWindow: true,
         timeoutMs: SIGN_IN_TIMEOUT_MS,
         pollIntervalMs: COOKIE_POLL_INTERVAL_MS,
+        selectCookies: createGoogleMessagesLoginSelector(),
         onRegisterCancel: registerCancel,
         logError: options.logError,
       })

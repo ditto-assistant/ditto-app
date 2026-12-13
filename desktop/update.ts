@@ -1,4 +1,11 @@
-import { app, autoUpdater, dialog, net, Notification } from "electron"
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  dialog,
+  net,
+  Notification,
+} from "electron"
 import type { WebContents } from "electron"
 import type { MacUpdater, NsisUpdater } from "electron-updater"
 import { join } from "node:path"
@@ -9,6 +16,7 @@ import {
   UpdateStagingTimeout,
 } from "./updateController"
 import { selectUpdateRelease } from "./updateRelease"
+import { closeWindowsForRestart } from "./updateRestart"
 
 const LATEST =
   "https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest"
@@ -93,6 +101,8 @@ export function installDesktopUpdater(options: {
   let checkedAt: number | null = null
   let seq = 0
   let lastKind: DesktopUpdateSnapshot["kind"] = "idle"
+  // The restart in flight, so a second press joins it.
+  let restarting: Promise<DesktopUpdateSnapshot> | undefined
   // Renderers whose bundle draws the update button. Dropped when the page
   // reloads (it may come back as an older bundle) or the contents go away.
   const listeners = new Set<WebContents>()
@@ -431,25 +441,80 @@ export function installDesktopUpdater(options: {
           if (!dialogOpen) await downloadQuietly().catch(logCheck)
           return snapshot()
         case "install":
-          // Only after the person chose Restart: the staged update installs
-          // as Ditto quits, then Squirrel reopens it.
-          try {
-            if (controller.state.kind === "ready" && updater) {
-              updater.quitAndInstall()
-            } else if (controller.state.kind === "uncertain") {
-              app.relaunch()
-              app.quit()
-            }
-          } catch (error) {
-            // The renderer says the restart did not start.
-            options.logError("Desktop update restart failed", error)
-            throw new Error("Restart failed")
-          }
-          return snapshot()
+          return restart()
         default:
           return null
       }
     },
+  }
+
+  // Only after the person chose Restart. Every window closes first, asking
+  // about unsaved work a page guards, then the staged update installs as
+  // Ditto quits and Squirrel or the installer reopens it.
+  function restart(): Promise<DesktopUpdateSnapshot> {
+    const kind = controller.state.kind
+    const staged = updater
+    if (!(kind === "ready" && staged) && kind !== "uncertain")
+      return Promise.resolve(snapshot())
+    restarting ??= closeWindowsForRestart({
+      // App windows first: they hold the pages that guard unsaved work.
+      windows: BrowserWindow.getAllWindows().sort(
+        (a, b) => Number(isAppWindow(b)) - Number(isAppWindow(a))
+      ),
+      confirm: (window) =>
+        dialog.showMessageBoxSync(window, {
+          type: "warning",
+          message: "Restart Ditto to update?",
+          detail:
+            "Something in Ditto isn’t saved yet, like an active call, a file you’re editing or a draft. Restarting now may lose it.",
+          buttons: ["Cancel", "Restart Anyway"],
+          defaultId: 0,
+          cancelId: 0,
+        }) === 1,
+      onAllClosed: () => {
+        if (kind === "ready" && staged) {
+          try {
+            staged.quitAndInstall()
+          } catch (error) {
+            // Every window is already gone. Reopen Ditto rather than leave it
+            // running without one; the staged update installs as it quits.
+            app.relaunch()
+            app.quit()
+            throw error
+          }
+        } else {
+          app.relaunch()
+          app.quit()
+        }
+      },
+    })
+      .then((result) => {
+        // Declined: the person kept their work, and the button stays.
+        if (result === "timeout")
+          throw new Error("A window did not close for the update restart")
+        return snapshot()
+      })
+      .catch((error: unknown) => {
+        // The renderer says the restart did not start.
+        options.logError("Desktop update restart failed", error)
+        throw new Error("Restart failed")
+      })
+      .finally(() => {
+        restarting = undefined
+      })
+    return restarting
+  }
+
+  function isAppWindow(window: BrowserWindow) {
+    // Not URL.origin: a custom scheme's origin reads "null".
+    try {
+      const url = window.webContents.getURL()
+      return (
+        url === options.appOrigin || url.startsWith(`${options.appOrigin}/`)
+      )
+    } catch {
+      return false
+    }
   }
 
   function logCheck(error: unknown) {

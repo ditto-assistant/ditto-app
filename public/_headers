@@ -1,9 +1,8 @@
-# TODO(DITTO-3656): Tighten `chrome-extension:` to
-# `chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>` once Ditto Companion
-# is uploaded to the Chrome Web Store (see docs/ditto-companion-chrome-web-store.md).
+# Pinned to the published HeyDitto Chrome Web Store extension ID (DITTO-3656;
+# see docs/ditto-companion-chrome-web-store.md).
 # Do not add X-Frame-Options: it blocks Chrome extension side-panel framing.
 /*
-  Content-Security-Policy: frame-ancestors 'self' chrome-extension:
+  Content-Security-Policy: frame-ancestors 'self' chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh
 
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate

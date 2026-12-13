@@ -52,19 +52,10 @@ vi.mock("@/components/ArtifactMentionPreview", () => ({
 }))
 
 import { clearLinkPreviewCache } from "@/api/linkPreview"
-import { FLAG_CHAT_LINK_PREVIEWS } from "@/api/features"
+import { parentDomainFaviconUrl } from "@/lib/linkPreview"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { useCachedFeature } from "@/hooks/useFeatures"
+import { placeInlineLinkPreview } from "./InlineLinkPreviewPopover"
 import { LinkPreviewCard } from "./LinkPreviewCard"
-
-function FlagGatedChatMarkdown(props: { text: string }) {
-  const enabled = useCachedFeature(FLAG_CHAT_LINK_PREVIEWS)
-  return (
-    <MarkdownRenderer math linkPreviews={enabled()}>
-      {props.text}
-    </MarkdownRenderer>
-  )
-}
 
 describe("chat link preview cards", () => {
   beforeEach(() => {
@@ -78,7 +69,7 @@ describe("chat link preview cards", () => {
     vi.useRealTimers()
   })
 
-  it("renders a bare URL in message text as a preview card, not raw URL text", async () => {
+  it("renders a bare URL alone in its paragraph as a preview card, not raw URL text", async () => {
     const bareUrl =
       "https://example.com/articles/how-ditto-remembers?utm_source=chat&ref=long"
     fetchDittoAPIMock.mockResolvedValueOnce({
@@ -97,7 +88,7 @@ describe("chat link preview cards", () => {
     const { container } = render(() => (
       <MarkdownRenderer
         linkPreviews
-      >{`Check this out: ${bareUrl}`}</MarkdownRenderer>
+      >{`Check this out:\n\n${bareUrl}`}</MarkdownRenderer>
     ))
 
     await waitFor(() => {
@@ -119,7 +110,7 @@ describe("chat link preview cards", () => {
     expect(container.textContent).not.toContain("utm_source=chat")
   })
 
-  it("renders a markdown link as a preview card and uses its label as a fallback", async () => {
+  it("renders a markdown link alone in its paragraph as a card and uses its label as a fallback", async () => {
     const url = "https://docs.example.com/guides/setup"
     fetchDittoAPIMock.mockResolvedValueOnce({
       err: new Error("timeout"),
@@ -127,7 +118,7 @@ describe("chat link preview cards", () => {
 
     render(() => (
       <MarkdownRenderer linkPreviews>
-        {`Follow the [Getting Started Guide](${url}) to configure.`}
+        {`Follow this to configure:\n\n[Getting Started Guide](${url})`}
       </MarkdownRenderer>
     ))
 
@@ -168,7 +159,7 @@ describe("chat link preview cards", () => {
     const { container } = render(() => (
       <MarkdownRenderer
         linkPreviews
-      >{`Ready to post:\n${intentUrl}`}</MarkdownRenderer>
+      >{`Ready to post:\n\n${intentUrl}`}</MarkdownRenderer>
     ))
 
     await waitFor(() => {
@@ -276,7 +267,9 @@ describe("chat link preview cards", () => {
 
     const [prefix, setPrefix] = createSignal("First render:")
     render(() => (
-      <MarkdownRenderer linkPreviews>{`${prefix()} ${url}`}</MarkdownRenderer>
+      <MarkdownRenderer
+        linkPreviews
+      >{`${prefix()}\n\n${url}`}</MarkdownRenderer>
     ))
 
     await waitFor(() => {
@@ -313,41 +306,19 @@ describe("chat link preview cards", () => {
     expect(fetchDittoAPIMock).not.toHaveBeenCalled()
   })
 
-  it("renders exactly as today when the chat_link_previews feature flag is off (default)", () => {
+  it("renders plain anchors on surfaces without link previews", () => {
     const bareUrl =
       "https://x.com/intent/post?text=Hello&url=https%3A%2F%2Fexample.com"
     const { container } = render(() => (
-      <FlagGatedChatMarkdown text={`See ${bareUrl}`} />
+      <MarkdownRenderer math>{`See ${bareUrl}`}</MarkdownRenderer>
     ))
 
-    // Flag is off by default: no preview card, no API fetch, standard <a> with raw URL text
     expect(screen.queryByTestId("link-preview-card")).not.toBeInTheDocument()
+    expect(container.querySelector(".chat-inline-link")).not.toBeInTheDocument()
     expect(fetchDittoAPIMock).not.toHaveBeenCalled()
     const anchor = container.querySelector("a")
-    expect(anchor).toBeInTheDocument()
     expect(anchor).toHaveAttribute("href", bareUrl)
     expect(anchor?.textContent).toBe(bareUrl)
-  })
-
-  it("activates preview cards when the chat_link_previews feature flag is turned on", async () => {
-    setTestFlags({ [FLAG_CHAT_LINK_PREVIEWS]: true })
-    const url = "https://example.com/flagged"
-    fetchDittoAPIMock.mockResolvedValueOnce({
-      ok: {
-        url,
-        domain: "example.com",
-        title: "Flagged Preview Card",
-        fetched: true,
-      },
-    })
-
-    render(() => <FlagGatedChatMarkdown text={`Check ${url}`} />)
-
-    await waitFor(() => {
-      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
-        "Flagged Preview Card"
-      )
-    })
   })
 
   it("clears stale long-press click suppression on a new touch and suppresses native context menu", async () => {
@@ -408,7 +379,7 @@ describe("chat link preview cards", () => {
       },
     })
 
-    const [text, setText] = createSignal(`Intro ${url}`)
+    const [text, setText] = createSignal(`Intro\n\n${url}`)
     const [streaming, setStreaming] = createSignal(true)
     const { container } = render(() => (
       <MarkdownRenderer linkPreviews streaming={streaming()}>
@@ -425,8 +396,8 @@ describe("chat link preview cards", () => {
     ).not.toBeInTheDocument()
     expect(fetchDittoAPIMock).not.toHaveBeenCalled()
 
-    // Stream finishes after appending more text to the same paragraph
-    setText(`Intro ${url} and more streamed words`)
+    // Stream finishes after appending another paragraph
+    setText(`Intro\n\n${url}\n\nand more streamed words`)
     setStreaming(false)
 
     await waitFor(() => {
@@ -500,5 +471,453 @@ describe("chat link preview cards", () => {
     } finally {
       globalThis.IntersectionObserver = origIO
     }
+  })
+})
+
+describe("inline chat links", () => {
+  beforeEach(() => {
+    clearLinkPreviewCache()
+    fetchDittoAPIMock.mockReset()
+    copyTextToClipboardMock.mockClear()
+    setTestFlags({})
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("renders a link inside prose as a favicon link without fetching a preview", () => {
+    const url = "https://docs.example.com/guides/setup?ref=chat"
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Follow the [Getting Started Guide](${url}) to configure.`}
+      </MarkdownRenderer>
+    ))
+
+    const link = container.querySelector("a.chat-inline-link")!
+    expect(link).toHaveAttribute("href", url)
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    expect(link.textContent).toBe("Getting Started Guide")
+    const favicon = link.querySelector("img.chat-inline-link-favicon")
+    expect(favicon).toHaveAttribute(
+      "src",
+      "https://docs.example.com/favicon.ico"
+    )
+    expect(favicon).toHaveAttribute("referrerpolicy", "no-referrer")
+    // Still one sentence: no card, no slot, no metadata request.
+    expect(container.querySelector("p")?.textContent).toBe(
+      "Follow the Getting Started Guide to configure."
+    )
+    expect(screen.queryByTestId("link-preview-card")).not.toBeInTheDocument()
+    expect(container.querySelector(".chat-link-preview-slot")).toBeNull()
+    expect(fetchDittoAPIMock).not.toHaveBeenCalled()
+  })
+
+  it("shows a bare URL in prose as its domain, keeping the full URL for screen readers", () => {
+    const url = "https://news.example.com/2026/12/story?tracking=1"
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>{`Read ${url} today`}</MarkdownRenderer>
+    ))
+
+    const link = container.querySelector("a.chat-inline-link")!
+    expect(link.textContent).toBe("news.example.com")
+    expect(link).toHaveAttribute("aria-label", url)
+    expect(container.textContent).not.toContain("tracking=1")
+  })
+
+  it("treats a link with surrounding words, or several links, as prose", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {
+          "[One](https://one.example.com) and [Two](https://two.example.com)\n\nSee https://three.example.com\n\n- [Four](https://four.example.com)"
+        }
+      </MarkdownRenderer>
+    ))
+
+    expect(container.querySelectorAll("a.chat-inline-link")).toHaveLength(4)
+    expect(container.querySelector(".chat-link-preview-slot")).toBeNull()
+  })
+
+  it("tries the parent domain's favicon, then hides one that fails to load", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {"See [the docs](https://docs.example.com) first."}
+      </MarkdownRenderer>
+    ))
+    const favicon = container.querySelector<HTMLImageElement>(
+      "img.chat-inline-link-favicon"
+    )!
+    fireEvent.error(favicon)
+    expect(favicon.getAttribute("src")).toBe("https://example.com/favicon.ico")
+    expect(favicon).not.toHaveClass("is-broken")
+    fireEvent.error(favicon)
+    expect(favicon).toHaveClass("is-broken")
+  })
+
+  it("keeps the favicon on the line of the label's first word", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {"Read [the full privacy policy](https://example.com/privacy) now."}
+      </MarkdownRenderer>
+    ))
+    const lead = container.querySelector(".chat-inline-link-lead")!
+    expect(lead.querySelector("img.chat-inline-link-favicon")).not.toBeNull()
+    expect(lead.textContent).toBe("the")
+    expect(container.querySelector("a.chat-inline-link")?.textContent).toBe(
+      "the full privacy policy"
+    )
+  })
+
+  it("opens the preview with Copy on hover and closes after the pointer leaves", async () => {
+    const url = "https://docs.example.com/guides/setup?ref=chat"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: {
+        url,
+        domain: "docs.example.com",
+        title: "Setup guide",
+        description: "Configure Ditto in five minutes.",
+        fetched: true,
+      },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Follow the [guide](${url}) to configure.`}
+      </MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+
+    // A pointer passing over does not flash a card.
+    fireEvent.pointerOver(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
+    fireEvent.pointerOut(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
+    expect(fetchDittoAPIMock).not.toHaveBeenCalled()
+
+    // Resting on it opens the card, which fetches only now.
+    fireEvent.pointerOver(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(400)
+    vi.useRealTimers()
+    const popover = await screen.findByTestId("inline-link-preview")
+    await waitFor(() => {
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "Setup guide"
+      )
+    })
+    expect(fetchDittoAPIMock).toHaveBeenCalledTimes(1)
+    expect(popover.querySelector("a.link-preview-card")).toHaveAttribute(
+      "href",
+      url
+    )
+
+    fireEvent.click(screen.getByTestId("link-preview-copy"))
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith(url)
+    })
+
+    // Moving from the link into the card keeps it open; leaving the card
+    // closes it.
+    fireEvent.pointerOut(link, { pointerType: "mouse", relatedTarget: popover })
+    fireEvent.pointerLeave(popover, { pointerType: "mouse" })
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("inline-link-preview")
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  it("opens the preview on a touch long press without also opening the link", async () => {
+    const url = "https://docs.example.com/touch"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: { url, domain: "docs.example.com", title: "Touch", fetched: true },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Hold [this link](${url}) for a moment.`}
+      </MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+
+    fireEvent.pointerDown(link, {
+      pointerType: "touch",
+      clientX: 10,
+      clientY: 10,
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(screen.getByTestId("inline-link-preview")).toBeInTheDocument()
+
+    const menu = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    link.dispatchEvent(menu)
+    expect(menu.defaultPrevented).toBe(true)
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true })
+    link.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(true)
+
+    // A plain tap afterwards still opens the link.
+    const tap = new MouseEvent("click", { bubbles: true, cancelable: true })
+    link.dispatchEvent(tap)
+    expect(tap.defaultPrevented).toBe(false)
+
+    // A press outside the card closes it.
+    fireEvent.pointerDown(document.body, { pointerType: "touch" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
+  })
+
+  it("places the card below the link, above it when only that fits, and caps it when neither does", () => {
+    const viewport = { width: 390, height: 800 }
+    // Room below: below, clamped inside the right gutter.
+    expect(
+      placeInlineLinkPreview({ left: 300, top: 100, bottom: 120 }, viewport)
+    ).toEqual({ left: 8, width: 374, maxHeight: 666, top: 126 })
+    // Near the bottom: above.
+    expect(
+      placeInlineLinkPreview({ left: 20, top: 760, bottom: 780 }, viewport)
+    ).toEqual({ left: 8, width: 374, maxHeight: 746, bottom: 46 })
+    // The measured height decides: 100px below fits an 84px card, not 150px.
+    const nearBottom = { left: 20, top: 666, bottom: 686 }
+    expect(placeInlineLinkPreview(nearBottom, viewport, 84).top).toBe(692)
+    expect(placeInlineLinkPreview(nearBottom, viewport, 150).bottom).toBe(140)
+    // Neither side fits: the roomier side, height capped to it.
+    expect(
+      placeInlineLinkPreview(
+        { left: 20, top: 100, bottom: 120 },
+        { width: 390, height: 260 },
+        400
+      )
+    ).toEqual({ left: 8, width: 374, maxHeight: 126, top: 126 })
+    expect(
+      placeInlineLinkPreview(
+        { left: 900, top: 100, bottom: 120 },
+        { width: 1200, height: 800 }
+      )
+    ).toEqual({ left: 812, width: 380, maxHeight: 666, top: 126 })
+  })
+
+  it("returns focus to the link when Escape closes the card from inside it", async () => {
+    const url = "https://docs.example.com/escape"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: { url, domain: "docs.example.com", title: "Escape", fetched: true },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Press [this link](${url}) then Escape.`}
+      </MarkdownRenderer>
+    ))
+    const link =
+      container.querySelector<HTMLAnchorElement>("a.chat-inline-link")!
+    fireEvent.pointerOver(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(400)
+    const copy = screen.getByTestId("link-preview-copy")
+    copy.focus()
+    expect(document.activeElement).toBe(copy)
+    // jsdom has no :focus-visible; make the returned focus look like
+    // keyboard focus, which is what would otherwise reopen the card.
+    const matches = link.matches.bind(link)
+    Object.defineProperty(link, "matches", {
+      value: (selector: string) =>
+        selector === ":focus-visible" ? true : matches(selector),
+    })
+    fireEvent.keyDown(document, { key: "Escape" })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(link)
+  })
+
+  it("does not swallow a later click after a cancelled long press", async () => {
+    const url = "https://docs.example.com/cancel"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: { url, domain: "docs.example.com", title: "Cancel", fetched: true },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {`Hold [this link](${url}) then scroll.`}
+      </MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+    fireEvent.pointerDown(link, {
+      pointerType: "touch",
+      clientX: 1,
+      clientY: 1,
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    fireEvent.pointerCancel(link, { pointerType: "touch" })
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true })
+    link.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(false)
+  })
+
+  it("shows the globe when the card's favicon already is the parent's and fails", async () => {
+    const url = "https://gemini.google.com/app"
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      ok: {
+        url,
+        domain: "gemini.google.com",
+        title: "Gemini",
+        favicon: "https://google.com/favicon.ico",
+        fetched: true,
+      },
+    })
+    const { container } = render(() => <LinkPreviewCard url={url} />)
+    await waitFor(() => {
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "Gemini"
+      )
+    })
+    fireEvent.error(container.querySelector("img.link-preview-favicon")!)
+    await waitFor(() => {
+      expect(container.querySelector("img.link-preview-favicon")).toBeNull()
+      expect(container.querySelector(".link-preview-globe-icon")).not.toBeNull()
+    })
+  })
+
+  it("tries the preview's favicon even after the URL-derived ones failed", async () => {
+    const url = "https://app.example.org/page"
+    let resolve!: (value: unknown) => void
+    fetchDittoAPIMock.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
+    const { container } = render(() => <LinkPreviewCard url={url} />)
+    const icon = () =>
+      container.querySelector<HTMLImageElement>("img.link-preview-favicon")
+    expect(icon()?.getAttribute("src")).toBe(
+      "https://app.example.org/favicon.ico"
+    )
+    fireEvent.error(icon()!)
+    await waitFor(() =>
+      expect(icon()?.getAttribute("src")).toBe(
+        "https://example.org/favicon.ico"
+      )
+    )
+    fireEvent.error(icon()!)
+    await waitFor(() => expect(icon()).toBeNull())
+    resolve({
+      ok: {
+        url,
+        domain: "app.example.org",
+        title: "App",
+        favicon: "https://cdn.example.org/icon.png",
+        fetched: true,
+      },
+    })
+    await waitFor(() =>
+      expect(icon()?.getAttribute("src")).toBe(
+        "https://cdn.example.org/icon.png"
+      )
+    )
+  })
+
+  it("describes an open link by its card and keeps a screen-tall link's card on screen", async () => {
+    expect(
+      placeInlineLinkPreview(
+        { left: 20, top: -200, bottom: 900 },
+        { width: 390, height: 800 }
+      )
+    ).toEqual({ left: 8, width: 374, maxHeight: 784, top: 708 })
+
+    const url = "https://docs.example.com/described"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: {
+        url,
+        domain: "docs.example.com",
+        title: "Described",
+        fetched: true,
+      },
+    })
+    vi.useFakeTimers()
+    const { container } = render(() => (
+      <MarkdownRenderer
+        linkPreviews
+      >{`See [this](${url}) now.`}</MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+    fireEvent.pointerOver(link, { pointerType: "mouse" })
+    await vi.advanceTimersByTimeAsync(400)
+    const card = screen.getByTestId("inline-link-preview")
+    expect(link.getAttribute("aria-describedby")).toBe(card.id)
+    fireEvent.keyDown(document, { key: "Escape" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(link.hasAttribute("aria-describedby")).toBe(false)
+  })
+
+  it("suppresses the link menu during a pending long press", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer linkPreviews>
+        {"Hold [this](https://docs.example.com/menu) down."}
+      </MarkdownRenderer>
+    ))
+    const link = container.querySelector("a.chat-inline-link")!
+    fireEvent.pointerDown(link, {
+      pointerType: "touch",
+      clientX: 1,
+      clientY: 1,
+    })
+    const menu = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    link.dispatchEvent(menu)
+    expect(menu.defaultPrevented).toBe(true)
+  })
+
+  it("adds page-wide listeners only while a card is open", async () => {
+    const url = "https://docs.example.com/listeners"
+    fetchDittoAPIMock.mockResolvedValue({
+      ok: {
+        url,
+        domain: "docs.example.com",
+        title: "Listeners",
+        fetched: true,
+      },
+    })
+    const added = vi.spyOn(window, "addEventListener")
+    const removed = vi.spyOn(window, "removeEventListener")
+    const scrollAdds = () =>
+      added.mock.calls.filter(([type]) => type === "scroll").length
+    const scrollRemoves = () =>
+      removed.mock.calls.filter(([type]) => type === "scroll").length
+    try {
+      vi.useFakeTimers()
+      const { container } = render(() => (
+        <MarkdownRenderer linkPreviews>
+          {`One [link](${url}) here.\n\nAnother [link](${url}) there.`}
+        </MarkdownRenderer>
+      ))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(scrollAdds()).toBe(0)
+      const link = container.querySelector("a.chat-inline-link")!
+      fireEvent.pointerOver(link, { pointerType: "mouse" })
+      await vi.advanceTimersByTimeAsync(400)
+      expect(scrollAdds()).toBe(1)
+      fireEvent.keyDown(document, { key: "Escape" })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(scrollRemoves()).toBe(1)
+    } finally {
+      added.mockRestore()
+      removed.mockRestore()
+    }
+  })
+
+  it("does not fall back to a registry suffix's favicon", () => {
+    expect(parentDomainFaviconUrl("https://gemini.google.com/app")).toBe(
+      "https://google.com/favicon.ico"
+    )
+    expect(parentDomainFaviconUrl("https://www.foo.co.uk/")).toBe(
+      "https://foo.co.uk/favicon.ico"
+    )
+    expect(parentDomainFaviconUrl("https://example.com.au/")).toBeUndefined()
+    expect(parentDomainFaviconUrl("https://bbc.co.uk/")).toBeUndefined()
+    expect(parentDomainFaviconUrl("https://example.com/")).toBeUndefined()
   })
 })

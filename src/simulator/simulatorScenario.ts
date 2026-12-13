@@ -90,6 +90,7 @@ export type SimulatorScenario =
   | "workflows-docs"
   | "workflows-docs-interactive"
   | "workflow-questions"
+  | "workflow-decision"
   | "prompt-autocomplete"
   | "large-account"
   | "heavy-account"
@@ -112,6 +113,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflows-docs",
   "workflows-docs-interactive",
   "workflow-questions",
+  "workflow-decision",
   "prompt-autocomplete",
   "large-account",
   "heavy-account",

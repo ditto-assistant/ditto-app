@@ -1,5 +1,5 @@
 import { createSignal, flush } from "solid-js"
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   applyChatEmoteEvent,
@@ -12,6 +12,7 @@ import {
   resetPixelStage,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
+import { resetPixelCompanionPreferenceForTests } from "@/lib/pixelCompanionPreference"
 import { PixelCompanion } from "./PixelCompanion"
 import { computePixelRenderVals } from "./pixelEngine"
 
@@ -19,6 +20,7 @@ describe("PixelCompanion", () => {
   beforeEach(() => {
     resetChatEmotes()
     resetPixelStage()
+    resetPixelCompanionPreferenceForTests()
     flush()
   })
 
@@ -515,5 +517,36 @@ describe("PixelCompanion", () => {
     expect(matchMediaSpy.mock.calls.length).toBe(callsAfterFirstChar)
     expect(snapshotPaths()).toEqual(pathsAfterFirstChar)
     matchMediaSpy.mockRestore()
+  })
+  it("offers an accessible X that calls onDismiss only when one is given", () => {
+    const { unmount } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+      />
+    ))
+    expect(screen.queryByTestId("pixel-companion-dismiss")).toBeNull()
+    unmount()
+
+    const onDismiss = vi.fn()
+    const dismissible = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+        onDismiss={onDismiss}
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Hide Pixel" })
+    fireEvent.click(button)
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    dismissible.unmount()
   })
 })

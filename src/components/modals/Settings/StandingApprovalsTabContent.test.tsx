@@ -10,7 +10,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   FLAG_APPROVALS_PAGE_REDESIGN,
+  FLAG_CHANNEL_PRIVILEGE_LEVELS,
   FLAG_MULTI_LEVEL_ALWAYS_APPROVE,
+  FLAG_SPACE_CHAT_APP_READ_GATE,
 } from "@/api/features"
 import {
   formatStandingTargetLabel,
@@ -25,6 +27,9 @@ const api = vi.hoisted(() => ({
   listAudit: vi.fn(),
   revoke: vi.fn(),
   consolidate: vi.fn(),
+  listChatReadPerms: vi.fn(),
+  listChatReadAudit: vi.fn(),
+  revokeChatReadPerm: vi.fn(),
   toastSuccess: vi.fn(),
   flags: {} as Record<string, boolean>,
   user: () => ({ uid: "user-1" }) as { uid: string } | null,
@@ -43,12 +48,32 @@ vi.mock("@/api/standingApprovals", async (importOriginal) => {
   }
 })
 
+vi.mock("@/api/spaceChatAppPermissions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/api/spaceChatAppPermissions")>()
+  return {
+    ...actual,
+    listSpaceChatAppPermissions: (...args: unknown[]) =>
+      api.listChatReadPerms(...args),
+    listSpaceChatAppReadAudit: (...args: unknown[]) =>
+      api.listChatReadAudit(...args),
+    revokeSpaceChatAppPermission: (...args: unknown[]) =>
+      api.revokeChatReadPerm(...args),
+  }
+})
+
 vi.mock("@/hooks/useFeatures", () => ({
   useCachedFeature: (key: string) => () => Boolean(api.flags[key]),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
+}))
+
+// The section has its own tests (ChannelPrivilegesSection.test.tsx); here only
+// whether the tab mounts it matters.
+vi.mock("./ChannelPrivilegesSection", () => ({
+  default: () => <div data-testid="channel-privileges-section" />,
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -113,7 +138,11 @@ describe("StandingApprovalsTabContent", () => {
     api.user = () => ({ uid: "user-1" })
     api.flags[FLAG_MULTI_LEVEL_ALWAYS_APPROVE] = false
     api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = false
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
+    api.flags[FLAG_CHANNEL_PRIVILEGE_LEVELS] = false
     api.listAudit.mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadPerms.mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadAudit.mockResolvedValue({ ok: [], err: undefined })
   })
 
   afterEach(() => {
@@ -149,6 +178,53 @@ describe("StandingApprovalsTabContent", () => {
     expect(api.revoke).toHaveBeenCalledWith("grant-gmail")
     expect(api.toastSuccess).toHaveBeenCalled()
     expect(screen.getByText("Send Message")).toBeInTheDocument()
+  })
+
+  // DITTO-3839: a grant whose chat app has a sending permission is kept but not
+  // used; the tab says so on the grant, in both layouts.
+  for (const redesign of [false, true]) {
+    it(`marks a grant paused by a chat app sending permission (redesign ${redesign ? "on" : "off"})`, async () => {
+      api.flags[FLAG_APPROVALS_PAGE_REDESIGN] = redesign
+      const paused: StandingApprovalGrant = {
+        ...grants[0],
+        id: "grant-telegram",
+        toolKey: "telegram_send_message@conversation:sess-mom",
+        actionKey: "telegram_send_message",
+        actionLabel: "Send Telegram message",
+        appName: "Telegram",
+        pausedReason:
+          "Telegram's sending permission is Ask every time, and it decides these sends, so Always allow isn't offered.",
+      }
+      api.list.mockResolvedValue({ ok: [paused, grants[1]], err: undefined })
+      renderTab()
+      // A single-grant group in the redesigned page starts expanded.
+      await waitFor(() =>
+        expect(
+          document.querySelector('[data-grant-paused="grant-telegram"]')
+        ).not.toBeNull()
+      )
+      expect(
+        document.querySelector('[data-grant-paused="grant-telegram"]')
+          ?.textContent
+      ).toMatch(/sending permission is Ask every time/)
+      expect(
+        document.querySelector('[data-grant-paused="grant-slack"]')
+      ).toBeNull()
+    })
+  }
+
+  it("shows chat sending permissions only behind channel_privilege_levels", async () => {
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    renderTab()
+    await screen.findByText("No standing approvals yet")
+    expect(screen.queryByTestId("channel-privileges-section")).toBeNull()
+    cleanup()
+
+    api.flags[FLAG_CHANNEL_PRIVILEGE_LEVELS] = true
+    renderTab()
+    expect(
+      await screen.findByTestId("channel-privileges-section")
+    ).toBeInTheDocument()
   })
 
   it("renders helpful empty state when no standing approvals exist", async () => {
@@ -767,5 +843,125 @@ describe("StandingApprovalsTabContent", () => {
         expect(group.canConsolidate).toBe(false)
       }
     })
+  })
+
+  it("hides space chat-app read permissions when space_chat_app_read_gate is off", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = false
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    renderTab()
+    expect(
+      await screen.findByText("No standing approvals yet")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Space chat-app read permissions")).toBeNull()
+    expect(api.listChatReadPerms).not.toHaveBeenCalled()
+  })
+
+  it("lists and immediately revokes per-space chat-app read permissions when space_chat_app_read_gate is on", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    const perm = {
+      id: "perm-wa-1",
+      spaceId: "app_team_1",
+      spaceName: "Engineering Space",
+      app: "whatsapp",
+      appName: "WhatsApp",
+      grantMode: "always" as const,
+      useCount: 4,
+      createdAt: "2026-12-08T10:00:00Z",
+    }
+    api.listChatReadPerms
+      .mockResolvedValueOnce({ ok: [perm], err: undefined })
+      .mockResolvedValue({ ok: [], err: undefined })
+    api.listChatReadAudit.mockResolvedValue({
+      ok: [
+        {
+          id: "chat-audit-1",
+          spaceId: "app_team_1",
+          spaceName: "Engineering Space",
+          app: "whatsapp",
+          appName: "WhatsApp",
+          actorUid: "user-2",
+          actorName: "@alex",
+          grantMode: "always",
+          readKind: "tool",
+          toolName: "whatsapp_list_conversations",
+          createdAt: "2026-12-08T10:05:00Z",
+        },
+      ],
+      err: undefined,
+    })
+    api.revokeChatReadPerm.mockResolvedValue({
+      ok: { revoked: true, id: "perm-wa-1" },
+      err: undefined,
+    })
+
+    renderTab()
+
+    expect(
+      await screen.findByText("Space chat-app read permissions")
+    ).toBeInTheDocument()
+    expect(
+      (await screen.findAllByText("Engineering Space")).length
+    ).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText("WhatsApp").length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText("Always allow")).toBeInTheDocument()
+    expect(
+      screen.getByText("Recent chat-app reads in shared spaces")
+    ).toBeInTheDocument()
+    expect(await screen.findByText(/@alex/)).toBeInTheDocument()
+
+    const revokeBtn = document.querySelector(
+      '[data-revoke-chat-read-perm="perm-wa-1"]'
+    ) as HTMLButtonElement
+    expect(revokeBtn).not.toBeNull()
+    fireEvent.click(revokeBtn)
+
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-revoke-chat-read-perm="perm-wa-1"]')
+      ).toBeNull()
+    )
+    expect(api.revokeChatReadPerm).toHaveBeenCalledWith("perm-wa-1")
+    expect(api.toastSuccess).toHaveBeenCalled()
+  })
+
+  it("does not remove the permission or show success toast when revoke returns revoked=false", async () => {
+    api.flags[FLAG_SPACE_CHAT_APP_READ_GATE] = true
+    api.list.mockResolvedValue({ ok: [], err: undefined })
+    const perm = {
+      id: "perm-wa-2",
+      spaceId: "app_team_1",
+      spaceName: "Engineering Space",
+      app: "whatsapp",
+      appName: "WhatsApp",
+      grantMode: "always" as const,
+      useCount: 1,
+      createdAt: "2026-12-08T10:00:00Z",
+    }
+    api.listChatReadPerms.mockResolvedValue({ ok: [perm], err: undefined })
+    api.revokeChatReadPerm.mockResolvedValue({
+      ok: { revoked: false, id: "perm-wa-2" },
+      err: undefined,
+    })
+
+    const { queryClient } = renderTab()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    expect(await screen.findByText("Engineering Space")).toBeInTheDocument()
+    const revokeBtn = document.querySelector(
+      '[data-revoke-chat-read-perm="perm-wa-2"]'
+    ) as HTMLButtonElement
+    expect(revokeBtn).not.toBeNull()
+    fireEvent.click(revokeBtn)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't revoke this chat-app read permission/i
+    )
+    expect(api.toastSuccess).not.toHaveBeenCalled()
+    expect(screen.getByText("Engineering Space")).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-revoke-chat-read-perm="perm-wa-2"]')
+    ).not.toBeNull()
+    expect(invalidateSpy).toHaveBeenCalled()
   })
 })

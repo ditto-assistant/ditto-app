@@ -1,6 +1,6 @@
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   btcliAvailable,
@@ -23,15 +23,15 @@ const executables = (...files: string[]) => {
 
 describe("btcli lookup", () => {
   it("finds btcli on PATH", async () => {
-    const fs = executables("/opt/venv/bin/btcli")
+    const fs = executables(join("/opt/venv/bin", "btcli"))
     await expect(
       findBtcli({
-        pathEnv: "/usr/bin:/opt/venv/bin",
+        pathEnv: ["/usr/bin", "/opt/venv/bin"].join(delimiter),
         platform: "darwin",
         home: "/Users/miner",
         canExecute: fs.canExecute,
       })
-    ).resolves.toBe("/opt/venv/bin/btcli")
+    ).resolves.toBe(join("/opt/venv/bin", "btcli"))
   })
 
   it("finds a pip --user install that a Dock-launched app's PATH misses", async () => {
@@ -104,7 +104,8 @@ describe("btcli lookup", () => {
       await expect(
         canExecuteFile(join(dir, "nope.exe"), "win32")
       ).resolves.toBe(false)
-      // Elsewhere the execute bit decides.
+      // Windows does not implement POSIX execute bits.
+      if (process.platform === "win32") return
       await expect(canExecuteFile(bare, "linux")).resolves.toBe(true)
       await expect(canExecuteFile(exe, "linux")).resolves.toBe(false)
     } finally {
@@ -157,12 +158,12 @@ describe("btcli lookup", () => {
 
   it("searches PATH first and each directory once", () => {
     const dirs = btcliSearchDirectories({
-      pathEnv: "/usr/local/bin:/a:/a",
+      pathEnv: ["/usr/local/bin", "/a", "/a"].join(delimiter),
       platform: "darwin",
       home: "/h",
     })
     expect(dirs[0]).toBe("/usr/local/bin")
     expect(new Set(dirs).size).toBe(dirs.length)
-    expect(dirs).toContain("/h/.local/bin")
+    expect(dirs).toContain(join("/h", ".local", "bin"))
   })
 })

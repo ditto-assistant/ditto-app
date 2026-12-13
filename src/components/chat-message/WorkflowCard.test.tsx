@@ -3,8 +3,11 @@ import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { __resetDeletedRecipes, markRecipeDeleted } from "@/lib/deletedRecipes"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
+  open: vi.fn(),
   setEnabled: vi.fn(),
   runNow: vi.fn(),
   deleteRecipe: vi.fn(),
@@ -39,6 +42,26 @@ const mocks = vi.hoisted(() => ({
         }>
       }>
     | undefined,
+  recipe: undefined as
+    | {
+        id: string
+        name?: string
+        description?: string
+        inputSchema?: Array<{
+          name: string
+          label?: string
+          type: string
+          kind?: string
+          options?: Array<{ value: string; label?: string }>
+          allowOther?: boolean
+          required: boolean
+          default?: unknown
+          description: string
+        }>
+      }
+    | undefined,
+  recipeError: null as Error | null,
+  recipeFetching: false,
 }))
 
 vi.mock("@/hooks/useAutomations", () => ({
@@ -79,6 +102,23 @@ vi.mock("./WorkflowEditDialog", () => ({
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutate: mocks.runNow }),
   useDeleteRecipe: () => ({ mutate: mocks.deleteRecipe }),
+  useRecipe: (id: () => string | undefined) => ({
+    get isSuccess() {
+      return !!id() && !mocks.recipeError && mocks.recipe !== undefined
+    },
+    get isError() {
+      return !!id() && mocks.recipeError !== null
+    },
+    get isFetching() {
+      return !!id() && mocks.recipeFetching
+    },
+    get error() {
+      return id() ? mocks.recipeError : null
+    },
+    get data() {
+      return id() ? mocks.recipe : undefined
+    },
+  }),
   useRecipesList: () => ({
     isSuccess: true,
     get data() {
@@ -90,6 +130,9 @@ vi.mock("@/components/workflows/InlineRunStatus", () => ({
   InlineRunStatus: (props: { runId: string }) => (
     <p data-run-id={props.runId}>run status</p>
   ),
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: mocks.open,
 }))
 
 import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
@@ -130,6 +173,10 @@ describe("WorkflowCard", () => {
     mocks.user = { uid: "u1" }
     mocks.automations = [schedule(true)]
     mocks.recipes = [{ id: "r1" }]
+    mocks.recipe = undefined
+    mocks.recipeError = null
+    mocks.recipeFetching = false
+    __resetDeletedRecipes()
   })
 
   it("offers Run now, Open and Pause for an active workflow", () => {
@@ -209,6 +256,90 @@ describe("WorkflowCard", () => {
     renderCard({ lastRunId: "run-from-before" })
     expect(screen.getByText("run status")).toBeTruthy()
     expect(mocks.runNow).not.toHaveBeenCalled()
+  })
+
+  it("restores only distinct, usable run IDs and opens the newest", () => {
+    renderCard({
+      lastRunId: "new",
+      overlappingRunIds: '["older","new","older","../wrong",null]',
+    })
+    expect(
+      screen.getAllByText("run status").map((row) => row.dataset.runId)
+    ).toEqual(["older", "new"])
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    expect(mocks.open).toHaveBeenLastCalledWith({
+      recipeId: "r1",
+      runId: "new",
+    })
+  })
+
+  it("keeps active runs mounted across launches and the server stamp", async () => {
+    const client = new QueryClient()
+    const [tool, setTool] = createSignal("tool-1")
+    const [stamp, setStamp] = createSignal({
+      lastRunId: "waiting",
+      overlappingRunIds: '["finished"]',
+    })
+    client.setQueryData(["recipe-run", "waiting", "u1"], {
+      status: "awaiting_input",
+    })
+    client.setQueryData(["recipe-run", "finished", "u1"], {
+      status: "completed",
+    })
+    mocks.runNow
+      .mockResolvedValueOnce({ id: "one" })
+      .mockResolvedValueOnce({ id: "two" })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <WorkflowCard
+          toolCallId={tool()}
+          card={{
+            kind: "workflow_card",
+            recipeId: "r1",
+            kgId: "",
+            name: "Brief",
+            state: "manual",
+            ...stamp(),
+          }}
+        />
+      </QueryClientProvider>
+    ))
+    const statuses = () => screen.getAllByText("run status")
+    const ids = () => statuses().map((row) => row.dataset.runId)
+    const first = statuses()[1]
+    const start = screen.getByRole("button", { name: "Run now" })
+    fireEvent.click(start)
+    await waitFor(() => expect(ids()).toEqual(["waiting", "one"]))
+    const second = statuses()[1]
+    fireEvent.click(start)
+    await waitFor(() => expect(ids()).toEqual(["waiting", "one", "two"]))
+    setStamp({ lastRunId: "one", overlappingRunIds: '["waiting"]' })
+    flush()
+    expect(ids()).toEqual(["waiting", "one", "two"])
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    expect(mocks.open).toHaveBeenLastCalledWith({
+      recipeId: "r1",
+      runId: "two",
+    })
+
+    // A concurrent launch won the stamp. The local start remains a sibling.
+    setStamp({
+      lastRunId: "other",
+      overlappingRunIds: '["one","waiting","two"]',
+    })
+    flush()
+    expect(ids()).toEqual(["one", "waiting", "two", "other"])
+    expect(statuses()[0]).toBe(second)
+    expect(statuses()[1]).toBe(first)
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    expect(mocks.open).toHaveBeenLastCalledWith({
+      recipeId: "r1",
+      runId: "other",
+    })
+    setTool("tool-2")
+    setStamp({ lastRunId: "waiting", overlappingRunIds: "malformed" })
+    flush()
+    expect(ids()).toEqual(["waiting"])
   })
 
   it("follows a refreshed run on the same card after a local start", async () => {
@@ -334,7 +465,46 @@ describe("WorkflowCard", () => {
 
   it("says so when the workflow was deleted after the card was drawn", () => {
     mocks.recipes = []
+    mocks.recipeError = new DittoHTTPError(404, "Workflow not found")
     renderCard()
+    expect(screen.getByText("This workflow has been deleted.")).toBeTruthy()
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("does not say deleted when absent from the list while verification is pending or non-404", () => {
+    mocks.recipes = []
+    mocks.recipeFetching = true
+    const first = render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowCard
+          card={WorkflowCardSchema.parse({
+            kind: "workflow_card",
+            recipeId: "r1",
+            automationId: "a1",
+            name: "Pending Promises",
+            kgId: "",
+            schedule: "every weekday at 8:00 AM",
+            state: "active",
+          })}
+        />
+      </QueryClientProvider>
+    ))
+    expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
+    expect(screen.getByText(/Active/)).toBeTruthy()
+    first.unmount()
+
+    mocks.recipeFetching = false
+    mocks.recipeError = new DittoHTTPError(503, "Unavailable")
+    renderCard()
+    expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
+    expect(screen.getByText(/Active/)).toBeTruthy()
+  })
+
+  it("marks the workflow deleted immediately on a session delete event", () => {
+    renderCard()
+    expect(screen.getByText(/Active/)).toBeTruthy()
+    markRecipeDeleted("u1", "r1")
+    flush()
     expect(screen.getByText("This workflow has been deleted.")).toBeTruthy()
     expect(screen.queryByRole("button")).toBeNull()
   })

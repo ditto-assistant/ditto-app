@@ -134,6 +134,38 @@ describe("Apps connected to your memory: loading and recovery", () => {
     }
   )
 
+  it("displays separate handles and revoke actions for each shared account", () => {
+    const { setGrants } = setup()
+    setGrants({
+      data: {
+        grants: [
+          {
+            ...grant,
+            scope: "openid",
+            connectorAccounts: [
+              { provider: "google_analytics", id: "aaaaaaaa-1111" },
+              { provider: "google_analytics", id: "aaaaaaaa-2222" },
+            ],
+          },
+        ],
+      },
+    })
+    render(() => <AgentConnectionsCard />)
+    expect(screen.getByText("aaaaaaaa-1111")).toBeVisible()
+    expect(screen.getByText("aaaaaaaa-2222")).toBeVisible()
+    expect(
+      screen.getByRole("button", {
+        name: /Stop sharing account aaaaaaaa-1111 with/,
+      })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", {
+        name: /Stop sharing account aaaaaaaa-2222 with/,
+      })
+    ).toBeVisible()
+    expect(screen.queryByText(/Writes into/)).toBeNull()
+  })
+
   it("shows setup advice only after both sources succeed empty", async () => {
     setup()
     render(() => <AgentConnectionsCard />)

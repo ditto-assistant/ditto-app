@@ -26,11 +26,11 @@ function defaultDittoProfileDir(
   userDataDir = "",
   env = process.env,
 ) {
+  if (userDataDir && (platform !== "darwin" || env?.DITTO_DESKTOP_USER_DATA_DIR)) {
+    return path.join(userDataDir, DEFAULT_PROFILE_DIRNAME);
+  }
   if (platform === "darwin") {
     return path.join(homeDir, "Library", "Application Support", "Ditto", DEFAULT_PROFILE_DIRNAME);
-  }
-  if (userDataDir) {
-    return path.join(userDataDir, DEFAULT_PROFILE_DIRNAME);
   }
   if (platform === "win32") {
     const appData =

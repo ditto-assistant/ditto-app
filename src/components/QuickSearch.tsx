@@ -838,7 +838,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     }
     requestThreadView()
     setActiveThreadId(thread.id)
-    focusMainInput()
+    focusMainInput({ allowStealFromEditable: true })
   }
 
   const handleWorkflowClick = (workflow: WorkflowSearchResult) => {
@@ -872,7 +872,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     // Only when the composer is empty, so we never clobber an in-progress draft.
     const example = feature.exampleQueries[0]
     if (example && !message().trim()) setMessage(example)
-    focusMainInput()
+    focusMainInput({ allowStealFromEditable: true })
   }
 
   const hasResults = () => navigationResults().length > 0

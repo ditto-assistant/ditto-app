@@ -1,4 +1,8 @@
-import { createRouter, type RouteSectionProps } from "@solidjs/router"
+import {
+  createRouter,
+  hashHistory,
+  type RouteSectionProps,
+} from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
@@ -28,6 +32,7 @@ import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
 import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
+import MCPOAuthPasteHost from "@/components/apps/MCPOAuthPasteHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
@@ -87,6 +92,9 @@ const DesktopMusicController = lazy(
 const DesktopObsidianController = lazy(
   () => import("@/desktop/DesktopObsidianController")
 )
+const XLocalChatAccountsController = lazy(
+  () => import("@/desktop/XLocalChatAccountsController")
+)
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
@@ -107,6 +115,9 @@ const DesktopInstagramSchedulerController = lazy(
 )
 const DesktopSessionPersistenceController = lazy(
   () => import("@/desktop/DesktopSessionPersistenceController")
+)
+const DesktopMachineConnectorsController = lazy(
+  () => import("@/desktop/DesktopMachineConnectorsController")
 )
 
 const Login = lazy(() => import("@/components/Login"))
@@ -300,6 +311,9 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 }
 
 const FullAppRouter = createRouter({
+  ...(import.meta.env.MODE === "chrome-extension"
+    ? { history: hashHistory() }
+    : {}),
   routes: [
     {
       path: "/",
@@ -813,6 +827,11 @@ const FullApp = () => {
                                   <DesktopComputerController />
                                 </Loading>
                               </Show>
+                              <Show when={window.dittoDesktop?.xLocalAuth}>
+                                <Loading fallback={null}>
+                                  <XLocalChatAccountsController />
+                                </Loading>
+                              </Show>
                               <Show
                                 when={window.dittoDesktop?.egressTunnel?.link}
                               >
@@ -869,6 +888,16 @@ const FullApp = () => {
                                   <DesktopSessionPersistenceController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.connectorGrantsSetEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopMachineConnectorsController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
                               <AutoUpdateResumeGuard />
                               <AwayDigestController />
@@ -882,6 +911,7 @@ const FullApp = () => {
                               <ComposeModal />
                               <FullAppRouter />
                               <FeedbackCommentModalHost />
+                              <MCPOAuthPasteHost />
                             </BookmarkProvider>
                           </ModalProvider>
                         </MemoryNodeViewerProvider>

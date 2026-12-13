@@ -23,6 +23,11 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
+import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
+import {
+  isRefreshableStorageURL,
+  refreshStorageURL,
+} from "@/api/storageRefresh"
 import { toUserFacingError } from "@/lib/errors"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
@@ -35,7 +40,12 @@ import {
 } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
-import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import {
+  isExpiredStorageDownloadError,
+  saveRemoteFile,
+} from "@/lib/artifactFileDownload"
+import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
@@ -348,6 +358,32 @@ function MediaViewer(props: MediaViewerProps) {
     }
   )
 
+  const linkRefreshEnabled = useCachedFeature(FLAG_ARTIFACT_LINK_REFRESH)
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled() || props.type !== "pdf") return undefined
+    const artifact = props.artifact
+    if (artifact && artifact.kg !== undefined) {
+      const agentId = artifact.agentId || "main"
+      const artifactId = artifact.id
+      const kg = artifact.kg
+      return async (signal: AbortSignal): Promise<Blob> => {
+        const response = await fetchAgentArtifactContent(agentId, artifactId, {
+          kg,
+          signal,
+        })
+        return response.blob()
+      }
+    }
+    const sourceURL = props.url
+    if (!isRefreshableStorageURL(sourceURL)) return undefined
+    return async (signal: AbortSignal): Promise<Blob> => {
+      const refreshed = await refreshStorageURL(sourceURL, { signal })
+      return fetchPdfPreviewBlob(refreshed.url, signal)
+    }
+  })
+
   const fileDownload = useArtifactFileDownload({
     entry: "media_viewer",
     kg: () => props.artifact?.kg,
@@ -366,14 +402,30 @@ function MediaViewer(props: MediaViewerProps) {
       await fileDownload.download(props.artifact, { kg: props.artifact.kg })
       return
     }
-    // URL-only media (chat images, screenshots): read the URL the viewer
-    // itself renders from and save it, or delegate to a custom handler.
+    // URL-only media (chat images, screenshots, unmaterialized PDFs): read the
+    // URL the viewer itself renders from and save it, or delegate to a custom
+    // handler. Behind artifact_link_refresh, retry once with a fresh storage
+    // URL when an expired signature fails.
     setSavingMedia(true)
     try {
       if (props.onDownload) {
         await props.onDownload()
       } else {
-        await saveRemoteFile(props.url, props.filename || "file")
+        const sourceURL = props.url
+        const filename = props.filename || "file"
+        try {
+          await saveRemoteFile(sourceURL, filename)
+        } catch (primaryError) {
+          if (
+            !linkRefreshEnabled() ||
+            !isRefreshableStorageURL(sourceURL) ||
+            !isExpiredStorageDownloadError(primaryError)
+          ) {
+            throw primaryError
+          }
+          const refreshed = await refreshStorageURL(sourceURL)
+          await saveRemoteFile(refreshed.url, filename)
+        }
       }
     } catch (error) {
       console.error("Failed to save media:", error)
@@ -791,6 +843,13 @@ function MediaViewer(props: MediaViewerProps) {
           <PdfPreview
             url={props.url}
             filename={props.filename ?? "PDF"}
+            loadFallback={loadPdfFallback()}
+            onDownload={() => void handleDownload()}
+            downloading={downloading()}
+            preferDownloadRecovery={
+              linkRefreshEnabled() &&
+              Boolean(props.artifact && props.artifact.kg !== undefined)
+            }
             class="media-viewer-content pdf-viewer"
           />
         )

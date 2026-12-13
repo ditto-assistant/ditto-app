@@ -1789,8 +1789,12 @@ button.connector-attachment-state {
 }
 
 /* The reaction bar Telegram floats above the action list. Its own rounded
-   container, scrollable when a chat allows more reactions than fit, so a long
-   allowed set never widens the menu past the screen. */
+   container; the emoji list inside it scrolls when a chat allows more
+   reactions than fit, so a long allowed set never widens the menu past the
+   screen. "More" is a sibling of that list, not a member of it: the eight
+   quick reactions alone (352px of 44px targets) overflow every phone-width
+   menu, and a "More" at the end of the scroller sat past its clipped edge
+   where no tap could reach it (FB-132). */
 .connector-menu-reactions {
   display: flex;
   align-items: center;
@@ -1799,11 +1803,20 @@ button.connector-attachment-state {
   padding: 2px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 70%, transparent);
+  overflow: hidden;
+}
+
+.connector-menu-reactions-list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.connector-menu-reactions::-webkit-scrollbar {
+.connector-menu-reactions-list::-webkit-scrollbar {
   display: none;
 }
 

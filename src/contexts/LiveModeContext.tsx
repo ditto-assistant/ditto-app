@@ -20,6 +20,7 @@ import {
 } from "@/lib/liveDelegatedApproval"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
+import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -1269,6 +1270,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
       if (config.captureMode === "client_vad") {
         wsParams.set("activity_detection", "client_vad")
+      }
+      // The user's languages, primary first, so unclear speech is not heard
+      // as another language and answered in it (FB-106).
+      const speechLanguages = getSpeechLanguages()
+      if (speechLanguages.length > 0) {
+        wsParams.set("languages", speechLanguages.join(","))
       }
       if (isReconnect && resumeToken) {
         wsParams.set("resume_token", resumeToken)

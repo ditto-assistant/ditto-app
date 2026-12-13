@@ -1,43 +1,29 @@
 import { z } from "zod"
 
 // Feature-flag keys (mirror the backend feature_flags rows / featureflags consts).
-export const FLAG_COMPANIES = "companies"
+//
+// Retired (always on; the backend keeps answering true for shipped clients, and
+// new code must not read them): dedicated_graphs, apps, graph_sharing,
+// companies, company_group_chat, slack, whatsapp, telegram, chat_connectors,
+// chat_connectors_send, multi_harness, gen_ui, notifications, chat_onboarding,
+// groupme_history_sync, chat_app_discovery, app_recommendations, and the other
+// backend-only keys retired with them.
+
+// Gmail send-draft approval card review: fetches full draft recipients,
+// subject, and body for GMAIL_SEND_DRAFT, shows Draft ID in Details, allows
+// editing the draft in place before a separate send approval, and blocks
+// approval when the draft cannot be fetched. Ships OFF globally; fails closed.
+export const FLAG_GMAIL_SEND_DRAFT_REVIEW = "gmail_send_draft_review"
+
 export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
-export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
-export const FLAG_APPS = "apps"
 // Real, shareable URLs for app-detail pages (/settings/apps/:appId, /apps/:appId)
 // and messaging-app pages (/messages/:provider[/:conversationId]), encoding
 // app, connection/account, selected conversation, and sidebar state so refreshes
 // restore the view. Ships OFF by default; fails closed while unresolved.
 export const FLAG_APP_PAGE_URLS = "app_page_urls"
-export const FLAG_GRAPH_SHARING = "graph_sharing"
-export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
-export const FLAG_SLACK = "slack"
 export const FLAG_DISCORD = "discord"
-export const FLAG_WHATSAPP = "whatsapp"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the chat apps in Settings → Apps and every connector route. Ships off
-// and is granted per user, company or domain from Backroom.
-export const FLAG_CHAT_CONNECTORS = "chat_connectors"
-// Gates SENDING from the native connector chat view (composer). Read + the
-// native view itself ride on chat_connectors; this one fails closed so the
-// composer shows its "Sending not enabled" state until rollout flips it.
-export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
-export const FLAG_TELEGRAM = "telegram"
-// Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
-// agent jobs. Off = Ditto Code only (the always-available default).
-export const FLAG_MULTI_HARNESS = "multi_harness"
-// Gates the durable notification inbox: agent jobs, chat turns finished while
-// you were elsewhere, friend requests, merge suggestions, graph transfers.
-// Ships off; with it off the app behaves exactly as it does today (the toasts
-// these events raise stay toasts, and the existing file-share path is
-// untouched — it predates this flag and is deliberately not gated by it).
-export const FLAG_NOTIFICATIONS = "notifications"
-// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
-// carries consent, Ditto's own empty chat asks what to connect with connect
-// tiles, and the backend has Ditto reply in Main as soon as an app connects.
-export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
 // its main chat, which asks for the Terms and AI-processing consent as chat
 // cards instead of the welcome modal. Ships off; with it off the first run is
@@ -48,9 +34,6 @@ export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // apps instead, and the suggested agents come last. Needs conversational
 // onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
 export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
-// Gates the generated in-chat UI tool and the V2 Cards attention surface.
-// Backroom owns rollout; the frontend fails closed while flags are unresolved.
-export const FLAG_GEN_UI = "gen_ui"
 // Gates the referral programme for the inviter: Settings → Referrals and the
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
@@ -204,11 +187,6 @@ export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
   "composer_finished_stream_draft_guard"
 
-// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
-// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
-// closed while unresolved.
-export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
-
 // Google Search Console connector recovery flow: opens Desktop OAuth in the
 // system browser so OS passkey prompts work, and cancels/resets unfinished
 // pending attempts when closing the connector panel. Ships OFF globally;
@@ -231,6 +209,14 @@ export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
 export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
   "desktop_preserve_sessions_on_update"
 
+// Machine-level chat connectors: Discord, Google Messages and Telegram
+// sessions on Ditto Desktop belong to the computer, and Ditto accounts use
+// them through per-account grants that can be revoked at once. Switching the
+// active account changes which grants apply instead of signing connectors out.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_DESKTOP_MACHINE_CHAT_CONNECTORS =
+  "desktop_machine_chat_connectors"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.
@@ -251,6 +237,13 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Chat sees X accounts connected in Ditto Desktop's device-only x.com session:
+// the composer's @ Apps list offers X, and each chat turn reports the
+// account's public metadata (id, @handle, name) so list_connected_accounts
+// lists it. Cookies never leave the device. Requires x_local_auth. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_CONNECTED_ACCOUNTS = "x_local_connected_accounts"
+
 // Device-only local instagram.com browser session inside Ditto Desktop's
 // dedicated Chrome profile (DITTO-3681). Credentials and cookies stay strictly
 // inside the local Chrome profile and never touch Ditto cloud. Ships OFF
@@ -262,6 +255,13 @@ export const FLAG_INSTAGRAM_LOCAL_AUTH = "instagram_local_auth"
 // Chrome session. Requires instagram_local_auth. Ships OFF globally; fails
 // closed while unresolved.
 export const FLAG_INSTAGRAM_WRITE_TOOLS = "instagram_write_tools"
+
+// Instagram-held scheduling (DITTO-3681): Ditto Desktop asks Instagram to hold
+// a scheduled post so it publishes while the computer is off, and falls back
+// to the on-device scheduler when Instagram cannot. Requires
+// instagram_write_tools. Verified again in the Electron main process. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_NATIVE_SCHEDULE = "instagram_native_schedule"
 
 // Android rendering stability fixes: recoverable image/file previews with
 // broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
@@ -292,6 +292,23 @@ export const FLAG_APPROVALS_PAGE_REDESIGN = "approvals_page_redesign"
 export const FLAG_COLLAPSE_CROSS_AGENT_MESSAGES =
   "collapse_cross_agent_messages"
 
+// Direct agent-to-agent messaging (backend `message_agent`). In chat, an
+// approved handoff draws as a thread under the turn that asked for it rather
+// than a bare "Approved" card. Ships OFF globally (on for Omni Aura); fails
+// closed while unresolved.
+export const FLAG_AGENT_DIRECT_MESSAGING = "agent_direct_messaging"
+
+// Per-space, per-app read approval gate for personal chat apps (WhatsApp,
+// Telegram, Discord, Slack, Google Messages, GroupMe) outside single-member
+// personal spaces, with Allow once / Always allow and Settings revocation.
+// Ships OFF globally; fails closed while unresolved.
+export const FLAG_SPACE_CHAT_APP_READ_GATE = "space_chat_app_read_gate"
+
+// Per-chat-app sending permissions (DITTO-3802, DITTO-3839): Settings shows each
+// app's level and its audit trail, and can request a change, which is always an
+// approval card the person approves. Ships OFF globally.
+export const FLAG_CHANNEL_PRIVILEGE_LEVELS = "channel_privilege_levels"
+
 // Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
 // domains under app_domains, Ditto Code jobs can stage and publish multi-file
 // sites behind approval cards, and job results report live vs staged vs pending
@@ -309,6 +326,22 @@ export const FLAG_MOBILE_CLOUD_BROWSER = "mobile_cloud_browser"
 // resend key reuse, and first-send reply adoption when stream.start beats
 // command.ack. Ships OFF globally; fails closed while unresolved.
 export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
+
+// Proactive S3 presigned link expiry margin, authenticated PDF preview and
+// download fallback, and on-demand owner-scoped storage URL refresh
+// (backend#1886). Ships OFF globally; fails closed while unresolved.
+export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
+
+// Upload dictation audio in chunks while recording, so the backend already
+// holds the recording when the person stops (backend dictation sessions, 24 h
+// retention). Ships OFF globally; the device-local copy does not need it.
+export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
+
+// Focus the chat composer input after switching to a different agent in the
+// sidebar, once the new agent thread view mounts. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH =
+  "composer_focus_on_agent_switch"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

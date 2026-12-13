@@ -74,17 +74,9 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 // The real step is covered by WelcomeModal.test.tsx; here it only has to
 // say that it was shown and report acceptance the way the real one does.
 vi.mock("./WelcomeModal", () => ({
-  default: (props: {
-    needsTerms: boolean
-    chat?: boolean
-    onDone: () => void
-  }) => (
+  default: (props: { needsTerms: boolean; onDone: () => void }) => (
     <div data-testid="consent-step">
-      <span>
-        {props.needsTerms && props.chat
-          ? "terms+ai, one Continue"
-          : "wrong mode"}
-      </span>
+      <span>{props.needsTerms ? "terms+ai, one Continue" : "wrong mode"}</span>
       <button
         type="button"
         onClick={() => {

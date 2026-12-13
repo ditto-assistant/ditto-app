@@ -1489,6 +1489,16 @@ function isPermissionError(err) {
   return Boolean(err && (err.code === "EPERM" || err.code === "EACCES"))
 }
 
+function permissionDeniedDetail(platform, installKind) {
+  if (platform === "win32") {
+    return "Ditto could not read the Slack folder on this Windows PC. Allow this Windows account to read that folder, then try again."
+  }
+  if (installKind === "appstore") {
+    return 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+  }
+  return "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data."
+}
+
 function defaultMacSlackCandidates(homeDir = os.homedir()) {
   return [
     {
@@ -1651,9 +1661,7 @@ class LocalSlackReader {
         dir: deniedCandidate.dir,
         installKind: deniedCandidate.kind,
         permissionRequired: isAppStore ? "app_data_or_full_disk_access" : "full_disk_access",
-        detail: isAppStore
-          ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-          : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        detail: permissionDeniedDetail(this.platform, deniedCandidate.kind),
       }
     }
 
@@ -1776,10 +1784,7 @@ class LocalSlackReader {
         installKind: probe.installKind,
         permissionRequired:
           probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
-        detail:
-          probe.installKind === "appstore"
-            ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-            : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        detail: permissionDeniedDetail(this.platform, probe.installKind),
       }
       return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
     }
@@ -1873,10 +1878,7 @@ class LocalSlackReader {
         installKind: probe.installKind,
         permissionRequired:
           probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
-        detail:
-          probe.installKind === "appstore"
-            ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-            : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        detail: permissionDeniedDetail(this.platform, probe.installKind),
       }
       return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
     }
@@ -1966,10 +1968,7 @@ class LocalSlackReader {
           installKind: probe.installKind,
           permissionRequired:
             probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
-          detail:
-            probe.installKind === "appstore"
-              ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-              : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+          detail: permissionDeniedDetail(this.platform, probe.installKind),
         }
         return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
       }
@@ -2131,10 +2130,7 @@ class LocalSlackReader {
           installKind: probe.installKind,
           permissionRequired:
             probe.installKind === "appstore" ? "app_data_or_full_disk_access" : "full_disk_access",
-          detail:
-            probe.installKind === "appstore"
-              ? 'Allow Ditto to access Slack data in macOS ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-              : "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+          detail: permissionDeniedDetail(this.platform, probe.installKind),
         }
         return { probe: deniedProbe, workspaces: new Map(), permissionDenied: true }
       }

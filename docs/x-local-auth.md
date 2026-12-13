@@ -56,8 +56,10 @@ Electron Main Process (desktop/xLocalAuth.ts + desktop/xLocalSignIn.ts)
   │     Fallback: isolated in-memory Electron BrowserWindow (allowXSignIn allowlist, zero permissions)
   ├─ 3. Watch cookies strictly for `auth_token` + `ct0` on `x.com` (`desktop/xLocalCookies.ts`)
   ├─ 4. Immediately close and wipe the temporary browser/partition
-  ├─ 5. Verify connected `@handle` directly against `https://x.com/i/api/1.1/account/verify_credentials.json`
-  │     (strict X-only HTTPS host allowlist; falls back to `twid` user ID if needed)
+  ├─ 5. Resolve the connected `@handle` from x.com's GraphQL `viewerQuery`, then the REST 1.1
+  │     account routes (all answer 404 as of 2026-12-10); if every lookup fails without X
+  │     rejecting the session, connect under the numeric `twid` cookie id
+  │     (strict X-only HTTPS host allowlist)
   ├─ 6. Seal `{ cookies }` + metadata + policy in `XLocalVault` (safeStorage)
   └─ 7. Return sanitized `XLocalConnectionStatus` (NO cookies) to Renderer
 ```
@@ -82,6 +84,17 @@ Sibling threads implementing X write actions, X media uploads, and Tweet cards c
   4. If `options.mutating` is true and `policy.requireUserPresence` is enabled, runs OS user-presence verification (Touch ID) before sending. (Weakening either write-approval mode or user-presence protection via `updatePolicy` always requires out-of-renderer confirmation via Touch ID or a native OS dialog.)
   5. Attaches `Cookie: auth_token=...; ct0=...`, `x-csrf-token: <ct0>`, `x-twitter-auth-type: OAuth2Session`, `x-twitter-active-user: yes`, and the combined disconnect/quit `AbortSignal`.
 - `getSessionPolicy()`: returns `{ requireUserPresence, writeApprovalMode }` so sibling approval gates know whether to present an approval card (`always_ask`, default) or permit unattended agent posting (`allow_autonomous`).
+
+### Chat sees the connected account (`x_local_connected_accounts`)
+
+Behind `FLAG_X_LOCAL_CONNECTED_ACCOUNTS` (OFF by default, requires `x_local_auth`):
+
+- `src/desktop/XLocalChatAccountsController.tsx` (mounted in `FullApp` when the Desktop bridge exposes `xLocalAuth`) reads `xLocalAuthClient.status()` when the flag or signed-in account changes and when the window regains focus. `XLocalAuthPanel` also publishes every fresh status (connect, disconnect, policy change) through `noteXLocalStatusForChat`.
+- `src/desktop/xLocalChatAccounts.ts` holds the result for that Ditto account only: `{app: "x", id, username, name}` per connected account (`xLocalConnectedAccountHints` in `src/lib/xLocalAuth.ts`). Profile image, policy and storage backend are not included, and no cookie ever reaches the renderer.
+- The composer's @ Apps list shows one **X** entry (mention id `x-local`, never `x`/`twitter`, which are cloud toolkit slugs) naming every connected account.
+- `promptLLMV2` sends `localConnectedAccounts` and the WebSocket/queued path sets the same key in message metadata (replacing any stale copy), so the backend's `list_connected_accounts` lists `device:x:<id>` accounts. See `backend/docs/x-local-auth.md`.
+- Disconnecting in Settings → Connectors → X clears it at once; rename, disconnect and reconnect of a device account are refused in chat. Posting, replying and DMs stay approval-gated; Touch ID and the autonomous-action setting are unchanged.
+- Desktop keeps one x.com session today (`status.account`). The hint list and the backend accept several accounts, and `xLocalConnectedAccountHints` reads a future `status.accounts` array.
 
 ---
 

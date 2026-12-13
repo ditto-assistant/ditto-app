@@ -53,9 +53,10 @@ describe("useMessageContextMenu", () => {
     cleanup()
   })
 
-  it("opens message context menu on right-click and invokes Copy, Bookmark, and Delete", () => {
+  it("opens message context menu on right-click and invokes Copy, Bookmark, and two-step inline Delete", () => {
     const onCopy = vi.fn(async () => true)
     const onDelete = vi.fn()
+    const onDeleteDirect = vi.fn()
 
     function Harness() {
       const { openMessageContextMenu } = useMessageContextMenu()
@@ -70,6 +71,7 @@ describe("useMessageContextMenu", () => {
               canDelete: true,
               onCopy,
               onDelete,
+              onDeleteDirect,
             })
           }
         >
@@ -101,11 +103,24 @@ describe("useMessageContextMenu", () => {
     flush()
     expect(toggleBookmark).toHaveBeenCalledWith("pair-1")
 
+    // First click on Delete arms inline confirmation without closing or deleting.
     fireEvent.contextMenu(bubble, { clientX: 200, clientY: 200 })
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
     flush()
-    expect(onDelete).toHaveBeenCalledTimes(1)
+    expect(onDeleteDirect).not.toHaveBeenCalled()
+    expect(onDelete).not.toHaveBeenCalled()
+    const confirmDelete = screen.getByRole("menuitem", {
+      name: "Confirm delete?",
+    })
+    expect(confirmDelete).toHaveAttribute("data-confirming", "true")
+
+    // Second click executes direct deletion and closes the menu.
+    fireEvent.click(confirmDelete)
+    flush()
+    expect(onDeleteDirect).toHaveBeenCalledTimes(1)
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
 
     // Right-clicking a link inside the bubble preserves native browser link menu.
     const link = screen.getByRole("link", { name: "link" })

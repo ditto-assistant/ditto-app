@@ -84,13 +84,28 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   let scrollPending = false
   let lastFromLatest = 0
   let wasAwayFromLatest = false
+  let lastScrollHeight = 0
+  // Set when this scroller asks for older history, cleared by the next
+  // content growth: only growth that can be the requested page follows up.
+  let olderRequested = false
+  const requestOlder = () => {
+    olderRequested = true
+    props.onApproachingOlder?.()
+  }
   let olderIntentUntil = 0
+  const nearOldest = (metrics: ReturnType<typeof readChatScroll>) =>
+    metrics.maxScroll > 0 && metrics.fromOldest <= metrics.clientHeight * 2
   const noteOlderIntent = () => {
     // Covers a touch fling after the finger lifts, without interpreting later
     // programmatic scroll or layout changes as a request for older history.
     olderIntentUntil = performance.now() + 3000
-    if (scrollRef && readChatScroll(scrollRef).maxScroll === 0) {
-      queueMicrotask(() => props.onApproachingOlder?.())
+    if (!scrollRef) return
+    // A feed that cannot scroll, or a reader already parked at the oldest
+    // edge, gets no scroll event from this gesture: the browser has nowhere
+    // to move. Ask for older history directly.
+    const metrics = readChatScroll(scrollRef)
+    if (metrics.maxScroll === 0 || metrics.atOldest) {
+      queueMicrotask(requestOlder)
     }
   }
   const measure = () => {
@@ -98,8 +113,14 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     if (!scrollRef) return
     const metrics = readChatScroll(scrollRef)
     const movingOlder = scrollPending && metrics.fromLatest > lastFromLatest
+    // Content grew (an older page landed, or a page that was in flight while
+    // the reader reached the top). Without this, a reader still near the
+    // oldest edge would need to scroll away and back to ask for the next page.
+    const grew = olderRequested && metrics.scrollHeight > lastScrollHeight
+    if (grew) olderRequested = false
     scrollPending = false
     lastFromLatest = metrics.fromLatest
+    lastScrollHeight = metrics.scrollHeight
     const away = metrics.maxScroll > 0 && !metrics.atLatest
     if (wasAwayFromLatest && !away) props.onReturnedToLatest?.()
     wasAwayFromLatest = away
@@ -121,12 +142,11 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     setAtTop(metrics.atOldest || underfilled)
     if (underfilled) props.onUnderfilled?.()
     if (
-      movingOlder &&
+      (movingOlder || grew) &&
       performance.now() <= olderIntentUntil &&
-      metrics.maxScroll > 0 &&
-      metrics.fromOldest <= metrics.clientHeight * 2
+      nearOldest(metrics)
     ) {
-      props.onApproachingOlder?.()
+      requestOlder()
     }
   }
   const scheduleMeasure = () => {
@@ -176,6 +196,8 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       olderIntentUntil = 0
       scrollPending = false
       lastFromLatest = 0
+      lastScrollHeight = 0
+      olderRequested = false
       // Opening another feed at its latest message is not a return to it.
       wasAwayFromLatest = false
       setAwayFromLatest(false)

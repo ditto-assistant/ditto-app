@@ -19,7 +19,6 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
-  chatEnabled: false,
   retryChatLists: vi.fn(),
   githubNeedsAuth: false,
   googleStatusError: false,
@@ -203,8 +202,7 @@ vi.mock("@/hooks/useFeatures", () => ({
     error: null,
     refetch: vi.fn(),
   }),
-  useFeature: (key: string) => () =>
-    key === "chat_connectors" && state.chatEnabled,
+  useFeature: () => () => false,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
   useMyAppInvites: () => ({
@@ -282,7 +280,6 @@ const google = {
 beforeEach(() => {
   state.officialMcpError = false
   state.retryOfficialMcp.mockClear()
-  state.chatEnabled = false
   state.retryChatLists.mockClear()
   state.pending = undefined
   state.githubNeedsAuth = false
@@ -306,24 +303,20 @@ afterEach(() => {
 })
 
 describe("Linked connector retries", () => {
-  it.each([false, true])(
-    "respects chat connector access when enabled=%s",
-    async (enabled) => {
-      state.chatEnabled = enabled
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      render(() => (
-        <QueryClientProvider client={client}>
-          <AppsTabContent />
-        </QueryClientProvider>
-      ))
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Retry linked connector" })
-      )
-      expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
-    }
-  )
+  it("retries the chat-app lists with no feature flags", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry linked connector" })
+    )
+    expect(state.retryChatLists).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("Official MCP apps", () => {

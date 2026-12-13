@@ -23,6 +23,7 @@ import {
   app,
   type BrowserWindow,
   dialog,
+  session as electronSession,
   ipcMain,
   safeStorage,
   systemPreferences,
@@ -31,7 +32,8 @@ import {
 import type { IpcMainInvokeEvent } from "electron"
 import { join } from "node:path"
 import type { SecretCipher } from "./localWallet"
-import { buildXCookieHeader } from "./xLocalCookies"
+import { stripEmbeddedBrowserTokens } from "./googleMessagesCookies"
+import { buildXCookieHeader, extractUserIdFromTwid } from "./xLocalCookies"
 import {
   cancelXLocalSignIn,
   signInToXLocal,
@@ -58,8 +60,41 @@ export const X_LOCAL_AUTH_CHANNEL = "desktop:x-local-auth"
 export const X_WEB_PUBLIC_BEARER =
   "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 
+/**
+ * Account lookups tried in order after sign-in.
+ *
+ * On 2026-12-10 every REST 1.1 account route answered 404 (code 34) for a
+ * freshly signed-in session on Ditto 3.306.0: `api.x.com` verify_credentials,
+ * `x.com/i/api` multi/list and settings. The current x.com web client (the
+ * `x-web` bundle) reads the signed-in account through the Relay persisted
+ * query `viewerQuery`, so that is tried first. Persisted query ids rotate
+ * with x.com deploys, so the REST routes stay as later fallbacks and, when
+ * every lookup fails without X rejecting the session, `connect()` falls back
+ * to the numeric id in the `twid` cookie X set at sign-in (see
+ * `twidFallbackAccount`), so connecting never again depends on one private
+ * route.
+ */
+export const X_VIEWER_QUERY_ID = "HcYiSYyoBzhBjXZILa031w"
+export const X_VIEWER_QUERY_URL = `https://x.com/i/api/graphql/${X_VIEWER_QUERY_ID}/viewerQuery?variables=${encodeURIComponent(
+  JSON.stringify({
+    // Relay "provided variables" the query declares; the server rejects the
+    // request (422) unless both are present.
+    __relay_internal__pv__groktabeducationenabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+  })
+)}`
 export const X_VERIFY_CREDENTIALS_URL =
-  "https://x.com/i/api/1.1/account/verify_credentials.json?skip_status=true&include_entities=false"
+  "https://api.x.com/1.1/account/verify_credentials.json?skip_status=true&include_entities=false"
+export const X_ACCOUNT_MULTI_LIST_URL =
+  "https://x.com/i/api/1.1/account/multi/list.json"
+export const X_ACCOUNT_SETTINGS_URL =
+  "https://x.com/i/api/1.1/account/settings.json"
+export const X_PROFILE_LOOKUP_URLS: readonly string[] = [
+  X_VIEWER_QUERY_URL,
+  X_VERIFY_CREDENTIALS_URL,
+  X_ACCOUNT_MULTI_LIST_URL,
+  X_ACCOUNT_SETTINGS_URL,
+]
 export const X_LOGOUT_URL = "https://x.com/i/api/1.1/account/logout.json"
 
 const REVOKE_TIMEOUT_MS = 10_000
@@ -136,8 +171,13 @@ export interface XLocalAuthManagerOptions {
    * dialog) required before weakening active X write/presence protections.
    */
   readonly confirmPolicyDowngrade?: (reason: string) => Promise<void>
+  /**
+   * Browser User-Agent sent with x.com requests (the embedding Chromium's UA
+   * with Electron/Ditto tokens stripped). Defaults to Node's fetch UA.
+   */
+  readonly userAgent?: string
   /** Test-only endpoint overrides. */
-  readonly verifyCredentialsUrl?: string
+  readonly profileLookupUrls?: readonly string[]
   readonly logoutUrl?: string
 }
 
@@ -205,19 +245,179 @@ export function assertAllowedXWebUrl(rawUrl: string): URL {
   return parsed
 }
 
-interface XVerifyCredentialsResponse {
-  id_str?: unknown
-  id?: unknown
-  screen_name?: unknown
-  name?: unknown
-  profile_image_url_https?: unknown
+function nonEmptyString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+function idString(value: unknown): string {
+  if (typeof value === "string") return value.trim()
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
+    return String(value)
+  }
+  return ""
+}
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+/**
+ * Flattens the GraphQL `viewerQuery` shape
+ * (`data.viewer_v2.user_results.result` with `rest_id`, `core.screen_name`,
+ * `core.name`, `avatar.image_url`; older payloads keep these under `legacy`)
+ * into the REST field names. Returns null for any other body.
+ */
+function viewerQueryUser(
+  root: Record<string, unknown>
+): Record<string, unknown> | null {
+  const data = plainRecord(root.data)
+  if (!data) return null
+  const result =
+    plainRecord(
+      plainRecord(plainRecord(data.viewer_v2)?.user_results)?.result
+    ) ??
+    plainRecord(plainRecord(plainRecord(data.viewer)?.user_results)?.result)
+  if (!result) return {}
+  const core = plainRecord(result.core) ?? {}
+  const legacy = plainRecord(result.legacy) ?? {}
+  return {
+    id_str: result.rest_id,
+    screen_name: core.screen_name ?? legacy.screen_name,
+    name: core.name ?? legacy.name,
+    profile_image_url_https:
+      plainRecord(result.avatar)?.image_url ?? legacy.profile_image_url_https,
+  }
+}
+
+/**
+ * Prefix marking a stored `username` that is not a real X handle (the twid
+ * fallback). `:` can never appear in an X handle, so handle normalizers reject
+ * it instead of rendering `@<id>` or linking `x.com/<id>`.
+ */
+export const X_ID_PLACEHOLDER_USERNAME_PREFIX = "id:"
+
+export function isXIdPlaceholderUsername(username: string): boolean {
+  return username.startsWith(X_ID_PLACEHOLDER_USERNAME_PREFIX)
+}
+
+/**
+ * Last-resort account for a session X did not reject: the numeric id from the
+ * `twid` cookie X set at sign-in. The handle is unknown, so the stored
+ * username is an explicit `id:<n>` placeholder, never the bare id.
+ */
+export function twidFallbackAccount(
+  twidUserId: string | null
+): XLocalAccountMetadata | null {
+  if (!twidUserId) return null
+  return {
+    id: twidUserId,
+    username: `${X_ID_PLACEHOLDER_USERNAME_PREFIX}${twidUserId}`,
+    name: "X account",
+  }
+}
+
+/** Account id a lookup body names, even when it carries no handle. */
+function lookupBodyAccountId(body: unknown): string {
+  const root = plainRecord(body)
+  if (!root) return ""
+  const viewer = viewerQueryUser(root)
+  const record = viewer ?? root
+  return (
+    idString(record.id_str) || idString(record.user_id) || idString(record.id)
+  )
+}
+
+/** GraphQL/REST error codes X uses for a rejected session (32, 89, 215). */
+function hasXAuthErrorCode(body: unknown): boolean {
+  const errors = plainRecord(body)?.errors
+  return (
+    Array.isArray(errors) &&
+    errors.some((error) => {
+      const code = plainRecord(error)?.code
+      return code === 32 || code === 89 || code === 215
+    })
+  )
+}
+
+/**
+ * Reads account metadata from any of the profile lookup shapes: GraphQL
+ * `viewerQuery` (see `viewerQueryUser`),
+ * verify_credentials (`id_str`, `screen_name`, `name`,
+ * `profile_image_url_https`), multi/list (`users[]` with `user_id`,
+ * `screen_name`, `name`, `avatar_image_url`) and settings (`screen_name`
+ * only). The `twid` id, when known, picks the matching multi/list entry and
+ * fills a missing id. Returns null when no username can be found.
+ */
+export function parseXProfileLookup(
+  body: unknown,
+  twidUserId: string | null
+): XLocalAccountMetadata | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null
+  const root = body as Record<string, unknown>
+  const viewer = viewerQueryUser(root)
+  if (viewer) {
+    return parseXProfileLookup(viewer, twidUserId)
+  }
+  let record: Record<string, unknown> = root
+  if (Array.isArray(root.users)) {
+    const users = root.users.filter(
+      (u): u is Record<string, unknown> =>
+        !!u && typeof u === "object" && !Array.isArray(u)
+    )
+    // Without twid, only an unambiguous single-account list identifies the
+    // signed-in user; never guess between several.
+    const match = twidUserId
+      ? users.find(
+          (u) =>
+            idString(u.user_id) === twidUserId ||
+            idString(u.id_str) === twidUserId
+        )
+      : users.length === 1
+        ? users[0]
+        : undefined
+    if (!match) return null
+    record = match
+  }
+  const username = nonEmptyString(record.screen_name)
+  if (!username) return null
+  const id =
+    idString(record.id_str) ||
+    idString(record.user_id) ||
+    idString(record.id) ||
+    twidUserId ||
+    ""
+  if (!id) return null
+  if (twidUserId && id !== twidUserId) return null
+  const name = nonEmptyString(record.name) || username
+  const profileImageUrl =
+    nonEmptyString(record.profile_image_url_https) ||
+    nonEmptyString(record.avatar_image_url)
+  return {
+    id,
+    username,
+    name,
+    ...(profileImageUrl ? { profileImageUrl } : {}),
+  }
 }
 
 function buildXWebAuthHeaders(
   cookies: Readonly<Record<string, string>>,
-  extra?: Record<string, string>
+  extra?: Record<string, string>,
+  userAgent?: string
 ): Headers {
   const headers = new Headers(extra)
+  // x.com's web routes expect the same request shape its own web client
+  // sends; Node fetch otherwise identifies itself as "node" with no origin.
+  if (userAgent && !headers.has("User-Agent")) {
+    headers.set("User-Agent", userAgent)
+  }
+  if (!headers.has("Origin")) headers.set("Origin", "https://x.com")
+  if (!headers.has("Referer")) headers.set("Referer", "https://x.com/")
+  if (!headers.has("x-twitter-client-language")) {
+    headers.set("x-twitter-client-language", "en")
+  }
   const cookieHeader = buildXCookieHeader(cookies)
   if (!cookieHeader || !cookies.ct0) {
     throw new XLocalAuthError("not_connected")
@@ -242,7 +442,8 @@ export class XLocalAuthManager {
   private readonly canPromptUserPresence: () => boolean
   private readonly promptUserPresence: (reason: string) => Promise<void>
   private readonly confirmPolicyDowngrade: (reason: string) => Promise<void>
-  private readonly verifyCredentialsUrl: string
+  private readonly profileLookupUrls: readonly string[]
+  private readonly userAgent: string | undefined
   private readonly logoutUrl: string
 
   private pendingSignIn = false
@@ -276,8 +477,8 @@ export class XLocalAuthManager {
         }
         await this.promptUserPresence(reason)
       })
-    this.verifyCredentialsUrl =
-      options.verifyCredentialsUrl ?? X_VERIFY_CREDENTIALS_URL
+    this.profileLookupUrls = options.profileLookupUrls ?? X_PROFILE_LOOKUP_URLS
+    this.userAgent = options.userAgent
     this.logoutUrl = options.logoutUrl ?? X_LOGOUT_URL
   }
 
@@ -354,7 +555,7 @@ export class XLocalAuthManager {
       )
     }
 
-    assertAllowedXWebUrl(this.verifyCredentialsUrl)
+    for (const url of this.profileLookupUrls) assertAllowedXWebUrl(url)
 
     const connectGeneration = this.sessionGeneration
     this.pendingSignIn = true
@@ -471,57 +672,101 @@ export class XLocalAuthManager {
   private async resolveConnectedAccount(
     cookies: Readonly<Record<string, string>>
   ): Promise<XLocalAccountMetadata> {
-    const endpoint = assertAllowedXWebUrl(this.verifyCredentialsUrl)
-    try {
-      const response = await this.fetchImpl(endpoint.toString(), {
-        method: "GET",
-        headers: buildXWebAuthHeaders(cookies, { Accept: "application/json" }),
-        signal: this.activeAbortController.signal,
-      })
-      if (response.ok) {
-        const parsed = (await response.json()) as XVerifyCredentialsResponse
-        const id =
-          typeof parsed.id_str === "string" && parsed.id_str.trim()
-            ? parsed.id_str.trim()
-            : typeof parsed.id === "number" && Number.isFinite(parsed.id)
-              ? String(parsed.id)
-              : ""
-        const username =
-          typeof parsed.screen_name === "string"
-            ? parsed.screen_name.trim()
-            : ""
-        const name =
-          typeof parsed.name === "string" && parsed.name.trim()
-            ? parsed.name.trim()
-            : username
-        const profileImageUrl =
-          typeof parsed.profile_image_url_https === "string" &&
-          parsed.profile_image_url_https.trim()
-            ? parsed.profile_image_url_https.trim()
-            : undefined
-        if (id && username) {
-          return {
-            id,
-            username,
-            name,
-            ...(profileImageUrl ? { profileImageUrl } : {}),
-          }
+    const twidUserId = extractUserIdFromTwid(cookies.twid)
+    // Bind every lookup to the kill switch that was live when the lookup
+    // started: disconnect/sign-out replace the controller and abort this one,
+    // and no further route may receive the captured cookies after that.
+    const signal = this.activeAbortController.signal
+    let sawAuthRejection = false
+    // The twid fallback needs X to have answered at least once, and nothing
+    // it answered may contradict the session it just issued.
+    let sawHttpResponse = false
+    let sawContradictingAccount = false
+    // 429/5xx/network failures say nothing about whether the routes are gone;
+    // only fall back when every failure was a route-level refusal.
+    let sawTransientFailure = false
+    for (const url of this.profileLookupUrls) {
+      if (signal.aborted) throw new XLocalAuthError("cancelled")
+      const endpoint = assertAllowedXWebUrl(url)
+      const route = endpoint.hostname + endpoint.pathname
+      let response: Response
+      try {
+        response = await this.fetchImpl(endpoint.toString(), {
+          method: "GET",
+          headers: buildXWebAuthHeaders(
+            cookies,
+            { Accept: "application/json" },
+            this.userAgent
+          ),
+          signal,
+        })
+      } catch (error) {
+        if (error instanceof XLocalAuthError) throw error
+        if (signal.aborted) {
+          throw new XLocalAuthError("cancelled")
         }
-      } else {
-        // Never log raw response body or cookies.
-        this.logError(`X local profile lookup returned HTTP ${response.status}`)
-        if (response.status === 401 || response.status === 403) {
-          throw new XLocalAuthError(
-            "failed",
-            "X rejected the captured session cookies; sign in again."
-          )
-        }
+        // Never log raw errors: they can echo request headers.
+        this.logError(`X local profile lookup failed (${route})`)
+        sawTransientFailure = true
+        continue
       }
-    } catch (error) {
-      if (error instanceof XLocalAuthError) throw error
-      this.logError("X local profile lookup failed")
+      sawHttpResponse = true
+      if (!response.ok) {
+        // Never log raw response body or cookies.
+        this.logError(
+          `X local profile lookup returned HTTP ${response.status} (${route})`
+        )
+        // Release the connection before trying the next route.
+        await response.body?.cancel().catch(() => undefined)
+        if (response.status === 401 || response.status === 403) {
+          sawAuthRejection = true
+        }
+        if (response.status === 429 || response.status >= 500) {
+          sawTransientFailure = true
+        }
+        // One host or route refusing (401/403/404) does not mean the
+        // session is bad; the next lookup decides.
+        continue
+      }
+      let body: unknown
+      try {
+        body = await response.json()
+      } catch {
+        this.logError(`X local profile lookup returned non-JSON (${route})`)
+        continue
+      }
+      if (hasXAuthErrorCode(body)) sawAuthRejection = true
+      const account = parseXProfileLookup(body, twidUserId)
+      if (account) return account
+      // An account id other than twid (with or without a handle) means the
+      // session is not what sign-in captured; never paper over that with the
+      // fallback.
+      const namedId = lookupBodyAccountId(body)
+      if (namedId && namedId !== twidUserId) sawContradictingAccount = true
+      this.logError(`X local profile lookup had no usable account (${route})`)
     }
 
+    if (sawAuthRejection) {
+      throw new XLocalAuthError(
+        "failed",
+        "X rejected the captured session cookies; sign in again."
+      )
+    }
+    // Every lookup route is gone or erroring, but X neither rejected the
+    // session nor returned an account that disagrees with twid. The cookies
+    // were issued by X moments ago in a real sign-in, so keep the session
+    // under the twid id rather than failing the whole connection.
+    const fallback =
+      sawHttpResponse && !sawContradictingAccount && !sawTransientFailure
+        ? twidFallbackAccount(twidUserId)
+        : null
+    if (fallback) {
+      if (signal.aborted) throw new XLocalAuthError("cancelled")
+      this.logError(
+        "X local profile lookups all failed; connected with the twid account id"
+      )
+      return fallback
+    }
     throw new XLocalAuthError(
       "failed",
       "Could not verify the X account; check your connection and try again."
@@ -577,10 +822,14 @@ export class XLocalAuthManager {
     try {
       const response = await this.fetchImpl(logoutEndpoint.toString(), {
         method: "POST",
-        headers: buildXWebAuthHeaders(cookies, {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-        }),
+        headers: buildXWebAuthHeaders(
+          cookies,
+          {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+          },
+          this.userAgent
+        ),
         body: "",
         signal: controller.signal,
       })
@@ -722,7 +971,11 @@ export class XLocalAuthManager {
       ? AbortSignal.any([this.activeAbortController.signal, options.signal])
       : this.activeAbortController.signal
 
-    const headers = buildXWebAuthHeaders(record.cookies, options.headers)
+    const headers = buildXWebAuthHeaders(
+      record.cookies,
+      options.headers,
+      this.userAgent
+    )
 
     return this.fetchImpl(targetUrl.toString(), {
       method: options.method ?? "GET",
@@ -788,6 +1041,16 @@ export interface RegisterXLocalAuthOptions {
   readonly registerSignInWebContents?: (contents: WebContents) => void
   readonly getParentWindow?: () => BrowserWindow | null
   readonly cipher?: SecretCipher
+}
+
+function browserUserAgent(): string | undefined {
+  try {
+    return stripEmbeddedBrowserTokens(
+      electronSession.defaultSession.getUserAgent()
+    )
+  } catch {
+    return undefined
+  }
 }
 
 export function registerXLocalAuth(
@@ -857,6 +1120,7 @@ export function registerXLocalAuth(
     canPromptUserPresence: canPromptTouchID,
     promptUserPresence: promptTouchID,
     confirmPolicyDowngrade,
+    userAgent: browserUserAgent(),
   })
 
   ipcMain.handle(

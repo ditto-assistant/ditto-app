@@ -69,6 +69,7 @@ const mocks = vi.hoisted(() => ({
     canLinkAccounts?: boolean
     chatsEnabled?: boolean
     chatApps?: unknown[]
+    connectorChoices?: unknown[]
   },
   params: {
     client_id: "example-app",
@@ -80,6 +81,8 @@ const mocks = vi.hoisted(() => ({
     scope: "credits:spend",
     nonce: "nonce-value",
     resource: "",
+    required_connectors: "",
+    optional_connectors: "",
     _api_base: "",
   },
   navigate: vi.fn(),
@@ -1107,6 +1110,100 @@ describe("OAuth consent link hardening", () => {
     mocks.params._api_base = ""
     mocks.params.resource = ""
     mocks.params.redirect_uri = "https://example.com/callback"
+  })
+
+  it("explains an incompatible required report without a dead account form", async () => {
+    mocks.params.required_connectors = "google_analytics"
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByText(/This request cannot share reports/)
+      ).toBeVisible()
+      expect(screen.queryByText(/Share reports from your accounts/)).toBeNull()
+      expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    } finally {
+      mocks.params.required_connectors = ""
+    }
+  })
+
+  it("offers retry without downgrading a required report when context is unavailable", async () => {
+    mocks.params.scope = "openid email profile"
+    mocks.params.required_connectors = "google_analytics"
+    mocks.context = null
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByRole("button", { name: "Retry accounts" })
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    } finally {
+      mocks.params.required_connectors = ""
+    }
+  })
+
+  it("requires an explicit account choice even for a trusted app and sends only selected handles", async () => {
+    mocks.params.scope = "openid email profile offline_access"
+    mocks.params.required_connectors = "google_analytics"
+    mocks.params.optional_connectors =
+      "google_analytics, google_search_console, google_search_console "
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: true,
+      connectorChoices: [
+        {
+          provider: "google_analytics",
+          choice: "collision",
+          label: "Ambiguous GA",
+        },
+        {
+          provider: "google_search_console",
+          choice: "collision",
+          label: "Ambiguous Search",
+        },
+        { provider: "google_analytics", choice: "one", label: "Main" },
+        { provider: "google_analytics", choice: "two", label: "Secondary" },
+        {
+          provider: "google_search_console",
+          choice: "three",
+          label: "Search account",
+        },
+      ],
+    }
+    mocks.authorize.mockResolvedValue({ err: new Error("stop") })
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      const main = await screen.findByRole("checkbox", { name: "Main" })
+      const second = screen.getByRole("checkbox", { name: "Secondary" })
+      const optional = screen.getByRole("checkbox", { name: "Search account" })
+      expect(mocks.authorize).not.toHaveBeenCalled()
+      expect(screen.queryByRole("checkbox", { name: /Ambiguous/ })).toBeNull()
+      expect(main).not.toBeChecked()
+      expect(screen.getByText(/your personal Ditto credits/)).toBeTruthy()
+      expect(optional).not.toBeChecked()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      fireEvent.click(main)
+      flush()
+      fireEvent.click(second)
+      flush()
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        required_connectors: "google_analytics",
+        optional_connectors: "google_search_console",
+        connector_choices: ["one", "two"],
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("checkbox", { name: "Main" })).toBeChecked()
+      )
+    } finally {
+      mocks.params.required_connectors = ""
+      mocks.params.optional_connectors = ""
+    }
   })
 
   it("never sends authenticated requests to a link-chosen API host", async () => {

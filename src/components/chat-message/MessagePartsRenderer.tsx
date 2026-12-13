@@ -4,12 +4,14 @@ import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
-  FLAG_CHAT_LINK_PREVIEWS,
   FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_NATIVE_SCHEDULE,
   FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
@@ -161,9 +163,10 @@ import {
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
+import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
-import { FLAG_TWEET_CARD } from "@/api/features"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
   type TweetDraftCardProposal,
@@ -368,6 +371,11 @@ const TOOL_META: Record<
     activeLabel: msg("Preparing a secure API key card..."),
     doneLabel: msg("Showed a secure API key card"),
   },
+  present_login_card: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing a secure login card..."),
+    doneLabel: msg("Showed a secure login card"),
+  },
   discord_list_connections: {
     icon: Hash,
     activeLabel: msg("Checking Discord connection..."),
@@ -554,6 +562,11 @@ const TOOL_META: Record<
     icon: SlidersHorizontal,
     activeLabel: "Preparing the next screen...",
     doneLabel: "Prepared the next screen",
+  },
+  import_skill: {
+    icon: BookOpen,
+    activeLabel: msg("Importing a skill…"),
+    doneLabel: msg("Checked the skill"),
   },
   // Workflow tools. Without these the generic renderer treats a built-in as an
   // MCP tool and shows formatToolName() with a plug icon — which surfaced the
@@ -937,7 +950,10 @@ interface MessagePartsRendererProps {
   footer?: import("@solidjs/web").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
-  /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
+  /**
+   * This surface renders Gen UI cards (the chat feed passes it). Omitted is
+   * intentionally off for secondary views. Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
@@ -1003,6 +1019,48 @@ type ActivityPartItem = {
   index: number
 }
 
+/**
+ * Whether two message parts hold the same content, whatever their identity.
+ *
+ * The app's QueryClient turns structural sharing off, so a refetch or a cache
+ * rewrite of a turn hands this renderer new part objects even when nothing in
+ * them changed. Keeping a display record only for the same reference rebuilt
+ * every card on such a refresh, and a card being edited lost its focused
+ * field, which on a phone closes the keyboard mid-sentence. Parts are plain
+ * JSON, so a structural walk is enough; it stops at the first difference.
+ */
+export function samePartContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object"
+  )
+    return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const other = b as unknown[]
+    return (
+      a.length === other.length &&
+      a.every((value, index) => samePartContent(value, other[index]))
+    )
+  }
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left).filter((key) => left[key] !== undefined)
+  if (
+    keys.length !==
+    Object.keys(right).filter((key) => right[key] !== undefined).length
+  )
+    return false
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      samePartContent(left[key], right[key])
+  )
+}
+
 type DisplayItem =
   | {
       type: "activity"
@@ -1049,10 +1107,13 @@ const hasPromotedBrowserSession = (output: unknown) => {
 
 const isNonBrowserGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return (
-    isGenerativeCardOutput(part.toolCallResponse?.output) ||
-    isAskUserQuestionResult(part.toolCallResponse?.output)
-  )
+  const result = part.toolCallResponse
+  const match = matchGenerativeCard(result?.output)
+  // Keep generated lookalikes inside Details even when raw tool output is
+  // visible. Only the backend can identify a saved import.
+  if (match?.kind === "skill_imported")
+    return result?.originToolName === "import_skill"
+  return !!match || isAskUserQuestionResult(result?.output)
 }
 
 export const isGenUIPart = (part: ContentV2): boolean => {
@@ -1107,9 +1168,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return map
   })
 
-  const chatDiscoveryEnabled = useFeature("chat_app_discovery")
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
-  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -1120,7 +1179,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parts: new Set<string>(),
       apps: [] as ChatAppDiscoveryApp[],
     }
-    if (!chatDiscoveryEnabled()) return result
     const apps = new Map<string, ChatAppDiscoveryApp>()
     for (const [index, part] of props.parts
       .filter((part) => part.type !== "image")
@@ -1197,6 +1255,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
   const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
   const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramNativeScheduleEnabled = useFeature(
+    FLAG_INSTAGRAM_NATIVE_SCHEDULE
+  )
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -1247,6 +1308,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const androidRenderingStability = useAndroidRenderingStability()
   const imageRecoveryKgID = () => props.kgID ?? props.feed?.address.graph
   const imageRecoveryAgentId = () => props.agentId
+  const artifactLinkRefreshEnabled = useCachedFeature(
+    FLAG_ARTIFACT_LINK_REFRESH
+  )
 
   /**
    * An image that was materialized as an artifact belongs in the V2 file
@@ -1281,10 +1345,45 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
     return null
   })
+  const { user } = useAuth()
+  // The import dispatcher sends a single text part right after its receipt.
+  // Keep the original parts for search and copy, and keep the text whenever
+  // the card isn't the active user's complete personal Main result.
+  const isImportFallback = (part: ContentV2, index: number) => {
+    if (!props.compactAssistant || part.type !== "text") return false
+    const previous = props.parts[index - 1]
+    const result = previous?.toolCallResponse
+    if (
+      previous?.type !== "tool_result" ||
+      result?.originToolName !== "import_skill" ||
+      !result.output ||
+      previous.deferred ||
+      previous.truncated ||
+      part.deferred ||
+      part.truncated ||
+      isOversizedToolResult(result.output) ||
+      props.kgID ||
+      props.feed?.address.graph ||
+      activeGraphAlias() !== "main"
+    )
+      return false
+    const record = parseStructuredRecord(result.output)
+    if (!record || getToolResultError(record, t, result.originToolName))
+      return false
+    const saved = SkillImportSchema.safeParse(record)
+    const uid = user()?.uid
+    return (
+      !!uid &&
+      saved.success &&
+      saved.data.kgId === `user_memories_${uid}` &&
+      part.content === skillImportFallback(saved.data)
+    )
+  }
   const nonImageParts = createMemo(() =>
     props.parts.filter(
-      (p) =>
+      (p, index) =>
         p.type !== "image" &&
+        !isImportFallback(p, index) &&
         !(
           p.type === "text" &&
           homeAnswer() !== null &&
@@ -1450,22 +1549,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   const displayItems = createMemo<DisplayItem[]>((previous) => {
-    // Appending a token/detail must not remount an already visible approval
-    // card and steal focus from its fields. Reuse unchanged display records.
+    // Appending a token/detail, or refetching the turn into equal copies of
+    // its parts, must not remount an already visible approval card and steal
+    // focus from its fields. Reuse unchanged display records: unchanged means
+    // the same content (samePartContent), not the same object.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
+              candidate.key === item.key &&
               candidate.index === item.index &&
-              candidate.part === item.part
+              samePartContent(candidate.part, item.part)
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
               candidate.items.every(
                 (entry, index) =>
-                  entry.part === item.items[index].part &&
-                  entry.index === item.items[index].index
+                  entry.index === item.items[index].index &&
+                  samePartContent(entry.part, item.items[index].part)
               )
         )
         return old ?? item
@@ -1696,7 +1798,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const cardIndices = primary.flatMap((item) =>
       item.type === "part" &&
       item.part.type === "tool_result" &&
-      !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output)
+      (item.part.toolCallResponse?.originToolName === "import_skill" ||
+        !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output))
         ? [item.index]
         : []
     )
@@ -2219,7 +2322,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           <MarkdownRenderer
             math
             streaming={props.isMessageStreaming}
-            linkPreviews={chatLinkPreviewsEnabled()}
+            linkPreviews
           >
             {textPartSource(part)}
           </MarkdownRenderer>
@@ -3165,6 +3268,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <InstagramWriteApprovalCard
                   proposal={proposal}
                   toolCallId={part.toolCallResponse?.id}
+                  nativeScheduleEnabled={instagramNativeScheduleEnabled()}
                 />
               </CardOutcomeProvider>
             )
@@ -4088,10 +4192,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? "document.csv"
             : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
-        // when the backend links it (part.artifactId), open it in the artifact
-        // editor rather than the download-only media viewer.
-        const editableArtifactId =
-          (isMarkdownDocument || isCsvDocument) && part.artifactId
+        // when artifact_link_refresh is enabled, materialized PDFs also open
+        // in the artifact previewer so previews and downloads use authenticated
+        // content instead of a presigned URL that can expire in chat history.
+        const resolveArtifactTargetId = () =>
+          part.artifactId &&
+          (isMarkdownDocument ||
+            isCsvDocument ||
+            (part.type === "application/pdf" && artifactLinkRefreshEnabled()))
             ? part.artifactId
             : null
         return (
@@ -4101,8 +4209,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              if (editableArtifactId) {
-                viewArtifact(editableArtifactId)
+              const targetId = resolveArtifactTargetId()
+              if (targetId) {
+                viewArtifact(targetId)
               } else {
                 handleImageClick(part.content, {
                   contentType: part.type,
@@ -4957,7 +5066,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
-                        linkPreviews={chatLinkPreviewsEnabled()}
+                        linkPreviews
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"

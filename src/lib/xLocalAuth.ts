@@ -12,7 +12,7 @@
  *   through Ditto servers.
  */
 
-import type { TranslateFn } from "@/i18n"
+import { msg, type TranslateFn } from "@/i18n"
 
 const identityT: TranslateFn = (key) => key
 
@@ -78,6 +78,83 @@ export type XLocalClientResult<T> =
  * Guard preventing any code from routing X session credentials through Ditto
  * cloud or any non-X host.
  */
+/**
+ * Desktop stores `id:<n>` as the username when it connected through the
+ * `twid` fallback without learning the handle (desktop/xLocalAuth.ts). That
+ * value is an account id, never an @handle.
+ */
+const X_ID_PLACEHOLDER_PREFIX = "id:"
+
+/** The numeric account id behind a placeholder username, else null. */
+export function xPlaceholderAccountId(username: string): string | null {
+  return username.startsWith(X_ID_PLACEHOLDER_PREFIX)
+    ? username.slice(X_ID_PLACEHOLDER_PREFIX.length)
+    : null
+}
+
+/**
+ * `@handle` (a stored leading `@` is not doubled), or the localized
+ * `X account ID <n>` for a placeholder username.
+ */
+export function formatXAccountLabel(username: string, t: TranslateFn): string {
+  const id = xPlaceholderAccountId(username)
+  return id !== null
+    ? t(msg("X account ID {{id}}"), { id })
+    : `@${username.replace(/^@/, "")}`
+}
+
+/**
+ * Public metadata for one X account connected in Ditto Desktop, as a chat turn
+ * reports it so `list_connected_accounts` can list it. Never a cookie, token
+ * or PIN: only the numeric account id, the @handle and the display name.
+ */
+export interface XLocalConnectedAccountHint {
+  readonly app: "x"
+  readonly id: string
+  readonly username?: string
+  readonly name?: string
+}
+
+const X_NUMERIC_ID = /^[0-9]{1,24}$/
+
+/**
+ * The connected X accounts a Desktop status describes, as chat-turn hints.
+ * Desktop keeps one x.com session today (`status.account`); a future status
+ * listing several (`accounts`) is reported in full, each account once.
+ */
+export function xLocalConnectedAccountHints(
+  status:
+    | (Pick<XLocalStatus, "connected" | "account"> & {
+        readonly accounts?: readonly XLocalAccount[]
+      })
+    | null
+    | undefined
+): XLocalConnectedAccountHint[] {
+  if (!status?.connected) return []
+  const accounts = status.accounts?.length
+    ? status.accounts
+    : status.account
+      ? [status.account]
+      : []
+  const seen = new Set<string>()
+  const hints: XLocalConnectedAccountHint[] = []
+  for (const account of accounts) {
+    const id = account.id.trim()
+    if (!X_NUMERIC_ID.test(id) || seen.has(id)) continue
+    seen.add(id)
+    hints.push({
+      app: "x",
+      id,
+      // A twid fallback connection has an "id:<n>" placeholder, not a handle.
+      ...(account.username && xPlaceholderAccountId(account.username) === null
+        ? { username: account.username }
+        : {}),
+      ...(account.name ? { name: account.name } : {}),
+    })
+  }
+  return hints
+}
+
 export function assertXWebEndpoint(rawUrl: string): URL {
   let parsed: URL
   try {

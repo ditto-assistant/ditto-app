@@ -79,6 +79,9 @@ export const StandingApprovalGrantSchema = z.object({
   category: z.string().nullish(),
   categoryLabel: z.string().nullish(),
   approvalId: z.string().nullish(),
+  /** Set when a chat app's sending permission decides this grant's sends:
+   * the grant is kept but not used while the permission is set (DITTO-3839). */
+  pausedReason: z.string().nullish(),
   useCount: z.number().int().nonnegative().default(0),
   destructive: z.boolean().nullish(),
   outbound: z.boolean().nullish(),

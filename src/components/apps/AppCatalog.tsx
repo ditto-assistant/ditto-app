@@ -512,16 +512,11 @@ export const AppCatalog: Component<{
   const [query, setQuery] = createSignal("")
   const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
-  const recommendationsEnabled = useFeature("app_recommendations")
   const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
   const desktopSystemBrowserOAuth = useFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
-  const [suggestedSelection, setSuggested] = createSignal(false)
-  createEffect(recommendationsEnabled, (enabled) => {
-    if (!enabled) setSuggested(false)
-  })
-  const suggested = () => recommendationsEnabled() && suggestedSelection()
+  const [suggested, setSuggested] = createSignal(false)
   const recommendations = useAppRecommendations(
     () => !!props.connectionDirectory && suggested()
   )
@@ -1907,25 +1902,23 @@ export const AppCatalog: Component<{
               </button>
             )}
           </For>
-          <Show when={recommendationsEnabled()}>
-            <button
-              type="button"
-              aria-pressed={suggested() ? "true" : "false"}
-              onClick={() => {
-                const next = !suggested()
-                setDirectoryView("browse")
-                setSuggested(next)
-              }}
-              class={cn(
-                "connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                suggested()
-                  ? "bg-foreground text-background!"
-                  : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-              )}
-            >
-              <T>Suggested</T>
-            </button>
-          </Show>
+          <button
+            type="button"
+            aria-pressed={suggested() ? "true" : "false"}
+            onClick={() => {
+              const next = !suggested()
+              setDirectoryView("browse")
+              setSuggested(next)
+            }}
+            class={cn(
+              "connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              suggested()
+                ? "bg-foreground text-background!"
+                : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+            )}
+          >
+            <T>Suggested</T>
+          </button>
           <Show when={attentionCount() > 0}>
             <button
               ref={(element) => {

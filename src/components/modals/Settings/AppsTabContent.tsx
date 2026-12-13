@@ -81,7 +81,11 @@ import {
   type InstagramLocalStatus,
 } from "@/lib/instagramLocalAuth"
 import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
-import { xLocalAuthClient, type XLocalStatus } from "@/lib/xLocalAuth"
+import {
+  xLocalAuthClient,
+  type XLocalStatus,
+  xPlaceholderAccountId,
+} from "@/lib/xLocalAuth"
 import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -106,7 +110,7 @@ import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
-import { FLAG_APP_PAGE_URLS, FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_APP_PAGE_URLS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
@@ -147,8 +151,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
   const appPageUrlsEnabled = useFeature(FLAG_APP_PAGE_URLS)
-  const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
+  const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
 
@@ -559,33 +562,31 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
   )
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
-    const apps: NativeCatalogApp[] = chatAppsEnabled()
-      ? chat.apps().map((app) => ({
-          slug: app.id,
-          name: app.name,
-          description: chatAppSummary(app, t),
-          categories: ["Communication"],
-          logoKey: app.logoKey,
-          connected: app.connected,
-          status: chatAppStatus(app),
-          onManage: () => {
-            if (
-              app.id === "googlemessages" &&
-              (!app.connected || app.connection?.desktopOnly) &&
-              typeof window !== "undefined" &&
-              window.dittoDesktop?.channels
-            ) {
-              setAppDetailRouteState(null)
-              setSidebarDrill({ kind: "app", provider: "googlemessages" })
-              showChat()
-              requestNewChat()
-              setLocalSelection({ service: "googlemessages" })
-              return
-            }
-            setOpenAppId(app.id)
-          },
-        }))
-      : []
+    const apps: NativeCatalogApp[] = chat.apps().map((app) => ({
+      slug: app.id,
+      name: app.name,
+      description: chatAppSummary(app, t),
+      categories: ["Communication"],
+      logoKey: app.logoKey,
+      connected: app.connected,
+      status: chatAppStatus(app),
+      onManage: () => {
+        if (
+          app.id === "googlemessages" &&
+          (!app.connected || app.connection?.desktopOnly) &&
+          typeof window !== "undefined" &&
+          window.dittoDesktop?.channels
+        ) {
+          setAppDetailRouteState(null)
+          setSidebarDrill({ kind: "app", provider: "googlemessages" })
+          showChat()
+          requestNewChat()
+          setLocalSelection({ service: "googlemessages" })
+          return
+        }
+        setOpenAppId(app.id)
+      },
+    }))
     // Unknown initial status is not evidence of a disconnected account.
     if (githubStatusData() !== undefined)
       apps.push({
@@ -701,14 +702,21 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
     if (xLocalAuthEnabled()) {
       const xState = xLocalStatus()
+      const xPlaceholderId = xState?.account
+        ? xPlaceholderAccountId(xState.account.username)
+        : null
       apps.push({
         slug: X_LOCAL_APP_ID,
         name: "X",
         description:
           xState?.connected && xState.account
-            ? t(msg("Connected locally as @{{username}}"), {
-                username: xState.account.username,
-              })
+            ? xPlaceholderId !== null
+              ? t(msg("Connected locally as X account ID {{id}}"), {
+                  id: xPlaceholderId,
+                })
+              : t(msg("Connected locally as @{{username}}"), {
+                  username: xState.account.username,
+                })
             : t(
                 msg(
                   "Connect your X account locally in device Keychain (never stored on Ditto servers)."
@@ -773,7 +781,6 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       enabled: appPageUrlsEnabled(),
       route: appDetailRouteState(),
       featuresPending: features.isPending,
-      chatEnabled: chatAppsEnabled(),
       chatApps: chat.apps(),
       githubReady: githubStatusData() !== undefined || githubStatus.isError,
       workspacePending: workspace.isPending(),
@@ -789,7 +796,6 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       enabled,
       route,
       featuresPending,
-      chatEnabled,
       chatApps,
       githubReady,
       workspacePending,
@@ -854,12 +860,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       }
       const matchedChat = chatApps.find((app) => app.id.toLowerCase() === slug)
       if (matchedChat) {
-        if (chatEnabled) {
-          setOpenAppIdRaw(matchedChat.id)
-        } else if (!featuresPending) {
-          setOpenAppIdRaw(null)
-          setAppDetailRouteState(null)
-        }
+        setOpenAppIdRaw(matchedChat.id)
         return
       }
       const matchedBranded = branded.find(
@@ -885,7 +886,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 
       <Show
         when={
-          (chatAppsEnabled() && chat.error()) ||
+          chat.error() ||
           githubStatus.isError ||
           googleStatus.isError ||
           workspace.isError() ||
@@ -907,7 +908,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             variant="outline"
             class="min-h-11"
             onClick={() => {
-              if (chatAppsEnabled()) chat.retryLists()
+              chat.retryLists()
               void githubStatus.refetch()
               void googleStatus.refetch()
               workspace.refetch()
@@ -947,7 +948,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }
         onRetryNative={() => {
           void features.refetch()
-          if (chatAppsEnabled()) chat.retryLists()
+          chat.retryLists()
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()
@@ -956,13 +957,13 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         nativePending={
           features.isPending ||
           officialMcp.isPending() ||
-          (chatAppsEnabled() && chat.loading()) ||
+          chat.loading() ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||
           workspace.isPending()
         }
         nativeError={
-          (chatAppsEnabled() && !!chat.error()) ||
+          !!chat.error() ||
           githubStatus.isError ||
           googleStatus.isError ||
           workspace.isError() ||
@@ -1020,8 +1021,19 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           openBrandedApp() ? officialMcp.status(openBrandedApp()!) : "available"
         }
         busy={openBrandedApp() ? officialMcp.busy(openBrandedApp()!) : false}
+        keyEntry={
+          openBrandedApp() ? officialMcp.keyEntry(openBrandedApp()!) : undefined
+        }
+        onSubmitKey={async (key) => {
+          const app = openBrandedApp()
+          return app ? officialMcp.submitKey(app, key) : false
+        }}
+        onCancelKey={officialMcp.closeKeyEntry}
         onOpenChange={(open) => {
-          if (!open) setOpenAppId(null)
+          if (!open) {
+            officialMcp.closeKeyEntry()
+            setOpenAppId(null)
+          }
         }}
         onConnect={(server) => {
           const app = openBrandedApp()

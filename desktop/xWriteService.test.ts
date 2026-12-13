@@ -31,8 +31,20 @@ import type { SecretCipher } from "./localWallet"
 import { type XLocalAuthFetch, XLocalAuthManager } from "./xLocalAuth"
 import { DEFAULT_X_LOCAL_POLICY, XLocalVault } from "./xLocalVault"
 import {
+  PINNED_X_GRAPHQL_OPERATION_IDS,
+  X_RESOLUTION_REUSE_MS,
+  XGraphqlOperationIds,
+} from "./xGraphqlOperations"
+import {
   FileXWriteProposalLedger,
   registerXWriteService,
+  X_CREATE_NOTE_TWEET_QUERY_ID,
+  X_CREATE_RETWEET_QUERY_ID,
+  X_CREATE_TWEET_QUERY_ID,
+  X_TWEET_MUTATION_PROVIDED_VARIABLES,
+  X_WEB_CREATE_NOTE_TWEET_URL,
+  X_WEB_CREATE_RETWEET_URL,
+  X_WEB_CREATE_TWEET_URL,
   type XWriteConfirmationSummary,
   XWriteService,
   XWriteServiceError,
@@ -105,6 +117,318 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       rmSync(dir, { recursive: true, force: true })
     }
     vi.mocked(ipcMain.handle).mockReset()
+  })
+
+  it("sends posts the way x.com's web client does: live persisted mutation ids, { queryId, variables }, provided variables, no stale variables", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      calls.push({ url, body: JSON.parse(String(init?.body)) })
+      const key = url.includes("createTweetNoteTweetMutation")
+        ? "notetweet_create"
+        : "create_tweet"
+      return new Response(
+        JSON.stringify({
+          data: { [key]: { tweet_results: { result: { rest_id: "4242" } } } },
+        }),
+        { status: 200 }
+      )
+    }
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+    })
+
+    expect(X_WEB_CREATE_TWEET_URL).toBe(
+      `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+    )
+    expect(X_WEB_CREATE_RETWEET_URL).toBe(
+      `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+    )
+    // The placeholder ids x.com never served must not come back.
+    expect(X_WEB_CREATE_TWEET_URL).not.toContain("/CreateTweet/CreateTweet")
+
+    const post = await service.execute({
+      action: "create_post",
+      text: "Short post",
+      replySettings: "following",
+    })
+    expect(post.postId).toBe("4242")
+    expect(calls[0]!.url).toBe(X_WEB_CREATE_TWEET_URL)
+    expect(calls[0]!.body).toEqual({
+      queryId: X_CREATE_TWEET_QUERY_ID,
+      variables: {
+        tweet_text: "Short post",
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        conversation_control: { mode: "following" },
+        ...X_TWEET_MUTATION_PROVIDED_VARIABLES,
+      },
+    })
+    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(8)
+
+    // Above the standard limit, posts go through the long-post mutation and
+    // its `notetweet_create` response still yields the post id.
+    const longText = "a".repeat(281)
+    const long = await service.execute({
+      action: "create_post",
+      text: longText,
+    })
+    expect(long.postId).toBe("4242")
+    expect(calls[1]!.url).toBe(X_WEB_CREATE_NOTE_TWEET_URL)
+    expect(calls[1]!.body.queryId).toBe(X_CREATE_NOTE_TWEET_QUERY_ID)
+    expect(
+      (calls[1]!.body.variables as Record<string, unknown>).tweet_text
+    ).toBe(longText)
+
+    for (const call of calls) {
+      expect(JSON.stringify(call.body)).not.toContain("dark_request")
+      expect(call.body).not.toHaveProperty("features")
+    }
+  })
+
+  it("re-reads rotated mutation ids from x.com once when X answers 404, and posts with the new id", async () => {
+    const urls: string[] = []
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      urls.push(url)
+      bodies.push(JSON.parse(String(init?.body)))
+      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+        return new Response("", { status: 404 })
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "77" } } },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: "NewRotatedCreateTweetId1",
+    }))
+    const ledger = new FileXWriteProposalLedger(
+      join(makeTempDir(), "ledger.json")
+    )
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+      ledger,
+      operationIds: new XGraphqlOperationIds({ resolve }),
+    })
+    const receipt = await service.execute({
+      proposalId: "prop-rotated-1",
+      action: "create_post",
+      text: "after an x.com deploy",
+    })
+    expect(receipt.postId).toBe("77")
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(urls).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      "https://x.com/i/api/graphql/NewRotatedCreateTweetId1/CreateTweet",
+    ])
+    expect(bodies[1]!.queryId).toBe("NewRotatedCreateTweetId1")
+    expect(ledger.get("prop-rotated-1")?.outcome).toBe("confirmed")
+
+    // Later posts reuse the resolved id without another resolution.
+    await service.execute({ action: "create_post", text: "second" })
+    expect(urls.at(-1)).toContain("/NewRotatedCreateTweetId1/CreateTweet")
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("retries with an id another write already rotated, without walking the bundle again", async () => {
+    const urls: string[] = []
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: "RotatedByOtherWrite0001",
+    }))
+    const operationIds = new XGraphqlOperationIds({ resolve })
+    const fetchImpl: XLocalAuthFetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString()
+      urls.push(url)
+      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+        // Another write handled its own 404 and rotated the id while this
+        // request (sent with the old id) was in flight.
+        await operationIds.refresh("CreateTweet")
+        return new Response("", { status: 404 })
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "88" } } },
+          },
+        }),
+        { status: 200 }
+      )
+    }
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "allow_autonomous",
+      }),
+      operationIds,
+    })
+    const receipt = await service.execute({
+      action: "create_post",
+      text: "raced",
+    })
+    expect(receipt.postId).toBe("88")
+    expect(urls).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      "https://x.com/i/api/graphql/RotatedByOtherWrite0001/CreateTweet",
+    ])
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("surfaces a failed id re-read as an explicit rejection: one request, nothing posted, proposal released", async () => {
+    const urls: string[] = []
+    const fetchImpl: XLocalAuthFetch = async (input) => {
+      urls.push(typeof input === "string" ? input : input.toString())
+      return new Response("", { status: 404 })
+    }
+    for (const resolve of [
+      async () => {
+        throw new Error("x.com unreachable")
+      },
+      // x.com still defines the same id: the 404 is X's own answer.
+      async () => ({ ...PINNED_X_GRAPHQL_OPERATION_IDS }),
+    ]) {
+      urls.length = 0
+      const ledger = new FileXWriteProposalLedger(
+        join(makeTempDir(), "ledger.json")
+      )
+      const service = new XWriteService({
+        authManager: makeSeededAuthManager({
+          fetchImpl,
+          writeApprovalMode: "allow_autonomous",
+        }),
+        ledger,
+        operationIds: new XGraphqlOperationIds({ resolve }),
+      })
+      const failure = service.execute({
+        proposalId: "prop-unresolved-1",
+        action: "repost",
+        targetPostId: "222333444",
+      })
+      await expect(failure).rejects.toMatchObject({
+        code: "x_api_error",
+        explicitRejection: true,
+      })
+      expect(urls).toEqual([X_WEB_CREATE_RETWEET_URL])
+      expect(ledger.get("prop-unresolved-1")).toBeNull()
+    }
+  })
+
+  it("reproduces reply_post HTTP 404 after CreateTweet rotation when x.com/i/api/graphql rejects the refreshed id and omits new providedVariables", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+    const logs: string[] = []
+    const rotatedCreateTweetId = "NwgCWZ8TWUGzqDDvW7Mutg"
+    const rotatedNoteTweetId = "qJ36swe5I4QXu2dKB5PBpA"
+    const targetPostId = "2130000000000000001"
+    let now = 1_797_022_000_000
+
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      calls.push({ url, body: JSON.parse(String(init?.body)) })
+      return new Response("", { status: 404 })
+    }
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: rotatedCreateTweetId,
+      createTweetNoteTweetMutation: rotatedNoteTweetId,
+    }))
+    const ledger = new FileXWriteProposalLedger(
+      join(makeTempDir(), "reply-404-ledger.json")
+    )
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "always_ask",
+      }),
+      confirmWriteAction: async () => true,
+      ledger,
+      operationIds: new XGraphqlOperationIds({ resolve, now: () => now }),
+      logError: (msg) => logs.push(msg),
+      now: () => now,
+    })
+
+    await expect(
+      service.execute({
+        proposalId: "prop-reply-404-repro",
+        action: "reply_post",
+        targetPostId,
+        text: "Great recap, thanks for having us on!",
+      })
+    ).rejects.toMatchObject({
+      code: "x_api_error",
+      message: "X rejected the request: HTTP 404",
+      explicitRejection: true,
+      httpStatus: 404,
+    })
+
+    // First attempt hits the stale pinned id, then refreshes and retries once
+    // on x.com/i/api/graphql (not api.x.com/graphql).
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(calls.map((c) => c.url)).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`,
+    ])
+
+    // Both attempts preserve the 19-digit target post ID as a string, omit
+    // conversation_control, and still send only the 8 hardcoded provided
+    // variables (missing the 9th live x-web variable composerv2).
+    const retryVariables = calls[1]!.body.variables as Record<string, unknown>
+    expect(calls[1]!.body.queryId).toBe(rotatedCreateTweetId)
+    expect(retryVariables.reply).toEqual({
+      in_reply_to_tweet_id: targetPostId,
+      exclude_reply_user_ids: [],
+    })
+    expect(retryVariables.media).toEqual({
+      media_entities: [],
+      possibly_sensitive: false,
+    })
+    expect(retryVariables).not.toHaveProperty("conversation_control")
+    expect(retryVariables).not.toHaveProperty(
+      "__relay_internal__pv__composerv2enabledrelayprovider"
+    )
+
+    // Explicit 404 releases the proposal ledger entry so nothing is locked as sent.
+    expect(ledger.get("prop-reply-404-repro")).toBeNull()
+    expect(logs).toEqual([
+      "X local write returned HTTP 404",
+      "X CreateTweet id rotated; retrying with x.com's current id",
+      "X local write returned HTTP 404",
+    ])
+
+    // A second approval click within the 60s reuse window reuses the cached
+    // rotated id without another bundle walk and surfaces the same HTTP 404.
+    now += Math.floor(X_RESOLUTION_REUSE_MS / 2)
+    await expect(
+      service.execute({
+        proposalId: "prop-reply-404-repro",
+        action: "reply_post",
+        targetPostId,
+        text: "Great recap, thanks for having us on!",
+      })
+    ).rejects.toMatchObject({
+      code: "x_api_error",
+      message: "X rejected the request: HTTP 404",
+      explicitRejection: true,
+      httpStatus: 404,
+    })
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(calls).toHaveLength(3)
+    expect(calls[2]!.url).toBe(
+      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`
+    )
+    expect(ledger.get("prop-reply-404-repro")).toBeNull()
   })
 
   it("enforces main-process confirmation under always_ask and runs all 5 X writes strictly to x.com", async () => {
@@ -229,7 +553,10 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       targetPostId: "222333444",
     })
     expect(repost.reposted).toBe(true)
-    expect(JSON.parse(calls[2]!.body!).variables.tweet_id).toBe("222333444")
+    expect(JSON.parse(calls[2]!.body!)).toEqual({
+      queryId: X_CREATE_RETWEET_QUERY_ID,
+      variables: { tweetId: "222333444" },
+    })
 
     // 4. Quote post
     await service.execute({

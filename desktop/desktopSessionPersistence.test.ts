@@ -98,7 +98,11 @@ function createIdentityForAppVersion(options: {
     homeDir: options.userDataDir,
     openExternal: async () => true,
     tailscale: {
-      status: async () => ({ installed: false, running: false, tailnet: null }),
+      status: async () => ({
+        magicDnsName: null,
+        tailnetIpv4Addresses: [],
+        httpsServeEnabled: null,
+      }),
       serve: async () => {},
       serveOff: async () => {},
     },

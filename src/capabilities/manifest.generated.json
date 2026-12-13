@@ -2583,7 +2583,7 @@
       "id": "settings.apps",
       "title": "Connectors",
       "summary": "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
-      "availability": "conditional",
+      "availability": "shipped",
       "constraints": [],
       "category": "integrations",
       "kind": "settings-tab",
@@ -2638,10 +2638,7 @@
         "rcs"
       ],
       "requires": [],
-      "requiresAny": [
-        "feature:apps",
-        "feature:chat_connectors"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2686,7 +2683,7 @@
       "id": "settings.consoles",
       "title": "Admin & developer consoles",
       "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connectors → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
-      "availability": "conditional",
+      "availability": "shipped",
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
@@ -2737,10 +2734,7 @@
         "api key"
       ],
       "requires": [],
-      "requiresAny": [
-        "feature:companies",
-        "feature:apps"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3387,9 +3381,7 @@
       "requires": [
         "notifications"
       ],
-      "requiresAny": [
-        "feature:notifications"
-      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",

@@ -204,6 +204,8 @@ export interface LocalStatus {
   downloading?: boolean
   loginPending?: boolean
   reconnectRequired?: boolean
+  /** Machine mode: the computer holds a session this account is not granted. */
+  grantRequired?: boolean
   reconnectReason?: string
   addAccountPending?: boolean
   multiAccountSupported?: boolean

@@ -46,13 +46,9 @@ const mocks = vi.hoisted(() => ({
   isNative: false,
   isDesktop: false,
   appsPending: undefined as Promise<string> | undefined,
-  featureFlags: {
-    companies: true,
-    dedicated_graphs: true,
-    apps: true,
-    chat_connectors: true,
-    notifications: true,
-  } as Record<string, boolean>,
+  // Retired rollout flags (apps, companies, chat_connectors, notifications,
+  // dedicated_graphs) are not read any more: an empty map is the real answer.
+  featureFlags: {} as Record<string, boolean>,
   accountConstructed: vi.fn(),
   mcpKeysConstructed: vi.fn(),
   mcpServersConstructed: vi.fn(),
@@ -342,13 +338,7 @@ describe("SettingsSurfaceContent", () => {
     mocks.isNative = false
     mocks.isDesktop = false
     mocks.appsPending = undefined
-    mocks.featureFlags = {
-      companies: true,
-      dedicated_graphs: true,
-      apps: true,
-      chat_connectors: true,
-      notifications: true,
-    }
+    mocks.featureFlags = {}
   })
 
   it("keeps personal sections reachable from the mobile Settings page", async () => {
@@ -423,7 +413,7 @@ describe("SettingsSurfaceContent", () => {
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
   })
 
-  it("hides gated former Customize pages from the mobile picker when their flags are off", async () => {
+  it("lists the former Customize pages in the mobile picker with no flags", async () => {
     mocks.featureFlags = {}
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("general")
@@ -443,21 +433,19 @@ describe("SettingsSurfaceContent", () => {
     expect(
       selector.getByRole("menuitemradio", { name: "Account" })
     ).toBeInTheDocument()
-    // Connectors stays (its MCP tabs are ungated) but no longer opens the
-    // gated Apps tab.
+    // Connectors opens on Apps: the apps flags are retired (always on).
     await press(selector.getByRole("menuitemradio", { name: "Connectors" }))
-    expect(activeTab()).toBe("ditto-mcp")
+    expect(activeTab()).toBe("apps")
     const strip = screen.getByRole("tablist", { name: "Connectors" })
     expect(
       within(strip)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual(["Use Ditto in other apps", "Custom tools (MCP)"])
-    expect(screen.queryByText(/Apps settings content/)).toBeNull()
+    ).toEqual(["Connectors", "Use Ditto in other apps", "Custom tools (MCP)"])
   })
 
-  it("uses existing feature gates for mobile section options", async () => {
-    mocks.featureFlags = { chat_connectors: true }
+  it("opens each mobile section on its first tab with no flags", async () => {
+    mocks.featureFlags = {}
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("general")
     render(() => (
@@ -472,30 +460,29 @@ describe("SettingsSurfaceContent", () => {
       await press(trigger)
       return within(await screen.findByRole("menu"))
     }
-    // Connectors is a Settings page now (DITTO-2472) and keeps its gate:
-    // connector-only users see it, opening on Apps.
+    // Connectors is a Settings page (DITTO-2472) and opens on Apps.
     await press(
       (await open()).getByRole("menuitemradio", { name: "Connectors" })
     )
     expect(activeTab()).toBe("apps")
-    // The consoles page keeps the gates of the pages it replaced: with
-    // consoles gated off, Developer opens on Dev without an Admin consoles tab.
+    // The consoles link-out is no longer gated: Developer opens on it.
     await press(
       (await open()).getByRole("menuitemradio", { name: "Developer" })
     )
-    expect(activeTab()).toBe("dev")
-    expect(screen.queryByRole("tab", { name: "Admin consoles" })).toBeNull()
+    expect(activeTab()).toBe("consoles")
     // Privacy & security is never gated: encryption is always one tap away.
     await press(
       (await open()).getByRole("menuitemradio", { name: "Privacy & security" })
     )
     expect(activeTab()).toBe("security")
-    // Notifications keeps its own flag inside General.
+    // Notifications sits inside General with no flag.
     await press((await open()).getByRole("menuitemradio", { name: "General" }))
     expect(activeTab()).toBe("preferences")
     const general = within(screen.getByRole("tablist", { name: "General" }))
     expect(general.getByRole("tab", { name: "Keyboard" })).toBeInTheDocument()
-    expect(general.queryByRole("tab", { name: "Notifications" })).toBeNull()
+    expect(
+      general.getByRole("tab", { name: "Notifications" })
+    ).toBeInTheDocument()
   })
 
   it("keeps the mobile selector focused and mounted while a cold section loads", async () => {
@@ -561,8 +548,8 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
   })
 
-  it("shows Apps for connector-only users and keeps unrelated tabs gated", () => {
-    mocks.featureFlags = { chat_connectors: true }
+  it("shows Apps and Notifications with an empty feature map", () => {
+    mocks.featureFlags = {}
 
     mocks.settingsTab = "apps"
     const apps = render(() => <SettingsSurfaceContent />)
@@ -588,8 +575,8 @@ describe("SettingsSurfaceContent", () => {
     const general = within(screen.getByRole("tablist", { name: "General" }))
     expect(general.getByRole("tab", { name: "Appearance" })).toBeInTheDocument()
     expect(
-      screen.queryByRole("tab", { name: "Notifications" })
-    ).not.toBeInTheDocument()
+      general.getByRole("tab", { name: "Notifications" })
+    ).toBeInTheDocument()
   })
 
   it("can render an overlay-owned tab without changing the main settings state", () => {
@@ -964,13 +951,7 @@ describe("Studio settings navigation", () => {
     mocks.settingsTab = "general"
     mocks.isDesktop = true
     mocks.appsPending = undefined
-    mocks.featureFlags = {
-      companies: true,
-      dedicated_graphs: true,
-      apps: true,
-      chat_connectors: true,
-      notifications: true,
-    }
+    mocks.featureFlags = {}
   })
 
   it("keeps every former Customize page reachable from the Settings sidebar panel and its page tab strip", async () => {

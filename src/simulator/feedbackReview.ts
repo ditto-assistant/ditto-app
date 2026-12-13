@@ -792,6 +792,14 @@ export function installSimulatorFeedbackReview(
           id: `review:workflow:${catalogRevision}`,
           kind: "workflow",
           serverKind: "workflow_needs_you",
+          actionable: true,
+          workflowQuestion: {
+            recipeId: "review-workflow",
+            runId,
+            // Review runs are served by feedbackReviewRequests.questionRun
+            // before the simulator's general recipe routes.
+            stepRunId: `${runId}-ask`,
+          },
           title: "Project summary needs your answer",
           body: "Choose how to prepare the summary.",
           href: `/ai/workflows?r=review-workflow&run=${runId}`,

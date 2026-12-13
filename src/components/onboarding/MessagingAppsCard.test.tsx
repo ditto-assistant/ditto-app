@@ -116,7 +116,7 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetSetupFollowUps()
-    setTestFlags({ inbox_first_setup: true, chat_connectors: true })
+    setTestFlags({ inbox_first_setup: true })
     card.connected = []
     card.rendered = []
     catalog.connectors = [
@@ -142,7 +142,7 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
   })
 
   it("draws nothing with inbox-first setup off", () => {
-    setTestFlags({ chat_connectors: true })
+    setTestFlags({})
     inSetup()
     render(() => <MessagingAppsCard apps={OFFERED} />)
     expect(screen.queryByTestId("messaging-apps-card")).toBeNull()

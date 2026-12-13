@@ -76,7 +76,6 @@ import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
@@ -126,7 +125,6 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
@@ -177,6 +175,7 @@ import {
   parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
+import type { ConnectorReactionMode } from "@/lib/connectorReactionReconciliation"
 import {
   type ConnectorPlatform,
   normalizePlatformMarkup,
@@ -1350,6 +1349,22 @@ function groupConnectorAttachments(
   return groups
 }
 
+/**
+ * Discord lets a person hold several reactions on a message, and a reaction
+ * request toggles one of them (backend `reactDesktopDiscordMessage`), so a
+ * pill sends its key both ways. Everywhere else a person holds one reaction:
+ * a key replaces it and "" clears it.
+ */
+const connectorReactionMode = (
+  platform: ConnectorPlatform | undefined,
+  messageId: string
+): ConnectorReactionMode =>
+  platform === "discord" ||
+  (isLocalSessionID(messageId) &&
+    messageId.startsWith(localSessionID("discord", "")))
+    ? "toggle"
+    : "replace"
+
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
@@ -1456,12 +1471,10 @@ const ReactionPills: Component<{
                 const messageId = props.message.messageId ?? ""
                 if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isDiscord =
-                    props.platform === "discord" ||
-                    (isLocalSessionID(messageId) &&
-                      messageId.startsWith(localSessionID("discord", "")))
                   props.onReact(
-                    reaction.byMe && !isDiscord
+                    reaction.byMe &&
+                      connectorReactionMode(props.platform, messageId) ===
+                        "replace"
                       ? ""
                       : connectorReactionIdentity(reaction)
                   )
@@ -2125,24 +2138,31 @@ const MessageActions: Component<{
                   role="group"
                   aria-label={t(msg("Add a reaction"))}
                 >
-                  <For each={quickReactionChoices()}>
-                    {(choice) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), {
-                          emoji: choice.emoji,
-                        })}
-                        onClick={() => {
-                          close()
-                          triggerGestureHaptic("reaction-added")
-                          props.actions.onReact(props.message, choice.emoji)
-                        }}
-                      >
-                        {choice.emoji}
-                      </button>
-                    )}
-                  </For>
+                  {/* Only the emoji scroll. "More" sits OUTSIDE this list so
+                      it can never be scrolled out of view: eight 44px quick
+                      reactions are wider than the menu on every phone, and as
+                      the last child of the scroller "More" rendered past its
+                      clipped edge — invisible and untappable (FB-132). */}
+                  <div class="connector-menu-reactions-list">
+                    <For each={quickReactionChoices()}>
+                      {(choice) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          aria-label={t(msg("React with {{emoji}}"), {
+                            emoji: choice.emoji,
+                          })}
+                          onClick={() => {
+                            close()
+                            triggerGestureHaptic("reaction-added")
+                            props.actions.onReact(props.message, choice.emoji)
+                          }}
+                        >
+                          {choice.emoji}
+                        </button>
+                      )}
+                    </For>
+                  </div>
                   <button
                     type="button"
                     role="menuitem"
@@ -3118,8 +3138,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const { hasAudioInput } = useAudioInputAvailability()
   // "Camera" must open a camera on a laptop too, not a file dialog.
   const camera = useComposerCamera((file) => attachFiles([file]))
-  const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
 
   // Composer draft, declared ahead of the hooks and the stream because the
   // failed-send restores below and the live `@ditto` prefix detection both
@@ -4381,8 +4399,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   )
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: local() || connectorsEnabled(),
-      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||
@@ -4787,7 +4803,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     anchorRestoreScheduled = true
     const step = () => {
       anchorRestoreScheduled = false
-      if (!anchorRestorePending) return
+      // A transcript that started reloading (a reset) is not missing the row;
+      // the landing effect owns the restore again once the rows are back.
+      if (!anchorRestorePending || thread.isPending()) return
       if (restoreReaderAnchor()) {
         anchorRestorePending = false
         return
@@ -5054,9 +5072,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     })
   }
   createEffect(
-    () => ({ sessionID: props.session.id, count: items().length }),
-    ({ sessionID, count }) => {
-      if (sessionID !== landedSessionID) {
+    () => ({
+      sessionID: props.session.id,
+      count: items().length,
+      loading: thread.isPending(),
+    }),
+    ({ sessionID, count, loading }) => {
+      // A transcript reloading in place (a cache reset of this thread) refills
+      // exactly like a mount does, so it lands the same way: on the reader's
+      // remembered place, owed before the emptied scroller's clamp is recorded.
+      if (sessionID !== landedSessionID || loading) {
         pagingAnchor = null
         pendingPaging = null
         gestureScrollPending = false
@@ -5080,9 +5105,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         lastFollowTop = 0
         setShowJumpToLatest(false)
       }
-      // A remount and an uncached switch arrive with an empty transcript;
-      // the rows land a moment later and this runs again for them.
-      if (count === 0) return
+      // Whatever this run decides, a landing queued for the previous rows is
+      // stale now.
+      const token = ++landingToken
+      // A remount, an uncached switch and a reset arrive with the transcript
+      // still loading; the rows land a moment later and this runs again.
+      if (loading) return
+      if (count === 0) {
+        // Settled empty: there is no row to restore to, so stop owing one.
+        // A failed load keeps the debt for the recovery poll's rows.
+        if (!thread.isError()) anchorRestorePending = false
+        return
+      }
       // NOT synchronously. The store this effect keys on is written at once,
       // but the <For> that renders it is a computation Solid queues behind
       // the current batch of effects — so right here the DOM, and with it
@@ -5092,7 +5126,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       // with `pinned` cleared by the resulting scroll event. A microtask
       // runs after that queue drains and before the frame paints, so the
       // landing is both measured against the right rows and invisible.
-      const token = ++landingToken
       queueMicrotask(() => {
         if (token !== landingToken) return
         land()
@@ -5545,7 +5578,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       props.session.metadata?.connectorThreadKind ||
       props.session.metadata?.threadKind,
     onReply: beginReply,
-    onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onReact: (message, emoji) =>
+      thread.react(
+        message.messageId,
+        emoji,
+        connectorReactionMode(platform(), message.messageId)
+      ),
     onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>

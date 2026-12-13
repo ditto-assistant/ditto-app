@@ -23,6 +23,8 @@ import fs from "node:fs"
 import path from "node:path"
 import {
   InstagramCdpError,
+  type InstagramNativeScheduleInput,
+  type InstagramNativeScheduleResult,
   type InstagramPublishPostInput,
   type InstagramPublishPostResult,
 } from "./instagramCdpDriver"
@@ -36,8 +38,10 @@ import {
   INSTAGRAM_LOCAL_DIR,
 } from "./instagramLocalState"
 import {
+  detectImageMimeFromMagic,
   FileInstagramScheduleStore,
   INSTAGRAM_MAX_CAROUSEL_ITEMS,
+  INSTAGRAM_MAX_IMAGE_BYTES,
   type InstagramScheduledPostRecord,
   type InstagramScheduledPostSummary,
   type InstagramScheduleStore,
@@ -47,6 +51,7 @@ import {
   type ValidatedLocalImage,
   verifyStagedImageIntegrity,
 } from "./instagramScheduleStore"
+import { INSTAGRAM_NATIVE_MIN_LEAD_MS } from "./instagramNativeSchedule"
 
 export const INSTAGRAM_WRITE_CHANNEL = "desktop:instagram-write"
 export const INSTAGRAM_SCHEDULE_EVENT_CHANNEL =
@@ -91,6 +96,10 @@ export interface InstagramWriteReceipt {
   readonly scheduledPostId?: string
   readonly scheduledFor?: string
   readonly cancelled?: boolean
+  /** Who publishes a scheduled post: Instagram itself, or this computer. */
+  readonly heldBy?: "instagram" | "this_computer"
+  /** Instagram ignored the schedule and published immediately. */
+  readonly publishedNow?: boolean
 }
 
 export type InstagramWriteProposalOutcome =
@@ -112,6 +121,22 @@ export interface InstagramPickedMediaFile {
   readonly fileName: string
   readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
   readonly sizeBytes: number
+  readonly altText?: string
+  readonly artifactId?: string
+}
+
+export interface InstagramStageArtifactMediaItem {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+  readonly name?: string
+  readonly altText?: string
+}
+
+export interface InstagramStageArtifactMediaRequest {
+  readonly apiBaseUrl: string
+  readonly bearerToken: string
+  readonly items: readonly InstagramStageArtifactMediaItem[]
 }
 
 export interface InstagramWriteConfirmationSummary {
@@ -129,6 +154,7 @@ export interface InstagramWriteConfirmationSummary {
 
 export type InstagramWriteServiceErrorCode =
   | InstagramLocalAuthErrorCode
+  | "disallowed_host"
   | "invalid_request"
   | "already_executed"
   | "outcome_uncertain"
@@ -193,6 +219,10 @@ function sanitizeReceipt(raw: Record<string, unknown>): InstagramWriteReceipt {
       ? { scheduledFor: raw.scheduledFor }
       : {}),
     ...(typeof raw.cancelled === "boolean" ? { cancelled: raw.cancelled } : {}),
+    ...(raw.heldBy === "instagram" || raw.heldBy === "this_computer"
+      ? { heldBy: raw.heldBy }
+      : {}),
+    ...(raw.publishedNow === true ? { publishedNow: true } : {}),
   }
 }
 
@@ -326,6 +356,10 @@ export interface InstagramPublisherLike {
   publishPost(
     input: InstagramPublishPostInput
   ): Promise<InstagramPublishPostResult>
+  /** Instagram-held scheduling (`instagram_native_schedule`). Optional. */
+  scheduleNative?(
+    input: InstagramNativeScheduleInput
+  ): Promise<InstagramNativeScheduleResult>
 }
 
 export interface InstagramWriteServiceOptions {
@@ -344,6 +378,8 @@ export interface InstagramWriteServiceOptions {
   readonly ledger?: InstagramWriteProposalLedger
   readonly scheduleStore?: InstagramScheduleStore
   readonly allowedMediaRoots?: readonly string[]
+  readonly stagedArtifactsDir?: string
+  readonly fetchFn?: typeof fetch
   readonly initialFeatureEnabled?: boolean
   readonly onScheduleChange?: (
     posts: readonly InstagramScheduledPostSummary[]
@@ -357,6 +393,7 @@ const PRE_DISPATCH_ERRORS = new Set<InstagramWriteServiceErrorCode>([
   "not_connected",
   "stopped",
   "unavailable",
+  "disallowed_host",
   "user_presence_denied",
   "user_presence_unavailable",
   "invalid_request",
@@ -440,6 +477,8 @@ export class InstagramWriteService {
   private readonly ledger: InstagramWriteProposalLedger
   private readonly scheduleStore: InstagramScheduleStore
   private readonly allowedMediaRoots: readonly string[]
+  private readonly stagedArtifactsDir: string | null
+  private readonly fetchFn: typeof fetch
   private readonly onScheduleChange?: (
     posts: readonly InstagramScheduledPostSummary[]
   ) => void
@@ -457,6 +496,7 @@ export class InstagramWriteService {
   private disposed = false
   private sessionGeneration = 0
   private featureEnabled: boolean
+  private nativeScheduleEnabled = false
 
   constructor(options: InstagramWriteServiceOptions) {
     this.authManager = options.authManager
@@ -466,6 +506,12 @@ export class InstagramWriteService {
     this.scheduleStore =
       options.scheduleStore ?? new MemoryInstagramScheduleStore()
     this.allowedMediaRoots = options.allowedMediaRoots ?? []
+    this.stagedArtifactsDir =
+      options.stagedArtifactsDir ??
+      (this.allowedMediaRoots[0]
+        ? path.join(this.allowedMediaRoots[0], "staged-artifacts")
+        : null)
+    this.fetchFn = options.fetchFn ?? fetch
     this.featureEnabled = options.initialFeatureEnabled ?? true
     this.onScheduleChange = options.onScheduleChange
     this.logError = options.logError ?? (() => undefined)
@@ -483,6 +529,19 @@ export class InstagramWriteService {
    * When re-enabled, any overdue scheduled posts past `MISSED_GRACE_WINDOW_MS`
    * are marked `missed` before arming timers so stale posts never burst out.
    */
+  /**
+   * Main-process-verified `instagram_native_schedule`. When on, new schedules
+   * first ask Instagram to hold the post and fall back to this computer's
+   * scheduler only when Instagram created nothing.
+   */
+  setNativeScheduleEnabled(enabled: boolean): void {
+    this.nativeScheduleEnabled = enabled === true
+  }
+
+  isNativeScheduleEnabled(): boolean {
+    return this.nativeScheduleEnabled
+  }
+
   setFeatureEnabled(enabled: boolean): void {
     const next = enabled === true
     if (this.featureEnabled === next) return
@@ -662,6 +721,13 @@ export class InstagramWriteService {
     this.scheduleStore.clearAll()
     this.pendingStatusWrites.clear()
     this.userPickedPaths.clear()
+    if (this.stagedArtifactsDir) {
+      try {
+        fs.rmSync(this.stagedArtifactsDir, { recursive: true, force: true })
+      } catch {
+        // Best-effort cleanup of staged artifact images on sign-out.
+      }
+    }
     this.emitScheduleChange()
   }
 
@@ -870,6 +936,13 @@ export class InstagramWriteService {
         true
       )
     }
+    if (rec.status === "scheduled_on_instagram") {
+      throw new InstagramWriteServiceError(
+        "already_executed",
+        "Instagram is holding this post. Cancel it from your scheduled content in the Instagram app.",
+        true
+      )
+    }
     if (!options.skipConfirm) {
       await this.authorizeInMainProcess(
         {
@@ -994,6 +1067,9 @@ export class InstagramWriteService {
         onBeforeShareClick: () => {
           shareDispatched = true
         },
+        onShareNotClicked: () => {
+          shareDispatched = false
+        },
         signal,
       })
 
@@ -1060,6 +1136,157 @@ export class InstagramWriteService {
     }
   }
 
+  /**
+   * Asks Instagram to hold a just-approved schedule
+   * (`instagram_native_schedule`). `record` is already persisted as
+   * `publishing`. Only an outcome where Instagram created nothing falls back
+   * to this computer's scheduler; an unconfirmed configure is never retried.
+   */
+  private async scheduleOnInstagram(
+    record: InstagramScheduledPostRecord,
+    ctx: {
+      readonly scheduledMs: number
+      readonly expectedUsername: string
+      readonly signal: AbortSignal
+      readonly markDispatched: () => void
+    }
+  ): Promise<InstagramWriteReceipt> {
+    const generation = this.sessionGeneration
+    const base = {
+      action: "schedule_post" as const,
+      scheduledPostId: record.id,
+      scheduledFor: record.scheduledFor,
+      mediaCount: record.mediaFiles.length,
+      isCarousel: record.isCarousel,
+    }
+    const settle = (
+      patch: Partial<InstagramScheduledPostRecord>,
+      options: { cleanupMedia?: boolean } = {}
+    ): void => {
+      // Ditto sign-out cleared the store mid-call; do not resurrect it.
+      if (generation !== this.sessionGeneration) return
+      const { errorMessage: _drop, ...rest } = record
+      this.persistRecordOrDefer(
+        {
+          ...rest,
+          ...patch,
+          updatedAt: new Date(this.now()).toISOString(),
+        },
+        `Failed to persist Instagram-held schedule status for ${record.id}`
+      )
+      if (options.cleanupMedia) {
+        this.scheduleStore.cleanupStagedMedia(record.id)
+      }
+      this.emitScheduleChange()
+    }
+
+    let dispatched = false
+    let result: InstagramNativeScheduleResult
+    this.publishingScheduleIds.add(record.id)
+    try {
+      result = await this.publisher.scheduleNative!({
+        media: record.mediaFiles.map((m) => ({
+          path: m.path,
+          mimeType: m.mimeType,
+        })),
+        caption: record.caption,
+        scheduledForMs: ctx.scheduledMs,
+        expectedUsername: ctx.expectedUsername,
+        signal: ctx.signal,
+        onBeforeConfigure: () => {
+          dispatched = true
+          ctx.markDispatched()
+        },
+      })
+    } catch (err) {
+      if (dispatched) {
+        result = { outcome: "uncertain" }
+      } else {
+        const mapped = this.mapError(err)
+        if (
+          mapped.code === "cancelled" ||
+          mapped.code === "stopped" ||
+          mapped.code === "session_expired" ||
+          mapped.code === "account_mismatch" ||
+          mapped.code === "not_connected"
+        ) {
+          // Nothing reached Instagram, and a local schedule would hit the
+          // same problem at publish time. Tell the person now.
+          settle(
+            { status: "cancelled", errorMessage: mapped.message },
+            { cleanupMedia: true }
+          )
+          throw mapped
+        }
+        this.logError(
+          `Instagram-held scheduling unavailable for ${record.id}; scheduling on this computer`,
+          err
+        )
+        result = { outcome: "not_created", reason: mapped.code }
+      }
+    } finally {
+      this.publishingScheduleIds.delete(record.id)
+    }
+
+    switch (result.outcome) {
+      case "scheduled":
+        settle(
+          {
+            status: "scheduled_on_instagram",
+            ...(result.mediaId ? { postId: result.mediaId } : {}),
+            ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+          },
+          { cleanupMedia: true }
+        )
+        return {
+          ...base,
+          heldBy: "instagram",
+          ...(result.mediaId ? { postId: result.mediaId } : {}),
+          ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+        }
+      case "published_immediately": {
+        const publishedAt = new Date(this.now()).toISOString()
+        settle(
+          {
+            status: "published",
+            publishedAt,
+            ...(result.mediaId ? { postId: result.mediaId } : {}),
+            ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+            errorMessage:
+              "Instagram published this post right away instead of holding it until the scheduled time.",
+          },
+          { cleanupMedia: true }
+        )
+        return {
+          ...base,
+          heldBy: "instagram",
+          publishedNow: true,
+          ...(result.mediaId ? { postId: result.mediaId } : {}),
+          ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+        }
+      }
+      case "not_created":
+        if (generation !== this.sessionGeneration) {
+          // Sign-out cleared the store mid-call; no local schedule remains.
+          throw new InstagramWriteServiceError(
+            "cancelled",
+            "Signing out of Ditto cancelled this schedule before it was saved.",
+            // Instagram created nothing, so the proposal may be approved again.
+            true
+          )
+        }
+        settle({ status: "scheduled" })
+        this.armNextTimer()
+        return { ...base, heldBy: "this_computer" }
+      case "uncertain": {
+        const message =
+          "Ditto asked Instagram to hold this post but could not confirm it. Check your scheduled content in the Instagram app before trying again."
+        settle({ status: "uncertain", errorMessage: message })
+        throw new InstagramWriteServiceError("outcome_uncertain", message)
+      }
+    }
+  }
+
   private async authorizeInMainProcess(
     summary: InstagramWriteConfirmationSummary,
     options: { allowDisconnected?: boolean } = {}
@@ -1116,6 +1343,7 @@ export class InstagramWriteService {
     }
     if (err instanceof InstagramCdpError) {
       const codeMap: Record<string, InstagramWriteServiceErrorCode> = {
+        disallowed_host: "disallowed_host",
         session_expired: "session_expired",
         account_mismatch: "account_mismatch",
         not_connected: "not_connected",
@@ -1227,17 +1455,26 @@ export class InstagramWriteService {
 
     let dispatched = false
     try {
-      const result = await this.executeInner(request, () => {
-        dispatched = true
-        if (proposalId) {
-          this.ledger.record({
-            proposalId,
-            outcome: "uncertain",
-            executedAt: new Date(this.now()).toISOString(),
-            receipt: { action: request.action },
-          })
+      const result = await this.executeInner(
+        request,
+        () => {
+          dispatched = true
+          if (proposalId) {
+            this.ledger.record({
+              proposalId,
+              outcome: "uncertain",
+              executedAt: new Date(this.now()).toISOString(),
+              receipt: { action: request.action },
+            })
+          }
+        },
+        () => {
+          // The driver proved Share was never clicked: nothing reached
+          // Instagram, so the proposal stays retryable.
+          dispatched = false
+          if (proposalId) this.ledger.remove?.(proposalId)
         }
-      })
+      )
       if (proposalId) {
         this.ledger.record({
           proposalId,
@@ -1249,7 +1486,28 @@ export class InstagramWriteService {
       return result
     } catch (err) {
       const mapped = this.mapError(err)
-      if (proposalId && dispatched && mapped.explicitRejection) {
+      if (
+        dispatched &&
+        request.action === "create_post" &&
+        mapped.code !== "outcome_uncertain"
+      ) {
+        // Share may have been clicked. Whatever failed afterwards, the post can
+        // be live, so report it as uncertain and keep the ledger entry that
+        // blocks a second post. Only the driver's onShareNotClicked proof
+        // (releaseDispatch) reopens a create_post for retry.
+        throw new InstagramWriteServiceError(
+          "outcome_uncertain",
+          `${mapped.message} Instagram may already have received this post. Check Instagram before retrying.`
+        )
+      }
+      // Instagram-held scheduling reports its own outcome: an explicit
+      // rejection after configure (nothing created) stays retryable.
+      if (
+        proposalId &&
+        dispatched &&
+        request.action !== "create_post" &&
+        mapped.explicitRejection
+      ) {
         this.ledger.remove?.(proposalId)
       }
       throw mapped
@@ -1262,7 +1520,8 @@ export class InstagramWriteService {
 
   private async executeInner(
     request: InstagramWriteExecuteRequest,
-    markDispatched: () => void
+    markDispatched: () => void,
+    releaseDispatch: () => void
   ): Promise<InstagramWriteReceipt> {
     if (!VALID_ACTIONS.has(request.action)) {
       throw new InstagramWriteServiceError(
@@ -1356,7 +1615,7 @@ export class InstagramWriteService {
         scheduledFor: scheduledIso,
         timezone: request.timezone,
       })
-      await this.authManager.verifyWriteAuthorization({
+      const verified = await this.authManager.verifyWriteAuthorization({
         userApproved,
         presenceReason: "schedule an Instagram post from Ditto",
       })
@@ -1384,10 +1643,20 @@ export class InstagramWriteService {
       )
       const nowIso = new Date(this.now()).toISOString()
       const status = this.authManager.status()
+      // A post Instagram holds publishes without Ditto, so it cannot ask for
+      // Touch ID at publish time. Keep it on this computer when the person
+      // requires presence for every Instagram write.
+      const tryNative =
+        this.nativeScheduleEnabled &&
+        typeof this.publisher.scheduleNative === "function" &&
+        !this.authManager.getSessionPolicy().requireUserPresence &&
+        scheduledMs >= this.now() + INSTAGRAM_NATIVE_MIN_LEAD_MS
       const record: InstagramScheduledPostRecord = {
         id: scheduleId,
         proposalId: request.proposalId?.trim() || scheduleId,
-        status: "scheduled",
+        // `publishing` while Instagram is asked to hold it: a crash here is
+        // recovered as `uncertain` on restart, never as a second attempt.
+        status: tryNative ? "publishing" : "scheduled",
         scheduledFor: scheduledIso,
         ...(request.timezone?.trim()
           ? { timezone: request.timezone.trim() }
@@ -1404,6 +1673,14 @@ export class InstagramWriteService {
       }
       this.scheduleStore.upsert(record)
       this.emitScheduleChange()
+      if (tryNative) {
+        return this.scheduleOnInstagram(record, {
+          scheduledMs,
+          expectedUsername,
+          signal: verified.signal,
+          markDispatched,
+        })
+      }
       this.armNextTimer()
       return {
         action: "schedule_post",
@@ -1411,6 +1688,7 @@ export class InstagramWriteService {
         scheduledFor: scheduledIso,
         mediaCount: staged.length,
         isCarousel,
+        heldBy: "this_computer",
       }
     }
 
@@ -1431,13 +1709,18 @@ export class InstagramWriteService {
         : "publish an Instagram post from Ditto",
     })
 
-    markDispatched()
+    // The driver marks the proposal dispatched just before it sends the Share
+    // click, and releases the mark only when it can prove nothing was clicked.
+    // Earlier browser, composer and host failures never mark it, so they stay
+    // retryable with their real error instead of locking into "uncertain".
     const published = await this.publisher.publishPost({
       mediaPaths: validatedMedia.map((m) => m.validated.realPath),
       caption,
       altTexts: validatedMedia.map((m) => m.altText),
       location,
       expectedUsername,
+      onBeforeShareClick: markDispatched,
+      onShareNotClicked: releaseDispatch,
       signal,
     })
 
@@ -1448,6 +1731,193 @@ export class InstagramWriteService {
       ...(published.profileUrl ? { profileUrl: published.profileUrl } : {}),
       mediaCount: published.mediaCount,
       isCarousel: published.isCarousel,
+    }
+  }
+
+  /**
+   * Downloads 1 to 10 Ditto artifact images strictly from an allowlisted Ditto
+   * API host (/api/v5/agents/{agentId}/artifacts/{artifactId}/content),
+   * verifies JPEG/PNG/WebP magic bytes and the 8 MB per-image cap, and stages
+   * immutable local copies under `stagedArtifactsDir` inside `allowedMediaRoots`
+   * so Ditto Desktop can upload them via CDP without manual file picking.
+   */
+  async stageArtifactMedia(
+    request: InstagramStageArtifactMediaRequest
+  ): Promise<InstagramPickedMediaFile[]> {
+    if (!this.featureEnabled) {
+      throw new InstagramWriteServiceError(
+        "feature_disabled",
+        "Instagram local posting is currently disabled.",
+        true
+      )
+    }
+    if (!this.stagedArtifactsDir) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Desktop artifact staging directory is not configured.",
+        true
+      )
+    }
+    const token =
+      typeof request?.bearerToken === "string" ? request.bearerToken.trim() : ""
+    if (!token) {
+      throw new InstagramWriteServiceError(
+        "unauthorized",
+        "Sign in to Ditto to load attached artifact images.",
+        true
+      )
+    }
+    const items = Array.isArray(request?.items) ? request.items : []
+    if (items.length === 0) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "At least 1 Ditto artifact image is required.",
+        true
+      )
+    }
+    if (items.length > INSTAGRAM_MAX_CAROUSEL_ITEMS) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        `Instagram carousels support at most ${INSTAGRAM_MAX_CAROUSEL_ITEMS} images.`,
+        true
+      )
+    }
+    if (containsForbiddenInstagramSecretKey(items)) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Credentials and cookies must never be passed in Instagram media requests.",
+        true
+      )
+    }
+
+    const origin = isAllowedDittoFeatureApiOrigin(request.apiBaseUrl ?? "")
+    if (!origin) {
+      let hostLabel = "(empty)"
+      try {
+        const parsed = new URL(request.apiBaseUrl ?? "")
+        hostLabel =
+          parsed.hostname.toLowerCase() ||
+          parsed.protocol.replace(/:$/, "") ||
+          "(empty)"
+      } catch {
+        hostLabel = "(invalid)"
+      }
+      throw new InstagramWriteServiceError(
+        "disallowed_host",
+        `Refused non-Ditto artifact host: ${hostLabel}`,
+        true
+      )
+    }
+
+    const batchDir = path.join(this.stagedArtifactsDir, randomUUID())
+    fs.mkdirSync(batchDir, { recursive: true, mode: 0o700 })
+    const staged: InstagramPickedMediaFile[] = []
+    try {
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]
+        const agentId =
+          typeof item?.agentId === "string" && item.agentId.trim()
+            ? item.agentId.trim()
+            : "main"
+        const artifactId =
+          typeof item?.artifactId === "string" ? item.artifactId.trim() : ""
+        if (
+          !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(agentId) ||
+          !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(artifactId) ||
+          agentId === "." ||
+          agentId === ".." ||
+          artifactId === "." ||
+          artifactId === ".."
+        ) {
+          throw new InstagramWriteServiceError(
+            "invalid_request",
+            "Invalid Ditto artifact identifier.",
+            true
+          )
+        }
+        const kg = typeof item?.kg === "string" ? item.kg.trim() : ""
+        const downloadUrl = new URL(
+          `/api/v5/agents/${encodeURIComponent(agentId)}/artifacts/${encodeURIComponent(artifactId)}/content`,
+          origin.origin
+        )
+        if (kg) {
+          downloadUrl.searchParams.set("kg", kg)
+        }
+        const validatedUrl = assertAllowedInstagramArtifactDownloadUrl(
+          downloadUrl.toString()
+        )
+
+        const response = await this.fetchFn(validatedUrl.toString(), {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/octet-stream",
+          },
+          redirect: "error",
+          signal: AbortSignal.timeout(20_000),
+        })
+        if (!response.ok) {
+          throw new InstagramWriteServiceError(
+            "upload_failed",
+            `Could not download attached Ditto image (HTTP ${response.status}).`,
+            true
+          )
+        }
+
+        const bytes = await readBoundedResponseBytes(
+          response,
+          INSTAGRAM_MAX_IMAGE_BYTES
+        )
+        const mimeType = detectImageMimeFromMagic(bytes)
+        if (!mimeType) {
+          throw new InstagramWriteServiceError(
+            "invalid_request",
+            "Attached Ditto artifact is not a valid JPEG, PNG, or WebP image.",
+            true
+          )
+        }
+        const ext =
+          mimeType === "image/jpeg"
+            ? ".jpg"
+            : mimeType === "image/webp"
+              ? ".webp"
+              : ".png"
+        const safeBase = sanitizeStagedArtifactBaseName(
+          item?.name || `slide-${i + 1}`
+        )
+        const destPath = path.join(batchDir, `${i + 1}-${safeBase}${ext}`)
+        const tmpPath = `${destPath}.${randomUUID()}.tmp`
+        fs.writeFileSync(tmpPath, bytes, { mode: 0o600, flag: "wx" })
+        fs.renameSync(tmpPath, destPath)
+
+        const validated = validateConfinedLocalImage(
+          destPath,
+          this.allowedMediaRoots
+        )
+        staged.push({
+          filePath: validated.realPath,
+          fileName: item?.name?.trim() || validated.fileName,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          ...(item?.altText?.trim() ? { altText: item.altText.trim() } : {}),
+          artifactId,
+        })
+      }
+      return staged
+    } catch (err) {
+      try {
+        fs.rmSync(batchDir, { recursive: true, force: true })
+      } catch {
+        // Ignore cleanup failure after staging error.
+      }
+      if (err instanceof InstagramWriteServiceError) throw err
+      throw new InstagramWriteServiceError(
+        "upload_failed",
+        err instanceof Error
+          ? err.message
+          : "Could not stage attached Ditto artifact image.",
+        true
+      )
     }
   }
 }
@@ -1467,6 +1937,7 @@ const ALLOWED_DITTO_API_HOSTS = new Set([
 ])
 const PREVIEW_DITTO_API_HOST_RE =
   /^(?:(?:pr|be|br)-\d+-api|staging-api-[1-9]\d*)\.heyditto\.ai$/i
+const INSTAGRAM_ARTIFACT_SEGMENT_RE = /^[A-Za-z0-9._:@-]{1,128}$/
 
 export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
   try {
@@ -1492,13 +1963,177 @@ export function isAllowedDittoFeatureApiOrigin(rawUrl: string): URL | null {
   }
 }
 
+/**
+ * Strictly validates an artifact image download URL for Ditto Desktop staging.
+ * Permits only allowlisted Ditto API hosts and the exact authenticated
+ * `/api/v5/agents/{agentId}/artifacts/{artifactId}/content` route, refusing all
+ * arbitrary external hosts, spoofed subdomains, non-artifact paths, userinfo,
+ * fragments, and empty hosts.
+ */
+export function assertAllowedInstagramArtifactDownloadUrl(rawUrl: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new InstagramWriteServiceError(
+      "disallowed_host",
+      "Invalid Ditto artifact download URL.",
+      true
+    )
+  }
+  const host = parsed.hostname.toLowerCase()
+  const hostLabel = host || parsed.protocol.replace(/:$/, "") || "(empty)"
+  const isLocalDev =
+    !app.isPackaged && (host === "localhost" || host === "127.0.0.1")
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.hash !== "" ||
+    (!isLocalDev && parsed.port !== "") ||
+    !isAllowedDittoFeatureApiOrigin(rawUrl)
+  ) {
+    throw new InstagramWriteServiceError(
+      "disallowed_host",
+      `Refused non-Ditto artifact host: ${hostLabel}`,
+      true
+    )
+  }
+  const parts = parsed.pathname.replace(/^\/+/, "").split("/")
+  if (
+    parts.length !== 7 ||
+    parts[0] !== "api" ||
+    parts[1] !== "v5" ||
+    parts[2] !== "agents" ||
+    parts[4] !== "artifacts" ||
+    parts[6] !== "content"
+  ) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Refused non-artifact Ditto download path.",
+      true
+    )
+  }
+  let agentId = ""
+  let artifactId = ""
+  try {
+    agentId = decodeURIComponent(parts[3])
+    artifactId = decodeURIComponent(parts[5])
+  } catch {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Invalid encoding in Ditto artifact download path.",
+      true
+    )
+  }
+  if (
+    !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(agentId) ||
+    !INSTAGRAM_ARTIFACT_SEGMENT_RE.test(artifactId) ||
+    agentId === "." ||
+    agentId === ".." ||
+    artifactId === "." ||
+    artifactId === ".." ||
+    agentId.includes("/") ||
+    artifactId.includes("/")
+  ) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Invalid Ditto artifact path segment.",
+      true
+    )
+  }
+  return parsed
+}
+
+function sanitizeStagedArtifactBaseName(raw: string): string {
+  const base = path.basename(raw.trim(), path.extname(raw.trim()))
+  const clean = base
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+  return clean || "image"
+}
+
+async function readBoundedResponseBytes(
+  response: Response,
+  maxBytes: number
+): Promise<Buffer> {
+  const headerLen = Number(response.headers.get("content-length") ?? "")
+  if (Number.isFinite(headerLen) && headerLen > maxBytes) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Attached Ditto image exceeds Instagram's 8 MB per-image limit.",
+      true
+    )
+  }
+  if (!response.body) {
+    const arr = new Uint8Array(await response.arrayBuffer())
+    if (arr.byteLength === 0) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Attached Ditto image is empty.",
+        true
+      )
+    }
+    if (arr.byteLength > maxBytes) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Attached Ditto image exceeds Instagram's 8 MB per-image limit.",
+        true
+      )
+    }
+    return Buffer.from(arr)
+  }
+  const reader = response.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new InstagramWriteServiceError(
+          "invalid_request",
+          "Attached Ditto image exceeds Instagram's 8 MB per-image limit.",
+          true
+        )
+      }
+      chunks.push(Buffer.from(value))
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (total === 0) {
+    throw new InstagramWriteServiceError(
+      "invalid_request",
+      "Attached Ditto image is empty.",
+      true
+    )
+  }
+  return Buffer.concat(chunks, total)
+}
+
+export interface InstagramCloudFlagState {
+  /** `instagram_local_auth && instagram_write_tools`. */
+  readonly enabled: boolean
+  /** `instagram_native_schedule`, only meaningful when `enabled`. */
+  readonly nativeSchedule: boolean
+}
+
+const FLAGS_OFF: InstagramCloudFlagState = {
+  enabled: false,
+  nativeSchedule: false,
+}
+
 export async function verifyInstagramCloudFeatureFlags(input: {
   readonly apiBaseUrl?: string
   readonly bearerToken?: string
-}): Promise<boolean> {
-  if (!input.apiBaseUrl || !input.bearerToken?.trim()) return false
+}): Promise<InstagramCloudFlagState> {
+  if (!input.apiBaseUrl || !input.bearerToken?.trim()) return FLAGS_OFF
   const origin = isAllowedDittoFeatureApiOrigin(input.apiBaseUrl)
-  if (!origin) return false
+  if (!origin) return FLAGS_OFF
   try {
     const url = new URL("/api/v5/features", origin.origin).toString()
     const res = await fetch(url, {
@@ -1509,16 +2144,20 @@ export async function verifyInstagramCloudFeatureFlags(input: {
       },
       signal: AbortSignal.timeout(8_000),
     })
-    if (!res.ok) return false
+    if (!res.ok) return FLAGS_OFF
     const body = (await res.json()) as {
       features?: Record<string, unknown>
     } | null
-    return (
+    const enabled =
       body?.features?.instagram_local_auth === true &&
       body?.features?.instagram_write_tools === true
-    )
+    return {
+      enabled,
+      nativeSchedule:
+        enabled && body?.features?.instagram_native_schedule === true,
+    }
   } catch {
-    return false
+    return FLAGS_OFF
   }
 }
 
@@ -1533,7 +2172,7 @@ export interface RegisterInstagramWriteServiceOptions {
   readonly verifyFeatureFlags?: (input: {
     readonly apiBaseUrl?: string
     readonly bearerToken?: string
-  }) => Promise<boolean>
+  }) => Promise<boolean | InstagramCloudFlagState>
 }
 
 export function registerInstagramWriteService(
@@ -1678,6 +2317,7 @@ export function registerInstagramWriteService(
                   : { enabled: false }
             if (parsed.enabled !== true) {
               service.setFeatureEnabled(false)
+              service.setNativeScheduleEnabled(false)
               return { ok: true, enabled: false }
             }
             // Authoritative main-process verification: never trust renderer
@@ -1693,8 +2333,15 @@ export function registerInstagramWriteService(
                   ? parsed.bearerToken
                   : undefined,
             })
+            const flags: InstagramCloudFlagState =
+              typeof verified === "boolean"
+                ? { enabled: verified, nativeSchedule: false }
+                : verified
             if (gen === flagSyncGeneration) {
-              service.setFeatureEnabled(verified)
+              service.setFeatureEnabled(flags.enabled)
+              service.setNativeScheduleEnabled(
+                flags.enabled && flags.nativeSchedule
+              )
             }
             return { ok: true, enabled: service.isFeatureEnabled() }
           }
@@ -1735,6 +2382,21 @@ export function registerInstagramWriteService(
               })
             }
             return { ok: true, files: picked }
+          }
+          case "stage-artifact-media": {
+            const req =
+              payload && typeof payload === "object" && !Array.isArray(payload)
+                ? (payload as InstagramStageArtifactMediaRequest)
+                : null
+            if (!req) {
+              return {
+                ok: false,
+                code: "invalid_request",
+                message: "Invalid Instagram artifact staging request.",
+              }
+            }
+            const files = await service.stageArtifactMedia(req)
+            return { ok: true, files }
           }
           default:
             return {

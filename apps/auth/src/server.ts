@@ -578,6 +578,15 @@ export async function loadAuthPage(
       "resource",
     ])
       params[name] = consent.searchParams.get(name) || ""
+    const reportQuery = new URLSearchParams()
+    for (const field of ["required_connectors", "optional_connectors"]) {
+      const value = consent.searchParams.getAll(field).join(",")
+      if (value) {
+        params[field] = value
+        reportQuery.set(field, value)
+      }
+    }
+    const reportFields = reportQuery.toString()
     const clientID = params.client_id
     const urlClient = /^https?:\/\//i.test(clientID)
     // A client-metadata URL has a profile too: the name its own document
@@ -596,7 +605,7 @@ export async function loadAuthPage(
       clientID && !urlClient && page.session?.canAccess
         ? authAPI<ConsentContext>(
             context,
-            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}`
+            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}${reportFields ? "&" + reportFields : ""}`
           )
         : Promise.resolve({ status: 200, data: null })
     // A metadata-URL client's context is read only for its chat apps; a

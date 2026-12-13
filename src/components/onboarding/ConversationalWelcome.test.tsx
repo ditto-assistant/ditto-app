@@ -112,7 +112,9 @@ describe("ConversationalWelcome", () => {
       screen.getByRole("link", { name: "Privacy Policy" })
     ).toHaveAttribute("href", "https://heyditto.ai/privacy")
     expect(screen.getByRole("button", { name: "I agree" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Sign out and finish later" })
+    ).toBeInTheDocument()
     // Nothing to skip until consent is given.
     expect(screen.queryByTestId("onboarding-skip")).toBeNull()
   })
@@ -175,9 +177,11 @@ describe("ConversationalWelcome", () => {
     await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(2))
   })
 
-  it("keeps confirm-then-sign-out on Not now", async () => {
+  it("keeps confirm-then-sign-out on Sign out and finish later", async () => {
     render(() => <ConversationalWelcome phase="consent" />)
-    await fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Sign out and finish later" })
+    )
     expect(terms.decline).toHaveBeenCalledTimes(1)
   })
 

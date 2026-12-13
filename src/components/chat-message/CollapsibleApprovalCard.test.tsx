@@ -68,6 +68,7 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
 vi.mock("@/api/composio", () => ({
   getComposioActionProposal: mocks.getComposio,
   approveComposioActionProposal: mocks.approveComposio,
+  editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.denyComposio,
 }))
 

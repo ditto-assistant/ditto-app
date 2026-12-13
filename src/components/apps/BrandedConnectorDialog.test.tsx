@@ -35,8 +35,11 @@ const handlers = {
   onConnect: vi.fn(),
   onSetEnabled: vi.fn(),
   onDisconnect: vi.fn(),
+  onSubmitKey: vi.fn(),
+  onCancelKey: vi.fn(),
 }
 
+// A working connection: signed in, or (an API-key app) sending a key.
 const serverFor = (
   connector: (typeof FIXTURE_CONNECTORS)[number],
   overrides: Partial<MCPServer> = {}
@@ -45,11 +48,20 @@ const serverFor = (
   user_id: "u1",
   name: "my renamed server",
   transport: "sse",
-  config: { url: connector.url, auth_type: "oauth" },
+  ...(connector.api_key
+    ? {
+        config: {
+          url: connector.url,
+          headers: { [connector.api_key.header]: "Bearer optia_live_abc" },
+        },
+      }
+    : {
+        config: { url: connector.url, auth_type: "oauth" as const },
+        oauth_status: "connected" as const,
+      }),
   enabled: true,
   created_at: new Date(0),
   updated_at: new Date(0),
-  oauth_status: "connected",
   connector,
   ...overrides,
 })
@@ -57,14 +69,16 @@ const serverFor = (
 const renderDialog = (
   connector: (typeof FIXTURE_CONNECTORS)[number],
   servers: MCPServer[],
-  busy = false
+  busy = false,
+  keyEntry?: { replacing: boolean }
 ) =>
   render(() => (
     <BrandedConnectorDialog
       app={connector}
       servers={servers}
-      status={officialMcpAppStatus(servers[0])}
+      status={officialMcpAppStatus(servers[0], connector)}
       busy={busy}
+      keyEntry={keyEntry}
       {...handlers}
     />
   ))
@@ -100,7 +114,9 @@ describe("BrandedConnectorDialog", () => {
       expect(screen.getByText("search_things")).toBeInTheDocument()
       expect(
         screen.getByText(
-          `Signed in. Ditto can use ${connector.name} in your chats.`
+          connector.api_key
+            ? `Connected with your API key. Ditto can use ${connector.name} in your chats.`
+            : `Signed in. Ditto can use ${connector.name} in your chats.`
         )
       ).toBeInTheDocument()
     }
@@ -191,5 +207,192 @@ describe("BrandedConnectorDialog", () => {
     ])
     expect(screen.getByRole("region", { name: "Work" })).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "Personal" })).toBeInTheDocument()
+  })
+
+  it("offers sign-in, never a key, for an OAuth app", () => {
+    renderDialog(connector, [serverFor(connector)], false, { replacing: false })
+    expect(screen.queryByLabelText(/API key/)).toBeNull()
+    expect(screen.queryByRole("button", { name: /key/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeEnabled()
+  })
+
+  describe("an API-key app", () => {
+    const optia = FIXTURE_CONNECTORS.find((c) => c.auth === "api_key")!
+    const keyField = () =>
+      screen.getByLabelText(`${optia.name} API key`) as HTMLInputElement
+
+    it("asks for the key in a password field that is never echoed", () => {
+      renderDialog(optia, [], false, { replacing: false })
+      const field = keyField()
+      expect(field.type).toBe("password")
+      expect(field.getAttribute("autocomplete")).toBe("new-password")
+      expect(
+        screen.getByText(optia.api_key!.help!, { exact: false })
+      ).toBeInTheDocument()
+      const link = screen.getByRole("link", { name: `Open ${optia.name}` })
+      expect(link.getAttribute("href")).toBe("https://tryoptia.com/")
+      expect(link.getAttribute("rel")).toContain("noopener")
+      expect(link.getAttribute("target")).toBe("_blank")
+    })
+
+    it("describes the field by its help link when there is no help text", () => {
+      renderDialog(
+        { ...optia, api_key: { ...optia.api_key!, help: undefined } },
+        [],
+        false,
+        { replacing: false }
+      )
+      const link = screen.getByRole("link", { name: `Open ${optia.name}` })
+      const describedBy = keyField().getAttribute("aria-describedby") ?? ""
+      const help = link.closest("p")
+      expect(help?.id).toBeTruthy()
+      expect(describedBy.split(" ")).toContain(help!.id)
+    })
+
+    it("links nowhere when the help page is not https", () => {
+      renderDialog(
+        {
+          ...optia,
+          api_key: { ...optia.api_key!, help_url: "http://x.example" },
+        },
+        [],
+        false,
+        { replacing: false }
+      )
+      expect(screen.queryByRole("link")).toBeNull()
+    })
+
+    it.each([
+      ["sk_live_abc", `${optia.name} keys start with optia_live_.`],
+      ["", `Paste your ${optia.name} API key.`],
+      ["   ", `Paste your ${optia.name} API key.`],
+      ["optia_live_a b", "API keys have no spaces. Copy the key again."],
+    ])("refuses %j and says why", async (key, error) => {
+      renderDialog(optia, [], false, { replacing: false })
+      fireEvent.input(keyField(), { target: { value: key } })
+      await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      expect(await screen.findByRole("alert")).toHaveTextContent(error)
+      expect(keyField().getAttribute("aria-invalid")).toBe("true")
+      expect(handlers.onSubmitKey).not.toHaveBeenCalled()
+    })
+
+    it("sends the trimmed key and empties the field", async () => {
+      handlers.onSubmitKey.mockResolvedValue(true)
+      renderDialog(optia, [], false, { replacing: false })
+      fireEvent.input(keyField(), { target: { value: " optia_live_abc " } })
+      await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      expect(handlers.onSubmitKey).toHaveBeenCalledWith("optia_live_abc")
+      await vi.waitFor(() => expect(keyField().value).toBe(""))
+      expect(document.body.textContent).not.toContain("optia_live_abc")
+    })
+
+    it("keeps the key in the field when saving it fails", async () => {
+      handlers.onSubmitKey.mockResolvedValue(false)
+      renderDialog(optia, [], false, { replacing: false })
+      fireEvent.input(keyField(), { target: { value: "optia_live_abc" } })
+      await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      expect(handlers.onSubmitKey).toHaveBeenCalledWith("optia_live_abc")
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(keyField().value).toBe("optia_live_abc")
+      await vi.waitFor(() => expect(document.activeElement).toBe(keyField()))
+    })
+
+    it("explains, rather than offering Connect, when the key spec is unreadable", () => {
+      renderDialog({ ...optia, api_key: undefined }, [], false, undefined)
+      expect(
+        screen.queryByRole("button", { name: `Connect ${optia.name}` })
+      ).toBeNull()
+      expect(
+        screen.getByText(
+          `${optia.name} needs an API key, but its setup details aren't available right now. Try again later.`
+        )
+      ).toBeInTheDocument()
+    })
+
+    it("keeps the key and raises nothing when saving it throws", async () => {
+      handlers.onSubmitKey.mockRejectedValue(new Error("network"))
+      renderDialog(optia, [], false, { replacing: false })
+      fireEvent.input(keyField(), { target: { value: "optia_live_abc" } })
+      await fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(keyField().value).toBe("optia_live_abc")
+    })
+
+    it("moves focus to the key field when the form opens", async () => {
+      renderDialog(optia, [], false, { replacing: false })
+      await vi.waitFor(() => expect(document.activeElement).toBe(keyField()))
+    })
+
+    it("empties the field on cancel", async () => {
+      renderDialog(optia, [serverFor(optia)], false, { replacing: true })
+      fireEvent.input(keyField(), { target: { value: "optia_live_abc" } })
+      await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      expect(keyField().value).toBe("")
+      expect(handlers.onCancelKey).toHaveBeenCalled()
+      expect(handlers.onSubmitKey).not.toHaveBeenCalled()
+    })
+
+    it("says a replacement replaces the key", () => {
+      renderDialog(optia, [serverFor(optia)], false, { replacing: true })
+      expect(
+        screen.getByText(/It replaces the key Ditto uses now/)
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Save key" })).toBeEnabled()
+    })
+
+    it("offers to replace the key of a connection, with no sign-in", async () => {
+      const server = serverFor(optia)
+      renderDialog(optia, [server])
+      expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull()
+      await fireEvent.click(screen.getByRole("button", { name: "Replace key" }))
+      expect(handlers.onConnect).toHaveBeenCalledWith(server)
+      expect(
+        screen.getByRole("switch", { name: `Let Ditto use ${optia.name}` })
+      ).toBeInTheDocument()
+    })
+
+    it("asks for a key on a connection saved without one", () => {
+      renderDialog(optia, [serverFor(optia, { config: { url: optia.url } })])
+      expect(screen.getByText(/No API key saved yet/)).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Add key" })).toBeEnabled()
+    })
+
+    it("says when the partner refused the key", () => {
+      renderDialog(optia, [
+        serverFor(optia, {
+          connection_health: {
+            status: "unavailable",
+            reason: "authorization is missing or expired",
+          },
+        }),
+      ])
+      expect(
+        screen.getByText(
+          `${optia.name} didn't accept this key. Replace it to keep using ${optia.name}.`
+        )
+      ).toBeInTheDocument()
+    })
+
+    it("mentions the skills it brings before connecting", () => {
+      renderDialog(optia, [])
+      expect(
+        screen.getByText(
+          optia.skills?.length === 1
+            ? "Includes 1 skill for agents."
+            : `Includes ${optia.skills?.length} skills for agents.`
+        )
+      ).toBeInTheDocument()
+    })
+
+    it("forgets the key on disconnect, in so many words", async () => {
+      renderDialog(optia, [serverFor(optia)])
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Disconnect ${optia.name}` })
+      )
+      const [[confirm]] = mocks.showConfirmationDialog.mock.calls
+      expect(confirm.content).toContain("forgets your API key")
+    })
   })
 })

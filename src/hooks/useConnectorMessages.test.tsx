@@ -14,10 +14,13 @@ import {
   QueryClientProvider,
 } from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
-import { createSignal, flush, snapshot } from "solid-js"
+import { createRenderEffect, createSignal, flush, snapshot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessage, ConnectorMessagesPage } from "@/api/connectors"
-import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import {
+  type ConnectorSurfaceDecision,
+  mergeConnectorMessagePages,
+} from "@/lib/connectorChat"
 import { toast } from "@/lib/toast"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { DittoHTTPError } from "@/types/errors"
@@ -29,7 +32,6 @@ import {
 
 const mocks = vi.hoisted(() => ({
   currentUID: "u1",
-  groupMeSyncEnabled: true,
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
@@ -67,10 +69,6 @@ vi.mock("@/hooks/useAuth", () => ({
       return auth.principal
     },
   }),
-}))
-
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.groupMeSyncEnabled,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -119,7 +117,6 @@ describe("useConnectorAutoSync", () => {
       .mockImplementation(() => (visible ? "visible" : "hidden"))
     const queryClient = new QueryClient()
     mocks.connectionsPending = false
-    mocks.groupMeSyncEnabled = true
     mocks.connections = [
       {
         id: "groupme-activity",
@@ -161,47 +158,6 @@ describe("useConnectorAutoSync", () => {
     await tick()
     expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
-    hook.cleanup()
-    visibility.mockRestore()
-    queryClient.clear()
-  })
-
-  it("keeps foreground GroupMe refresh disabled when the cache flag is off", async () => {
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("visible")
-    const queryClient = new QueryClient()
-    mocks.connectionsPending = false
-    mocks.groupMeSyncEnabled = false
-    mocks.connections = [
-      {
-        id: "groupme-disabled",
-        provider: "groupme",
-        status: "active",
-        lastSyncedAt: null,
-      },
-    ]
-    mocks.syncConnection.mockReset()
-    mocks.loadGroupMePage.mockReset()
-    const wrapper = (props: { children: JSX.Element }) => (
-      <QueryClientProvider client={queryClient}>
-        {props.children}
-      </QueryClientProvider>
-    )
-    const hook = renderHook(
-      () =>
-        useConnectorAutoSync(
-          () =>
-            ({
-              id: "groupme-activity-disabled",
-              metadata: { provider: "GroupMe" },
-            }) as never
-        ),
-      { wrapper }
-    )
-    await tick()
-    expect(mocks.syncConnection).not.toHaveBeenCalled()
-    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
     hook.cleanup()
     visibility.mockRestore()
     queryClient.clear()
@@ -1125,6 +1081,67 @@ describe("connector message list is derived once per change", () => {
     expect(mocks.listConnectorMessages).toHaveBeenCalledTimes(1)
     // ...and the two observers agree, despite storing different shapes.
     expect(both.result.full.decision()).toBe(both.result.decision())
+  })
+
+  it("keeps the settled branch through a cache reset of the same thread (DITTO-3700)", async () => {
+    // resetQueries empties the entry and reports pending. Answering "pending"
+    // made ChatFeed swap the native surface for its skeleton — a remount that
+    // dropped composer focus — although the reset said nothing new about
+    // which surface the thread gets.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const seen: ConnectorSurfaceDecision[] = []
+    const { result } = renderHook(
+      () => {
+        const decision = useConnectorSurfaceDecision(() => "thread-A")
+        createRenderEffect(decision, (value) => {
+          seen.push(value)
+        })
+        return decision
+      },
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+    seen.length = 0
+
+    let resolveRefetch!: (value: { ok: ConnectorMessagesPage }) => void
+    mocks.listConnectorMessages.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRefetch = resolve
+      })
+    )
+    const reset = queryClient.resetQueries({
+      queryKey: ["connector-messages", "u1", "thread-A"],
+    })
+    flush()
+    await tick()
+    expect(
+      queryClient.getQueryState(["connector-messages", "u1", "thread-A"])
+        ?.status
+    ).toBe("pending")
+    expect(result()).toBe("native")
+
+    resolveRefetch({ ok: page(["m1", "m2"]) })
+    await reset
+    flush()
+    expect(result()).toBe("native")
+    // Neither the reset nor the refill changed the answer, so nothing that
+    // branches on it re-ran.
+    expect(seen).toEqual([])
+  })
+
+  it("still adopts an authoritative answer after a reset", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-A"),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+    // The thread really is empty now: the refetch settles and decides.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    await queryClient.resetQueries({
+      queryKey: ["connector-messages", "u1", "thread-A"],
+    })
+    await waitFor(() => expect(result()).toBe("legacy"))
   })
 
   it("stays pending with no session, so a disabled connector path is inert", async () => {

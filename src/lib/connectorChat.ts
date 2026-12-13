@@ -259,8 +259,6 @@ export function buildConnectorChatItems(
 
 export type ConnectorComposerReason =
   | "ready"
-  | "flag-off" // chat_connectors off — surface shouldn't even exist, belt+braces
-  | "send-flag-off" // chat_connectors_send off
   | "cannot-send" // connection capabilities.canSend false
   | "no-connection" // no live connection matches the thread's provider
 
@@ -271,31 +269,12 @@ export interface ConnectorComposerState {
   hint: string
 }
 
-/**
- * The full composer gating matrix. Order matters: the feature flags own the
- * rollout story, so they win over per-connection capability hints.
- */
+/** The composer gating matrix: a live connection that can send. */
 export function connectorComposerState(opts: {
-  connectorsEnabled: boolean
-  sendEnabled: boolean
   provider?: string
   threadKind?: string
   connection: Pick<Connection, "capabilities"> | null | undefined
 }): ConnectorComposerState {
-  if (!opts.connectorsEnabled) {
-    return {
-      enabled: false,
-      reason: "flag-off",
-      hint: "Chat connectors are not enabled for this account",
-    }
-  }
-  if (!opts.sendEnabled) {
-    return {
-      enabled: false,
-      reason: "send-flag-off",
-      hint: "Sending not enabled",
-    }
-  }
   if (!opts.connection) {
     return {
       enabled: false,

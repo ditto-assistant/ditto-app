@@ -36,8 +36,6 @@ import {
   triggerGestureHaptic,
   triggerHaptic,
 } from "@/lib/haptics"
-import { FLAG_CHAT_LINK_PREVIEWS } from "@/api/features"
-import { useCachedFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
@@ -222,7 +220,10 @@ interface ChatMessageProps {
   sessionId?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
-  /** Backroom-controlled Gen UI capability for tool-result presentation. */
+  /**
+   * This surface renders Gen UI tool results (the chat feed passes it).
+   * Not a rollout flag: gen_ui is retired.
+   */
   genUIEnabled?: boolean
   /**
    * The saved turn a finalized assistant reply belongs to; offers "Save as
@@ -281,12 +282,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     isVoiceAgentMessage({ metadata: props.memoryMetadata })
   const t = useT()
   const assistantDisplayName = useThinkingAgentName()
-  const { confirmMemoryDeletion } = createMemoryDeletion()
+  const { deleteMemory, confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
   const isWritable = useOptionalQueryClient()
     ? useSelectedKgWritable()
     : () => true
-  const chatLinkPreviewsEnabled = useCachedFeature(FLAG_CHAT_LINK_PREVIEWS)
   const { openMessageContextMenu } = useMessageContextMenu()
 
   const onDelete = () => {
@@ -296,6 +296,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     // cancelled (useMemoryDeletion → pendingMessageDeletes, ditto-app#4064).
     confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
   }
+
+  const onDeleteDirect = deleteMemory
+    ? () => {
+        if (props.source === "onboarding") return
+        void deleteMemory(props.menuProps.id, { kgID: props.kgID })
+      }
+    : undefined
 
   // Shared with the copy action below — collects the plain text for this
   // message from whichever representation is populated (v2 parts preferred,
@@ -1090,6 +1097,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               onEdit,
               onReply,
               onDelete,
+              onDeleteDirect,
               onBeforeOpen: readWholeTextForActions,
             })
           }}
@@ -1444,7 +1452,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             fallback={
                               <MarkdownRenderer
                                 math
-                                linkPreviews={chatLinkPreviewsEnabled()}
+                                linkPreviews
                                 class={
                                   isAssistantBubble() && !!props.content?.trim()
                                     ? "chat-answer-bubble"
@@ -1535,10 +1543,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer
-                        math
-                        linkPreviews={chatLinkPreviewsEnabled()}
-                      >
+                      <MarkdownRenderer math linkPreviews>
                         {props.content}
                       </MarkdownRenderer>
                     </Show>
@@ -1583,10 +1588,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <Show
                   when={!(props.outputParts && props.outputParts.length > 0)}
                 >
-                  <MarkdownRenderer
-                    math
-                    linkPreviews={chatLinkPreviewsEnabled()}
-                  >
+                  <MarkdownRenderer math linkPreviews>
                     {props.content}
                   </MarkdownRenderer>
                 </Show>

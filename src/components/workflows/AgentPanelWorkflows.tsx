@@ -16,6 +16,7 @@ import {
   buildAgentOwnedWorkflows,
 } from "./agentOwnedWorkflows"
 import { openWorkflowTarget } from "./workflowNavigation"
+import { LastRunDecision } from "./LastRunDecision"
 
 function validShortRunTime(value: string | null): string | null {
   if (!value || Number.isNaN(Date.parse(value))) return null
@@ -184,19 +185,30 @@ export const AgentPanelWorkflows: Component<{
                             }
                           >
                             <Show
-                              when={item.foundNothing}
+                              when={item.decision}
                               fallback={
-                                <>
-                                  <span>
-                                    <T>Last run</T>
+                                <Show
+                                  when={item.foundNothing}
+                                  fallback={
+                                    <>
+                                      <span>
+                                        <T>Last run</T>
+                                      </span>
+                                      <StatusBadge
+                                        status={item.runState.status}
+                                      />
+                                    </>
+                                  }
+                                >
+                                  <span data-run-outcome="empty">
+                                    <T>Last run found nothing</T>
                                   </span>
-                                  <StatusBadge status={item.runState.status} />
-                                </>
+                                </Show>
                               }
                             >
-                              <span data-run-outcome="empty">
-                                <T>Last run found nothing</T>
-                              </span>
+                              {(outcome) => (
+                                <LastRunDecision outcome={outcome()} />
+                              )}
                             </Show>
                             <Show when={runTime()}>
                               {(time) => (

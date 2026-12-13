@@ -24,11 +24,16 @@ import { SiTwitter } from "@/lib/brand-icons"
 import {
   describeStorageBackend,
   describeXCapabilities,
+  formatXAccountLabel,
   xLocalAuthClient,
   type XLocalDisconnectOutcome,
   type XLocalStatus,
   type XWriteApprovalMode,
 } from "@/lib/xLocalAuth"
+import {
+  clearXLocalChatAccounts,
+  noteXLocalStatusForChat,
+} from "@/desktop/xLocalChatAccounts"
 
 export interface XLocalAuthPanelProps {
   /** Optional status change callback so parent catalog rows stay in sync. */
@@ -106,6 +111,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
+        noteXLocalStatusForChat(res.value)
       } else {
         setErrorMessage(errorMessageForCode(res.code, t))
       }
@@ -145,6 +151,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
+        noteXLocalStatusForChat(res.value)
       } else {
         setErrorMessage(errorMessageForCode(res.code, t))
       }
@@ -180,6 +187,9 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
     try {
       const res = await xLocalAuthClient.disconnect()
       if (res.ok) {
+        // The session is gone: chat stops offering it now, even if the status
+        // read below fails.
+        clearXLocalChatAccounts()
         const outcome: XLocalDisconnectOutcome = res.value
         setDisconnectNotice(
           outcome.revokedRemotely
@@ -212,6 +222,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
+        noteXLocalStatusForChat(res.value)
       } else {
         setErrorMessage(errorMessageForCode(res.code, t))
       }
@@ -357,7 +368,13 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                       <div>
                         <div class="flex items-center gap-2">
                           <span class="text-sm font-medium text-foreground">
-                            @{current().account!.username}
+                            {/* The twid fallback stores `id:<n>` when X
+                                would not say the handle; never show it as
+                                an @handle. */}
+                            {formatXAccountLabel(
+                              current().account!.username,
+                              t
+                            )}
                           </span>
                           <Badge variant="secondary" class="text-[11px]">
                             <T>Local Keychain</T>

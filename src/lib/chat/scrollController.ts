@@ -359,8 +359,9 @@ interface ControllerOptions {
 }
 
 export interface RevealOptions {
-  /** "nearest" moves only as far as needed; "center" centres the target. */
-  block?: "nearest" | "center"
+  /** "nearest" minimal scroll, "center" centres, "start" aligns top at `insetPx`. */
+  block?: "nearest" | "center" | "start"
+  insetPx?: number
   smooth?: boolean
 }
 
@@ -709,7 +710,7 @@ export function createChatScrollController(
       syncPinnedToLatest()
       rememberScrollAnchor()
     },
-    reveal: (target, { block = "nearest", smooth } = {}) => {
+    reveal: (target, { block = "nearest", insetPx = 0, smooth } = {}) => {
       if (!element.contains(target)) return
       restoreRun += 1
       endLift()
@@ -717,7 +718,8 @@ export function createChatScrollController(
       const rect = target.getBoundingClientRect()
       // Positive moves the content up, in column-reverse as in normal flow.
       let delta = 0
-      if (block === "center")
+      if (block === "start") delta = rect.top - (box.top + insetPx)
+      else if (block === "center")
         delta = rect.top + rect.height / 2 - (box.top + box.height / 2)
       else if (rect.top < box.top) delta = rect.top - box.top
       else if (rect.bottom > box.bottom)
@@ -811,10 +813,17 @@ export const revealElement = (
     controller.reveal(target, options)
     return
   }
-  target.scrollIntoView?.({
-    block: options.block ?? "nearest",
-    behavior: options.smooth ? "smooth" : "auto",
-  })
+  const applyInset = options.block === "start" && Boolean(options.insetPx)
+  const prevMarginTop = applyInset ? target.style.scrollMarginTop : ""
+  if (applyInset) target.style.scrollMarginTop = `${options.insetPx}px`
+  try {
+    target.scrollIntoView?.({
+      block: options.block ?? "nearest",
+      behavior: options.smooth ? "smooth" : "auto",
+    })
+  } finally {
+    if (applyInset) target.style.scrollMarginTop = prevMarginTop
+  }
 }
 
 /* ------------------------------------------------------------------------ *

@@ -36,8 +36,6 @@ import {
   jobApprovalCardKey,
 } from "@/lib/chatCardState"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
-import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -178,10 +176,6 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       harnessOption(props.proposal.harness).id
     )
   )
-  // BYO harnesses are gated behind multi_harness (#1962). When off, the backend
-  // forces every job to Ditto Code, so the picker is hidden and the card never
-  // offers a harness choice — the job simply runs on the free default.
-  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
   // All configured+enabled key providers, to gate BYO harness options.
   const keys = useUserKeyStorage()
   const enabledProviders = createMemo(() => {
@@ -447,7 +441,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </span>
           </span>
         </Show>
-        <Show when={!isDocx() && multiHarness()}>
+        <Show when={!isDocx()}>
           <span>
             <T>harness:</T>{" "}
             <span class="font-mono text-foreground">
@@ -629,53 +623,51 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           <Show
             when={isDocx()}
             fallback={
-              <Show when={multiHarness()}>
-                <Show
-                  when={local() === "pending"}
-                  fallback={
-                    <span>
-                      <T>harness:</T>{" "}
-                      <span class="font-mono text-foreground">
-                        {harnessOption(effectiveHarness()).label}
-                      </span>
+              <Show
+                when={local() === "pending"}
+                fallback={
+                  <span>
+                    <T>harness:</T>{" "}
+                    <span class="font-mono text-foreground">
+                      {harnessOption(effectiveHarness()).label}
                     </span>
-                  }
-                >
-                  <label class="flex items-center gap-1">
-                    <span>
-                      <T>harness:</T>
-                    </span>
-                    <select
-                      class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
-                      aria-label={t(msg("Execution harness"))}
-                      value={harness()}
-                      onChange={(e) => {
-                        const selected = e.currentTarget.value as HarnessId
-                        setHarness(selected)
-                        rememberHarnessForJob(
-                          user()?.uid ?? "",
-                          proposalKgID() ?? "",
-                          props.proposal.jobId,
-                          selected
-                        )
-                      }}
-                    >
-                      <For each={HARNESSES}>
-                        {(h) => (
-                          <option value={h.id}>
-                            {h.label}
-                            {h.id === HARNESS_DITTO_CODE
-                              ? ` ${t(msg("(free)"))}`
-                              : ""}
-                            {!harnessAvailable(h.id)
-                              ? ` ${t(msg("— needs setup"))}`
-                              : ""}
-                          </option>
-                        )}
-                      </For>
-                    </select>
-                  </label>
-                </Show>
+                  </span>
+                }
+              >
+                <label class="flex items-center gap-1">
+                  <span>
+                    <T>harness:</T>
+                  </span>
+                  <select
+                    class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
+                    aria-label={t(msg("Execution harness"))}
+                    value={harness()}
+                    onChange={(e) => {
+                      const selected = e.currentTarget.value as HarnessId
+                      setHarness(selected)
+                      rememberHarnessForJob(
+                        user()?.uid ?? "",
+                        proposalKgID() ?? "",
+                        props.proposal.jobId,
+                        selected
+                      )
+                    }}
+                  >
+                    <For each={HARNESSES}>
+                      {(h) => (
+                        <option value={h.id}>
+                          {h.label}
+                          {h.id === HARNESS_DITTO_CODE
+                            ? ` ${t(msg("(free)"))}`
+                            : ""}
+                          {!harnessAvailable(h.id)
+                            ? ` ${t(msg("— needs setup"))}`
+                            : ""}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
               </Show>
             }
           >

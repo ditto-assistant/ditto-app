@@ -3,11 +3,12 @@ import { Dynamic } from "@solidjs/web"
 import ConversationContext, {
   ConversationMemories,
 } from "./ConversationContext"
-import { X } from "lucide-solid"
+import { Maximize2, Minimize2, X } from "lucide-solid"
 import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
   rightPaneTab,
+  rightSidebarFullscreen,
   rightSidebarDirectPreview,
   setRightPaneTab,
   setRightSidebarDirectPreview,
@@ -272,6 +273,27 @@ export default function ContextRightPane(
             <h2>
               <T>Chat details</T>
             </h2>
+            <Show when={props.headerDrawer && !directory.previewTarget()}>
+              <button
+                type="button"
+                class="context-pane__close"
+                style={{ "margin-left": "auto" }}
+                aria-label={
+                  rightSidebarFullscreen()
+                    ? t(msg("Exit full view"))
+                    : t(msg("Expand chat details"))
+                }
+                onClick={() =>
+                  setRightSidebarFullscreen(!rightSidebarFullscreen())
+                }
+              >
+                {rightSidebarFullscreen() ? (
+                  <Minimize2 size={16} />
+                ) : (
+                  <Maximize2 size={16} />
+                )}
+              </button>
+            </Show>
             <button
               type="button"
               class="context-pane__close"
@@ -319,6 +341,15 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
+        <Loading
+          fallback={
+            <p role="status">
+              <T>Loading context…</T>
+            </p>
+          }
+        >
+          <ConversationContext threadId={activeThreadId() ?? "main"} />
+        </Loading>
         {/* The computer opens in its own window; details step aside for it. */}
         <CloudComputerRow onOpen={closePane} />
         <Loading
@@ -332,20 +363,7 @@ export default function ContextRightPane(
             detailContactId={contact()?.id}
             embeddedDetails
             onNavigate={handleContactNavigate}
-            contextContent={
-              <>
-                <ChatMemorySavingToggle />
-                <Loading
-                  fallback={
-                    <p role="status">
-                      <T>Loading context…</T>
-                    </p>
-                  }
-                >
-                  <ConversationContext />
-                </Loading>
-              </>
-            }
+            contextContent={<ChatMemorySavingToggle />}
             contextFooter={<ConversationMemories />}
           />
         </Loading>

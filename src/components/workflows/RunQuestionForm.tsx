@@ -1,4 +1,12 @@
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
 import { CirclePause } from "lucide-solid"
 import type { AskForm, InputParam } from "@/api/recipes"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
@@ -53,7 +61,7 @@ export function shownLines(show: unknown): { lines: string[]; more: number } {
 export const RunQuestionForm: Component<{
   form: AskForm
   pending: boolean
-  onAnswer: (answers: Record<string, unknown>) => void
+  onAnswer: (answers: Record<string, unknown>) => void | Promise<unknown>
   // Inside something that already says the run is waiting (the run's line in
   // a chat card): just the question, with no box or heading of its own.
   embedded?: boolean
@@ -61,10 +69,14 @@ export const RunQuestionForm: Component<{
   notification?: boolean
 }> = (props) => {
   const t = useT()
+  // A run can appear in chat and in the drawer at the same time. Isolate
+  // labels and input IDs while keeping the server's field names unchanged.
+  const formId = createUniqueId()
+  const heading = `run-question-heading-${formId}`
   const questions = createMemo(() => props.form.questions.map(withFieldKind))
   const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>(
     Object.fromEntries(
-      questions().map((q) => [q.name, typedDraftFrom(q, q.default)])
+      untrack(questions).map((q) => [q.name, typedDraftFrom(q, q.default)])
     )
   )
   const draftFor = (q: InputParam): TypedDraft =>
@@ -98,19 +110,29 @@ export const RunQuestionForm: Component<{
   )
   const shown = createMemo(() => shownLines(props.form.show))
 
-  const send = () => {
-    if (blocked() || props.pending) return
+  // Two taps can arrive before Solid commits the mutation's pending state.
+  let sending = false
+  const send = async () => {
+    if (blocked() || props.pending || sending) return
     const answers: Record<string, unknown> = {}
     for (const q of questions()) {
       const v = typedAnswer(q, draftFor(q))
       if (v !== undefined) answers[q.name] = v
     }
-    props.onAnswer(answers)
+    sending = true
+    try {
+      await props.onAnswer(answers)
+    } catch {
+      // useAnswerRecipeRun reports the error and refreshes the step. Keep
+      // the same form and draft if the server is still asking.
+    } finally {
+      sending = false
+    }
   }
 
   return (
     <section
-      aria-labelledby={props.embedded ? undefined : "run-question-heading"}
+      aria-labelledby={props.embedded ? undefined : heading}
       aria-label={
         props.embedded ? t(msg("The workflow's question")) : undefined
       }
@@ -124,10 +146,7 @@ export const RunQuestionForm: Component<{
       }
     >
       <Show when={!props.embedded}>
-        <h3
-          id="run-question-heading"
-          class={cn("flex items-center gap-2", cardTitle)}
-        >
+        <h3 id={heading} class={cn("flex items-center gap-2", cardTitle)}>
           <CirclePause size={18} class="text-[var(--status-warning)]" />
           <T>Waiting for your answer</T>
         </h3>
@@ -182,11 +201,14 @@ export const RunQuestionForm: Component<{
           </Show>
         </ul>
       </Show>
-      <div class="mt-3 flex flex-col gap-3">
+      <div class="mt-3 flex flex-col gap-3 max-md:[&_.gen-ui-chip]:min-h-11!">
         <For each={questions()}>
           {(q) => (
             <GenUIField
-              input={toGenUIInput(q, { required: needed(q) })}
+              input={{
+                ...toGenUIInput(q, { required: needed(q) }),
+                id: `${formId}-${q.name}`,
+              }}
               values={draftFor(q).values}
               otherText={draftFor(q).otherText}
               error={errorFor(q)}
@@ -201,8 +223,12 @@ export const RunQuestionForm: Component<{
         when={props.notification}
         fallback={
           <ActionRow class="mt-3">
-            <PrimaryAction onClick={send} disabled={props.pending || blocked()}>
-              <T>Send answer</T>
+            <PrimaryAction
+              onClick={send}
+              disabled={props.pending || blocked()}
+              aria-busy={props.pending ? "true" : "false"}
+            >
+              {props.pending ? <T>Sending…</T> : <T>Send answer</T>}
             </PrimaryAction>
           </ActionRow>
         }

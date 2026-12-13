@@ -64,7 +64,6 @@ const mocks = vi.hoisted(() => ({
   messagesPending: false,
   messagesError: false,
   threadSending: false,
-  sendFlag: true,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
@@ -310,9 +309,10 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => () => false,
 }))
 
+// chat_connectors / chat_connectors_send are retired; the surface reads no
+// flag itself, and children keep their other flags on.
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "chat_connectors_send" ? mocks.sendFlag : true,
+  useFeature: () => () => true,
 }))
 
 // The surface opens media in the app's viewer (a modal over the thread) rather
@@ -437,7 +437,6 @@ beforeEach(() => {
     ok: new Blob(["photo"], { type: "image/jpeg" }),
   })
   mocks.connection.provider = "telegram"
-  mocks.sendFlag = true
   mocks.threadOnSendError = undefined
 })
 
@@ -2851,19 +2850,6 @@ describe("ConnectorChatSurface thread attachments", () => {
     ).not.toContain("first.png")
   })
 
-  it("keeps Slack Thread sending gated when the send flag is off", () => {
-    mocks.sendFlag = false
-    mocks.connection = { ...mocks.connection, provider: "slack" }
-    render(() => <ConnectorChatSurface session={session()} />)
-    expect(
-      (screen.getByTestId("composer-mode-thread") as HTMLButtonElement).disabled
-    ).toBe(true)
-    pasteFiles([png("flag.png")])
-    type("private question")
-    submitViaEnter()
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
-
   it("gives the files back when the platform send fails", async () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)
@@ -5185,6 +5171,29 @@ describe("ConnectorChatSurface touch gestures", () => {
       ".connector-menu-reactions button"
     ).length
     expect(firstAction).toBe(reactionCount)
+  })
+
+  // FB-132 / DITTO-3784: only the emoji scroll. A "More" inside the
+  // hidden-scrollbar list sat past its clipped edge on every phone (eight 44px
+  // quick reactions overflow the menu), so it could not be seen or tapped. The
+  // geometry itself is asserted in scripts/tests/simulator-mobile-menus-layout.ts.
+  it("keeps More outside the scrolling emoji list in the tap menu", async () => {
+    mocks.messages = [touchable]
+    render(() => <ConnectorChatSurface session={session()} />)
+    tap(rowFor("500"), 120, 140)
+    await afterDoubleTapWindow()
+
+    const menu = await screen.findByTestId("message-menu")
+    const bar = menu.querySelector(".connector-menu-reactions")!
+    const list = bar.querySelector(".connector-menu-reactions-list")
+    const more = bar.querySelector(".connector-menu-reactions-more")
+    expect(list).toBeTruthy()
+    expect(more).toBeTruthy()
+    expect(list!.contains(more)).toBe(false)
+    expect(more!.parentElement).toBe(bar)
+    const emoji = bar.querySelectorAll('button[aria-label^="React with"]')
+    expect(emoji.length).toBeGreaterThan(0)
+    for (const button of emoji) expect(list!.contains(button)).toBe(true)
   })
 
   /**

@@ -194,6 +194,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeature: (key: string) => () =>
     key === "app_custom_domains" ? mocks.appDomainsEnabled : mocks.docxEnabled,
 }))

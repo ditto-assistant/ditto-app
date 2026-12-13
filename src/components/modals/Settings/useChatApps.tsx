@@ -11,11 +11,7 @@ import {
   listConnections,
   listConnectors,
 } from "@/api/connectors"
-import {
-  FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH,
-  FLAG_DISCORD,
-  FLAG_SLACK,
-} from "@/api/features"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH, FLAG_DISCORD } from "@/api/features"
 import { connectorProjectionRevision } from "@/api/chatSocket"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
@@ -23,7 +19,6 @@ import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
@@ -62,7 +57,6 @@ export interface DisconnectOptions {
 
 export function useChatApps(
   options: {
-    openBillingOnPaidPlanRequired?: boolean
     /** Where a connect failure happened, for the error drawer and its report. */
     where?: string
   } = {}
@@ -73,7 +67,6 @@ export function useChatApps(
   const requiresPaidPlan = () =>
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
-  const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
@@ -202,8 +195,9 @@ export function useChatApps(
     return status.data?.installs?.length ?? 0
   }
 
+  // The Slack bot is always on; Discord's still rolls out behind its flag.
   const botEnabled = (kind: BotKind): boolean =>
-    kind === "slack" ? slackEnabled() : discordEnabled()
+    kind === "slack" || discordEnabled()
 
   /**
    * One entry per chat app, each merging the app's bot half and its
@@ -286,11 +280,7 @@ export function useChatApps(
     // The backend gates every connect/reconnect before resolving the provider.
     // Existing connections remain readable/disconnectable, but do not bypass that gate.
     if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
-      toast.error(t(msg("Chat connections require a paid plan")))
-      if (options.openBillingOnPaidPlanRequired) {
-        setSettingsSurfaceTab("usage")
-        requestSettings()
-      }
+      toast.error(t(msg("This connection is unavailable for this account.")))
       return { kind: "error" }
     }
     track("connectors", { action: "connect_started", provider })

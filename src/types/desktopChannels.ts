@@ -245,8 +245,27 @@ export interface DesktopChannelBridge {
     token: string,
     apiBase: string
   ) => Promise<{ connected: boolean; leaseID: string }>
-  channelRelayUnlink?: () => Promise<{ connected: boolean; leaseID: string }>
-  channelRelayStatus?: () => Promise<{ connected: boolean; leaseID: string }>
+  /** With a uid, closes only that account's relay (machine-level connectors). */
+  channelRelayUnlink?: (
+    uid?: string
+  ) => Promise<{ connected: boolean; leaseID: string }>
+  channelRelayStatus?: (
+    uid?: string
+  ) => Promise<{ connected: boolean; leaseID: string }>
+  /** desktop_machine_chat_connectors: report the resolved flag to the shell. */
+  connectorGrantsSetEnabled?: (
+    enabled: boolean
+  ) => Promise<{ enabled: boolean }>
+  /** Which machine-level connectors each signed-in Ditto account may use. */
+  connectorGrantsList?: (uids: string[]) => Promise<MachineConnectorGrantsList>
+  connectorGrant?: (
+    service: MachineConnectorService,
+    uid: string
+  ) => Promise<{ service: MachineConnectorService; granted: boolean }>
+  connectorRevoke?: (
+    service: MachineConnectorService,
+    uid: string
+  ) => Promise<{ service: MachineConnectorService; granted: boolean }>
   onChannelEvent: (listener: (event: ChannelEvent) => void) => () => void
 }
 
@@ -331,4 +350,12 @@ export interface DesktopSyncBridge {
     key: string,
     detail?: { reason?: string; code?: string; status?: number }
   ): Promise<void>
+}
+
+/** Chat connectors whose sessions belong to the computer in machine mode. */
+export type MachineConnectorService = "discord" | "googlemessages" | "telegram"
+
+export interface MachineConnectorGrantsList {
+  enabled: boolean
+  grants: Record<string, MachineConnectorService[]>
 }

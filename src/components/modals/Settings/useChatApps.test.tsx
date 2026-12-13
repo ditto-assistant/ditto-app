@@ -85,6 +85,7 @@ vi.mock("@/hooks/useSlack", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@capacitor/inappbrowser", () => ({
@@ -176,9 +177,9 @@ describe("useChatApps error handling", () => {
     expect(chatApps!.billingError()).toBe(false)
   })
   it("waits for eligible billing instead of treating an unresolved plan as free", async () => {
-    const paid = resourcesFixture({
+    const free = resourcesFixture({
       billingModel: "flexible_credits",
-      planKey: "payg",
+      planKey: "free",
       features: {
         review: true,
         customDomains: false,
@@ -186,7 +187,7 @@ describe("useChatApps error handling", () => {
         paidChatConnections: true,
       },
     })
-    mocks.refetchBilling.mockResolvedValue({ data: paid })
+    mocks.refetchBilling.mockResolvedValue({ data: free })
     mocks.connectProvider.mockResolvedValue({
       ok: { connection: { id: "test" } },
     })
@@ -202,38 +203,28 @@ describe("useChatApps error handling", () => {
     expect(mocks.connectProvider).toHaveBeenCalledOnce()
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
-  it.each([false, true])(
-    "keeps paid-plan recovery in the caller's flow, Settings=%s",
-    async (inSettings) => {
-      mocks.billing = resourcesFixture({
-        billingModel: "flexible_credits",
-        planKey: "free",
-        features: {
-          review: false,
-          customDomains: false,
-          remoteControl: false,
-          paidChatConnections: false,
-        },
-      })
-      let chatApps: ReturnType<typeof useChatApps> | undefined
-      const Probe = () => {
-        chatApps = useChatApps({ openBillingOnPaidPlanRequired: inSettings })
-        return <p>ready</p>
-      }
-      render(() => <Probe />)
-      flush()
-      await chatApps!.handleConnect("telegram", {})
-      expect(mocks.connectProvider).not.toHaveBeenCalled()
-      expect(chatApps!.requiresPaidPlan()).toBe(true)
-      expect(mocks.requestSettings).toHaveBeenCalledTimes(inSettings ? 1 : 0)
-      if (inSettings) {
-        expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
-        expect(
-          mocks.setSettingsSurfaceTab.mock.invocationCallOrder[0]
-        ).toBeLessThan(mocks.requestSettings.mock.invocationCallOrder[0]!)
-      }
-    }
-  )
+  it("respects denied access without sending the user to checkout", async () => {
+    mocks.billing = resourcesFixture({
+      billingModel: "flexible_credits",
+      features: {
+        review: false,
+        customDomains: false,
+        remoteControl: false,
+        paidChatConnections: false,
+      },
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    await chatApps!.handleConnect("telegram", {})
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    expect(chatApps!.requiresPaidPlan()).toBe(true)
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+  })
 
   it("reports failed list loads as a retryable error without throwing", async () => {
     let boundaryError: unknown = null
@@ -275,12 +266,20 @@ describe("useChatApps error handling", () => {
     expect(mocks.listConnections).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps apps renderable (empty) after a failed load", async () => {
+  it("keeps apps renderable after a failed load", async () => {
     let chatApps: ReturnType<typeof useChatApps> | undefined
 
     const Probe = () => {
       chatApps = useChatApps()
-      return <p>apps: {chatApps.apps().length}</p>
+      return (
+        <p>
+          apps:{" "}
+          {chatApps
+            .apps()
+            .map((app) => app.id)
+            .join(",")}
+        </p>
+      )
     }
 
     render(() => (
@@ -291,7 +290,9 @@ describe("useChatApps error handling", () => {
     flush()
 
     await waitFor(() => expect(chatApps?.loading()).toBe(false))
-    expect(screen.getByText("apps: 0")).toBeTruthy()
+    // Only the Slack bot, which leads the list without a catalog entry now
+    // that its rollout flag is retired; Discord's bot is still flagged off.
+    expect(screen.getByText("apps: slack")).toBeTruthy()
   })
 })
 
@@ -329,14 +330,20 @@ describe("useChatApps diagnostics refresh", () => {
       })
 
     let chatApps: ReturnType<typeof useChatApps> | undefined
+    const telegram = (
+      apps: ReturnType<ReturnType<typeof useChatApps>["apps"]>
+    ) => apps.find((app) => app.id === "telegram")
     const Probe = () => {
       chatApps = useChatApps()
       return (
         <>
           <p>
-            status: {chatApps.apps()[0]?.connection?.status ?? "not connected"}
+            status:{" "}
+            {telegram(chatApps.apps())?.connection?.status ?? "not connected"}
           </p>
-          <p>messages: {chatApps.apps()[0]?.connection?.messageCount ?? 0}</p>
+          <p>
+            messages: {telegram(chatApps.apps())?.connection?.messageCount ?? 0}
+          </p>
           <p>error: {chatApps.error()?.message ?? "none"}</p>
         </>
       )

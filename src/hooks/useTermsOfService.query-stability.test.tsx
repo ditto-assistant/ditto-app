@@ -24,7 +24,7 @@ vi.mock("@/hooks/useFriends", () => ({
   friendRequestsQueryKey: ["friend-requests"],
 }))
 
-// The gate also reads chat_onboarding; this suite counts only the terms and
+// The gate also reads conversational_onboarding; this suite counts only the terms and
 // status fetches, so flags come from the test double (all off).
 vi.mock(
   "@/hooks/useFeatures",

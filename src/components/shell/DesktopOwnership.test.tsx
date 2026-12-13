@@ -94,10 +94,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/components/shell/RemoteSessions", () => ({
   default: () => null,
 }))
-vi.mock("@/components/shell/ChatsSidebarMenu", () => ({
-  ChatsSidebarMenu: () => null,
-  default: () => null,
-}))
 
 vi.mock("@/components/QuickSearch", () => ({
   default: () => <div data-testid="quick-search">Quick search palette</div>,
@@ -570,10 +566,6 @@ vi.mock("./WorkspaceStrip", () => ({
 
 vi.mock("./ActivityIsland", () => ({
   default: () => <div aria-hidden="true" />,
-}))
-
-vi.mock("./ThreadList", () => ({
-  default: () => <section aria-label="Chats">Chat directory</section>,
 }))
 
 describe("V2 desktop content ownership", () => {
