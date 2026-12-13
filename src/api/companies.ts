@@ -101,14 +101,15 @@ export const CompanyMCPConnectionRequestsListSchema = z.object({
 })
 
 export const SubscriberSeriesPointSchema = z.object({
-  date: z.string().default(""),
-  new: z.number().default(0),
-  cumulative: z.number().default(0),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  new: z.number().int().nonnegative(),
+  agents: z.number().int().nonnegative().optional(),
+  cumulative: z.number().int().nonnegative(),
 })
 export const CompanySubscriberMetricsSchema = z.object({
-  kgID: z.string().default(""),
-  currentSubscribers: z.number().default(0),
-  series: z.array(SubscriberSeriesPointSchema).default([]),
+  kgID: z.string(),
+  currentSubscribers: z.number().int().nonnegative(),
+  series: z.array(SubscriberSeriesPointSchema),
 })
 export type CompanySubscriberMetrics = z.infer<
   typeof CompanySubscriberMetricsSchema
