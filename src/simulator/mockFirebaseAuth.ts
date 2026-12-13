@@ -164,6 +164,11 @@ export const TwitterAuthProvider = class {
     return this
   }
 }
+export const PhoneAuthProvider = class {
+  static credential() {
+    return {}
+  }
+}
 export class OAuthCredential {}
 export const RecaptchaVerifier = class {}
 export const linkWithPopup = async () => ({ user: fakeUser })
