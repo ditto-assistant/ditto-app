@@ -79,6 +79,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openMainChat: vi.fn(),
+  openSettings: vi.fn(),
   openNewChat: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
@@ -225,6 +226,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openThread: mocks.openThread,
     openMainAgent: mocks.openMainAgent,
     openMainChat: mocks.openMainChat,
+    openSettings: mocks.openSettings,
     openNewChat: mocks.openNewChat,
   }),
 }))
@@ -864,10 +866,9 @@ describe("BotSidebar", () => {
     const agents = screen.getByRole("list", { name: "Agents" })
     expect(agents.textContent).toContain("Ops agent")
     expect(agents.textContent).toContain("Keeps the lights on")
-    // Ditto Code and coding clients are in the launcher; messaging apps
-    // have their own Chat apps list, never among the agents.
+    // Code, clients and messaging apps stay out of Agents.
     for (const name of ["Ditto Code", "Claude Code", "Codex"])
-      expect(document.body.textContent).not.toContain(name)
+      expect(agents.textContent).not.toContain(name)
     expect(agents.textContent).not.toContain("Telegram")
     expect(agents.textContent).not.toContain("Main Ditto")
   })
@@ -884,21 +885,26 @@ describe("BotSidebar", () => {
       ],
     }
     render(() => <BotSidebar />)
-    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const apps = screen.getByRole("list", { name: "Apps" })
     // Always renders compact icon-only tile view (labels hidden).
     expect(apps).toHaveAttribute("data-labels", "hidden")
     const tileKeys = [...apps.querySelectorAll(".bot-app-tile")].map((el) =>
       el.getAttribute("data-app-key")
     )
-    // Only messaging apps with synced chats.
-    expect(tileKeys).toEqual(["provider:telegram", "provider:slack"])
+    // Synced messaging providers and saved coding clients.
+    expect(tileKeys).toEqual([
+      "provider:telegram",
+      "provider:slack",
+      "agent:claude",
+      "agent:codex",
+    ])
     expect(screen.getByRole("img", { name: "3 unread messages" })).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: /Telegram/ }))
     flush()
     expect(
       screen.getByRole("region", { name: "Telegram" }).className
     ).toContain("bot-threads")
-    expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
+    expect(screen.queryByRole("list", { name: "Apps" })).toBeNull()
   })
 
   // ditto-app#3743: below the agents, an account with dozens of agents had
@@ -906,7 +912,7 @@ describe("BotSidebar", () => {
   it("lists chat apps under Ditto, before the agents", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     render(() => <BotSidebar />)
-    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const apps = screen.getByRole("list", { name: "Apps" })
     const agents = screen.getByRole("list", { name: "Agents" })
     const ditto = screen.getByRole("button", { name: "Ditto" })
     expect(
@@ -929,7 +935,7 @@ describe("BotSidebar", () => {
     mocks.sessions = [thread("tg-chat", { metadata: { provider: "Telegram" } })]
     mocks.activeThreadId = "tg-chat"
     render(() => <BotSidebar />)
-    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const apps = screen.getByRole("list", { name: "Apps" })
     const telegram = screen.getByRole("button", { name: /Telegram/ })
     const slack = screen.getByRole("button", { name: /Slack/ })
     expect(telegram).toHaveAttribute("aria-current", "page")
@@ -987,10 +993,25 @@ describe("BotSidebar", () => {
     expect(scrolled).toEqual([0])
   })
 
-  it("shows no Chat apps list before any app has synced chats", () => {
+  it("opens Connect apps from the Apps editor and closes the drawer", async () => {
+    const onNavigate = vi.fn()
+    render(() => <BotSidebar mobile onNavigate={onNavigate} />)
+    await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
+    flush()
+    const connect = screen.getByRole("button", { name: "Connect apps" })
+    await fireEvent.pointerDown(connect, { pointerType: "touch" })
+    flush()
+    expect(connect).toBeVisible()
+    await fireEvent.pointerUp(connect, { pointerType: "touch" })
+    await fireEvent.click(connect)
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+  it("keeps saved client conversations accessible without connected providers", () => {
     render(() => <BotSidebar />)
-    expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
-    expect(document.body.textContent).not.toContain("Chat apps")
+    expect(screen.getByRole("list", { name: "Apps" })).toHaveTextContent(
+      "Claude Code"
+    )
   })
 
   it("lists backend-promoted first-party AI apps alongside Telegram and Slack and drills into their threads", () => {

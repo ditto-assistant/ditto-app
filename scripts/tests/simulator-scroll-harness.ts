@@ -236,7 +236,7 @@ async function verifyHeaderSearchPreservesReading(
       })
       await (
         isStudio
-          ? appMenu.locator(".studio-nav-search")
+          ? appMenu.locator(".mobile-home__search")
           : appMenu.getByRole("button", {
               name: "Search everything",
               exact: true,
@@ -805,10 +805,9 @@ async function navigateChatSurfaceRoundTrip(
     await menu.waitFor({ state: "detached" })
     return
   }
-  const exitSettings = page.getByRole("button", {
-    name: "Exit settings",
-    exact: true,
-  })
+  const exitSettings = page.locator(
+    '[data-testid="configuration-exit"]:visible'
+  )
   if (direction === "return" && (await exitSettings.isVisible())) {
     await exitSettings.click()
     return
@@ -829,7 +828,7 @@ async function navigateChatSurfaceRoundTrip(
 async function openDesktopLauncherItem(page: Page, item: string) {
   const trigger = page
     .locator(".studio-panel-head, .shell-sidebar-controls")
-    .getByRole("button", { name: /^Apps, code and tools/ })
+    .getByRole("button", { name: /^Tools/ })
     .filter({ visible: true })
     .first()
   await trigger.waitFor({ state: "visible", timeout: 15_000 })
@@ -863,7 +862,7 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
 
 /**
  * There is no rail (DITTO-1753). Library, Friends and Temporary chat are
- * launcher items; Settings is the footer gear, and holds what used to be
+ * launcher items; Settings is in the account menu, and holds what used to be
  * Customize (DITTO-2472); Chats is the pane's "Back to agents". `scope` is
  * the desktop sidebar or the narrow app menu.
  */
@@ -873,7 +872,8 @@ async function clickStudioDestination(
   label: string
 ) {
   if (label === "Settings") {
-    await scope.getByRole("button", { name: "Settings", exact: true }).click()
+    await scope.getByRole("button", { name: /^Account menu for/ }).click()
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
     return
   }
   if (label === "Chats") {
@@ -895,7 +895,7 @@ async function clickStudioDestination(
   }
   const launch = async (item: string) => {
     await scope
-      .getByRole("button", { name: /^Apps, code and tools/ })
+      .getByRole("button", { name: /^Tools/ })
       .filter({ visible: true })
       .first()
       .click()
@@ -2060,8 +2060,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     return page.getByRole("dialog", { name: "App menu", exact: true })
   }
   const openPrimary = async (label: string) => {
-    // Every configuration page is in Settings (DITTO-2472), and while Settings
-    // is open its footer button reads "Exit settings". Already there is done.
+    // Every configuration page lives in Settings (DITTO-2472).
     if (
       label === "Settings" &&
       (await page
@@ -2074,10 +2073,9 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       return
     const studioShell = (await page.locator(".studio-shell").count()) > 0
     if (desktop) {
-      const exitSettings = page.getByRole("button", {
-        name: "Exit settings",
-        exact: true,
-      })
+      const exitSettings = page.locator(
+        '[data-testid="configuration-exit"]:visible'
+      )
       if (label !== "Settings" && (await exitSettings.isVisible()))
         await exitSettings.click()
       await clickStudioDestination(
@@ -3296,9 +3294,7 @@ async function main() {
           try {
             for (const destination of ["Settings", "Library"] as const) {
               if (destination === "Settings") {
-                await sidebar
-                  .getByRole("button", { name: "Settings", exact: true })
-                  .click()
+                await clickStudioDestination(page, sidebar, "Settings")
                 await page
                   .locator(
                     '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
@@ -3934,7 +3930,8 @@ async function main() {
               return !!panel && panel.scrollTop > 0
             })
             const account = sidebar.locator(".studio-account")
-            await sidebar.locator(".studio-footer-settings").focus()
+            await account.focus()
+            await page.keyboard.press("Shift+Tab")
             await page.keyboard.press("Tab")
             const shortViewport = await account.evaluate((element) => {
               const panel = element.closest(".studio-sidebar")!
@@ -4150,7 +4147,7 @@ async function main() {
             // The panel-header launcher replaced the organize menu.
             await sidebar
               .locator(".studio-panel-head")
-              .getByRole("button", { name: /^Apps, code and tools/ })
+              .getByRole("button", { name: /^Tools/ })
               .click()
             await page
               .getByRole("menuitem", { name: "Library", exact: true })
@@ -4194,7 +4191,7 @@ async function main() {
           if (!main) throw new Error("#main-content is missing")
           const trigger = sidebar
             .locator(".studio-panel-head")
-            .getByRole("button", { name: /^Apps, code and tools/ })
+            .getByRole("button", { name: /^Tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
           const items = ["Library", "Archive"]
@@ -6408,11 +6405,9 @@ async function main() {
 
           if (viewport.id === "desktop") {
             const sidebar = page.locator(".studio-sidebar")
-            await sidebar
-              .getByRole("button", { name: "Settings", exact: true })
-              .click()
-            await sidebar
-              .getByRole("button", { name: "Exit settings", exact: true })
+            await clickStudioDestination(page, sidebar, "Settings")
+            await page
+              .locator('[data-testid="configuration-exit"]:visible')
               .click()
           } else {
             await openMobileAppMenu(page)
@@ -6420,9 +6415,7 @@ async function main() {
               name: "App menu",
               exact: true,
             })
-            await menu
-              .getByRole("button", { name: "Settings", exact: true })
-              .click()
+            await clickStudioDestination(page, menu, "Settings")
             await menu.waitFor({ state: "detached" })
             await selectMobileSettingsSection(page, "Appearance")
             await openMobileAppMenu(page)
@@ -6469,9 +6462,7 @@ async function main() {
             name: "App menu",
             exact: true,
           })
-          await menu
-            .getByRole("button", { name: "Settings", exact: true })
-            .click()
+          await clickStudioDestination(page, menu, "Settings")
           await menu.waitFor({ state: "detached" })
           await selectMobileSettingsSection(page, "Appearance")
           const appearance = page.locator(
@@ -8001,7 +7992,7 @@ async function main() {
             await appMenu.waitFor({ state: "visible", timeout: 15_000 })
             const search =
               (await page.locator(".studio-shell").count()) > 0
-                ? appMenu.locator(".studio-nav-search")
+                ? appMenu.locator(".mobile-home__search")
                 : appMenu.getByRole("button", {
                     name: "Search everything",
                     exact: true,

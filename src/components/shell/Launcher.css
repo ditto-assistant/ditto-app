@@ -1,28 +1,3 @@
-/* The launcher (Launcher, DITTO-1753): apps, code and tools that are not
-   agents, as a grid of cells under three quiet headings. */
-.launcher__trigger {
-  position: relative;
-}
-
-.launcher__trigger-badge {
-  position: absolute;
-  top: 1px;
-  right: -1px;
-  display: grid;
-  place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--app-action);
-  /* The action token's own text colour: legible in light and dark. */
-  color: var(--app-action-ink);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  pointer-events: none;
-}
-
 .launcher.floating-menu {
   width: min(360px, calc(100vw - 24px));
   max-height: min(
@@ -96,21 +71,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.launcher__badge {
-  position: absolute;
-  top: 6px;
-  right: calc(50% - 26px);
-  display: grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--app-action);
-  /* The action token's own text colour: legible in light and dark. */
-  color: var(--app-action-ink);
-  font-size: 10px;
-  font-weight: 600;
 }

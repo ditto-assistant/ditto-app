@@ -19,9 +19,10 @@ import { triggerGestureHaptic } from "@/lib/haptics"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
   setSidebarDrill,
   sidebarAppDisplayName,
-  sidebarAppMeta,
+  sidebarAppLogoKey,
   useActiveAIAppId,
   useActiveAppProvider,
 } from "./agentPane"
@@ -99,6 +100,7 @@ export default function ChatAppsSection(props: {
     }[]
   >
   aiApps?: Accessor<readonly ChatAgent[]>
+  onConnect?: () => void
   mobile?: boolean
   onNavigate?: () => void
 }) {
@@ -171,12 +173,9 @@ export default function ChatAppsSection(props: {
   }
 
   const aiAppName = (agent: ChatAgent): string =>
-    sidebarAppDisplayName(agent) || t(msg("App"))
-
-  const aiAppLogoKey = (agent: ChatAgent): string => {
-    const meta = sidebarAppMeta(agent)
-    return meta?.logoKey || meta?.slug || ""
-  }
+    isOtherAppsContainer(agent)
+      ? t(msg("Other apps"))
+      : sidebarAppDisplayName(agent) || t(msg("Coding client"))
 
   const allEntries = createMemo<SidebarAppEntry[]>(() => {
     const raw: SidebarAppEntry[] = [
@@ -194,7 +193,7 @@ export default function ChatAppsSection(props: {
         key: aiAppKey(agent.id),
         kind: "ai" as const,
         label: aiAppName(agent),
-        provider: aiAppLogoKey(agent),
+        provider: sidebarAppLogoKey(agent),
         mcpClient: true as const,
         unread: agent.unreadMessages ?? 0,
         active: isAIAppActive(agent),
@@ -553,7 +552,7 @@ export default function ChatAppsSection(props: {
           target instanceof Element &&
           (target.closest(".bot-app-item") ||
             target.closest(".bot-apps-head__actions") ||
-            target.closest(".bot-apps-hidden"))
+            target.closest(".bot-apps-hidden, .bot-apps-hidden__show-all"))
         ) {
           return
         }
@@ -948,6 +947,19 @@ export default function ChatAppsSection(props: {
           }}
         </Show>
 
+        <Show when={editing() && props.onConnect}>
+          <button
+            type="button"
+            class="bot-apps-hidden__show-all"
+            onClick={() => {
+              exitEditing()
+              props.onConnect?.()
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            <T>Connect apps</T>
+          </button>
+        </Show>
         <Show when={editing() && hiddenEntries().length > 0}>
           <div class="bot-apps-hidden" data-testid="apps-hidden-area">
             <div class="bot-apps-hidden__head">

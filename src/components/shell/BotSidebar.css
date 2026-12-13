@@ -1269,8 +1269,8 @@
 .bot-threads__back {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: 32px;
+  gap: 6px;
+  min-height: 44px;
   padding: 0 10px 0 6px;
   border-radius: 999px;
   color: var(--app-muted);

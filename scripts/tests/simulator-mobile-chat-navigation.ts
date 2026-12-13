@@ -298,14 +298,14 @@ async function runStudioMobileChatNavigation(page: Page) {
       "Studio mobile drawer rendered no agents"
     )
     const launcher = menu.getByRole("button", {
-      name: /^Apps, code and tools/,
+      name: /^Tools/,
     })
     assert(
       (await launcher.count()) === 1,
       "Studio mobile drawer must expose exactly one launcher"
     )
     await launcher.click()
-    for (const name of ["Ditto Code", "Library"])
+    for (const name of ["Memory", "Library"])
       await page.getByRole("menuitem", { name, exact: true }).waitFor()
     assert(
       (await page
