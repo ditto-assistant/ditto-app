@@ -133,6 +133,9 @@ const VideoStudioSetupPanel = lazy(
 const DesktopBrowserCompanion = lazy(
   () => import("@/components/desktop/DesktopBrowserCompanion")
 )
+const BrowserSettingsSection = lazy(
+  () => import("@/components/modals/Settings/BrowserSettingsSection")
+)
 const DesktopSessionStart = lazy(
   () => import("@/components/desktop/DesktopSessionStart")
 )
@@ -1375,6 +1378,34 @@ const LocalComputerTabContent: Component = () => {
                           </div>
                         </div>
                       </Show>
+                      <BrowserSettingsSection
+                        browserControlEnabled={Boolean(
+                          localBrowserStatus()?.browserControlEnabled
+                        )}
+                        browserControlBusy={isLocalBrowserBusy()}
+                        onToggleBrowserControl={(enabled) => {
+                          const lb = desktop()?.localBrowser
+                          if (!lb?.setEnabled) return
+                          setLocalBrowserBusy(true)
+                          void lb
+                            .setEnabled(enabled)
+                            .then((res) => {
+                              if (res.ok && res.value) {
+                                setLocalBrowserStatus(res.value)
+                              } else if (!res.ok) {
+                                toast.error(
+                                  res.error ||
+                                    t(
+                                      msg(
+                                        "Could not update browser control state."
+                                      )
+                                    )
+                                )
+                              }
+                            })
+                            .finally(() => setLocalBrowserBusy(false))
+                        }}
+                      />
                       <DesktopBrowserCompanion />
                       <DesktopBrowserImport embedded />
                     </Show>

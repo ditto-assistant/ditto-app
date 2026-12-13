@@ -8,6 +8,7 @@ const EVENT_CHANNEL = "desktop:local-browser-event"
 const IMPORT_PROGRESS_CHANNEL = "desktop:local-browser-import-progress"
 const COMPANION_EVENT_CHANNEL = "desktop:local-browser-companion-event"
 const DOCK_EVENT_CHANNEL = "desktop:local-browser-dock-event"
+const SETTINGS_EVENT_CHANNEL = "desktop:local-browser-settings-event"
 
 const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
@@ -77,6 +78,17 @@ export const localBrowserPreload = Object.freeze({
     invoke("companion-hand-back", note ?? ""),
   listSiteSkills: () => invoke("site-skills-list"),
   listBrowsingIssues: () => invoke("browsing-issues"),
+  getSettings: () => invoke("settings-get"),
+  updateSettings: (patch: Record<string, unknown>) =>
+    invoke("settings-update", patch),
+  upsertSitePermission: (rule: Record<string, unknown>) =>
+    invoke("settings-upsert-site", rule),
+  removeSitePermission: (pattern: string) =>
+    invoke("settings-remove-site", pattern),
+  clearBrowsingHistory: () => invoke("settings-clear-history"),
+  clearDownloadHistory: () => invoke("settings-clear-downloads"),
+  clearBrowsingData: () => invoke("settings-clear-browsing-data"),
+  pickDownloadDirectory: () => invoke("settings-pick-download-dir"),
   onStatus(callback: (status: unknown) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       callback(value)
@@ -104,5 +116,12 @@ export const localBrowserPreload = Object.freeze({
     }
     ipcRenderer.on(DOCK_EVENT_CHANNEL, listener)
     return () => ipcRenderer.removeListener(DOCK_EVENT_CHANNEL, listener)
+  },
+  onSettings(callback: (settings: unknown) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      callback(value)
+    }
+    ipcRenderer.on(SETTINGS_EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(SETTINGS_EVENT_CHANNEL, listener)
   },
 })

@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   screen,
   session,
@@ -29,6 +30,8 @@ export const LOCAL_BROWSER_COMPANION_EVENT_CHANNEL =
   "desktop:local-browser-companion-event"
 export const LOCAL_BROWSER_DOCK_EVENT_CHANNEL =
   "desktop:local-browser-dock-event"
+export const LOCAL_BROWSER_SETTINGS_EVENT_CHANNEL =
+  "desktop:local-browser-settings-event"
 export const FULL_DISK_ACCESS_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
@@ -201,10 +204,25 @@ interface RegisterLocalBrowserOptions {
   logError: (message: string, error?: unknown) => void
 }
 
+export interface BrowserSettingsStoreLike {
+  getSettings(): Record<string, unknown>
+  updateSettings(patch: Record<string, unknown>): Record<string, unknown>
+  upsertSitePermission(rule: Record<string, unknown>): Record<string, unknown>
+  removeSitePermission(pattern: string): Record<string, unknown>
+  resolveSitePermissions(urlOrOrigin: string): Record<string, unknown>
+  checkPermission(urlOrOrigin: string, capability: string): string
+  getAutonomousSocialOrigins(): string[]
+  clearDownloadHistory(): Record<string, unknown>
+  clearBrowsingHistory(): Record<string, unknown>
+  onChange(listener: (next: Record<string, unknown>) => void): () => void
+}
+
 export interface LocalBrowserHandle {
   chatHost(): ChatHost | undefined
   getRuntime(): BrowserRuntime
   getDriver(): LocalBrowserDriverLike
+  getSettings(): Record<string, unknown>
+  getAutonomousSocialOrigins(): string[]
   stopAutomation(reason?: string): Promise<void>
   syncCompanionControlState(state: "agent" | "human" | "paused"): void
   syncCompanionRelayStatus(status: {
@@ -233,6 +251,7 @@ export function registerLocalBrowser(
   let importer: BrowserProfileImporterLike | undefined
   let companion: BrowserCompanionBridgeLike | undefined
   let dock: DockControllerLike | undefined
+  let settingsStore: BrowserSettingsStoreLike | undefined
   let spaceSubscriptionId: number | null = null
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
@@ -334,6 +353,14 @@ export function registerLocalBrowser(
     }
   }
 
+  const emitSettings = (settings: unknown) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
+        win.webContents.send(LOCAL_BROWSER_SETTINGS_EVENT_CHANNEL, settings)
+      }
+    }
+  }
+
   const unsubscribeSpaceChanges = () => {
     if (
       spaceSubscriptionId !== null &&
@@ -370,10 +397,49 @@ export function registerLocalBrowser(
       ? join(app.getAppPath(), `desktop/runtime/src/${name}`)
       : resolve(options.desktopMainDir, `../../desktop/runtime/src/${name}`)
 
-  const selectedEngine = resolveLocalBrowserEngine(options.browserEngine)
+  const ensureSettingsStore = (): BrowserSettingsStoreLike => {
+    if (!settingsStore) {
+      const { BrowserSettingsStore } = options.nativeRequire(
+        runtimeModulePath("browser-settings-store.cjs")
+      ) as {
+        BrowserSettingsStore: new (
+          opts: Record<string, unknown>
+        ) => BrowserSettingsStoreLike
+      }
+      settingsStore = new BrowserSettingsStore({
+        dataDir: app.getPath("userData"),
+      })
+      settingsStore.onChange((next) => {
+        emitSettings(next)
+        const rtWithDevCdp = runtime as
+          | (BrowserRuntime & {
+              setDeveloperFullCdp?: (enabled: boolean) => void
+            })
+          | undefined
+        if (typeof rtWithDevCdp?.setDeveloperFullCdp === "function") {
+          rtWithDevCdp.setDeveloperFullCdp(Boolean(next.developerFullCdp))
+        }
+      })
+    }
+    return settingsStore
+  }
+
+  const resolveActiveEngine = (): LocalBrowserEngineKind => {
+    if (options.browserEngine || process.env.DITTO_BROWSER_ENGINE) {
+      return resolveLocalBrowserEngine(options.browserEngine)
+    }
+    const persisted = ensureSettingsStore().getSettings().engine
+    if (persisted === "ditto-electron" || persisted === "system-chrome") {
+      return persisted
+    }
+    return "system-chrome"
+  }
 
   const ensureInstances = () => {
+    const store = ensureSettingsStore()
+    const selectedEngine = resolveActiveEngine()
     if (!runtime) {
+      const currentSettings = store.getSettings()
       const commonOpts = {
         userDataDir: app.getPath("userData"),
         onChange: (next: unknown) => {
@@ -393,6 +459,7 @@ export function registerLocalBrowser(
         }
         runtime = new ElectronBrowserRuntime({
           ...commonOpts,
+          developerFullCdp: Boolean(currentSettings.developerFullCdp),
           electronModules: { app, BrowserWindow, session },
         })
       } else {
@@ -417,6 +484,7 @@ export function registerLocalBrowser(
       driver = new LocalBrowserDriver({
         runtime,
         localPolicy: options.getLocalPolicy(),
+        browserSettings: store,
         onActivity: (activity: {
           driving?: boolean
           activeTabIndices?: number[]
@@ -1408,6 +1476,85 @@ export function registerLocalBrowser(
               value: drvWithIssues.getBrowsingIssues?.() ?? [],
             }
           }
+          case "settings-get": {
+            return {
+              ok: true,
+              value: ensureSettingsStore().getSettings(),
+            }
+          }
+          case "settings-update": {
+            const patch =
+              args[0] && typeof args[0] === "object"
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            return {
+              ok: true,
+              value: ensureSettingsStore().updateSettings(patch),
+            }
+          }
+          case "settings-upsert-site": {
+            const rule =
+              args[0] && typeof args[0] === "object"
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            return {
+              ok: true,
+              value: ensureSettingsStore().upsertSitePermission(rule),
+            }
+          }
+          case "settings-remove-site": {
+            const pattern = typeof args[0] === "string" ? args[0] : ""
+            return {
+              ok: true,
+              value: ensureSettingsStore().removeSitePermission(pattern),
+            }
+          }
+          case "settings-clear-history": {
+            return {
+              ok: true,
+              value: ensureSettingsStore().clearBrowsingHistory(),
+            }
+          }
+          case "settings-clear-downloads": {
+            return {
+              ok: true,
+              value: ensureSettingsStore().clearDownloadHistory(),
+            }
+          }
+          case "settings-clear-browsing-data": {
+            const store = ensureSettingsStore()
+            store.clearBrowsingHistory()
+            store.clearDownloadHistory()
+            await rt.wipeProfile()
+            return {
+              ok: true,
+              value: store.getSettings(),
+            }
+          }
+          case "settings-pick-download-dir": {
+            const parentWin = BrowserWindow.fromWebContents(event.sender)
+            const picked = parentWin
+              ? await dialog.showOpenDialog(parentWin, {
+                  title: "Choose download location",
+                  properties: ["openDirectory", "createDirectory"],
+                })
+              : await dialog.showOpenDialog({
+                  title: "Choose download location",
+                  properties: ["openDirectory", "createDirectory"],
+                })
+            if (picked.canceled || !picked.filePaths?.[0]) {
+              return {
+                ok: true,
+                value: ensureSettingsStore().getSettings(),
+              }
+            }
+            return {
+              ok: true,
+              value: ensureSettingsStore().updateSettings({
+                downloadLocation: picked.filePaths[0],
+              }),
+            }
+          }
           default:
             return { ok: false, code: "invalid-operation" }
         }
@@ -1540,6 +1687,9 @@ export function registerLocalBrowser(
     },
     getRuntime: () => ensureInstances().runtime,
     getDriver: () => ensureInstances().driver,
+    getSettings: () => ensureSettingsStore().getSettings(),
+    getAutonomousSocialOrigins: () =>
+      ensureSettingsStore().getAutonomousSocialOrigins(),
     stopAutomation: async (reason = "stopped") => {
       if (driver) {
         await driver.stopAutomation(reason)

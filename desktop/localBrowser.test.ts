@@ -200,6 +200,28 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
           },
         }
       }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: "system-chrome",
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => ({
+              engine: "system-chrome",
+              ...patch,
+            })
+            upsertSitePermission = () => ({})
+            removeSitePermission = () => ({})
+            resolveSitePermissions = () => ({})
+            checkPermission = () => "allow"
+            getAutonomousSocialOrigins = () => []
+            clearDownloadHistory = () => ({})
+            clearBrowsingHistory = () => ({})
+            onChange = () => () => {}
+          },
+        }
+      }
       if (id.endsWith("browser-dock-controller.cjs")) {
         return {
           DockController: class {
@@ -390,6 +412,28 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
           },
         }
       }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: "system-chrome",
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => ({
+              engine: "system-chrome",
+              ...patch,
+            })
+            upsertSitePermission = () => ({})
+            removeSitePermission = () => ({})
+            resolveSitePermissions = () => ({})
+            checkPermission = () => "allow"
+            getAutonomousSocialOrigins = () => []
+            clearDownloadHistory = () => ({})
+            clearBrowsingHistory = () => ({})
+            onChange = () => () => {}
+          },
+        }
+      }
       if (id.endsWith("browser-dock-controller.cjs")) {
         return {
           DockController: class {
@@ -504,6 +548,28 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
             updateRuntimeStatus = vi.fn()
             updateLocalPolicyState = vi.fn()
             close = vi.fn(async () => {})
+          },
+        }
+      }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: "system-chrome",
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => ({
+              engine: "system-chrome",
+              ...patch,
+            })
+            upsertSitePermission = () => ({})
+            removeSitePermission = () => ({})
+            resolveSitePermissions = () => ({})
+            checkPermission = () => "allow"
+            getAutonomousSocialOrigins = () => []
+            clearDownloadHistory = () => ({})
+            clearBrowsingHistory = () => ({})
+            onChange = () => () => {}
           },
         }
       }
