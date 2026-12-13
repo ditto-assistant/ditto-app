@@ -72,6 +72,27 @@ describe("ChatFeedErrorBoundary", () => {
       events().filter((e) => e.context === "pr_thread_render_retry")
     ).toHaveLength(1)
   })
+  it("lets stale PR evidence settle before the single automatic redraw", async () => {
+    let hydrationPending = true
+    let renders = 0
+    function History() {
+      renders++
+      if (hydrationPending) throw new Error("Stale read from <Show>.")
+      return <div>Ready with history</div>
+    }
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="chat:history" personalPR>
+        <History />
+      </ChatFeedErrorBoundary>
+    ))
+    expect(
+      events().filter((event) => event.context === "pr_thread_render_retry")
+    ).toHaveLength(1)
+    hydrationPending = false
+    expect(await screen.findByText("Ready with history")).toBeVisible()
+    expect(renders).toBe(2)
+    expect(screen.queryByText("Reload Chat")).toBeNull()
+  })
   it("leaves persistent PR failures recoverable without looping", async () => {
     let renders = 0
     function Broken(): never {
