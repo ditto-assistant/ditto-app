@@ -10357,12 +10357,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    // Explicit desktop focus requests (such as clicking Reply or Edit on a
-    // message) intentionally move focus from the triggering control into the
-    // composer. Focus synchronously so typing can begin immediately, then
-    // retry briefly only until focus lands or the user interacts elsewhere.
+    // Explicit desktop focus requests (such as clicking Reply, Edit, or
+    // switching agents in the sidebar) intentionally move focus from the
+    // triggering control into the composer, without stealing focus while the
+    // user is typing in another editable field. Focus synchronously so typing
+    // can begin immediately, then retry briefly only until focus lands or the
+    // user interacts elsewhere.
+    const activeElement = document.activeElement
+    if (isEditableElement(activeElement)) return
     const focusOptions: { allowStealFrom?: Element | null } = {
-      allowStealFrom: document.activeElement,
+      allowStealFrom: activeElement,
     }
     clearPendingFocusTimeouts()
     focusTextarea(focusOptions)

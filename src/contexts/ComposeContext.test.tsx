@@ -235,6 +235,22 @@ describe("ComposeProvider callback registration", () => {
     expect(secondFocus).toHaveBeenCalledTimes(1)
   })
 
+  it("delivers a pending focusMainInput request once the composer registers on mount", () => {
+    const compose = renderComposeProvider()
+    const onMountFocus = vi.fn()
+
+    compose().focusMainInput()
+    expect(onMountFocus).not.toHaveBeenCalled()
+
+    const dispose = compose().registerReturnFocusCallback(onMountFocus)
+    expect(onMountFocus).toHaveBeenCalledTimes(1)
+
+    dispose()
+    const laterFocus = vi.fn()
+    compose().registerReturnFocusCallback(laterFocus)
+    expect(laterFocus).not.toHaveBeenCalled()
+  })
+
   it("ignores stale before-submit disposers", () => {
     const compose = renderComposeProvider()
     const disposeFirst = compose().registerBeforeSubmitCallback(() => "old")

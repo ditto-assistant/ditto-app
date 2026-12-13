@@ -104,6 +104,9 @@ const mocks = vi.hoisted(() => ({
   renameSection: vi.fn(),
   removeSection: vi.fn(),
   foldThreads: false,
+  focusComposerOnAgentSwitch: false,
+  focusMainInput: vi.fn(),
+  setMessage: vi.fn(),
   graphAlias: "main",
   graphState: null as null | {
     alias: string
@@ -266,9 +269,17 @@ vi.mock("./RemoteSessions", () => ({
     <p>remote sessions for {props.harness}</p>
   ),
 }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => ({
+    focusMainInput: mocks.focusMainInput,
+    setMessage: mocks.setMessage,
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
-    key === "fold_threads" && mocks.foldThreads,
+    (key === "fold_threads" && mocks.foldThreads) ||
+    (key === "composer_focus_on_agent_switch" &&
+      mocks.focusComposerOnAgentSwitch),
 }))
 vi.mock("./AgentRowMenu", () => ({
   default: (props: {
@@ -370,6 +381,9 @@ describe("BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
+    mocks.focusComposerOnAgentSwitch = false
+    mocks.focusMainInput.mockReset()
+    mocks.setMessage.mockReset()
     mocks.sharedAgents = () => []
     mocks.sharedLoading = false
     mocks.unregister.mockReset()
@@ -2771,5 +2785,89 @@ describe("BotSidebar", () => {
       "shared-thread-1",
       "shared-agent-1"
     )
+  })
+
+  it("focuses the composer when switching to a different agent with the flag enabled", async () => {
+    mocks.focusComposerOnAgentSwitch = true
+    mocks.activeThreadId = "agent-a-main"
+    mocks.agents = () => [
+      agent("agent-a", { name: "Agent A" }),
+      agent("agent-b", { name: "Agent B" }),
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agent B$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("agent-b-main")
+    )
+    expect(mocks.focusMainInput).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not focus the composer on agent switch when the flag is off by default", async () => {
+    mocks.activeThreadId = "agent-a-main"
+    mocks.agents = () => [
+      agent("agent-a", { name: "Agent A" }),
+      agent("agent-b", { name: "Agent B" }),
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agent B$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("agent-b-main")
+    )
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  it("does not reset the draft or re-focus when re-clicking the active agent", async () => {
+    mocks.focusComposerOnAgentSwitch = true
+    mocks.activeThreadId = "agent-a-main"
+    mocks.agents = () => [
+      agent("agent-a", { name: "Agent A" }),
+      agent("agent-b", { name: "Agent B" }),
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agent A$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("agent-a-main")
+    )
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
   })
 })

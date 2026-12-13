@@ -613,6 +613,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   let beforeSubmitCallbackToken = 0
   let returnFocusCallback: (() => void) | null = null
   let returnFocusCallbackToken = 0
+  let pendingReturnFocus = false
 
   const registerSubmitCallback = (callback: SubmitCallback) => {
     const token = ++submitCallbackToken
@@ -645,6 +646,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const registerReturnFocusCallback = (callback: () => void) => {
     const token = ++returnFocusCallbackToken
     returnFocusCallback = callback
+    if (pendingReturnFocus) {
+      pendingReturnFocus = false
+      callback()
+    }
     return () => {
       if (returnFocusCallbackToken !== token) return
       returnFocusCallback = null
@@ -675,7 +680,12 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const openComposeModal = () => setIsOpen(true)
   const closeComposeModal = () => setIsOpen(false)
   const focusMainInput = () => {
-    returnFocusCallback?.()
+    if (returnFocusCallback) {
+      pendingReturnFocus = false
+      returnFocusCallback()
+      return
+    }
+    pendingReturnFocus = true
   }
 
   let mountedComposerSocketHandlers = 0
