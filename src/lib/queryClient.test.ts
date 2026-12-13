@@ -200,6 +200,10 @@ describe("persistOptions", () => {
       client.setQueryData(["recipe-run", "run-1", "uid"], { big: "run" })
       client.setQueryData(["recipe-runs", "recipe-1", "uid"], { big: "runs" })
       client.setQueryData(["automation-tools", "uid"], { big: "tools" })
+      client.setQueryData(["composio-apps", "uid", "", "", "", false], {
+        pages: [{ apps: [], total: 1679, categories: [] }],
+        pageParams: [""],
+      })
       client.setQueryData(["openRouterModels"], { big: "models" })
       client.setQueryData(["modelsV5"], { big: "v5-models" })
       client.setQueryData(["agent-artifacts", "uid"], { big: "artifacts" })

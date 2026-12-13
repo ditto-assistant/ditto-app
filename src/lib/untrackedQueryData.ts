@@ -206,7 +206,7 @@ export function withCachedQueryData<
           ? untrackedSettled(() => target.data)
           : undefined
       }
-      return Reflect.get(target, property, receiver)
+      return Reflect.get(target, property, target)
     },
   })
 }

@@ -9,7 +9,10 @@ import {
 import { createMemo, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioApp } from "@/api/composio"
-import { clearComposioBundleRun } from "@/lib/composioConnectFlow"
+import {
+  clearComposioBundleRun,
+  writeComposioBundleRun,
+} from "@/lib/composioConnectFlow"
 import {
   type GoogleWorkspaceBundle,
   GoogleWorkspaceBundleDialog,
@@ -29,6 +32,7 @@ vi.mock("@/hooks/useComposioApps", () => ({
 }))
 
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
+  COMPOSIO_AUTHORIZATION_HOLD_MS: 3 * 60_000,
   releaseComposioAppAuthorizations: mocks.releaseAuthorizations,
 }))
 
@@ -258,5 +262,49 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     expect(mocks.connectMutate).toHaveBeenCalledTimes(1)
     expect(onConnected).not.toHaveBeenCalled()
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  })
+
+  it("clears an abandoned running bundle when reopening the dialog past the authorization hold window (DITTO-2064)", () => {
+    const staleStartedAt = Date.now() - 4 * 60_000
+    writeComposioBundleRun(
+      {
+        slugs: ["gmail"],
+        index: 0,
+        connected: [],
+        failed: [],
+        unconfirmed: [],
+        status: "running",
+        startedAt: staleStartedAt,
+        updatedAt: staleStartedAt,
+      },
+      staleStartedAt
+    )
+
+    const apps = [makeGoogleApp("gmail", "Gmail")]
+    const bundle: GoogleWorkspaceBundle = {
+      summary: createMemo(() => summarizeGoogleWorkspace(apps)),
+      isPending: () => false,
+      isError: () => false,
+      refetch: vi.fn(),
+      isConnected: vi.fn(async () => false),
+    }
+
+    render(() => (
+      <GoogleWorkspaceBundleDialog
+        bundle={bundle}
+        open={true}
+        onOpenChange={vi.fn()}
+      />
+    ))
+    flush()
+
+    expect(mocks.releaseAuthorizations).toHaveBeenCalledWith(
+      "user-1",
+      staleStartedAt
+    )
+    expect(
+      screen.getByRole("button", { name: /Connect 1 service/i })
+    ).toBeEnabled()
+    expect(screen.queryByText(/Waiting for the Google window/i)).toBeNull()
   })
 })

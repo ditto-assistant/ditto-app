@@ -373,8 +373,25 @@ describe("useComposioApps", () => {
     expect(mocks.connectComposioApp).toHaveBeenCalledTimes(2)
   })
 
-  it("disconnects and invalidates every catalog that exposes app tools", async () => {
+  it("disconnects, clears pending completion polling, and invalidates every catalog that exposes app tools", async () => {
     mocks.disconnectComposioApp.mockResolvedValue({ ok: { success: true } })
+    localStorage.setItem(
+      "apps:pending-composio:user-1",
+      JSON.stringify([
+        {
+          slug: "gmail",
+          id: "ca_123",
+          started: Date.now(),
+          authorizing: true,
+        },
+        {
+          slug: "notion",
+          id: "ca_keep",
+          started: Date.now(),
+          authorizing: true,
+        },
+      ])
+    )
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     const disconnect = renderWithClient(() => useDisconnectComposioApp())
 
@@ -387,6 +404,10 @@ describe("useComposioApps", () => {
       "gmail",
       "ca_123"
     )
+    const remaining = JSON.parse(
+      localStorage.getItem("apps:pending-composio:user-1") ?? "[]"
+    ) as Array<{ id: string }>
+    expect(remaining.map((row) => row.id)).toEqual(["ca_keep"])
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: [COMPOSIO_APPS_QUERY_KEY],
     })
