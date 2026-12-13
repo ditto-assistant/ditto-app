@@ -36,7 +36,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 /** Mounted only after opening an agent's Skills menu; no per-row requests. */
 export function AgentSkillsDialog(props: {
   agentId: string
-  agentName: string
+  agentName?: string
   onClose: () => void
 }) {
   const auth = useAuth()
@@ -249,7 +249,8 @@ export function AgentSkillsDialog(props: {
       >
         <DialogHeader>
           <DialogTitle>
-            <T>Skills</T> · {props.agentName}
+            <T>Skills</T>
+            <Show when={props.agentName}> · {props.agentName}</Show>
           </DialogTitle>
           <DialogDescription>
             <T>
@@ -279,7 +280,7 @@ export function AgentSkillsDialog(props: {
                 kg={initialGraph}
                 principal={requirePrincipal}
                 sameScope={sameScope}
-                refresh={() => query.refetch()}
+                refresh={() => query.refetch({ throwOnError: true })}
               />
             </Show>
             <h3 class="font-semibold">

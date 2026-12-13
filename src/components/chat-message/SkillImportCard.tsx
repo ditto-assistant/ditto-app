@@ -339,7 +339,6 @@ const SavedSkill: Component<{
               <Show when={manage()}>
                 <ManageSkills
                   agentId={agent}
-                  agentName={receipt.name}
                   onClose={() => setManage(false)}
                 />
               </Show>

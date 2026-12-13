@@ -94,11 +94,15 @@ export function writeSkillFolder(
 }
 
 export function availableSkills(view: AgentSkillsView) {
-  const local = new Set(view.skills.map((s) => s.name))
+  const seen = new Set(view.skills.map((s) => s.name))
   return [
     ...view.skills,
     ...(view.folders ?? [])
       .map((f) => f.skill)
-      .filter((s) => !local.has(s.name)),
+      .filter((s) => {
+        if (seen.has(s.name)) return false
+        seen.add(s.name)
+        return true
+      }),
   ]
 }

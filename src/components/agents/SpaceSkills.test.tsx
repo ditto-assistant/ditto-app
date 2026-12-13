@@ -37,7 +37,7 @@ const folder = {
   skill,
   files: { "SKILL.md": "A" },
 }
-function mount(kg: string, uid: string) {
+function mount(kg: string, uid: string, refresh = async () => {}) {
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
       <SpaceSkills
@@ -45,7 +45,7 @@ function mount(kg: string, uid: string) {
         kg={kg}
         principal={() => ({ uid }) as User}
         sameScope={() => true}
-        refresh={async () => {}}
+        refresh={refresh}
       />
     </QueryClientProvider>
   ))
@@ -68,10 +68,68 @@ describe("space skill folders", () => {
       )
     )
   })
+  it("saves the instructions and linked file as one revision", async () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    const file = "references/style.md"
+    fireEvent.input(screen.getByLabelText("Reference path"), {
+      target: { value: file },
+    })
+    flush()
+    fireEvent.click(screen.getByText("Add file"))
+    flush()
+    fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: "See references/style.md" },
+    })
+    flush()
+    fireEvent.input(screen.getByLabelText(file), {
+      target: { value: "Be concise." },
+    })
+    flush()
+    fireEvent.click(screen.getByText("Save everywhere"))
+    await waitFor(() =>
+      expect(writeSkillFolder).toHaveBeenCalledWith(
+        "here",
+        { uid: "person" },
+        {
+          action: "edit",
+          id: "one",
+          revision: 2,
+          files: {
+            "SKILL.md": "See references/style.md",
+            [file]: "Be concise.",
+          },
+        }
+      )
+    )
+  })
   it("lets a receiving editor disconnect without editing the source", () => {
     mount("there", "recipient")
     expect(screen.queryByText("Edit files")).toBeNull()
     expect(screen.getByText("Disconnect")).toBeTruthy()
+  })
+  it("keeps a successful save when refreshing fails", async () => {
+    mount("here", "person", async () => {
+      throw new Error("offline")
+    })
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    fireEvent.click(screen.getByText("Save everywhere"))
+    expect(
+      await screen.findByText("Saved. Reopen Skills to refresh the list.")
+    ).toBeTruthy()
+    expect(screen.queryByText("Save everywhere")).toBeNull()
+  })
+  it("deduplicates folder names in the picker", () => {
+    expect(
+      availableSkills({
+        scope: { userId: "u", agentId: "a", kgId: "here" },
+        revision: 1,
+        skills: [],
+        folders: [folder, { ...folder, id: "two" }],
+      })
+    ).toEqual([skill])
   })
   it("never re-enables a disabled local name", () => {
     const disabled = { ...skill, enabled: false }

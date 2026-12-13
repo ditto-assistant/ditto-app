@@ -20,7 +20,9 @@ export function SpaceSkills(props: {
   const [pending, setPending] = createSignal(false)
   const [notice, setNotice] = createSignal("")
   const [creating, setCreating] = createSignal(false)
-  const [text, setText] = createSignal("")
+  const [files, setFiles] = createSignal<Record<string, string>>({
+    "SKILL.md": "",
+  })
   const uid = untrack(() => props.principal().uid)
   const home = untrack(() => props.kg) || "user_memories_" + uid
   const label = (id: string) =>
@@ -55,11 +57,16 @@ export function SpaceSkills(props: {
       setNotice(
         "Saved. All agents in this space will see the change on their next request."
       )
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["threadSkills"] }),
-        client.invalidateQueries({ queryKey: ["agentSkills"] }),
-      ])
-      await props.refresh()
+      try {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ["threadSkills"] }),
+          client.invalidateQueries({ queryKey: ["agentSkills"] }),
+        ])
+        if (props.sameScope()) await props.refresh()
+      } catch {
+        if (props.sameScope())
+          setNotice("Saved. Reopen Skills to refresh the list.")
+      }
       return true
     } catch (e) {
       if (props.sameScope())
@@ -97,22 +104,13 @@ export function SpaceSkills(props: {
         </T>
       </p>
       <Show when={creating()}>
-        <textarea
-          aria-label="SKILL.md"
-          placeholder="# Weekly summary"
-          class="w-full rounded-md border bg-background p-3 font-mono text-sm"
-          rows={6}
-          value={text()}
-          onInput={(e) => setText(e.currentTarget.value)}
-        />
+        <FolderFiles files={files()} update={setFiles} />
         <Button
           type="button"
-          disabled={pending() || !text().trim()}
+          disabled={pending() || !files()["SKILL.md"]?.trim()}
           onClick={async () => {
-            if (
-              await change({ action: "create", files: { "SKILL.md": text() } })
-            ) {
-              setText("")
+            if (await change({ action: "create", files: files() })) {
+              setFiles({ "SKILL.md": "" })
               setCreating(false)
             }
           }}
@@ -170,37 +168,26 @@ export function SpaceSkills(props: {
                 </span>
               </summary>
               <div class="mt-3 space-y-3">
-                <For each={Object.keys(folder.files).sort()}>
-                  {(name) => (
-                    <label class="block text-sm">
-                      <span class="break-all font-mono">{name}</span>
-                      <Show
-                        when={draft()}
-                        fallback={
+                <Show
+                  when={draft() && own()}
+                  fallback={
+                    <For each={Object.keys(folder.files).sort()}>
+                      {(name) => (
+                        <div class="text-sm">
+                          <span class="break-all font-mono">{name}</span>
                           <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-xs">
                             {folder.files[name]}
                           </pre>
-                        }
-                      >
-                        <textarea
-                          rows={6}
-                          class="w-full rounded-md border bg-background p-2 font-mono text-sm"
-                          value={draft()?.files[name] ?? ""}
-                          onInput={(e) => {
-                            const body = e.currentTarget.value
-                            setDraft(
-                              (d) =>
-                                d && {
-                                  ...d,
-                                  files: { ...d.files, [name]: body },
-                                }
-                            )
-                          }}
-                        />
-                      </Show>
-                    </label>
-                  )}
-                </For>
+                        </div>
+                      )}
+                    </For>
+                  }
+                >
+                  <FolderFiles
+                    files={draft()?.files ?? {}}
+                    update={(files) => setDraft((d) => d && { ...d, files })}
+                  />
+                </Show>
                 <Show when={own()}>
                   <div class="flex flex-wrap gap-2">
                     <Show
@@ -344,5 +331,88 @@ export function SpaceSkills(props: {
         </p>
       </Show>
     </section>
+  )
+}
+
+function FolderFiles(props: {
+  files: Record<string, string>
+  update: (files: Record<string, string>) => void
+}) {
+  const [path, setPath] = createSignal("")
+  const valid = () =>
+    /^[a-zA-Z0-9_+.-]+(?:\/[a-zA-Z0-9_+.-]+)*\.(?:md|txt|csv|json|ya?ml|tsv)$/i.test(
+      path()
+    ) &&
+    !path()
+      .split("/")
+      .some((part) => part === "." || part === "..") &&
+    !Object.hasOwn(props.files, path())
+  return (
+    <div class="space-y-2">
+      <For each={Object.keys(props.files).sort()}>
+        {(name) => (
+          <div>
+            <label class="block text-sm">
+              <span class="font-mono break-all">{name}</span>
+              <textarea
+                aria-label={name}
+                rows={5}
+                class="mt-1 w-full rounded-md border bg-background p-2 font-mono text-sm"
+                value={props.files[name] ?? ""}
+                onInput={(e) =>
+                  props.update({
+                    ...props.files,
+                    [name]: e.currentTarget.value,
+                  })
+                }
+              />
+            </label>
+            <Show when={name !== "SKILL.md"}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const next = { ...props.files }
+                  delete next[name]
+                  props.update(next)
+                }}
+              >
+                <T>Remove file</T>
+              </Button>
+            </Show>
+          </div>
+        )}
+      </For>
+      <Show when={Object.keys(props.files).length < 9}>
+        <p class="text-xs text-muted-foreground">
+          <T>
+            Link each text file from SKILL.md, for example
+            [Style](references/style.md).
+          </T>
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <input
+            aria-label="Reference path"
+            placeholder="references/style.md"
+            class="min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+            value={path()}
+            maxlength={255}
+            onInput={(e) => setPath(e.currentTarget.value.trim())}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!valid()}
+            onClick={() => {
+              if (!valid()) return
+              props.update({ ...props.files, [path()]: "" })
+              setPath("")
+            }}
+          >
+            <T>Add file</T>
+          </Button>
+        </div>
+      </Show>
+    </div>
   )
 }
