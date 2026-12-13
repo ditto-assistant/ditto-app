@@ -193,6 +193,12 @@ vi.mock("@/components/agents/AgentPublishSection", () => ({
   ),
 }))
 
+vi.mock("@/components/agents/AgentEmailSection", () => ({
+  AgentEmailSection: (props: { agentId: string }) => (
+    <div data-testid="agent-email-section">{props.agentId}</div>
+  ),
+}))
+
 vi.mock("@/components/agents/AgentSharingSection", () => ({
   AgentSharingSection: (props: { agentId: string }) => (
     <div data-testid="agent-sharing-section">{props.agentId}</div>
@@ -825,6 +831,10 @@ describe("NewThreadModal", () => {
     )
     // Publishing addresses the agent, not its main thread (DITTO-2182).
     expect(screen.getByTestId("agent-publish-section")).toHaveTextContent(
+      "research-agent"
+    )
+    // The per-agent email address also addresses the agent (DITTO-3137).
+    expect(screen.getByTestId("agent-email-section")).toHaveTextContent(
       "research-agent"
     )
     edited.unmount()

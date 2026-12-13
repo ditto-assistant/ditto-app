@@ -55,6 +55,7 @@ import {
   type AgentToolMode,
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
+import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
 import { AgentSharingSection } from "@/components/agents/AgentSharingSection"
 import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
@@ -1142,6 +1143,9 @@ export function NewThreadModal() {
                       (DITTO-2182). Renders nothing unless the backend says
                       it is available for this account. */}
                     <AgentPublishSection agentId={sessionAgentId(session())} />
+                    {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
+                      Renders nothing unless the backend says it is available. */}
+                    <AgentEmailSection agentId={sessionAgentId(session())} />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
                       agentId={sessionAgentId(session())}
