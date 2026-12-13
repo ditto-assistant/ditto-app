@@ -37,10 +37,10 @@ const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g
 // and timestamps are not phone numbers.
 const PHONE =
   /(?<![\w-])(?:\+?1[ .-])?\(?([2-9]\d{2})\)?[ .-](\d{3})[ .-](\d{4})(?![\w-])/g
-// Grouped (4242 4242 4242 4242) or a bare 15-16 digit run. Longer bare runs
+// Grouped (4242 4242 4242 4242) or a bare 13-16 digit run. Longer bare runs
 // are ids (an X post id is 18-19 digits), not cards.
 const CARD =
-  /(?<![\w-])(?:\d{4}[ -]){3}\d{1,7}(?![\w-])|(?<![\w-])\d{15,16}(?![\w-])/g
+  /(?<![\w-])(?:\d{4}[ -]){3}\d{1,7}(?![\w-])|(?<![\w-])\d{13,16}(?![\w-])/g
 // Stripe / Adyen / Braintree published test numbers.
 const TEST_CARDS = new Set([
   "4242424242424242",

@@ -51,7 +51,12 @@ export function scanBuild(dir: string): { file: string; marker: string }[] {
 
 function main(): number {
   const args = process.argv.slice(2)
-  const given = args.includes("--dir") ? args[args.indexOf("--dir") + 1] : ""
+  const at = args.indexOf("--dir")
+  const given = at >= 0 ? (args[at + 1] ?? "") : ""
+  if (at >= 0 && (!given || given.startsWith("-"))) {
+    console.error("prod-clean: --dir needs a directory")
+    return 2
+  }
   let dir = given ? join(root, given) : ""
   if (!dir) {
     dir = join(root, ".tmp", "prod-clean", String(process.pid))

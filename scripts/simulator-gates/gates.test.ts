@@ -29,12 +29,16 @@ describe("pii", () => {
         'phone: "(415) 867-5309"',
         'card: "4111 1111 1111 1112"',
         'card2: "5500005555555559"',
+        'diners: "36227206001239"',
+        'visa13: "4222222222222"',
       ].join("\n")
     )
     expect(findings.map((f) => [f.kind, f.line])).toEqual([
       ["email", 1],
       ["phone", 2],
       ["card", 4],
+      ["card", 5],
+      ["card", 6],
     ])
   })
 })

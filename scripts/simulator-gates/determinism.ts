@@ -263,10 +263,12 @@ async function main(): Promise<number> {
     )
     base = `http://127.0.0.1:${port}`
   }
-  // Containers ship a small /dev/shm, which crashes Chromium tabs.
-  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] })
+  let browser: Browser | undefined
   let failures = 0
   try {
+    // Containers ship a small /dev/shm, which crashes Chromium tabs. Launched
+    // inside the try so a failed launch still stops the server below.
+    browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] })
     await waitReady(base + (cfg.ready ?? "/"))
     for (const scenario of scenarios) {
       const url = `${base}/?scenario=${encodeURIComponent(scenario)}`
@@ -286,7 +288,7 @@ async function main(): Promise<number> {
         console.error(`  screenshot dHash ${first.dhash} != ${second.dhash}`)
     }
   } finally {
-    await browser.close()
+    await browser?.close()
     if (server?.pid) {
       try {
         process.kill(-server.pid)
