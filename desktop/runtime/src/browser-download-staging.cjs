@@ -9,6 +9,9 @@ const { ensureSafeProfileDir } = require("./browser-runtime.cjs");
 const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_BYTES = 250 * 1024 * 1024;
 const DEFAULT_RETENTION_MS = 60 * 60 * 1000;
+// Process-wide set of staging directories currently owned by live stager instances
+// so an orphan disk sweep on one instance never deletes another live instance's files.
+const LIVE_STAGED_DIRS = new Set();
 
 function sanitizeStagedFilename(rawName) {
   const base = path
@@ -83,6 +86,7 @@ class BrowserDownloadStager {
     this.now = typeof now === "function" ? now : () => Date.now();
     this.entries = new Map();
     this.pendingBytes = 0;
+    this.pruneInFlight = null;
   }
 
   _totalStagedBytes() {
@@ -178,6 +182,7 @@ class BrowserDownloadStager {
         createdAt: new Date(createdAtMs).toISOString(),
         createdAtMs,
       };
+      LIVE_STAGED_DIRS.add(itemDir);
       this.entries.set(id, entry);
       return this._publicRecord(entry);
     } finally {
@@ -247,8 +252,12 @@ class BrowserDownloadStager {
       }
       active.push(entry);
     }
-    if (hasExpired) {
-      void this.pruneExpired(nowMs).catch(() => {});
+    if (hasExpired && !this.pruneInFlight) {
+      this.pruneInFlight = this.pruneExpired(nowMs)
+        .catch(() => {})
+        .finally(() => {
+          this.pruneInFlight = null;
+        });
     }
     return active
       .sort((a, b) => b.createdAtMs - a.createdAtMs)
@@ -266,6 +275,7 @@ class BrowserDownloadStager {
     }
     if (!fs.existsSync(entry.filePath)) {
       this.entries.delete(key);
+      LIVE_STAGED_DIRS.delete(path.dirname(entry.filePath));
       return null;
     }
     return entry.filePath;
@@ -284,6 +294,7 @@ class BrowserDownloadStager {
       return false;
     }
     this.entries.delete(key);
+    LIVE_STAGED_DIRS.delete(itemDir);
     return true;
   }
 
@@ -297,7 +308,8 @@ class BrowserDownloadStager {
         }
       }
     }
-    // Also sweep stale staging directories left on disk by prior runs.
+    // Also sweep stale staging directories left on disk by prior runs,
+    // skipping any directory still owned by a live stager in this process.
     try {
       const rootStat = await fsp.lstat(this.stagingRoot);
       if (rootStat.isDirectory() && !rootStat.isSymbolicLink()) {
@@ -305,6 +317,7 @@ class BrowserDownloadStager {
         for (const child of children) {
           if (this.entries.has(child) || !child.startsWith("stg_")) continue;
           const childPath = this._assertWithinRoot(path.join(this.stagingRoot, child));
+          if (LIVE_STAGED_DIRS.has(childPath)) continue;
           const childStat = await fsp.lstat(childPath).catch(() => null);
           if (!childStat || childStat.isSymbolicLink()) continue;
           if (childStat.mtimeMs <= cutoff) {

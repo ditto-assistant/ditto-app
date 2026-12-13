@@ -166,18 +166,33 @@ test("BrowserDownloadStager verifies SHA-256, enforces quotas, rejects symlinks,
     }
     assert.equal(await stager.removeStaged(sticky.id), true);
 
-    // Fresh instance pruneExpired() sweeps stale stg_* directories left by a prior run.
-    const orphan = await stager.stageBuffer({ filename: "orphan.txt", data: payload });
-    const staleDate = new Date(clock - 10_000);
-    await fsp.utimes(path.dirname(orphan.filePath), staleDate, staleDate);
-    const freshStager = new BrowserDownloadStager({
+    // A shorter-retention stager on the same root must NOT delete files owned by a live longer-retention stager.
+    const longStager = new BrowserDownloadStager({
+      stagingRoot,
+      retentionMs: 60_000,
+      now: () => clock,
+    });
+    const liveOwned = await longStager.stageBuffer({ filename: "live.txt", data: payload });
+    const oldMtime = new Date(clock - 10_000);
+    await fsp.utimes(path.dirname(liveOwned.filePath), oldMtime, oldMtime);
+
+    // True unowned orphan directory left on disk by a prior process IS swept.
+    const orphanDir = path.join(stagingRoot, "stg_priorrun00000001");
+    const orphanFile = path.join(orphanDir, "orphan.txt");
+    await fsp.mkdir(orphanDir, { mode: 0o700, recursive: true });
+    await fsp.writeFile(orphanFile, payload);
+    await fsp.utimes(orphanDir, oldMtime, oldMtime);
+
+    const shortStager = new BrowserDownloadStager({
       stagingRoot,
       retentionMs: 1_000,
       now: () => clock,
     });
-    const swept = await freshStager.pruneExpired();
-    assert.ok(swept >= 1);
-    assert.equal(fs.existsSync(orphan.filePath), false);
+    const swept = await shortStager.pruneExpired();
+    assert.equal(swept, 1);
+    assert.equal(fs.existsSync(orphanFile), false);
+    assert.equal(longStager.resolveStagedPath(liveOwned.id), liveOwned.filePath);
+    await longStager.clearAll();
 
     // Concurrent staging calls cannot race past maxTotalBytes.
     const raceStager = new BrowserDownloadStager({
