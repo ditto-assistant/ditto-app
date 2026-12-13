@@ -56,7 +56,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s, page }: { s: any; page: any; lib: any }) {
   await s.click(page.getByTestId("configuration-exit").first(), 900)
   await s.hold(700)
   await s.click(page.getByRole("button", {"name":"Ditto actions for Ditto"}).first(), 800)

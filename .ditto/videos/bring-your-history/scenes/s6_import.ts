@@ -41,7 +41,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s, page }: { s: any; page: any; lib: any }) {
   await s.hold(400)
   await s.click(page.getByRole("button", {"name":"Import 842 memories","exact":true}).first(), 900)
   await s.hold(1100)

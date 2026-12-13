@@ -40,7 +40,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s, page }: { s: any; page: any; lib: any }) {
   await s.hold(500)
   await s.upload(page.getByRole("button", {"name":"choose a file"}).first(), {"name":"chatgpt-export.zip","mimeType":"application/zip","sizeBytes":12582912}, 900)
   await s.hold(1700)

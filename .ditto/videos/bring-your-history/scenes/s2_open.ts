@@ -34,7 +34,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s, page }: { s: any; page: any; lib: any }) {
   await s.click(page.getByRole("button", {"name":"Settings","exact":true}).first(), 1000)
   await s.hold(900)
   await s.click(page.getByRole("tab", {"name":"Data controls"}).first(), 800)

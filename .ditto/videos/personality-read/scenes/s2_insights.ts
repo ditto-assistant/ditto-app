@@ -19,7 +19,6 @@ export const steps = [
 export default async function scene({
   s,
   page,
-  lib,
 }: {
   s: any
   page: any

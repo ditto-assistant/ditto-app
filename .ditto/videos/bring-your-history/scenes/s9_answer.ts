@@ -11,7 +11,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s }: { s: any; page: any; lib: any }) {
   await s.hold(1250)
   s.ev("answer")
   await s.hold(7800)

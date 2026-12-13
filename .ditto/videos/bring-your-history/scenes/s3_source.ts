@@ -15,7 +15,7 @@ export const steps = [
   }
 ]
 
-export default async function scene({ s, page, lib }: { s: any; page: any; lib: any }) {
+export default async function scene({ s, page }: { s: any; page: any; lib: any }) {
   await s.hold(700)
   await s.select(page.getByLabel("Import source").first(), "ChatGPT export (.zip)", 900)
   await s.hold(4200)
