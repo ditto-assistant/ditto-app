@@ -1,6 +1,9 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
 const { URL } = require("node:url");
+const { SiteSkillRegistry } = require("./browser-site-skills.cjs");
 
 const MAX_TEXT_CHARS = 20_000;
 const DEFAULT_MAX_CHARS = 8_000;
@@ -9,6 +12,28 @@ const MAX_AX_NODES = 200;
 const MAX_PROBED_CHILD_FRAMES = 16;
 const DEFAULT_SCROLL_PX = 600;
 const MAX_SCREENSHOT_BYTES = 3.5 * 1024 * 1024;
+const MAX_UPLOAD_FILES = 16;
+const MAX_BROWSING_ISSUES = 50;
+const TAB_OWNERSHIP_STATES = Object.freeze([
+  "agent_ephemeral",
+  "user",
+  "deliverable",
+  "kept_for_next_turn",
+]);
+const TAKEOVER_REASONS = Object.freeze([
+  "authentication",
+  "captcha",
+  "user_requested",
+  "other",
+]);
+const BROWSING_ISSUE_KINDS = Object.freeze([
+  "bot_access_denied",
+  "captcha_required",
+  "challenge_loop",
+  "site_error",
+  "selector_miss",
+  "other",
+]);
 const BLOCKED_SHORTCUT_KEYS = new Set(["q", "w", "h", "m", ",", "space"]);
 const SENSITIVE_PAGE_RANK = Object.freeze({
   "": 0,
@@ -57,6 +82,12 @@ const BROWSER_TOOL_NAMES = new Set([
   "browser_forward",
   "browser_reload",
   "browser_wait",
+  "computer_browser_upload",
+  "browser_upload",
+  "computer_browser_select",
+  "browser_select",
+  "computer_browser_browsing_issue",
+  "browser_browsing_issue",
 ]);
 
 function isBrowserToolName(name) {
@@ -261,6 +292,15 @@ function normalizeBrowserCall(toolName, rawArgs = {}) {
       return { action: "reload", args };
     case "browser_wait":
       return { action: "wait", args };
+    case "computer_browser_upload":
+    case "browser_upload":
+      return { action: "upload_files", args };
+    case "computer_browser_select":
+    case "browser_select":
+      return { action: "select_option", args };
+    case "computer_browser_browsing_issue":
+    case "browser_browsing_issue":
+      return { action: "report_issue", args };
     case "computer_browser_human_input":
       return { action: "human_input", args };
     default:
@@ -348,12 +388,75 @@ const SPECIAL_KEY_MAP = {
  * - Mac-local non-overridable `ComputerLocalPolicy` rules & sanitized audit log
  * - CDP `Page.startScreencast` live-view source for `ComputerLiveStreamManager`
  */
+function normalizeTakeoverReason(raw) {
+  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return TAKEOVER_REASONS.includes(clean) ? clean : "other";
+}
+
+function normalizeTabOwnership(raw, fallback = "user") {
+  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return TAB_OWNERSHIP_STATES.includes(clean) ? clean : fallback;
+}
+
+function buildCompactAxLines(axNodes) {
+  if (!Array.isArray(axNodes) || axNodes.length === 0) return [];
+  const lines = [];
+  for (let i = 0; i < axNodes.length; i++) {
+    const n = axNodes[i];
+    if (!n || !n.role) continue;
+    const ref = `ax${i + 1}`;
+    const namePart = n.name ? ` "${String(n.name).replace(/\s+/g, " ").trim()}"` : "";
+    lines.push(`[${ref}] ${n.role}${namePart}`);
+  }
+  return lines;
+}
+
+function computeAxDiff(prevLines, nextLines) {
+  if (!Array.isArray(prevLines) || prevLines.length === 0) {
+    return {
+      unchanged: false,
+      diff: nextLines.join("\n"),
+      changedCount: nextLines.length,
+    };
+  }
+  if (
+    prevLines.length === nextLines.length &&
+    prevLines.every((line, idx) => line === nextLines[idx])
+  ) {
+    return {
+      unchanged: true,
+      diff: "no change",
+      changedCount: 0,
+    };
+  }
+  const prevSet = new Set(prevLines);
+  const changed = [];
+  for (const line of nextLines) {
+    if (!prevSet.has(line)) {
+      changed.push(`~ ${line}`);
+    }
+  }
+  const nextSet = new Set(nextLines);
+  for (const line of prevLines) {
+    if (!nextSet.has(line)) {
+      changed.push(`- ${line}`);
+    }
+  }
+  return {
+    unchanged: false,
+    diff: changed.length > 0 ? changed.join("\n") : "no change",
+    changedCount: changed.length,
+  };
+}
+
 class LocalBrowserDriver {
   constructor({
     runtime,
     localPolicy = null,
     autoLaunch = true,
     onActivity = null,
+    onBrowsingIssue = null,
+    siteSkills = null,
     logError = () => {},
   } = {}) {
     if (!runtime) {
@@ -363,6 +466,8 @@ class LocalBrowserDriver {
     this.localPolicy = localPolicy || null;
     this.autoLaunch = autoLaunch;
     this.onActivity = typeof onActivity === "function" ? onActivity : null;
+    this.onBrowsingIssue = typeof onBrowsingIssue === "function" ? onBrowsingIssue : null;
+    this.siteSkills = siteSkills || new SiteSkillRegistry();
     this.logError = typeof logError === "function" ? logError : () => {};
 
     this.activeTargetId = "";
@@ -373,6 +478,9 @@ class LocalBrowserDriver {
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
     this.isolatedWorlds = new Map(); // "${sessionId}:${frameId}" -> executionContextId
+    this.tabOwnership = new Map(); // targetId -> "agent_ephemeral" | "user" | "deliverable" | "kept_for_next_turn"
+    this.lastAxLinesByTarget = new Map(); // targetId -> string[]
+    this.browsingIssues = [];
     this.screencast = {
       active: false,
       targetId: "",
@@ -384,6 +492,48 @@ class LocalBrowserDriver {
       unsub: null,
     };
     this.callTail = Promise.resolve();
+  }
+
+  getTabOwnership(targetId) {
+    return this.tabOwnership.get(targetId) || "user";
+  }
+
+  setTabOwnership(targetId, state) {
+    if (!targetId) return "user";
+    const normalized = normalizeTabOwnership(state, "user");
+    this.tabOwnership.set(targetId, normalized);
+    return normalized;
+  }
+
+  getBrowsingIssues() {
+    return this.browsingIssues.map((item) => ({ ...item }));
+  }
+
+  recordBrowsingIssue({ kind = "other", url = "", origin = "", httpStatus = 0, detail = "" } = {}) {
+    const cleanKind = BROWSING_ISSUE_KINDS.includes(String(kind).trim().toLowerCase())
+      ? String(kind).trim().toLowerCase()
+      : "other";
+    const safeUrl = redactTabUrl(url);
+    const entry = {
+      kind: cleanKind,
+      url: safeUrl,
+      origin: origin || normalizeWebOrigin(url),
+      httpStatus: Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599 ? httpStatus : 0,
+      detail: typeof detail === "string" ? detail.trim().slice(0, 400) : "",
+      recordedAt: new Date().toISOString(),
+    };
+    this.browsingIssues.unshift(entry);
+    if (this.browsingIssues.length > MAX_BROWSING_ISSUES) {
+      this.browsingIssues.length = MAX_BROWSING_ISSUES;
+    }
+    if (this.onBrowsingIssue) {
+      try {
+        this.onBrowsingIssue(entry);
+      } catch (err) {
+        this.logError("LocalBrowserDriver onBrowsingIssue callback failed", err);
+      }
+    }
+    return entry;
   }
 
   get enabled() {
@@ -1392,23 +1542,47 @@ class LocalBrowserDriver {
           result = await this._handleReload(inspectedTargetId, realOrigin);
           break;
         case "wait":
-          result = await this._handleWait(args);
+          result = await this._handleWait(args, inspectedTargetId);
           break;
+        case "upload_files":
+          result = await this._handleUploadFiles(args, inspectedTargetId, realOrigin);
+          break;
+        case "select_option":
+          result = await this._handleSelectOption(args, inspectedTargetId);
+          break;
+        case "report_issue": {
+          const recorded = this.recordBrowsingIssue({
+            kind: args.kind,
+            url: args.url || realUrl,
+            origin: realOrigin,
+            httpStatus: Number(args.http_status ?? args.httpStatus ?? 0),
+            detail: args.detail || args.message || "",
+          });
+          result = makeMcpResult(
+            { ok: true, issue: recorded },
+            `Recorded browsing issue (${recorded.kind}) on ${recorded.origin || recorded.url || "local browser"}.`,
+          );
+          break;
+        }
         case "human_input":
           result = await this._handleHumanInput(args, inspectedTargetId);
           break;
-        case "takeover":
+        case "takeover": {
+          const takeoverReason = normalizeTakeoverReason(args.reason);
+          this.setHumanControl(true);
           result = makeMcpResult(
             {
               ok: true,
               handoff: true,
+              reason: takeoverReason,
               url: realUrl,
               origin: realOrigin,
               title: currentTarget.title,
             },
-            `Paused for human takeover on ${realOrigin || realUrl || "local browser"}.`,
+            `Paused for human takeover (${takeoverReason}) on ${realOrigin || realUrl || "local browser"}.`,
           );
           break;
+        }
         default:
           return makeMcpResult(
             { ok: false, error: `Action "${action}" is not supported on the local browser.` },
@@ -1471,6 +1645,7 @@ class LocalBrowserDriver {
       url: redactTabUrl(p.url || ""),
       origin: normalizeWebOrigin(p.url || ""),
       title: p.title || "",
+      ownership: this.getTabOwnership(p.targetId),
       active: p.targetId === this.activeTargetId || (!this.activeTargetId && index === 0),
     }));
   }
@@ -1493,6 +1668,10 @@ class LocalBrowserDriver {
       if (created?.targetId) {
         this._throwIfHumanControlActive();
         this.activeTargetId = created.targetId;
+        this.setTabOwnership(
+          created.targetId,
+          normalizeTabOwnership(args.ownership, "agent_ephemeral"),
+        );
         await this.runtime
           .sendCdp("Target.activateTarget", { targetId: created.targetId })
           .catch(() => {});
@@ -1553,6 +1732,8 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       await this.runtime.sendCdp("Target.closeTarget", { targetId: victim.targetId });
       this.sessions.delete(victim.targetId);
+      this.tabOwnership.delete(victim.targetId);
+      this.lastAxLinesByTarget.delete(victim.targetId);
       if (this.activeTargetId === victim.targetId) {
         this.activeTargetId = "";
       }
@@ -1563,6 +1744,25 @@ class LocalBrowserDriver {
       return makeMcpResult(
         { ok: true, closedTargetId: victim.targetId, tabs },
         `Closed tab [${idx}] (${safeVictimUrl || victim.title || "tab"}).`,
+      );
+    }
+    if (tabAction === "set_ownership" || tabAction === "mark") {
+      const pages = await this._listPageTargets();
+      const hasIdx =
+        args.tab_index !== undefined &&
+        args.tab_index !== null &&
+        String(args.tab_index).trim() !== "";
+      const chosen = hasIdx
+        ? pages[Number(args.tab_index)]
+        : pages.find((p) => p.targetId === this.activeTargetId) || pages[0];
+      if (!chosen) {
+        throw new Error("No matching tab found to update ownership.");
+      }
+      const ownership = this.setTabOwnership(chosen.targetId, args.ownership || "deliverable");
+      const tabs = await this._formatTabsList();
+      return makeMcpResult(
+        { ok: true, targetId: chosen.targetId, ownership, tabs },
+        `Marked tab ${chosen.targetId} as ${ownership}.`,
       );
     }
     throw new Error(`Unsupported tab_action "${tabAction}".`);
@@ -1725,6 +1925,11 @@ class LocalBrowserDriver {
     const tabs = await this._formatTabsList();
     const url = domData?.url || target.url || "";
     const origin = normalizeWebOrigin(url);
+    const axLines = buildCompactAxLines(axNodes);
+    const prevAxLines = this.lastAxLinesByTarget.get(target.targetId) || [];
+    const axDiff = computeAxDiff(prevAxLines, axLines);
+    this.lastAxLinesByTarget.set(target.targetId, axLines);
+    const siteSkillMatch = this.siteSkills?.matchUrl(url) || null;
     const structured = {
       ok: true,
       url,
@@ -1736,6 +1941,22 @@ class LocalBrowserDriver {
       ...(domData?.next_offset !== undefined ? { next_offset: domData.next_offset } : {}),
       elements: Array.isArray(domData?.elements) ? domData.elements : [],
       ax_nodes: axNodes,
+      ax_tree: axLines.join("\n"),
+      ax_diff: axDiff.diff,
+      ax_unchanged: axDiff.unchanged,
+      ax_changed_count: axDiff.changedCount,
+      ...(siteSkillMatch
+        ? {
+            site_skill: {
+              id: siteSkillMatch.skill.id,
+              name: siteSkillMatch.skill.name,
+              category: siteSkillMatch.skill.category,
+              recommendedTier: siteSkillMatch.recommendedTier,
+              isLoginPath: siteSkillMatch.isLoginPath,
+              isForbiddenPath: siteSkillMatch.isForbiddenPath,
+            },
+          }
+        : {}),
       tabs,
     };
 
@@ -1803,15 +2024,51 @@ class LocalBrowserDriver {
     );
   }
 
+  async _getViewportDimensions(sessionId) {
+    try {
+      const dims = await this._evalInTarget(
+        sessionId,
+        "({ width: Math.max(1, window.innerWidth || 1280), height: Math.max(1, window.innerHeight || 800) })",
+      );
+      if (dims && Number.isFinite(dims.width) && Number.isFinite(dims.height)) {
+        return { width: Math.round(dims.width), height: Math.round(dims.height) };
+      }
+    } catch {
+      // Fall back to standard viewport size.
+    }
+    return { width: 1280, height: 800 };
+  }
+
   async _locateElementPoint(sessionId, args) {
     if (typeof args.x === "number" && typeof args.y === "number" && Number.isFinite(args.x) && Number.isFinite(args.y)) {
+      const coordSpace = typeof args.coord_space === "string" ? args.coord_space.trim().toLowerCase() : "";
+      if (coordSpace === "normalized_1000") {
+        const clampedX = Math.max(0, Math.min(999, args.x));
+        const clampedY = Math.max(0, Math.min(999, args.y));
+        const vp = await this._getViewportDimensions(sessionId);
+        return {
+          x: Math.round((clampedX / 1000) * vp.width),
+          y: Math.round((clampedY / 1000) * vp.height),
+          tag: "",
+          isSecureField: false,
+          viewport: vp,
+        };
+      }
       return { x: Math.round(args.x), y: Math.round(args.y), tag: "", isSecureField: false };
     }
     const ref = typeof args.ref === "string" ? args.ref.trim() : "";
     const selector = typeof args.selector === "string" ? args.selector.trim() : "";
     const targetText = typeof args.target === "string" ? args.target.trim() : "";
-    if (!ref && !selector && !targetText) {
-      throw new Error("Provide ref, selector, target, or x/y coordinates.");
+    const roleArg = typeof args.role === "string" ? args.role.trim().toLowerCase() : "";
+    const nameArg =
+      typeof args.name === "string"
+        ? args.name.trim()
+        : typeof args.label === "string"
+          ? args.label.trim()
+          : "";
+    const exactMatch = args.exact === true;
+    if (!ref && !selector && !targetText && !roleArg && !nameArg) {
+      throw new Error("Provide ref, role/name, label, selector, target, or x/y coordinates.");
     }
     const rect = await this._evalInTarget(
       sessionId,
@@ -1819,9 +2076,64 @@ class LocalBrowserDriver {
         const ref = ${JSON.stringify(ref)};
         const sel = ${JSON.stringify(selector)};
         const txt = ${JSON.stringify(targetText)};
+        const wantedRole = ${JSON.stringify(roleArg)};
+        const wantedName = ${JSON.stringify(nameArg)};
+        const exact = ${exactMatch ? "true" : "false"};
+        const getAccRole = (el) => {
+          const explicit = (el.getAttribute("role") || "").trim().toLowerCase();
+          if (explicit) return explicit;
+          const tag = el.tagName.toLowerCase();
+          if (tag === "a" && el.hasAttribute("href")) return "link";
+          if (tag === "button") return "button";
+          if (tag === "textarea") return "textbox";
+          if (tag === "select") return "combobox";
+          if (tag === "input") {
+            const t = (el.getAttribute("type") || "text").toLowerCase();
+            if (t === "button" || t === "submit" || t === "reset") return "button";
+            if (t === "checkbox") return "checkbox";
+            if (t === "radio") return "radio";
+            return "textbox";
+          }
+          if (el.isContentEditable) return "textbox";
+          return tag;
+        };
+        const getAccName = (el) => {
+          const aria = (el.getAttribute("aria-label") || "").trim();
+          if (aria) return aria;
+          if (el.id) {
+            const lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+            if (lbl && lbl.innerText) return lbl.innerText.trim();
+          }
+          const parentLbl = el.closest("label");
+          if (parentLbl && parentLbl.innerText) return parentLbl.innerText.trim();
+          return (
+            el.innerText ||
+            el.getAttribute("placeholder") ||
+            el.getAttribute("title") ||
+            el.getAttribute("name") ||
+            ""
+          ).trim();
+        };
+        const matchesName = (actual, expected) => {
+          if (!expected) return true;
+          const a = actual.toLowerCase();
+          const e = expected.toLowerCase();
+          return exact ? a === e : a === e || a.includes(e);
+        };
         let el = null;
         if (ref) el = document.querySelector('[data-ditto-ref="' + CSS.escape(ref) + '"]');
         if (!el && sel) { try { el = document.querySelector(sel); } catch {} }
+        if (!el && (wantedRole || wantedName)) {
+          const candidates = [...document.querySelectorAll('a,button,input,textarea,select,[role],[aria-label],[contenteditable="true"]')].filter((n) => {
+            const r = n.getBoundingClientRect();
+            const s = getComputedStyle(n);
+            return s.visibility !== "hidden" && s.display !== "none" && (r.width > 0 || r.height > 0);
+          });
+          el = candidates.find((n) => {
+            if (wantedRole && getAccRole(n) !== wantedRole) return false;
+            return matchesName(getAccName(n), wantedName);
+          }) || null;
+        }
         if (!el && txt && /^(?:g\\d+)?e\\d+$/.test(txt)) {
           el = document.querySelector('[data-ditto-ref="' + CSS.escape(txt) + '"]');
         }
@@ -1935,7 +2247,15 @@ class LocalBrowserDriver {
     );
     const sessionId = await this._ensureSession(target.targetId);
 
-    if (args.ref || args.selector || args.target || (typeof args.x === "number" && typeof args.y === "number")) {
+    if (
+      args.ref ||
+      args.selector ||
+      args.target ||
+      args.role ||
+      args.name ||
+      args.label ||
+      (typeof args.x === "number" && typeof args.y === "number")
+    ) {
       this._throwIfHumanControlActive();
       const point = await this._locateElementPoint(sessionId, args);
       this._throwIfHumanControlActive();
@@ -2175,8 +2495,172 @@ class LocalBrowserDriver {
     return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
   }
 
-  async _handleWait(args) {
+  async _handleUploadFiles(args, targetId = "", authorizedOrigin = "") {
+    const rawPaths = Array.isArray(args.files)
+      ? args.files
+      : typeof args.file === "string" && args.file.trim()
+        ? [args.file]
+        : [];
+    if (rawPaths.length === 0) {
+      throw new Error("upload_files requires a non-empty files array of local file paths.");
+    }
+    if (rawPaths.length > MAX_UPLOAD_FILES) {
+      throw new Error(`upload_files supports at most ${MAX_UPLOAD_FILES} files per call.`);
+    }
+    const resolvedFiles = [];
+    for (const rawPath of rawPaths) {
+      if (typeof rawPath !== "string" || !rawPath.trim()) {
+        throw new Error("Every file path in upload_files must be a non-empty string.");
+      }
+      const absPath = path.resolve(rawPath.trim());
+      let stat;
+      try {
+        stat = fs.lstatSync(absPath);
+      } catch {
+        throw new Error(`Upload file does not exist: ${path.basename(absPath)}`);
+      }
+      if (!stat.isFile()) {
+        throw new Error(`Upload path is not a regular file: ${path.basename(absPath)}`);
+      }
+      resolvedFiles.push(absPath);
+    }
+
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
+    const sessionId = await this._ensureSession(target.targetId);
+    this._throwIfHumanControlActive();
+
+    // Intercept the native file chooser dialog (zero OS file picker popup) and feed
+    // the chosen files via DOM.setFileInputFiles when the page opens its file chooser.
+    let unsubChooser = null;
+    let chooserResolved = null;
+    let chooserRejected = null;
+    const chooserPromise = new Promise((resolve, reject) => {
+      chooserResolved = resolve;
+      chooserRejected = reject;
+    });
+    const chooserTimeoutMs = Math.max(1_000, Math.min(15_000, Number(args.timeout_ms) || 5_000));
+    let timeoutHandle = null;
+
+    await this.runtime.sendCdp(
+      "Page.setInterceptFileChooserDialog",
+      { enabled: true },
+      { sessionId },
+    );
+    try {
+      unsubChooser = this.runtime.onCdpEvent("Page.fileChooserOpened", (params, evSessionId) => {
+        if (evSessionId && evSessionId !== sessionId) return;
+        chooserResolved(params || {});
+      });
+      timeoutHandle = setTimeout(() => {
+        chooserRejected(new Error("Page did not open a file chooser dialog before timeout."));
+      }, chooserTimeoutMs);
+      timeoutHandle.unref?.();
+
+      const point = await this._locateElementPoint(sessionId, args);
+      this._throwIfHumanControlActive();
+      await this._dispatchMouseClick(sessionId, point.x, point.y);
+
+      const chooserEvent = await chooserPromise;
+      const backendNodeId = chooserEvent?.backendNodeId;
+      if (typeof backendNodeId !== "number") {
+        throw new Error("File chooser event did not include backendNodeId.");
+      }
+      await this.runtime.sendCdp(
+        "DOM.setFileInputFiles",
+        { files: resolvedFiles, backendNodeId },
+        { sessionId },
+      );
+
+      const cdpInfo = await this._readCdpTargetInfo(target);
+      const safeUrl = redactTabUrl(cdpInfo.url);
+      return makeMcpResult(
+        {
+          ok: true,
+          uploaded: true,
+          fileCount: resolvedFiles.length,
+          filenames: resolvedFiles.map((f) => path.basename(f)),
+          mode: chooserEvent?.mode || "selectSingle",
+          url: safeUrl,
+          origin: cdpInfo.origin || authorizedOrigin,
+        },
+        `Attached ${resolvedFiles.length} file(s) via intercepted file chooser on ${cdpInfo.origin || safeUrl}.`,
+      );
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (unsubChooser) unsubChooser();
+      await this.runtime
+        .sendCdp("Page.setInterceptFileChooserDialog", { enabled: false }, { sessionId })
+        .catch(() => {});
+    }
+  }
+
+  async _handleSelectOption(args, targetId = "") {
+    const valueArg = typeof args.value === "string" ? args.value : "";
+    const optionLabelArg = typeof args.option_label === "string" ? args.option_label : "";
+    if (!valueArg && !optionLabelArg) {
+      throw new Error("select_option requires value or option_label.");
+    }
+    const target = await this._resolveTargetById(
+      targetId,
+      Number.isInteger(args.tab_index) ? args.tab_index : null,
+    );
+    const sessionId = await this._ensureSession(target.targetId);
+    this._throwIfHumanControlActive();
+    const point = await this._locateElementPoint(sessionId, args);
+    await this._dispatchMouseClick(sessionId, point.x, point.y);
+    const selected = await this._evalInTarget(
+      sessionId,
+      `(() => {
+        const el = document.activeElement;
+        if (!el || el.tagName !== "SELECT") return { ok: false, reason: "Focused element is not a <select>." };
+        const wantedVal = ${JSON.stringify(valueArg)};
+        const wantedLabel = ${JSON.stringify(optionLabelArg.toLowerCase())};
+        const opt = Array.from(el.options).find((o) =>
+          (wantedVal && o.value === wantedVal) ||
+          (wantedLabel && String(o.label || o.text || "").trim().toLowerCase() === wantedLabel)
+        );
+        if (!opt) return { ok: false, reason: "Matching option not found." };
+        el.value = opt.value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return { ok: true, value: opt.value, label: opt.label || opt.text };
+      })()`,
+    );
+    if (!selected?.ok) {
+      throw new Error(selected?.reason || "Failed to select option.");
+    }
+    return makeMcpResult(
+      { ok: true, selectedValue: selected.value, selectedLabel: selected.label },
+      `Selected option "${selected.label || selected.value}".`,
+    );
+  }
+
+  async _handleWait(args, targetId = "") {
     const waitMs = Math.max(100, Math.min(15_000, Number(args.wait_ms) || 1000));
+    const hasLocator = Boolean(args.ref || args.selector || args.role || args.name || args.label || args.target);
+    if (hasLocator && targetId) {
+      const target = await this._resolveTargetById(targetId, Number.isInteger(args.tab_index) ? args.tab_index : null);
+      const sessionId = await this._ensureSession(target.targetId);
+      const deadline = Date.now() + waitMs;
+      while (Date.now() < deadline) {
+        try {
+          const pt = await this._locateElementPoint(sessionId, args);
+          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+            return makeMcpResult(
+              { ok: true, found: true, x: pt.x, y: pt.y },
+              "Target element became visible.",
+            );
+          }
+        } catch {
+          // Keep polling until deadline.
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      throw new Error(`Timed out waiting ${waitMs}ms for target element.`);
+    }
     await new Promise((r) => setTimeout(r, waitMs));
     return makeMcpResult({ ok: true, waited_ms: waitMs }, `Waited ${waitMs}ms.`);
   }
@@ -2398,9 +2882,16 @@ class LocalBrowserDriver {
 
 module.exports = {
   BROWSER_TOOL_NAMES,
+  BROWSING_ISSUE_KINDS,
   LocalBrowserDriver,
+  TAB_OWNERSHIP_STATES,
+  TAKEOVER_REASONS,
+  buildCompactAxLines,
+  computeAxDiff,
   isBrowserToolName,
   normalizeBrowserCall,
+  normalizeTabOwnership,
+  normalizeTakeoverReason,
   normalizeWebOrigin,
   redactTabUrl,
   validateWebNavigationUrl,

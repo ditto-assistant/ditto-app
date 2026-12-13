@@ -1571,3 +1571,206 @@ test("LocalBrowserDriver iframe probe never exposes input value attribute, never
   assert.equal(crossTabProbe.isSecureField, false);
   assert.equal(crossTabProbe.elementLabel, "Continue");
 });
+
+test("LocalBrowserDriver Stage 1 upgrades: AX diffs, file chooser upload, 0-999 coords, tab ownership, takeover reasons, and browsing issues", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-driver-stage1-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const sampleFile = path.join(tmpDir, "post-image.png");
+  fs.writeFileSync(sampleFile, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+
+  const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
+  policy.setBrowserControlEnabled(true);
+
+  const axNodesState = [
+    { ignored: false, role: { value: "button" }, name: { value: "Post" } },
+    { ignored: false, role: { value: "textbox" }, name: { value: "What is happening?" } },
+  ];
+  const uploadedPayloads = [];
+  const clickedCoords = [];
+  let interceptCalls = [];
+  const listeners = new Map();
+  const tabs = [{ targetId: "tab-1", type: "page", url: "https://x.com/compose/post", title: "Compose / X" }];
+
+  const stubRuntime = {
+    isRunning: () => true,
+    discoverBrowsers: () => ({ recommended: { binaryPath: "/fake/chrome", name: "Ditto Browser" } }),
+    ensureRunning: async () => ({ running: true }),
+    onCdpEvent(method, fn) {
+      let set = listeners.get(method);
+      if (!set) {
+        set = new Set();
+        listeners.set(method, set);
+      }
+      set.add(fn);
+      return () => set.delete(fn);
+    },
+    emit(method, params, sessionId = "sess-tab-1") {
+      for (const fn of listeners.get(method) || []) fn(params, sessionId);
+    },
+    async stopAutomation() {},
+    async sendCdp(method, params = {}, opts = {}) {
+      switch (method) {
+        case "Target.getTargets":
+          return { targetInfos: tabs.map((tab) => ({ ...tab })) };
+        case "Target.getTargetInfo": {
+          const matched = tabs.find((tab) => tab.targetId === params.targetId) || tabs[0];
+          return { targetInfo: { ...matched } };
+        }
+        case "Target.attachToTarget":
+          return { sessionId: `sess-${params.targetId}` };
+        case "Target.createTarget": {
+          const next = { targetId: `tab-${tabs.length + 1}`, type: "page", url: params.url || "about:blank", title: "New" };
+          tabs.push(next);
+          return { targetId: next.targetId };
+        }
+        case "Target.activateTarget":
+          return {};
+        case "Accessibility.getFullAXTree":
+          return { nodes: axNodesState.map((n) => ({ ...n })) };
+        case "Page.setInterceptFileChooserDialog":
+          interceptCalls.push(Boolean(params.enabled));
+          return {};
+        case "DOM.setFileInputFiles":
+          uploadedPayloads.push(params);
+          return {};
+        case "Input.dispatchMouseEvent":
+          if (params.type === "mousePressed") {
+            clickedCoords.push({ x: params.x, y: params.y });
+            // Simulate page opening a file chooser on click when intercept is active.
+            if (interceptCalls[interceptCalls.length - 1] === true) {
+              setTimeout(() => {
+                stubRuntime.emit("Page.fileChooserOpened", { backendNodeId: 777, mode: "selectSingle" }, opts.sessionId);
+              }, 10);
+            }
+          }
+          return {};
+        case "Runtime.evaluate": {
+          const expr = String(params.expression || "");
+          if (expr === "document.readyState") return { result: { value: "complete" } };
+          if (expr.includes("window.innerWidth")) return { result: { value: { width: 1000, height: 800 } } };
+          if (expr.includes("sensitivePageKind")) {
+            return {
+              result: {
+                value: {
+                  title: "Compose / X",
+                  elementLabel: "Add photos or video",
+                  elementRole: "button",
+                  isSecureField: false,
+                  sensitivePageKind: "",
+                },
+              },
+            };
+          }
+          if (expr.includes("text_total_chars")) {
+            return {
+              result: {
+                value: {
+                  url: "https://x.com/compose/post",
+                  title: "Compose / X",
+                  text: "Compose post",
+                  text_total_chars: 12,
+                  text_truncated: false,
+                  elements: [{ ref: "g1e1", tag: "button", role: "button", label: "Post" }],
+                },
+              },
+            };
+          }
+          if (expr.includes("scrollIntoView")) {
+            return { result: { value: { x: 250, y: 310, tag: "button", isSecureField: false } } };
+          }
+          return { result: { value: null } };
+        }
+        default:
+          return {};
+      }
+    },
+  };
+
+  const issuesSeen = [];
+  const driver = new LocalBrowserDriver({
+    runtime: stubRuntime,
+    localPolicy: policy,
+    onBrowsingIssue: (entry) => issuesSeen.push(entry),
+  });
+
+  // 1. First snapshot returns full AX tree + site_skill match for X.
+  const snap1 = await driver.call("computer_browser", { action: "snapshot" });
+  assert.equal(snap1.isError, false);
+  assert.equal(snap1.structuredContent.ax_unchanged, false);
+  assert.match(snap1.structuredContent.ax_tree, /\[ax1\] button "Post"/);
+  assert.equal(snap1.structuredContent.site_skill.id, "x");
+
+  // 2. Second identical snapshot emits compact "no change" AX diff.
+  const snap2 = await driver.call("computer_browser", { action: "snapshot" });
+  assert.equal(snap2.structuredContent.ax_unchanged, true);
+  assert.equal(snap2.structuredContent.ax_diff, "no change");
+
+  // 3. Mutated AX tree emits incremental "~" diff line.
+  axNodesState.push({ ignored: false, role: { value: "status" }, name: { value: "Draft saved" } });
+  const snap3 = await driver.call("computer_browser", { action: "snapshot" });
+  assert.equal(snap3.structuredContent.ax_unchanged, false);
+  assert.match(snap3.structuredContent.ax_diff, /~ \[ax3\] status "Draft saved"/);
+
+  // 4. Normalized 0-999 coordinate click scales cleanly to viewport CSS px (500/1000 * 1000 = 500, 250/1000 * 800 = 200).
+  clickedCoords.length = 0;
+  const normClick = await driver.call("computer_browser", {
+    action: "click",
+    x: 500,
+    y: 250,
+    coord_space: "normalized_1000",
+  });
+  assert.equal(normClick.isError, false);
+  assert.deepEqual(clickedCoords[0], { x: 500, y: 200 });
+
+  // 5. File chooser interception upload attaches local files without opening OS dialog and restores intercept=false.
+  const uploadRes = await driver.call("computer_browser_upload", {
+    role: "button",
+    name: "Add photos or video",
+    files: [sampleFile],
+  });
+  assert.equal(uploadRes.isError, false);
+  assert.equal(uploadRes.structuredContent.uploaded, true);
+  assert.equal(uploadRes.structuredContent.fileCount, 1);
+  assert.equal(uploadedPayloads.length, 1);
+  assert.equal(uploadedPayloads[0].backendNodeId, 777);
+  assert.deepEqual(uploadedPayloads[0].files, [sampleFile]);
+  assert.deepEqual(interceptCalls, [true, false]);
+
+  // 6. Tab ownership states track agent_ephemeral tabs and explicit deliverable marking.
+  const openRes = await driver.call("computer_browser", {
+    action: "tabs",
+    tab_action: "new",
+    url: "https://example.com/",
+  });
+  assert.equal(openRes.isError, false);
+  assert.equal(driver.getTabOwnership(openRes.structuredContent.targetId), "agent_ephemeral");
+  const markRes = await driver.call("computer_browser", {
+    action: "tabs",
+    tab_action: "set_ownership",
+    ownership: "deliverable",
+  });
+  assert.equal(markRes.isError, false);
+  assert.equal(markRes.structuredContent.ownership, "deliverable");
+
+  // 7. Structured browsingIssue telemetry records redacted URL and HTTP status evidence.
+  const issueRes = await driver.call("computer_browser_browsing_issue", {
+    kind: "captcha_required",
+    url: "https://x.com/challenge?token=secret-query",
+    http_status: 403,
+    detail: "Cloudflare interstitial shown",
+  });
+  assert.equal(issueRes.isError, false);
+  assert.equal(issuesSeen.length, 1);
+  assert.equal(issuesSeen[0].kind, "captcha_required");
+  assert.equal(issuesSeen[0].httpStatus, 403);
+  assert.equal(issuesSeen[0].url, "https://x.com/challenge");
+
+  // 8. Structured takeover pauses agent control with normalized reason (never automates CAPTCHA).
+  const takeoverRes = await driver.call("computer_browser", {
+    action: "takeover",
+    reason: "captcha",
+  });
+  assert.equal(takeoverRes.isError, false);
+  assert.equal(takeoverRes.structuredContent.reason, "captcha");
+  assert.equal(driver.isHumanControlActive(), true);
+});

@@ -61,6 +61,7 @@ vi.mock("electron", () => ({
     },
   },
   screen: {},
+  session: { fromPartition: vi.fn() },
   shell: { openExternal: vi.fn() },
   systemPreferences: {
     subscribeWorkspaceNotification: (...args: unknown[]) =>
@@ -70,7 +71,11 @@ vi.mock("electron", () => ({
   },
 }))
 
-import { LOCAL_BROWSER_CHANNEL, registerLocalBrowser } from "./localBrowser"
+import {
+  LOCAL_BROWSER_CHANNEL,
+  registerLocalBrowser,
+  resolveLocalBrowserEngine,
+} from "./localBrowser"
 
 const tempDirs: string[] = []
 
@@ -568,6 +573,18 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     expect(mockState.appQuit).toHaveBeenCalledTimes(1)
     expect(timeline.indexOf("runtime.close:app_quit")).toBeGreaterThan(
       timeline.indexOf("dock.dock:settled")
+    )
+  })
+
+  it("selects system-chrome by default and ditto-electron when configured", () => {
+    expect(resolveLocalBrowserEngine(undefined, {})).toBe("system-chrome")
+    expect(
+      resolveLocalBrowserEngine(undefined, {
+        DITTO_BROWSER_ENGINE: "ditto-electron",
+      })
+    ).toBe("ditto-electron")
+    expect(resolveLocalBrowserEngine("ditto-electron", {})).toBe(
+      "ditto-electron"
     )
   })
 })

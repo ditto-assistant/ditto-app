@@ -1,0 +1,299 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const EventEmitter = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  ElectronBrowserRuntime,
+  buildCleanChromeUserAgent,
+  isAllowedBrowserUrl,
+} = require("../src/electron-browser-runtime.cjs");
+
+function createFakeElectron() {
+  const createdWindows = [];
+  const beforeSendHandlers = [];
+  const sessionEmitter = new EventEmitter();
+  let currentUA =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.250 Electron/43.8.6 Ditto/1.2.3 Safari/537.36";
+  let storageCleared = false;
+  let cacheCleared = false;
+
+  const fakeSession = Object.assign(sessionEmitter, {
+    getUserAgent: () => currentUA,
+    setUserAgent: (ua) => {
+      currentUA = ua;
+    },
+    webRequest: {
+      onBeforeSendHeaders: (fn) => {
+        beforeSendHandlers.push(fn);
+      },
+    },
+    clearStorageData: async () => {
+      storageCleared = true;
+    },
+    clearCache: async () => {
+      cacheCleared = true;
+    },
+  });
+
+  let nextWinId = 10;
+
+  class FakeBrowserWindow extends EventEmitter {
+    constructor(opts) {
+      super();
+      this.id = nextWinId++;
+      this.opts = opts;
+      this.destroyed = false;
+      this.bounds = {
+        x: opts.x ?? 40,
+        y: opts.y ?? 50,
+        width: opts.width ?? 1280,
+        height: opts.height ?? 800,
+      };
+      this.minimized = false;
+      this.fullscreen = false;
+      this.focused = false;
+      this.currentUrl = "about:blank";
+      this.currentTitle = "Blank";
+      this.cdpCalls = [];
+
+      const dbgEmitter = new EventEmitter();
+      let attached = false;
+      const wcEmitter = new EventEmitter();
+      this.webContents = Object.assign(wcEmitter, {
+        getURL: () => this.currentUrl,
+        getTitle: () => this.currentTitle,
+        setWindowOpenHandler: (fn) => {
+          this.windowOpenHandler = fn;
+        },
+        debugger: Object.assign(dbgEmitter, {
+          isAttached: () => attached,
+          attach: (ver) => {
+            if (ver !== "1.3") throw new Error("expected 1.3");
+            attached = true;
+          },
+          detach: () => {
+            attached = false;
+            dbgEmitter.emit("detach", {}, "target closed");
+          },
+          sendCommand: async (method, params) => {
+            this.cdpCalls.push({ method, params });
+            if (method === "Page.navigate") {
+              this.currentUrl = params.url;
+              return { frameId: "frame-1" };
+            }
+            if (method === "Runtime.evaluate") {
+              return { result: { value: "ok" } };
+            }
+            return {};
+          },
+        }),
+      });
+      createdWindows.push(this);
+    }
+
+    async loadURL(url) {
+      this.currentUrl = url;
+      this.currentTitle = url === "about:blank" ? "Blank" : `Title(${url})`;
+    }
+    getBounds() {
+      return { ...this.bounds };
+    }
+    setBounds(next) {
+      this.bounds = { ...this.bounds, ...next };
+    }
+    minimize() {
+      this.minimized = true;
+    }
+    restore() {
+      this.minimized = false;
+    }
+    isMinimized() {
+      return this.minimized;
+    }
+    setFullScreen(flag) {
+      this.fullscreen = Boolean(flag);
+    }
+    isFullScreen() {
+      return this.fullscreen;
+    }
+    focus() {
+      this.focused = true;
+    }
+    isDestroyed() {
+      return this.destroyed;
+    }
+    destroy() {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      this.emit("closed");
+    }
+  }
+
+  return {
+    electron: {
+      app: { getName: () => "Ditto" },
+      BrowserWindow: FakeBrowserWindow,
+      session: {
+        fromPartition: () => fakeSession,
+      },
+    },
+    createdWindows,
+    beforeSendHandlers,
+    fakeSession,
+    getState: () => ({ currentUA, storageCleared, cacheCleared }),
+  };
+}
+
+test("buildCleanChromeUserAgent strips Electron and Ditto tokens cleanly", () => {
+  const raw =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/1.0.0 Chrome/150.0.7871.250 Electron/43.8.6 Safari/537.36";
+  const cleaned = buildCleanChromeUserAgent(raw, "Ditto");
+  assert.equal(cleaned.includes("Electron/"), false);
+  assert.equal(cleaned.includes("Ditto/"), false);
+  assert.equal(cleaned.includes("Chrome/150.0.7871.250"), true);
+});
+
+test("isAllowedBrowserUrl enforces http/https/about:blank only", () => {
+  assert.equal(isAllowedBrowserUrl("https://example.com/path"), true);
+  assert.equal(isAllowedBrowserUrl("http://127.0.0.1:3000"), true);
+  assert.equal(isAllowedBrowserUrl("about:blank"), true);
+  assert.equal(isAllowedBrowserUrl("chrome://settings"), false);
+  assert.equal(isAllowedBrowserUrl("file:///etc/passwd"), false);
+  assert.equal(isAllowedBrowserUrl("javascript:alert(1)"), false);
+});
+
+test("ElectronBrowserRuntime launches in-process via webContents.debugger with allowlisted CDP and per-host UA", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-electron-rt-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const fake = createFakeElectron();
+  const runtime = new ElectronBrowserRuntime({
+    profileDir: path.join(tmpDir, "profile"),
+    downloadsDir: path.join(tmpDir, "downloads"),
+    electronModules: fake.electron,
+    perHostUserAgents: {
+      "accounts.google.com": "Mozilla/5.0 CustomGoogleUA Chrome/150.0.0.0 Safari/537.36",
+    },
+  });
+
+  const status = await runtime.launch({ initialUrl: "https://example.com/" });
+  assert.equal(status.running, true);
+  assert.equal(status.runtimeKind, "ditto-electron-debugger");
+  assert.equal(fake.createdWindows.length, 1);
+  assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), true);
+  assert.equal(fake.getState().currentUA.includes("Electron/"), false);
+
+  // Per-host UA override applies on accounts.google.com and falls back to clean UA elsewhere.
+  assert.equal(fake.beforeSendHandlers.length, 1);
+  let googleHeader = "";
+  fake.beforeSendHandlers[0](
+    { url: "https://accounts.google.com/v3/signin", requestHeaders: {} },
+    ({ requestHeaders }) => {
+      googleHeader = requestHeaders["User-Agent"];
+    },
+  );
+  assert.equal(googleHeader.includes("CustomGoogleUA"), true);
+
+  let otherHeader = "";
+  fake.beforeSendHandlers[0](
+    { url: "https://x.com/home", requestHeaders: {} },
+    ({ requestHeaders }) => {
+      otherHeader = requestHeaders["User-Agent"];
+    },
+  );
+  assert.equal(otherHeader.includes("Electron/"), false);
+  assert.equal(otherHeader.includes("Chrome/150.0.7871.250"), true);
+
+  // Target lifecycle & CDP forwarding work end-to-start.
+  const targets = await runtime.sendCdp("Target.getTargets");
+  assert.equal(targets.targetInfos.length, 1);
+  const targetId = targets.targetInfos[0].targetId;
+
+  const { sessionId } = await runtime.sendCdp("Target.attachToTarget", { targetId });
+  assert.ok(sessionId.startsWith("ditto-sess-"));
+
+  // Allowlisted CDP passes through to webContents.debugger.
+  const evalRes = await runtime.sendCdp("Runtime.evaluate", { expression: "1+1" }, { sessionId });
+  assert.equal(evalRes.result.value, "ok");
+
+  // Sensitive cookie/response-body CDP methods are blocked unless Developer Mode is enabled.
+  await assert.rejects(
+    () => runtime.sendCdp("Storage.getCookies", {}, { sessionId }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+  await assert.rejects(
+    () => runtime.sendCdp("Network.getCookies", {}, { sessionId }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+
+  // Non-web schemes are refused on Page.navigate.
+  await assert.rejects(() =>
+    runtime.sendCdp("Page.navigate", { url: "chrome://settings" }, { sessionId }),
+  );
+  await assert.rejects(() =>
+    runtime.sendCdp("Page.navigate", { url: "file:///etc/hosts" }, { sessionId }),
+  );
+
+  // Enabling developerFullCdp lifts the CDP method gate explicitly.
+  runtime.setDeveloperFullCdp(true);
+  await runtime.sendCdp("Storage.getCookies", {}, { sessionId });
+  runtime.setDeveloperFullCdp(false);
+
+  // Event relay propagates debugger messages to session subscribers.
+  const receivedEvents = [];
+  const unsub = runtime.onCdpEvent("Page.fileChooserOpened", (params, evSession) => {
+    receivedEvents.push({ params, evSession });
+  });
+  fake.createdWindows[0].webContents.debugger.emit(
+    "message",
+    {},
+    "Page.fileChooserOpened",
+    { backendNodeId: 42, mode: "selectSingle" },
+  );
+  unsub();
+  assert.equal(receivedEvents.length, 1);
+  assert.equal(receivedEvents[0].evSession, sessionId);
+  assert.equal(receivedEvents[0].params.backendNodeId, 42);
+
+  // Window bounds round-trip works for docked mode.
+  const updated = await runtime.setWindowBounds({ left: 100, top: 120, width: 1400, height: 900 });
+  assert.deepEqual(updated.bounds, {
+    left: 100,
+    top: 120,
+    width: 1400,
+    height: 900,
+    windowState: "normal",
+  });
+
+  // Download interception saves safely inside downloadsDir and tracks recent downloads.
+  let savedPath = "";
+  const dlItem = new EventEmitter();
+  dlItem.getFilename = () => "../../evil/photo.png";
+  dlItem.getURL = () => "https://example.com/photo.png";
+  dlItem.setSavePath = (p) => {
+    savedPath = p;
+  };
+  fake.fakeSession.emit("will-download", {}, dlItem);
+  assert.equal(savedPath, path.join(tmpDir, "downloads", "photo.png"));
+  dlItem.emit("done", {}, "completed");
+  assert.equal(runtime.getRecentDownloads().length, 1);
+  assert.equal(runtime.getRecentDownloads()[0].filename, "photo.png");
+
+  // stopAutomation detaches debugger without destroying the user's window.
+  await runtime.stopAutomation("user_pause");
+  assert.equal(runtime.isRunning(), false);
+  assert.equal(fake.createdWindows[0].isDestroyed(), false);
+  assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), false);
+
+  // wipeProfile closes windows, clears Electron session storage/cache, and removes profileDir.
+  const wiped = await runtime.wipeProfile();
+  assert.equal(wiped.wiped, true);
+  assert.equal(fake.createdWindows[0].isDestroyed(), true);
+  assert.equal(fake.getState().storageCleared, true);
+  assert.equal(fake.getState().cacheCleared, true);
+  assert.equal(fs.existsSync(path.join(tmpDir, "profile")), false);
+});

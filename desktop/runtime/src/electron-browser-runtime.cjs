@@ -1,0 +1,1013 @@
+"use strict";
+
+const fsp = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  ALLOWED_DOWNLOAD_BEHAVIORS,
+  ALLOWED_WINDOW_STATES,
+  DEFAULT_DOWNLOADS_DIRNAME,
+  DEFAULT_PROFILE_DIRNAME,
+  SYNC_DISCLOSURE,
+  defaultDittoProfileDir,
+  ensureSafeProfileDir,
+  normalizeWindowBoundsInput,
+  validateAppModeUrl,
+} = require("./browser-runtime.cjs");
+
+const DEFAULT_ELECTRON_PARTITION = "persist:ditto-browser";
+const DEFAULT_WINDOW_WIDTH = 1280;
+const DEFAULT_WINDOW_HEIGHT = 800;
+const CDP_PROTOCOL_VERSION = "1.3";
+const MAX_RECENT_DOWNLOADS = 50;
+
+/**
+ * Origin-scoped CDP method allowlist active by default (Developer Mode off).
+ * Blocks credential/cookie/response-body exfiltration methods (`Storage.getCookies`,
+ * `Network.getCookies`, `Network.getAllCookies`, `Network.getResponseBody`, etc.)
+ * unless the user explicitly enables `developerFullCdp`.
+ */
+const DEFAULT_ALLOWED_CDP_METHODS = Object.freeze(
+  new Set([
+    "Accessibility.disable",
+    "Accessibility.enable",
+    "Accessibility.getFullAXTree",
+    "Accessibility.getPartialAXTree",
+    "Accessibility.queryAXTree",
+    "Browser.getVersion",
+    "Browser.getWindowBounds",
+    "Browser.getWindowForTarget",
+    "Browser.setDownloadBehavior",
+    "Browser.setWindowBounds",
+    "DOM.describeNode",
+    "DOM.disable",
+    "DOM.enable",
+    "DOM.focus",
+    "DOM.getBoxModel",
+    "DOM.getDocument",
+    "DOM.querySelector",
+    "DOM.querySelectorAll",
+    "DOM.resolveNode",
+    "DOM.setFileInputFiles",
+    "Emulation.setDeviceMetricsOverride",
+    "Emulation.setUserAgentOverride",
+    "Input.dispatchKeyEvent",
+    "Input.dispatchMouseEvent",
+    "Input.insertText",
+    "Page.bringToFront",
+    "Page.captureScreenshot",
+    "Page.createIsolatedWorld",
+    "Page.disable",
+    "Page.enable",
+    "Page.getFrameTree",
+    "Page.getLayoutMetrics",
+    "Page.getNavigationHistory",
+    "Page.handleJavaScriptDialog",
+    "Page.navigate",
+    "Page.navigateToHistoryEntry",
+    "Page.reload",
+    "Page.screencastFrameAck",
+    "Page.setInterceptFileChooserDialog",
+    "Page.startScreencast",
+    "Page.stopLoading",
+    "Page.stopScreencast",
+    "Runtime.callFunctionOn",
+    "Runtime.disable",
+    "Runtime.enable",
+    "Runtime.evaluate",
+    "Target.activateTarget",
+    "Target.attachToTarget",
+    "Target.closeTarget",
+    "Target.createTarget",
+    "Target.detachFromTarget",
+    "Target.getTargetInfo",
+    "Target.getTargets",
+  ]),
+);
+
+const SENSITIVE_CDP_DENYLIST = Object.freeze(
+  new Set([
+    "Network.getAllCookies",
+    "Network.getCookies",
+    "Network.getResponseBody",
+    "Network.getResponseBodyForInterception",
+    "Storage.getCookies",
+  ]),
+);
+
+/**
+ * Strips Electron/<ver> and desktop app tokens from Chromium's default UA so
+ * third-party sites see a standard Chrome UA string (per-host UA scoping).
+ */
+function buildCleanChromeUserAgent(rawUA = "", appName = "") {
+  if (typeof rawUA !== "string" || !rawUA.trim()) {
+    return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
+  }
+  let cleaned = rawUA.replace(/\s+Electron\/[^\s]+/g, "");
+  const trimmedApp = typeof appName === "string" ? appName.trim() : "";
+  if (trimmedApp) {
+    const escaped = trimmedApp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned.replace(new RegExp(`\\s+${escaped}/[^\\s]+`, "gi"), "");
+  }
+  cleaned = cleaned.replace(/\s+Ditto(?:Desktop)?\/[^\s]+/gi, "");
+  return cleaned.replace(/\s{2,}/g, " ").trim();
+}
+
+function isAllowedBrowserUrl(raw) {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === "about:blank") return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeDownloadFilename(rawName) {
+  const base = path.basename(String(rawName || "download")).replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "_").trim();
+  if (!base || base === "." || base === "..") {
+    return `download-${Date.now()}`;
+  }
+  return base.slice(0, 180);
+}
+
+function resolveElectronModules(injected) {
+  if (injected && typeof injected === "object") {
+    return injected;
+  }
+  // Lazy require so this module can be imported and unit-tested under plain Node.
+  return require("electron");
+}
+
+/**
+ * ElectronBrowserRuntime implements the swappable `BrowserRuntime` interface
+ * backed by Ditto Desktop's own Electron Chromium process via in-process
+ * `webContents.debugger` (CDP 1.3):
+ * - Zero CLI debugging switches (`--remote-debugging-pipe`, `--remote-debugging-port`,
+ *   `--enable-automation`), zero TCP debug port, zero DevToolsActivePort.
+ * - `navigator.webdriver === false` out of the box.
+ * - Persistent isolated Chromium partition (`persist:ditto-browser`).
+ * - Clean Chrome UA on third-party origins with optional per-host overrides.
+ * - Strict `http:`/`https:` navigation gate (blocks `chrome://`, `file://`, etc.).
+ * - Allowlisted CDP method gate by default with explicit `developerFullCdp` opt-in.
+ */
+class ElectronBrowserRuntime {
+  constructor({
+    profileDir = "",
+    downloadsDir = "",
+    downloadBehavior = "allow",
+    userDataDir = "",
+    partition = DEFAULT_ELECTRON_PARTITION,
+    platform = process.platform,
+    homeDir = os.homedir(),
+    developerFullCdp = false,
+    perHostUserAgents = null,
+    showWindow = true,
+    electronModules = null,
+    onChange = () => {},
+    logError = () => {},
+  } = {}) {
+    this.platform = platform;
+    this.homeDir = homeDir;
+    this.userDataDir = userDataDir;
+    this.partition = typeof partition === "string" && partition.trim() ? partition.trim() : DEFAULT_ELECTRON_PARTITION;
+    this.profileDir = profileDir || defaultDittoProfileDir(platform, homeDir, userDataDir);
+    const cleanBehavior = typeof downloadBehavior === "string" ? downloadBehavior.trim() : "allow";
+    if (!ALLOWED_DOWNLOAD_BEHAVIORS.includes(cleanBehavior)) {
+      throw new Error(
+        `Invalid downloadBehavior "${downloadBehavior}". Must be one of: ${ALLOWED_DOWNLOAD_BEHAVIORS.join(", ")}.`,
+      );
+    }
+    this.downloadBehavior = cleanBehavior;
+    this.downloadsDir =
+      typeof downloadsDir === "string" && downloadsDir.trim()
+        ? downloadsDir.trim()
+        : path.join(this.profileDir, DEFAULT_DOWNLOADS_DIRNAME);
+    this.developerFullCdp = Boolean(developerFullCdp);
+    this.perHostUserAgents =
+      perHostUserAgents && typeof perHostUserAgents === "object" ? { ...perHostUserAgents } : {};
+    this.showWindow = showWindow !== false;
+    this._electronModules = electronModules;
+    this.onChange = typeof onChange === "function" ? onChange : () => {};
+    this.logError = typeof logError === "function" ? logError : () => {};
+
+    this.state = "stopped"; // "stopped" | "starting" | "running" | "crashed"
+    this.automationPaused = false;
+    this.appMode = false;
+    this.lastLaunchOptions = {};
+    this.lastError = "";
+    this.extensionBridge = null;
+    this.launchPromise = null;
+    this.generation = 0;
+
+    /** @type {Map<string, { targetId: string, windowId: number, win: any, webContents: any, debuggerAttached: boolean, messageHandler: any, detachHandler: any }>} */
+    this.targets = new Map();
+    /** @type {Map<string, string>} sessionId -> targetId */
+    this.sessions = new Map();
+    /** @type {Map<string, Set<Function>>} method -> listeners */
+    this.cdpListeners = new Map();
+    this.nextTargetSeq = 1;
+    this.nextSessionSeq = 1;
+    this.nextWindowId = 1;
+    this.activeTargetId = "";
+    this.sessionRef = null;
+    this.downloadHandlerBound = false;
+    this.recentDownloads = [];
+    this.cleanUserAgent = "";
+  }
+
+  getProfileDir() {
+    return this.profileDir;
+  }
+
+  getDownloadsDir() {
+    return this.downloadsDir;
+  }
+
+  getRecentDownloads() {
+    return this.recentDownloads.map((item) => ({ ...item }));
+  }
+
+  getDeveloperFullCdp() {
+    return this.developerFullCdp;
+  }
+
+  setDeveloperFullCdp(enabled) {
+    this.developerFullCdp = Boolean(enabled);
+    this._emitChange();
+    return { developerFullCdp: this.developerFullCdp };
+  }
+
+  getCompanionExtensionSeam() {
+    return {
+      profileDir: this.profileDir,
+      bridgeConnected: Boolean(this.extensionBridge),
+      syncDisclosure: SYNC_DISCLOSURE,
+    };
+  }
+
+  registerExtensionBridge(bridge) {
+    this.extensionBridge = bridge || null;
+  }
+
+  discoverBrowsers() {
+    const chromeVersion = process.versions?.chrome || "";
+    const electronVersion = process.versions?.electron || "";
+    const entry = {
+      id: "ditto-electron",
+      name: chromeVersion ? `Ditto Browser (Chromium ${chromeVersion})` : "Ditto Browser",
+      binaryPath: process.execPath || "ditto-electron",
+      version: chromeVersion,
+      electronVersion,
+      bundled: true,
+    };
+    return {
+      chromeInstalled: true,
+      recommended: entry,
+      all: [entry],
+      fallbacks: [],
+      installPrompt: {
+        needed: false,
+        message: "",
+      },
+    };
+  }
+
+  isRunning() {
+    return this.state === "running" && this.targets.size > 0 && !this.automationPaused;
+  }
+
+  status() {
+    const chromeVersion = process.versions?.chrome || "";
+    const electronVersion = process.versions?.electron || "";
+    return {
+      runtimeKind: "ditto-electron-debugger",
+      engine: "ditto-electron",
+      state: this.state,
+      running: this.isRunning(),
+      pid: process.pid,
+      binaryPath: process.execPath || "",
+      browserName: chromeVersion ? `Ditto Browser (Chromium ${chromeVersion})` : "Ditto Browser",
+      chromeVersion,
+      electronVersion,
+      chromeInstalled: true,
+      fallbackBrowsers: [],
+      installPrompt: { needed: false, message: "" },
+      profileDir: this.profileDir,
+      partition: this.partition,
+      downloadsDir: this.downloadsDir,
+      downloadBehavior: this.downloadBehavior,
+      developerFullCdp: this.developerFullCdp,
+      appMode: this.appMode,
+      automationPaused: this.automationPaused,
+      tabCount: this.targets.size,
+      syncDisclosure: SYNC_DISCLOSURE,
+      lastExitCode: null,
+      lastExitSignal: null,
+      error: this.lastError,
+    };
+  }
+
+  _emitChange() {
+    try {
+      this.onChange(this.status());
+    } catch (err) {
+      this.logError("ElectronBrowserRuntime onChange callback failed", err);
+    }
+  }
+
+  _emitCdpEvent(method, params, sessionId = "") {
+    const set = this.cdpListeners.get(method);
+    if (!set || set.size === 0) return;
+    for (const listener of Array.from(set)) {
+      try {
+        listener(params, sessionId);
+      } catch (err) {
+        this.logError(`ElectronBrowserRuntime CDP listener error (${method})`, err);
+      }
+    }
+  }
+
+  onCdpEvent(method, listener) {
+    if (typeof method !== "string" || typeof listener !== "function") {
+      return () => {};
+    }
+    let set = this.cdpListeners.get(method);
+    if (!set) {
+      set = new Set();
+      this.cdpListeners.set(method, set);
+    }
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+    };
+  }
+
+  _assertCdpMethodAllowed(method) {
+    if (typeof method !== "string" || !method.trim()) {
+      throw new Error("CDP method name is required.");
+    }
+    const clean = method.trim();
+    if (this.developerFullCdp) {
+      return clean;
+    }
+    if (SENSITIVE_CDP_DENYLIST.has(clean) || !DEFAULT_ALLOWED_CDP_METHODS.has(clean)) {
+      const err = new Error(
+        `CDP method "${clean}" is blocked unless Developer Mode (full CDP access) is enabled.`,
+      );
+      err.code = "cdp_method_blocked";
+      throw err;
+    }
+    return clean;
+  }
+
+  _resolveUserAgentForUrl(rawUrl) {
+    if (typeof rawUrl === "string" && rawUrl) {
+      try {
+        const host = new URL(rawUrl).hostname.toLowerCase();
+        if (this.perHostUserAgents[host]) {
+          return this.perHostUserAgents[host];
+        }
+      } catch {
+        // Fall through to clean Chrome UA.
+      }
+    }
+    return this.cleanUserAgent;
+  }
+
+  _configureSession(electron) {
+    const sess = electron.session.fromPartition(this.partition);
+    this.sessionRef = sess;
+    const rawUA = typeof sess.getUserAgent === "function" ? sess.getUserAgent() : "";
+    const appName = typeof electron.app?.getName === "function" ? electron.app.getName() : "";
+    this.cleanUserAgent = buildCleanChromeUserAgent(rawUA, appName);
+    if (typeof sess.setUserAgent === "function") {
+      sess.setUserAgent(this.cleanUserAgent);
+    }
+
+    if (sess.webRequest && typeof sess.webRequest.onBeforeSendHeaders === "function") {
+      sess.webRequest.onBeforeSendHeaders((details, callback) => {
+        const headers = { ...(details?.requestHeaders || {}) };
+        const ua = this._resolveUserAgentForUrl(details?.url || "");
+        if (ua) {
+          headers["User-Agent"] = ua;
+        }
+        callback({ requestHeaders: headers });
+      });
+    }
+
+    if (!this.downloadHandlerBound && typeof sess.on === "function") {
+      this.downloadHandlerBound = true;
+      sess.on("will-download", (_event, item) => {
+        if (!item) return;
+        if (this.downloadBehavior === "deny") {
+          try {
+            item.cancel?.();
+          } catch {
+            // Best effort.
+          }
+          return;
+        }
+        const rawFilename = typeof item.getFilename === "function" ? item.getFilename() : "download";
+        const safeName = sanitizeDownloadFilename(rawFilename);
+        const destPath = path.join(this.downloadsDir, safeName);
+        if (typeof item.setSavePath === "function") {
+          item.setSavePath(destPath);
+        }
+        if (typeof item.once === "function") {
+          item.once("done", (_doneEvent, state) => {
+            this.recentDownloads.unshift({
+              filename: safeName,
+              savePath: destPath,
+              url: typeof item.getURL === "function" ? item.getURL() : "",
+              state: String(state || "completed"),
+              completedAt: new Date().toISOString(),
+            });
+            if (this.recentDownloads.length > MAX_RECENT_DOWNLOADS) {
+              this.recentDownloads.length = MAX_RECENT_DOWNLOADS;
+            }
+          });
+        }
+      });
+    }
+
+    return sess;
+  }
+
+  async _createTargetWindow(initialUrl = "about:blank", { windowBounds = null, show = this.showWindow } = {}) {
+    const safeUrl = validateAppModeUrl(initialUrl || "about:blank");
+    const electron = resolveElectronModules(this._electronModules);
+    if (!this.sessionRef) {
+      this._configureSession(electron);
+    }
+
+    const geometry = windowBounds ? normalizeWindowBoundsInput(windowBounds).geometry : {};
+    const winOpts = {
+      width: geometry.width ?? DEFAULT_WINDOW_WIDTH,
+      height: geometry.height ?? DEFAULT_WINDOW_HEIGHT,
+      ...(geometry.left !== undefined ? { x: geometry.left } : {}),
+      ...(geometry.top !== undefined ? { y: geometry.top } : {}),
+      show: Boolean(show),
+      webPreferences: {
+        partition: this.partition,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: true,
+      },
+    };
+
+    const win = new electron.BrowserWindow(winOpts);
+    const wc = win.webContents;
+    const targetId = `ditto-tab-${this.nextTargetSeq++}`;
+    const windowId = typeof win.id === "number" ? win.id : this.nextWindowId++;
+
+    // Enforce strict http(s) navigation gate inside the renderer process too.
+    if (typeof wc.on === "function") {
+      wc.on("will-navigate", (event, navUrl) => {
+        if (!isAllowedBrowserUrl(navUrl)) {
+          event.preventDefault?.();
+        }
+      });
+    }
+    if (typeof wc.setWindowOpenHandler === "function") {
+      wc.setWindowOpenHandler(({ url }) => {
+        if (!isAllowedBrowserUrl(url)) {
+          return { action: "deny" };
+        }
+        // Keep popups inside Ditto's managed target set rather than leaking unattached windows.
+        void this._createTargetWindow(url, { show: this.showWindow }).catch((err) => {
+          this.logError("Failed to open popup target inside Ditto Browser", err);
+        });
+        return { action: "deny" };
+      });
+    }
+
+    const entry = {
+      targetId,
+      windowId,
+      win,
+      webContents: wc,
+      debuggerAttached: false,
+      messageHandler: null,
+      detachHandler: null,
+    };
+
+    if (typeof win.on === "function") {
+      win.on("closed", () => {
+        this._removeTargetEntry(targetId);
+      });
+    }
+
+    this.targets.set(targetId, entry);
+    this.activeTargetId = targetId;
+
+    if (typeof win.loadURL === "function") {
+      await win.loadURL(safeUrl);
+    }
+    await this._ensureDebuggerAttached(entry);
+    return entry;
+  }
+
+  async _ensureDebuggerAttached(entry) {
+    if (!entry || !entry.webContents || entry.debuggerAttached) return;
+    const dbg = entry.webContents.debugger;
+    if (!dbg) {
+      throw new Error("Electron WebContents does not expose debugger API.");
+    }
+    if (!dbg.isAttached?.()) {
+      dbg.attach(CDP_PROTOCOL_VERSION);
+    }
+    entry.debuggerAttached = true;
+
+    entry.messageHandler = (_event, method, params) => {
+      // Relay events to every session attached to this target (plus empty sessionId fallback).
+      let matched = false;
+      for (const [sessionId, mappedTargetId] of this.sessions.entries()) {
+        if (mappedTargetId === entry.targetId) {
+          matched = true;
+          this._emitCdpEvent(method, params, sessionId);
+        }
+      }
+      if (!matched) {
+        this._emitCdpEvent(method, params, "");
+      }
+    };
+    entry.detachHandler = () => {
+      entry.debuggerAttached = false;
+    };
+    dbg.on?.("message", entry.messageHandler);
+    dbg.on?.("detach", entry.detachHandler);
+
+    await dbg.sendCommand("Page.enable", {}).catch(() => {});
+    await dbg.sendCommand("Runtime.enable", {}).catch(() => {});
+    await dbg.sendCommand("Accessibility.enable", {}).catch(() => {});
+  }
+
+  _removeTargetEntry(targetId) {
+    const entry = this.targets.get(targetId);
+    if (!entry) return;
+    if (entry.webContents?.debugger) {
+      try {
+        if (entry.messageHandler) {
+          entry.webContents.debugger.removeListener?.("message", entry.messageHandler);
+        }
+        if (entry.detachHandler) {
+          entry.webContents.debugger.removeListener?.("detach", entry.detachHandler);
+        }
+        if (entry.webContents.debugger.isAttached?.()) {
+          entry.webContents.debugger.detach();
+        }
+      } catch {
+        // Ignore teardown failures on destroyed WebContents.
+      }
+    }
+    this.targets.delete(targetId);
+    for (const [sid, tid] of Array.from(this.sessions.entries())) {
+      if (tid === targetId) this.sessions.delete(sid);
+    }
+    if (this.activeTargetId === targetId) {
+      const first = this.targets.keys().next();
+      this.activeTargetId = first.done ? "" : first.value;
+    }
+    if (this.targets.size === 0 && this.state === "running") {
+      this.state = "stopped";
+      this._emitChange();
+    }
+  }
+
+  async launch(options = {}) {
+    if (this.isRunning()) {
+      this.automationPaused = false;
+      if (options.windowBounds) {
+        await this.setWindowBounds(options.windowBounds).catch(() => {});
+      }
+      return this.status();
+    }
+    if (this.launchPromise) {
+      return this.launchPromise;
+    }
+    const gen = ++this.generation;
+    const run = this._launchInternal(gen, options);
+    this.launchPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.launchPromise === run) {
+        this.launchPromise = null;
+      }
+    }
+  }
+
+  async _launchInternal(gen, options = {}) {
+    this.automationPaused = false;
+    this.lastError = "";
+    this.state = "starting";
+    this.appMode = Boolean(options.appMode);
+    this.lastLaunchOptions = {
+      appMode: options.appMode,
+      initialUrl: options.initialUrl,
+      windowBounds: options.windowBounds,
+    };
+    this._emitChange();
+
+    try {
+      await ensureSafeProfileDir(this.profileDir);
+      if (this.downloadBehavior !== "deny") {
+        await ensureSafeProfileDir(this.downloadsDir);
+      }
+      if (gen !== this.generation) {
+        throw new Error("Browser launch cancelled.");
+      }
+
+      const initialUrl =
+        typeof options.appMode === "string"
+          ? options.appMode
+          : typeof options.initialUrl === "string" && options.initialUrl.trim()
+            ? options.initialUrl.trim()
+            : "about:blank";
+
+      if (this.targets.size === 0) {
+        await this._createTargetWindow(initialUrl, {
+          windowBounds: options.windowBounds || null,
+          show: options.headless ? false : this.showWindow,
+        });
+      } else {
+        for (const entry of this.targets.values()) {
+          await this._ensureDebuggerAttached(entry);
+        }
+      }
+
+      if (gen !== this.generation) {
+        throw new Error("Browser launch cancelled.");
+      }
+
+      this.state = "running";
+      this._emitChange();
+      return this.status();
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      if (this.targets.size === 0) {
+        this.state = "stopped";
+      }
+      this._emitChange();
+      throw err;
+    }
+  }
+
+  async ensureRunning(options = {}) {
+    if (this.isRunning()) return this.status();
+    return this.launch({ ...this.lastLaunchOptions, ...options });
+  }
+
+  async relaunch(options = {}) {
+    await this.close("relaunch");
+    return this.launch({ ...this.lastLaunchOptions, ...options });
+  }
+
+  _targetInfo(entry) {
+    const wc = entry.webContents;
+    const url = typeof wc.getURL === "function" ? String(wc.getURL() || "") : "";
+    const title = typeof wc.getTitle === "function" ? String(wc.getTitle() || "") : "";
+    return {
+      targetId: entry.targetId,
+      type: "page",
+      title,
+      url: url || "about:blank",
+      attached: entry.debuggerAttached,
+      canAccessOpener: false,
+      browserContextId: this.partition,
+    };
+  }
+
+  _resolveEntry({ targetId = "", sessionId = "" } = {}) {
+    if (sessionId && this.sessions.has(sessionId)) {
+      const mapped = this.sessions.get(sessionId);
+      const bySession = this.targets.get(mapped);
+      if (bySession) return bySession;
+    }
+    if (targetId && this.targets.has(targetId)) {
+      return this.targets.get(targetId);
+    }
+    if (this.activeTargetId && this.targets.has(this.activeTargetId)) {
+      return this.targets.get(this.activeTargetId);
+    }
+    const first = this.targets.values().next();
+    return first.done ? null : first.value;
+  }
+
+  _readBoundsFromWindow(entry) {
+    const win = entry.win;
+    const raw = typeof win.getBounds === "function" ? win.getBounds() : { x: 0, y: 0, width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT };
+    let windowState = "normal";
+    if (typeof win.isFullScreen === "function" && win.isFullScreen()) {
+      windowState = "fullscreen";
+    } else if (typeof win.isMinimized === "function" && win.isMinimized()) {
+      windowState = "minimized";
+    }
+    return {
+      left: raw.x ?? 0,
+      top: raw.y ?? 0,
+      width: raw.width ?? DEFAULT_WINDOW_WIDTH,
+      height: raw.height ?? DEFAULT_WINDOW_HEIGHT,
+      windowState,
+    };
+  }
+
+  async sendCdp(method, params = {}, opts = {}) {
+    if (!this.isRunning()) {
+      throw new Error("Local browser runtime is not running.");
+    }
+    const cleanMethod = this._assertCdpMethodAllowed(method);
+
+    // Browser-level and Target-level commands handled in-process across Electron windows.
+    switch (cleanMethod) {
+      case "Browser.getVersion":
+        return {
+          protocolVersion: CDP_PROTOCOL_VERSION,
+          product: `Chrome/${process.versions?.chrome || "150.0.0.0"}`,
+          revision: process.versions?.electron || "",
+          userAgent: this.cleanUserAgent,
+          jsVersion: process.versions?.v8 || "",
+        };
+
+      case "Browser.setDownloadBehavior": {
+        const behavior = typeof params.behavior === "string" ? params.behavior.trim() : "allow";
+        if (!ALLOWED_DOWNLOAD_BEHAVIORS.includes(behavior)) {
+          throw new Error(`Invalid download behavior: ${behavior}`);
+        }
+        this.downloadBehavior = behavior;
+        if (typeof params.downloadPath === "string" && params.downloadPath.trim()) {
+          this.downloadsDir = await ensureSafeProfileDir(params.downloadPath.trim());
+        }
+        return {};
+      }
+
+      case "Target.getTargets": {
+        const targetInfos = Array.from(this.targets.values()).map((e) => this._targetInfo(e));
+        return { targetInfos };
+      }
+
+      case "Target.getTargetInfo": {
+        const entry = this._resolveEntry({ targetId: params.targetId });
+        if (!entry) throw new Error(`Unknown targetId: ${params.targetId || "(none)"}`);
+        return { targetInfo: this._targetInfo(entry) };
+      }
+
+      case "Target.createTarget": {
+        const url = validateAppModeUrl(params.url || "about:blank");
+        const created = await this._createTargetWindow(url, { show: this.showWindow });
+        return { targetId: created.targetId };
+      }
+
+      case "Target.attachToTarget": {
+        const entry = this._resolveEntry({ targetId: params.targetId });
+        if (!entry) throw new Error(`Cannot attach to unknown target: ${params.targetId || "(none)"}`);
+        await this._ensureDebuggerAttached(entry);
+        const sessionId = `ditto-sess-${this.nextSessionSeq++}`;
+        this.sessions.set(sessionId, entry.targetId);
+        return { sessionId };
+      }
+
+      case "Target.detachFromTarget": {
+        if (typeof params.sessionId === "string" && params.sessionId) {
+          this.sessions.delete(params.sessionId);
+        }
+        return {};
+      }
+
+      case "Target.activateTarget": {
+        const entry = this._resolveEntry({ targetId: params.targetId });
+        if (!entry) throw new Error(`Cannot activate unknown target: ${params.targetId || "(none)"}`);
+        this.activeTargetId = entry.targetId;
+        if (typeof entry.win.focus === "function" && this.showWindow) {
+          entry.win.focus();
+        }
+        return {};
+      }
+
+      case "Target.closeTarget": {
+        const entry = this._resolveEntry({ targetId: params.targetId });
+        if (!entry) return { success: false };
+        this._removeTargetEntry(entry.targetId);
+        if (typeof entry.win.isDestroyed === "function" ? !entry.win.isDestroyed() : true) {
+          entry.win.destroy?.();
+        }
+        return { success: true };
+      }
+
+      case "Browser.getWindowForTarget": {
+        const entry = this._resolveEntry({ targetId: params.targetId });
+        if (!entry) throw new Error("No active browser window target found.");
+        return {
+          windowId: entry.windowId,
+          bounds: this._readBoundsFromWindow(entry),
+        };
+      }
+
+      case "Browser.getWindowBounds": {
+        const entry =
+          Array.from(this.targets.values()).find((e) => e.windowId === params.windowId) ||
+          this._resolveEntry({});
+        if (!entry) throw new Error("No active browser window found.");
+        return { bounds: this._readBoundsFromWindow(entry) };
+      }
+
+      case "Browser.setWindowBounds": {
+        const entry =
+          Array.from(this.targets.values()).find((e) => e.windowId === params.windowId) ||
+          this._resolveEntry({});
+        if (!entry) throw new Error("No active browser window found.");
+        const b = params.bounds || {};
+        if (b.windowState === "minimized") {
+          entry.win.minimize?.();
+        } else if (b.windowState === "fullscreen") {
+          entry.win.setFullScreen?.(true);
+        } else if (b.windowState === "normal") {
+          if (entry.win.isFullScreen?.()) entry.win.setFullScreen?.(false);
+          if (entry.win.isMinimized?.()) entry.win.restore?.();
+        }
+        if (
+          b.left !== undefined ||
+          b.top !== undefined ||
+          b.width !== undefined ||
+          b.height !== undefined
+        ) {
+          const cur = this._readBoundsFromWindow(entry);
+          entry.win.setBounds?.({
+            x: b.left !== undefined ? Math.round(b.left) : cur.left,
+            y: b.top !== undefined ? Math.round(b.top) : cur.top,
+            width: b.width !== undefined ? Math.round(b.width) : cur.width,
+            height: b.height !== undefined ? Math.round(b.height) : cur.height,
+          });
+        }
+        return {};
+      }
+    }
+
+    // Enforce strict scheme gate on Page.navigate before passing to webContents.debugger.
+    if (cleanMethod === "Page.navigate") {
+      const targetUrl = typeof params.url === "string" ? params.url : "";
+      validateAppModeUrl(targetUrl);
+    }
+
+    const entry = this._resolveEntry({ sessionId: opts.sessionId, targetId: params.targetId });
+    if (!entry) {
+      throw new Error(`No browser target available for CDP command ${cleanMethod}.`);
+    }
+    await this._ensureDebuggerAttached(entry);
+
+    const sendPromise = entry.webContents.debugger.sendCommand(cleanMethod, params || {});
+    if (typeof opts.timeoutMs === "number" && opts.timeoutMs > 0) {
+      return Promise.race([
+        sendPromise,
+        new Promise((_, reject) => {
+          const timer = setTimeout(() => reject(new Error(`CDP timeout (${cleanMethod})`)), opts.timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    }
+    return sendPromise;
+  }
+
+  async getWindowBounds(targetId) {
+    const entry = this._resolveEntry({ targetId });
+    if (!entry) throw new Error("No active browser window target found.");
+    return {
+      windowId: entry.windowId,
+      targetId: entry.targetId,
+      bounds: this._readBoundsFromWindow(entry),
+    };
+  }
+
+  async setWindowBounds(bounds, targetId) {
+    const { geometry, windowState } = normalizeWindowBoundsInput(bounds);
+    const current = await this.getWindowBounds(targetId);
+    if (Object.keys(geometry).length > 0) {
+      if (current.bounds.windowState !== "normal") {
+        await this.sendCdp("Browser.setWindowBounds", {
+          windowId: current.windowId,
+          bounds: { windowState: "normal" },
+        });
+      }
+      await this.sendCdp("Browser.setWindowBounds", {
+        windowId: current.windowId,
+        bounds: geometry,
+      });
+    }
+    if (windowState) {
+      await this.sendCdp("Browser.setWindowBounds", {
+        windowId: current.windowId,
+        bounds: { windowState },
+      });
+    }
+    return this.getWindowBounds(current.targetId);
+  }
+
+  async setWindowState(windowState, targetId) {
+    const clean = typeof windowState === "string" ? windowState.trim().toLowerCase() : "";
+    if (!ALLOWED_WINDOW_STATES.includes(clean)) {
+      throw new Error(
+        `Invalid windowState "${windowState}". Must be one of: ${ALLOWED_WINDOW_STATES.join(", ")}.`,
+      );
+    }
+    const current = await this.getWindowBounds(targetId);
+    await this.sendCdp("Browser.setWindowBounds", {
+      windowId: current.windowId,
+      bounds: { windowState: clean },
+    });
+    return this.getWindowBounds(current.targetId);
+  }
+
+  async stopAutomation(_reason = "stopped", { closeBrowser = false } = {}) {
+    this.automationPaused = true;
+    this.generation += 1;
+    this.launchPromise = null;
+    if (closeBrowser) {
+      await this.close("stopped");
+      return this.status();
+    }
+    // Detach debugger cleanly from all tabs while keeping windows open for the user.
+    for (const entry of this.targets.values()) {
+      if (entry.debuggerAttached && entry.webContents?.debugger?.isAttached?.()) {
+        try {
+          entry.webContents.debugger.detach();
+        } catch {
+          // Ignore already detached debugger.
+        }
+      }
+      entry.debuggerAttached = false;
+    }
+    this.sessions.clear();
+    if (this.state === "running" || this.state === "starting") {
+      this.state = "stopped";
+    }
+    this._emitChange();
+    return this.status();
+  }
+
+  async close(_reason = "closed") {
+    this.generation += 1;
+    this.launchPromise = null;
+    const entries = Array.from(this.targets.values());
+    for (const entry of entries) {
+      this._removeTargetEntry(entry.targetId);
+      try {
+        if (typeof entry.win.isDestroyed === "function" ? !entry.win.isDestroyed() : true) {
+          entry.win.destroy?.();
+        }
+      } catch {
+        // Ignore already destroyed window.
+      }
+    }
+    this.targets.clear();
+    this.sessions.clear();
+    this.activeTargetId = "";
+    this.state = "stopped";
+    this._emitChange();
+    return this.status();
+  }
+
+  async wipeProfile() {
+    await this.close("profile_wipe");
+    if (this.sessionRef && typeof this.sessionRef.clearStorageData === "function") {
+      await this.sessionRef.clearStorageData().catch(() => {});
+    }
+    if (this.sessionRef && typeof this.sessionRef.clearCache === "function") {
+      await this.sessionRef.clearCache().catch(() => {});
+    }
+    this.recentDownloads = [];
+    const resolved = path.resolve(this.profileDir);
+    let stat;
+    try {
+      stat = await fsp.lstat(resolved);
+    } catch (err) {
+      if (err?.code === "ENOENT") return { wiped: true, profileDir: resolved };
+      throw err;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing to wipe symlinked browser profile path: ${resolved}`);
+    }
+    await fsp.rm(resolved, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 150,
+    });
+    return { wiped: true, profileDir: resolved };
+  }
+}
+
+module.exports = {
+  CDP_PROTOCOL_VERSION,
+  DEFAULT_ALLOWED_CDP_METHODS,
+  DEFAULT_ELECTRON_PARTITION,
+  DEFAULT_PROFILE_DIRNAME,
+  ElectronBrowserRuntime,
+  SENSITIVE_CDP_DENYLIST,
+  buildCleanChromeUserAgent,
+  isAllowedBrowserUrl,
+  sanitizeDownloadFilename,
+};

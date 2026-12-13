@@ -75,6 +75,8 @@ export const localBrowserPreload = Object.freeze({
     invoke("companion-take-over", reason ?? ""),
   companionHandBack: (note?: string) =>
     invoke("companion-hand-back", note ?? ""),
+  listSiteSkills: () => invoke("site-skills-list"),
+  listBrowsingIssues: () => invoke("browsing-issues"),
   onStatus(callback: (status: unknown) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       callback(value)
