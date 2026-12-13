@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   writeGate: null as any,
   principal: null as any,
   accountVersion: 1,
+  labels: [] as string[],
+  rejectLabel: false,
   loginRevision: (): number => 1,
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -94,6 +96,18 @@ vi.mock("@/i18n", () => ({
     typeof x === "string"
       ? x.replace(/\{\{(\w+)\}\}/g, (_, k) => opts?.[k] ?? k)
       : String(x),
+}))
+vi.mock("@/api/userPreferences", () => ({
+  updateUserPreferences: async (
+    { telegramAgentLabel }: any,
+    _graph: unknown,
+    owner: any
+  ) => {
+    expect(owner).toBe(principal)
+    if (h.rejectLabel) throw new Error("offline")
+    h.labels = telegramAgentLabel.enabled ? [telegramAgentLabel.key] : []
+    return { preferences: { telegramAgentLabels: h.labels } }
+  },
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: async (url: string, schema: any) => {
@@ -259,6 +273,10 @@ function mount(existing?: QueryClient, telegram = false) {
         mutations: { retry: false },
       },
     })
+  if (telegram)
+    client.setQueryData(["user", principal.uid], {
+      preferences: { telegramAgentLabels: h.labels },
+    })
   const [sessionID, setSessionID] = createSignal(scope.agentID)
   navigate = setSessionID
   return render(() => (
@@ -354,6 +372,8 @@ beforeEach(() => {
   h.readGate = null
   h.writeGate = null
   h.principal = null
+  h.labels = []
+  h.rejectLabel = false
   h.loginRevision = () => 1
   h.accountVersion = 1
   localStorage.clear()
@@ -1345,7 +1365,7 @@ it("keeps Telegram bot status separate from an AI label and sends only on submit
   expect(view.getByText("Telegram bot")).toBeInTheDocument()
   expect(view.getByText(/Sending as Work/)).toBeInTheDocument()
   fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
-  flush()
+  await view.findByRole("button", { name: "Remove AI agent label" })
   expect(
     view.getByText("Helper · AI agent", { selector: "span", exact: true })
   ).toBeInTheDocument()
@@ -1365,7 +1385,7 @@ it("drops the Telegram AI label when a background refresh changes the login", as
   const view = mount(undefined, true)
   await tick()
   fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
-  flush()
+  await view.findByRole("button", { name: "Remove AI agent label" })
   expect(
     view.getByRole("button", { name: "Remove AI agent label" })
   ).toBeVisible()
@@ -1373,4 +1393,71 @@ it("drops the Telegram AI label when a background refresh changes the login", as
   flush()
   expect(view.getByRole("button", { name: "Label as AI agent" })).toBeVisible()
   expect(h.sends).toHaveLength(0)
+})
+
+it("reads a saved label in a fresh client and keeps it after a failed removal", async () => {
+  const first = mount(undefined, true)
+  await tick()
+  fireEvent.click(first.getByRole("button", { name: "Label as AI agent" }))
+  await first.findByRole("button", { name: "Remove AI agent label" })
+  expect(h.labels[0]).toMatch(/^[a-f0-9]{64}$/)
+  first.unmount()
+  client.clear()
+  localStorage.clear()
+  const second = mount(undefined, true)
+  await tick()
+  h.rejectLabel = true
+  fireEvent.click(second.getByRole("button", { name: "Remove AI agent label" }))
+  await tick()
+  expect(h.labels).toHaveLength(1)
+  h.rejectLabel = false
+  fireEvent.click(second.getByRole("button", { name: "Remove AI agent label" }))
+  await second.findByRole("button", { name: "Label as AI agent" })
+  expect(h.labels).toEqual([])
+  expect(h.sends).toHaveLength(0)
+})
+
+it("waits for consent and server confirmation before clearing a browser-only label", async () => {
+  const key =
+    "ditto:telegram-ai:" +
+    JSON.stringify([
+      principal.uid,
+      "",
+      "personal",
+      "binding-1",
+      "123",
+      scope.agentID,
+    ])
+  localStorage.setItem(key, "1")
+  const view = mount(undefined, true)
+  await tick()
+  const save = view.getByRole("button", {
+    name: "Save AI agent label to account",
+  })
+  expect(h.labels).toEqual([])
+  h.rejectLabel = true
+  fireEvent.click(save)
+  await tick()
+  expect(localStorage.getItem(key)).toBe("1")
+  h.rejectLabel = false
+  fireEvent.click(save)
+  await view.findByRole("button", { name: "Remove AI agent label" })
+  expect(localStorage.getItem(key)).toBeNull()
+  expect(h.labels).toHaveLength(1)
+})
+
+it("allows a first label on an older profile and retains another contact during save", async () => {
+  const view = mount(undefined, true)
+  const queryKey = ["user", principal.uid]
+  client.setQueryData(queryKey, { preferences: {} })
+  await tick()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  const other = "f".repeat(64)
+  client.setQueryData(queryKey, {
+    preferences: { telegramAgentLabels: [other] },
+  })
+  await view.findByRole("button", { name: "Remove AI agent label" })
+  expect(client.getQueryData(queryKey)).toMatchObject({
+    preferences: { telegramAgentLabels: [other, ...h.labels] },
+  })
 })

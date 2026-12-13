@@ -124,6 +124,7 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
+import { useTelegramLabels } from "@/hooks/useTelegramLabels"
 import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaViewer } from "@/hooks/useImageViewer"
@@ -4407,6 +4408,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       void requestDesktopDiscordHistory("")
     }
   )
+  const labels = useTelegramLabels()
   const telegramDM = createMemo(() => {
     if (
       local() ||
@@ -6568,7 +6570,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                       </Show>
                       <PlatformMessageRow
                         labelledPeer={
-                          telegramDM()?.labelled()
+                          labels.has(telegramDM())
                             ? telegramDM()?.peer
                             : undefined
                         }
@@ -6726,21 +6728,38 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                   <button
                     type="button"
                     class="min-h-9 rounded-full px-2 font-medium text-foreground hover:bg-muted"
-                    aria-pressed={contact().labelled() ? "true" : "false"}
+                    aria-pressed={labels.has(contact()) ? "true" : "false"}
+                    disabled={labels.pending() || !labels.ready()}
                     title={t(
                       msg(
-                        "This label applies only in this browser and grants no permissions."
+                        "This label syncs across your devices and grants no permissions."
                       )
                     )}
                     onClick={() => {
-                      if (!contact().toggle())
-                        toast.error(t(msg("Couldn’t save the AI agent label")))
+                      void labels
+                        .save(contact(), !labels.has(contact()))
+                        .catch(() =>
+                          toast.error(
+                            t(msg("Couldn’t save the AI agent label"))
+                          )
+                        )
                     }}
                   >
-                    {contact().labelled()
+                    {labels.has(contact())
                       ? t(msg("Remove AI agent label"))
-                      : t(msg("Label as AI agent"))}
+                      : contact().localOnly()
+                        ? t(msg("Save AI agent label to account"))
+                        : t(msg("Label as AI agent"))}
                   </button>
+                  <Show when={!labels.has(contact()) && contact().localOnly()}>
+                    <button
+                      type="button"
+                      class="min-h-9 underline"
+                      onClick={() => contact().forgetLocal()}
+                    >
+                      {t(msg("Discard local label"))}
+                    </button>
+                  </Show>
                 </div>
               )}
             </Show>

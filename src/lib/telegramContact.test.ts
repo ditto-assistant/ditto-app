@@ -21,26 +21,25 @@ const dm = {
 
 it("keeps an explicit label across renames only for the same owner, login, and DM", () => {
   const contact = telegramContact("owner", dm, [login])!
-  expect(contact.labelled()).toBe(false)
-  expect(contact.toggle()).toBe(true)
+  expect(contact.digest).toMatch(/^[0-9a-f]{64}$/)
   expect(
-    telegramContact("owner", { ...dm, title: "New" }, [login])?.labelled()
-  ).toBe(true)
-  expect(telegramContact("other", dm, [login])?.labelled()).toBe(false)
-  expect(
-    telegramContact("owner", dm, [
-      { ...login, accountBinding: "another" },
-    ])?.labelled()
-  ).toBe(false)
-  expect(
+    telegramContact("owner", { ...dm, title: "New" }, [login])?.digest
+  ).toBe(contact.digest)
+  for (const other of [
+    telegramContact("other", dm, [login]),
+    telegramContact("owner", { ...dm, kgID: "other" }, [login]),
+    telegramContact("owner", dm, [{ ...login, accountBinding: "another" }]),
     telegramContact(
       "owner",
       { ...dm, metadata: { ...dm.metadata, threadId: "user:456" } },
       [login]
-    )?.labelled()
-  ).toBe(false)
-  contact.toggle()
-  expect(contact.labelled()).toBe(false)
+    ),
+  ])
+    expect(other?.digest).not.toBe(contact.digest)
+  localStorage.setItem(contact.legacyKey, "1")
+  expect(contact.localOnly()).toBe(true)
+  contact.forgetLocal()
+  expect(contact.localOnly()).toBe(false)
 })
 
 it("never guesses between accounts or treats a group, stale login or webhook as personal", () => {

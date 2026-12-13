@@ -133,6 +133,10 @@ const UserPreferencesSchema = z.object({
   dittoCode: DittoCodePreferencesSchema.optional(),
   sidebar: SidebarPreferencesSchema.optional(),
   chatApps: ChatAppsPreferencesSchema.optional(),
+  telegramAgentLabels: z
+    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .nullish()
+    .catch(null),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()

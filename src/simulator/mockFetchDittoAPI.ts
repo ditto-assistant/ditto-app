@@ -1108,6 +1108,7 @@ export const simulatorUser = {
     keyHint: "sk-engy-...demo",
   },
   preferences: {
+    telegramAgentLabels: [] as string[],
     preferredModels: {
       mainModel: "openai/gpt-5.6-luna",
       programmerModel: "gpt-5.4-mini",
@@ -7191,6 +7192,25 @@ const handleSimulatorRequest = (
         }
         reasoningEffort?: string
         teeOnly?: boolean
+        telegramAgentLabel?: { key: string; enabled: boolean }
+      }
+      if (body.telegramAgentLabel) {
+        const { key, enabled } = body.telegramAgentLabel
+        if (
+          typeof key !== "string" ||
+          !/^[a-f0-9]{64}$/.test(key) ||
+          typeof enabled !== "boolean"
+        ) {
+          return {
+            handled: true,
+            status: 400,
+            body: { error: "invalid label" },
+          }
+        }
+        const labels = new Set(simulatorUser.preferences.telegramAgentLabels)
+        if (enabled) labels.add(key)
+        else labels.delete(key)
+        simulatorUser.preferences.telegramAgentLabels = [...labels]
       }
       if (body.teeOnly !== undefined) {
         simulatorUser.preferences.teeOnly = body.teeOnly

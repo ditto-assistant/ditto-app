@@ -3143,42 +3143,52 @@ describe("ChatContactsSidebar", () => {
     expect(mocks.onNavigate).toHaveBeenCalledTimes(1)
   })
 
-  it("opens the labelled Telegram DM when two contacts share a title", async () => {
-    const dm = (peer: string): Session => ({
-      ...sessions[1],
-      id: "dm-" + peer,
-      title: "Helper",
-      metadata: {
-        provider: "telegram",
-        threadId: "user:" + peer,
-        threadKind: "dm",
-      },
-    })
-    mocks.scopedSessions = [dm("456"), dm("123")]
-    const contact = telegramContact("user", dm("123"), [
-      ConnectionSchema.parse({
-        id: "telegram-connection",
-        accountBinding: "binding",
-        provider: "telegram",
-        status: "active",
-        capabilities: { canSend: true, sendMode: "user" },
-      }),
-    ])!
-    contact.toggle()
-    render(() => <ChatContactsSidebar />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open Telegram details" })
-    )
-    flush()
-    const target = await screen.findByRole("button", {
-      name: /Helper.*AI agent.*123/,
-    })
-    expect(mocks.openThread).not.toHaveBeenCalled()
-    fireEvent.click(target)
-    flush()
-    expect(mocks.openThread).toHaveBeenCalledWith("dm-123")
-    contact.toggle()
-  })
+  it.each(["account", "browser"])(
+    "opens the %s-labelled Telegram DM when two contacts share a title",
+    async (source) => {
+      const dm = (peer: string): Session => ({
+        ...sessions[1],
+        id: "dm-" + peer,
+        title: "Helper",
+        metadata: {
+          provider: "telegram",
+          threadId: "user:" + peer,
+          threadKind: "dm",
+        },
+      })
+      mocks.scopedSessions = [dm("456"), dm("123")]
+      const contact = telegramContact("user", dm("123"), [
+        ConnectionSchema.parse({
+          id: "telegram-connection",
+          accountBinding: "binding",
+          provider: "telegram",
+          status: "active",
+          capabilities: { canSend: true, sendMode: "user" },
+        }),
+      ])!
+      const client = new QueryClient()
+      if (source === "account") {
+        client.setQueryData(["user", "user"], {
+          preferences: { telegramAgentLabels: [contact.digest] },
+        })
+      } else {
+        localStorage.setItem(contact.legacyKey, "1")
+      }
+      render(() => <ChatContactsSidebar />, { client })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Telegram details" })
+      )
+      flush()
+      const target = await screen.findByRole("button", {
+        name: /Helper.*AI agent.*123/,
+      })
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      fireEvent.click(target)
+      flush()
+      expect(mocks.openThread).toHaveBeenCalledWith("dm-123")
+      contact.forgetLocal()
+    }
+  )
 
   it("does not show Workflows disclosure on non-agent contacts even when agent_panel_workflows is enabled", async () => {
     render(
