@@ -157,7 +157,16 @@ def ts_srt(x):
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
-srt = "".join(f"{i}\n{ts_srt(s)} --> {ts_srt(e)}\n{c}\n\n" for i, (s, e, c) in enumerate(cues, 1))
+def wrap42(text):
+    """Two balanced lines of at most 42 characters, as the pipeline's captions."""
+    if len(text) <= 42:
+        return text
+    words = text.split()
+    best = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+    return " ".join(words[:best]) + "\n" + " ".join(words[best:])
+
+
+srt = "".join(f"{i}\n{ts_srt(s)} --> {ts_srt(e)}\n{wrap42(c)}\n\n" for i, (s, e, c) in enumerate(cues, 1))
 
 # ------------------------------------------------------------------ type
 AVENIR = "/System/Library/Fonts/Avenir Next.ttc"
