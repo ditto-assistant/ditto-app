@@ -136,6 +136,18 @@ function validateJwtForUid(token, uid) {
  * send Ditto-approved messages through the local encrypted sidecar without
  * credentials ever leaving the Mac.
  */
+function discordIdentities(rows) {
+  if (!Array.isArray(rows)) return []
+  return rows
+    .filter((person) => typeof person?.id === "string" && person.id)
+    .map(({ id, displayName, handle, isSelf }) => ({
+      id,
+      displayName: typeof displayName === "string" ? displayName : "",
+      handle: typeof handle === "string" ? handle : "",
+      isSelf: Boolean(isSelf),
+    }))
+}
+
 class ChannelRelay {
   constructor({
     channelRuntime,
@@ -716,7 +728,7 @@ class ChannelRelay {
             ? params.limit
             : 40
         const filtered = (Array.isArray(all) ? all : []).filter((conv) => {
-          if (!query) return true
+          if (!query || (service === "discord" && conv.id === query)) return true
           const hay =
             `${conv.title || ""} ${conv.guildName || ""} ${conv.topic || ""}`.toLowerCase()
           return hay.includes(query)
@@ -732,6 +744,9 @@ class ChannelRelay {
           conversations: page.map((conv) => ({
             id: conv.id,
             title: conv.title,
+            ...(service === "discord" && query === conv.id
+              ? { participants: discordIdentities(conv.participants) }
+              : {}),
             kind: conv.kind,
             guildId: conv.guildId || "",
             guildName: conv.guildName || "",
@@ -811,6 +826,13 @@ class ChannelRelay {
               id: msg.id,
               channelId: msg.channelId || channelId,
               content: formatted.text,
+              ...(service === "discord"
+                ? {
+                    mentions: discordIdentities(msg.mentions),
+                    pinned: Boolean(msg.pinned),
+                    ...(msg.threadId ? { threadId: msg.threadId } : {}),
+                  }
+                : {}),
               timestamp: msg.timestamp || "",
               ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
               replyToId: msg.replyToId || "",

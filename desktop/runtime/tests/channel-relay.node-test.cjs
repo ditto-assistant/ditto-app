@@ -84,7 +84,7 @@ function makeRuntime(accounts) {
               guildName: "Ditto",
               hasUnread: true,
             },
-            { id: "dm-1", title: "Sam", kind: "dm" },
+            { id: "dm-1", title: "Sam", kind: "dm", participants: [{ id: "42", displayName: "Sam" }] },
           ]
         case "messages":
           return [
@@ -92,6 +92,9 @@ function makeRuntime(accounts) {
               id: "m-1",
               channelId: args[0],
               content: "hello",
+              mentions: [{ id: "42", displayName: "New Name", avatarUrl: "private" }],
+              pinned: true,
+              threadId: "thread",
               timestamp: "2026-11-29T18:00:00Z",
               author: { id: "u-1", displayName: "Sam", handle: "sam", isSelf: false },
             },
@@ -181,6 +184,21 @@ test("ChannelRelay pushes presence on ready and dispatches read, send, and react
   const convReply = await convReplyPromise
   assert.equal(convReply.result.conversations.length, 1)
   assert.equal(convReply.result.conversations[0].id, "ch-1")
+
+  async function readDiscord(action, params) {
+    const id = crypto.randomUUID()
+    const reply = socket.waitFor((m) => m.id === id)
+    socket.emit("message", JSON.stringify({ id, service: "discord", action, params, deadline }))
+    return (await reply).result
+  }
+  const dm = await readDiscord("list_conversations", { query: "dm-1" })
+  assert.equal(dm.conversations[0].participants[0].id, "42")
+  const page = await readDiscord("read_messages", { channelId: "dm-1" })
+  assert.deepEqual(page.messages[0].mentions, [
+    { id: "42", displayName: "New Name", handle: "", isSelf: false },
+  ])
+  assert.equal(page.messages[0].pinned, true)
+  assert.equal(page.messages[0].threadId, "thread")
 
   const sendId = crypto.randomUUID()
   const actionId = crypto.randomUUID()
