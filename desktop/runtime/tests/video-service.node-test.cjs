@@ -1671,3 +1671,70 @@ test("a retry after a failed SRT upload never pairs the reused MP4 with a differ
   assert.equal(again.state, "succeeded", JSON.stringify(again));
   assert.deepEqual(uploads.map((u) => u.path), ["videos/launch/launch.mp4", "videos/launch/launch.srt"]);
 });
+
+test("resolveXMediaPair returns confined MP4 + SRT (generating SRT on demand when absent) and omits raw host paths from cloud descriptor", async (t) => {
+  const { buildVideoStudioXMediaItem } = require("../src/x-media-upload.cjs");
+  let captionsGenerated = 0;
+  const engine = fakeEngine({
+    captions: async ({ work }) => {
+      captionsGenerated++;
+      const outPath = path.join(work, "out", "launch.srt");
+      fs.writeFileSync(outPath, "1\n00:00:00,000 --> 00:00:02,000\nGenerated SRT.\n");
+      return { srt: outPath, sizeBytes: 48, cueCount: 1 };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const outDir = path.join(svc.workRoot, "example-org", "demo-app", "launch", "out");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "launch.mp4"), Buffer.alloc(2048, 0x33));
+
+  const { allowedRoots, localUploadItem, cloudDescriptor } = await buildVideoStudioXMediaItem(svc, {
+    slug: "launch",
+    languageCode: "en-US",
+  });
+  assert.equal(captionsGenerated, 1);
+  assert.equal(allowedRoots.length, 1);
+  assert.ok(localUploadItem.filePath.endsWith("launch.mp4"));
+  assert.ok(localUploadItem.captionTrack.filePath.endsWith("launch.srt"));
+  assert.equal(cloudDescriptor.fileName, "launch.mp4");
+  assert.equal(cloudDescriptor.mimeType, "video/mp4");
+  assert.equal(cloudDescriptor.sizeBytes, 2048);
+  assert.equal(cloudDescriptor.origin, "video_studio");
+  assert.equal(cloudDescriptor.captionTrack.fileName, "launch.srt");
+  assert.equal(cloudDescriptor.captionTrack.languageCode, "EN");
+  assert.equal(cloudDescriptor.captionTrack.origin, "video_studio");
+  // Security proof: cloud-safe descriptor must never leak raw host filesystem paths.
+  assert.equal(JSON.stringify(cloudDescriptor).includes(svc.workRoot), false);
+});
+
+test("resolveXMediaPair serializes concurrent caption generation for the same project workDir", async (t) => {
+  let captionsStarted = 0;
+  const started = deferred();
+  const release = deferred();
+  const engine = fakeEngine({
+    captions: async ({ work }) => {
+      captionsStarted++;
+      started.resolve();
+      await release.promise;
+      const outPath = path.join(work, "out", "launch.srt");
+      fs.writeFileSync(outPath, "1\n00:00:00,000 --> 00:00:02,000\nSerialized SRT.\n");
+      return { srt: outPath, sizeBytes: 51, cueCount: 1 };
+    },
+  });
+  const { svc } = await service(t, { engine });
+  const outDir = path.join(svc.workRoot, "example-org", "demo-app", "launch", "out");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "launch.mp4"), Buffer.alloc(1024, 0x33));
+
+  const p1 = svc.resolveXMediaPair({ slug: "launch", languageCode: "EN" });
+  const p2 = svc.resolveXMediaPair({ slug: "launch", languageCode: "EN" });
+  await started.promise;
+  assert.equal(captionsStarted, 1, "concurrent callers must share one in-flight captions run");
+  release.resolve();
+
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(captionsStarted, 1);
+  assert.equal(r1.srtPath, r2.srtPath);
+  assert.equal(r1.descriptor.captionTrack.sizeBytes, r2.descriptor.captionTrack.sizeBytes);
+  assert.ok(r1.descriptor.captionTrack.sizeBytes > 0);
+});

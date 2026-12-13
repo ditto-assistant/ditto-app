@@ -109,25 +109,28 @@ export function setMobileEgressBridgeForTest(
   testBridgeOverride = override
 }
 
-export function getMobileEgressPlatform(): MobileEgressPlatform | null {
-  if (testBridgeOverride) return testBridgeOverride.platform
-  if (typeof window !== "undefined" && window.__dittoMobileEgressMock) {
-    return window.__dittoMobileEgressMock.platform
+function resolveMobileEgressBridge(): {
+  platform: MobileEgressPlatform
+  plugin: DittoMobileEgressPlugin
+} | null {
+  // Android support is deferred pending the Play declaration (DITTO-3595).
+  if (isNativeAndroidPlatform()) return null
+  const override =
+    testBridgeOverride ??
+    (typeof window === "undefined" ? undefined : window.__dittoMobileEgressMock)
+  if (override) return override.platform === "ios" ? override : null
+  if (isNativeIOSPlatform()) {
+    return { platform: "ios", plugin: NativeMobileEgressPlugin }
   }
-  if (isNativeIOSPlatform()) return "ios"
-  if (isNativeAndroidPlatform()) return "android"
   return null
 }
 
+export function getMobileEgressPlatform(): MobileEgressPlatform | null {
+  return resolveMobileEgressBridge()?.platform ?? null
+}
+
 export function getMobileEgressPlugin(): DittoMobileEgressPlugin | null {
-  if (testBridgeOverride) return testBridgeOverride.plugin
-  if (typeof window !== "undefined" && window.__dittoMobileEgressMock) {
-    return window.__dittoMobileEgressMock.plugin
-  }
-  if (isNativeIOSPlatform() || isNativeAndroidPlatform()) {
-    return NativeMobileEgressPlugin
-  }
-  return null
+  return resolveMobileEgressBridge()?.plugin ?? null
 }
 
 export function isMobileEgressEnvOverrideEnabled(): boolean {

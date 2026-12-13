@@ -298,18 +298,6 @@ const cases = [
     "The production critical update failure with Retry update, without Later or close control.",
   ],
   [
-    "update-completed",
-    "Update installed",
-    "updates",
-    "Installed version with release notes.",
-  ],
-  [
-    "history-updates",
-    "Available and installed updates in history",
-    "updates",
-    "Both production update entries in the bell drawer: Update now and release notes.",
-  ],
-  [
     "history-update-applying",
     "Update activating in history",
     "updates",
@@ -529,28 +517,15 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
   title: label,
   group,
   caption,
-  timing: [
-    "receipt",
-    "card-receipt",
-    "success",
-    "update-ready",
-    "update-completed",
-  ].includes(id)
+  timing: ["receipt", "card-receipt", "success", "update-ready"].includes(id)
     ? caption
     : `${caption} Held for review; use Next to continue.`,
-  timed: [
-    "receipt",
-    "card-receipt",
-    "success",
-    "update-ready",
-    "update-completed",
-  ].includes(id),
+  timed: ["receipt", "card-receipt", "success", "update-ready"].includes(id),
   hold: ![
     "receipt",
     "card-receipt",
     "success",
     "update-ready",
-    "update-completed",
     "queue",
   ].includes(id),
   source:

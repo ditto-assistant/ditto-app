@@ -47,7 +47,10 @@
  * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
  * `destroy --local` removes the accounts again.
  */
-import { provisionEncryptedScenario } from "./preview-encrypted-scenario"
+import {
+  confirmEncryptedSeed,
+  provisionEncryptedScenario,
+} from "./preview-encrypted-scenario"
 import { execFileSync } from "node:child_process"
 import { createSign, randomBytes } from "node:crypto"
 import {
@@ -568,6 +571,7 @@ interface ProvisionResponse {
   planTier: number
   planTierName: string
   balance: number
+  memoriesUnavailable?: string
   memoriesInserted: number
   memoriesSkipped: number
   backroomRole?: string
@@ -1085,23 +1089,14 @@ async function seed() {
             unencryptedMemories?: number
             memoryCount?: number
           }
-          if (
-            !protectionState.enrolled ||
-            protectionState.unencryptedMemories !== 0 ||
-            (protectionState.memoryCount ?? 0) < account.memories.count
-          )
-            throw new Error(
-              "Encrypted scenario memories are not fully protected"
-            )
-          result.memoriesInserted = seedResult.memoriesInserted
-          result.memoriesSkipped = seedResult.memoriesSkipped
-          if (
-            seedResult.memoriesInserted + seedResult.memoriesSkipped !==
+          confirmEncryptedSeed(
+            seedResult,
+            protectionState,
             account.memories.count
           )
-            throw new Error(
-              "Encrypted scenario did not confirm all seeded memories"
-            )
+          result.memoriesInserted = seedResult.memoriesInserted
+          result.memoriesSkipped = seedResult.memoriesSkipped
+          result.memoriesUnavailable = seedResult.memoriesUnavailable
         }
       }
       outcome.balance = result.balance
@@ -1114,6 +1109,7 @@ async function seed() {
       outcome.termsVersion = result.termsVersion
       outcome.aiConsentVersion = result.aiConsentVersion
       if (account.memories) {
+        if (result.memoriesUnavailable) outcome.memoriesUnavailable = true
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
       }

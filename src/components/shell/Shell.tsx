@@ -1,8 +1,15 @@
-import { ChevronLeft } from "lucide-solid"
-import { FLAG_FOLD_THREADS, FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
+import { ChevronLeft, MessageCircle, Minus } from "lucide-solid"
+import {
+  FLAG_ANDROID_RENDERING_STABILITY,
+  FLAG_FOLD_THREADS,
+  FLAG_LOCAL_COMPUTERS,
+} from "@/api/features"
+import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
+import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
@@ -461,6 +468,51 @@ export default function Shell(props: ShellProps) {
   // Surface coordinator leave guards run before any destination change.
   const conversationSurface = (): boolean =>
     ["chat", "new-chat", "temporary"].includes(mainSurface())
+  const chatFiles = useFilesDirectory()
+  const [stageWidth, setStageWidth] = createSignal(0)
+  const [panelWidth, setPanelWidth] = createSignal<number>()
+  const [browserFull, setBrowserFull] = createSignal(false)
+  const [minimized, setMinimized] = createSignal(false)
+  const fullBrowser = () =>
+    conversationSurface() && showDockedLocalBrowser() && browserFull()
+  const floating = () =>
+    conversationSurface() &&
+    (fullBrowser() || (rightSidebarOpen() && rightSidebarFullscreen()))
+  let chatMain: HTMLElement | undefined
+  const [nativeChat, setNativeChat] =
+    createSignal<ReturnType<typeof detachBrowserChat>>()
+  createEffect(fullBrowser, (expanded) => {
+    if (!expanded || !chatMain) return
+    const overlay = detachBrowserChat(chatMain, () => setNativeChat(undefined))
+    if (!overlay) return
+    setNativeChat(overlay)
+    return overlay.close
+  })
+  createEffect(
+    () => [nativeChat(), minimized()] as const,
+    ([overlay, mini]) => overlay?.update(mini)
+  )
+  const docked = () => stageWidth() >= 720 && !floating()
+  createEffect(showDockedLocalBrowser, (open) => {
+    if (!open) setBrowserFull(false)
+  })
+  // Leave the library unobstructed. Open chat immediately over artifacts
+  // and native browser content, preserving a manual minimize until exit.
+  createEffect(floating, (active) => {
+    setMinimized(
+      active && !untrack(fullBrowser) && !untrack(chatFiles.previewTarget)
+    )
+  })
+  let stage: HTMLDivElement | undefined
+  onSettled(() => {
+    if (!stage || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]
+      if (box) setStageWidth(Math.floor(box.contentRect.width))
+    })
+    observer.observe(stage)
+    return () => observer.disconnect()
+  })
   let previewOwnerUserID = user()?.uid ?? null
 
   createEffect(
@@ -1057,6 +1109,12 @@ export default function Shell(props: ShellProps) {
     },
     { ignoreInputs: false }
   )
+  const androidRenderingStability = useFeature(FLAG_ANDROID_RENDERING_STABILITY)
+  createEffect(androidRenderingStability, (enabled) => {
+    setAndroidRenderingStabilityEnabled(enabled)
+  })
+  onCleanup(() => setAndroidRenderingStabilityEnabled(false))
+
   onSettled(() => {
     const disposeKeyboardMotion = isNativePlatform()
       ? installNativeKeyboardMotion()
@@ -1148,9 +1206,72 @@ export default function Shell(props: ShellProps) {
           class="skip-link"
           aria-hidden={sidebarMounted() ? "true" : undefined}
           tabindex={sidebarMounted() ? -1 : undefined}
+          onClick={(event) => {
+            event.preventDefault()
+            chatMain?.focus()
+          }}
         >
-          Skip to main content
+          <T>Skip to main content</T>
         </a>
+        <Show when={conversationSurface()}>
+          <a
+            href="#chat-composer"
+            class="skip-link skip-link-composer"
+            aria-hidden={sidebarMounted() ? "true" : undefined}
+            tabindex={sidebarMounted() ? -1 : undefined}
+            onClick={(event) => {
+              event.preventDefault()
+              const root = chatMain ?? document
+              const isRenderedVisible = (element: HTMLElement) => {
+                if (
+                  !element.isConnected ||
+                  element.closest('[aria-hidden="true"], [inert], [hidden]')
+                ) {
+                  return false
+                }
+                let current: HTMLElement | null = element
+                while (current) {
+                  const style = window.getComputedStyle(current)
+                  if (
+                    style.display === "none" ||
+                    style.visibility === "hidden"
+                  ) {
+                    return false
+                  }
+                  current = current.parentElement
+                }
+                return true
+              }
+              const composerInput = root.querySelector<HTMLElement>(
+                '[data-testid="chat-composer-textarea"]'
+              )
+              if (
+                composerInput &&
+                !composerInput.matches(
+                  ":disabled, [aria-readonly='true'], [contenteditable='false']"
+                ) &&
+                isRenderedVisible(composerInput)
+              ) {
+                composerInput.focus()
+                if (document.activeElement === composerInput) return
+              }
+              const usageCard = root.querySelector<HTMLElement>(
+                '[data-testid="composer-usage-limit-card"]'
+              )
+              const usageTarget =
+                usageCard?.querySelector<HTMLElement>(
+                  "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
+                ) ?? usageCard
+              if (usageTarget && isRenderedVisible(usageTarget)) {
+                usageTarget.focus()
+                if (document.activeElement === usageTarget) return
+              }
+              chatMain?.focus()
+            }}
+          >
+            <T>Skip to message input</T>
+          </a>
+        </Show>
 
         <Show when={isDesktop()}>
           <aside
@@ -1229,16 +1350,29 @@ export default function Shell(props: ShellProps) {
         </Show>
 
         <div
+          ref={(el) => {
+            stage = el
+          }}
           class="shell-stage"
-          style={
-            showDockedLocalBrowser()
-              ? { "padding-right": `${dockedBrowserWidth()}px` }
-              : undefined
+          data-resized={panelWidth() ? "true" : undefined}
+          data-docked={docked() && rightSidebarOpen() ? "true" : undefined}
+          data-floating={
+            floating() ? (minimized() ? "mini" : "open") : undefined
           }
+          style={{
+            "padding-right":
+              showDockedLocalBrowser() && !fullBrowser()
+                ? `${dockedBrowserWidth()}px`
+                : undefined,
+            "--details-size": panelWidth() ? `${panelWidth()}px` : undefined,
+          }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
           <ShellHeader
+            docked={docked()}
+            available={stageWidth()}
+            resizePanel={setPanelWidth}
             isDesktop={isDesktop()}
             showSidebarTrigger={!isDesktop() && sidebarShown()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
@@ -1249,7 +1383,32 @@ export default function Shell(props: ShellProps) {
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
           />
-          <main id="main-content" class="main-content">
+          <main
+            ref={(el) => {
+              chatMain = el
+            }}
+            id="main-content"
+            class="main-content"
+            tabindex="-1"
+          >
+            <Show when={floating()}>
+              <button
+                type="button"
+                class="floating-chat-toggle"
+                aria-expanded={!minimized() ? "true" : "false"}
+                aria-label={
+                  minimized() ? t(msg("Open chat")) : t(msg("Minimize chat"))
+                }
+                onClick={() => setMinimized(!minimized())}
+              >
+                {minimized() ? (
+                  <MessageCircle size={17} />
+                ) : (
+                  <Minus size={17} />
+                )}{" "}
+                <T>Chat</T>
+              </button>
+            </Show>
             {/* The boundary belongs INSIDE #main-content, not above it.
                 Without one here the nearest boundary for everything in the
                 shell was the app-wide AppSkeleton in FullApp, so a single cold
@@ -1260,10 +1419,20 @@ export default function Shell(props: ShellProps) {
                 suspension swaps the content instead of tearing down the shell.
                 The per-surface boundaries inside ChatFeed still handle their
                 own regions first; this only catches what escapes them. */}
-            <div class="shell-main-layer">
+            <div class="shell-main-layer" inert={floating() && minimized()}>
               <Loading fallback={<SurfaceSkeleton />}>{props.chatFeed}</Loading>
             </div>
           </main>
+          <Show when={showDockedLocalBrowser()}>
+            <Loading fallback={null}>
+              <DockedLocalBrowser
+                expanded={fullBrowser()}
+                nativeChat={Boolean(nativeChat())}
+                compactChat={minimized()}
+                onExpand={conversationSurface() ? setBrowserFull : undefined}
+              />
+            </Loading>
+          </Show>
         </div>
 
         <Show when={sidebarOpen()}>
@@ -1288,11 +1457,6 @@ export default function Shell(props: ShellProps) {
       </Show>
       <Show when={moveAgentTarget()}>
         <MoveAgentModalHost />
-      </Show>
-      <Show when={showDockedLocalBrowser()}>
-        <Loading fallback={null}>
-          <DockedLocalBrowser />
-        </Loading>
       </Show>
     </ShellNavigationContext>
   )
@@ -1337,6 +1501,9 @@ function ActivityIslandBoundary() {
 }
 
 function ShellHeader(props: {
+  docked: boolean
+  available: number
+  resizePanel: (width: number | undefined) => void
   isDesktop: boolean
   showSidebarTrigger: boolean
   onToggleDesktopSidebar: () => void
@@ -1449,7 +1616,7 @@ function ShellHeader(props: {
       )
     }
     const outside = (event: PointerEvent) => {
-      if (rightSidebarFullscreen()) return
+      if (props.docked || rightSidebarFullscreen()) return
       const target = event.target
       if (
         !(target instanceof Element) ||
@@ -1465,6 +1632,15 @@ function ShellHeader(props: {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
         return
+      if (
+        rightSidebarFullscreen() &&
+        !directory.previewTarget() &&
+        !document.querySelector(OPEN_PORTALLED_OVERLAY_SELECTOR)
+      ) {
+        event.preventDefault()
+        setRightSidebarFullscreen(false)
+        return
+      }
       // Fullscreen preview, open portalled overlays (e.g. Share popover opened
       // from the More menu before focus enters it), and inner sub-layers own
       // Escape before the drawer itself closes.
@@ -1503,6 +1679,7 @@ function ShellHeader(props: {
     }
     const tabTrap = (event: KeyboardEvent) => {
       if (
+        props.docked ||
         event.key !== "Tab" ||
         event.defaultPrevented ||
         event.altKey ||
@@ -1551,7 +1728,8 @@ function ShellHeader(props: {
       }
     }
     const leaveFocus = (event: FocusEvent) => {
-      if (rightSidebarFullscreen() || directory.previewTarget()) return
+      if (props.docked || rightSidebarFullscreen() || directory.previewTarget())
+        return
       const target = event.target
       if (
         !(target instanceof Element) ||
@@ -1580,7 +1758,7 @@ function ShellHeader(props: {
   // Its height is measured, not derived from 100dvh, so it agrees with the
   // composer's own measured edge.
   createEffect(
-    () => props.isDesktop && contextMounted(),
+    () => props.isDesktop && !props.docked && contextMounted(),
     (active) => {
       const pane = contextPanel
       if (!active || !pane) return
@@ -1655,6 +1833,81 @@ function ShellHeader(props: {
       }
     }
   )
+  // On mobile, attached header drawers (Chat details and Notifications) hang
+  // directly below the bar. Keep their max-height 12px above a bottom-docked
+  // composer so they do not overlap the input on short or keyboard-open screens.
+  createEffect(
+    () => !props.isDesktop && (contextMounted() || notificationsPopoverOpen()),
+    (active) => {
+      const header = headerRef
+      if (!active || !header) return
+      let frame = 0
+      let observed: Element | null = null
+      const resize =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => schedule())
+      resize?.observe(header)
+      const measure = () => {
+        frame = 0
+        const composer = document.querySelector(".composer-shell-root")
+        if (composer !== observed) {
+          if (observed) resize?.unobserve(observed)
+          if (composer) resize?.observe(composer)
+          observed = composer
+        }
+        const visualViewport = window.visualViewport
+        const viewportTop = visualViewport?.offsetTop ?? 0
+        const viewportBottom =
+          viewportTop + (visualViewport?.height ?? window.innerHeight)
+        const headerBox = header.getBoundingClientRect()
+        const drawerTop = Math.max(0, headerBox.bottom - 5)
+        const box = composer?.getBoundingClientRect()
+        const bottomDocked = !!box && viewportBottom - box.bottom < 160
+        const overlaps =
+          bottomDocked && box.bottom > viewportTop && box.top < viewportBottom
+        const limit = overlaps
+          ? Math.max(box.top, viewportTop) - 12
+          : viewportBottom - 12
+        header.style.setProperty(
+          "--app-header-drawer-max-height",
+          `${Math.max(0, Math.round(limit - drawerTop))}px`
+        )
+      }
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(measure)
+      }
+      const addsComposer = (records: MutationRecord[]) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches(".composer-shell-root") ||
+                node.querySelector(".composer-shell-root"))
+            )
+              return true
+        return false
+      }
+      const mutations = new MutationObserver((records) => {
+        if (observed ? !observed.isConnected : addsComposer(records)) schedule()
+      })
+      mutations.observe(document.body, { childList: true, subtree: true })
+      const visual = window.visualViewport
+      window.addEventListener("resize", schedule)
+      visual?.addEventListener("resize", schedule)
+      visual?.addEventListener("scroll", schedule)
+      measure()
+      return () => {
+        cancelAnimationFrame(frame)
+        mutations.disconnect()
+        resize?.disconnect()
+        window.removeEventListener("resize", schedule)
+        visual?.removeEventListener("resize", schedule)
+        visual?.removeEventListener("scroll", schedule)
+        header.style.removeProperty("--app-header-drawer-max-height")
+      }
+    }
+  )
   createEffect(notificationsPopoverOpen, (open) => {
     if (!open || !contextDrawerOpen()) return
     // Keep a dirty file editor mounted until its existing leave guard agrees.
@@ -1718,7 +1971,12 @@ function ShellHeader(props: {
       isBotMainThread(main, threadId)
     return matchesMainThread ? main : undefined
   })
+  const reviewingPR = () =>
+    mainSurface() === "chat" &&
+    !!activeThreadId() &&
+    activePersonalPRThreadId() === activeThreadId()
   const headerTitle = createMemo(() => {
+    if (reviewingPR()) return t(msg("PR discussion"))
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
@@ -1997,6 +2255,10 @@ function ShellHeader(props: {
             aria-controls={
               props.isDesktop ? "desktop-context-pane" : "mobile-sidebar"
             }
+            // A dialog opened from the app menu outlives its trigger (the
+            // menu closes as the dialog opens), so this is where its focus
+            // returns (DITTO-3830).
+            data-modal-return-focus-default="true"
             onClick={(event) =>
               props.isDesktop
                 ? props.onToggleDesktopSidebar()
@@ -2005,7 +2267,7 @@ function ShellHeader(props: {
           >
             {/* Phones: the agents list is home, so this is a way back to it. */}
             <Show
-              when={!props.isDesktop}
+              when={!props.isDesktop && !reviewingPR()}
               fallback={<BrandIcon name="sidebar" />}
             >
               <ChevronLeft aria-hidden="true" />
@@ -2091,7 +2353,9 @@ function ShellHeader(props: {
           class="header-context-drawer"
           // Desktop shows details as a pane on the right (Grok Bot's
           // pattern); phones keep the sheet attached under the bar.
-          data-presentation={props.isDesktop ? "side" : "drawer"}
+          data-presentation={
+            props.docked || props.isDesktop ? "side" : "drawer"
+          }
           data-file-preview={directory.previewTarget() ? "true" : undefined}
           data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
           role="region"
@@ -2108,6 +2372,12 @@ function ShellHeader(props: {
               </div>
             }
           >
+            <Show when={props.docked}>
+              <PanelDivider
+                available={props.available}
+                resize={props.resizePanel}
+              />
+            </Show>
             <ContextRightPane headerDrawer />
           </Loading>
         </section>
@@ -2197,5 +2467,59 @@ function MobileSidebar(props: {
         <MobileAppMenu onClose={props.onClose} />
       </div>
     </div>
+  )
+}
+
+function PanelDivider(props: {
+  available: number
+  resize: (width: number | undefined) => void
+}) {
+  const t = useT()
+  const max = () => props.available - 380
+  const resize = (width: number) =>
+    props.resize(Math.round(Math.max(320, Math.min(max(), width))))
+  let start = 0
+  const [size, setSize] = createSignal(320)
+  let handle: HTMLDivElement | undefined
+  onSettled(() => {
+    if (!handle?.parentElement || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver((entries) => {
+      if (entries[0]) setSize(Math.round(entries[0].contentRect.width))
+    })
+    observer.observe(handle.parentElement)
+    return () => observer.disconnect()
+  })
+  return (
+    <div
+      ref={(el) => {
+        handle = el
+      }}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t(msg("Resize chat details"))}
+      aria-valuemin={320}
+      aria-valuemax={max()}
+      aria-valuenow={size()}
+      tabindex={0}
+      class="details-divider"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        start = event.clientX + size()
+      }}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+          resize(start - event.clientX)
+      }}
+      onDblClick={() => props.resize(undefined)}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault()
+          resize(size() + (event.key === "ArrowLeft" ? 24 : -24))
+        }
+        if (event.key === "Home") resize(320)
+        if (event.key === "End") resize(max())
+      }}
+    />
   )
 }

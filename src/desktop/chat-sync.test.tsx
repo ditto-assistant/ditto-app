@@ -573,7 +573,7 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
     ))
 
     expect(
-      onDemand.getByText("On-demand only (default — stays on this device)")
+      onDemand.getByText("On-demand only (default; stays on this device)")
     ).toBeTruthy()
     expect(
       onDemand.getByText("Vault-encrypted cloud memory (opt-in)")

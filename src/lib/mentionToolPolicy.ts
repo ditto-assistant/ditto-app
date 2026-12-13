@@ -22,11 +22,16 @@ export type MentionToolPolicy =
   // A restricted agent whose catalog has not loaded yet offers no tool-backed
   // targets: failing closed is the only answer that cannot be wrong.
   | { kind: "pending" }
-  | { kind: "restricted"; connections: ReadonlySet<string> }
+  | {
+      kind: "restricted"
+      connections: ReadonlySet<string>
+      allowsSpaces?: boolean
+    }
 
 export type MentionTargetKind =
   | "agent"
   | "user"
+  | "space"
   | "skill"
   | "artifact"
   | "app"
@@ -57,6 +62,7 @@ export function mentionPolicyTarget(option: {
 
 const GITHUB_CONNECTIONS = ["github-app", "github"]
 const GOOGLE_WORKSPACE_CONNECTION = "google-workspace"
+const SPACE_READ_TOOL_NAMES = new Set(["list_spaces", "get_space"])
 
 /**
  * The backend's `codeToolIdentifier`: lowercase, runs of anything that is not
@@ -84,12 +90,14 @@ export function mentionToolPolicy(
   if (allowed.size === 0) return { kind: "unrestricted" }
   if (!catalog) return { kind: "pending" }
   const connections = new Set<string>()
+  let allowsSpaces = false
   for (const tool of catalog) {
     if (!allowed.has(tool.name)) continue
+    if (SPACE_READ_TOOL_NAMES.has(tool.name)) allowsSpaces = true
     if (tool.connectionId) connections.add(tool.connectionId)
     if (tool.group === "github") connections.add("github-app")
   }
-  return { kind: "restricted", connections }
+  return { kind: "restricted", connections, allowsSpaces }
 }
 
 export function mentionAllowedByPolicy(
@@ -104,6 +112,7 @@ export function mentionAllowedByPolicy(
     return true
   if (policy.kind === "unrestricted") return true
   if (policy.kind === "pending") return false
+  if (target.kind === "space") return Boolean(policy.allowsSpaces)
   // An agent held to a tool list does not get to start the user's workflows:
   // a workflow runs with its own tools, outside that list. Skills are gated
   // separately by `get_skill` in the slash picker, so fail closed here.

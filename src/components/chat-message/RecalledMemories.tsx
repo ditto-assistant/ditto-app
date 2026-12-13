@@ -1,3 +1,4 @@
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 
 import type { ContentV2 } from "@/api/getMemories"
@@ -9,6 +10,7 @@ import {
 import { createLazyRead } from "@/lib/lazyRead"
 import { useFeedChanged } from "./feedChanged"
 import { msg, useT } from "@/i18n"
+import { useHistoryImportChat } from "./historyImportChat"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useCloseEnclosingDialog } from "@/lib/overlayMount"
 import { MemoryOrb } from "@/components/chat/MemoryOrb"
@@ -122,7 +124,7 @@ export default function RecalledMemories(props: {
   return (
     <Show when={data()}>
       {(recalled) => {
-        const { viewMemory } = useMemoryViewer()
+        const { viewMemory } = useMemoryViewer(useHistoryImportChat()?.recalled)
         const closeDialog = useCloseEnclosingDialog()
         const openMemory = (memory: SeedMemory) => {
           closeDialog()
@@ -130,7 +132,9 @@ export default function RecalledMemories(props: {
         }
         const memories = () => recalled().memories
         const visibleMemories = () =>
-          expanded() ? memories() : memories().slice(0, INLINE_PILLS)
+          expanded()
+            ? memories()
+            : memories().slice(0, activePersonalPRThreadId() ? 0 : INLINE_PILLS)
         const hiddenCount = () =>
           expanded()
             ? 0

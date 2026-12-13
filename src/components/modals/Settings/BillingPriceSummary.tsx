@@ -180,8 +180,7 @@ const BillingPriceSummary: Component<{
             <Show when={props.plan.features.paidChatConnections}>
               {" "}
               <T>
-                Slack, Telegram and other paid chat connections unlock once
-                activated.
+                On-device chat connections are free. AI replies use credits.
               </T>
             </Show>
           </Show>

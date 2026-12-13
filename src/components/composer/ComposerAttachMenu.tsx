@@ -307,6 +307,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
       <DropdownMenu
         modal={false}
         placement="top-start"
+        gutter={14}
         onOpenChange={handleOpenChange}
       >
         <DropdownMenuTrigger

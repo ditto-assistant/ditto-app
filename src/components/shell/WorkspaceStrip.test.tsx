@@ -442,17 +442,17 @@ describe("WorkspaceStrip", () => {
     expect(container.querySelector(".workspace-trigger-caret")).toBeNull()
   })
 
-  it("hides New Space when dedicated_graphs is disabled", () => {
+  it("offers New Space with no feature flags (dedicated_graphs is retired)", () => {
     render(() => <WorkspaceStrip compact />)
     openMenu()
 
     const menu = within(screen.getByRole("menu"))
-    expect(menu.queryByRole("menuitem", { name: "New Space" })).toBeNull()
+    expect(menu.getByRole("menuitem", { name: "New Space" })).toBeVisible()
     expect(menu.queryByRole("menuitem", { name: "From a template" })).toBeNull()
   })
 
   it("creates a Space from the menu, switches into it, and notifies onNavigate", async () => {
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     mocks.createSpaceMutate.mockResolvedValue({
       appID: "space-eng",
       name: "Engineering",
@@ -494,7 +494,7 @@ describe("WorkspaceStrip", () => {
   })
 
   it("keeps the New Space dialog open when creation fails", async () => {
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     mocks.createSpaceMutate.mockRejectedValue(new Error("limit reached"))
     render(() => <WorkspaceStrip compact />)
     openMenu()
@@ -522,7 +522,7 @@ describe("WorkspaceStrip", () => {
   })
 
   it("offers From a template when space_templates is enabled", () => {
-    setTestFlags({ dedicated_graphs: true, space_templates: true })
+    setTestFlags({ space_templates: true })
     const onNavigate = vi.fn()
     render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
     openMenu()
@@ -540,7 +540,7 @@ describe("WorkspaceStrip", () => {
   })
 
   it("prefers the refreshed access list alias over raw appID when switching into a created Space", async () => {
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     const createdGraph = graph({
       alias: "maya/launch-qa",
       kgID: "app_space-qa_user",
@@ -580,7 +580,7 @@ describe("WorkspaceStrip", () => {
   it("defers switching to the created Space until a surface leave guard allows it", async () => {
     const { registerSurfaceLeaveGuard } =
       await import("@/lib/surfaceLeaveGuard")
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     mocks.createSpaceMutate.mockResolvedValue({
       appID: "space-guarded",
       name: "Guarded",

@@ -11,7 +11,10 @@ import {
   addSimulatorConversation,
   simulatorSeedMemories,
 } from "@/simulator/mockChatState"
-import { simulatorScenario } from "@/simulator/simulatorScenario"
+import {
+  isNewUserScenario,
+  simulatorScenario,
+} from "@/simulator/simulatorScenario"
 import {
   demoMemoryPersonaActive,
   demoPersonaAboutMeReply,
@@ -30,6 +33,10 @@ import {
   simulatorGenUIForPrompt,
 } from "./promptFixtures"
 import { guideTurn, runGuideTurn } from "./guideInChat"
+import {
+  googleWorkspaceDemoTurnFor,
+  runGoogleWorkspaceDemoTurn,
+} from "./googleWorkspaceDemo"
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
@@ -38,6 +45,10 @@ import {
   runXRepostDemoTurn,
   xRepostDemoTurnFor,
 } from "@/simulator/scenarios/xRepostDemo"
+import {
+  isOaxacaTripPrompt,
+  runOaxacaTripTurn,
+} from "@/simulator/scenarios/oaxacaTrip"
 
 export type PromptOptions = Parameters<typeof prompt>[0]
 
@@ -63,11 +74,24 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // "sim:<name>" prompt). They open the stream themselves: some fail first.
   const script = scriptedStreamFor(inputText)
   if (script) return runScriptedStream(opts, script, recordSimulatorTurn)
+  // The connect-google-workspace demo video's payoff: the week, from the
+  // calendar and inbox just connected. Brand-new accounts only (the video
+  // records ?scenario=empty), so Maya's default simulator is unchanged.
+  if (
+    isNewUserScenario() &&
+    !opts.a2uiAction &&
+    googleWorkspaceDemoTurnFor(inputText)
+  )
+    return runGoogleWorkspaceDemoTurn(opts, recordSimulatorTurn)
   // ?scenario=x-repost-demo: write and post an X post, then share it to the
   // connected chats, each through its real approval card.
   const xRepostTurn = opts.a2uiAction ? null : xRepostDemoTurnFor(inputText)
   if (xRepostTurn)
     return runXRepostDemoTurn(opts, xRepostTurn, recordSimulatorTurn)
+  // ?scenario=oaxaca-trip: a page from a memory and the latest email, sent
+  // to a friend through the page-link and Google Messages approval cards.
+  if (!opts.a2uiAction && isOaxacaTripPrompt(inputText))
+    return runOaxacaTripTurn(opts, recordSimulatorTurn)
   opts.onOpen?.()
   // A card response (an a2ui submit) answers fast, like the other
   // fixtures. The default stream below is ~150 setTimeout ticks for
@@ -242,6 +266,28 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     memory.seedMemories = seedMemories
     opts.onPairID?.(memory.id)
     return aboutMe.text
+  }
+
+  // "show me link previews": favicon links inside prose, and a link alone in
+  // its paragraph as a full preview card.
+  if (inputText.trim().toLowerCase() === "show me link previews") {
+    const text = [
+      "These are the ones I'd try first:",
+      "",
+      "- [Gemini Tasks](https://gemini.google.com/tasks): free in the US since Nov 17. [The Verge](https://www.theverge.com/ai-agents-week) liked it but found it unsettling.",
+      "- [Ditto](https://heyditto.ai/): the [privacy policy](https://heyditto.ai/privacy) openly says there's no end-to-end encryption yet. See https://github.com/ditto-assistant for the code.",
+      "",
+      "The full review:",
+      "",
+      "https://www.theverge.com/ai-agents-week",
+    ].join("\n")
+    for (const chunk of streamChunks(text)) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      opts.textCallback?.(chunk)
+    }
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
   }
 
   const genUICard = simulatorGenUIForPrompt(inputText)

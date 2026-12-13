@@ -60,6 +60,19 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
 }))
 
+const composer = vi.hoisted(() => ({
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
+  message: () => "",
+}))
+vi.mock("@/contexts/ComposeContext", async (original) => ({
+  ...(await original<typeof import("@/contexts/ComposeContext")>()),
+  useOptionalComposeContext: () => composer,
+}))
+vi.mock("@/lib/codeThreads", async (original) => ({
+  ...(await original<typeof import("@/lib/codeThreads")>()),
+  activePersonalPRThreadId: () => "current-pr",
+}))
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
 
 function envelope(spec: Record<string, unknown> = {}): unknown {
@@ -177,6 +190,67 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByText("friend@example.com")).toBeNull()
   })
 
+  it.each([
+    ["COMMENT", "Post comment"],
+    ["APPROVE", "Approve PR"],
+    ["REQUEST_CHANGES", "Request changes"],
+  ])(
+    "labels the server-bound %s action and permits discard",
+    async (event, label) => {
+      const review = {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          commit: "d".repeat(40),
+          event,
+          body: "Review text",
+        },
+      }
+      api.get.mockResolvedValue(row("pending", review))
+      api.reject.mockResolvedValue({ ok: row("rejected", review) })
+      renderCards(envelope({ ...review, arguments: { event: "APPROVE" } }))
+      expect(await screen.findByRole("button", { name: label })).toBeEnabled()
+      fireEvent.click(screen.getByRole("button", { name: "Discard draft" }))
+      await waitFor(() => expect(api.reject).toHaveBeenCalled())
+      expect(api.approve).not.toHaveBeenCalled()
+    }
+  )
+
+  it("moves text to the composer only after confirmed discard, without posting", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "d".repeat(40),
+        event: "COMMENT",
+        body: "Review text",
+      },
+    }
+    api.get.mockResolvedValue(row("pending", review))
+    let resolve!: (value: unknown) => void
+    api.reject.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Edit draft" })
+    )
+    expect(composer.setMessage).not.toHaveBeenCalled()
+    resolve({ ok: row("rejected", review) })
+    await waitFor(() =>
+      expect(composer.setMessage).toHaveBeenCalledWith(
+        expect.stringContaining("Review text")
+      )
+    )
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(composer.focusMainInput).toHaveBeenCalled()
+  })
   it("hides untrusted GitHub review details until the server row loads", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(
@@ -188,7 +262,10 @@ describe("ToolApprovalCard", () => {
     )
     expect(screen.queryByText(/spoofed-actor/)).toBeNull()
     expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
-    expect(approveButtons()[0]).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Loading review/ })
+    ).toBeDisabled()
+    expect(screen.queryByText("Approve")).toBeNull()
     expect(api.approve).not.toHaveBeenCalled()
   })
 
@@ -238,7 +315,9 @@ describe("ToolApprovalCard", () => {
     )
     renderCards()
     await screen.findByText(/Couldn't load the full review details/)
-    expect(approveButtons()[0]).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Review unavailable" })
+    ).toBeDisabled()
     expect(api.approve).not.toHaveBeenCalled()
   })
 
@@ -267,6 +346,89 @@ describe("ToolApprovalCard", () => {
       /check the pull request on GitHub before trying again/
     )
     expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("renders server-bound inline GitHub review comments and a GitHub link once applied", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "COMMENT",
+        body: "Two small notes",
+        comments: [
+          {
+            path: "pkg/api/handler.go",
+            side: "RIGHT",
+            line: 42,
+            body: "Check error before deferring close.",
+          },
+        ],
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("pkg/api/handler.go:42")
+    expect(
+      screen.getByText("Check error before deferring close.")
+    ).toBeInTheDocument()
+    const link = screen.getByRole("link", {
+      name: "View pull request on GitHub",
+    })
+    expect(link).toHaveAttribute("href", "https://github.com/acme/demo/pull/7")
+  })
+
+  it("blocks approval when inline GitHub review comments are malformed", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 7,
+          commit: "abcdef1234567890abcdef1234567890abcdef12",
+          event: "COMMENT",
+          body: "Review",
+          comments: [{ path: "", line: 0, body: "" }],
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(
+      screen.getByRole("button", { name: "Review unavailable" })
+    ).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("omits the GitHub pull request link when repository contains dot segments", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/..",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("acme/..")
+    expect(
+      screen.queryByRole("link", { name: "View pull request on GitHub" })
+    ).toBeNull()
   })
 
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
@@ -949,7 +1111,7 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
   })
 
-  it("Always allow approves with always and says so", async () => {
+  it("Always approve approves with always and says so", async () => {
     api.approve.mockResolvedValue({
       ok: highLevelRow("applied"),
       err: undefined,
@@ -958,9 +1120,15 @@ describe("ToolApprovalCard for an operation-running tool", () => {
       .mockResolvedValueOnce(highLevelRow("pending"))
       .mockResolvedValue(highLevelRow("applied"))
     renderCards(highLevel())
-    const always = await screen.findByRole("button", { name: /always allow/i })
+    const always = await screen.findByRole("button", {
+      name: /always approve/i,
+    })
     await waitFor(() => expect(always).toBeEnabled())
     fireEvent.click(always)
+    expect(api.approve).not.toHaveBeenCalled()
+    fireEvent.click(
+      await screen.findByRole("button", { name: /confirm always approve/i })
+    )
     await waitFor(() =>
       expect(
         screen.getByText("Always allowed. Ditto is picking it up from here.")
@@ -969,10 +1137,10 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(api.approve).toHaveBeenCalledWith("approval-1", { always: true })
   })
 
-  it("offers no Always allow when the backend did not", async () => {
+  it("offers no Always approve when the backend did not", async () => {
     renderCards(highLevel({ alwaysAllowKey: null }))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
-    expect(screen.queryByRole("button", { name: /always allow/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 
   it("a held send reads as ready to send", async () => {

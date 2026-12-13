@@ -526,11 +526,11 @@ export function ManagedWalletsCard() {
           </p>
           <p class="mt-1">
             <T>
-              Your agent spends only from managed wallets created below — never
-              from your sign-in wallet. Managed wallets start with zero balance
-              (no free grant on creation); top up a wallet&apos;s SS58 address
-              with TAO before paying services. Keys are held in AWS KMS and
-              never displayed or exported.
+              Your agent spends only from managed wallets created below. It
+              never spends from your sign-in wallet. Managed wallets start with
+              zero balance (no free grant on creation); top up a wallet&apos;s
+              SS58 address with TAO before paying services. Keys are held in AWS
+              KMS and never displayed or exported.
             </T>
           </p>
         </div>

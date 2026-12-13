@@ -217,7 +217,7 @@ jobs:
         run: bun scripts/manage-preview-test-accounts.ts seed
       - name: Upload test-account comment artifact
         if: env.PREVIEW_ACTION == 'deploy' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: preview-test-accounts-br-${{ env.BACKROOM_PR }}
           path: ${{ runner.temp }}/preview-test-accounts.md
@@ -235,7 +235,7 @@ jobs:
         run: bun scripts/tests/backroom-preview-smoke.ts
       - name: Upload Backroom preview QA evidence
         if: always() && env.PREVIEW_ACTION == 'deploy'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: backroom-preview-qa-${{ env.BACKROOM_PR }}
           path: test-results/backroom-preview

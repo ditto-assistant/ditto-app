@@ -204,6 +204,28 @@ describe("OnboardingScreen", () => {
   })
 
   describe("retired generic onboarding redirects to Ditto's chat", () => {
+    it.each(["plus", "pro"])(
+      "takes a %s buyer through terms directly to review",
+      (plan) => {
+        visit(`?landing=pricing&intent=choose-${plan}`)
+        expect(mocks.navigate).not.toHaveBeenCalled()
+        expect(mocks.patch).not.toHaveBeenCalled()
+        mocks.setTosAccepted(true)
+        click("terms-next")
+        expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(
+          `/settings/usage?plan=${plan}`,
+          { replace: true }
+        )
+      }
+    )
+    it("opens review for returning buyers without repeating consent", () => {
+      mocks.setTosAccepted(true)
+      visit("?landing=pricing&intent=choose-pro")
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(
+        "/settings/usage?plan=pro",
+        { replace: true }
+      )
+    })
     it("redirects a new website sign-up to / and notes its landing context", () => {
       visit("?landing=home&utm_source=chatgpt.com")
       expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {

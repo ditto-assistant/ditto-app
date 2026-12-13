@@ -3,9 +3,11 @@ import { toast } from "@/lib/toast"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { Loader2, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
 import { queryData } from "@/lib/queryData"
@@ -18,6 +20,7 @@ import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { msg, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import { bindDesktopComposioConnection } from "@/lib/desktopComposioConnect"
 import { TextAction } from "./WorkflowActions"
 
 // How long to keep re-checking readiness after the person finishes an OAuth
@@ -48,6 +51,9 @@ export const ConnectAppButton: Component<{
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const refresh = useRefreshConnections()
   const composio = useConnectComposioApp()
   const native = useConnectNativeApp()
@@ -113,10 +119,35 @@ export const ConnectAppButton: Component<{
   )
 
   const connectComposio = (slug: string) => {
+    let mintedConnectionId = ""
     // Open the popup inside the click so the browser allows it, then point it
     // at the provider once the backend returns the authorization URL.
     const popup = openComposioConnectPopup(slug, {
       closeButtonText: t(msg("Cancel")),
+      ...(desktopSystemBrowserOAuth()
+        ? {
+            useDesktopSystemBrowser: true,
+            onDesktopOpenFailed: () => {
+              if (popupWatch !== undefined) {
+                window.clearInterval(popupWatch)
+                popupWatch = undefined
+              }
+              if (mintedConnectionId) {
+                releaseComposioAuthorization(
+                  user()?.uid ?? "",
+                  mintedConnectionId
+                )
+                mintedConnectionId = ""
+              }
+              setBusy(false)
+              toast.error(
+                t(msg("Couldn't open your browser to connect {{app}}."), {
+                  app: props.requirement.app,
+                })
+              )
+            },
+          }
+        : {}),
     })
     if (!popup) {
       toast.error(
@@ -129,6 +160,8 @@ export const ConnectAppButton: Component<{
     }
     void composio.mutate({ slug }).then(
       ({ redirectUrl, connectedAccountId }) => {
+        mintedConnectionId = connectedAccountId
+        bindDesktopComposioConnection(popup, connectedAccountId)
         popup.location.href = redirectUrl
         if (popupWatch !== undefined) window.clearInterval(popupWatch)
         popupWatch = window.setInterval(() => {

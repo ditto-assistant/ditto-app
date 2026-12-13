@@ -76,7 +76,6 @@ import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
@@ -125,8 +124,8 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
+import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
@@ -136,6 +135,10 @@ import {
   useConnectorParticipants,
 } from "@/hooks/useConnectorMessages"
 import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
+import {
+  connectorReplyProgress,
+  replyWaitDeadline,
+} from "@/lib/connectorReplyProgress"
 import {
   activeConnectorMentions,
   addConnectorFiles,
@@ -173,6 +176,7 @@ import {
   parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
+import type { ConnectorReactionMode } from "@/lib/connectorReactionReconciliation"
 import {
   type ConnectorPlatform,
   normalizePlatformMarkup,
@@ -181,6 +185,7 @@ import {
 } from "@/lib/connectorTranscript"
 import {
   isExpectedConnectorConflict,
+  isRequestCancelledError,
   notifyError,
   toUserFacingError,
 } from "@/lib/errors"
@@ -392,6 +397,12 @@ interface ConnectorChatSurfaceProps {
   privateMode?: boolean
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
+  /**
+   * A Ditto turn is in flight for this thread: this device's send, or a
+   * stream started elsewhere. The surface draws its own rows, so without this
+   * the main feed's pending row never shows here (FB-116).
+   */
+  dittoReplying?: boolean
   hasOlderPrivateMessages?: boolean
   isLoadingOlderPrivateMessages?: boolean
   onLoadOlderPrivateMessages?: () => Promise<unknown>
@@ -1339,6 +1350,22 @@ function groupConnectorAttachments(
   return groups
 }
 
+/**
+ * Discord lets a person hold several reactions on a message, and a reaction
+ * request toggles one of them (backend `reactDesktopDiscordMessage`), so a
+ * pill sends its key both ways. Everywhere else a person holds one reaction:
+ * a key replaces it and "" clears it.
+ */
+const connectorReactionMode = (
+  platform: ConnectorPlatform | undefined,
+  messageId: string
+): ConnectorReactionMode =>
+  platform === "discord" ||
+  (isLocalSessionID(messageId) &&
+    messageId.startsWith(localSessionID("discord", "")))
+    ? "toggle"
+    : "replace"
+
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
@@ -1445,12 +1472,10 @@ const ReactionPills: Component<{
                 const messageId = props.message.messageId ?? ""
                 if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isDiscord =
-                    props.platform === "discord" ||
-                    (isLocalSessionID(messageId) &&
-                      messageId.startsWith(localSessionID("discord", "")))
                   props.onReact(
-                    reaction.byMe && !isDiscord
+                    reaction.byMe &&
+                      connectorReactionMode(props.platform, messageId) ===
+                        "replace"
                       ? ""
                       : connectorReactionIdentity(reaction)
                   )
@@ -2114,24 +2139,31 @@ const MessageActions: Component<{
                   role="group"
                   aria-label={t(msg("Add a reaction"))}
                 >
-                  <For each={quickReactionChoices()}>
-                    {(choice) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), {
-                          emoji: choice.emoji,
-                        })}
-                        onClick={() => {
-                          close()
-                          triggerGestureHaptic("reaction-added")
-                          props.actions.onReact(props.message, choice.emoji)
-                        }}
-                      >
-                        {choice.emoji}
-                      </button>
-                    )}
-                  </For>
+                  {/* Only the emoji scroll. "More" sits OUTSIDE this list so
+                      it can never be scrolled out of view: eight 44px quick
+                      reactions are wider than the menu on every phone, and as
+                      the last child of the scroller "More" rendered past its
+                      clipped edge — invisible and untappable (FB-132). */}
+                  <div class="connector-menu-reactions-list">
+                    <For each={quickReactionChoices()}>
+                      {(choice) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          aria-label={t(msg("React with {{emoji}}"), {
+                            emoji: choice.emoji,
+                          })}
+                          onClick={() => {
+                            close()
+                            triggerGestureHaptic("reaction-added")
+                            props.actions.onReact(props.message, choice.emoji)
+                          }}
+                        >
+                          {choice.emoji}
+                        </button>
+                      )}
+                    </For>
+                  </div>
                   <button
                     type="button"
                     role="menuitem"
@@ -2252,6 +2284,7 @@ const MessageActions: Component<{
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
+  labelledPeer?: string
   platform: ConnectorPlatform
   compact: boolean
   parent: ConnectorMessage | undefined
@@ -2268,7 +2301,15 @@ const PlatformMessageRow: Component<{
     connectorMessageAttachments(item().message).some(
       (attachment) => attachment.type === "emoji"
     )
-  const senderName = () => item().message.senderName || item().message.senderId
+  const senderName = () => {
+    const message = item().message
+    const name = message.senderName || message.senderId
+    return !message.isFromSelf &&
+      props.labelledPeer &&
+      message.senderId === props.labelledPeer
+      ? name + " · AI agent"
+      : name
+  }
   const authorName = () =>
     item().message.isFromSelf ? t(msg("You")) : senderName()
   const showAuthor = () =>
@@ -3107,8 +3148,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const { hasAudioInput } = useAudioInputAvailability()
   // "Camera" must open a camera on a laptop too, not a file dialog.
   const camera = useComposerCamera((file) => attachFiles([file]))
-  const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
 
   // Composer draft, declared ahead of the hooks and the stream because the
   // failed-send restores below and the live `@ditto` prefix detection both
@@ -4368,10 +4407,21 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       void requestDesktopDiscordHistory("")
     }
   )
+  const telegramDM = createMemo(() => {
+    if (
+      local() ||
+      props.session.metadata?.provider !== "telegram" ||
+      connections.isPending
+    )
+      return
+    return telegramContact(
+      user()?.uid,
+      props.session,
+      untrackedQueryData(connections) ?? []
+    )
+  })
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: local() || connectorsEnabled(),
-      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||
@@ -4776,7 +4826,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     anchorRestoreScheduled = true
     const step = () => {
       anchorRestoreScheduled = false
-      if (!anchorRestorePending) return
+      // A transcript that started reloading (a reset) is not missing the row;
+      // the landing effect owns the restore again once the rows are back.
+      if (!anchorRestorePending || thread.isPending()) return
       if (restoreReaderAnchor()) {
         anchorRestorePending = false
         return
@@ -5043,9 +5095,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     })
   }
   createEffect(
-    () => ({ sessionID: props.session.id, count: items().length }),
-    ({ sessionID, count }) => {
-      if (sessionID !== landedSessionID) {
+    () => ({
+      sessionID: props.session.id,
+      count: items().length,
+      loading: thread.isPending(),
+    }),
+    ({ sessionID, count, loading }) => {
+      // A transcript reloading in place (a cache reset of this thread) refills
+      // exactly like a mount does, so it lands the same way: on the reader's
+      // remembered place, owed before the emptied scroller's clamp is recorded.
+      if (sessionID !== landedSessionID || loading) {
         pagingAnchor = null
         pendingPaging = null
         gestureScrollPending = false
@@ -5069,9 +5128,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         lastFollowTop = 0
         setShowJumpToLatest(false)
       }
-      // A remount and an uncached switch arrive with an empty transcript;
-      // the rows land a moment later and this runs again for them.
-      if (count === 0) return
+      // Whatever this run decides, a landing queued for the previous rows is
+      // stale now.
+      const token = ++landingToken
+      // A remount, an uncached switch and a reset arrive with the transcript
+      // still loading; the rows land a moment later and this runs again.
+      if (loading) return
+      if (count === 0) {
+        // Settled empty: there is no row to restore to, so stop owing one.
+        // A failed load keeps the debt for the recovery poll's rows.
+        if (!thread.isError()) anchorRestorePending = false
+        return
+      }
       // NOT synchronously. The store this effect keys on is written at once,
       // but the <For> that renders it is a computation Solid queues behind
       // the current batch of effects — so right here the DOM, and with it
@@ -5081,7 +5149,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       // with `pinned` cleared by the resulting scroll event. A microtask
       // runs after that queue drains and before the frame paints, so the
       // landing is both measured against the right rows and invisible.
-      const token = ++landingToken
       queueMicrotask(() => {
         if (token !== landingToken) return
         land()
@@ -5144,7 +5211,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         if (failed?.status === "rejected") throw failed.reason
       })
       .catch((error) => {
-        if (props.session.id !== anchor.sessionID || pendingPaging !== anchor)
+        if (
+          isRequestCancelledError(error) ||
+          props.session.id !== anchor.sessionID ||
+          pendingPaging !== anchor
+        )
           return
         olderLoadFailed = true
         olderFailureAt = Date.now()
@@ -5530,7 +5601,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       props.session.metadata?.connectorThreadKind ||
       props.session.metadata?.threadKind,
     onReply: beginReply,
-    onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onReact: (message, emoji) =>
+      thread.react(
+        message.messageId,
+        emoji,
+        connectorReactionMode(platform(), message.messageId)
+      ),
     onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
@@ -5601,9 +5677,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // ------------------------------------------------------------- @mentions
 
+  // A clock for the "waiting for a bot" line: it only needs to tick when that
+  // line is due to expire, so it is re-armed to that moment, not polled.
+  const [replyClock, setReplyClock] = createSignal(Date.now())
+  // The participant list says which senders are bots. It loads for the
+  // mention picker, and also right after the user writes, so the thread can
+  // tell that it is waiting on a bot (FB-116). Personal Telegram DMs
+  // use their mirrored roster for the bot badge regardless of the AI label.
+  const userJustWrote = createMemo(
+    () => replyWaitDeadline(thread.messages()) > replyClock()
+  )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
-    mentionsRequested
+    () => mentionsRequested() || userJustWrote() || !!telegramDM()
   )
   const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
     ConnectorParticipant[]
@@ -6019,6 +6105,70 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     connectorTypingLabel(connectorTypingFor(props.session.id))
   )
 
+  const botIds = createMemo(() => {
+    const ids = new Set<string>()
+    if (local()) {
+      for (const row of localChannels().discord?.rows ?? []) {
+        for (const p of row.participants ?? []) {
+          if (p.id && p.isBot) ids.add(p.id)
+        }
+      }
+      return ids
+    }
+    // Local Discord reads the desktop channel roster above instead.
+    const people = participants.isSuccess
+      ? (untrackedQueryData(participants) ?? [])
+      : []
+    for (const person of people) if (person.isBot) ids.add(person.id)
+    return ids
+  })
+  const replyProgress = createMemo(() =>
+    connectorReplyProgress({
+      typingLabel: typingLabel(),
+      dittoReplying: !!props.dittoReplying,
+      // A private turn draws its own pending row through the main feed's
+      // MessageRow once it has a pending id; do not show a second line.
+      dittoRowVisible: !!props.privatePendingMessageId,
+      messages: thread.messages(),
+      botIds: botIds(),
+      now: replyClock(),
+    })
+  )
+  // End the wait on time, whether or not a bot was ever identified, so the
+  // participant lookup it enabled turns off with it.
+  createEffect(
+    () => (userJustWrote() ? replyWaitDeadline(thread.messages()) : 0),
+    (until) => {
+      if (!until) return
+      const timer = setTimeout(
+        () => setReplyClock(Date.now()),
+        Math.max(0, until - Date.now()) + 50
+      )
+      return () => clearTimeout(timer)
+    }
+  )
+  // A message the user sends restarts the wait from now.
+  createEffect(
+    () => thread.messages().length,
+    () => {
+      setReplyClock(Date.now())
+    }
+  )
+  const replyProgressLabel = createMemo(() => {
+    const progress = replyProgress()
+    if (!progress) return ""
+    switch (progress.kind) {
+      case "typing":
+        return progress.label
+      case "ditto":
+        return t(msg("Ditto is replying…"))
+      case "bot":
+        return progress.name
+          ? t(msg("Waiting for {{name}} to reply…"), { name: progress.name })
+          : t(msg("Waiting for a reply…"))
+    }
+  })
+
   const autoGrow = (el: HTMLTextAreaElement): void => {
     el.style.height = "auto"
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
@@ -6417,6 +6567,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         </div>
                       </Show>
                       <PlatformMessageRow
+                        labelledPeer={
+                          telegramDM()?.labelled()
+                            ? telegramDM()?.peer
+                            : undefined
+                        }
                         item={item()}
                         platform={platform()}
                         compact={compactConversation()}
@@ -6501,13 +6656,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         </ol>
       </div>
 
-      <Show when={typingLabel()}>
+      <Show when={replyProgressLabel()}>
         {(label) => (
           <p
             class="connector-typing"
             role="status"
             aria-live="polite"
             data-testid="connector-typing"
+            data-progress-kind={replyProgress()?.kind}
           >
             <span class="connector-typing-dots" aria-hidden="true">
               <span />
@@ -6555,6 +6711,39 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }}
         >
           <div class="connector-composer-meta">
+            <Show when={telegramDM()}>
+              {(contact) => (
+                <div class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  <span class="break-all">
+                    {t(msg("Sending as {{account}}"), {
+                      account: contact().account,
+                    })}{" "}
+                    · {contact().peer}
+                  </span>
+                  <Show when={botIds().has(contact().peer)}>
+                    <span>{t(msg("Telegram bot"))}</span>
+                  </Show>
+                  <button
+                    type="button"
+                    class="min-h-9 rounded-full px-2 font-medium text-foreground hover:bg-muted"
+                    aria-pressed={contact().labelled() ? "true" : "false"}
+                    title={t(
+                      msg(
+                        "This label applies only in this browser and grants no permissions."
+                      )
+                    )}
+                    onClick={() => {
+                      if (!contact().toggle())
+                        toast.error(t(msg("Couldn’t save the AI agent label")))
+                    }}
+                  >
+                    {contact().labelled()
+                      ? t(msg("Remove AI agent label"))
+                      : t(msg("Label as AI agent"))}
+                  </button>
+                </div>
+              )}
+            </Show>
             <Show when={groupMeFeedback()}>
               <p
                 id={groupMeFeedbackID}

@@ -408,12 +408,14 @@ export function groupCodeTasksByRepo(
 export function moveRepoInOrder(
   visible: readonly string[],
   key: string,
-  direction: -1 | 1
+  direction: -1 | 1,
+  rendered: readonly string[] = visible
 ): string[] {
   const next = visible.filter((entry) => entry !== NO_REPO_KEY)
   const index = next.indexOf(key)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= next.length) return next
+  const from = rendered.indexOf(key)
+  const target = next.indexOf(rendered[from + direction] ?? NO_REPO_KEY)
+  if (from < 0 || index < 0 || target < 0) return next
   ;[next[index], next[target]] = [next[target], next[index]]
   return next
 }

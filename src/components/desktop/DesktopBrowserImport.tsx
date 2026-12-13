@@ -134,7 +134,10 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
 
   const needsKeychainPrompt = createMemo(() => {
     const profile = selectedProfile()
-    if (!profile || !profile.keychainService) return false
+    if (!profile) return false
+    const isWin = discovery()?.platform === "win32"
+    if (!isWin && !profile.keychainService) return false
+    if (isWin && profile.browserId === "safari") return false
     const cats = categories()
     return (
       (cats.cookies && profile.available.cookies) ||
@@ -370,11 +373,17 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                     )
                   )
                 : code === "wrong_key"
-                  ? t(
-                      msg(
-                        "Could not decrypt encrypted items with the Keychain key for this profile."
+                  ? discovery()?.platform === "win32"
+                    ? t(
+                        msg(
+                          "Could not decrypt encrypted items with this profile's saved encryption key."
+                        )
                       )
-                    )
+                    : t(
+                        msg(
+                          "Could not decrypt encrypted items with the Keychain key for this profile."
+                        )
+                      )
                   : code === "unsupported_target_keychain"
                     ? t(
                         msg(
@@ -530,8 +539,8 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
             />
             <span>
               <T>
-                Local-only on this Mac. Source profiles are copied read-only and
-                never modified.
+                Local-only on this computer. Source profiles are copied
+                read-only and never modified.
               </T>
             </span>
           </div>
@@ -928,7 +937,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                   </label>
                 </div>
 
-                {/* Pre-prompt macOS Keychain explainer */}
+                {/* Pre-prompt OS credential explainer */}
                 <Show when={needsKeychainPrompt()}>
                   <div
                     class="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs text-foreground"
@@ -940,18 +949,29 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                         aria-hidden="true"
                       />
                       <span>
-                        {t(msg("macOS Keychain prompt: {{service}}"), {
-                          service: profile().keychainService,
-                        })}
+                        {discovery()?.platform === "win32"
+                          ? t(msg("Windows DPAPI decryption: {{browser}}"), {
+                              browser: profile().browserName,
+                            })
+                          : t(msg("macOS Keychain prompt: {{service}}"), {
+                              service: profile().keychainService,
+                            })}
                       </span>
                     </div>
                     <p class="mt-1 text-muted-foreground">
-                      {t(
-                        msg(
-                          'When you start the import, macOS will ask to allow Ditto to read "{{service}}" in your Keychain. Choose Allow for a one-time import (or Always Allow if you plan to re-import later). Decrypted cookies and passwords stay strictly on this Mac and are never sent to Ditto servers.'
-                        ),
-                        { service: profile().keychainService }
-                      )}
+                      {discovery()?.platform === "win32"
+                        ? t(
+                            msg(
+                              "Ditto decrypts {{browser}} cookies and saved passwords locally using your Windows user profile (DPAPI). Close {{browser}} first if it locks profile files. Decrypted data stays strictly on this computer and is never sent to Ditto servers."
+                            ),
+                            { browser: profile().browserName }
+                          )
+                        : t(
+                            msg(
+                              'When you start the import, macOS will ask to allow Ditto to read "{{service}}" in your Keychain. Choose Allow for a one-time import (or Always Allow if you plan to re-import later). Decrypted cookies and passwords stay strictly on this Mac and are never sent to Ditto servers.'
+                            ),
+                            { service: profile().keychainService }
+                          )}
                     </p>
                   </div>
                 </Show>
@@ -981,7 +1001,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                   <span>
                     {t(
                       msg(
-                        "I consent to copying the selected categories from {{browser}} ({{profile}}) into Ditto's local browser profile on this Mac."
+                        "I consent to copying the selected categories from {{browser}} ({{profile}}) into Ditto's local browser profile on this computer."
                       ),
                       {
                         browser: profile().browserName,

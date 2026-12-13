@@ -167,6 +167,9 @@ export function deletePasskey(passkeyId: string, passkeyProof?: string) {
 export async function requestPasskeyVerificationProof(
   targetId: string
 ): Promise<Result<string>> {
+  if (isBundledDesktopPasskeyUnsupported()) {
+    return { err: createBundledDesktopPasskeyError() }
+  }
   const opts = await beginPasskeyAuthentication("verify", targetId)
   if (opts.err || !opts.ok) {
     return {
@@ -207,6 +210,9 @@ export async function requestPasskeyVerificationProof(
 export async function registerNewPasskey(
   name?: string
 ): Promise<Result<UserPasskey>> {
+  if (isBundledDesktopPasskeyUnsupported()) {
+    return { err: createBundledDesktopPasskeyError() }
+  }
   let opts = await beginPasskeyRegistration()
   if (
     opts.err &&
@@ -287,11 +293,17 @@ export function formatPasskeyError(
   const code = getErrorCode(error)
   if (code === "passkey_origin_rejected") {
     return {
-      message: t(
-        msg(
-          "Passkeys can't be used here. Approve or manage passkeys on heyditto.ai or in Ditto Desktop."
-        )
-      ),
+      message: isBundledDesktopPasskeyUnsupported()
+        ? t(
+            msg(
+              "Passkeys can't be used inside Ditto Desktop. Open heyditto.ai in your browser to manage passkeys or approve purchases."
+            )
+          )
+        : t(
+            msg(
+              "Passkeys can't be used here. Approve or manage passkeys on heyditto.ai or in Ditto Desktop."
+            )
+          ),
       isUnexpected: false,
     }
   }
@@ -337,6 +349,9 @@ export function formatPasskeyError(
 export async function requestPasskeyApprovalProof(
   targetId: string
 ): Promise<Result<string>> {
+  if (isBundledDesktopPasskeyUnsupported()) {
+    return { err: createBundledDesktopPasskeyError() }
+  }
   const opts = await beginPasskeyAuthentication("approve_purchase", targetId)
   if (opts.err || !opts.ok) {
     return {
@@ -370,6 +385,29 @@ export async function requestPasskeyApprovalProof(
 
 export const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
   "Approve this purchase on heyditto.ai or in Ditto Desktop."
+
+export const DESKTOP_PASSKEY_APPROVAL_GUIDANCE =
+  "Approve this purchase on heyditto.ai in your browser."
+
+/**
+ * Packaged Ditto Desktop serves the renderer from `ditto-desktop://app`,
+ * which cannot run WebAuthn ceremonies for relying party `heyditto.ai`.
+ */
+export function isBundledDesktopPasskeyUnsupported(): boolean {
+  return (
+    !isNativePlatform() &&
+    typeof window !== "undefined" &&
+    !/^https?:\/\//i.test(window.location.origin)
+  )
+}
+
+function createBundledDesktopPasskeyError(): DittoBackendError {
+  return new DittoBackendError({
+    status: 403,
+    code: "passkey_origin_rejected",
+    message: DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
+  })
+}
 
 export function isPasskeyApprovalRetryableError(error: unknown): boolean {
   const code = getErrorCode(error)
@@ -419,6 +457,9 @@ export async function resolveApprovalWithPasskeyRetry<T>(
         message: NATIVE_PASSKEY_APPROVAL_GUIDANCE,
       }),
     }
+  }
+  if (isBundledDesktopPasskeyUnsupported()) {
+    return { err: createBundledDesktopPasskeyError() }
   }
   const proof = await requestPasskeyApprovalProof(targetId)
   if (proof.err || !proof.ok) {

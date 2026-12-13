@@ -1,11 +1,13 @@
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
-import { routes, getAPIBaseURL } from "@/firebaseConfig"
+import { getAPIBaseURL, routes } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
 import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
+import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
 import type { ConversationStart } from "@/lib/conversationStart"
 import type { MessageReplyRef } from "@/lib/messageReply"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
@@ -119,6 +121,7 @@ export interface PromptContextMention {
     | "workflow"
     | "agent"
     | "user"
+    | "space"
   id: string
   token: string
 }
@@ -682,6 +685,10 @@ export async function prompt(opts: {
       tok.ok.userID
     )
     if (localObsidianLease) body.desktopObsidianLease = localObsidianLease
+    // Public metadata of X accounts connected in this Ditto Desktop, so
+    // list_connected_accounts can list them (x_local_connected_accounts).
+    const localXAccounts = xLocalChatAccounts(tok.ok.userID)
+    if (localXAccounts.length) body.localConnectedAccounts = [...localXAccounts]
     if (opts.clientMessageID) {
       body.clientMessageID = opts.clientMessageID
     }
@@ -691,13 +698,16 @@ export async function prompt(opts: {
     if (opts.source) {
       body.source = opts.source
     }
-    if (opts.skipMemories) {
+    // Skip seed retrieval from the start for known PRs. The backend also
+    // enforces this from the server-side thread mapping for older clients.
+    const isPR = isKnownPersonalPRThread(tok.ok.userID, opts.sessionId)
+    if (opts.skipMemories || isPR) {
       body.skipMemories = true
     }
     if (opts.omitLegacyToolStream) {
       body.omitLegacyToolStream = true
     }
-    if (opts.memorySourceProviders?.length) {
+    if (!isPR && opts.memorySourceProviders?.length) {
       body.memorySourceProviders = opts.memorySourceProviders
     }
     if (opts.contextMentions?.length) {

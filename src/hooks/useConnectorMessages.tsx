@@ -67,6 +67,7 @@ import {
 import {
   beginConnectorReactionIntent,
   CONNECTOR_REACTION_INTENT_TTL_MS,
+  type ConnectorReactionMode,
   expireConnectorReactionIntent,
   failConnectorReactionIntent,
   optimisticConnectorReactions,
@@ -78,13 +79,13 @@ import {
   retireConnectorDeleteIntent,
 } from "@/lib/connectorDeleteIntents"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
+  withCachedQueryData,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { toUserFacingError } from "@/lib/errors"
+import { isRequestCancelledError, toUserFacingError } from "@/lib/errors"
 import { msg, type TranslateFn, useT } from "@/i18n"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
@@ -120,7 +121,8 @@ const isRetryableConnectorQueryError = (error: unknown): boolean => {
  * degrades to its "no connection" state instead of blanking the thread.
  */
 export function useConnectorConnections(enabled?: Accessor<boolean>) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: "connector-connections",
     url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
     schema: ConnectionListSchema,
@@ -129,6 +131,10 @@ export function useConnectorConnections(enabled?: Accessor<boolean>) {
     enabled,
     staleTime: 60 * 1000,
   })
+  return withCachedQueryData(query, () => [
+    "connector-connections",
+    user()?.uid,
+  ])
 }
 
 /** Strip the transport prefix off a Ditto error for user-facing toasts. */
@@ -176,8 +182,17 @@ export interface UseConnectorMessagesResult {
    *  needs no text); pass retryActionId only when retrying the same logical
    *  message after an ambiguous failure. */
   send: (text: string, opts?: ConnectorSendArgs) => void
-  /** Toggle this account's reaction on a message ("" clears it). */
-  react: (messageID: string, emoji: string) => void
+  /**
+   * Send this account's reaction on a message. In `replace` mode (the
+   * default) `emoji` becomes the account's one reaction and "" clears it; in
+   * `toggle` mode (desktop-relayed Discord) `emoji` adds or removes that one
+   * reaction and "" removes the first one the account holds.
+   */
+  react: (
+    messageID: string,
+    emoji: string,
+    mode?: ConnectorReactionMode
+  ) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
   /** Rewrite an owned message; reuse actionId for the same edit's retry. */
   edit: (
@@ -229,8 +244,9 @@ interface ConnectorMessageOpVariables {
 }
 
 interface ConnectorReactVariables extends ConnectorMessageOpVariables {
-  /** "" clears this account's reaction. */
+  /** The key the request sends; what "" means depends on `mode`. */
   emoji: string
+  mode: ConnectorReactionMode
   requestID: string
 }
 export { optimisticConnectorReactions }
@@ -395,20 +411,35 @@ export function useConnectorSurfaceDecision(
   const revision = useQueryCacheRevision(() =>
     messagesQueryKey(user()?.uid, sessionID())
   )
-  return createMemo(() => {
-    const uid = user()?.uid
-    const id = sessionID()
-    void revision()
-    const cached = queryClient.getQueryData<
-      InfiniteData<ConnectorMessagesPage>
-    >(messagesQueryKey(uid, id))
-    return connectorSurfaceDecision({
-      isSuccess: query.isSuccess,
-      isError: query.isError,
-      messageCount: flattenConnectorPages(cached?.pages).length,
-      nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
-    })
-  })
+  // A cache reset empties the entry and reports "pending", but it says nothing
+  // new about which surface this thread gets. Answering "pending" there swapped
+  // ChatFeed's native branch for its skeleton, remounting the surface and
+  // dropping composer focus (DITTO-3700). Keep the settled answer for the same
+  // user and thread until the refetch settles; a new scope starts over.
+  const decision = createMemo(
+    (previous?: { scope: string; value: ConnectorSurfaceDecision }) => {
+      const uid = user()?.uid
+      const id = sessionID()
+      void revision()
+      const cached = queryClient.getQueryData<
+        InfiniteData<ConnectorMessagesPage>
+      >(messagesQueryKey(uid, id))
+      const scope = JSON.stringify([uid, id])
+      const value = connectorSurfaceDecision({
+        isSuccess: query.isSuccess,
+        isError: query.isError,
+        messageCount: flattenConnectorPages(cached?.pages).length,
+        nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
+      })
+      if (
+        previous?.scope === scope &&
+        (value === "pending" || value === previous.value)
+      )
+        return previous
+      return { scope, value }
+    }
+  )
+  return () => decision().value
 }
 
 export function useConnectorMessages(
@@ -768,7 +799,9 @@ export function useConnectorMessages(
       },
       message,
       input.emoji,
-      input.requestID
+      input.requestID,
+      Date.now(),
+      input.mode
     )
     replaceMessage(input.key, optimistic.message)
     window.setTimeout(() => {
@@ -968,9 +1001,18 @@ export function useConnectorMessages(
       // Only this explicit event handler can invoke provider pagination.
       // Refetches and reconnect recovery read stored messages only.
       if (id !== sessionID()) return
-      if (query.hasNextPage)
-        return query.fetchNextPage({ cancelRefetch: false, throwOnError: true })
-      return query.refetch({ throwOnError: true })
+      try {
+        if (query.hasNextPage) {
+          return await query.fetchNextPage({
+            cancelRefetch: false,
+            throwOnError: true,
+          })
+        }
+        return await query.refetch({ throwOnError: true })
+      } catch (error) {
+        if (isRequestCancelledError(error)) return
+        throw error
+      }
     })().finally(() => {
       olderFlights.delete(scope)
       setOlderRequestRevision((value) => value + 1)
@@ -1046,7 +1088,11 @@ export function useConnectorMessages(
         mentions: [...(sendOpts?.mentions ?? [])],
       })
     },
-    react: (messageID: string, emoji: string) => {
+    react: (
+      messageID: string,
+      emoji: string,
+      mode: ConnectorReactionMode = "replace"
+    ) => {
       const id = sessionID()
       const principal = user()
       if (!id || !principal || !messageID) return
@@ -1056,6 +1102,7 @@ export function useConnectorMessages(
         key: messagesQueryKey(principal.uid, id),
         messageID,
         emoji,
+        mode,
         requestID: crypto.randomUUID(),
       })
     },
@@ -1191,7 +1238,6 @@ export function useConnectorParticipants(
 
 export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const { user } = useAuth()
-  const groupMeSyncEnabled = useFeature("groupme_history_sync")
   const [visible, setVisible] = createSignal(
     document.visibilityState === "visible"
   )
@@ -1209,17 +1255,15 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
       [
         session(),
         visible(),
-        groupMeSyncEnabled(),
         user()?.uid,
         untrackedQueryData(connections),
         connections.isPending,
       ] as const,
-    ([, , , , connectionData]) => {
+    ([, , , connectionData]) => {
       const current = session()
       const provider = current?.metadata?.provider?.toLowerCase()
       if (!current || !provider) return
-      if (provider === "groupme" && (!visible() || !groupMeSyncEnabled()))
-        return
+      if (provider === "groupme" && !visible()) return
       if (provider.toLowerCase() === "groupme") {
         const uid = user()?.uid
         if (!uid) return

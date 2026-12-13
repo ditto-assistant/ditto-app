@@ -1,3 +1,5 @@
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
 import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import {
@@ -24,15 +26,29 @@ import { z } from "zod"
 import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveToolApproval,
+  ChatAppReadInfoSchema,
   rejectToolApproval,
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import {
+  spaceChatAppPermissionsQueryKey,
+  spaceChatAppReadAuditQueryKey,
+} from "@/api/spaceChatAppPermissions"
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
-import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
+import { PageLinkApproval } from "./PageLinkApproval"
+import {
+  formatPasskeyError,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
-import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import {
+  FLAG_AGENT_DIRECT_MESSAGING,
+  FLAG_LOCAL_COMPUTERS,
+  FLAG_TWEET_CARD,
+} from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -77,10 +93,15 @@ import {
   emailSendConfirmed,
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
+import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
+import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { agentHandoffFromApproval } from "@/lib/agentHandoff"
+import { AgentHandoffThread } from "./AgentHandoffThread"
 
 /** The held chat sends a card draws as a message, by tool name. */
 const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
@@ -145,6 +166,8 @@ const ToolApprovalProposalSchema = z.object({
       .catch(undefined),
     /** Present when the card may offer "Always allow". */
     alwaysAllowKey: z.string().nullish(),
+    /** Present when the space chat-app read gate pauses a chat-app read in a shared space. */
+    chatAppRead: ChatAppReadInfoSchema.nullish().catch(undefined),
     /** A send the agent finished talking around: it is not waiting on it. */
     continue: z.boolean().nullish(),
   }),
@@ -223,6 +246,21 @@ const GITHUB_REVIEW_FIELDS = [
   ["commit", msg("Commit")],
   ["event", msg("Review action")],
   ["body", msg("Message")],
+] as const
+
+// A chat app's sending permission change (DITTO-3802): the server sends the
+// change in words (channelprivileges.CardFields), never the account binding
+// or state fingerprint. Labelled here so the card reads the same in chat, in
+// Settings and on the Approvals page, where no envelope carries labels.
+const CHANNEL_PRIVILEGE_TOOL = "propose_channel_privilege_change"
+const CHANNEL_PRIVILEGE_FIELDS = [
+  ["channel", msg("Chat app")],
+  ["current_permission", msg("Now")],
+  ["new_permission", msg("Change to")],
+  ["what_it_means", msg("What it means")],
+  ["recipients", msg("Allowlisted chats")],
+  ["automation_account", msg("Automation account")],
+  ["reason_given_by_ditto", msg("Ditto's reason")],
 ] as const
 
 function displayValue(value: unknown): string | null {
@@ -374,11 +412,20 @@ export const ToolApprovalCard: Component<{
     "approve" | "always" | "reject" | null
   >(null)
   // "Always allow" was what landed, for the outcome line.
+  const [reviewAlways, setReviewAlways] = createSignal(false)
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
+  // A passkey proof is being asked for: the person is still approving.
+  const [provingPasskey, setProvingPasskey] = createSignal(false)
+  // An Approve sent without a passkey proof has not landed yet: the first
+  // request has not answered (the server may still ask for a passkey added
+  // after the card loaded), a passkey retry is still out, or a failed
+  // request's row is still being re-read. Cleared only once the decision has
+  // settled, never when a request merely answers.
+  const [awaitingServerGate, setAwaitingServerGate] = createSignal(false)
   const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
@@ -446,9 +493,12 @@ export const ToolApprovalCard: Component<{
       setDecisionError("")
       setRefused(false)
       setDecidedHere(false)
+      setProvingPasskey(false)
+      setAwaitingServerGate(false)
       setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
+      setReviewAlways(false)
       setAlwaysAllowed(false)
       setLocalDraft(undefined)
       setLocalEmailDraft({})
@@ -575,31 +625,81 @@ export const ToolApprovalCard: Component<{
       : undefined
   }
 
-  const title = () =>
-    operationTitle() ||
-    row()?.toolTitle?.trim() ||
-    props.proposal.spec.toolTitle?.trim() ||
-    row()?.toolName ||
-    props.proposal.spec.toolName
+  const chatAppRead = () => {
+    const current = row()
+    if (current) return current.chatAppRead ?? undefined
+    return props.proposal.spec.chatAppRead ?? undefined
+  }
 
-  const appName = () => props.proposal.spec.app?.trim() || undefined
+  const isNonOwnerChatAppReadViewer = () => {
+    const info = chatAppRead()
+    if (!info) return false
+    const viewerUid = auth.user()?.uid
+    if (info.ownerUid && viewerUid) return viewerUid !== info.ownerUid
+    return state() === "unavailable"
+  }
+
+  const isMemberTriggeredChatAppRead = () => {
+    const info = chatAppRead()
+    if (!info) return false
+    const calledBy = row()?.calledByUid?.trim()
+    const viewerUid = auth.user()?.uid
+    if (calledBy && viewerUid && calledBy !== viewerUid) return true
+    return Boolean(info.requesterName?.trim())
+  }
+
+  const title = () => {
+    const info = chatAppRead()
+    if (info) {
+      if (isNonOwnerChatAppReadViewer()) {
+        return t(msg("Waiting for space owner to allow {{appName}} messages"), {
+          appName: info.appName,
+        })
+      }
+      if (info.prompt?.trim()) return info.prompt.trim()
+    }
+    return (
+      operationTitle() ||
+      row()?.toolTitle?.trim() ||
+      props.proposal.spec.toolTitle?.trim() ||
+      row()?.toolName ||
+      props.proposal.spec.toolName
+    )
+  }
+
+  const appName = () =>
+    chatAppRead()?.appName?.trim() ||
+    props.proposal.spec.app?.trim() ||
+    undefined
   const isGitHubReview = () =>
     (row()?.toolName ?? props.proposal.spec.toolName) ===
     "personal_github_submit_review"
+  const isXWrite = () =>
+    !!X_WRITE_TOOLS[row()?.toolName ?? props.proposal.spec.toolName] ||
+    row()?.presentation?.kind === "tweet_send" ||
+    row()?.presentation?.standingApprovalDisabled === true
   const offersAlwaysAllow = () =>
-    !!props.proposal.spec.alwaysAllowKey &&
+    (chatAppRead()
+      ? !isMemberTriggeredChatAppRead() && !isNonOwnerChatAppReadViewer()
+      : !!props.proposal.spec.alwaysAllowKey) &&
     !row()?.requiresPasskey &&
-    !isGitHubReview()
+    !isGitHubReview() &&
+    !isXWrite()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
-  // Approve stays disabled until the server's copy replaces it.
+  // Approve stays disabled until the server's copy replaces it. A GitHub
+  // review or a sending permission change shows nothing until then: unverified
+  // values would read as the account's current and proposed settings.
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
-    if (props.proposal.spec.toolName === "personal_github_submit_review")
+    if (
+      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
+    )
       return {}
     return props.proposal.spec.arguments ?? {}
   })
@@ -613,13 +713,77 @@ export const ToolApprovalCard: Component<{
     return labels
   })
 
+  const compose = useOptionalComposeContext()
+  const postedLabel = () =>
+    args().event === "COMMENT"
+      ? t(msg("Comment posted on GitHub"))
+      : args().event === "REQUEST_CHANGES"
+        ? t(msg("Changes requested on GitHub"))
+        : t(msg("PR approved on GitHub"))
+  const reviewAction = () =>
+    args().event === "COMMENT"
+      ? t(msg("Post comment"))
+      : args().event === "REQUEST_CHANGES"
+        ? t(msg("Request changes"))
+        : t(msg("Approve PR"))
   const githubReviewNotSent = () =>
     isGitHubReview() &&
     row()?.error ===
       "This review was not sent. Check the pull request and connection, then request a new approval."
+  const githubReviewComments = createMemo(() => {
+    if (!isGitHubReview()) return []
+    const raw = args().comments
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return []
+      const item = entry as Record<string, unknown>
+      if (
+        typeof item.path !== "string" ||
+        !item.path.trim() ||
+        typeof item.line !== "number" ||
+        !Number.isSafeInteger(item.line) ||
+        item.line < 1 ||
+        typeof item.body !== "string" ||
+        !item.body.trim()
+      ) {
+        return []
+      }
+      const side =
+        item.side === "LEFT" || item.side === "RIGHT" ? item.side : "RIGHT"
+      return [{ path: item.path, line: item.line, side, body: item.body }]
+    })
+  })
+  const githubReviewUrl = createMemo(() => {
+    if (!isGitHubReview()) return null
+    const value = args()
+    if (
+      typeof value.repository !== "string" ||
+      typeof value.pullRequest !== "number" ||
+      !Number.isSafeInteger(value.pullRequest) ||
+      value.pullRequest < 1
+    ) {
+      return null
+    }
+    const parts = value.repository.split("/")
+    if (
+      parts.length !== 2 ||
+      parts.some(
+        (seg) =>
+          !seg || seg === "." || seg === ".." || !/^[A-Za-z0-9_.-]+$/.test(seg)
+      )
+    ) {
+      return null
+    }
+    return `https://github.com/${parts[0]}/${parts[1]}/pull/${value.pullRequest}`
+  })
   const githubReviewDetailsComplete = () => {
     if (!isGitHubReview()) return true
     const value = args()
+    const rawComments = value.comments
+    const commentsValid =
+      rawComments === undefined ||
+      (Array.isArray(rawComments) &&
+        rawComments.length === githubReviewComments().length)
     return (
       typeof value.actor === "string" &&
       !!value.actor.trim() &&
@@ -632,7 +796,8 @@ export const ToolApprovalCard: Component<{
       /^[0-9a-f]{40}$/.test(value.commit) &&
       typeof value.event === "string" &&
       ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(value.event) &&
-      typeof value.body === "string"
+      typeof value.body === "string" &&
+      commentsValid
     )
   }
 
@@ -642,6 +807,17 @@ export const ToolApprovalCard: Component<{
   const rows = createMemo(() => {
     if (isGitHubReview()) {
       return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
+    // The server row is authoritative once loaded; the envelope may be a
+    // lookalike (as isGitHubReview and isXWrite).
+    if (
+      (row()?.toolName ?? props.proposal.spec.toolName) ===
+      CHANNEL_PRIVILEGE_TOOL
+    ) {
+      return CHANNEL_PRIVILEGE_FIELDS.flatMap(([key, label]) => {
         const value = displayValue(args()[key])
         return value ? [{ key, label: t(label), value }] : []
       })
@@ -769,7 +945,9 @@ export const ToolApprovalCard: Component<{
   // card can cause (an allowlist; never the wire text), then from the
   // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
-    const refusal = sendEditRefusalText(t, getErrorCode(error))
+    const refusal =
+      sendEditRefusalText(t, getErrorCode(error)) ??
+      channelPrivilegeRefusalText(t, getErrorCode(error))
     if (refusal) return refusal
     switch (getErrorStatus(error)) {
       case 400:
@@ -790,6 +968,12 @@ export const ToolApprovalCard: Component<{
         // A known send drawn on the generic card (its row has no
         // presentation) may still have gone out: never say nothing changed
         // (review f_254a8150147f).
+        if (isGitHubReview())
+          return t(
+            msg(
+              "Couldn’t confirm the decision. Check the PR on GitHub before retrying."
+            )
+          )
         return sendIntent()
           ? t(
               msg(
@@ -800,6 +984,46 @@ export const ToolApprovalCard: Component<{
     }
   }
 
+  // A signed proposal is immutable. Require a confirmed discard before
+  // putting editable text in this PR's composer for a fresh proposal.
+  const editReview = async () => {
+    const thread = activePersonalPRThreadId(),
+      uid = auth.user()?.uid,
+      id = approvalId()
+    if (
+      !compose ||
+      !thread ||
+      !uid ||
+      compose.message() ||
+      !isGitHubReview() ||
+      !githubReviewDetailsComplete()
+    )
+      return
+    const { event, body } = args()
+    const comments = githubReviewComments()
+    const replacement =
+      t(
+        msg(
+          "Prepare a new GitHub review draft for my confirmation. Keep this event and text."
+        )
+      ) +
+      "\n" +
+      JSON.stringify(
+        { event, body, ...(comments.length ? { comments } : {}) },
+        null,
+        2
+      )
+    if (
+      !(await decide("reject")) ||
+      auth.user()?.uid !== uid ||
+      thread !== activePersonalPRThreadId() ||
+      id !== approvalId() ||
+      compose.message()
+    )
+      return
+    compose.setMessage(replacement)
+    compose.focusMainInput()
+  }
   const decide = async (
     decision: "approve" | "always" | "reject",
     send: { edits?: SendEdits; expectedSender?: string } = {}
@@ -808,21 +1032,29 @@ export const ToolApprovalCard: Component<{
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
+    setReviewAlways(false)
     decisionInFlight = true
     const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
     let passkeyProof: string | undefined
     if (decision !== "reject" && row()?.requiresPasskey) {
-      if (isNativePlatform()) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
         decisionInFlight = false
         setDecisionError(
-          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
         )
         setDeciding(null)
         return
       }
-      const proofRes = await requestPasskeyApprovalProof(id)
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
       if (
         generation !== decisionGeneration ||
         approvalId() !== id ||
@@ -839,6 +1071,15 @@ export const ToolApprovalCard: Component<{
     }
 
     const prePresentation = emailPresentation()
+    const gated = decision !== "reject" && !passkeyProof
+    // The gate stays closed until this decision settles below: a 428 leads to
+    // a passkey retry, and a failed request to a re-read of the row, and the
+    // thread must not open on either while the row still reads pending.
+    const releaseGate = () => {
+      if (gated && generation === decisionGeneration)
+        setAwaitingServerGate(false)
+    }
+    if (gated) setAwaitingServerGate(true)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
@@ -859,15 +1100,23 @@ export const ToolApprovalCard: Component<{
         getErrorCode(response.err) === "passkey_required" ||
         getErrorCode(response.err) === "passkey_always_not_allowed")
     ) {
-      if (isNativePlatform()) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
         decisionInFlight = false
         setDecisionError(
-          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
         )
+        releaseGate()
         setDeciding(null)
         return
       }
-      const proofRes = await requestPasskeyApprovalProof(id)
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
       if (
         generation !== decisionGeneration ||
         approvalId() !== id ||
@@ -877,6 +1126,7 @@ export const ToolApprovalCard: Component<{
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
         setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        releaseGate()
         setDeciding(null)
         return
       }
@@ -914,6 +1164,8 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
+      // The server answered with the decision it recorded: it has landed.
+      releaseGate()
       const downgradedFromAlways =
         decision === "always" && Boolean(passkeyProof)
       setAlwaysAllowed(decision === "always" && !passkeyProof)
@@ -928,6 +1180,18 @@ export const ToolApprovalCard: Component<{
       }
       setConfirmed(response.ok)
       syncToolApprovalCardState(queryClient, uid, response.ok)
+      if (decision !== "reject" && (response.ok.chatAppRead || chatAppRead())) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppReadAuditQueryKey(uid),
+          })
+          .catch(() => {})
+      }
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
@@ -936,7 +1200,7 @@ export const ToolApprovalCard: Component<{
       // Publish the confirmed outcome; sibling clients mirror via WebSocket
       // `chat.card.updated`, so no follow-up GET refetch is needed here.
       flush()
-      return
+      return response.ok.status === "rejected"
     }
     if (response.err) {
       setResponseRef(toUserFacingError(response.err, t).referenceId)
@@ -998,6 +1262,7 @@ export const ToolApprovalCard: Component<{
         setApprovedHere(true)
       }
     }
+    releaseGate()
     setDeciding(null)
   }
 
@@ -1064,17 +1329,28 @@ export const ToolApprovalCard: Component<{
     // Native email is Gmail only; any other provider keeps the generic card.
     return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
   }
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const tweetPresentation = () => {
+    const p = row()?.presentation
+    return p?.kind === "tweet_send" && p.provider === "x" ? p : undefined
+  }
   const envelopeTool = () => props.proposal.spec.toolName
   // The held call is a known send, whichever card draws it.
   const sendIntent = () => {
     const tool = row()?.toolName ?? envelopeTool()
     return (
       !!CHAT_SEND_TOOLS[tool] ||
+      !!X_WRITE_TOOLS[tool] ||
       tool === "gmail_send" ||
       GROUPME_SENDS.has(tool)
     )
   }
   const preloadEmail = () => EMAIL_SEND_TOOLS[envelopeTool()]
+  // Render TweetCard on a cloud ToolApprovalCard ONLY when the server
+  // explicitly returned a `tweet_send` presentation for a held backend tool
+  // and `tweet_card` is enabled. Proposal-only device-local X writes use
+  // `x_write_proposal` / `TweetDraftCard` and execute on-device instead.
+  const isTweetSend = () => tweetCardEnabled() && !!tweetPresentation()
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
   // Before the row loads, known email tools draw the calm email card rather
@@ -1101,6 +1377,21 @@ export const ToolApprovalCard: Component<{
     // Leading and trailing whitespace is not a change: every chat send
     // delivers strings.TrimSpace(text), and Approve transmits the exact
     // trimmed text shown on the card.
+    void decide(
+      "approve",
+      trimmed !== undefined && trimmed !== shown.trim()
+        ? { edits: { text: trimmed } }
+        : {}
+    )
+  }
+  const sendTweet = () => {
+    const presentation = tweetPresentation()
+    const shown = presentation?.text ?? ""
+    const typed = presentation?.editable ? draft() : undefined
+    const trimmed = typed?.trim()
+    // X write actions NEVER pass `always: true` from cloud approvals — every
+    // parked card requires an explicit tap; opt-in autonomous execution is
+    // governed exclusively by the device-local X session policy.
     void decide(
       "approve",
       trimmed !== undefined && trimmed !== shown.trim()
@@ -1157,10 +1448,11 @@ export const ToolApprovalCard: Component<{
   )
 
   const showButtons = () =>
-    state() === "pending" ||
-    state() === "loading" ||
-    state() === "approving" ||
-    state() === "rejecting"
+    !isNonOwnerChatAppReadViewer() &&
+    (state() === "pending" ||
+      state() === "loading" ||
+      state() === "approving" ||
+      state() === "rejecting")
 
   const canCollapse = createMemo(() => {
     const current = state()
@@ -1190,16 +1482,49 @@ export const ToolApprovalCard: Component<{
   }
 
   const standingBar = () => (
-    <StandingApprovalBar
-      standing={() => row()?.standingApproval ?? undefined}
-      onGrant={(opts) =>
-        opts
-          ? grantToolStandingApproval(approvalId(), opts)
-          : grantToolStandingApproval(approvalId())
-      }
-      onChanged={refreshAfterStandingChange}
-    />
+    <Show when={!isXWrite()}>
+      <StandingApprovalBar
+        standing={() => row()?.standingApproval ?? undefined}
+        onGrant={(opts) =>
+          opts
+            ? grantToolStandingApproval(approvalId(), opts)
+            : grantToolStandingApproval(approvalId())
+        }
+        onChanged={refreshAfterStandingChange}
+      />
+    </Show>
   )
+
+  // An approved message to another agent is a conversation, not a decided
+  // permission: it draws as a thread under this turn with the agent's reply
+  // (FB-128). It opens the moment Approve is tapped, so the request is never
+  // replaced by a spinner card. Rejected, failed and undecided rows keep the
+  // approval card.
+  const agentDirectMessagingEnabled = useCachedFeature(
+    FLAG_AGENT_DIRECT_MESSAGING
+  )
+  const agentHandoff = createMemo(() => {
+    if (!agentDirectMessagingEnabled()) return null
+    // A passkey-gated approval is still asking the person while "approving"
+    // (known from the row, or a passkey the server asked for on Approve), so
+    // its thread waits for the decision to land. Until the first Approve
+    // request answers, the server may still ask for a passkey; it checks that
+    // before it claims the row, so the thread opens once the server says the
+    // row is applying (chat.card.updated, mirrored into the row) or the
+    // request answers, never on the tap alone.
+    const serverClaimed =
+      row()?.status === "applying" ||
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status === "applying"
+    const sending =
+      state() === "approving" &&
+      deciding() !== "reject" &&
+      !!row() &&
+      !row()?.requiresPasskey &&
+      !provingPasskey() &&
+      (!awaitingServerGate() || serverClaimed)
+    return agentHandoffFromApproval(row(), { sending })
+  })
 
   const chatOpenTarget = createMemo(() => {
     const pres = chatPresentation()
@@ -1215,67 +1540,129 @@ export const ToolApprovalCard: Component<{
   })
 
   return (
-    <Show
-      when={isChatSend()}
-      fallback={
-        <Show when={isEmailSend()} fallback={genericCard()}>
-          <EmailSendApproval
-            approvalId={approvalId()}
-            state={state}
-            presentation={emailPresentation}
-            provider={() => preloadEmail()?.provider}
-            isReply={() => preloadEmail()?.isReply}
-            draft={emailDraft}
-            setDraft={setEmailDraft}
-            decisionError={decisionError}
-            refused={refused}
-            outcome={emailOutcome}
-            search={(query, signal) =>
-              searchApprovalContacts(
-                { source: "tool", id: approvalId() },
-                query,
-                signal
-              )
-            }
-            onSend={sendEmail}
-            onDiscard={() => void decide("reject")}
-            onReload={() => void query.refetch()}
-            setStatusRef={(el) => (statusRef = el)}
-            footer={standingBar()}
-          />
-        </Show>
-      }
-    >
-      <ChatSendApproval
-        approvalId={approvalId()}
-        state={state}
-        presentation={chatPresentation}
-        provider={CHAT_SEND_TOOLS[envelopeTool()]}
-        placeholderText={envelopeText}
-        result={() => row()?.result}
-        delivery={delivery}
-        deliveryRef={deliveryRef}
-        onCopyRef={() => void copyReference()}
-        onRetryDelivery={
-          isGroupMeSend() ? () => void retryDelivery() : undefined
-        }
-        retrying={retrying}
-        checkingDelivery={() => query.isFetching}
-        draft={draft}
-        setDraft={setDraft}
-        decisionError={decisionError}
-        refused={refused}
-        onSend={sendChat}
-        onDiscard={() => void decide("reject")}
-        onReload={() => void query.refetch()}
-        setStatusRef={(el) => (statusRef = el)}
-        openTarget={chatOpenTarget}
-        footer={standingBar()}
-      />
+    <Show when={agentHandoff()} fallback={approvalCard()}>
+      {(handoff) => (
+        <AgentHandoffThread
+          handoff={handoff()}
+          id={approvalId()}
+          setStatusRef={(el) => (statusRef = el)}
+          footer={standingBar()}
+        />
+      )}
     </Show>
   )
 
+  function approvalCard() {
+    return (
+      <Show
+        when={isTweetSend()}
+        fallback={
+          <Show
+            when={isChatSend()}
+            fallback={
+              <Show when={isEmailSend()} fallback={genericCard()}>
+                <EmailSendApproval
+                  approvalId={approvalId()}
+                  state={state}
+                  presentation={emailPresentation}
+                  provider={() => preloadEmail()?.provider}
+                  isReply={() => preloadEmail()?.isReply}
+                  draft={emailDraft}
+                  setDraft={setEmailDraft}
+                  decisionError={decisionError}
+                  refused={refused}
+                  outcome={emailOutcome}
+                  search={(query, signal) =>
+                    searchApprovalContacts(
+                      { source: "tool", id: approvalId() },
+                      query,
+                      signal
+                    )
+                  }
+                  onSend={sendEmail}
+                  onDiscard={() => void decide("reject")}
+                  onReload={() => void query.refetch()}
+                  setStatusRef={(el) => (statusRef = el)}
+                  footer={standingBar()}
+                />
+              </Show>
+            }
+          >
+            <ChatSendApproval
+              approvalId={approvalId()}
+              state={state}
+              presentation={chatPresentation}
+              provider={CHAT_SEND_TOOLS[envelopeTool()]}
+              placeholderText={envelopeText}
+              result={() => row()?.result}
+              delivery={delivery}
+              deliveryRef={deliveryRef}
+              onCopyRef={() => void copyReference()}
+              onRetryDelivery={
+                isGroupMeSend() ? () => void retryDelivery() : undefined
+              }
+              retrying={retrying}
+              checkingDelivery={() => query.isFetching}
+              draft={draft}
+              setDraft={setDraft}
+              decisionError={decisionError}
+              refused={refused}
+              onSend={sendChat}
+              onDiscard={() => void decide("reject")}
+              onReload={() => void query.refetch()}
+              setStatusRef={(el) => (statusRef = el)}
+              openTarget={chatOpenTarget}
+              footer={standingBar()}
+            />
+          </Show>
+        }
+      >
+        <TweetCard
+          cardId={approvalId()}
+          state={state}
+          presentation={tweetPresentation}
+          action={X_WRITE_TOOLS[envelopeTool()]}
+          placeholderText={envelopeText}
+          result={() => row()?.result}
+          draft={draft}
+          setDraft={setDraft}
+          decisionError={decisionError}
+          refused={refused}
+          errorRef={deliveryRef}
+          onCopyRef={() => void copyReference()}
+          onSend={sendTweet}
+          onDiscard={() => void decide("reject")}
+          onReload={() => void query.refetch()}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
+
   function genericCard() {
+    return (
+      <Show
+        when={
+          row()?.toolName === "publish_artifact" &&
+          row()?.surface === "chat" &&
+          ["pending", "approving", "rejecting", "applied"].includes(state())
+        }
+        fallback={defaultApprovalCard()}
+      >
+        <PageLinkApproval
+          approval={row()!}
+          userId={auth.user()?.uid}
+          state={state()}
+          error={decisionError()}
+          onApprove={() => void decide("approve")}
+          onReject={() => void decide("reject")}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
+
+  function defaultApprovalCard() {
     const decidedView = () => (
       <DecidedApprovalShell
         expanded={collapse.expanded}
@@ -1304,7 +1691,14 @@ export const ToolApprovalCard: Component<{
             fallback={
               <Show
                 when={state() === "applied"}
-                fallback={<T>Rejected. Nothing was sent or changed.</T>}
+                fallback={
+                  <Show
+                    when={isGitHubReview()}
+                    fallback={<T>Rejected. Nothing was sent or changed.</T>}
+                  >
+                    <T>Draft discarded. Nothing was posted.</T>
+                  </Show>
+                }
               >
                 <Show
                   when={isWhatsAppSend()}
@@ -1312,7 +1706,14 @@ export const ToolApprovalCard: Component<{
                     <Show
                       when={alwaysAllowed()}
                       fallback={
-                        <T>Approved. Ditto is picking it up from here.</T>
+                        <Show
+                          when={isGitHubReview()}
+                          fallback={
+                            <T>Approved. Ditto is picking it up from here.</T>
+                          }
+                        >
+                          {postedLabel()}
+                        </Show>
                       }
                     >
                       <T>Always allowed. Ditto is picking it up from here.</T>
@@ -1341,6 +1742,53 @@ export const ToolApprovalCard: Component<{
               )}
             </For>
           </dl>
+        </Show>
+
+        <Show when={isGitHubReview() && githubReviewComments().length > 0}>
+          <div
+            class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+            data-testid="github-review-inline-comments"
+          >
+            <p class="font-medium text-muted-foreground">
+              {githubReviewComments().length === 1
+                ? t(msg("1 inline comment"))
+                : t(msg("{{count}} inline comments"), {
+                    count: githubReviewComments().length,
+                  })}
+            </p>
+            <ul class="space-y-1.5">
+              <For each={githubReviewComments()}>
+                {(comment) => (
+                  <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                    <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {comment.path}:{comment.line}
+                      <Show when={comment.side === "LEFT"}>{" (base)"}</Show>
+                    </div>
+                    <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {comment.body}
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
+
+        <Show
+          when={isGitHubReview() && state() === "applied" && githubReviewUrl()}
+        >
+          {(url) => (
+            <div class="mt-2">
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                <T>View pull request on GitHub</T>
+              </a>
+            </div>
+          )}
         </Show>
 
         <details
@@ -1399,7 +1847,14 @@ export const ToolApprovalCard: Component<{
                   fallback={
                     <Show
                       when={state() === "expired"}
-                      fallback={<T>Approval required</T>}
+                      fallback={
+                        <Show
+                          when={isGitHubReview()}
+                          fallback={<T>Approval required</T>}
+                        >
+                          <T>GitHub review draft</T>
+                        </Show>
+                      }
                     >
                       <T>Expired, older approval</T>
                     </Show>
@@ -1416,37 +1871,88 @@ export const ToolApprovalCard: Component<{
               </h3>
               <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                 <Show
-                  when={whatsAppApproved()}
+                  when={chatAppRead()}
                   fallback={
-                    <>
-                      <Show when={appName()}>
-                        {(app) => <span class="font-medium">{app()} · </span>}
-                      </Show>
-                      <Show
-                        when={state() === "expired"}
-                        fallback={
+                    <Show
+                      when={whatsAppApproved()}
+                      fallback={
+                        <>
+                          <Show when={appName()}>
+                            {(app) => (
+                              <span class="font-medium">{app()} · </span>
+                            )}
+                          </Show>
                           <Show
-                            when={isSend()}
+                            when={state() === "expired"}
                             fallback={
-                              <T>
-                                Ditto is waiting for your answer and continues
-                                once you decide.
-                              </T>
+                              <Show
+                                when={isSend()}
+                                fallback={
+                                  <T>
+                                    Ditto is waiting for your answer and
+                                    continues once you decide.
+                                  </T>
+                                }
+                              >
+                                <T>Ready for you to review and send.</T>
+                              </Show>
                             }
                           >
-                            <T>Ready for you to review and send.</T>
+                            <T>
+                              No longer waiting. Ask Ditto again if you still
+                              want this.
+                            </T>
+                          </Show>
+                        </>
+                      }
+                    >
+                      <T>Approved for this message.</T>
+                    </Show>
+                  }
+                >
+                  {(info) => (
+                    <span data-chat-app-read-summary>
+                      <span class="font-medium">{info().spaceName} · </span>
+                      <Show
+                        when={isNonOwnerChatAppReadViewer()}
+                        fallback={
+                          <Show
+                            when={isMemberTriggeredChatAppRead()}
+                            fallback={t(
+                              msg(
+                                "Read-only access to your {{appName}} messages in this space. Sending, editing, reacting, and deleting always stay separately gated."
+                              ),
+                              { appName: info().appName }
+                            )}
+                          >
+                            <>
+                              <span class="font-medium">
+                                {info().requesterName?.trim()
+                                  ? t(msg("Requested by {{requester}} · "), {
+                                      requester:
+                                        info().requesterName?.trim() ?? "",
+                                    })
+                                  : t(msg("Requested by another member · "))}
+                              </span>
+                              {t(
+                                msg(
+                                  "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access."
+                                ),
+                                { appName: info().appName }
+                              )}
+                            </>
                           </Show>
                         }
                       >
-                        <T>
-                          No longer waiting. Ask Ditto again if you still want
-                          this.
-                        </T>
+                        {t(
+                          msg(
+                            "Waiting for the space owner to approve reading their {{appName}} messages."
+                          ),
+                          { appName: info().appName }
+                        )}
                       </Show>
-                    </>
-                  }
-                >
-                  <T>Approved for this message.</T>
+                    </span>
+                  )}
                 </Show>
               </p>
 
@@ -1465,6 +1971,59 @@ export const ToolApprovalCard: Component<{
                 </dl>
               </Show>
 
+              <Show
+                when={isGitHubReview() && githubReviewComments().length > 0}
+              >
+                <div
+                  class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+                  data-testid="github-review-inline-comments"
+                >
+                  <p class="font-medium text-muted-foreground">
+                    {githubReviewComments().length === 1
+                      ? t(msg("1 inline comment"))
+                      : t(msg("{{count}} inline comments"), {
+                          count: githubReviewComments().length,
+                        })}
+                  </p>
+                  <ul class="space-y-1.5">
+                    <For each={githubReviewComments()}>
+                      {(comment) => (
+                        <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                          <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {comment.path}:{comment.line}
+                            <Show when={comment.side === "LEFT"}>
+                              {" (base)"}
+                            </Show>
+                          </div>
+                          <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                            {comment.body}
+                          </p>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+
+              <Show
+                when={
+                  isGitHubReview() && state() === "applied" && githubReviewUrl()
+                }
+              >
+                {(url) => (
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      <T>View pull request on GitHub</T>
+                    </a>
+                  </p>
+                )}
+              </Show>
+
               <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   <T>Review exact arguments</T>
@@ -1477,12 +2036,45 @@ export const ToolApprovalCard: Component<{
                 </pre>
               </details>
 
-              <Show when={state() === "pending" || state() === "loading"}>
+              <Show
+                when={
+                  (state() === "pending" || state() === "loading") &&
+                  !isNonOwnerChatAppReadViewer()
+                }
+              >
                 <Show
                   when={row()?.requiresPasskey && isNativePlatform()}
                   fallback={
                     <p class="mt-2 text-xs text-muted-foreground">
-                      <T>Nothing happens unless you tap Approve.</T>
+                      <Show
+                        when={chatAppRead()}
+                        fallback={
+                          <Show
+                            when={isGitHubReview()}
+                            fallback={
+                              <T>Nothing happens unless you tap Approve.</T>
+                            }
+                          >
+                            <T>
+                              Nothing has been posted. Editing discards this
+                              draft and moves the text to your composer for a
+                              new confirmation.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <Show
+                          when={isMemberTriggeredChatAppRead()}
+                          fallback={
+                            <T>
+                              Nothing is read unless you choose Allow once or
+                              Always approve.
+                            </T>
+                          }
+                        >
+                          <T>Nothing is read unless you choose Allow once.</T>
+                        </Show>
+                      </Show>
                     </p>
                   }
                 >
@@ -1579,8 +2171,40 @@ export const ToolApprovalCard: Component<{
                     <Show
                       when={state() === "approving" && deciding() !== "always"}
                       fallback={
-                        <Show when={isSend()} fallback={<T>Approve</T>}>
-                          <T>Send</T>
+                        <Show
+                          when={chatAppRead()}
+                          fallback={
+                            <Show
+                              when={isSend()}
+                              fallback={
+                                <Show
+                                  when={
+                                    isGitHubReview() &&
+                                    githubReviewDetailsComplete()
+                                  }
+                                  fallback={
+                                    <Show
+                                      when={isGitHubReview()}
+                                      fallback={<T>Approve</T>}
+                                    >
+                                      <Show
+                                        when={row()}
+                                        fallback={<T>Loading review…</T>}
+                                      >
+                                        <T>Review unavailable</T>
+                                      </Show>
+                                    </Show>
+                                  }
+                                >
+                                  {reviewAction()}
+                                </Show>
+                              }
+                            >
+                              <T>Send</T>
+                            </Show>
+                          }
+                        >
+                          <T>Allow once</T>
                         </Show>
                       }
                     >
@@ -1594,7 +2218,14 @@ export const ToolApprovalCard: Component<{
                         fallback={
                           <Show
                             when={isGroupMeSend()}
-                            fallback={<T>Running…</T>}
+                            fallback={
+                              <Show
+                                when={isGitHubReview()}
+                                fallback={<T>Running…</T>}
+                              >
+                                <T>Posting…</T>
+                              </Show>
+                            }
                           >
                             <T>Sending GroupMe message…</T>
                           </Show>
@@ -1604,18 +2235,36 @@ export const ToolApprovalCard: Component<{
                       </Show>
                     </Show>
                   </Button>
+                  <Show
+                    when={
+                      isGitHubReview() &&
+                      githubReviewDetailsComplete() &&
+                      compose &&
+                      activePersonalPRThreadId()
+                    }
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11"
+                      disabled={state() !== "pending" || !!compose?.message()}
+                      onClick={() => void editReview()}
+                    >
+                      <T>Edit draft</T>
+                    </Button>
+                  </Show>
                   <Show when={offersAlwaysAllow()}>
                     <Button
                       size="sm"
                       variant="outline"
                       class="min-h-11 sm:min-h-9"
-                      onClick={() => void decide("always")}
+                      onClick={() => setReviewAlways(true)}
                       disabled={state() !== "pending"}
                       data-tool-approval-always
                     >
                       <Show
                         when={deciding() === "always"}
-                        fallback={<T>Always allow</T>}
+                        fallback={<T>Always approve</T>}
                       >
                         <Loader2
                           size={14}
@@ -1625,6 +2274,55 @@ export const ToolApprovalCard: Component<{
                         <T>Running…</T>
                       </Show>
                     </Button>
+                    <Show when={reviewAlways() && state() === "pending"}>
+                      <div class="w-full space-y-2 rounded-md border p-3 text-sm">
+                        <Show
+                          when={row()?.chatAppRead}
+                          fallback={
+                            <>
+                              <p>
+                                <T>
+                                  Run now and skip this prompt for future
+                                  matching calls in this space.
+                                </T>
+                              </p>
+                              <p class="[overflow-wrap:anywhere]">
+                                {row()?.standingApproval?.scopeSummary ||
+                                  row()?.standingApproval?.actionLabel ||
+                                  row()?.toolName}{" "}
+                                {row()?.standingApproval?.targetLabel}
+                              </p>
+                              <p>
+                                <T>
+                                  Review or revoke in Settings → Standing
+                                  approvals.
+                                </T>
+                              </p>
+                            </>
+                          }
+                        >
+                          {(read) => (
+                            <p>
+                              <T>
+                                Allow future reads without asking for this app
+                                in this space.
+                              </T>{" "}
+                              {read().appName} · {read().spaceName}
+                            </p>
+                          )}
+                        </Show>
+                        <Button size="sm" onClick={() => void decide("always")}>
+                          <T>Confirm always approve</T>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReviewAlways(false)}
+                        >
+                          <T>Cancel</T>
+                        </Button>
+                      </div>
+                    </Show>
                   </Show>
                   <Button
                     size="sm"
@@ -1637,7 +2335,13 @@ export const ToolApprovalCard: Component<{
                       when={state() === "rejecting"}
                       fallback={
                         <>
-                          <X size={14} aria-hidden="true" /> <T>Reject</T>
+                          <X size={14} aria-hidden="true" />{" "}
+                          <Show
+                            when={isGitHubReview()}
+                            fallback={<T>Reject</T>}
+                          >
+                            <T>Discard draft</T>
+                          </Show>
                         </>
                       }
                     >
@@ -1680,7 +2384,11 @@ export const ToolApprovalCard: Component<{
                   </Button>
                 </Show>
 
-                <Show when={state() === "unavailable"}>
+                <Show
+                  when={
+                    state() === "unavailable" && !isNonOwnerChatAppReadViewer()
+                  }
+                >
                   <span class="text-sm text-muted-foreground">
                     <T>Only the account owner can approve this request.</T>
                   </span>
@@ -1808,7 +2516,14 @@ export const ToolApprovalCard: Component<{
                         <>
                           <X size={14} aria-hidden="true" />
                           {state() === "rejected" ? (
-                            <T>Rejected. Nothing was sent or changed.</T>
+                            <Show
+                              when={isGitHubReview()}
+                              fallback={
+                                <T>Rejected. Nothing was sent or changed.</T>
+                              }
+                            >
+                              <T>Draft discarded. Nothing was posted.</T>
+                            </Show>
                           ) : state() === "expired" ? (
                             <T>
                               Expired, older approval. Nothing was sent or
@@ -1836,7 +2551,16 @@ export const ToolApprovalCard: Component<{
                           <Show
                             when={alwaysAllowed()}
                             fallback={
-                              <T>Approved. Ditto is picking it up from here.</T>
+                              <Show
+                                when={isGitHubReview()}
+                                fallback={
+                                  <T>
+                                    Approved. Ditto is picking it up from here.
+                                  </T>
+                                }
+                              >
+                                {postedLabel()}
+                              </Show>
                             }
                           >
                             <T>

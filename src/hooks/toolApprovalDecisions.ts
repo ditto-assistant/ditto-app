@@ -5,7 +5,11 @@ import {
   rejectToolApproval,
   type ToolApproval,
 } from "@/api/toolApprovals"
-import { requestPasskeyApprovalProof } from "@/api/passkeys"
+import {
+  DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
@@ -22,7 +26,9 @@ function isPasskeyRequiredError(error: unknown): boolean {
 function passkeyErrorText(error: unknown): string {
   const code = getErrorCode(error)
   if (code === "passkey_origin_rejected") {
-    return NATIVE_PASSKEY_APPROVAL_GUIDANCE
+    return isBundledDesktopPasskeyUnsupported()
+      ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
+      : NATIVE_PASSKEY_APPROVAL_GUIDANCE
   }
   if (
     error instanceof Error &&
@@ -72,9 +78,13 @@ export async function allowToolApproval(
 ): Promise<boolean> {
   const revision = getNotificationScopeRevision()
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
-    if (isNativePlatform()) {
+    if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
-        toast.error(NATIVE_PASSKEY_APPROVAL_GUIDANCE)
+        toast.error(
+          isBundledDesktopPasskeyUnsupported()
+            ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
+            : NATIVE_PASSKEY_APPROVAL_GUIDANCE
+        )
       }
       return null
     }

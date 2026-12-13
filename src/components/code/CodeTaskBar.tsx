@@ -1,6 +1,7 @@
 import "./Code.css"
 import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
+import { FLAG_UNIFIED_SITE_PUBLISHING } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
   useActiveGraphState,
@@ -11,11 +12,13 @@ import {
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { requestCode } from "@/hooks/useHomeScreen"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { harnessOption } from "@/lib/harness"
+import { effectiveTaskStatusLabel, JobPublishStatus } from "./JobPublishStatus"
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import { clearCodeTask } from "./codeModeState"
 import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
@@ -62,6 +65,7 @@ export function TaskBarFrame(props: {
   children?: JSX.Element
 }): JSX.Element {
   const t = useT()
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
   const projects = useProjects()
   const project = createMemo(() => {
     const id = props.job?.projectId
@@ -96,7 +100,13 @@ export function TaskBarFrame(props: {
                   class="code-task-bar-status"
                   data-testid="code-task-status"
                 >
-                  <span>{t(TASK_STATUS_LABEL[job().status])}</span>
+                  <span>
+                    {t(
+                      unifiedSitePublishingEnabled()
+                        ? effectiveTaskStatusLabel(job(), TASK_STATUS_LABEL)
+                        : TASK_STATUS_LABEL[job().status]
+                    )}
+                  </span>
                   {props.meta}
                 </span>
                 <Show
@@ -164,6 +174,7 @@ function shortTaskModel(raw: string | undefined): string {
  */
 export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   const t = useT()
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
   const { user } = useAuth()
   const graph = useActiveGraphState()
   const list = useCodeTaskList()
@@ -251,10 +262,15 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
       below={
         <Show when={job()}>
           {(current) => (
-            <TaskRecoveryStatus
-              job={current()}
-              canMutate={!!writableActiveGraphTarget(graph())}
-            />
+            <>
+              <Show when={unifiedSitePublishingEnabled()}>
+                <JobPublishStatus job={current()} />
+              </Show>
+              <TaskRecoveryStatus
+                job={current()}
+                canMutate={!!writableActiveGraphTarget(graph())}
+              />
+            </>
           )}
         </Show>
       }

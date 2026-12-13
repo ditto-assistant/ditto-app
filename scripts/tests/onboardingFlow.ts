@@ -78,10 +78,7 @@ export async function passOnboardingIfShown(
     if (await consentBox.isVisible().catch(() => false)) {
       if (!(await consentBox.isChecked())) await consentBox.check()
     }
-    const action = page
-      .getByTestId("welcome-continue")
-      .or(page.getByTestId("welcome-start-chatting"))
-      .first()
+    const action = page.getByTestId("welcome-continue")
     await action.waitFor({ state: "visible", timeout })
     await action.click()
     await welcomeModal.waitFor({ state: "detached", timeout })

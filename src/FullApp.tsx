@@ -1,4 +1,8 @@
-import { createRouter, type RouteSectionProps } from "@solidjs/router"
+import {
+  createRouter,
+  hashHistory,
+  type RouteSectionProps,
+} from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
@@ -12,6 +16,7 @@ import {
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import AutoUpdateResumeGuard from "@/components/AutoUpdateResumeGuard"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
@@ -27,6 +32,7 @@ import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
 import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
+import MCPOAuthPasteHost from "@/components/apps/MCPOAuthPasteHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
@@ -86,6 +92,9 @@ const DesktopMusicController = lazy(
 const DesktopObsidianController = lazy(
   () => import("@/desktop/DesktopObsidianController")
 )
+const XLocalChatAccountsController = lazy(
+  () => import("@/desktop/XLocalChatAccountsController")
+)
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
@@ -100,6 +109,15 @@ const DesktopChannelRelayController = lazy(
 )
 const DesktopSecurityKeyController = lazy(
   () => import("@/desktop/DesktopSecurityKeyController")
+)
+const DesktopInstagramSchedulerController = lazy(
+  () => import("@/desktop/DesktopInstagramSchedulerController")
+)
+const DesktopSessionPersistenceController = lazy(
+  () => import("@/desktop/DesktopSessionPersistenceController")
+)
+const DesktopMachineConnectorsController = lazy(
+  () => import("@/desktop/DesktopMachineConnectorsController")
 )
 
 const Login = lazy(() => import("@/components/Login"))
@@ -293,6 +311,9 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 }
 
 const FullAppRouter = createRouter({
+  ...(import.meta.env.MODE === "chrome-extension"
+    ? { history: hashHistory() }
+    : {}),
   routes: [
     {
       path: "/",
@@ -806,6 +827,11 @@ const FullApp = () => {
                                   <DesktopComputerController />
                                 </Loading>
                               </Show>
+                              <Show when={window.dittoDesktop?.xLocalAuth}>
+                                <Loading fallback={null}>
+                                  <XLocalChatAccountsController />
+                                </Loading>
+                              </Show>
                               <Show
                                 when={window.dittoDesktop?.egressTunnel?.link}
                               >
@@ -842,7 +868,38 @@ const FullApp = () => {
                                   <DesktopSecurityKeyController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.instagramWrite
+                                    ?.setFeatureEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopInstagramSchedulerController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.identity
+                                    ?.setSessionPersistenceEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSessionPersistenceController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.connectorGrantsSetEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopMachineConnectorsController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
+                              <AutoUpdateResumeGuard />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
@@ -854,6 +911,7 @@ const FullApp = () => {
                               <ComposeModal />
                               <FullAppRouter />
                               <FeedbackCommentModalHost />
+                              <MCPOAuthPasteHost />
                             </BookmarkProvider>
                           </ModalProvider>
                         </MemoryNodeViewerProvider>
@@ -875,6 +933,13 @@ const FullApp = () => {
 export default FullApp
 
 function MainAppEntry() {
+  // Start the lazy Code chunk while auth and region checks settle on a
+  // direct visit. The surface still mounts only inside AuthenticatedRoute.
+  if (typeof window !== "undefined" && window.location.pathname === "/code") {
+    void import("@/components/code/CodeSurface").catch(() => {
+      // The lazy route owns the load error and retry UI.
+    })
+  }
   const { user, isLoading } = useAuth()
   const desktopHydrating = () => isDesktopApp() && isLoading()
   const desktopLocalFirst = () => isDesktopApp() && !isLoading() && !user()

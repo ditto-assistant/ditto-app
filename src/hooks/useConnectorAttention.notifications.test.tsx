@@ -21,7 +21,6 @@ import { useConnectorAttention } from "./useConnectorAttention"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
-  durableInbox: true,
   user: () => ({ uid: "owner" }) as { uid: string } | undefined,
   github: () => ({
     isSuccess: false,
@@ -35,10 +34,6 @@ vi.mock("@/api/connectors", async (importOriginal) => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user() }),
-}))
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "notifications" ? mocks.durableInbox : true,
 }))
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
@@ -76,7 +71,6 @@ const broken = {
 } as Connection
 
 beforeEach(() => {
-  mocks.durableInbox = true
   mocks.user = () => ({ uid: "owner" })
   mocks.github = () => ({
     isSuccess: false,
@@ -270,38 +264,5 @@ describe("WhatsApp reconnect notification ownership", () => {
         n.id.includes("connector-attention:whatsapp")
       )
     ).toHaveLength(0)
-  })
-  it("keeps a public-label fallback when the durable inbox is off", async () => {
-    mocks.durableInbox = false
-    mocks.list.mockResolvedValue({
-      ok: [
-        { ...broken, provider: "whatsapp", displayName: "private phone label" },
-      ],
-    })
-    mount()
-    await waitFor(() =>
-      expect(
-        notificationList().some((n) => n.title === "Reconnect WhatsApp")
-      ).toBe(true)
-    )
-    expect(JSON.stringify(notificationList())).not.toContain(
-      "private phone label"
-    )
-    mocks.list.mockResolvedValue({
-      ok: [
-        {
-          ...broken,
-          provider: "whatsapp",
-          status: "active",
-          needsReconnect: false,
-        },
-      ],
-    })
-    refreshFromSocket()
-    await waitFor(() =>
-      expect(
-        notificationList().some((n) => n.title === "Reconnect WhatsApp")
-      ).toBe(false)
-    )
   })
 })

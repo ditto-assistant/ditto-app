@@ -113,6 +113,7 @@ const mount = (disabled = false) => {
     </QueryClientProvider>
   ))
   flush()
+  return client
 }
 
 const stateOf = (n: number) =>
@@ -330,6 +331,224 @@ describe("Discord own-bot setup", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show step 4 again/ }))
     flush()
     expect(screen.getByTestId("discord-own-bot-endpoint")).toBeInTheDocument()
+  })
+
+  describe("when the backend reports Discord's saved endpoint", () => {
+    const install = {
+      id: "i1",
+      provider: "discord",
+      teamId: guild.id,
+      teamName: guild.name,
+      status: "active",
+      createdAt: "",
+      botIdentity: "byob",
+      botApplicationId: APP,
+    }
+    const guildsWith = (interactionsEndpoint: string) => ({
+      ok: {
+        bot: "Northstar Bot",
+        inviteUrl: INVITE,
+        guilds: [guild],
+        interactionsEndpoint,
+      },
+    })
+
+    // The regression: a URL saved in Discord long ago, opened on a device
+    // that never pressed "I saved it", showed step 4 again.
+    it("is ready on a device that never confirmed it, without asking", async () => {
+      state.bots = [bot]
+      state.installs = [install]
+      api.guilds.mockResolvedValue(guildsWith("ok"))
+      mount()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Northstar Bot is ready")
+      expect(screen.queryByTestId("discord-own-bot-endpoint")).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: /Show step 4 again/ })
+      ).toBeNull()
+    })
+
+    it("treats a state it does not know like an older backend", async () => {
+      state.bots = [bot]
+      state.installs = [install]
+      api.guilds.mockResolvedValue(guildsWith("pending_review"))
+      mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toBeInTheDocument()
+    })
+
+    it("keeps a check's answer to the bot it was asked about", async () => {
+      const OTHER = "333333333333333333"
+      const other = {
+        ...bot,
+        scope: "team",
+        name: "TEAM_BOT",
+        updatedAt: "2026-11-01T00:00:00Z",
+        providerAccount: { id: OTHER, label: "Team Bot" },
+      }
+      state.bots = [bot, other]
+      state.installs = [
+        install,
+        { ...install, id: "i2", botApplicationId: OTHER },
+      ]
+      api.guilds.mockImplementation(async (_u: unknown, name: string) =>
+        name === "TEAM_BOT"
+          ? {
+              ok: {
+                ...guildsWith("unset").ok,
+                bot: "Team Bot",
+                inviteUrl: INVITE.replace(APP, OTHER),
+              },
+            }
+          : guildsWith("unset")
+      )
+      mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await screen.findByTestId("discord-own-bot-endpoint-not-saved")
+
+      fireEvent.change(screen.getByLabelText("Bot"), {
+        target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+      })
+      flush()
+      await vi.waitFor(() =>
+        expect(
+          screen.getByTestId("discord-own-bot-endpoint")
+        ).toHaveTextContent(OTHER)
+      )
+      expect(
+        screen.queryByTestId("discord-own-bot-endpoint-not-saved")
+      ).toBeNull()
+    })
+
+    it("does not let a late check for one bot hide another bot's answer", async () => {
+      const OTHER = "333333333333333333"
+      const other = {
+        ...bot,
+        scope: "team",
+        name: "TEAM_BOT",
+        updatedAt: "2026-11-01T00:00:00Z",
+        providerAccount: { id: OTHER, label: "Team Bot" },
+      }
+      state.bots = [bot, other]
+      state.installs = [
+        install,
+        { ...install, id: "i2", botApplicationId: OTHER },
+      ]
+      const team = {
+        ok: {
+          ...guildsWith("unset").ok,
+          bot: "Team Bot",
+          inviteUrl: INVITE.replace(APP, OTHER),
+        },
+      }
+      let holdFirst = false
+      let releaseFirst: (v: unknown) => void = () => {}
+      api.guilds.mockImplementation((_u: unknown, name: string) => {
+        if (name === "TEAM_BOT") return Promise.resolve(team)
+        if (!holdFirst) return Promise.resolve(guildsWith("unset"))
+        return new Promise((r) => (releaseFirst = r))
+      })
+      const client = mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      // Bot A's check stays in flight while the person moves to bot B.
+      holdFirst = true
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      fireEvent.change(screen.getByLabelText("Bot"), {
+        target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+      })
+      flush()
+      await vi.waitFor(() =>
+        expect(
+          screen.getByTestId("discord-own-bot-endpoint")
+        ).toHaveTextContent(OTHER)
+      )
+      await vi.waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /I saved it/ })
+        ).toHaveAttribute("aria-disabled", "false")
+      )
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await screen.findByTestId("discord-own-bot-endpoint-not-saved")
+      // A's check ends last; B's answer stays.
+      releaseFirst(guildsWith("unset"))
+      const first = ["discord-byob-guilds", owner.uid, "", "MY_BOT"]
+      await vi.waitFor(() =>
+        expect(client.getQueryState(first)?.fetchStatus).toBe("idle")
+      )
+      // Let the settled refetch's own continuation run.
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      flush()
+      expect(
+        screen.getByTestId("discord-own-bot-endpoint-not-saved")
+      ).toBeInTheDocument()
+    })
+
+    it("asks Discord again on I saved it, and says why when it is not saved", async () => {
+      state.bots = [bot]
+      state.installs = [install]
+      // A stale self-attestation does not outrank Discord's answer.
+      localStorage.setItem(`ditto.discordOwnBot.endpointSaved.${APP}`, "1")
+      api.guilds.mockResolvedValue(guildsWith("unset"))
+      mount()
+      await screen.findByTestId("discord-own-bot-endpoint")
+      expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+        "Step 4 of 4"
+      )
+      const calls = api.guilds.mock.calls.length
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await vi.waitFor(() =>
+        expect(api.guilds.mock.calls.length).toBe(calls + 1)
+      )
+      expect(
+        await screen.findByTestId("discord-own-bot-endpoint-not-saved")
+      ).toHaveTextContent("doesn't have this URL saved yet")
+
+      api.guilds.mockResolvedValue(guildsWith("other"))
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await vi.waitFor(() =>
+        expect(
+          screen.getByTestId("discord-own-bot-endpoint-not-saved")
+        ).toHaveTextContent("different Interactions Endpoint URL")
+      )
+
+      // A failed check says so; it does not repeat the last answer.
+      api.guilds.mockResolvedValue({
+        err: parseDittoErrorResponse(
+          new Response(null, { status: 502 }),
+          JSON.stringify({ code: "discord_byob_failed", ref: "r1" })
+        ),
+      })
+      const checks = api.guilds.mock.calls.length
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      await vi.waitFor(() => {
+        expect(api.guilds.mock.calls.length).toBe(checks + 1)
+        expect(
+          screen.getByRole("button", { name: /I saved it/ })
+        ).toHaveAttribute("aria-disabled", "false")
+      })
+      expect(
+        screen.queryByTestId("discord-own-bot-endpoint-not-saved")
+      ).toBeNull()
+
+      api.guilds.mockResolvedValue(guildsWith("ok"))
+      fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
+      flush()
+      expect(
+        await screen.findByTestId("discord-own-bot-ready")
+      ).toHaveTextContent("Northstar Bot is ready")
+    })
   })
 
   it("does not count a server connected through the Ditto bot", async () => {

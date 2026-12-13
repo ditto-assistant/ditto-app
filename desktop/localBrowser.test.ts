@@ -10,7 +10,7 @@ const mockState = vi.hoisted(() => {
   >()
   const appListeners = new Map<string, ((...args: unknown[]) => void)[]>()
   let userDataDir = ""
-  const subscribeWorkspaceNotification = vi.fn(() => 77)
+  const subscribeWorkspaceNotification = vi.fn((..._args: unknown[]) => 77)
   const unsubscribeWorkspaceNotification = vi.fn()
   const appQuit = vi.fn()
   return {
@@ -61,6 +61,7 @@ vi.mock("electron", () => ({
     },
   },
   screen: {},
+  session: { fromPartition: vi.fn() },
   shell: { openExternal: vi.fn() },
   systemPreferences: {
     subscribeWorkspaceNotification: (...args: unknown[]) =>
@@ -70,7 +71,11 @@ vi.mock("electron", () => ({
   },
 }))
 
-import { LOCAL_BROWSER_CHANNEL, registerLocalBrowser } from "./localBrowser"
+import {
+  LOCAL_BROWSER_CHANNEL,
+  registerLocalBrowser,
+  resolveLocalBrowserEngine,
+} from "./localBrowser"
 
 const tempDirs: string[] = []
 
@@ -192,6 +197,28 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
             takeOver = vi.fn()
             handBack = vi.fn()
             close = vi.fn(async () => {})
+          },
+        }
+      }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: "system-chrome",
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => ({
+              engine: "system-chrome",
+              ...patch,
+            })
+            upsertSitePermission = () => ({})
+            removeSitePermission = () => ({})
+            resolveSitePermissions = () => ({})
+            checkPermission = () => "allow"
+            getAutonomousSocialOrigins = () => []
+            clearDownloadHistory = () => ({})
+            clearBrowsingHistory = () => ({})
+            onChange = () => () => {}
           },
         }
       }
@@ -385,6 +412,28 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
           },
         }
       }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: "system-chrome",
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => ({
+              engine: "system-chrome",
+              ...patch,
+            })
+            upsertSitePermission = () => ({})
+            removeSitePermission = () => ({})
+            resolveSitePermissions = () => ({})
+            checkPermission = () => "allow"
+            getAutonomousSocialOrigins = () => []
+            clearDownloadHistory = () => ({})
+            clearBrowsingHistory = () => ({})
+            onChange = () => () => {}
+          },
+        }
+      }
       if (id.endsWith("browser-dock-controller.cjs")) {
         return {
           DockController: class {
@@ -502,6 +551,28 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
           },
         }
       }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: "system-chrome",
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => ({
+              engine: "system-chrome",
+              ...patch,
+            })
+            upsertSitePermission = () => ({})
+            removeSitePermission = () => ({})
+            resolveSitePermissions = () => ({})
+            checkPermission = () => "allow"
+            getAutonomousSocialOrigins = () => []
+            clearDownloadHistory = () => ({})
+            clearBrowsingHistory = () => ({})
+            onChange = () => () => {}
+          },
+        }
+      }
       if (id.endsWith("browser-dock-controller.cjs")) {
         return {
           DockController: class {
@@ -569,5 +640,22 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     expect(timeline.indexOf("runtime.close:app_quit")).toBeGreaterThan(
       timeline.indexOf("dock.dock:settled")
     )
+  })
+
+  it("selects system-chrome by default, ditto-electron when configured, and rejects unknown values", () => {
+    expect(resolveLocalBrowserEngine(undefined, {})).toBe("system-chrome")
+    expect(
+      resolveLocalBrowserEngine(undefined, {
+        DITTO_BROWSER_ENGINE: "ditto-electron",
+      })
+    ).toBe("ditto-electron")
+    expect(resolveLocalBrowserEngine("ditto-electron", {})).toBe(
+      "ditto-electron"
+    )
+    expect(() =>
+      resolveLocalBrowserEngine(undefined, {
+        DITTO_BROWSER_ENGINE: "ditto_electron",
+      })
+    ).toThrow(/Unknown browser engine/)
   })
 })

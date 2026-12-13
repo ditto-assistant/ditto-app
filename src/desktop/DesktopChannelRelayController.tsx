@@ -1,6 +1,14 @@
-import { createEffect } from "solid-js"
+import { createEffect, createMemo, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { listSignedInUsers } from "@/lib/firebase"
+import type { MachineConnectorGrantsList } from "@/types/desktopChannels"
+import {
+  machineConnectorGrants,
+  machineConnectorGrantsAvailable,
+  machineConnectorGrantsLoaded,
+  readMachineConnectorGrants,
+} from "./machineConnectors"
 
 const INITIAL_BACKOFF_MS = 2_000
 const MAX_BACKOFF_MS = 60_000
@@ -146,7 +154,128 @@ export default function DesktopChannelRelayController() {
       window.removeEventListener("online", onOnline)
       window.removeEventListener("offline", onOffline)
       offChannelEvent?.()
-      void api!.channelRelayUnlink?.()?.catch(() => {})
+      // Only this account's relay, and not when it still holds machine
+      // connector grants: the granted-accounts effect keeps it linked.
+      const uid = user.uid
+      const unlink = () => void api!.channelRelayUnlink?.(uid)?.catch(() => {})
+      const keepsGrants = (state: MachineConnectorGrantsList) =>
+        state.enabled && (state.grants[uid] ?? []).length > 0
+      if (!machineConnectorGrantsAvailable()) {
+        // A shell without machine connectors: one relay, legacy behavior.
+        unlink()
+      } else if (machineConnectorGrantsLoaded()) {
+        if (!keepsGrants(untrack(machineConnectorGrants))) unlink()
+      } else {
+        // The mirror has not answered yet, so "disabled" is not known: ask
+        // the shell. If it cannot answer, fall back to the legacy unlink;
+        // the shell still enforces grants on every relay request.
+        void readMachineConnectorGrants([uid]).then((state) => {
+          // Back to this account while the read ran: its new effect owns
+          // the relay now.
+          if (untrack(() => auth.user()?.uid) === uid) return
+          if (!state || !keepsGrants(state)) unlink()
+        })
+      }
+    }
+  })
+
+  // Machine-level connectors: every other signed-in account that holds a
+  // grant keeps its own relay, so its cloud agents can still use the
+  // connectors it was granted while another account is active. Grants are
+  // enforced by the desktop shell on every request; this only decides which
+  // links to keep open.
+  const otherGrantedUids = createMemo(() => {
+    const state = machineConnectorGrants()
+    if (!state.enabled) return ""
+    const active = auth.user()?.uid
+    return Object.entries(state.grants)
+      .filter(([uid, services]) => uid !== active && services.length > 0)
+      .map(([uid]) => uid)
+      .sort()
+      .join("\n")
+  })
+
+  createEffect(otherGrantedUids, (joined) => {
+    const wanted = new Set(joined ? joined.split("\n") : [])
+    if (wanted.size === 0) return
+    let disposed = false
+    let running = false
+    let retryDelay = INITIAL_BACKOFF_MS
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const stillWanted = (uid: string) => {
+      const next = untrack(otherGrantedUids)
+      return (next ? next.split("\n") : []).includes(uid)
+    }
+    const scheduleRetry = () => {
+      // Offline: the online listener starts the next pass instead.
+      if (disposed || retry !== undefined || navigator.onLine === false) return
+      const delay = retryDelay
+      retryDelay = Math.min(retryDelay * 2, MAX_BACKOFF_MS)
+      retry = setTimeout(() => {
+        retry = undefined
+        void reconcile()
+      }, delay)
+    }
+    const reconcile = async () => {
+      // One pass at a time; a pending backoff retry owns the next attempt.
+      if (disposed || running || navigator.onLine === false) return
+      running = true
+      try {
+        if (await reconcileOnce()) retryDelay = INITIAL_BACKOFF_MS
+        else scheduleRetry()
+      } finally {
+        running = false
+      }
+    }
+    const reconcileOnce = async (): Promise<boolean> => {
+      let users: Awaited<ReturnType<typeof listSignedInUsers>> = []
+      try {
+        users = await listSignedInUsers()
+      } catch {
+        return false
+      }
+      let ok = true
+      const base = getAPIBaseURL()
+      for (const { user } of users) {
+        if (disposed || !wanted.has(user.uid)) continue
+        try {
+          const token = await user.getIdToken()
+          if (disposed) return true
+          await api!.channelRelayLink!(user.uid, token, base)
+          // A revoke can land while the link is in flight, after cleanup
+          // already ran; close the late link if nobody wants it.
+          if (
+            disposed &&
+            !stillWanted(user.uid) &&
+            untrack(() => auth.user()?.uid) !== user.uid
+          )
+            void api!.channelRelayUnlink?.(user.uid)?.catch(() => {})
+        } catch {
+          ok = false
+        }
+      }
+      return ok
+    }
+    const onOnline = () => void reconcile()
+    window.addEventListener("online", onOnline)
+    void reconcile()
+    const timer = setInterval(() => {
+      if (retry === undefined) void reconcile()
+    }, HEARTBEAT_RECONCILE_MS)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+      clearTimeout(retry)
+      window.removeEventListener("online", onOnline)
+      const next = untrack(otherGrantedUids)
+      const stillWanted = new Set(next ? next.split("\n") : [])
+      const active = untrack(() => auth.user()?.uid)
+      for (const uid of wanted) {
+        // Keep the newly active account's relay (main effect) and every
+        // account that is still granted; unlink only removed ones.
+        if (uid !== active && !stillWanted.has(uid))
+          void api!.channelRelayUnlink?.(uid)?.catch(() => {})
+      }
     }
   })
 

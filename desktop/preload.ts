@@ -14,16 +14,34 @@ import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
 import { plaidLocalPreload } from "./preloadPlaidLocal"
+import { agentTraceBackupPreload } from "./preloadAgentTraceBackup"
+import { xLocalAuthPreload } from "./preloadXLocalAuth"
+import { xWritePreload } from "./preloadXWrite"
+import { instagramLocalAuthPreload } from "./preloadInstagramLocalAuth"
+import { instagramWritePreload } from "./preloadInstagramWrite"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
 type AuthSessionClearResult = { ok: true } | { error: string; ok: false }
 type SmokeHookResult = { ok: true } | { error: string; ok: false }
 
+declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
+
+const desktopReleaseChannel =
+  (typeof process !== "undefined"
+    ? (process.env?.DITTO_DESKTOP_RELEASE_CHANNEL ??
+      process.env?.DITTO_DESKTOP_CHANNEL)
+    : undefined) ||
+  (typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
+    ? __DITTO_DESKTOP_RELEASE_CHANNEL__
+    : "") ||
+  "production"
+
 const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  releaseChannel: desktopReleaseChannel,
   capabilities: capabilitiesBridge,
   identity: identityBridge,
   channels: {
@@ -248,8 +266,22 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     ) => syncCall("failed", uid, key, detail),
     channelRelayLink: (uid: string, token: string, apiBase: string) =>
       relayCall("link", uid, token, apiBase),
-    channelRelayUnlink: () => relayCall("unlink"),
-    channelRelayStatus: () => relayCall("status"),
+    channelRelayUnlink: (uid?: string) =>
+      typeof uid === "string" && uid
+        ? relayCall("unlink", uid)
+        : relayCall("unlink"),
+    channelRelayStatus: (uid?: string) =>
+      typeof uid === "string" && uid
+        ? relayCall("status", uid)
+        : relayCall("status"),
+    connectorGrantsSetEnabled: (enabled: boolean) =>
+      grantsCall("set-enabled", Boolean(enabled)),
+    connectorGrantsList: (uids: string[]) =>
+      grantsCall("list", Array.isArray(uids) ? uids.slice(0, 64) : []),
+    connectorGrant: (service: string, uid: string) =>
+      grantsCall("grant", service, uid),
+    connectorRevoke: (service: string, uid: string) =>
+      grantsCall("revoke", service, uid),
     onChannelEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)
@@ -271,6 +303,22 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   securityKeyBridge: securityKeyBridgePreload,
   plaidLocal: plaidLocalPreload,
+  agentTraceBackup: agentTraceBackupPreload,
+  oauth: {
+    authorize: (options: {
+      authorizationUrl: string
+      redirectUri: string
+      flowId?: string
+      mode?: "popup" | "system-browser"
+      fallbackToPopup?: boolean
+    }) => ipcRenderer.invoke("desktop:oauth-authorize", options),
+    cancel: (flowId?: string) =>
+      ipcRenderer.invoke("desktop:oauth-authorize-cancel", flowId),
+  },
+  xLocalAuth: xLocalAuthPreload,
+  xWrite: xWritePreload,
+  instagramLocalAuth: instagramLocalAuthPreload,
+  instagramWrite: instagramWritePreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {
@@ -335,6 +383,39 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:local-event", listener)
     },
   },
+  // "Let Ditto start coding sessions on this computer". Channel names repeat
+  // sessionStart.ts: preload must not import main code.
+  sessionStart: {
+    setFleetGrant: (uid: string, grant: unknown) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-fleet-grant",
+        uid,
+        grant
+      ),
+    status: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "status", uid),
+    setEnabled: (uid: string, enabled: boolean) =>
+      ipcRenderer.invoke("desktop:session-start", "set-enabled", uid, enabled),
+    refresh: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "refresh", uid),
+    setPermissionMode: (uid: string, mode: string) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-permission-mode",
+        uid,
+        mode
+      ),
+    stop: (uid: string, requestId: string) =>
+      ipcRenderer.invoke("desktop:session-start", "stop", uid, requestId),
+    onEvent(callback: (event: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:session-start-event", listener)
+      return () =>
+        ipcRenderer.removeListener("desktop:session-start-event", listener)
+    },
+  },
   legacyImport: {
     inspect: (uid: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "inspect", uid),
@@ -350,6 +431,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     check: () => ipcRenderer.invoke("desktop:update", "check"),
     download: () => ipcRenderer.invoke("desktop:update", "download"),
     install: () => ipcRenderer.invoke("desktop:update", "install"),
+    setAutoUpdateWhenIdle: (enabled: boolean) =>
+      ipcRenderer.invoke(
+        "desktop:update",
+        "set-auto-update-when-idle",
+        Boolean(enabled)
+      ),
     onState(callback: (state: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)
@@ -359,6 +446,19 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
+  },
+  oauthLoopback: {
+    start: (
+      apiBase: string
+    ): Promise<{ ok: true; port: number } | { error: string; ok: false }> =>
+      ipcRenderer.invoke("desktop:oauth-loopback-start", apiBase),
+    expect: (
+      port: number,
+      state: string
+    ): Promise<{ ok: true } | { error: string; ok: false }> =>
+      ipcRenderer.invoke("desktop:oauth-loopback-expect", port, state),
+    stop: (port: number): Promise<unknown> =>
+      ipcRenderer.invoke("desktop:oauth-loopback-stop", port),
   },
   clearAuthSession(): Promise<AuthSessionClearResult> {
     return ipcRenderer.invoke("desktop:clear-auth-session")
@@ -392,6 +492,11 @@ async function channelCall(method: string, ...args: unknown[]) {
 async function syncCall(method: string, ...args: unknown[]) {
   return unwrapChannel(
     await ipcRenderer.invoke("desktop:chat-sync", method, ...args)
+  )
+}
+async function grantsCall(method: string, ...args: unknown[]) {
+  return unwrapChannel(
+    await ipcRenderer.invoke("desktop:connector-grants", method, ...args)
   )
 }
 async function relayCall(method: string, ...args: unknown[]) {

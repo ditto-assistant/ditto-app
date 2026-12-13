@@ -2,6 +2,7 @@ import "./Code.css"
 import {
   createEffect,
   createSignal,
+  Loading,
   onCleanup,
   onSettled,
   Show,
@@ -16,7 +17,6 @@ import {
 } from "@/api/agentJobs"
 import {
   FLAG_CODE_TASK_REPO_URLS,
-  FLAG_MULTI_HARNESS,
   FLAG_PERSONAL_PR_INBOX,
 } from "@/api/features"
 import type { LLMModel } from "@/api/services"
@@ -111,7 +111,6 @@ export function CodeSurface(props: {
   const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
-  const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
   const personalPRInboxEnabled = useFeature(FLAG_PERSONAL_PR_INBOX)
   const dittoCode = useDittoCodeSettings()
   const savedKeys = useSavedKeys()
@@ -264,9 +263,8 @@ export function CodeSurface(props: {
           .filter((k) => k.configured && k.enabled)
           .map((k) => k.provider)
       )
-      const candidateHarness = multiHarnessEnabled()
-        ? runtime.harness || dittoCode.harness || HARNESS_DITTO_CODE
-        : HARNESS_DITTO_CODE
+      const candidateHarness =
+        runtime.harness || dittoCode.harness || HARNESS_DITTO_CODE
       const candidateOption = harnessOption(candidateHarness)
       const candidateUnavailable =
         Boolean(candidateOption.keyProvider) &&
@@ -276,7 +274,6 @@ export function CodeSurface(props: {
         ? HARNESS_DITTO_CODE
         : candidateOption.id
       const requestedHarness = (() => {
-        if (!multiHarnessEnabled()) return HARNESS_DITTO_CODE
         if (candidateUnavailable) return HARNESS_DITTO_CODE
         return runtime.harness ? candidateOption.id : undefined
       })()
@@ -398,7 +395,9 @@ export function CodeSurface(props: {
     >
       <Show when={inlinePanel() && isDesktop()}>
         <aside class="code-surface-panel" aria-label={t(msg("Code tasks"))}>
-          <CodeSidebarPanel />
+          <Loading fallback={null}>
+            <CodeSidebarPanel />
+          </Loading>
         </aside>
       </Show>
       <div class="code-surface-main native-bottom-reachability-scroll">
@@ -420,15 +419,22 @@ export function CodeSurface(props: {
                 </p>
               </header>
               <CodeStartStatus />
-              <CodeGateCard gate={gate} />
-              <CodeAttentionStrip />
-              <CodeConnectedHostsStrip />
+              {/* A slow task or remote-session query must not hide the PR inbox. */}
+              <Loading fallback={null}>
+                <CodeGateCard gate={gate} />
+                <CodeAttentionStrip />
+              </Loading>
               <Show when={personalPRInboxEnabled()}>
                 <PersonalPullRequests />
               </Show>
+              <Loading fallback={null}>
+                <CodeConnectedHostsStrip />
+              </Loading>
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
-                  <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                  <Loading fallback={null}>
+                    <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                  </Loading>
                 </div>
               </Show>
             </div>

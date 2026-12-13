@@ -52,6 +52,7 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  parseThreadTopic,
   publishChatSocketCapabilities,
   publishChatSocketConnected,
   publishConnectorProjectionUpdated,
@@ -78,8 +79,10 @@ import {
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
+import { FLAG_COMPOSER_SINGLE_SEND_GUARD } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -114,7 +117,9 @@ import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
+import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
 import {
@@ -148,6 +153,44 @@ const countsKey = (kgID: string, uid: string) =>
   ["sessions", kgID, uid, "counts", ""] as const
 const selectedSessionKey = (kgID: string, uid: string, id: string) =>
   ["sessions", kgID, uid, "selected", id] as const
+
+/**
+ * How long a refused chat topic waits for the selected-chat lookup to report
+ * the same chat before it gets its own notice. The two requests leave within
+ * milliseconds of each other, but either can answer first.
+ */
+export const THREAD_REFUSAL_GRACE_MS = 3_000
+
+/** A refused subscription to one chat's topic. */
+export function isThreadTopicRefusal(event: ChatSocketEvent): boolean {
+  return (
+    event.code === "topic_forbidden" && !!parseThreadTopic(event.topic ?? "")
+  )
+}
+
+/**
+ * Whether an `error` frame deserves its own "chat connection" notice.
+ *
+ * A refused subscription to a chat's topic means that chat can't be read. When
+ * it is the chat a link opened, useThreads already says "Couldn't open that
+ * chat" and moves to Main; a second, generic "Something went wrong with the
+ * chat connection" for the same link only adds noise (DITTO-3828). So a
+ * refusal is quiet only for a chat that notice was filed for. Refusals for
+ * other subscriptions, such as a group chat whose access was revoked, and
+ * every other error still surface.
+ */
+export function shouldSurfaceChatSocketError(
+  event: ChatSocketEvent,
+  wasReported: (threadID: string) => boolean = wasUnreadableThreadReported
+): boolean {
+  if (event.code !== "topic_forbidden") return true
+  const thread = parseThreadTopic(event.topic ?? "")
+  return !thread || !wasReported(thread.threadID)
+}
+
+export function useOptionalChatSocket(): ChatSocketContextValue | null {
+  return useContext(ChatSocketContext)
+}
 
 export function useChatSocket(): ChatSocketContextValue {
   const context = useContext(ChatSocketContext)
@@ -202,6 +245,7 @@ export function surfaceFailedMessageEvent(
     toast.error(title, {
       description: failure.message,
       duration: 10_000,
+      retention: "transient",
       action: { label: addCreditsLabel, onClick: openBilling },
       cancel: { label: connectKeyLabel, onClick: openKeys },
     })
@@ -246,6 +290,7 @@ export function surfaceFailedMessageEvent(
     toast.error(title, {
       description: notificationFailure.message,
       duration: 10_000,
+      retention: "transient",
       action: { label: manageKeysLabel, onClick: openKeys },
     })
     fileErrorNotification(
@@ -271,6 +316,7 @@ export function surfaceFailedMessageEvent(
   toast.error(title, {
     description: failure.message,
     duration: 10_000,
+    retention: "transient",
     ...(primary ? { action: primary } : {}),
   })
   // The toast is brief; the drawer keeps it, with its reference.
@@ -426,6 +472,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const activeKgID = () => activeGraph().kgID
   const { activeThreadId, refreshSelectedThreadMetadata } = useThreads()
   const conversation = useConversationHistory()
+  const singleSendGuardEnabled = useCachedFeature(
+    FLAG_COMPOSER_SINGLE_SEND_GUARD
+  )
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
@@ -607,6 +656,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
+  // Refused chat topics waiting out THREAD_REFUSAL_GRACE_MS.
+  const refusalTimers = new Set<ReturnType<typeof setTimeout>>()
+  // A pending refusal belongs to the connection (and account) that got it.
+  function clearRefusalTimers() {
+    for (const timer of refusalTimers) clearTimeout(timer)
+    refusalTimers.clear()
+  }
+
   // Surface a server `error` frame. The copy comes from the frame's code and
   // status via the shared classifier, never its `error` text, which older
   // backends filled with raw database and provider errors.
@@ -614,6 +671,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     notifyError({ code: event.code, ref: event.ref }, t, {
       operation: t(msg("Something went wrong with the chat connection.")),
       where: "Chat connection",
+      transient: true,
     })
   }
 
@@ -628,6 +686,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeEvents = null
     disposeCapabilities?.()
     disposeCapabilities = null
+    clearRefusalTimers()
     setCapabilities([])
     publishChatSocketCapabilities([])
     setNeedsReconnectCatchup(false)
@@ -727,7 +786,17 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // listener (which rejects its pending promise); this toast covers the
         // rest and gives a visible signal even when nothing is awaiting.
         if (event.type === "error") {
-          surfaceChatError(event)
+          if (!shouldSurfaceChatSocketError(event)) return
+          if (!isThreadTopicRefusal(event)) {
+            surfaceChatError(event)
+            return
+          }
+          // The selected-chat lookup may report this same chat a moment later.
+          const timer = setTimeout(() => {
+            refusalTimers.delete(timer)
+            if (shouldSurfaceChatSocketError(event)) surfaceChatError(event)
+          }, THREAD_REFUSAL_GRACE_MS)
+          refusalTimers.add(timer)
           return
         }
         // Internal notifications (file shares, turn-completed reminders, …) ride
@@ -922,6 +991,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           const sessionID = event.agentID || event.threadID
           const progressSessionID = streamSessionIDForEvent(event) || sessionID
           const completedTurnKeys = progressTurnKeys(event)
+          const completedTurnID =
+            event.turnID || event.messageID || event.id || undefined
+          const resultPairID =
+            typeof (event.metadata as { resultPairID?: unknown } | null)
+              ?.resultPairID === "string"
+              ? (event.metadata as { resultPairID: string }).resultPairID
+              : ""
           if (progressSessionID) {
             clearChatProgress(progressSessionID, event.graphID, {
               suppressUntilStart: true,
@@ -929,13 +1005,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             })
           }
           if (sessionID) {
+            if (completedTurnID && resultPairID) {
+              conversation.adoptQueuedTurnPair(
+                sessionID,
+                event.graphID,
+                completedTurnID,
+                resultPairID
+              )
+            }
             conversation.confirmRemoteStreamCompletion(
               sessionID,
               event.graphID,
               {
                 streamID: event.streamID || undefined,
-                turnID:
-                  event.turnID || event.messageID || event.id || undefined,
+                turnID: completedTurnID,
               }
             )
           }
@@ -1008,12 +1091,23 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.graphId,
               turnKey
             )
+            const adoptedTurnID = streamPlan.identity?.turnID
+            const adoptedLocal =
+              singleSendGuardEnabled() && event.clientMessageID && adoptedTurnID
+                ? (conversation.adoptSendingCommandMessage?.(
+                    streamPlan.sessionId,
+                    streamPlan.graphId,
+                    event.clientMessageID,
+                    adoptedTurnID
+                  ) ?? false)
+                : false
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
               streamPlan.graphId,
               streamPlan.identity,
-              streamPlan.input
+              streamPlan.input,
+              adoptedLocal
             )
           } else if (streamPlan.phase === "content") {
             if (streamPlan.content.trim().length > 0) {
@@ -1216,11 +1310,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   createEffect(
     () => {
       const uid = auth.user()?.uid ?? ""
+      const threadId = activeThreadId()
       return {
         activeClient: client(),
-        topic: uid
-          ? activeThreadChatTopicForGraph(activeGraph(), uid, activeThreadId())
-          : null,
+        topic:
+          uid && !isOptimisticAgentId(threadId)
+            ? activeThreadChatTopicForGraph(activeGraph(), uid, threadId)
+            : null,
       }
     },
     ({ activeClient, topic }) => {
@@ -1234,6 +1330,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
+    clearRefusalTimers()
     connectorInvalidations.dispose()
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)

@@ -9,6 +9,7 @@ import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
+import dittoSvg from "./brand-icons/ditto.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
 import grokbotSvg from "./brand-icons/grokbot.svg?raw"
@@ -17,6 +18,7 @@ import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
 import telegramSvg from "./brand-icons/telegram.svg?raw"
 import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
+import xSvg from "./brand-icons/x.svg?raw"
 import {
   brandedConnectorForKey,
   brandedConnectorLogoURL,
@@ -41,6 +43,9 @@ const BRAND_SVGS: Record<string, string> = {
   signal: signalSvg,
   messenger: messengerSvg,
   google: googleSvg,
+  // Monochrome by design (uses currentColor to adapt to light/dark themes).
+  x: xSvg,
+  twitter: xSvg,
 }
 
 const MCP_BRAND_SVGS: Record<string, string> = {
@@ -56,6 +61,9 @@ const MCP_BRAND_SVGS: Record<string, string> = {
   opencode: opencodeSvg,
   antigravity: antigravitySvg,
   openai: openaiSvg,
+  // The heyditto CLI (DITTO-3930). Monochrome: the sculpted D symbol from
+  // the brand kit, drawn in currentColor so it reads on both themes.
+  ditto: dittoSvg,
 }
 
 const BRAND_IMAGES: Record<string, string> = {

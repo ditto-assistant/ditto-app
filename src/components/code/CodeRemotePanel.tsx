@@ -152,7 +152,7 @@ export function CodeRemoteSessionsSection(props: {
               role="status"
               data-testid="code-remote-sessions-stale"
             >
-              <T>Refresh failed — showing last known status.</T>{" "}
+              <T>Refresh failed. Showing last known status.</T>{" "}
               <button
                 type="button"
                 class="code-link"

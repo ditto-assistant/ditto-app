@@ -352,6 +352,38 @@ describe("GenUICard structured inputs", () => {
     expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
   })
 
+  it("pages through chat questions without losing answers or submitting early", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+    const view = render(() => <GenUICard value={formCard} pageQuestions />)
+    const click = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }))
+      flush()
+    }
+    expect(view.queryByLabelText(/Headcount/)).toBeNull()
+    click(/Next/)
+    expect(
+      await view.findByText("Project name is required.")
+    ).toBeInTheDocument()
+    fireEvent.input(view.getByLabelText(/Project name/), {
+      target: { value: "Q3" },
+    })
+    flush()
+    click(/Next/)
+    fireEvent.input(view.getByLabelText(/Headcount/), {
+      target: { value: "12" },
+    })
+    flush()
+    click(/Back/)
+    expect(view.getByLabelText(/Project name/)).toHaveValue("Q3")
+    expect(seen).toHaveLength(0)
+    click(/Next/)
+    click(/Approve/)
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Project name: Q3")
+    expect(seen[0]).toContain("Headcount: 12")
+  })
+
   it("appends the filled values to the response the action sends", async () => {
     const seen: string[] = []
     listen((request) => seen.push(request.response))

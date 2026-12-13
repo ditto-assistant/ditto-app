@@ -352,7 +352,9 @@ function ActivityRow(props: {
   const t = useT()
   const label = () =>
     props.entry.type === "tool_call"
-      ? props.toolLabel(props.entry.label)
+      ? props.entry.label === "personal_github_submit_review"
+        ? t(msg("Prepare GitHub review"))
+        : props.toolLabel(props.entry.label)
       : props.entry.type === "reasoning"
         ? t(msg("Thought process"))
         : props.entry.label
@@ -368,6 +370,11 @@ function ActivityRow(props: {
     const state = toolStatus()
     if (!state) return props.entry.preview
     if (state === "error") return t(msg("Failed"))
+    if (
+      state === "done" &&
+      props.entry.label === "personal_github_submit_review"
+    )
+      return t(msg("Draft prepared"))
     return state === "done" ? t(msg("Done")) : t(msg("No result recorded"))
   }
   return (

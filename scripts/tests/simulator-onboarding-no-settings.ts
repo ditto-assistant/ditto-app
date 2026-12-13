@@ -176,7 +176,7 @@ async function walk(
     ["phone app menu", '.shell-header button[aria-label="Open app menu"]'],
     ["chat menu", ".mobile-agent-menu-trigger"],
     ["account menu", 'button[aria-label^="Account menu for"]'],
-    ["launcher", 'button[aria-label="Apps, code and tools"]'],
+    ["launcher", 'button[aria-label="Tools"]'],
     ["create", 'button[aria-label="Create"], .create-control'],
   ]
   for (const [name, selector] of menus) {
@@ -247,7 +247,6 @@ for (const [name, viewport] of [
   await page.evaluate(() =>
     (window as any).__dittoSimulator.setFlags({
       conversational_onboarding: true,
-      chat_onboarding: true,
       // The setup chat (its inbox question and keys card) ships behind this.
       inbox_first_setup: true,
       // With the agents offered, setup lasts until their answer.

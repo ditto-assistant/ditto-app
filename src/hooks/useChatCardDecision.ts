@@ -1,28 +1,34 @@
 import { useQuery } from "@tanstack/solid-query"
-import { getChatCardStatus } from "@/api/recipes"
+import { type ChatCardStatusRead, getChatCardStatus } from "@/api/recipes"
 import { useAuth } from "@/hooks/useAuth"
 import { chatCardStateKey, hydratedCardState } from "@/lib/chatCardState"
 
 /**
  * Read current decisions independently of the immutable conversation.
  *
- * When the conversation history response or a live `chat.card.updated`
- * WebSocket frame has already hydrated this card, no per-card mount GET or
- * interval polling is issued. Reconnect/focus revalidation remains active for
- * in-flight (`applying`) decisions so a dropped completion frame can recover.
+ * History and live frames supply decisions, but never the private runs started
+ * from an applied authoring card. Re-read those receipts on mount and return,
+ * without polling or requesting them for another person's decision.
  */
 export function useChatCardDecision(
   toolCallId: () => string | undefined,
   enabled: () => boolean
 ) {
   const { user } = useAuth()
-  return useQuery(() => {
+  return useQuery<ChatCardStatusRead>(() => {
     const uid = user()?.uid
     const id = toolCallId()
     const hydrated = id
       ? hydratedCardState(uid, chatCardStateKey(id))
       : undefined
     const inFlight = hydrated?.status === "applying"
+    const ownAuthoring =
+      id?.startsWith("workflow-authoring:") === true &&
+      (!hydrated?.decidedByUid || hydrated.decidedByUid === uid)
+    const refresh = (query: { state: { data?: ChatCardStatusRead } }) =>
+      inFlight || (ownAuthoring && query.state.data?.status === "applied")
+        ? ("always" as const)
+        : false
     return {
       queryKey: ["chat-card-status", uid, id],
       queryFn: async () => {
@@ -30,10 +36,12 @@ export function useChatCardDecision(
         if (result.err) throw result.err
         return result.ok!
       },
-      enabled: !!uid && !!id && enabled() && (!hydrated || inFlight),
+      enabled:
+        !!uid && !!id && enabled() && (!hydrated || inFlight || ownAuthoring),
       staleTime: Number.POSITIVE_INFINITY,
-      refetchOnWindowFocus: inFlight ? "always" : false,
-      refetchOnReconnect: inFlight ? "always" : false,
+      refetchOnMount: refresh,
+      refetchOnWindowFocus: refresh,
+      refetchOnReconnect: refresh,
       retry: false,
     }
   })

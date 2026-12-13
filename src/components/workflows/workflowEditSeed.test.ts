@@ -137,4 +137,20 @@ describe("workflowEditSeed", () => {
       expect.objectContaining({ from: "s1", to: "s2" }),
     ])
   })
+
+  it("seeds owner from legacy author.agentId when author.kind is omitted", () => {
+    const seed = workflowEditSeed(
+      recipe({
+        author: {
+          kind: "",
+          agentId: "agent-eng",
+          agentUserId: "u1",
+        },
+      })
+    )
+    expect(seed.owner).toEqual({
+      agentId: "agent-eng",
+      agentUserId: "u1",
+    })
+  })
 })

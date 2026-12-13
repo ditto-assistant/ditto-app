@@ -1,3 +1,5 @@
+import { telegramContact } from "@/lib/telegramContact"
+import { ConnectionSchema } from "@/api/connectors"
 import {
   fireEvent,
   screen,
@@ -8,20 +10,38 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { FLAG_AGENT_PANEL_WORKFLOWS } from "@/api/features"
+import { featuresQueryKey } from "@/hooks/useFeatures"
 import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { AgentConnectionSchema, type ChatAgent } from "@/api/chatAgents"
+import type { Automation } from "@/api/automations"
+import type { Recipe } from "@/api/recipes"
 import type { Session } from "@/api/sessions"
 import ChatContactsSidebar from "./ChatContactsSidebar"
-import type { MobileChatNavigationRequest } from "./mobileChatNavigation"
+import { saveContactNavigation } from "./contactNavigation"
+import {
+  type MobileChatNavigationRequest,
+  mobileChatNavigationScope,
+} from "./mobileChatNavigation"
 import type { JSX } from "@solidjs/web"
 
-function render(component: () => JSX.Element) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+function render(
+  component: () => JSX.Element,
+  options?: { features?: Record<string, boolean>; client?: QueryClient }
+) {
+  const client =
+    options?.client ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+  if (options?.features) {
+    client.setQueryData(featuresQueryKey("user"), {
+      features: options.features,
+    })
+  }
   return testingRender(() => (
     <QueryClientProvider client={client}>{component()}</QueryClientProvider>
   ))
@@ -122,6 +142,9 @@ const mocks = vi.hoisted(() => ({
   scopedAgentCalls: [] as string[],
   openNewChat: vi.fn(),
   scopedSearch: (() => "") as () => string,
+  recipes: [] as Recipe[],
+  automations: [] as Automation[],
+  openWorkflowTarget: vi.fn(),
 }))
 
 vi.mock("./ShellNavigationContext", () => ({
@@ -155,7 +178,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "new-thread" },
   useModal: () => ({
-    createOpenHandler: (id: string) => () => mocks.openModal(id),
+    createOpenHandler:
+      (id: string, tabId?: string, openingContext?: "agent") => () =>
+        openingContext === undefined
+          ? mocks.openModal(id)
+          : mocks.openModal(id, openingContext),
   }),
 }))
 
@@ -240,11 +267,6 @@ vi.mock("@/lib/connectorFolders", () => ({
   persistConnectorFolderPrefs: (next: Record<string, boolean>) => {
     mocks.folderPrefs = next
   },
-  isConnectorFolderOpen: (
-    prefs: Record<string, boolean>,
-    key: string,
-    size: number
-  ) => prefs[key] ?? size <= 8,
 }))
 
 vi.mock("@/hooks/useThreadStreaming", () => ({
@@ -271,6 +293,8 @@ vi.mock("@/lib/useDittoQuery", () => ({
       connections: [
         {
           id: "telegram-connection",
+          accountBinding: "binding",
+          capabilities: { canSend: true, sendMode: "user" },
           provider: "telegram",
           displayName: "Telegram",
           status: "active",
@@ -377,10 +401,50 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
 }))
 
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return { recipes: mocks.recipes }
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return { automations: mocks.automations }
+    },
+  }),
+  useMainAutomationsList: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return { automations: mocks.automations }
+    },
+  }),
+}))
+
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: (...args: unknown[]) => mocks.openWorkflowTarget(...args),
+}))
+
 describe("ChatContactsSidebar", () => {
   beforeEach(() => {
     sessionStorage.clear()
     mocks.setContactContext.mockReset()
+    mocks.recipes = []
+    mocks.automations = []
+    mocks.openWorkflowTarget.mockReset()
     mocks.desktop = true
     clearPendingAgentThread()
     flush()
@@ -489,6 +553,12 @@ describe("ChatContactsSidebar", () => {
     )
     expect(mocks.scopedAgentId).toBe("research")
     expect(mocks.openThread).not.toHaveBeenCalled()
+    // The agent's own avatar, not the Ditto app mark Main Ditto uses.
+    const mark = screen
+      .getByRole("region", { name: "Research details" })
+      .querySelector(".chat-contact-mark")
+    expect(mark?.querySelector(".agent-avatar")).not.toBeNull()
+    expect(mark?.querySelector("[data-v2-app-mark]")).toBeNull()
   })
 
   it.each([
@@ -1986,7 +2056,7 @@ describe("ChatContactsSidebar", () => {
         title: "Research agent",
       })
       expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(main)
-      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
       expect(mocks.openSettings).not.toHaveBeenCalled()
       expect(mocks.openThread).not.toHaveBeenCalled()
       expect(mocks.onNavigate).toHaveBeenCalledOnce()
@@ -2019,7 +2089,7 @@ describe("ChatContactsSidebar", () => {
     expect(mocks.fetchSession.mock.calls[0][0]).toContain(
       `/sessions/main?kg=${kgID}`
     )
-    expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+    expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
   })
 
   it.each([
@@ -2892,10 +2962,477 @@ describe("ChatContactsSidebar", () => {
       expect(mocks.fetchSession.mock.calls[0]?.[0]).toBe(
         "/api/v3/users/user/sessions/external%3Ainference-work"
       )
-      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
       expect(mocks.openSettings).not.toHaveBeenCalled()
     } finally {
       sessions.splice(sessions.length - added.length, added.length)
     }
+  })
+
+  it("hides Workflows in the agent details panel when agent_panel_workflows is off by default", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+
+    render(() => (
+      <ChatContactsSidebar
+        detailContactId="agent:agent-research"
+        embeddedDetails
+      />
+    ))
+
+    await screen.findByText("Assistant files", { selector: "summary" })
+    expect(
+      screen.queryByText("Workflows", { selector: "summary" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows read-only owned workflows in the embedded agent details panel when agent_panel_workflows is enabled", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+    mocks.recipes = [
+      {
+        id: "rec-owned",
+        userId: "user",
+        name: "Daily digest",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: "2026-12-07T09:00:00Z",
+        lastRunStatus: "completed",
+        lastRunOutcome: "ok",
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "agent-research" },
+      },
+      {
+        id: "rec-other",
+        userId: "user",
+        name: "Main agent routine",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunOutcome: null,
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "main" },
+      },
+    ]
+    mocks.automations = [
+      {
+        id: "auto-owned",
+        userId: "user",
+        kgId: "",
+        name: "Daily digest",
+        description: "",
+        enabled: true,
+        status: "active",
+        triggerType: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "UTC",
+        runAt: null,
+        nextRunAt: "2026-12-08T09:00:00Z",
+        lastRunAt: "2026-12-07T09:00:00Z",
+        lastRunStatus: "completed",
+        attention: "",
+        attentionDetail: "",
+        failingSince: null,
+        executionMode: "recipe",
+        goal: "",
+        script: "",
+        model: "",
+        recipeId: "rec-owned",
+        allowedTools: [],
+        autoApproveTools: [],
+        maxCostMillicents: 0,
+        timeoutSeconds: 180,
+        maxToolCalls: 64,
+        maxTurns: 8,
+        budgetMillicents: 0,
+        spentMillicents: 0,
+        maxRuns: 0,
+        runCount: 2,
+        consecutiveFailures: 0,
+        disableOnFailureCount: 0,
+        startAt: null,
+        expiresAt: null,
+        concurrencyPolicy: "skip",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+      },
+    ]
+
+    render(
+      () => (
+        <ChatContactsSidebar
+          detailContactId="agent:agent-research"
+          embeddedDetails
+          onNavigate={mocks.onNavigate}
+        />
+      ),
+      { features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true } }
+    )
+
+    const summary = await screen.findByText("Workflows", {
+      selector: "summary",
+    })
+    const files = screen.getByText("Assistant files", { selector: "summary" })
+    const images = screen.getByText("Images", { selector: "summary" })
+    expect(
+      summary.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      files.compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.click(summary)
+    flush()
+
+    const link = await screen.findByTestId("agent-panel-workflow-rec-owned")
+    expect(link).toHaveTextContent("Daily digest")
+    expect(link).toHaveTextContent("Active")
+    expect(link).toHaveTextContent("Daily at 9:00 AM (UTC)")
+    expect(link).toHaveTextContent("Completed")
+    expect(screen.queryByText("Main agent routine")).not.toBeInTheDocument()
+
+    await fireEvent.click(link)
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      automationId: "auto-owned",
+    })
+    expect(mocks.onNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it("opens the labelled Telegram DM when two contacts share a title", async () => {
+    const dm = (peer: string): Session => ({
+      ...sessions[1],
+      id: "dm-" + peer,
+      title: "Helper",
+      metadata: {
+        provider: "telegram",
+        threadId: "user:" + peer,
+        threadKind: "dm",
+      },
+    })
+    mocks.scopedSessions = [dm("456"), dm("123")]
+    const contact = telegramContact("user", dm("123"), [
+      ConnectionSchema.parse({
+        id: "telegram-connection",
+        accountBinding: "binding",
+        provider: "telegram",
+        status: "active",
+        capabilities: { canSend: true, sendMode: "user" },
+      }),
+    ])!
+    contact.toggle()
+    render(() => <ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+    flush()
+    const target = await screen.findByRole("button", {
+      name: /Helper.*AI agent.*123/,
+    })
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    fireEvent.click(target)
+    flush()
+    expect(mocks.openThread).toHaveBeenCalledWith("dm-123")
+    contact.toggle()
+  })
+
+  it("does not show Workflows disclosure on non-agent contacts even when agent_panel_workflows is enabled", async () => {
+    render(
+      () => (
+        <ChatContactsSidebar detailContactId="app:telegram" embeddedDetails />
+      ),
+      { features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true } }
+    )
+
+    await screen.findByText("Connection files", { selector: "summary" })
+    expect(
+      screen.queryByText("Workflows", { selector: "summary" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the Workflows tab in non-embedded agent details only when agent_panel_workflows is enabled", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+    mocks.recipes = [
+      {
+        id: "rec-tab",
+        userId: "user",
+        name: "Weekly brief",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunOutcome: null,
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "agent-research" },
+      },
+    ]
+
+    render(
+      () => <ChatContactsSidebar detailContactId="agent:agent-research" />,
+      { features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true } }
+    )
+
+    const tab = await screen.findByRole("tab", { name: "Workflows" })
+    await fireEvent.click(tab)
+    flush()
+
+    const link = await screen.findByTestId("agent-panel-workflow-rec-tab")
+    expect(link).toHaveTextContent("Weekly brief")
+    expect(link).toHaveTextContent("Runs on demand")
+    expect(link).toHaveTextContent("Not run yet")
+  })
+
+  it("preserves a restored workflows tab while feature flags and contact lookup are still pending, and resets once resolved ineligible", async () => {
+    const [agentRows, setAgentRows] = createSignal<ChatAgent[]>([])
+    mocks.agentRows = agentRows
+    mocks.recipes = [
+      {
+        id: "rec-restored",
+        userId: "user",
+        name: "Restored brief",
+        description: "",
+        enabled: true,
+        status: "active",
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-07T10:00:00Z",
+        steps: [],
+        edges: [],
+        inputSchema: [],
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunOutcome: null,
+        pendingActionsCount: 0,
+        issues: [],
+        owner: { agentUserId: "user", agentId: "agent-research" },
+      },
+    ]
+    saveContactNavigation(
+      mobileChatNavigationScope("user", ""),
+      "agent:agent-research",
+      "workflows"
+    )
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(() => <ChatContactsSidebar />, { client })
+    flush()
+
+    // Contact resolves first while features are still pending: tablist stays valid
+    // and fail-closed (Chats selected and focusable, Workflows hidden).
+    setAgentRows([
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ])
+    flush()
+
+    const chatsWhileWaiting = await screen.findByRole("tab", { name: "Chats" })
+    expect(chatsWhileWaiting).toHaveAttribute("aria-selected", "true")
+    expect(chatsWhileWaiting).toHaveAttribute("tabindex", "0")
+    expect(
+      screen.queryByRole("tab", { name: "Workflows" })
+    ).not.toBeInTheDocument()
+    const waitingPanel = screen.getByRole("tabpanel")
+    expect(waitingPanel).toHaveAttribute(
+      "aria-labelledby",
+      chatsWhileWaiting.id
+    )
+
+    // Once features resolve with the flag enabled, the restored Workflows tab activates.
+    client.setQueryData(featuresQueryKey("user"), {
+      features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
+    })
+    flush()
+
+    const workflowsTab = await screen.findByRole("tab", { name: "Workflows" })
+    expect(workflowsTab).toHaveAttribute("aria-selected", "true")
+    expect(workflowsTab).toHaveAttribute("tabindex", "0")
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      workflowsTab.id
+    )
+    expect(
+      await screen.findByTestId("agent-panel-workflow-rec-restored")
+    ).toHaveTextContent("Restored brief")
+
+    // Once resolved with the flag disabled, the tab falls back to Chats.
+    client.setQueryData(featuresQueryKey("user"), {
+      features: { example_flag: true },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Chats" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+    )
+    expect(
+      screen.queryByRole("tab", { name: "Workflows" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("resets a restored workflows tab immediately for a non-agent contact while feature flags are still pending", async () => {
+    saveContactNavigation(
+      mobileChatNavigationScope("user", ""),
+      "app:telegram",
+      "workflows"
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(() => <ChatContactsSidebar />, { client })
+    flush()
+
+    const chatsTab = await screen.findByRole("tab", { name: "Chats" })
+    expect(chatsTab).toHaveAttribute("aria-selected", "true")
+    expect(chatsTab).toHaveAttribute("tabindex", "0")
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      chatsTab.id
+    )
+    expect(screen.getByRole("button", { name: /^Mom/ })).toBeInTheDocument()
+
+    // Even after features resolve with the flag enabled, non-agent contacts keep Chats.
+    client.setQueryData(featuresQueryKey("user"), {
+      features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
+    })
+    flush()
+    expect(screen.getByRole("tab", { name: "Chats" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(
+      screen.queryByRole("tab", { name: "Workflows" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("resets the workflows tab when the selected contact is explicitly cleared", async () => {
+    mocks.agents = [
+      {
+        id: "agent-research",
+        name: "Research Agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        mainThreadId: "agent-research-main",
+        threadCount: 1,
+        lastActivityAt: null,
+        connections: [],
+        metadata: {},
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+        updatedAt: new Date("2026-12-07T10:00:00Z"),
+      },
+    ]
+    const [detailContactId, setDetailContactId] = createSignal<
+      string | undefined
+    >("agent:agent-research")
+
+    render(() => <ChatContactsSidebar detailContactId={detailContactId()} />, {
+      features: { [FLAG_AGENT_PANEL_WORKFLOWS]: true },
+    })
+
+    const workflowsTab = await screen.findByRole("tab", { name: "Workflows" })
+    await fireEvent.click(workflowsTab)
+    flush()
+    expect(workflowsTab).toHaveAttribute("aria-selected", "true")
+
+    // Explicitly clearing selection (Back button) resets selectedTab to Chats.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to chat contacts" })
+    )
+    flush()
+
+    // Opening another eligible agent via detailContactId starts on Chats, not stale Workflows.
+    setDetailContactId("ditto:main")
+    flush()
+    const chatsTab = await screen.findByRole("tab", { name: "Chats" })
+    expect(chatsTab).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Workflows" })).toHaveAttribute(
+      "aria-selected",
+      "false"
+    )
   })
 })

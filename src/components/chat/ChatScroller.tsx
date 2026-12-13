@@ -8,10 +8,12 @@ import {
 } from "solid-js"
 import "../ChatFeed.css"
 import { ChevronDown } from "@/components/shell/AppIcons"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
+import { nextJumpToLatestVisible } from "@/lib/chat/jumpLatestVisibility"
 import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import {
   type ChatScrollController,
@@ -73,6 +75,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let contentRef!: HTMLDivElement
   const prefersReducedMotion = useReducedMotion()
+  const androidRenderingStability = useAndroidRenderingStability()
   const [awayFromLatest, setAwayFromLatest] = createSignal(false)
   const [atTop, setAtTop] = createSignal(false)
   let controller: ChatScrollController | undefined
@@ -81,13 +84,28 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   let scrollPending = false
   let lastFromLatest = 0
   let wasAwayFromLatest = false
+  let lastScrollHeight = 0
+  // Set when this scroller asks for older history, cleared by the next
+  // content growth: only growth that can be the requested page follows up.
+  let olderRequested = false
+  const requestOlder = () => {
+    olderRequested = true
+    props.onApproachingOlder?.()
+  }
   let olderIntentUntil = 0
+  const nearOldest = (metrics: ReturnType<typeof readChatScroll>) =>
+    metrics.maxScroll > 0 && metrics.fromOldest <= metrics.clientHeight * 2
   const noteOlderIntent = () => {
     // Covers a touch fling after the finger lifts, without interpreting later
     // programmatic scroll or layout changes as a request for older history.
     olderIntentUntil = performance.now() + 3000
-    if (scrollRef && readChatScroll(scrollRef).maxScroll === 0) {
-      queueMicrotask(() => props.onApproachingOlder?.())
+    if (!scrollRef) return
+    // A feed that cannot scroll, or a reader already parked at the oldest
+    // edge, gets no scroll event from this gesture: the browser has nowhere
+    // to move. Ask for older history directly.
+    const metrics = readChatScroll(scrollRef)
+    if (metrics.maxScroll === 0 || metrics.atOldest) {
+      queueMicrotask(requestOlder)
     }
   }
   const measure = () => {
@@ -95,24 +113,40 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     if (!scrollRef) return
     const metrics = readChatScroll(scrollRef)
     const movingOlder = scrollPending && metrics.fromLatest > lastFromLatest
+    // Content grew (an older page landed, or a page that was in flight while
+    // the reader reached the top). Without this, a reader still near the
+    // oldest edge would need to scroll away and back to ask for the next page.
+    const grew = olderRequested && metrics.scrollHeight > lastScrollHeight
+    if (grew) olderRequested = false
     scrollPending = false
     lastFromLatest = metrics.fromLatest
+    lastScrollHeight = metrics.scrollHeight
     const away = metrics.maxScroll > 0 && !metrics.atLatest
     if (wasAwayFromLatest && !away) props.onReturnedToLatest?.()
     wasAwayFromLatest = away
-    setAwayFromLatest(away)
+    // The pill needs a real distance to appear and hides only back at the
+    // live edge, so a few pixels of drift while a reply streams cannot flash
+    // it over the thinking row (FB-105).
+    setAwayFromLatest((current) =>
+      nextJumpToLatestVisible({
+        currentlyVisible: current,
+        fromLatest: metrics.fromLatest,
+        maxScroll: metrics.maxScroll,
+        clientHeight: metrics.clientHeight,
+        isStreaming: !!props.isStreaming,
+      })
+    )
     const underfilled =
       metrics.maxScroll === 0 &&
       !!contentRef.querySelector(".message-pair[data-message-id]")
     setAtTop(metrics.atOldest || underfilled)
     if (underfilled) props.onUnderfilled?.()
     if (
-      movingOlder &&
+      (movingOlder || grew) &&
       performance.now() <= olderIntentUntil &&
-      metrics.maxScroll > 0 &&
-      metrics.fromOldest <= metrics.clientHeight * 2
+      nearOldest(metrics)
     ) {
-      props.onApproachingOlder?.()
+      requestOlder()
     }
   }
   const scheduleMeasure = () => {
@@ -162,8 +196,11 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       olderIntentUntil = 0
       scrollPending = false
       lastFromLatest = 0
+      lastScrollHeight = 0
+      olderRequested = false
       // Opening another feed at its latest message is not a return to it.
       wasAwayFromLatest = false
+      setAwayFromLatest(false)
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
       queueMicrotask(flushOpen)
@@ -193,18 +230,58 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     const el = scrollRef
     let startX = 0
     let startY = 0
+    let lastX = 0
+    let lastY = 0
     let cleared = false
+    let olderIntentNoted = false
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) return
       startX = event.touches[0].clientX
       startY = event.touches[0].clientY
+      lastX = startX
+      lastY = startY
       cleared = false
+      olderIntentNoted = false
     }
     const onTouchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || cleared) return
-      const dy = Math.abs(event.touches[0].clientY - startY)
-      const dx = Math.abs(event.touches[0].clientX - startX)
-      if (event.touches[0].clientY - startY > 8 && dy > dx) noteOlderIntent()
+      if (event.touches.length !== 1) return
+      const touch = event.touches[0]
+      if (androidRenderingStability()) {
+        const stepY = touch.clientY - lastY
+        const stepX = touch.clientX - lastX
+        if (stepY > 8 && Math.abs(stepY) > Math.abs(stepX)) {
+          olderIntentUntil = performance.now() + 3000
+          if (!olderIntentNoted) {
+            noteOlderIntent()
+            olderIntentNoted = true
+          }
+          lastX = touch.clientX
+          lastY = touch.clientY
+        } else {
+          if (stepY < -8 && Math.abs(stepY) > Math.abs(stepX)) {
+            olderIntentNoted = false
+          }
+          if (Math.abs(stepY) > 8 || Math.abs(stepX) > 8) {
+            lastX = touch.clientX
+            lastY = touch.clientY
+          }
+        }
+        if (cleared) return
+        const dy = Math.abs(touch.clientY - startY)
+        const dx = Math.abs(touch.clientX - startX)
+        if (dy > 8 && dy > dx) {
+          const selection = window.getSelection()
+          if (selection && selection.toString().length > 0) {
+            selection.removeAllRanges()
+          }
+          cleared = true
+        }
+        return
+      }
+      if (cleared) return
+      const dy = Math.abs(touch.clientY - startY)
+      const dx = Math.abs(touch.clientX - startX)
+      if (touch.clientY - startY > 8 && dy > dx) noteOlderIntent()
       if (dy > 8 && dy > dx) {
         const selection = window.getSelection()
         if (selection && selection.toString().length > 0) {

@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 
 /**
  * A thread the user asked for but that does not exist yet.
@@ -30,9 +30,28 @@ export interface PendingAgentThread {
 
 const [pendingAgentThread, setPendingAgentThreadSignal] =
   createSignal<PendingAgentThread | null>(null)
+const [pendingAgentThreadResetSeq, setPendingAgentThreadResetSeq] =
+  createSignal(0)
 
-export function startNewAgentThread(target: PendingAgentThread) {
+export function startNewAgentThread(
+  target: PendingAgentThread,
+  options?: { fresh?: boolean }
+) {
+  const current = untrack(pendingAgentThread)
+  const isExplicitNewThread = !target.main && !target.continueMain
+  const restartingSameExplicitNewThread =
+    isExplicitNewThread &&
+    !!current &&
+    !current.main &&
+    !current.continueMain &&
+    current.agentId === target.agentId
   setPendingAgentThreadSignal(target)
+  if (
+    isExplicitNewThread &&
+    (options?.fresh || restartingSameExplicitNewThread)
+  ) {
+    setPendingAgentThreadResetSeq((seq) => seq + 1)
+  }
 }
 
 export function clearPendingAgentThread() {
@@ -47,12 +66,18 @@ export function clearPendingAgentThread() {
  * Not a server thread id: these drafts live in the local mirror only. A Main
  * draft (Home) sends into Main and keeps sharing Main's draft.
  */
+export const NEW_THREAD_DRAFT_PREFIX = "__new_thread__:"
+
 export const newThreadDraftAgentID = (
   pending: PendingAgentThread | null = pendingAgentThread()
 ): string | null =>
   pending && !pending.main && !pending.continueMain
-    ? `__new_thread__:${pending.agentId}`
+    ? `${NEW_THREAD_DRAFT_PREFIX}${pending.agentId}`
     : null
+
+export const isNewThreadDraftAgentID = (
+  id: string | null | undefined
+): boolean => typeof id === "string" && id.startsWith(NEW_THREAD_DRAFT_PREFIX)
 
 /**
  * Personal Main's feed has settled with no pairs. ConversationProvider already
@@ -63,4 +88,9 @@ export const newThreadDraftAgentID = (
  */
 const [personalMainIsEmpty, setPersonalMainIsEmpty] = createSignal(false)
 
-export { pendingAgentThread, personalMainIsEmpty, setPersonalMainIsEmpty }
+export {
+  pendingAgentThread,
+  pendingAgentThreadResetSeq,
+  personalMainIsEmpty,
+  setPersonalMainIsEmpty,
+}

@@ -8,10 +8,19 @@
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  word-break: break-word;
   font: inherit;
-  font-size: 1rem;
-  line-height: 1.5;
+  font-size: 16px;
+  line-height: 22px;
   text-align: start;
+}
+
+.prompt-suggestion-caret-spacer {
+  display: none;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  vertical-align: baseline;
 }
 
 .prompt-suggestion-text {
@@ -56,6 +65,7 @@
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 /* V2 deliberately owns resting min-height with !important. Ghost content is
@@ -188,14 +198,14 @@ html.dark .prompt-suggestion-key--dismiss {
   opacity: 1;
 }
 
-/* The ghost reserves scroll room with padding-bottom and reads it back to find
-   the base padding, so that one property must not animate. min-height follows
-   the ghost's measured height as a suggestion appears and as the next keystroke
-   clears it; animating it relaid out the composer and the chat feed above it on
-   every frame for 150ms while the person typed (FB-80). A repeated property
-   takes the last duration, leaving every other transition as it was. */
+/* The ghost reserves scroll room with padding-bottom and copies all four
+   padding sides from the field. Zeroing padding and min-height transitions
+   prevents mid-transition padding drift when the composer morphs between the
+   compact pill and the expanded card, and avoids per-frame feed reflows while
+   typing (FB-80). A repeated property takes the last duration, leaving every
+   other transition as it was. */
 :is(textarea, .composer-tiptap)[data-has-prompt-suggestion] {
-  transition-property: all, padding-bottom, min-height;
+  transition-property: all, padding, min-height;
   transition-duration:
     var(--tw-duration, var(--default-transition-duration, 150ms)), 0s, 0s;
 }
@@ -293,12 +303,6 @@ html.dark .prompt-suggestion-key--dismiss {
 /* No return arrow until there is something to insert. */
 .prompt-suggestion-accept[aria-disabled="true"] .prompt-suggestion-icon {
   display: none;
-}
-
-@media (min-width: 768px) {
-  .prompt-suggestion-ghost {
-    font-size: 0.875rem;
-  }
 }
 
 /* A mouse/trackpad reader gets the inline keycaps, Tab and Escape; touch

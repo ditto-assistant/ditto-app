@@ -1,5 +1,6 @@
-import { createSignal, onSettled } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
+import { resolveOAuthReturnUrl } from "@/lib/desktopOAuthReturn"
 import {
   createGitHubCallbackMessage,
   createGitHubCallbackReadyMessage,
@@ -17,6 +18,7 @@ import {
 export default function GitHubOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting GitHub...")))
+  const [returnURL, setReturnURL] = createSignal("")
 
   onSettled(() => {
     const callback = createGitHubCallbackMessage(window.location.search)
@@ -59,7 +61,12 @@ export default function GitHubOAuthCallback() {
     }
 
     setMessage(t(msg("Returning to Ditto...")))
-    window.location.href = createGitHubNativeCallbackURL(window.location.search)
+    const targetURL = resolveOAuthReturnUrl({
+      hostedCallbackUrl: window.location.href,
+      nativeMobileUrl: createGitHubNativeCallbackURL(window.location.search),
+    })
+    setReturnURL(targetURL)
+    window.location.href = targetURL
 
     const timer = window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting GitHub.")))
@@ -68,8 +75,20 @@ export default function GitHubOAuthCallback() {
   })
 
   return (
-    <div class="flex items-center justify-center h-screen">
-      <p class="text-muted-foreground">{message()}</p>
+    <div class="flex h-screen items-center justify-center p-6">
+      <div class="flex flex-col items-center gap-4 text-center">
+        <p class="text-muted-foreground">{message()}</p>
+        <Show when={returnURL()}>
+          {(url) => (
+            <a
+              class="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              href={url()}
+            >
+              {t(msg("Open Ditto"))}
+            </a>
+          )}
+        </Show>
+      </div>
     </div>
   )
 }

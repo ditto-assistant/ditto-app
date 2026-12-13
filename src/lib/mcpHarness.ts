@@ -12,6 +12,9 @@ const MCP_HARNESSES: Readonly<
   "gemini-cli": { name: "Gemini CLI", logoKey: "gemini" },
   opencode: { name: "OpenCode", logoKey: "opencode" },
   antigravity: { name: "Antigravity", logoKey: "antigravity" },
+  // The heyditto CLI as a first-party client (DITTO-3930, behind the
+  // backend's heyditto_cli_channel flag).
+  "heyditto-cli": { name: "Ditto CLI", logoKey: "ditto" },
 }
 
 export function mcpHarnessIdentity(

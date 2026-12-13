@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+# Workspace packages install their own (packages/video-engine).
+node_modules/
 /.pnp
 .pnp.js
 

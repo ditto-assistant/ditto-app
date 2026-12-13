@@ -333,7 +333,7 @@ const autoOpenBrowser = (session?: BrowserSession) => {
     // Nobody is watching: show that the agent is on the computer without
     // taking the screen, and keep an already-open window as it is.
     if (!alreadyOpen) {
-      browserAutoMinimized = false
+      browserAutoMinimized = true
       browserAutoExpanded = false
       setBrowserMinimizedSignal(true)
     }
@@ -342,7 +342,7 @@ const autoOpenBrowser = (session?: BrowserSession) => {
     browserAutoExpanded = !typing
     setBrowserMinimizedSignal(typing)
   } else if (browserAutoMinimized && !typing) {
-    // Only expand if minimization was originally due to typing (respect manual minimize).
+    // Only expand if minimization was automatic (respect manual minimize).
     browserAutoMinimized = false
     browserAutoExpanded = true
     setBrowserMinimizedSignal(false)
@@ -475,6 +475,7 @@ const requestThreadView = (): void => {
  * window.location.assign() would reload the app and still not open the thread.
  */
 export interface RequestedThread {
+  question?: { uid: string; runId: string; stepRunId: string; pairId: string }
   graphId: string
   sessionId: string
 }
@@ -511,6 +512,8 @@ export interface ActiveSubjectData {
   name: string
   description?: string | null
   pairCount?: number
+  /** The viewer's hidden/locked mark, when the list knew it. */
+  privacy?: "hidden" | "locked"
 }
 
 const [activeSubjectData, setActiveSubjectData] =

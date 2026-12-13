@@ -32,6 +32,7 @@ const {
   readAloudTargetMock,
   saveResponseMock,
   openResponseDocumentMock,
+  submitFlagMock,
 } = vi.hoisted(() => ({
   copyTextToClipboardMock: vi.fn(async () => true),
   triggerHapticMock: vi.fn(),
@@ -43,6 +44,7 @@ const {
   readAloudTargetMock: vi.fn<() => "prompt" | "response" | null>(() => null),
   saveResponseMock: vi.fn(),
   openResponseDocumentMock: vi.fn(),
+  submitFlagMock: vi.fn(async () => true),
 }))
 
 vi.mock("./useResponseDocument", () => ({
@@ -138,7 +140,7 @@ vi.mock("@/hooks/usePairFeedback", () => ({
     isSubmitting: () => false,
     submitFeedback: vi.fn(),
     addComment: vi.fn(),
-    submitFlag: vi.fn(async () => true),
+    submitFlag: submitFlagMock,
     removeFeedback: vi.fn(),
     toggleFeedback: vi.fn(),
   }),
@@ -281,7 +283,7 @@ describe("MessageActions - More menu", () => {
     )
   })
 
-  it("keeps primary actions inline on non-compact rows and omits feedback and report items from More", async () => {
+  it("keeps primary actions inline on non-compact rows and offers Report response in More", async () => {
     render(() => <MessageActions {...baseProps} isUser={false} />)
     for (const name of ["Copy message", "Like response", "Dislike response"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument()
@@ -291,11 +293,10 @@ describe("MessageActions - More menu", () => {
     ).not.toBeInTheDocument()
 
     const menu = await openMoreMenu()
-    for (const removed of [
-      "Helpful response",
-      "Unhelpful response",
-      "Report response",
-    ]) {
+    expect(
+      within(menu).getByRole("menuitem", { name: "Report response" })
+    ).toBeInTheDocument()
+    for (const removed of ["Helpful response", "Unhelpful response"]) {
       expect(
         within(menu).queryByRole("menuitem", { name: removed })
       ).not.toBeInTheDocument()
@@ -331,7 +332,7 @@ describe("MessageActions - More menu", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("omits Helpful response, Unhelpful response, and Report response while keeping all other More items", async () => {
+  it("keeps Report response in More and omits Helpful and Unhelpful", async () => {
     isReadAloudSupportedMock.mockReturnValue(true)
     isReadAloudPlayingMock.mockReturnValue(true)
     readAloudPairIdMock.mockReturnValue(baseProps.pairID)
@@ -351,11 +352,7 @@ describe("MessageActions - More menu", () => {
       />
     ))
     const menu = await openMoreMenu()
-    for (const removed of [
-      "Helpful response",
-      "Unhelpful response",
-      "Report response",
-    ]) {
+    for (const removed of ["Helpful response", "Unhelpful response"]) {
       expect(
         within(menu).queryByRole("menuitem", { name: removed })
       ).not.toBeInTheDocument()
@@ -369,6 +366,7 @@ describe("MessageActions - More menu", () => {
       "Copy link",
       "Share",
       "Send to another agent",
+      "Report response",
       "Delete",
     ]) {
       expect(
@@ -439,6 +437,88 @@ describe("MessageActions - More menu", () => {
     expect(
       within(menu).getByRole("menuitem", { name: "Delete" })
     ).toHaveAttribute("aria-disabled", "true")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Report response" })
+    ).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("renders Report response on AI messages, including one with nothing to rate", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        canEvaluate={false}
+        kgID=""
+      />
+    ))
+    const menu = await openMoreMenu()
+    expect(
+      within(menu).getByTestId("message-report-menu-item")
+    ).toBeInTheDocument()
+    expect(
+      within(menu).getByRole("menuitem", { name: "Report response" })
+    ).toBeInTheDocument()
+  })
+
+  it("does not offer Report response on the user's own message", async () => {
+    render(() => <MessageActions {...baseProps} isUser />)
+    const menu = await openMoreMenu()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Report response" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("hides Report response when feedback is hidden or the graph is read-only", async () => {
+    const { unmount } = render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        hideActions={{ feedback: true }}
+      />
+    ))
+    const hidden = await openMoreMenu()
+    expect(
+      within(hidden).queryByRole("menuitem", { name: "Report response" })
+    ).not.toBeInTheDocument()
+    unmount()
+
+    isWritableMock.mockReturnValue(false)
+    render(() => <MessageActions {...baseProps} isUser={false} compact />)
+    const readOnly = await openMoreMenu()
+    expect(
+      within(readOnly).queryByRole("menuitem", { name: "Report response" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("submits the chosen reason through the existing flag path", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} compact kgID="app_1_user" />
+    ))
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    report.focus()
+    fireEvent.keyDown(report, { key: "Enter" })
+    flush()
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("Report response")).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Offensive" }))
+    flush()
+    const details = within(dialog).getByPlaceholderText("Optional details")
+    fireEvent.input(details, { target: { value: "  personal attack  " } })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Submit report" })
+    )
+    await waitFor(() =>
+      expect(submitFlagMock).toHaveBeenCalledWith(
+        "offensive",
+        "  personal attack  "
+      )
+    )
   })
 })
 
@@ -792,7 +872,7 @@ describe("MessageActions - plain-text copy", () => {
 describe("compact assistant actions", () => {
   afterEach(cleanup)
 
-  it("keeps Copy and More visible without ratings or Report in More", async () => {
+  it("keeps Copy and More visible and offers Report response in More", async () => {
     render(() => <MessageActions {...baseProps} isUser={false} compact />)
     expect(
       screen.getByRole("button", { name: "Copy message" })
@@ -813,14 +893,14 @@ describe("compact assistant actions", () => {
       screen.queryByRole("menuitem", { name: "Unhelpful response" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("menuitem", { name: "Report response" })
-    ).not.toBeInTheDocument()
+      screen.getByRole("menuitem", { name: "Report response" })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("menuitem", { name: "Bookmark" })
     ).toBeInTheDocument()
   })
 
-  it("omits copy, ratings, and report while keeping More accessible for an unknown response", async () => {
+  it("omits copy and ratings for an unknown response and still offers Report response", async () => {
     render(() => (
       <MessageActions
         {...baseProps}
@@ -846,8 +926,8 @@ describe("compact assistant actions", () => {
       screen.queryByRole("menuitem", { name: "Unhelpful response" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("menuitem", { name: /report/i })
-    ).not.toBeInTheDocument()
+      screen.getByRole("menuitem", { name: "Report response" })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("menuitem", { name: "Bookmark" })
     ).toBeInTheDocument()

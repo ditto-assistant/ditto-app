@@ -50,14 +50,19 @@ import {
   formatCredits,
   formatTokenBalance,
 } from "@/lib/billingFormat"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
+  isNativeAndroidPlatform,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
+import {
+  getRevenueCatOwnershipConflictMessage,
+  getRevenueCatStoreName,
   isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts,
   type NativeCreditProduct,
   purchaseRevenueCatCreditProduct,
-  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
   REVENUECAT_TRANSACTION_PENDING_CODE,
   REVENUECAT_VERIFICATION_UNAVAILABLE_CODE,
   revenueCatPurchaseErrorSummary,
@@ -102,29 +107,33 @@ function creditPurchaseFailureMessage(
   error: unknown,
   purchaseCompleted: boolean
 ): string {
+  const storeName = getRevenueCatStoreName()
   if (isRevenueCatOwnershipConflict(error)) {
     return purchaseCompleted
       ? t(
           msg(
-            "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
-          )
+            "{{store}} completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+          ),
+          { store: storeName }
         )
-      : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+      : getRevenueCatOwnershipConflictMessage()
   }
 
   const code = getErrorCode(error)
   if (purchaseCompleted && code === REVENUECAT_TRANSACTION_PENDING_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment."
-      )
+        "{{store}} completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment."
+      ),
+      { store: storeName }
     )
   }
   if (purchaseCompleted && code === REVENUECAT_VERIFICATION_UNAVAILABLE_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
-      )
+        "{{store}} completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
+      ),
+      { store: storeName }
     )
   }
 
@@ -132,8 +141,9 @@ function creditPurchaseFailureMessage(
   if (purchaseCompleted) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
-      )
+        "{{store}} completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
+      ),
+      { store: storeName }
     )
   }
   if (purchaseErrorSummary)
@@ -488,7 +498,12 @@ export const NativeCreditTopUpSection: Component<{
                 fallback={
                   <>
                     <CreditCard class="h-4 w-4" />
-                    <T>Purchase with Apple</T>
+                    <Show
+                      when={isNativeAndroidPlatform()}
+                      fallback={<T>Purchase with Apple</T>}
+                    >
+                      <T>Purchase with Google Play</T>
+                    </Show>
                   </>
                 }
               >

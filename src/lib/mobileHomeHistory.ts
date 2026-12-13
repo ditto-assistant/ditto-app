@@ -169,6 +169,7 @@ export function planMobileAwareHistoryStep(args: {
   normalize: boolean
   entryState: unknown
   mobileViewport?: boolean
+  personalPR?: boolean
 }): MobileAwareHistoryStep {
   const base: SettingsHistoryStep = planSettingsHistoryStep({
     current: args.current,
@@ -177,16 +178,40 @@ export function planMobileAwareHistoryStep(args: {
     entryState: args.entryState,
   })
   if (base.kind === "back") return base
-  if (args.mobileViewport === false) return base
 
   const role = mobileNavRoleFromState(args.entryState)
-  if (!role) return base
 
   const fromSettings = isSettingsPath(args.current)
   const toSettings = isSettingsPath(args.desired)
 
   // Settings manages its own 1-entry return stack above `home`, `drill`, or `stage`.
   if (fromSettings || toSettings) return base
+
+  // A review queue is one level below Code. Next PR replaces that level.
+  const previous = (args.entryState as Record<string, unknown> | null)?.prReturn
+  const returning =
+    typeof previous === "string" && /^\/code(?:[?#]|$)/.test(previous)
+  if (returning && args.desired === previous && !args.normalize)
+    return { kind: "back" }
+  const entering = /^\/code(?:[?#]|$)/.test(args.current) && !args.normalize
+  if (
+    args.personalPR &&
+    (entering || returning) &&
+    /^\/chat\//.test(args.desired)
+  ) {
+    return {
+      kind: "navigate",
+      replace: !entering,
+      state: {
+        ...(role === "stage"
+          ? withMobileNavState(base.state, "stage")
+          : base.state),
+        prReturn: entering ? args.current : previous,
+      },
+    }
+  }
+
+  if (!role || args.mobileViewport === false) return base
 
   // Leaving mobile home or a drilled list for a stage surface pushes one
   // `stage` entry above it, while URL normalization replaces in place.

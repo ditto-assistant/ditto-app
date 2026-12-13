@@ -1,5 +1,7 @@
 import { createUniqueId, For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { useSafePreviewURL } from "./useSafePreviewURL"
 import {
   Popover,
   PopoverContent,
@@ -550,6 +552,9 @@ export function FileDirectoryRow(props: {
   onToggleStarred?: () => void
   selected?: boolean
 }) {
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL: activePreviewURL, markFailed: markPreviewFailed } =
+    useSafePreviewURL(() => props.previewURL || "", androidRenderingStability)
   const hasTypeIcon = () =>
     props.icon?.startsWith("file-") && props.icon !== "file-filter"
   const row = (
@@ -583,14 +588,15 @@ export function FileDirectoryRow(props: {
         class={[
           "file-kind",
           {
-            "has-preview": Boolean(props.previewURL),
+            "has-preview": Boolean(activePreviewURL()),
             "has-type-icon": hasTypeIcon(),
           },
         ]}
         aria-hidden="true"
       >
         <Show
-          when={props.previewURL}
+          when={activePreviewURL()}
+          keyed
           fallback={
             <>
               <BrandIcon name={props.icon ?? "doc"} />
@@ -600,7 +606,13 @@ export function FileDirectoryRow(props: {
             </>
           }
         >
-          {(previewURL) => <img src={previewURL()} alt="" />}
+          {(previewURL) => (
+            <img
+              src={previewURL}
+              alt=""
+              onError={() => markPreviewFailed(previewURL)}
+            />
+          )}
         </Show>
       </span>
       <span class="person-copy">

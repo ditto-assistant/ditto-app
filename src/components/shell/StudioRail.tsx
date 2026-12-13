@@ -24,6 +24,7 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
 import { memoryOrbPulseCount } from "@/lib/chatEmote"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
@@ -50,10 +51,11 @@ import { useShellNavigation } from "./ShellNavigationContext"
 import {
   APP_LABELS,
   isMainAgentActiveThread,
+  isOtherAppsContainer,
   mainThreadIdOf,
   setSidebarDrill,
   sidebarAppDisplayName,
-  sidebarAppMeta,
+  sidebarAppLogoKey,
   useActiveAIAppId,
   useActiveAppProvider,
   useAgentPaneDirectory,
@@ -73,17 +75,14 @@ const RAIL_DIRECTORY_REQUESTS = 6
  * away: icon buttons with their names in tooltips to the right, unread
  * badges on their corners, the current one marked. This is that rail for the
  * agents pane. Search, New chat and the launcher lead; Ditto, the connected
- * chat apps and the person's agents follow as faces and logos; the account
- * and Settings close it. Settings shows its sections as icons instead, as it
- * did. A chat app's chats need the pane's width, so picking one unfolds it.
+ * chat apps and agents follow. The account menu comes last. Settings
+ * shows its sections as icons. A chat app's chats need the pane's width, so picking one unfolds it.
  */
 export default function StudioRail(props: {
   /** The space switcher, folded to its glyph, rendered by the sidebar. */
   space?: JSX.Element
   /** The account menu trigger, rendered for the rail by the sidebar. */
   account: JSX.Element
-  /** The Settings toggle, rendered for the rail by the sidebar. */
-  settings: JSX.Element
   /** Settings' sections as icons, shown while Settings is open. */
   settingsNav: () => JSX.Element
 }) {
@@ -144,10 +143,7 @@ export default function StudioRail(props: {
           {props.settingsNav()}
         </Show>
       </div>
-      <div class="studio-rail__foot">
-        {props.account}
-        {props.settings}
-      </div>
+      <div class="studio-rail__foot">{props.account}</div>
     </nav>
   )
 }
@@ -175,11 +171,9 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     )
   }
   const aiAppName = (agent: ChatAgent): string =>
-    sidebarAppDisplayName(agent) || t(msg("App"))
-  const aiAppLogoKey = (agent: ChatAgent): string => {
-    const meta = sidebarAppMeta(agent)
-    return meta?.logoKey || meta?.slug || ""
-  }
+    isOtherAppsContainer(agent)
+      ? t(msg("Other apps"))
+      : sidebarAppDisplayName(agent) || t(msg("Coding client"))
   const working = createMemo(() => {
     const main = primary()
     const list = agents()
@@ -287,6 +281,10 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     let left = budget - mountedIds.size
     return all.filter((agent) => {
       if (mountedIds.has(agent.id)) return true
+      if (isOptimisticAgentId(agent.id) || isActive(agent)) {
+        mountedIds.add(agent.id)
+        return true
+      }
       if (left <= 0) return false
       left -= 1
       mountedIds.add(agent.id)
@@ -462,7 +460,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
                     }
                   >
                     <AppAvatar
-                      provider={aiAppLogoKey(agent())}
+                      provider={sidebarAppLogoKey(agent())}
                       mcpClient
                       size={32}
                       active={isAIAppActive(agent())}
@@ -521,12 +519,13 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}
-            onContextMenu={(event) =>
+            onContextMenu={(event) => {
+              if (isOptimisticAgentId(agent().id)) return
               contextMenus.openAgentContextMenu(event, agent(), {
                 onShowHistory: () => openAgentHistory(agent()),
                 onNavigate: navigateToChats,
               })
-            }
+            }}
           >
             <AgentAvatar
               agent={agent()}

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  Layers,
   Lock,
   Search,
   Server,
@@ -19,7 +20,7 @@ import AppIcon from "@/components/apps/AppIcon"
 import AgentAvatar from "@/components/shell/AgentAvatar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import {
   computeMentionPopoverPosition,
   type RectLike,
@@ -28,6 +29,7 @@ import {
 export type MentionOptionKind =
   | "agent"
   | "user"
+  | "space"
   | "skill"
   | "app"
   | "mcp_server"
@@ -43,7 +45,7 @@ export interface MentionOption {
   token: string
   agent?: ChatAgent
   iconUrl?: string
-  iconKind?: "github" | "google"
+  iconKind?: "github" | "google" | "x"
   displayLabel?: string
   private?: boolean
   trailing?: string
@@ -70,6 +72,7 @@ interface RepoMentionPopoverProps {
 const groupLabel = (kind: MentionOptionKind) => {
   if (kind === "agent") return <T>Agents</T>
   if (kind === "user") return <T>People</T>
+  if (kind === "space") return <T>Spaces</T>
   if (kind === "skill") return <T>Use a skill</T>
   if (kind === "workflow") return <T>Run a workflow</T>
   if (kind === "artifact") return <T>Files</T>
@@ -99,6 +102,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         '[data-testid="prompt-suggestion-dismiss-key"]',
         "[data-prompt-suggestion-actions]:not([data-prompt-suggestion-idle])",
         ".composer-artifact-mentions",
+        '[data-testid="composer-space-scope-chip"]',
         ".composer-attachments-tray",
         '[data-testid="composer-reply-banner"]',
       ].join(",")
@@ -387,6 +391,11 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                         class="h-5 w-5 shrink-0 text-muted-foreground"
                         aria-hidden="true"
                       />
+                    ) : item.kind === "space" ? (
+                      <Layers
+                        class="h-5 w-5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
                     ) : item.kind === "app" ? (
                       <AppIcon
                         url={item.iconUrl}
@@ -417,6 +426,8 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                       fallback={
                         item.iconKind === "google" ? (
                           <SiGoogle class="h-6 w-6" aria-hidden="true" />
+                        ) : item.iconKind === "x" ? (
+                          <SiTwitter class="h-6 w-6" aria-hidden="true" />
                         ) : (
                           <SiGithub class="h-6 w-6" aria-hidden="true" />
                         )

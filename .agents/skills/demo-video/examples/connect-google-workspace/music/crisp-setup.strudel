@@ -1,0 +1,20 @@
+// @samples tidal-drum-machines
+// "Crisp setup": clean minimal electro-pop, 108 bpm, A major.
+// Bed for the connect-google-workspace demo: a light, practical pulse
+// (909 rim and hats, DX keys, a plucked arpeggio, sine sub), no vocal-range lead.
+setcpm(108/4)
+const prog = "<A^9 F#m9 D^9 E9sus>"
+const kick = s("bd ~ ~ ~ bd ~ ~ ~").bank("RolandTR909").gain(0.55).lpf(2400)
+const rim = s("~ ~ rim ~ ~ ~ rim ~").bank("RolandTR909").gain(0.32)
+const hats = s("hh*8").bank("RolandTR909").gain("[0.18 0.1]*4").hpf(7000)
+const keys = chord(prog).voicing().s("gm_epiano2").struct("~ x ~ ~ ~ x ~ x").gain(0.3).room(0.25).lpf(3200)
+const arp = n("0 2 4 7 4 2 0 4").scale("<A4:major F#4:minor D4:major E4:mixolydian>").s("triangle")
+  .decay(0.12).sustain(0).gain(0.16).lpf(sine.range(1800, 4200).slow(8)).delay(0.18).delaytime(0.333).delayfeedback(0.25)
+const sub = n("<0 0 0 0>").chord(prog).mode("root:a1").voicing().s("sine").struct("x ~ ~ x ~ ~ x ~").decay(0.35).sustain(0.3).gain(0.42)
+arrange(
+  [4, stack(keys, arp.lpf(1600))],
+  [12, stack(kick, rim, hats, keys, arp, sub)],
+  [4, stack(keys, arp, sub.gain(0.3), hats.gain(0.08))],
+  [14, stack(kick, rim, hats, keys, arp, sub)],
+  [6, stack(keys, arp.lpf(1400), sub.gain(0.25))]
+)

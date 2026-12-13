@@ -204,7 +204,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     const { requestSettings } = await import("@/hooks/useHomeScreen")
     vi.mocked(requestSettings).mockClear()
     giveElementsLayout()
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     const first = render(() => <GraphSwitcher />)
     fireEvent.click(
       screen.getByRole("button", { name: /Space: Personal Space/i })
@@ -214,7 +214,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     expect(screen.queryByRole("button", { name: /From a template/ })).toBeNull()
     first.unmount()
 
-    setTestFlags({ dedicated_graphs: true, space_templates: true })
+    setTestFlags({ space_templates: true })
     render(() => <GraphSwitcher />)
     fireEvent.click(
       screen.getByRole("button", { name: /Space: Personal Space/i })

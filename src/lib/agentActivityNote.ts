@@ -1,6 +1,7 @@
 import type { ContentV2, Memory } from "@/api/getMemories"
 import { isUnresolvedInteractiveResult } from "@/lib/interactiveToolResults"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import { SYSTEM_NOTIFICATION_ORIGIN } from "@/lib/systemNotificationEvent"
 
 /**
  * Machine-to-machine traffic in a human transcript (DITTO-2089). An exchange
@@ -78,6 +79,25 @@ export const agentActivityPreview = (text: string) => {
 }
 
 /**
+ * Whether a turn is waiting on the person (an unanswered tool call or an
+ * unsettled interactive card). Handles bounded-feed turns via their activity
+ * summary as well as live and full-payload turns via output parts.
+ */
+export const turnWaitsOnPerson = (
+  message: Pick<Memory, "output" | "feed">,
+  live: { pending: boolean; output?: readonly ContentV2[] }
+): boolean => {
+  const output = live.pending ? live.output : message.output
+  // A bounded-feed turn (DITTO-2802) sends its kept cards but not its
+  // other tool parts; its summary counts the calls that have no result.
+  // Without a summary, judge from the parts it did send, as for v2.
+  const activity = !live.pending ? message.feed?.activity : undefined
+  return activity
+    ? activity.pendingToolCallCount > 0 || hasUnsettledCard(output)
+    : replyWaitsOnPerson(output)
+}
+
+/**
  * Which note, if any, a pair rests as. Selection reads only server-owned
  * fields (`messageOrigin`, `agentSaved` with its one-sided fallback), never
  * the text or a caller-supplied metadata copy.
@@ -92,6 +112,15 @@ export const agentActivityNoteKind = (
   message: Memory,
   live: { pending: boolean; output?: readonly ContentV2[] }
 ): AgentActivityNoteKind | null => {
+  // A workflow question is a one-sided system pair, so the feed also
+  // marks it agentSaved. Keep it out of both saved-memory notes and
+  // collapsed groups. ChatFeed still checks the owner, Space and thread.
+  if (
+    message.messageOrigin === SYSTEM_NOTIFICATION_ORIGIN &&
+    message.source === "notification" &&
+    message.metadata?.workflowQuestion
+  )
+    return null
   if (message.messageOrigin === AGENT_EXCHANGE_ORIGIN) {
     // Server-projected mention follow-ups (including historical turns saved
     // before MentionDelivery cleared message_origin) belong inline in the
@@ -99,15 +128,7 @@ export const agentActivityNoteKind = (
     if (message.mentionChain?.triggeredByAgentName) return null
     if (!message.input?.length) return null
     if (message.interrupted && !live.pending) return null
-    const output = live.pending ? live.output : message.output
-    // A bounded-feed turn (DITTO-2802) sends its kept cards but not its
-    // other tool parts; its summary counts the calls that have no result.
-    // Without a summary, judge from the parts it did send, as for v2.
-    const activity = !live.pending ? message.feed?.activity : undefined
-    const waits = activity
-      ? activity.pendingToolCallCount > 0 || hasUnsettledCard(output)
-      : replyWaitsOnPerson(output)
-    return waits ? null : "exchange"
+    return turnWaitsOnPerson(message, live) ? null : "exchange"
   }
   if (!live.pending && isAgentSavedMemoryPair(message)) return "saved"
   return null

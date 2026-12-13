@@ -3,6 +3,25 @@ import { classifyChannelError } from "./channelErrors"
 import { GoogleMessagesSidecarError } from "./googleMessagesSidecar"
 
 describe("classifyChannelError", () => {
+  it("shows safe phone recovery instructions without exposing arbitrary provider text", () => {
+    const safe = "Pairing expired. Sign in again."
+    expect(
+      classifyChannelError(
+        new GoogleMessagesSidecarError("pairing_failed", safe)
+      )
+    ).toEqual({
+      code: "google_messages_pairing_failed",
+      message: safe,
+    })
+    expect(
+      classifyChannelError(
+        new GoogleMessagesSidecarError("pairing_failed", "sensitive details")
+      )
+    ).toEqual({
+      code: "local-operation-failed",
+    })
+  })
+
   it("classifies attachment download timeout and stall messages", () => {
     expect(
       classifyChannelError(new Error("Attachment download timed out."))

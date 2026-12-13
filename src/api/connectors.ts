@@ -140,6 +140,7 @@ export const ConnectionSchema = z.object({
   provider: z.string(),
   name: z.string().optional().default(""),
   displayName: z.string().optional().default(""),
+  accountBinding: z.string().optional(),
   status: ConnectionStatusSchema,
   graphId: z.string().optional().default(""),
   agentId: z.string().optional().default(""),

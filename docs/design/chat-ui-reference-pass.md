@@ -48,3 +48,5 @@ Final checks: 345 focused composer tests, 78 sidebar tests, 57 message-action te
 ## Follow-up design work
 
 The empty-state prompt and bottom composer are still separated by a large gap on tall mobile screens. A subsequent structural composer placement change needs keyboard, safe-area, draft, and scroll acceptance before adoption. Do not solve it with another decorative card or fake checklist.
+
+For current mobile menu stacking, `MessageActionSheet` nested `More actions` portal mounting, and composer/search-dock clearance rules, see [mobile-menu-layering-and-clearance.md](./mobile-menu-layering-and-clearance.md).

@@ -481,4 +481,70 @@ describe("FailedChatPrompt", () => {
       screen.getByRole("button", { name: "Dismiss failed message" })
     ).toBeEnabled()
   })
+
+  it("uses the classified failure title for turn_interrupted and moderation_unavailable instead of generic copy", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "turn_interrupted",
+          ref: "ref-interrupted",
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Ditto was interrupted")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Message needs attention")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeEnabled()
+  })
+
+  it("hides Send feedback for non-reportable organization license denials and offers Usage settings for billing holds", async () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "resource_access_denied",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText("Organization license required")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Send feedback" })
+    ).not.toBeInTheDocument()
+
+    cleanup()
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "resource_subscription_required",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText("Organization funding requires a Pro plan")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Send feedback" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId("failed-prompt-billing-settings"))
+    expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+  })
 })

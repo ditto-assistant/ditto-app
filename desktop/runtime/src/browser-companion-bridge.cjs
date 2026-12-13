@@ -1,5 +1,6 @@
 "use strict";
 
+const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -19,15 +20,13 @@ const {
   validateHostToExtensionMessage,
 } = require("./browser-companion-protocol.cjs");
 
-// Pinned Chrome Web Store ID for Ditto Companion once published under Omni Aura's
-// CWS developer account (see docs/ditto-companion-chrome-web-store.md).
-// Remains empty until CWS upload; developers/QA can configure a local unpacked ID
-// via DITTO_COMPANION_EXTENSION_ID or the Local Browser drawer.
-// TODO(DITTO-3656): When pinning PUBLISHED_COMPANION_EXTENSION_ID here, also
-// tighten `frame-ancestors 'self' chrome-extension:` in firebase.json,
-// firebase.v2.json, and public/_headers to
-// `frame-ancestors 'self' chrome-extension://<PUBLISHED_COMPANION_EXTENSION_ID>`.
-const PUBLISHED_COMPANION_EXTENSION_ID = "";
+// Pinned Chrome Web Store ID for HeyDitto under Omni Aura's CWS developer
+// account (see docs/ditto-companion-chrome-web-store.md). Matched by
+// `frame-ancestors 'self' chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh`
+// in firebase.json, firebase.v2.json, and public/_headers (DITTO-3656).
+// Developers/QA can override with a local unpacked ID via the
+// DITTO_COMPANION_EXTENSION_ID environment variable.
+const PUBLISHED_COMPANION_EXTENSION_ID = "mfomnbkcgpacpknanlcfhbcofpcjjhoh";
 
 const COMPANION_DIRNAME = "companion";
 const HOST_SCRIPT_FILENAME = "host-stdio.cjs";
@@ -53,6 +52,36 @@ function safeLstat(filePath) {
   }
 }
 
+const WINDOWS_NATIVE_MESSAGING_REG_KEYS = Object.freeze([
+  `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+  `HKCU\\Software\\Vivaldi\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+]);
+
+function execReg(args, execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl("reg.exe", args, { windowsHide: true, timeout: 5_000 }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+function queryRegDefaultValue(regKey, execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl(
+      "reg.exe",
+      ["query", regKey, "/ve"],
+      { windowsHide: true, timeout: 5_000 },
+      (err, stdout = "") => {
+        if (err) return resolve("");
+        const match = String(stdout).match(/REG_SZ\s+([^\r\n]+)/i);
+        resolve(match ? match[1].trim() : "");
+      },
+    );
+  });
+}
+
 function writeFileAtomic(filePath, content, mode = 0o600) {
   const existing = safeLstat(filePath);
   if (existing && existing.isSymbolicLink()) {
@@ -60,7 +89,11 @@ function writeFileAtomic(filePath, content, mode = 0o600) {
   }
   const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(tmp, content, { mode });
-  fs.chmodSync(tmp, mode);
+  try {
+    fs.chmodSync(tmp, mode);
+  } catch {
+    // POSIX permissions ignored on Windows.
+  }
   fs.renameSync(tmp, filePath);
 }
 
@@ -82,7 +115,12 @@ function ensureSafeDirSync(dirPath) {
   }
   const realParent = fs.realpathSync(path.dirname(resolved));
   const realDir = fs.realpathSync(resolved);
-  if (realDir !== path.join(realParent, path.basename(resolved))) {
+  const expected = path.join(realParent, path.basename(resolved));
+  const matches =
+    process.platform === "win32"
+      ? realDir.toLowerCase() === expected.toLowerCase()
+      : realDir === expected;
+  if (!matches) {
     throw new Error(`Refusing symlinked directory path: ${resolved}`);
   }
   return realDir;
@@ -108,7 +146,7 @@ function resolveSocketPath(companionDir, customSocketPath = "") {
 }
 
 /**
- * BrowserCompanionBridge manages the Ditto Companion Chrome extension integration
+ * BrowserCompanionBridge manages the HeyDitto Chrome extension integration
  * for Ditto Desktop (P4d, DITTO-3260):
  * - Profile-scoped Native Messaging host manifest under
  *   `<DittoProfileDir>/NativeMessagingHosts/ai.omniaura.ditto.companion.json`
@@ -138,6 +176,8 @@ class BrowserCompanionBridge {
     socketPath = "",
     isRevoked = () => false,
     now = () => new Date(),
+    platform = process.platform,
+    execFile: execFileImpl = execFile,
   } = {}) {
     if (!runtime) {
       throw new Error("BrowserCompanionBridge requires a BrowserRuntime instance.");
@@ -164,6 +204,8 @@ class BrowserCompanionBridge {
     this.customSocketPath = socketPath;
     this.isRevoked = typeof isRevoked === "function" ? isRevoked : () => false;
     this.now = typeof now === "function" ? now : () => new Date();
+    this._platform = platform;
+    this._execFile = typeof execFileImpl === "function" ? execFileImpl : execFile;
 
     this.companionDir = path.join(this.userDataDir, COMPANION_DIRNAME);
     this.settingsPath = path.join(this.companionDir, PERSISTED_SETTINGS_FILENAME);
@@ -220,11 +262,11 @@ class BrowserCompanionBridge {
       }
       return { id: clean, source: "custom" };
     }
-    if (this.publishedExtensionId) {
-      return { id: this.publishedExtensionId, source: "published" };
-    }
     if (this.envExtensionId) {
       return { id: this.envExtensionId, source: "env" };
+    }
+    if (this.publishedExtensionId) {
+      return { id: this.publishedExtensionId, source: "published" };
     }
     if (this.customExtensionId) {
       return { id: this.customExtensionId, source: "custom" };
@@ -903,7 +945,7 @@ class BrowserCompanionBridge {
     const resolved = this.resolveExtensionId(extensionIdOverride);
     if (!resolved.id) {
       const err = new Error(
-        "Ditto Companion extension ID is not configured yet. Provide an unpacked 32-character extension ID or wait for Chrome Web Store publication.",
+        "HeyDitto extension ID is not configured yet. Provide an unpacked 32-character extension ID or wait for Chrome Web Store publication.",
       );
       err.code = "extension_id_unconfigured";
       throw err;
@@ -945,19 +987,21 @@ class BrowserCompanionBridge {
 
     const launcherPath = path.join(companionDir, HOST_LAUNCHER_FILENAME);
     if (process.platform === "win32") {
+      const escapeCmd = (v) => String(v).replaceAll("%", "%%");
       const lines = [
         "@echo off",
+        "setlocal",
         ...(this.isElectron ? ["set ELECTRON_RUN_AS_NODE=1"] : []),
-        `set "DITTO_COMPANION_CONFIG=${hostConfigPath}"`,
-        `"${this.execPath}" "${hostScriptDest}" %*`,
+        `set "DITTO_COMPANION_CONFIG=${escapeCmd(hostConfigPath)}"`,
+        `"${escapeCmd(this.execPath)}" "${escapeCmd(hostScriptDest)}" %*`,
       ];
       writeFileAtomic(launcherPath, `${lines.join("\r\n")}\r\n`, 0o700);
     } else {
-      const envPrefix = this.isElectron ? "ELECTRON_RUN_AS_NODE=1 " : "";
       const launcherContent = [
         "#!/bin/sh",
+        ...(this.isElectron ? ["export ELECTRON_RUN_AS_NODE=1"] : []),
         `export DITTO_COMPANION_CONFIG=${shellQuoteSingle(hostConfigPath)}`,
-        `exec ${envPrefix}${shellQuoteSingle(this.execPath)} ${shellQuoteSingle(hostScriptDest)} "$@"`,
+        `exec ${shellQuoteSingle(this.execPath)} ${shellQuoteSingle(hostScriptDest)} "$@"`,
         "",
       ].join("\n");
       writeFileAtomic(launcherPath, launcherContent, 0o700);
@@ -967,12 +1011,31 @@ class BrowserCompanionBridge {
     const manifest = {
       name: NATIVE_HOST_NAME,
       description:
-        "Ditto Companion native messaging host (agent state and takeover control only)",
+        "HeyDitto native messaging host (agent state and takeover control only)",
       path: launcherPath,
       type: "stdio",
       allowed_origins: [allowedOrigin],
     };
     writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
+
+    // On Windows, Chromium browsers look up Native Messaging hosts via HKCU Registry keys.
+    if (this._platform === "win32") {
+      const regResults = await Promise.all(
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map((regKey) =>
+          execReg(
+            ["add", regKey, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"],
+            this._execFile,
+          ),
+        ),
+      );
+      if (regResults.some((ok) => !ok)) {
+        const err = new Error(
+          "Could not write Windows Native Messaging registry keys.",
+        );
+        err.code = "registry_register_failed";
+        throw err;
+      }
+    }
 
     this.runtime.registerExtensionBridge?.(this);
     this._invalidateProfileCache();
@@ -990,9 +1053,37 @@ class BrowserCompanionBridge {
    */
   async unregisterNativeHost({ clearCustomExtensionId = false } = {}) {
     const manifestPath = this.getNativeManifestPath();
+    let registeredManifestPath = manifestPath;
+    try {
+      // Registration stores fs.promises.realpath, which is the native call.
+      // The JavaScript realpath keeps Windows 8.3 short names, so a profile
+      // under RUNNER~1 would never match the long path written to HKCU.
+      registeredManifestPath = path.join(
+        fs.realpathSync.native(this.runtime.getProfileDir()),
+        NATIVE_HOSTS_DIRNAME,
+        NATIVE_MANIFEST_FILENAME,
+      );
+    } catch {
+      // Keep the unresolved path if the profile directory is unavailable.
+    }
     const manifestStat = safeLstat(manifestPath);
     if (manifestStat && !manifestStat.isSymbolicLink()) {
       await fsp.rm(manifestPath, { force: true }).catch(() => {});
+    }
+    if (this._platform === "win32") {
+      const ownedPaths = new Set([
+        manifestPath.toLowerCase(),
+        registeredManifestPath.toLowerCase(),
+      ]);
+      await Promise.all(
+        WINDOWS_NATIVE_MESSAGING_REG_KEYS.map(async (regKey) => {
+          const current = await queryRegDefaultValue(regKey, this._execFile);
+          if (!current || !ownedPaths.has(current.toLowerCase())) {
+            return;
+          }
+          await execReg(["delete", regKey, "/f"], this._execFile);
+        }),
+      );
     }
 
     await this._closeSocketServer();
@@ -1042,7 +1133,7 @@ class BrowserCompanionBridge {
     const resolved = this.resolveExtensionId(extensionIdOverride);
     if (!resolved.id) {
       const err = new Error(
-        "Ditto Companion is not published on the Chrome Web Store yet.",
+        "HeyDitto is not published on the Chrome Web Store yet.",
       );
       err.code = "extension_id_unconfigured";
       throw err;

@@ -241,11 +241,14 @@ export function getTopSubjects({
   limit = 15,
   offset = 0,
   kg,
+  includeHidden = false,
 }: {
   limit?: number
   offset?: number
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  // Also return subjects the viewer hid (locked ones still need an unlock).
+  includeHidden?: boolean
 } = {}) {
   return fetchDittoAPIOrThrow((userId) => {
     const params = new URLSearchParams({
@@ -253,6 +256,7 @@ export function getTopSubjects({
       offset: String(offset),
     })
     if (kg && kg !== "main") params.set("kg", kg)
+    if (includeHidden) params.set("includeHidden", "true")
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
 }

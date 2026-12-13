@@ -1654,7 +1654,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "discovery.whats-new",
     title: "What's new",
     summary:
-      "Release notes and feature announcements, shown when Ditto updates.",
+      "Release notes and feature announcements available on demand in Settings.",
     category: "discovery",
     kind: "screen",
     exampleQueries: [
@@ -1663,7 +1663,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "what changed recently",
     ],
     howTo: [
-      "Open What's New from the menu, or it appears automatically after an update",
+      "Open Settings → Help & feedback → About to read release notes for current and past versions",
     ],
     keywords: ["release notes", "changelog", "updates", "announcements"],
   },
@@ -1671,7 +1671,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "discovery.install-app",
     title: "Install Ditto as an app",
     summary:
-      "Install Ditto on your phone or desktop as an app (PWA), with offline shell and update prompts; native iOS and Android apps are also available.",
+      "Install Ditto on your phone or desktop as an app (PWA) with an offline shell and automatic updates on return; native iOS and Android apps are also available.",
     category: "discovery",
     kind: "action",
     exampleQueries: [
@@ -1683,7 +1683,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "On web, use your browser's Install/Add to Home Screen option",
       "Or download the native app from the App Store / Google Play",
-      "Ditto prompts you to refresh when a new version is ready",
+      "The web app updates automatically when you return after being away, and prompts only if a cached build requires a reload",
     ],
     keywords: ["pwa", "download", "home screen", "ios", "android", "desktop"],
   },

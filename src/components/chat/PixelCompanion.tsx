@@ -5,6 +5,7 @@ import {
   createUniqueId,
   For,
   onCleanup,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
@@ -19,9 +20,16 @@ import {
   latestSidebarBurrow,
   releasePixelStage,
 } from "@/lib/pixelStage"
+import { X } from "@/components/shell/AppIcons"
 import type { PixelShape } from "@/components/shell/PixelAvatar"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
+import {
+  notePixelCompanionShown,
+  pixelCompanionOnScreen,
+  pixelCompanionShownRecorded,
+} from "@/lib/pixelCompanionPreference"
+import { msg, useT } from "@/i18n"
 import {
   COMPANION_HEAD_SHAPES,
   computePixelRenderVals,
@@ -57,6 +65,11 @@ export interface PixelCompanionProps {
   liveState?: LiveModeState | null
   /** True while a desktop Computer Use tool is actively running in Live Mode. */
   liveActing?: boolean
+  /**
+   * Hide Pixel. When set, a small X sits on Pixel's head; the owner saves the
+   * choice and records the dismissal.
+   */
+  onDismiss?: () => void
 }
 
 const RISE = {
@@ -72,6 +85,7 @@ const RISE = {
  */
 export function PixelCompanion(props: PixelCompanionProps) {
   const uid = `px-${createUniqueId()}`
+  const t = useT()
   // While Pixel is on screen, a minimized live call's controls grow out of
   // its side instead of floating as an orb on top of it.
   const liveHostRef = pixelLiveHostRef()
@@ -204,6 +218,26 @@ export function PixelCompanion(props: PixelCompanionProps) {
       releasePixelStage(claimedKey)
       claimedKey = null
     }
+  })
+
+  // The denominator of the dismissal rate: Pixel actually seen, once per page
+  // load. Pixel can stay mounted while unseen (a composer kept with
+  // display: none, or the phone's directory over an inert chat stage), and
+  // opening a chat does not remount it, so look again until it is seen.
+  onSettled(() => {
+    const el = clipRef
+    if (!el || pixelCompanionShownRecorded()) return
+    const seen = () => {
+      if (pixelCompanionShownRecorded()) return true
+      if (!pixelCompanionOnScreen(el)) return false
+      notePixelCompanionShown()
+      return true
+    }
+    if (seen()) return
+    const timer = setInterval(() => {
+      if (seen()) clearInterval(timer)
+    }, 1500)
+    return () => clearInterval(timer)
   })
 
   // Track responsive size from CSS --px-w / viewport width
@@ -501,13 +535,24 @@ export function PixelCompanion(props: PixelCompanionProps) {
         data-pixel-stage={stagePhase()}
         data-pixel-agent={stageKey()}
         data-pixel-shape={displayShape()}
-        aria-hidden="true"
       >
         <div
           class={`pixel-companion-rig ${stagePhase() === "burrowed" ? "is-burrowing" : ""} ${stagePhase() === "zooting" ? "is-zooting" : ""}`}
           style={{ transform: `translateY(${rigTranslateY()})` }}
         >
-          <div ref={fxRef} class="pixel-companion-fx">
+          <Show when={props.onDismiss}>
+            <button
+              type="button"
+              class="pixel-companion-dismiss"
+              data-testid="pixel-companion-dismiss"
+              aria-label={t(msg("Hide Pixel"))}
+              title={t(msg("Hide Pixel"))}
+              onClick={() => props.onDismiss?.()}
+            >
+              <X class="h-3 w-3" aria-hidden="true" />
+            </button>
+          </Show>
+          <div ref={fxRef} class="pixel-companion-fx" aria-hidden="true">
             <div ref={hostRef} class="pixel-companion-host">
               <svg
                 id={vals().uid}

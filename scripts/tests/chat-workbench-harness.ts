@@ -333,11 +333,7 @@ async function run(page: Page, result: Result) {
       .count(),
     0
   )
-  for (const removed of [
-    "Helpful response",
-    "Unhelpful response",
-    "Report response",
-  ]) {
+  for (const removed of ["Helpful response", "Unhelpful response"]) {
     assert.equal(
       await unknownMenu
         .getByRole("menuitem", { name: removed, exact: true })
@@ -345,6 +341,13 @@ async function run(page: Page, result: Result) {
       0
     )
   }
+  assert.equal(
+    await unknownMenu
+      .getByRole("menuitem", { name: "Report response", exact: true })
+      .count(),
+    1,
+    "An AI message with no visible answer can still be reported"
+  )
   await unknownMenu
     .getByRole("menuitem", { name: "Bookmark", exact: true })
     .waitFor({ state: "visible" })
@@ -359,16 +362,19 @@ async function run(page: Page, result: Result) {
     page,
     response.getByRole("button", { name: "More actions", exact: true })
   )
-  for (const removed of [
-    "Helpful response",
-    "Unhelpful response",
-    "Report response",
-  ]) {
+  for (const removed of ["Helpful response", "Unhelpful response"]) {
     assert.equal(
       await menu.getByRole("menuitem", { name: removed, exact: true }).count(),
       0
     )
   }
+  assert.equal(
+    await menu
+      .getByRole("menuitem", { name: "Report response", exact: true })
+      .count(),
+    1,
+    "Every AI message offers Report response"
+  )
   await menu
     .getByRole("menuitem", { name: "Save as document", exact: true })
     .click()

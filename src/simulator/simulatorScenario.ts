@@ -77,6 +77,12 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * Google Messages and WhatsApp chats, one send approval card per chat
  * (see scenarios/xRepostDemo.ts).
  *
+ * `?scenario=oaxaca-trip` is Maya's account for the "One sentence to Oaxaca"
+ * demo: a spoken request becomes a travel page from a memory and the latest
+ * email, then an unlisted link sent to her friend Theo in Google Messages,
+ * each step through its real approval card. Its dictation is scripted (see
+ * scenarios/oaxacaTrip.ts and simulatorDictation.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -90,6 +96,7 @@ export type SimulatorScenario =
   | "workflows-docs"
   | "workflows-docs-interactive"
   | "workflow-questions"
+  | "workflow-decision"
   | "prompt-autocomplete"
   | "large-account"
   | "heavy-account"
@@ -102,6 +109,7 @@ export type SimulatorScenario =
   | "share-memory"
   | "share-memory-friend"
   | "x-repost-demo"
+  | "oaxaca-trip"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -112,6 +120,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflows-docs",
   "workflows-docs-interactive",
   "workflow-questions",
+  "workflow-decision",
   "prompt-autocomplete",
   "large-account",
   "heavy-account",
@@ -124,6 +133,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "share-memory",
   "share-memory-friend",
   "x-repost-demo",
+  "oaxaca-trip",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

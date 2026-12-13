@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import {
   connectNativeApp,
   getNativeAppConnectAttempt,
@@ -8,6 +9,7 @@ import {
 } from "@/api/nativeApps"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { toast } from "@/lib/toast"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
@@ -15,26 +17,39 @@ import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
 import {
+  isDesktopExternalSignInPopup,
   openSignInPopup,
   requireSafeAuthorizationURL,
   UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
+
+const EMPTY_NATIVE_APPS: Awaited<ReturnType<typeof listNativeApps>> = {
+  apps: [],
+}
 
 /** Same-origin channel a finished sign-in window uses to wake its tab. */
 export const NATIVE_APP_CALLBACK_CHANNEL = "ditto-native-app-callback"
 
 export function useNativeApps(enabled: Accessor<boolean> = () => true) {
   const { user } = useAuth()
-  return useQuery(() => ({
-    queryKey: [NATIVE_APPS_QUERY_KEY, user()?.uid],
+  const queryKey = () => [NATIVE_APPS_QUERY_KEY, user()?.uid] as const
+  const query = useQuery(() => ({
+    queryKey: queryKey(),
     queryFn: listNativeApps,
     enabled: !!user()?.uid && enabled(),
-    placeholderData: { apps: [] },
+    placeholderData: EMPTY_NATIVE_APPS,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
   }))
+  return withCachedQueryData<
+    Awaited<ReturnType<typeof listNativeApps>>,
+    typeof query
+  >(query, queryKey, {
+    placeholderData: () => EMPTY_NATIVE_APPS,
+  })
 }
 
 export function useRefreshNativeApps() {
@@ -52,6 +67,9 @@ export function useRefreshNativeApps() {
 export function useConnectNativeApp() {
   const t = useT()
   const { user } = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const refresh = useRefreshNativeApps()
   const [busyApp, setBusyApp] = createSignal("")
   const [checkApp, setCheckApp] = createSignal("")
@@ -162,6 +180,10 @@ export function useConnectNativeApp() {
           )
       } else if (receipt.status === "failed" || receipt.status === "expired") {
         forget()
+        if (isDesktopExternalSignInPopup(candidate.popup)) {
+          closePopup(candidate.popup)
+          if (popup === candidate.popup) popup = null
+        }
         toast.error(
           receipt.status === "expired"
             ? t(
@@ -323,14 +345,33 @@ export function useConnectNativeApp() {
       return
     }
     if (popup && !popup.closed) {
-      focusPopup(popup)
-      toast.error(t(msg("Finish or close the open connection window first.")))
-      return
+      if (isDesktopExternalSignInPopup(popup)) {
+        closePopup(popup)
+        popup = null
+      } else {
+        focusPopup(popup)
+        toast.error(t(msg("Finish or close the open connection window first.")))
+        return
+      }
     }
     forget()
     clearTimeout(settle)
     settle = undefined
-    popup = openSignInPopup("popup,width=560,height=760")
+    let openedPopup: Window | null = null
+    openedPopup = openSignInPopup("popup,width=560,height=760", {
+      useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+      onOpenFailed: () => {
+        if (!openedPopup || popup !== openedPopup) return
+        if (attempt?.popup === openedPopup) {
+          forget()
+        }
+        popup = null
+        toast.error(
+          t(msg("Couldn't open your browser or sign-in window. Try again."))
+        )
+      },
+    })
+    popup = openedPopup
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect this app.")))
       return

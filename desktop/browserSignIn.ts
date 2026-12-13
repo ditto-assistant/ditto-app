@@ -269,6 +269,37 @@ export type DittoAuthSignInHandle = {
 }
 
 const PREVIEW_APP_HOST = /^(pr|be|br)-([1-9][0-9]*)-app\.heyditto\.ai$/
+const DEFAULT_HOSTED_APP_ORIGIN = "https://assistant.heyditto.ai"
+
+/**
+ * Resolves an HTTP(S) Ditto app origin that the system browser can open for
+ * the legacy social sign-in handoff (`/oauth/desktop-sign-in`). Packaged
+ * builds run the renderer on the local `ditto-desktop://app` scheme, which the
+ * external browser cannot open directly, so they map to the hosted web origin
+ * for their release channel.
+ */
+export function resolveDesktopHostedAppOrigin(
+  appOrigin: string,
+  releaseChannel?: string
+): string {
+  try {
+    const parsed = new URL(appOrigin)
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.origin
+    }
+  } catch {
+    // Fall through to release-channel hosted origin.
+  }
+
+  switch (releaseChannel?.trim().toLowerCase()) {
+    case "staging":
+      return "https://staging-app.heyditto.ai"
+    case "dev":
+      return "https://ditto-app-dev.web.app"
+    default:
+      return DEFAULT_HOSTED_APP_ORIGIN
+  }
+}
 
 /**
  * Resolves the canonical auth.heyditto.ai origin for a desktop app origin so
@@ -277,7 +308,8 @@ const PREVIEW_APP_HOST = /^(pr|be|br)-([1-9][0-9]*)-app\.heyditto\.ai$/
  */
 export function resolveDesktopAuthOrigin(
   appOrigin: string,
-  envOverride?: string
+  envOverride?: string,
+  releaseChannel?: string
 ): string {
   if (envOverride) {
     try {
@@ -296,7 +328,10 @@ export function resolveDesktopAuthOrigin(
     }
   }
   const parsed = new URL(appOrigin)
-  if (parsed.hostname === "staging-app.heyditto.ai") {
+  if (
+    parsed.hostname === "staging-app.heyditto.ai" ||
+    releaseChannel?.trim().toLowerCase() === "staging"
+  ) {
     return "https://staging-auth.heyditto.ai"
   }
   const preview = PREVIEW_APP_HOST.exec(parsed.hostname)

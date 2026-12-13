@@ -170,6 +170,25 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
+  it("does not persist OAuth account choices or grant handles", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    try {
+      client.setQueryData(["oauth-consent-context", "client", "uid"], {
+        connectorChoices: [{ label: "Owner" }],
+      })
+      client.setQueryData(["oauthGrants", "uid"], {
+        grants: [{ connectorAccounts: [{ id: "private" }] }],
+      })
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries
+      ).toEqual([])
+    } finally {
+      client.clear()
+    }
+  })
+
   // The persister re-serializes the whole cache after every cache event, so a
   // multi-megabyte recipe run or tool catalog made every polling tick a long
   // main-thread task. Those roots stay in memory but never reach IndexedDB.
@@ -181,9 +200,14 @@ describe("persistOptions", () => {
       client.setQueryData(["recipe-run", "run-1", "uid"], { big: "run" })
       client.setQueryData(["recipe-runs", "recipe-1", "uid"], { big: "runs" })
       client.setQueryData(["automation-tools", "uid"], { big: "tools" })
+      client.setQueryData(["composio-apps", "uid", "", "", "", false], {
+        pages: [{ apps: [], total: 1679, categories: [] }],
+        pageParams: [""],
+      })
       client.setQueryData(["openRouterModels"], { big: "models" })
       client.setQueryData(["modelsV5"], { big: "v5-models" })
       client.setQueryData(["agent-artifacts", "uid"], { big: "artifacts" })
+      client.setQueryData(["page-link-preview", "uid"], { source: "private" })
       client.setQueryData(["memory-search", "uid"], { big: "search" })
       client.setQueryData(["memory-graph", "uid"], { big: "graph" })
       client.setQueryData(["memory-facts", "uid"], { big: "facts" })

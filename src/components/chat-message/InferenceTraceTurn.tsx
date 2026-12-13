@@ -78,7 +78,7 @@ export default function InferenceTraceTurn(props: {
   const [selectedTrace, setSelectedTrace] = createSignal("")
   const session = useInferenceTraces(() => props.context.sessionId, inspect)
   const requests = createMemo(() =>
-    session.isPending
+    session.isPending || (session.isError && !session.isRefetchError)
       ? []
       : [...(session.data?.traces || [])].sort(
           (a, b) =>

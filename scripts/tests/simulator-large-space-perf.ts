@@ -1083,7 +1083,7 @@ async function oneRun(
             throw new Error("Cold composer did not accept text")
           await box.fill("")
           await page
-            .getByRole("button", { name: /^Apps, code and tools/ })
+            .getByRole("button", { name: /^Tools/ })
             .first()
             .click()
           await page.getByRole("menu").waitFor({ state: "visible" })
@@ -1196,12 +1196,14 @@ async function oneRun(
     )
     phases.push(
       await phase(page, cdp, "pane", run, async () => {
-        await page
-          .getByRole("button", { name: /^Apps, code and tools/ })
-          .first()
-          .click({ timeout: 10_000 })
+        await page.locator('.studio-mode-tab[data-mode="code"]:visible').click()
+        const toggle = page.locator(
+          ".code-routers-section .studio-section-toggle:visible"
+        )
+        if ((await toggle.getAttribute("aria-expanded")) === "false")
+          await toggle.click()
         const row = page
-          .locator(".launcher__label:visible")
+          .locator(".code-router-toggle:visible")
           .filter({ hasText: SPEC.endpoints[busiest].slug })
           .first()
         const clicked = await row
@@ -1217,7 +1219,6 @@ async function oneRun(
               .allTextContents()
               .catch(() => [])
         await page.waitForTimeout(800)
-        await closeLauncher(page)
         return clicked
           ? { note: "row clicked" }
           : {
@@ -1333,7 +1334,7 @@ async function oneRun(
               throw new Error("Composer did not accept input after switching")
             await box.fill("")
             await page
-              .getByRole("button", { name: /^Apps, code and tools/ })
+              .getByRole("button", { name: /^Tools/ })
               .first()
               .click()
             await closeLauncher(page)

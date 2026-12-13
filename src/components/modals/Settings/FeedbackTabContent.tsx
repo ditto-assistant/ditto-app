@@ -1,6 +1,14 @@
 import { queryData } from "@/lib/queryData"
 import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { useSearchParams } from "@solidjs/router"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
   type FeedbackReport,
@@ -73,6 +81,20 @@ const FeedbackTabContent: Component = () => {
   const reports = useFeedbackReports()
   const summary = useFeedbackSummary()
   const selected = useFeedbackReport(selectedId)
+
+  // A feedback status notification links here as ?report=<id> (DITTO-3786).
+  // Open that report, then consume the parameter so Back or a reload does not
+  // reopen it after the person closed it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedReport = () => {
+    const value = searchParams.report
+    return typeof value === "string" ? value.trim() : ""
+  }
+  createEffect(requestedReport, (requested) => {
+    if (!requested) return
+    setSelectedId(requested)
+    setSearchParams({ report: undefined }, { replace: true, scroll: false })
+  })
 
   // The list, summary and detail poll while visible. A failed background
   // refetch keeps the last settled data on screen (queryData returns it on

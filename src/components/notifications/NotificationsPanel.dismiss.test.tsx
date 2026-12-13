@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   resetNotificationsForTest,
+  setNotificationScope,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { NotificationList } from "./NotificationsPanel"
@@ -99,6 +100,24 @@ describe("V2 notification dismiss action", () => {
 
     expect(onDismiss).toHaveBeenCalledOnce()
     expect(onDismiss).toHaveBeenCalledWith(entry)
+  })
+
+  it("drops a queued dismiss when the account changed", () => {
+    const onDismiss = vi.fn()
+    setNotificationScope("one")
+    upsertNotification({
+      id: "srv:alert",
+      serverId: "alert",
+      kind: "system",
+      title: "Report ready",
+      body: "",
+      timestamp: Date.now(),
+    })
+    render(() => <NotificationList onDismiss={onDismiss} />)
+    const button = screen.getByRole("button", { name: "Dismiss: Report ready" })
+    setNotificationScope("two")
+    fireEvent.click(button)
+    expect(onDismiss).not.toHaveBeenCalled()
   })
 
   it("keeps a deferred app update in history without a destructive dismiss action", async () => {

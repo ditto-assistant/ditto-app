@@ -16,7 +16,7 @@ replace(
 )
 replace(
   "desktop/update.ts",
-  'options.appOrigin !== "https://assistant.heyditto.ai"',
+  "options.appOrigin !== BUNDLED_APP_ORIGIN",
   `options.appOrigin !== "http://127.0.0.1:${port}"`
 )
 replace(

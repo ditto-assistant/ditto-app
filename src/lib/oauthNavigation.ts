@@ -65,13 +65,133 @@ export function severOpener(popup: Window | null | undefined): void {
   }
 }
 
+export interface OpenSignInPopupOptions {
+  /**
+   * On Ditto Desktop (Electron), open the authorization URL in the user's
+   * default system browser instead of an embedded BrowserWindow so passkeys
+   * and existing browser sessions work. Falls back to the embedded popup if
+   * the system browser cannot open the URL.
+   */
+  useDesktopSystemBrowser?: boolean
+  onFallbackToPopup?: () => void
+  /**
+   * Called when both the system browser launch and the embedded popup fallback
+   * fail to open, so callers can stop polling and show an actionable error.
+   */
+  onOpenFailed?: () => void
+}
+
+const desktopExternalSignInPopups = new WeakSet<Window>()
+
+export function isDesktopExternalSignInPopup(
+  popup: Window | null | undefined
+): boolean {
+  return Boolean(popup && desktopExternalSignInPopups.has(popup))
+}
+
+export const DESKTOP_EXTERNAL_SIGN_IN_LIFETIME_MS = 15 * 60_000
+
+function createDesktopExternalSignInPopup(
+  features: string,
+  options?: Pick<OpenSignInPopupOptions, "onFallbackToPopup" | "onOpenFailed">
+): Window {
+  let closed = false
+  let href = ""
+  let opened = false
+  let fallbackPopup: Window | null = null
+  let lifetimeTimer: ReturnType<typeof setTimeout> | undefined
+
+  const clearLifetimeTimer = () => {
+    if (lifetimeTimer !== undefined) {
+      clearTimeout(lifetimeTimer)
+      lifetimeTimer = undefined
+    }
+  }
+
+  // Runs only inside Electron (`window.dittoDesktop.platform === "electron"`),
+  // where `setWindowOpenHandler` handles popup creation without browser
+  // user-gesture expiry, avoiding a blank popup flash on every successful
+  // `openExternal` call while still reporting `onOpenFailed` if blocked.
+  const openFallback = (url: string) => {
+    if (closed) return
+    clearLifetimeTimer()
+    const popup = window.open(url, "_blank", features)
+    severOpener(popup)
+    if (popup) {
+      fallbackPopup = popup
+      options?.onFallbackToPopup?.()
+    } else {
+      closed = true
+      options?.onOpenFailed?.()
+    }
+  }
+
+  const location = {
+    get href() {
+      return href
+    },
+    set href(url: string) {
+      href = url
+      if (closed || opened || !url) return
+      opened = true
+      lifetimeTimer = setTimeout(() => {
+        lifetimeTimer = undefined
+        closed = true
+      }, DESKTOP_EXTERNAL_SIGN_IN_LIFETIME_MS)
+      const openExternal = window.dittoDesktop?.openExternal
+      if (!openExternal) {
+        openFallback(url)
+        return
+      }
+      void openExternal(url)
+        .then((result) => {
+          if (!result?.ok) openFallback(url)
+        })
+        .catch(() => {
+          openFallback(url)
+        })
+    },
+  }
+
+  const handle = {
+    location,
+    opener: null,
+    get closed() {
+      return fallbackPopup ? fallbackPopup.closed : closed
+    },
+    focus() {
+      fallbackPopup?.focus?.()
+    },
+    close() {
+      closed = true
+      clearLifetimeTimer()
+      fallbackPopup?.close?.()
+      fallbackPopup = null
+    },
+  } as unknown as Window
+  desktopExternalSignInPopups.add(handle)
+  return handle
+}
+
 /**
  * Opens a blank sign-in window inside the user's click (popup blockers allow
- * nothing later), with its opener already cut.
+ * nothing later), with its opener already cut. When `useDesktopSystemBrowser`
+ * is enabled on Ditto Desktop, returns a system-browser handle that opens the
+ * URL in the OS default browser and falls back to the embedded popup if
+ * launching the browser fails.
  */
 export function openSignInPopup(
-  features = "width=600,height=720"
+  features = "width=600,height=720",
+  options?: OpenSignInPopupOptions
 ): Window | null {
+  if (
+    options?.useDesktopSystemBrowser &&
+    typeof window !== "undefined" &&
+    window.dittoDesktop?.platform === "electron" &&
+    typeof window.dittoDesktop.openExternal === "function"
+  ) {
+    return createDesktopExternalSignInPopup(features, options)
+  }
   const popup = window.open("about:blank", "_blank", features)
   severOpener(popup)
   return popup

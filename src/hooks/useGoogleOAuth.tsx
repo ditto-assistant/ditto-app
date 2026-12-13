@@ -3,15 +3,20 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { toast } from "@/lib/toast"
 import { exchangeGoogleCode, getGoogleAuthURL } from "@/api/apps"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import {
   clearGoogleNativeOAuthPendingFlow,
   getGoogleRedirectUri,
+  GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
   GOOGLE_OAUTH_CALLBACK_MESSAGE_TYPE,
   GOOGLE_WORKSPACE_CONNECT_SCOPES,
+  parseGoogleOAuthCallbackURL,
 } from "@/lib/googleOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 import { signInWithNativeGoogleWorkspace } from "@/lib/nativeGoogleWorkspaceAuth"
 
 /**
@@ -23,6 +28,9 @@ export function useGoogleOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const [isConnecting, setIsConnecting] = createSignal(false)
 
   const invalidateGoogleQueries = (uid: string) => {
@@ -143,7 +151,84 @@ export function useGoogleOAuth() {
     }, 500)
   }
 
-  const connect = async () => {
+  const connectDesktop = async (
+    uid: string,
+    { forcePopup = false }: { forcePopup?: boolean } = {}
+  ) => {
+    const oauthBridge = window.dittoDesktop?.oauth
+    if (!oauthBridge?.authorize) {
+      throw new Error("Desktop OAuth bridge is unavailable.")
+    }
+    const redirectUri = GOOGLE_NATIVE_HTTPS_CALLBACK_URL
+    const authURL = await getGoogleAuthURL(uid, redirectUri)
+    const expectedState = googleOAuthStateFromURL(authURL)
+    const useSystemBrowser = !forcePopup && desktopSystemBrowserOAuth()
+
+    const result = await oauthBridge.authorize({
+      authorizationUrl: authURL,
+      redirectUri,
+      ...(useSystemBrowser
+        ? { mode: "system-browser" as const, fallbackToPopup: true }
+        : {}),
+    })
+    if (!result.ok) {
+      if (result.code === "state_mismatch") {
+        toast.error(t(msg("Google sign-in failed: invalid OAuth state")))
+      } else if (result.code === "invalid") {
+        toast.error(t(msg("Failed to start Google sign-in")))
+      } else if (result.code !== "cancelled") {
+        if (useSystemBrowser) {
+          toast.error(
+            t(
+              msg(
+                "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+              )
+            ),
+            {
+              action: {
+                label: t(msg("Use in-app window")),
+                onClick: () => void runConnect({ forcePopup: true }),
+              },
+            }
+          )
+        } else {
+          toast.error(t(msg("Failed to start Google sign-in")))
+        }
+      }
+      return
+    }
+
+    const callback = parseGoogleOAuthCallbackURL(result.callbackUrl)
+    if (!callback) {
+      toast.error(t(msg("Google sign-in failed: invalid callback")))
+      return
+    }
+    if (callback.error) {
+      toast.error(
+        t(msg("Google sign-in failed: {{error}}"), { error: callback.error })
+      )
+      return
+    }
+    if (!expectedState || callback.state !== expectedState) {
+      toast.error(t(msg("Google sign-in failed: invalid OAuth state")))
+      return
+    }
+    if (!callback.code) {
+      toast.error(t(msg("Google sign-in failed: missing authorization code")))
+      return
+    }
+
+    await exchangeGoogleCode(
+      uid,
+      callback.code,
+      redirectUri,
+      callback.state ?? undefined
+    )
+    invalidateGoogleQueries(uid)
+    toast.success(t(msg("Google account connected!")))
+  }
+
+  const runConnect = async (options?: { forcePopup?: boolean }) => {
     if (isConnecting()) return
 
     const uid = user()?.uid
@@ -156,6 +241,9 @@ export function useGoogleOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
+        setIsConnecting(false)
+      } else if (isBundledDesktopOrigin()) {
+        await connectDesktop(uid, options)
         setIsConnecting(false)
       } else {
         await connectWeb(uid)
@@ -170,6 +258,8 @@ export function useGoogleOAuth() {
       setIsConnecting(false)
     }
   }
+
+  const connect = () => runConnect()
 
   return { connect, isConnecting }
 }

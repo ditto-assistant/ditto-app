@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest"
 import {
   buildDittoAuthSignInURL,
   resolveDesktopAuthOrigin,
+  resolveDesktopHostedAppOrigin,
   startDittoAuthSignIn,
 } from "./browserSignIn"
 
 describe("resolveDesktopAuthOrigin", () => {
-  it("maps production, staging, preview, and loopback origins to auth.heyditto.ai", () => {
+  it("maps bundled, production, staging, preview, and loopback origins to auth.heyditto.ai", () => {
+    expect(resolveDesktopAuthOrigin("ditto-desktop://app")).toBe(
+      "https://auth.heyditto.ai"
+    )
+    expect(
+      resolveDesktopAuthOrigin("ditto-desktop://app", undefined, "staging")
+    ).toBe("https://staging-auth.heyditto.ai")
     expect(resolveDesktopAuthOrigin("https://assistant.heyditto.ai")).toBe(
       "https://auth.heyditto.ai"
     )
@@ -24,11 +31,25 @@ describe("resolveDesktopAuthOrigin", () => {
     ).toBe("http://127.0.0.1:4173")
     // Rejects untrusted override origins.
     expect(
-      resolveDesktopAuthOrigin(
-        "https://app.heyditto.ai",
-        "https://evil.example"
-      )
+      resolveDesktopAuthOrigin("ditto-desktop://app", "https://evil.example")
     ).toBe("https://auth.heyditto.ai")
+  })
+})
+
+describe("resolveDesktopHostedAppOrigin", () => {
+  it("maps custom-scheme bundled origins to hosted web origins for external browser sign-in", () => {
+    expect(resolveDesktopHostedAppOrigin("ditto-desktop://app")).toBe(
+      "https://assistant.heyditto.ai"
+    )
+    expect(
+      resolveDesktopHostedAppOrigin("ditto-desktop://app", "staging")
+    ).toBe("https://staging-app.heyditto.ai")
+    expect(resolveDesktopHostedAppOrigin("ditto-desktop://app", "dev")).toBe(
+      "https://ditto-app-dev.web.app"
+    )
+    expect(resolveDesktopHostedAppOrigin("http://localhost:3000")).toBe(
+      "http://localhost:3000"
+    )
   })
 })
 

@@ -292,6 +292,74 @@ async function phoneRun(browser: Browser, dark: boolean) {
   results[`${tag}.sheet`] = geometry
   await page.screenshot({ path: `${OUT}/phone-${tag}-sheet.png` })
 
+  // More actions inside the sheet must open above the sheet and respond on the
+  // first tap (FB-132), with a visible pressed/expanded state on the row.
+  const moreButton = sheet(page).locator('button[aria-label="More actions"]')
+  if ((await moreButton.count()) > 0) {
+    const restBg = await moreButton.evaluate(
+      (el) => getComputedStyle(el).backgroundColor
+    )
+    await moreButton.tap()
+    await page.waitForTimeout(250)
+    const moreState = await page.evaluate(() => {
+      const sheetEl = document.querySelector<HTMLElement>(
+        '[data-testid="message-action-sheet"]'
+      )
+      const trigger = sheetEl?.querySelector<HTMLElement>(
+        'button[aria-label="More actions"]'
+      )
+      const menu = document.querySelector<HTMLElement>(
+        '[data-slot="dropdown-menu-content"]'
+      )
+      const rect = menu?.getBoundingClientRect()
+      const hit = rect
+        ? document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + Math.min(24, rect.height / 2)
+          )
+        : null
+      return {
+        expanded: trigger?.getAttribute("aria-expanded"),
+        activeBg: trigger ? getComputedStyle(trigger).backgroundColor : null,
+        menuOpen: !!menu,
+        samePortalRoot:
+          !!menu &&
+          !!sheetEl &&
+          menu.closest("#v2-top-drawer-root") ===
+            sheetEl.closest("#v2-top-drawer-root"),
+        hitInMenu: !!(menu && hit && menu.contains(hit)),
+      }
+    })
+    assert.equal(
+      moreState.expanded,
+      "true",
+      "More actions sets aria-expanded=true on first tap"
+    )
+    assert.equal(
+      moreState.menuOpen,
+      true,
+      "More actions opens its menu on first tap"
+    )
+    assert.equal(
+      moreState.samePortalRoot,
+      true,
+      "More actions menu portals into #v2-top-drawer-root above the sheet"
+    )
+    assert.equal(
+      moreState.hitInMenu,
+      true,
+      "More actions menu paints above the sheet and receives taps"
+    )
+    assert.notEqual(
+      moreState.activeBg,
+      restBg,
+      "More actions row shows a visible expanded/pressed background"
+    )
+    results[`${tag}.moreActions`] = { restBg, ...moreState }
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(200)
+  }
+
   // Select text: the reply in a selectable view.
   await page.getByTestId("message-action-sheet-select").tap()
   const body = page.getByTestId("message-action-sheet-select-body")

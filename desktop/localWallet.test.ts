@@ -225,8 +225,11 @@ describe("LocalWallet", () => {
     )
     expect(cipher.encryptString).toHaveBeenCalledTimes(1)
 
-    expect(statSync(walletDir()).mode & 0o777).toBe(0o700)
-    expect(statSync(wallet.file).mode & 0o777).toBe(0o600)
+    // POSIX mode bits are not implemented on Windows.
+    if (process.platform !== "win32") {
+      expect(statSync(walletDir()).mode & 0o777).toBe(0o700)
+      expect(statSync(wallet.file).mode & 0o777).toBe(0o600)
+    }
     const stored = JSON.parse(readFileSync(wallet.file, "utf8"))
     const seedHex = Buffer.from(stored.sealed, "base64")
       .map((b) => b ^ 0x5a)

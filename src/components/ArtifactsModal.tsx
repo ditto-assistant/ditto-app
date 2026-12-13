@@ -83,7 +83,7 @@ import {
   listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type {
   HippiusStorageBucket,
   HippiusStorageObject,
@@ -3143,7 +3143,7 @@ const HippiusBucketArtifactViewer: Component<{
         agentId: artifact.agentId,
         artifactId: artifact.id,
       })
-      toast.success(t(msg("Public link turned off")))
+      toast.success(t(msg("Share link turned off")))
     } catch (error) {
       console.error("Failed to unpublish Hippius artifact:", error)
       toast.error(getErrorMessage(error))
@@ -7781,7 +7781,7 @@ ${instruction}`
       })
       if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
-      toast.success(t(msg("Public link turned off")))
+      toast.success(t(msg("Share link turned off")))
       track("artifacts", {
         action: "unpublish",
         type: artifact.artifactType,
@@ -8797,10 +8797,7 @@ ${instruction}`
                                       unpublishArtifact(artifact)
                                     }
                                     onCopyLink={(url) =>
-                                      void handleCopy(
-                                        url,
-                                        t(msg("Public link"))
-                                      )
+                                      void handleCopy(url, t(msg("Share link")))
                                     }
                                   />
                                 </Show>
@@ -8931,7 +8928,7 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                               onClick={() =>
-                                void handleCopy(url(), t(msg("Public link")))
+                                void handleCopy(url(), t(msg("Share link")))
                               }
                               aria-label={t(msg("Copy link"))}
                             >
@@ -9342,7 +9339,7 @@ ${instruction}`
                                     unpublishArtifact(artifact)
                                   }
                                   onCopyLink={(url) =>
-                                    void handleCopy(url, t(msg("Public link")))
+                                    void handleCopy(url, t(msg("Share link")))
                                   }
                                 />
                                 <Show when={selectedPublicUrl()}>
@@ -9354,7 +9351,7 @@ ${instruction}`
                                       onClick={() =>
                                         void handleCopy(
                                           url(),
-                                          t(msg("Public link"))
+                                          t(msg("Share link"))
                                         )
                                       }
                                     >
@@ -9775,6 +9772,7 @@ ${instruction}`
                         artifact,
                         selectedArtifact()
                       )}
+                      agentId={artifact.agentId || selectedArtifactAgentId()}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
@@ -12277,15 +12275,43 @@ export const ArtifactBody: Component<{
   nativeBottomReachability?: boolean
   docxCommandContainer?: HTMLElement
   onDocxSelectionChange?: (text: string) => void
+  agentId?: string
 }> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const linkRefreshEnabled = useFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const activeKgID = useActiveGraphKgID()
   const canDownloadAudio = () => props.canDownloadAudio === true
+  const resolvedAgentId = () =>
+    props.artifact.agentId || props.agentId || "main"
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
-  const downloadFile = () => fileDownload.download(props.artifact)
+  const downloadFile = () =>
+    fileDownload.download(
+      props.artifact.agentId
+        ? props.artifact
+        : { ...props.artifact, agentId: resolvedAgentId() }
+    )
   const downloading = () => fileDownload.downloading(props.artifact.id)
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled()) return undefined
+    const kg = activeKgID()
+    if (kg === undefined) return undefined
+    const agentId = resolvedAgentId()
+    const artifactId = props.artifact.id
+    return async (signal: AbortSignal): Promise<Blob> => {
+      if (activeKgID() !== kg) {
+        throw new DOMException("The file workspace changed", "AbortError")
+      }
+      const response = await fetchAgentArtifactContent(agentId, artifactId, {
+        kg,
+        signal,
+      })
+      return response.blob()
+    }
+  })
   const displayKind = createMemo(() => {
     const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
@@ -12713,10 +12739,30 @@ export const ArtifactBody: Component<{
           onSave={props.onSave}
         />
       </Match>
-      <Match when={displayKind() === "pdf" && openURL()}>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          (!!openURL() || (linkRefreshEnabled() && !!loadPdfFallback()))
+        }
+      >
         <div class="flex h-full min-h-0 flex-col bg-background">
           <div class="min-h-0 flex-1 overflow-hidden bg-background">
-            <PdfPreview url={openURL()} filename={filename()} />
+            <Show
+              when={`${resolvedAgentId()}:${props.artifact.id}:${activeKgID() ?? ""}`}
+              keyed
+            >
+              {(previewKey) => (
+                <PdfPreview
+                  sourceKey={previewKey}
+                  url={openURL()}
+                  filename={filename()}
+                  loadFallback={loadPdfFallback()}
+                  onDownload={() => void downloadFile()}
+                  downloading={downloading()}
+                  preferDownloadRecovery={linkRefreshEnabled()}
+                />
+              )}
+            </Show>
           </div>
         </div>
       </Match>

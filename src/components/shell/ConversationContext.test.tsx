@@ -102,14 +102,48 @@ describe("compact conversation details", () => {
     ]
     render(() => <ConversationContext />)
     expect(
-      screen.getByRole("heading", { name: "Files & links 2" })
+      screen.getByRole("button", { name: "Files 1", pressed: true })
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: /Plan/ }))
     expect(mocks.openFile).toHaveBeenCalledWith("doc-1", "agent-1")
+    expect(screen.queryByRole("link")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Links 1" }))
     expect(screen.getByRole("link", { name: /Reference/ })).toHaveAttribute(
       "href",
       "https://example.com/ref"
     )
+  })
+  it("groups aliases by service without matching lookalike hosts and bounds long lists", async () => {
+    mocks.messages = [
+      message({
+        input: [
+          {
+            type: "text",
+            content: [
+              "app.t3.codes",
+              "t3.chat",
+              "x.com",
+              "mobile.twitter.com",
+              "t.co",
+              "notx.com",
+              "x.com.example.org",
+            ]
+              .map((host) => "https://" + host + "/post")
+              .join(" "),
+          },
+        ],
+      }),
+    ]
+    render(() => <ConversationContext />)
+    expect(screen.getAllByRole("link")).toHaveLength(4)
+    await fireEvent.click(screen.getByRole("button", { name: "Show more" }))
+    expect(screen.getAllByRole("link")).toHaveLength(7)
+    await fireEvent.click(screen.getByRole("button", { name: "X 3" }))
+    expect(screen.getAllByRole("link")).toHaveLength(3)
+    await fireEvent.click(screen.getByRole("button", { name: "T3 2" }))
+    expect(screen.getAllByRole("link")).toHaveLength(2)
+    await fireEvent.click(screen.getByRole("button", { name: "Recent" }))
+    expect(screen.getAllByRole("link")).toHaveLength(4)
   })
   it("shows an actionable retry instead of claiming a failed load is empty", async () => {
     mocks.error = true

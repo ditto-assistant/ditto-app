@@ -32,8 +32,7 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
       if (!alias || alias === "main") return null
       if (
         accessible.isPending ||
-        accessible.isLoading ||
-        accessible.status !== "success"
+        (accessible.status !== "success" && !accessible.isRefetchError)
       )
         return null
       const list = queryData(accessible)?.knowledgeGraphs ?? []
@@ -47,8 +46,7 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     if (!entry) return ""
     if (
       companies.isPending ||
-      companies.isLoading ||
-      companies.status !== "success"
+      (companies.status !== "success" && !companies.isRefetchError)
     )
       return ""
     return findOwningCompanyId(entry, queryData(companies)?.companies ?? [])
@@ -106,8 +104,7 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     const map = new Map<string, CompanyMember>()
     if (
       !members.isPending &&
-      !members.isLoading &&
-      members.status === "success"
+      (members.status === "success" || members.isRefetchError)
     ) {
       for (const m of queryData(members)?.members ?? []) {
         if (m.userUid) map.set(m.userUid, deep(m))

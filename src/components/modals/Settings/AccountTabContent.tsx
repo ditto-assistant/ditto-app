@@ -217,6 +217,8 @@ interface AccountEditFormProps {
   authDisplayName: string | null
   onCancel: () => void
   onSuccess: () => void
+  /** Called once the form has focused its first field on mount. */
+  onAutoFocused?: () => void
 }
 
 const AccountEditForm: Component<AccountEditFormProps> = (props) => {
@@ -226,8 +228,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const lastNameId = createUniqueId()
   let firstNameInput: HTMLInputElement | undefined
   onSettled(() => {
-    if (props.autoFocus !== false)
-      firstNameInput?.focus({ preventScroll: true })
+    if (props.autoFocus === false) return
+    firstNameInput?.focus({ preventScroll: true })
+    props.onAutoFocused?.()
   })
   const [pending, setPending] = createSignal(false)
   // Why the backend refused the last handle, shown under the field.
@@ -264,6 +267,39 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     return handle || currentHandle() ? validateDittoHandle(handle, t) : ""
   })
   const handleMessage = () => handleError() || handleValidation()
+  // What a save would write, judged against the saved profile with the same
+  // rules saveProfile applies. An auth display name that prefills an empty
+  // backend name counts, because saving persists it.
+  const pendingChanges = createMemo(() => {
+    const saved = baseline()
+    return {
+      name:
+        profileForm.firstName.trim() !== (saved.firstName ?? "").trim() ||
+        profileForm.lastName.trim() !== (saved.lastName ?? "").trim(),
+      handle: profileForm.handle.trim() !== currentHandle(),
+      details:
+        profileForm.profileDescription !== saved.profileDescription ||
+        !profileLinksEqual(profileForm.profileLinks, saved.profileLinks),
+    }
+  })
+  const canSave = () => {
+    const changes = pendingChanges()
+    return changes.name || changes.handle || changes.details
+  }
+  // Whether the fields differ from what a reset would put back: the saved
+  // profile as the form first showed it.
+  const canReset = createMemo(() => {
+    const saved = baseline()
+    return (
+      profileForm.firstName.trim() !==
+        displayFirstName(saved, props.authDisplayName).trim() ||
+      profileForm.lastName.trim() !==
+        displayLastName(saved, props.authDisplayName).trim() ||
+      profileForm.handle.trim() !== currentHandle() ||
+      profileForm.profileDescription !== saved.profileDescription ||
+      !profileLinksEqual(profileForm.profileLinks, saved.profileLinks)
+    )
+  })
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
@@ -315,13 +351,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
 
-    const nameChanged =
-      firstName !== (baseline().firstName ?? "").trim() ||
-      lastName !== (baseline().lastName ?? "").trim()
-    const handleChanged = handle !== currentHandle()
-    const profileDetailsChanged =
-      profileDescription !== baseline().profileDescription ||
-      !profileLinksEqual(profileLinks, baseline().profileLinks)
+    const {
+      name: nameChanged,
+      handle: handleChanged,
+      details: profileDetailsChanged,
+    } = pendingChanges()
 
     setPending(true)
     try {
@@ -639,7 +673,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       </div>
 
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={pending()}>
+        <Button type="submit" size="sm" disabled={pending() || !canSave()}>
           <Show
             when={pending()}
             fallback={
@@ -657,7 +691,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           type="button"
           variant="outline"
           size="sm"
-          disabled={pending()}
+          disabled={pending() || (!!props.embedded && !canReset())}
           onClick={props.onCancel}
         >
           <X class="h-4 w-4" />
@@ -795,6 +829,10 @@ export const AccountProfileEditor: Component<{
   const authAvatar = useUserAvatar()
   const [editingProfile, setEditingProfile] =
     createSignal<EditingProfile | null>(null)
+  // Reset remounts the form and disables the button that had focus, which
+  // would drop keyboard and screen-reader users onto the page body. The
+  // remounted form takes focus on its first field instead (DITTO-3864).
+  const [focusAfterReset, setFocusAfterReset] = createSignal(false)
   const currentProfile = createMemo(() => {
     const profile = queryData(userQuery)
     return profile === undefined ? undefined : deep(profile)
@@ -872,15 +910,18 @@ export const AccountProfileEditor: Component<{
                   <AccountEditForm
                     user={editing.user}
                     embedded={props.embedded}
-                    autoFocus={!props.embedded}
+                    autoFocus={!props.embedded || focusAfterReset()}
+                    onAutoFocused={() => setFocusAfterReset(false)}
                     avatar={avatar}
                     currentAvatarURL={() =>
                       userAvatarSrc(currentProfile()?.avatarURL)
                     }
                     authDisplayName={editing.authDisplayName}
                     onCancel={() => {
-                      if (props.embedded) setEditingProfile(null)
-                      else props.onClose?.()
+                      if (props.embedded) {
+                        setFocusAfterReset(true)
+                        setEditingProfile(null)
+                      } else props.onClose?.()
                     }}
                     onSuccess={() => {
                       if (!props.embedded) props.onClose?.()

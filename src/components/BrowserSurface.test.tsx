@@ -87,9 +87,21 @@ vi.mock("@/api/browserSessions", async (importOriginal) => ({
   },
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
-  browserViewURL: (path: string) => path,
+  browserViewURL: (path: string, options?: { mobile?: boolean }) =>
+    options?.mobile ? `${path}${path.includes("?") ? "&" : "?"}mobile=1` : path,
   suspendBrowserSession: vi.fn().mockResolvedValue(undefined),
   transferBrowserClipboard: vi.fn(),
+  getBrowserSnapshot: vi.fn().mockResolvedValue({
+    url: "https://example.com",
+    title: "Example",
+    text: "Example content",
+    textOffset: 0,
+    textTotalChars: 15,
+    textTruncated: false,
+    elements: [],
+    tabs: [],
+  }),
+  executeBrowserAction: vi.fn().mockResolvedValue({ status: "succeeded" }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => browserOpenState.current,
@@ -120,8 +132,10 @@ vi.mock("@/components/ui/button", () => ({
 const localComputersFlagState = vi.hoisted(() => ({ enabled: false }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () =>
-    localComputersFlagSig() || localComputersFlagState.enabled,
+  useFeature: (flag?: string) => () =>
+    flag === "local_computers"
+      ? localComputersFlagSig() || localComputersFlagState.enabled
+      : false,
 }))
 vi.mock("@/components/computers/LocalComputerLiveView", () => ({
   LocalComputerLiveView: (props: {
@@ -421,6 +435,8 @@ describe("BrowserSurface connection failures", () => {
     fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
     flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
+    expect(iframe.parentElement?.style.display).toBe("none")
+    expect(screen.queryByText(/Live view interrupted/)).toBeNull()
     expect(iframe.parentElement).toHaveStyle({ display: "none" })
     fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
     flush()
@@ -1299,6 +1315,7 @@ describe("BrowserSurface computer desktop mode", () => {
       await vi.advanceTimersByTimeAsync(6_500)
       expect(listBrowserTabs).not.toHaveBeenCalled()
 
+      cleanup() // Closing the window unmounts the surface before the save resolves.
       resolveSuspend()
       await Promise.resolve()
       await Promise.resolve()
@@ -1696,6 +1713,18 @@ describe("BrowserSurface live view auto-recovery", () => {
     expect(liveViewReconnectDelay(20, () => 1)).toBe(36_000)
   })
 
+  it("labels a recycled blank tab without replaying the old page", async () => {
+    vi.useFakeTimers()
+    vi.mocked(listBrowserTabs).mockResolvedValueOnce([
+      { id: "blank", title: "", url: "about:blank", active: true },
+    ])
+    await startDesktop()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await settle()
+    expect(screen.getByText("Blank tab")).toBeInTheDocument()
+    expect(activateBrowserTab).not.toHaveBeenCalled()
+  })
+
   it("reconnects a dropped desktop stream by itself, then backs off", async () => {
     vi.useFakeTimers()
     await startDesktop()
@@ -1850,6 +1879,25 @@ describe("BrowserSurface live view auto-recovery", () => {
     expect(createBrowserSession).toHaveBeenCalledTimes(2)
   })
 
+  it("pauses after six failed retries and still allows a manual attempt", async () => {
+    vi.useFakeTimers()
+    requestedSessionState.current = { ...desktop("t0"), viewUrl: "" }
+    vi.mocked(createBrowserSession).mockRejectedValue(
+      new TypeError("Failed to fetch")
+    )
+    render(() => <BrowserSurface />)
+    await settle()
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(37_000)
+      await settle()
+    }
+    expect(createBrowserSession).toHaveBeenCalledTimes(7)
+    expect(screen.getByText(/Automatic retries paused/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }))
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(8)
+  })
+
   it("keeps retrying a failed desktop request instead of stopping at an error", async () => {
     vi.useFakeTimers()
     requestedSessionState.current = { ...desktop("t0"), viewUrl: "" }
@@ -1928,7 +1976,9 @@ describe("BrowserSurface stays clear of the composer", () => {
 
   it("measures the visible composer lowest on the page", () => {
     setViewport(1024, 768)
-    addComposer({ top: 300, height: 80 })
+    addComposer({ top: 60, height: 100 })
+    expect(measureComposerTop()).toBeUndefined()
+    addComposer({ top: 300, height: 467 })
     addComposer({ top: 668, height: 88 })
     addComposer({ top: 500, height: 0 }) // hidden behind another surface
     expect(measureComposerTop()).toBe(668)

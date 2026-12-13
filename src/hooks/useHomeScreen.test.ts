@@ -557,6 +557,11 @@ describe("useHomeScreen browser auto-open with nobody watching", () => {
     flush()
     expect(browserMinimized()).toBe(true)
 
+    window.dispatchEvent(new Event("pointerdown"))
+    autoOpenBrowser()
+    flush()
+    expect(browserMinimized()).toBe(false)
+
     // After the user hands control back, it stays closed until they send.
     closeBrowser()
     flush()

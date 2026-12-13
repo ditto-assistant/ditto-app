@@ -13,6 +13,7 @@ import {
   onSettled,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { queryData } from "@/lib/queryData"
@@ -26,7 +27,9 @@ import {
   Eye,
   FileText,
   FolderOpen,
+  Globe,
   Loader2,
+  MessagesSquare,
   Pencil,
   WandSparkles,
   X,
@@ -36,11 +39,19 @@ import type {
   AgentArtifactAttachment,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
 import type { ShareVisibility } from "@/api/artifactShares"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import {
+  FLAG_ARTIFACT_LINK_REFRESH,
+  FLAG_DOCX_ARTIFACTS,
+  FLAG_UNIFIED_SITE_PUBLISHING,
+} from "@/api/features"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
@@ -69,6 +80,12 @@ import {
   type DocumentAssistantSubmission,
   documentInstructionAllowsFormatting,
 } from "@/lib/documentAssistant"
+import {
+  cancelFilePreviewFocusReturn,
+  captureFilePreviewReturnFocusOrigin,
+  consumeFilePreviewReturnFocusOrigin,
+  scheduleFilePreviewFocusReturn,
+} from "@/components/files/filePreviewFocusReturn"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -99,7 +116,11 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
-import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import { useUser } from "@/hooks/useUser"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
@@ -115,6 +136,8 @@ import {
   writeFileDraft,
 } from "@/lib/fileDrafts"
 import { useFeature } from "@/hooks/useFeatures"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { RecoverableArtifactImagePreview } from "@/components/files/RecoverableArtifactImagePreview"
 import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
@@ -144,8 +167,10 @@ import {
 } from "@/components/files/filePreviewChrome"
 import type { JSX } from "@solidjs/web"
 
+const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+const AppDomainsDialog = lazy(() => import("@/components/AppDomainsDialog"))
 export const DOCUMENT_AUTOSAVE_DELAY_MS = 800
 const artifactImageURLCacheKey = (
   kgID: string,
@@ -200,15 +225,17 @@ export default function FilePreview(props: {
   }
   const t = useT()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
-  const documentReturnFocus =
-    document.activeElement instanceof HTMLElement &&
-    document.activeElement !== document.body
-      ? document.activeElement
-      : null
+  const previewReturnOrigin = untrack(() => props.focusDocument)
+    ? (consumeFilePreviewReturnFocusOrigin() ??
+      captureFilePreviewReturnFocusOrigin())
+    : captureFilePreviewReturnFocusOrigin()
+  const documentReturnFocus = previewReturnOrigin?.element ?? null
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
+  const [domainsOpen, setDomainsOpen] = createSignal(false)
+  const [discussionKey, setDiscussionKey] = createSignal<string | null>(null)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
   const [assistantPrompt, setAssistantPrompt] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
@@ -272,6 +299,9 @@ export default function FilePreview(props: {
   const { sessions } = useThreads()
   const activeGraph = useActiveGraphState()
   const activeKgID = useActiveGraphKgID()
+  createEffect(activeKgID, () => {
+    setConfirmingDelete(false)
+  })
   const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
     boolean | null
   >(null)
@@ -291,6 +321,9 @@ export default function FilePreview(props: {
   const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const appCustomDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const unifiedSitePublishingEnabled = useFeature(FLAG_UNIFIED_SITE_PUBLISHING)
+  const linkRefreshEnabled = useFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const allAgentIds = () => sessions().map((session) => session.id)
 
   const readQuery = useAgentArtifactRead(
@@ -323,6 +356,28 @@ export default function FilePreview(props: {
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
   )
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled()) return undefined
+    const file = artifact()
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (!file || kg === undefined || !uid) return undefined
+    const agentId = file.agentId || "main"
+    const artifactId = file.id
+
+    return async (signal: AbortSignal): Promise<Blob> => {
+      if (authUser()?.uid !== uid || activeKgID() !== kg) {
+        throw new DOMException("The file workspace changed", "AbortError")
+      }
+      const response = await fetchAgentArtifactContent(agentId, artifactId, {
+        kg,
+        signal,
+      })
+      return response.blob()
+    }
+  })
   const shareURL = createMemo(() => queryData(shareQuery)?.publicUrl || "")
 
   const displayKind = createMemo(() => {
@@ -340,6 +395,46 @@ export default function FilePreview(props: {
     }
     return detected
   })
+  const canManageArtifactDomains = createMemo(() => {
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return false
+    if (!writableActiveGraphTarget(activeGraph())) return false
+    if (!appCustomDomainsEnabled() || !unifiedSitePublishingEnabled()) {
+      return false
+    }
+    const kind = displayKind()
+    return kind === "html" || kind === "markdown"
+  })
+  // Derive the domains dialog target from live scope state so switching graphs
+  // or losing write access immediately closes the dialog instead of keeping a
+  // stale captured target.
+  const activeDomainsTarget = createMemo<AppDomainTarget | null>(() => {
+    if (!domainsOpen() || !canManageArtifactDomains()) return null
+    const file = artifact()
+    const uid = authUser()?.uid
+    const kg = activeKgID()
+    if (!file || !uid || kg === undefined) return null
+    // The v2 domains routes enforce path user_id == caller uid and resolve
+    // shared-graph storage ownership from kg server-side (matching
+    // FilesDirectory.appProjectTarget).
+    return {
+      kind: "artifact",
+      userId: uid,
+      artifactId: file.id,
+      agentId: file.agentId,
+      kgID: kg,
+    }
+  })
+  createEffect(
+    () => [authUser()?.uid, activeKgID(), props.target.artifactId],
+    () => {
+      if (!untrack(domainsOpen)) return
+      setDomainsOpen(false)
+      restoreDialogFocus()
+    }
+  )
   const isPlainText = createMemo(() => {
     const current = artifact()
     if (!current) return false
@@ -362,6 +457,34 @@ export default function FilePreview(props: {
       metadata.originPairID.trim()
       ? metadata.originPairID
       : null
+  })
+  const discussionScope = createMemo(() => {
+    const graph = activeGraph()
+    const file = detail()?.artifact
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      !file ||
+      !graph.ready ||
+      !graph.kgID ||
+      graph.kgID !== activeKgID() ||
+      file.kgId !== graph.kgID ||
+      (graph.mode !== "company" && graph.mode !== "shared") ||
+      file.id !== props.target.artifactId ||
+      file.metadata?.origin === "space-file-discussion" ||
+      !["markdown", "html", "csv"].includes(file.artifactType)
+    )
+      return null
+    return JSON.stringify([uid, graph.kgID, file.agentId, file.id])
+  })
+  const openDiscussion = () => {
+    setActionsOpen(false)
+    setShareOpen(false)
+    setDomainsOpen(false)
+    setDiscussionKey(discussionScope())
+  }
+  createEffect(discussionScope, (key) => {
+    if (key !== untrack(discussionKey)) setDiscussionKey(null)
   })
   const canCopyContent = createMemo(() => canShowSource() && !!draft())
   const editable = () => !!artifact()?.editable
@@ -810,6 +933,14 @@ export default function FilePreview(props: {
       })
     }
   }
+  createEffect(
+    () => domainsOpen() && !canManageArtifactDomains(),
+    (shouldClose) => {
+      if (!shouldClose) return
+      setDomainsOpen(false)
+      restoreDialogFocus()
+    }
+  )
 
   createEffect(fullscreen, (isFullscreen) => {
     props.onFullscreenChange?.(isFullscreen)
@@ -1299,12 +1430,71 @@ export default function FilePreview(props: {
     </button>
   )
 
+  let lastFocusDocument = Boolean(untrack(() => props.focusDocument))
+  let lastTargetIdentity = untrack(() => ({
+    agentId: props.target.agentId,
+    artifactId: props.target.artifactId,
+  }))
+  let lastResolvedIdentity: { agentId?: string; artifactId?: string } | null =
+    untrack(() =>
+      props.target.artifact
+        ? {
+            agentId: props.target.artifact.agentId,
+            artifactId: props.target.artifact.id,
+          }
+        : null
+    )
+  let lastProjectKey: string | null = untrack(() =>
+    props.target.project
+      ? `project:${props.target.project.agentId}:${props.target.project.projectDir}`
+      : null
+  )
+  createEffect(
+    () =>
+      [
+        Boolean(props.focusDocument),
+        props.target.agentId,
+        props.target.artifactId,
+        props.target.project?.agentId ?? null,
+        props.target.project?.projectDir ?? null,
+        artifact()?.agentId ?? null,
+        artifact()?.id ?? null,
+      ] as const,
+    ([
+      focusDoc,
+      targetAgentId,
+      targetArtifactId,
+      projectAgentId,
+      projectDir,
+      resolvedAgentId,
+      resolvedArtifactId,
+    ]) => {
+      lastFocusDocument = focusDoc
+      lastTargetIdentity = {
+        agentId: targetAgentId,
+        artifactId: targetArtifactId,
+      }
+      lastResolvedIdentity =
+        resolvedArtifactId || resolvedAgentId
+          ? {
+              agentId: resolvedAgentId ?? undefined,
+              artifactId: resolvedArtifactId ?? undefined,
+            }
+          : null
+      lastProjectKey =
+        projectAgentId && projectDir
+          ? `project:${projectAgentId}:${projectDir}`
+          : null
+    }
+  )
+
   createEffect(fullscreen, (contain) => {
     if (!contain || !rootRef) return
     return containFocusedDocument(
       rootRef,
       documentReturnFocus,
-      rootRef.closest<HTMLElement>(".files-surface")
+      rootRef.closest<HTMLElement>(".files-surface"),
+      { restoreFocusOnClose: !props.focusDocument }
     )
   })
 
@@ -1319,6 +1509,9 @@ export default function FilePreview(props: {
   })
 
   onSettled(() => {
+    if (lastFocusDocument) {
+      cancelFilePreviewFocusReturn()
+    }
     let mountFocusFrame = 0
     const ensureInitialFocus = () => {
       if (disposed || !rootRef?.isConnected) return
@@ -1347,6 +1540,11 @@ export default function FilePreview(props: {
         ensureInitialFocus()
       })
     }
+    const previewNode = rootRef
+    const returnScope =
+      previewNode?.closest<HTMLElement>(".files-surface") ??
+      previewReturnOrigin?.scope ??
+      null
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
         return
@@ -1354,6 +1552,7 @@ export default function FilePreview(props: {
       if (
         shareOpen() ||
         assistantOpen() ||
+        discussionKey() !== null ||
         confirmingDelete() ||
         details() !== null ||
         leaveOpen() ||
@@ -1385,8 +1584,9 @@ export default function FilePreview(props: {
         )
       )
         return
-      if (displayKind() === "markdown" && props.focusDocument) {
+      if (props.focusDocument) {
         event.preventDefault()
+        event.stopPropagation()
         runAfterSurfaceLeave(props.onBack)
         return
       }
@@ -1399,6 +1599,18 @@ export default function FilePreview(props: {
     return () => {
       if (mountFocusFrame) cancelAnimationFrame(mountFocusFrame)
       window.removeEventListener("keydown", onKeyDown)
+      if (!lastFocusDocument) return
+      scheduleFilePreviewFocusReturn({
+        source: "preview",
+        origin: previewReturnOrigin,
+        scope: returnScope,
+        closingRoot: previewNode ?? rootRef ?? null,
+        layoutKeys: [lastProjectKey],
+        identities: [
+          ...(lastResolvedIdentity ? [lastResolvedIdentity] : []),
+          lastTargetIdentity,
+        ],
+      })
     }
   })
 
@@ -2004,10 +2216,34 @@ export default function FilePreview(props: {
     if (!scope) return
     const key = draftOwnershipKey()
     if (!key) return
-    await deleteArtifact.mutate({
-      agentId: file.agentId,
-      artifactId: file.id,
-    })
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (
+      kg === undefined ||
+      (file.kgId ?? "") !== kg ||
+      (kg && (!uid || !activeGraph().canWrite || !file.revision))
+    ) {
+      toast.error(
+        t(
+          msg(
+            "Check your Space access and reopen this file before deleting it."
+          )
+        )
+      )
+      return
+    }
+    try {
+      await deleteArtifact.mutate({
+        agentId: file.agentId,
+        artifactId: file.id,
+        ...(kg && uid
+          ? { kg, retention: { uid, revision: file.revision } }
+          : {}),
+      })
+    } catch {
+      // The mutation reports failure and rolls back. Keep the draft intact.
+      return
+    }
     clearFileDraft(scope)
     if (!stillOwnsDraft(key)) return
 
@@ -2283,6 +2519,40 @@ export default function FilePreview(props: {
                 <T>Share</T>
               </span>
             </button>
+            <Show when={discussionScope()}>
+              <button
+                type="button"
+                class="preview-ribbon-action preview-secondary"
+                aria-haspopup="dialog"
+                onClick={openDiscussion}
+              >
+                <MessagesSquare size={16} aria-hidden="true" />
+                <span>
+                  <T>Discuss</T>
+                </span>
+              </button>
+            </Show>
+            <Show when={canManageArtifactDomains()}>
+              <button
+                type="button"
+                class="preview-ribbon-action preview-secondary"
+                data-testid="artifact-domains-button"
+                aria-haspopup="dialog"
+                aria-expanded={
+                  activeDomainsTarget() !== null ? "true" : "false"
+                }
+                onClick={() => {
+                  setActionsOpen(false)
+                  setShareOpen(false)
+                  setDomainsOpen(true)
+                }}
+              >
+                <Globe class="h-3.5 w-3.5" />
+                <span>
+                  <T>Domains</T>
+                </span>
+              </button>
+            </Show>
             <Show when={displayKind() !== "markdown"}>
               <button
                 type="button"
@@ -2435,6 +2705,13 @@ export default function FilePreview(props: {
           }}
         >
           <div class="preview-drawer-group" role="none">
+            <Show when={discussionScope()}>
+              <DrawerAction
+                icon={<MessagesSquare size={16} aria-hidden="true" />}
+                label={t(msg("Discuss and ask Ditto"))}
+                onSelect={openDiscussion}
+              />
+            </Show>
             <Show
               when={
                 displayKind() === "markdown" &&
@@ -2552,7 +2829,13 @@ export default function FilePreview(props: {
               )}
             </Show>
           </div>
-          <Show when={editable()}>
+          <Show
+            when={
+              editable() &&
+              activeKgID() !== undefined &&
+              (artifact()?.kgId ?? "") === activeKgID()
+            }
+          >
             <div class="preview-drawer-group" role="none">
               <DrawerAction
                 icon="trash"
@@ -2810,6 +3093,10 @@ export default function FilePreview(props: {
                 onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
+                linkRefreshEnabled={linkRefreshEnabled()}
+                loadPdfFallback={loadPdfFallback()}
+                downloading={fileDownload.downloading(file().id)}
+                onDownload={() => void download()}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2824,6 +3111,19 @@ export default function FilePreview(props: {
         </Switch>
       </div>
 
+      <Show when={discussionKey() && discussionKey() === discussionScope()}>
+        <Loading>
+          <FileDiscussion
+            file={detail()!.artifact}
+            spaceName={activeGraph().label}
+            canWrite={!!writableActiveGraphTarget(activeGraph())}
+            onClose={() => {
+              setDiscussionKey(null)
+              restoreDialogFocus()
+            }}
+          />
+        </Loading>
+      </Show>
       <Show when={assistantOpen()}>
         <DocumentAssistantSheet
           title={title()}
@@ -2882,6 +3182,22 @@ export default function FilePreview(props: {
         )}
       </Show>
 
+      <Show when={activeDomainsTarget()}>
+        {(target) => (
+          <Loading>
+            <AppDomainsDialog
+              open={activeDomainsTarget() !== null}
+              target={target()}
+              projectName={title()}
+              onClose={() => {
+                setDomainsOpen(false)
+                restoreDialogFocus()
+              }}
+            />
+          </Loading>
+        )}
+      </Show>
+
       <ArtifactDetailsDialog
         data={details()}
         onClose={() => {
@@ -2890,7 +3206,7 @@ export default function FilePreview(props: {
         }}
       />
 
-      <Show when={confirmingDelete()}>
+      <Show when={confirmingDelete() && activeKgID() !== undefined}>
         <Dialog
           open={confirmingDelete()}
           onOpenChange={(open) => {
@@ -2902,9 +3218,28 @@ export default function FilePreview(props: {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete this file?</DialogTitle>
+              <DialogTitle>
+                {activeKgID()
+                  ? t(msg("Move to Space Trash?"))
+                  : "Delete this file?"}
+              </DialogTitle>
               <DialogDescription>
-                “{title()}” is removed from your files. This cannot be undone.
+                <Show
+                  when={activeKgID()}
+                  fallback={
+                    <>
+                      “{title()}” is removed from your files. This cannot be
+                      undone.
+                    </>
+                  }
+                >
+                  {t(
+                    msg(
+                      "Editors can restore “{{name}}” for 30 days. Space admins can permanently delete it sooner."
+                    ),
+                    { name: title() }
+                  )}
+                </Show>
               </DialogDescription>
             </DialogHeader>
             <DialogFooter class="flex-row gap-2 sm:flex-row">
@@ -2923,7 +3258,11 @@ export default function FilePreview(props: {
                 disabled={deleteArtifact.isPending}
                 onClick={() => void remove()}
               >
-                {deleteArtifact.isPending ? "Deleting…" : "Delete"}
+                {deleteArtifact.isPending
+                  ? "Deleting…"
+                  : activeKgID()
+                    ? t(msg("Move to Trash"))
+                    : "Delete"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -2968,10 +3307,19 @@ function ArtifactPreview(props: {
   onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
+  linkRefreshEnabled?: boolean
+  loadPdfFallback?: (signal: AbortSignal) => Promise<Blob>
+  downloading?: boolean
+  onDownload?: () => void
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
+  const androidRenderingStability = useAndroidRenderingStability()
   const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const pdfOpenURL = () =>
+    artifactOpenURL(props.artifact, props.attachment, {
+      preferSigned: props.linkRefreshEnabled,
+    })
   const storedHtml = () =>
     props.displayKind === "html" && props.content.trim()
       ? extractHtmlDocument(props.content)
@@ -3098,17 +3446,32 @@ function ArtifactPreview(props: {
         </div>
       </Match>
       <Match when={props.displayKind === "image" && !!openURL()}>
-        {/* Click-to-zoom matches the legacy viewer: the image lightbox owns
-            zoom, pan and pinch, which no inline preview provides. */}
-        <div class="media-preview">
-          <button
-            type="button"
-            aria-label="Open image viewer"
-            onClick={() => props.onOpenImage(openURL())}
-          >
-            <img src={openURL()} alt={props.artifact.title || "File preview"} />
-          </button>
-        </div>
+        <Show
+          when={androidRenderingStability()}
+          fallback={
+            /* Click-to-zoom matches the legacy viewer: the image lightbox owns
+                zoom, pan and pinch, which no inline preview provides. */
+            <div class="media-preview">
+              <button
+                type="button"
+                aria-label="Open image viewer"
+                onClick={() => props.onOpenImage(openURL())}
+              >
+                <img
+                  src={openURL()}
+                  alt={props.artifact.title || "File preview"}
+                />
+              </button>
+            </div>
+          }
+        >
+          <RecoverableArtifactImagePreview
+            artifact={props.artifact}
+            attachment={props.attachment}
+            kg={props.kg}
+            onOpenImage={props.onOpenImage}
+          />
+        </Show>
       </Match>
       <Match when={props.displayKind === "video" && !!openURL()}>
         <div class="media-preview">
@@ -3181,7 +3544,13 @@ function ArtifactPreview(props: {
           </Show>
         </div>
       </Match>
-      <Match when={props.displayKind === "pdf" && !!openURL()}>
+      <Match
+        when={
+          props.displayKind === "pdf" &&
+          (!!pdfOpenURL() ||
+            (props.linkRefreshEnabled && !!props.loadPdfFallback))
+        }
+      >
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
         <Loading
@@ -3191,11 +3560,23 @@ function ArtifactPreview(props: {
             </div>
           }
         >
-          <PdfPreview
-            url={openURL()}
-            filename={props.artifact.title || props.artifact.path}
-            class="pdf-preview"
-          />
+          <Show
+            when={`${props.artifact.agentId || "main"}:${props.artifact.id}:${props.kg ?? ""}`}
+            keyed
+          >
+            {(previewKey) => (
+              <PdfPreview
+                sourceKey={previewKey}
+                url={pdfOpenURL()}
+                filename={props.artifact.title || props.artifact.path}
+                loadFallback={props.loadPdfFallback}
+                downloading={props.downloading}
+                onDownload={props.onDownload}
+                preferDownloadRecovery={props.linkRefreshEnabled}
+                class="pdf-preview"
+              />
+            )}
+          </Show>
         </Loading>
       </Match>
       <Match when={props.plainText}>
@@ -3260,10 +3641,18 @@ function FileShare(props: {
   const publish = usePublishAgentArtifactShare()
   const unpublish = useUnpublishAgentArtifactShare()
   const share = createMemo(() => queryData(shareQuery))
-  const currentVisibility = createMemo<"private" | ShareVisibility>(() => {
+  const currentVisibility = createMemo<
+    "private" | "unlisted" | ShareVisibility
+  >(() => {
     if (!share()?.published) return "private"
     const vis = share()?.visibility
-    if (vis === "friends" || vis === "shared" || vis === "public") return vis
+    if (
+      vis === "friends" ||
+      vis === "shared" ||
+      vis === "public" ||
+      vis === "unlisted"
+    )
+      return vis
     return "public"
   })
   const currentHandle = createMemo(() => {
@@ -3283,7 +3672,7 @@ function FileShare(props: {
   })
   const shareOptions = createMemo(() => {
     const options: Array<{
-      id: "private" | ShareVisibility
+      id: "private" | "unlisted" | ShareVisibility
       label: string
       detail: string
     }> = [
@@ -3305,10 +3694,20 @@ function FileShare(props: {
         detail: t(msg("Your Ditto friends")),
       })
     }
+    if (currentVisibility() === "unlisted") {
+      options.push({
+        id: "unlisted",
+        label: t(msg("Unlisted")),
+        detail: t(msg("Anyone with the link can view the approved copy")),
+      })
+    }
     options.push({
       id: "public",
       label: t(msg("Public")),
-      detail: t(msg("Anyone with the link")),
+      detail:
+        currentVisibility() === "unlisted"
+          ? t(msg("List this file on your public profile"))
+          : t(msg("Anyone with the link")),
     })
     return options
   })
@@ -3533,6 +3932,11 @@ function FileShare(props: {
                 <p class="share-popover-label">
                   <T>General access</T>
                 </p>
+                <Show when={currentVisibility() === "unlisted"}>
+                  <p class="mb-2 px-2 text-sm">
+                    <T>Choose Private to turn off the link.</T>
+                  </p>
+                </Show>
                 <Show when={shareQuery.isError}>
                   <div class="share-popover-error" role="alert">
                     <span>
@@ -3566,8 +3970,15 @@ function FileShare(props: {
                             "is-active": isActive(),
                             "is-pending": isPending(),
                           }}
-                          disabled={shareQuery.isPending || busy()}
-                          onClick={() => void setVisibility(option.id)}
+                          disabled={
+                            option.id === "unlisted" ||
+                            shareQuery.isPending ||
+                            busy()
+                          }
+                          onClick={() => {
+                            if (option.id !== "unlisted")
+                              void setVisibility(option.id)
+                          }}
                         >
                           <span class="person-copy">
                             <strong>{option.label}</strong>

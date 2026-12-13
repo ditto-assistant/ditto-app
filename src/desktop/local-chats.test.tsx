@@ -101,6 +101,7 @@ const {
 vi.hoisted(() => {
   ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
     platform: "electron",
+    openExternal: vi.fn().mockResolvedValue({ ok: true }),
     channels: {
       channelStatus,
       channelConversations,
@@ -184,9 +185,13 @@ import {
   DISCORD_BOT_ACCOUNT_FILTER,
   discordAccountFilter,
   initializeLocalChannels,
+  localHeaderSession,
   localSelection,
+  localSessions,
   markLocalConversationRead,
+  openLocalConversation,
   refreshChannel,
+  setChannels,
   setDiscordAccountFilter,
   setLocalSelection,
   touchLocalConversationActivity,
@@ -1298,7 +1303,92 @@ describe("Local Discord organized directory UI", () => {
     })
   })
 
-  it("renders local Google Messages setup with Google sign-in emoji pairing and QR fallback", async () => {
+  it("offers separate web access after pairing fails and only opens it on request", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const open = window.dittoDesktop!.openExternal
+    vi.mocked(open).mockClear()
+    const web = { name: "Open Google Messages for web" }
+    expect(surface.queryByRole("button", web)).toBeNull()
+    channelLogin.mockRejectedValueOnce(
+      new Error(
+        "Google requires an extra security check before it can show your phone."
+      )
+    )
+    await fireEvent.click(
+      await surface.findByRole("button", { name: "Sign in with Google" })
+    )
+    expect(await surface.findByText(/extra security check/)).toBeTruthy()
+    expect(surface.queryByRole("button", web)).toBeNull()
+    expect(surface.queryByText(/Pair Ditto with a QR code/)).toBeNull()
+    expect(surface.queryByText(/tap the matching emoji/)).toBeNull()
+    expect(
+      surface.getByRole("button", { name: "Sign in with Google" })
+    ).toBeTruthy()
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Other ways to connect" })
+    )
+    const button = await surface.findByRole("button", web)
+    expect(surface.getByText(/won’t connect Ditto/)).toBeTruthy()
+    expect(open).not.toHaveBeenCalled()
+    await fireEvent.click(button)
+    expect(open).toHaveBeenCalledWith("https://messages.google.com/web/")
+    expect(channelLogin).toHaveBeenCalledTimes(1)
+  })
+
+  it("pairs directly by QR on request without a Google login", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const action = { name: "Pair Ditto with a QR code" }
+    expect(surface.queryByRole("button", action)).toBeNull()
+    await fireEvent.click(
+      await surface.findByRole("button", { name: "Other ways to connect" })
+    )
+    expect(channelLogin).not.toHaveBeenCalled()
+    const qrButton = await surface.findByRole("button", action)
+    const pending = {
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "qr",
+      qrDataUrl: "data:image/png;base64,YQ==",
+      expiresInSeconds: 120,
+    }
+    channelLogin.mockResolvedValueOnce(pending)
+    channelStatus.mockResolvedValue(pending)
+    await fireEvent.click(qrButton)
+    expect(channelLogin).toHaveBeenLastCalledWith("googlemessages", {
+      method: "qr",
+    })
+    expect(
+      await surface.findByAltText("Scan with Google Messages on your phone")
+    ).toBeTruthy()
+    expect(surface.queryByText(/matching emoji/)).toBeNull()
+    expect(surface.queryByRole("button", action)).toBeNull()
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Cancel sign-in" })
+    )
+    await waitFor(() =>
+      expect(
+        surface.queryByAltText("Scan with Google Messages on your phone")
+      ).toBeNull()
+    )
+  })
+
+  it("offers Google account pairing and returns to it after cancellation", async () => {
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
@@ -1317,9 +1407,13 @@ describe("Local Discord organized directory UI", () => {
       expect(
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
-      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
       expect(
-        surface.getByText("On-demand only (default — stays on this device)")
+        surface.getByText(
+          /open Google Messages → account menu → Device pairing/
+        )
+      ).toBeTruthy()
+      expect(
+        surface.getByText("On-demand only (default; stays on this device)")
       ).toBeTruthy()
       expect(
         surface.getByText("Vault-encrypted cloud memory (opt-in)")
@@ -1361,7 +1455,7 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
 
-    // Cancel and switch to QR fallback.
+    // Cancel the current attempt without changing the device pairing.
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
@@ -1372,34 +1466,11 @@ describe("Local Discord organized directory UI", () => {
       surface.getByRole("button", { name: "Cancel sign-in" })
     )
     await waitFor(() => {
-      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
-    })
-
-    channelLogin.mockResolvedValueOnce({
-      connected: false,
-      configured: true,
-      loginPending: true,
-      pairingMethod: "qr",
-      qrDataUrl: "data:image/png;base64,GMFAKEQR",
-      expiresInSeconds: 180,
-    })
-    channelStatus.mockResolvedValue({
-      connected: false,
-      configured: true,
-      loginPending: true,
-      pairingMethod: "qr",
-      qrDataUrl: "data:image/png;base64,GMFAKEQR",
-      detail: "Scan the QR code in Google Messages.",
-    })
-    await fireEvent.click(surface.getByTestId("local-gm-qr-fallback-btn"))
-
-    await waitFor(() => {
-      expect(channelLogin).toHaveBeenCalledWith("googlemessages", {
-        method: "qr",
-      })
+      expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
+      expect(surface.queryByText("Pair Ditto with a QR code")).toBeNull()
       expect(
-        surface.getByAltText("Scan with Google Messages on your phone")
-      ).toBeTruthy()
+        surface.getByRole("button", { name: "Sign in with Google" })
+      ).toBeEnabled()
     })
   })
 
@@ -3052,5 +3123,153 @@ describe("Google Messages unified sidebar list", () => {
     } finally {
       window.dittoDesktop = prevDesktop
     }
+  })
+
+  it("shows reconnect state only for an invalidated Google Messages session while keeping Discord connected", async () => {
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: false,
+          configured: true,
+          loginPending: false,
+          reconnectRequired: true,
+          reconnectReason: "decryption_failed",
+          detail:
+            "Your saved Google Messages session could not be unlocked after this update. Reconnect Google Messages to continue syncing. Other connected chat apps are unaffected.",
+        },
+        rows: [],
+      },
+      discord: {
+        status: {
+          connected: true,
+          configured: true,
+          user: { id: "d-1", displayName: "Discord User", handle: "duser" },
+        },
+        rows: mockConversations,
+      },
+    })
+    setLocalSelection({ service: "googlemessages" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const view = render(() => (
+      <div>
+        <LocalChatRows provider="googlemessages" />
+        <LocalChatRows provider="discord" />
+        <LocalChatSurface surface={DummySurface} />
+      </div>
+    ))
+    flush()
+
+    // Google Messages sidebar & setup surface explicit reconnect state.
+    const gmDisconnected = view.getByTestId(
+      "googlemessages-sidebar-disconnected"
+    )
+    expect(gmDisconnected.getAttribute("data-reconnect-required")).toBe("true")
+    expect(gmDisconnected.textContent).toContain("Reconnect Google Messages")
+
+    const reconnectNotice = view.getByTestId("local-session-reconnect-notice")
+    expect(reconnectNotice.textContent).toContain("Reconnect Google Messages")
+    expect(reconnectNotice.textContent).toContain(
+      "Other connected chat apps are unaffected."
+    )
+    expect(
+      view.getByRole("button", { name: "Reconnect with Google" })
+    ).toBeTruthy()
+    expect(view.queryByText("Pair Ditto with a QR code")).toBeNull()
+
+    // Sibling Discord stays connected and unaffected.
+    const discordHeader = view.getByTestId("discord-sidebar-header")
+    expect(discordHeader.textContent).toContain("Discord User · Connected")
+    expect(discordHeader.textContent).not.toContain("Reconnect Discord")
+  })
+
+  it("merges large Discord directories in linear time and keeps row/session identities stable on read click", async () => {
+    const largeRows: LocalConversation[] = []
+    for (let i = 0; i < 60; i++) {
+      largeRows.push({
+        id: `dm-${i}`,
+        accountId: "self-1",
+        title: `Friend ${i}`,
+        kind: "direct",
+        lastMessageId: String(9_000_000_000_000 + 60 - i),
+        latestMessageAt: "2026-12-13T10:00:00.000Z",
+        hasUnread: i === 0,
+      })
+    }
+    for (let g = 0; g < 60; g++) {
+      for (let c = 0; c < 31; c++) {
+        largeRows.push({
+          id: `ch-${g}-${c}`,
+          accountId: "self-1",
+          title: `channel-${c}`,
+          kind: "channel",
+          guildId: `guild-${g}`,
+          guildName: `Server ${g}`,
+          guildPosition: g + 1,
+          position: c,
+          lastMessageId: String(8_000_000_000_000 + g * 100 + c),
+          latestMessageAt: "2026-12-13T09:00:00.000Z",
+          hasUnread: false,
+        })
+      }
+    }
+
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "self-1", displayName: "Me" },
+      accounts: [
+        {
+          accountId: "self-1",
+          connected: true,
+          user: { id: "self-1", displayName: "Me" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(async () =>
+      largeRows.map((row) => ({ ...row }))
+    )
+
+    await refreshChannel("discord")
+    // Mark one DM as newer locally, then refresh again to verify O(N) merge preserves live state.
+    touchLocalConversationActivity("discord", "dm-1", {
+      accountId: "self-1",
+      messageId: "9999999999999",
+      timestamp: "2026-12-13T11:00:00.000Z",
+      isSelf: false,
+      isViewing: false,
+      isMention: true,
+    })
+    await refreshChannel("discord")
+
+    const mergedRows = channels().discord?.rows ?? []
+    expect(mergedRows.length).toBe(largeRows.length)
+    const dm1 = mergedRows.find((r) => r.id === "dm-1")
+    expect(dm1?.lastMessageId).toBe("9999999999999")
+    expect(dm1?.hasUnread).toBe(true)
+    expect(dm1?.mentionCount).toBe(1)
+
+    // Opening an already-read conversation must not clone rows or rebuild Session objects.
+    flush()
+    const sessionsBefore = localSessions()
+    const readRow = mergedRows[10]!
+    openLocalConversation("discord", readRow)
+    flush()
+    expect(channels().discord?.rows).toBe(mergedRows)
+    expect(localSessions()).toBe(sessionsBefore)
+    expect(localHeaderSession()?.id).toContain(readRow.id)
+
+    // Opening an unread Discord conversation clears unread in a single update and reuses untouched Session objects.
+    const unreadRow = mergedRows[0]!
+    openLocalConversation("discord", unreadRow)
+    flush()
+    const afterUnreadRows = channels().discord?.rows ?? []
+    expect(afterUnreadRows[0]?.hasUnread).toBe(false)
+    expect(afterUnreadRows[0]?.mentionCount).toBe(0)
+    expect(localSelection()?.conversation?.hasUnread).toBe(false)
+    const sessionsAfter = localSessions()
+    expect(sessionsAfter[10]).toBe(sessionsBefore[10])
   })
 })

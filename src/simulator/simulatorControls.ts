@@ -65,6 +65,8 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
+import { recordSimulatorConnection } from "./routes/onboarding"
+import { setSimulatorAppConnectedReplies } from "./scenarios/firstSessionSetup"
 import {
   emitSimulatorChatFrame,
   publishConnectorProjectionUpdated,
@@ -84,6 +86,13 @@ import {
 } from "./scenarios/workflowFromChat"
 // Seeds the x-repost-demo connected chats when that scenario is open.
 import "./scenarios/xRepostDemo"
+// Seeds the oaxaca-trip conversation and its scripted voice line.
+import "./scenarios/oaxacaTrip"
+import {
+  type DictationScript,
+  setSimulatorDictationScript,
+  simulatorDictationScript,
+} from "./simulatorDictation"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -366,6 +375,17 @@ declare global {
        */
       connectGoogle: () => Promise<void>
       /**
+       * Record Composio apps as connected, as finished hosted sign-ins would,
+       * and refetch the apps catalog. The hosted flow cannot run here, so a
+       * multi-app run (Google Workspace) is completed this way in recordings.
+       */
+      connectComposioApps: (slugs: string[]) => Promise<void>
+      /**
+       * Turn Ditto's reply to a new connection (the first-session Gmail
+       * pass) off or back on for this tab.
+       */
+      setAppConnectedReplies: (enabled: boolean) => void
+      /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
        * then invalidates the conversation query to trigger a DOM update.
@@ -463,6 +483,14 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Script the composer's voice capture (see simulatorDictation.ts): the
+       * live transcript reveals `text` word by word, and with `audioURL` the
+       * microphone plays that recording. `null` restores the default.
+       */
+      setDictationScript: (script: DictationScript | null) => void
+      /** The current dictation script, or null. */
+      dictationScript: () => DictationScript | null
       /**
        * Create a chat whose history is exactly `items`, served as the
        * conversations endpoint's raw JSON (so the app's own schema parses
@@ -1543,6 +1571,12 @@ export function installSimulatorControls(
       connectSimulatorGoogle()
       await queryClient.invalidateQueries({ queryKey: ["google-status"] })
     },
+    connectComposioApps: async (slugs) => {
+      for (const slug of slugs) recordSimulatorConnection("composio", slug)
+      await queryClient.invalidateQueries({ queryKey: ["composio-apps"] })
+    },
+    setAppConnectedReplies: (enabled) =>
+      setSimulatorAppConnectedReplies(enabled),
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)
       if (!conversations) return
@@ -1633,6 +1667,8 @@ export function installSimulatorControls(
         ...(simulatorConversationsBySession.get(threadId) ?? []),
       ])
     },
+    setDictationScript: (script) => setSimulatorDictationScript(script),
+    dictationScript: () => simulatorDictationScript(),
     emitChatFrame: (frame) => {
       const emitted = emitSimulatorChatFrame(frame)
       if (!emitted) return false
@@ -1664,7 +1700,7 @@ export function installSimulatorControls(
       // change them, with nothing torn down.
       await queryClient.refetchQueries({ queryKey: ["features"] })
       // The simulated backend answers other endpoints from the flags too
-      // (chat_connectors drops the seeded chat-app threads from the sidebar),
+      // (discord off drops its seeded chat-app threads from the sidebar),
       // so refresh everything else as well; a recorder replays setFlags
       // after the app has already loaded.
       await queryClient.invalidateQueries({

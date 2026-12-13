@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url"
 // shipping xAI's binary is part of the DITTO-1273 distribution review, so an
 // ordinary build skips this and Grok falls back to an installed CLI.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
-const output = join(root, "desktop/runtime/native/bin/grok")
+const grokBinaryName = platform() === "win32" ? "grok.exe" : "grok"
+const output = join(root, "desktop/runtime/native/bin", grokBinaryName)
 const require = createRequire(join(root, "package.json"))
 let binary = process.env.DITTO_GROK_BINARY
 if (!binary) {
@@ -31,7 +32,7 @@ if (!binary) {
         }
       )
     )
-    binary = join(vendor, "bin", "grok")
+    binary = join(vendor, "bin", grokBinaryName)
   } catch {
     console.log(
       "Grok CLI package is not installed; skipping the bundled Grok binary."
@@ -44,5 +45,5 @@ const data = existsSync(binary)
   : brotliDecompressSync(readFileSync(`${binary}.br`))
 mkdirSync(dirname(output), { recursive: true })
 writeFileSync(output, data, { mode: 0o755 })
-chmodSync(output, 0o755)
+if (platform() !== "win32") chmodSync(output, 0o755)
 console.log("Official Grok Build CLI bundled.")

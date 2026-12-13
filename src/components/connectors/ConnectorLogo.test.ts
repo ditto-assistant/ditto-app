@@ -82,6 +82,7 @@ it.each([
   "gemini",
   "opencode",
   "antigravity",
+  "ditto",
 ])("keeps %s client marks opt-in", (logoKey) => {
   const legacy = render(() => ConnectorLogo({ logoKey }))
   expect(
@@ -111,6 +112,16 @@ it("uses the ChatGPT/OpenAI icon for codex and Claude's brand color for claude",
   expect(claude.container.querySelector("svg path")?.getAttribute("fill")).toBe(
     "#D97757"
   )
+})
+
+it("draws the Ditto CLI mark in currentColor so it reads on both themes", () => {
+  const { container } = render(() =>
+    ConnectorLogo({ logoKey: "ditto", mcpClient: true, decorative: true })
+  )
+  const svg = container.querySelector("span[aria-hidden='true'] svg")
+  expect(svg?.getAttribute("fill")).toBe("currentColor")
+  // No mask or id: several copies on one page cannot collide.
+  expect(container.querySelector("[id]")).toBeNull()
 })
 
 it.each(["", " ", "unknown-brand"])(

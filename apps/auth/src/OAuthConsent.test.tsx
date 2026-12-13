@@ -8,47 +8,7 @@ afterEach(cleanup)
 
 describe("retired partner consent on the auth surface", () => {
   it("shows the deployment MCP URL without an approval form or lifetime promise", async () => {
-    const page: AuthPageData = {
-      path: "/oauth/consent",
-      returnTo: "/oauth/consent",
-      csrfToken: "qa-csrf",
-      error: null,
-      microsoftEnabled: false,
-      appURL: "https://pr-4106-app.heyditto.ai",
-      apiURL: "https://pr-4106-api.heyditto.ai",
-      session: {
-        userID: "preview-pr4106-hero",
-        email: "pr4106-hero@preview-test.heyditto.ai",
-        emailVerified: true,
-        canAccess: true,
-        accounts: [],
-      },
-      oauth: {
-        params: {
-          client_id: "qa",
-          redirect_uri: "https://example.test/callback",
-          response_type: "code",
-          state: "qa",
-          code_challenge: "qa",
-          code_challenge_method: "S256",
-          scope: "partner:guide offline_access",
-          resource: "https://pr-4106-api.heyditto.ai/mcp/partners",
-          _api_base: "https://api.heyditto.ai",
-        },
-        profile: null,
-        context: {
-          isApp: false,
-          allowed: true,
-          member: false,
-          external: false,
-          trusted: false,
-        },
-        agents: [],
-        features: null,
-        contextFailed: false,
-        agentsFailed: false,
-      },
-    }
+    const page = authPage()
     render(() => <OAuthConsent page={page} />)
     expect(
       await screen.findByRole("heading", { name: "Ditto Partners has moved" })
@@ -62,4 +22,75 @@ describe("retired partner consent on the auth surface", () => {
     ).toBeNull()
     expect(document.querySelector("[data-auth-auto-continue]")).toBeNull()
   })
+})
+
+function authPage(): AuthPageData {
+  return {
+    path: "/oauth/consent",
+    returnTo: "/oauth/consent",
+    csrfToken: "qa-csrf",
+    error: null,
+    microsoftEnabled: false,
+    appURL: "https://pr-4106-app.heyditto.ai",
+    apiURL: "https://pr-4106-api.heyditto.ai",
+    session: {
+      userID: "preview-pr4106-hero",
+      email: "pr4106-hero@preview-test.heyditto.ai",
+      emailVerified: true,
+      canAccess: true,
+      accounts: [],
+    },
+    oauth: {
+      params: {
+        client_id: "qa",
+        redirect_uri: "https://example.test/callback",
+        response_type: "code",
+        state: "qa",
+        code_challenge: "qa",
+        code_challenge_method: "S256",
+        scope: "partner:guide offline_access",
+        resource: "https://pr-4106-api.heyditto.ai/mcp/partners",
+        _api_base: "https://api.heyditto.ai",
+      },
+      profile: null,
+      context: {
+        isApp: false,
+        allowed: true,
+        member: false,
+        external: false,
+        trusted: false,
+      },
+      agents: [],
+      features: null,
+      contextFailed: false,
+      agentsFailed: false,
+    },
+  }
+}
+
+it("does not auto-continue a trusted sign-in requesting reports", async () => {
+  const page = authPage()
+  const oauth = page.oauth!
+  oauth.params.scope = "openid profile email"
+  delete oauth.params.resource
+  oauth.params.required_connectors = "google_analytics"
+  oauth.params.optional_connectors = "google_search_console"
+  oauth.context = {
+    isApp: true,
+    allowed: true,
+    member: true,
+    external: false,
+    trusted: true,
+    connectorChoices: [
+      { provider: "google_analytics", choice: "one", label: "First" },
+      { provider: "google_analytics", choice: "two", label: "Second" },
+    ],
+  }
+  render(() => <OAuthConsent page={page} />)
+  expect(
+    await screen.findByRole("checkbox", { name: "First" })
+  ).not.toBeChecked()
+  expect(screen.getByRole("checkbox", { name: "Second" })).not.toBeChecked()
+  expect(screen.getByText(/your personal Ditto credits/)).toBeTruthy()
+  expect(document.querySelector("[data-auth-auto-continue]")).toBeNull()
 })

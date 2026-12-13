@@ -35,8 +35,15 @@ import {
   WQ_REVIEW_RECIPE_ID,
   wqReviewFromAnswers,
 } from "../scenarios/workflowQuestions"
+import {
+  DECISION_RECIPE_ID,
+  decisionRuns,
+  isWorkflowDecisionScenario,
+} from "../scenarios/workflowDecision"
 import { setSimulatorCardFields } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { getDittoScenarioSim } from "../scenarioSim"
+import type { SimulatorNotification } from "../scenarios/notifications"
 import { failure, route, type SimulatorRoute } from "./router"
 import { simulatorFlagOn } from "../simulatorFlags"
 
@@ -754,6 +761,21 @@ function seedDocsRun() {
 }
 
 /**
+ * workflow-decision: the decision workflow's two finished runs, one with no
+ * usable decision and one that decided nothing needed doing.
+ */
+function seedDecisionRuns() {
+  if (!isWorkflowDecisionScenario()) return
+  ensureSimulatorRecipeSeed(SIMULATOR_USER_ID)
+  if (!findSimulatorRecipe(DECISION_RECIPE_ID)) return
+  // Newest first, as runRecipe keeps the list (it unshifts each new run).
+  for (const run of decisionRuns().reverse()) {
+    if (runs.some((r) => r.id === run.id)) continue
+    runs.unshift(run)
+  }
+}
+
+/**
  * workflow-questions: this morning's scheduled run of "Plan my day, then
  * check with me", which has drafted the plan and is stopped on its question.
  */
@@ -1457,6 +1479,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   route("GET", `${USER}/recipes/:id/runs`, ({ params }) => {
     seedDocsRun()
     seedPlanRun()
+    seedDecisionRuns()
     return {
       runs: runs
         .filter((run) => run.recipeId === params.id)
@@ -1471,9 +1494,20 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   // output, and the run carries on from the next step.
   route("POST", `${USER}/recipe-runs/:runId/answer`, ({ params, body }) => {
     const run = runs.find((candidate) => candidate.id === params.runId)
-    const waiting = run?.stepRuns.find((s) => s.status === "awaiting_input")
+    // The runner parks at one ask at a time. As in AnswerRunStep, a
+    // legacy answer without an ID is safe only on the first question.
+    const waiting = run?.stepRuns.find(
+      (s) =>
+        s.kind === "ask" && s.status === "awaiting_input" && s.output == null
+    )
     if (!run || !waiting || run.status !== "awaiting_input")
       return failure(400, "This workflow run is not waiting for an answer.")
+    const stale =
+      body.stepRunId === undefined
+        ? run.stepRuns.some((s) => s.kind === "ask" && s.id !== waiting.id)
+        : body.stepRunId !== waiting.id
+    if (stale)
+      return failure(409, "This question is no longer waiting for an answer.")
     // Answers are given by question name; a list answers nothing.
     if (Array.isArray(body.answers))
       return failure(400, "Answers must be given by question name.")
@@ -1484,6 +1518,14 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
         body.answers && typeof body.answers === "object" ? body.answers : {},
       finishedAt: at,
     })
+    const sim = getDittoScenarioSim()
+    const state = sim?.sim.getRun(sim.runId)?.state
+    if (state) {
+      for (const row of state.list<SimulatorNotification>("notifications")) {
+        if (row.resourceId === run.id && row.stepRunId === waiting.id)
+          state.update("notifications", row.id, { actionable: false })
+      }
+    }
     run.status = "running"
     const cursor = cursors.get(run.id)
     if (cursor) {
@@ -1497,6 +1539,7 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   route("GET", `${USER}/recipe-runs/:runId`, ({ params }) => {
     seedDocsRun()
     seedPlanRun()
+    seedDecisionRuns()
     const run = runs.find((candidate) => candidate.id === params.runId)
     if (!run) return failure(404, "This run no longer exists.")
     advance(run)

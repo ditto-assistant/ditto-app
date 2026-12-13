@@ -1,5 +1,9 @@
 import { registerPlugin } from "@capacitor/core"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { InAppBrowser } from "@capacitor/inappbrowser"
+import { isNativeAndroidPlatform, isNativeIOSPlatform } from "@/lib/platform"
+
+export const GOOGLE_PLAY_SUBSCRIPTIONS_URL =
+  "https://play.google.com/store/account/subscriptions?package=ai.omniaura.ditto"
 
 export type NativeStoreEnvironment =
   | "production"
@@ -22,12 +26,42 @@ const DittoSubscriptionManagement =
     "DittoSubscriptionManagement"
   )
 
-export async function showNativeSubscriptionManagement(): Promise<void> {
-  if (!isNativeIOSPlatform()) {
-    throw new Error("In-app subscription management is only available on iOS.")
+function resolveGooglePlayManagementURL(managementURL?: string | null): string {
+  const candidate = managementURL?.trim()
+  if (candidate) {
+    try {
+      const parsed = new URL(candidate)
+      if (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "play.google.com"
+      ) {
+        return parsed.toString()
+      }
+    } catch {
+      // Fall back to the canonical Google Play Subscriptions URL.
+    }
+  }
+  return GOOGLE_PLAY_SUBSCRIPTIONS_URL
+}
+
+export async function showNativeSubscriptionManagement(options?: {
+  managementURL?: string | null
+}): Promise<void> {
+  if (isNativeIOSPlatform()) {
+    await DittoSubscriptionManagement.showManageSubscriptions()
+    return
   }
 
-  await DittoSubscriptionManagement.showManageSubscriptions()
+  if (isNativeAndroidPlatform()) {
+    await InAppBrowser.openInExternalBrowser({
+      url: resolveGooglePlayManagementURL(options?.managementURL),
+    })
+    return
+  }
+
+  throw new Error(
+    "In-app subscription management is only available on iOS and Android."
+  )
 }
 
 export async function getNativeStorefrontCountryCode(): Promise<string | null> {

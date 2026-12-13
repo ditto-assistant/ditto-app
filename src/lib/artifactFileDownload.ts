@@ -140,6 +140,20 @@ export async function downloadArtifactFile(
   return filename
 }
 
+export class RemoteFileHTTPError extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super(`Media request failed with ${status}`)
+    this.name = "RemoteFileHTTPError"
+    this.status = status
+  }
+}
+
+export const isExpiredStorageDownloadError = (error: unknown): boolean =>
+  error instanceof RemoteFileHTTPError &&
+  (error.status === 401 || error.status === 403 || error.status === 410)
+
 /**
  * Saves a media URL the page can read (a presigned storage URL with CORS, an
  * API-origin URL, a `data:` or `blob:` URL) as a file. Used by viewers that
@@ -154,7 +168,7 @@ export async function saveRemoteFile(
     ? await fetchWithDittoHeaders(url)
     : await fetch(url, { mode: "cors", credentials: "omit" })
   if (!response.ok) {
-    throw new Error(`Media request failed with ${response.status}`)
+    throw new RemoteFileHTTPError(response.status)
   }
   const save = deps.save ?? downloadBlob
   save(await response.blob(), normalizeFilename(filename, "") || "file")

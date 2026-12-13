@@ -1,15 +1,19 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   screen,
+  session,
   shell,
   systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { type ChatHost, sizeBrowserChat } from "./browserChat"
 import {
+  BROWSER_LAUNCHER_EXECUTABLE,
   type BrowserLauncherHandoffResult,
   createBrowserLauncherCoordinator,
   createBrowserLauncherInstaller,
@@ -26,6 +30,8 @@ export const LOCAL_BROWSER_COMPANION_EVENT_CHANNEL =
   "desktop:local-browser-companion-event"
 export const LOCAL_BROWSER_DOCK_EVENT_CHANNEL =
   "desktop:local-browser-dock-event"
+export const LOCAL_BROWSER_SETTINGS_EVENT_CHANNEL =
+  "desktop:local-browser-settings-event"
 export const FULL_DISK_ACCESS_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
@@ -74,7 +80,11 @@ export interface BrowserRuntime {
   close(reason?: string): Promise<unknown>
   wipeProfile(): Promise<{ wiped: boolean; profileDir: string }>
   getProfileDir(): string
-  sendCdp?(method: string, params?: Record<string, unknown>): Promise<unknown>
+  sendCdp?(
+    method: string,
+    params?: Record<string, unknown>,
+    opts?: { sessionId?: string; timeoutMs?: number }
+  ): Promise<unknown>
 }
 
 export interface LocalBrowserDriverLike {
@@ -160,24 +170,79 @@ export interface DockControllerLike {
   dispose(): void
 }
 
+export type LocalBrowserEngineKind = "system-chrome" | "ditto-electron"
+
+export function resolveLocalBrowserEngine(
+  explicit?: string,
+  env: NodeJS.ProcessEnv = process.env
+): LocalBrowserEngineKind {
+  const raw = (explicit ?? env.DITTO_BROWSER_ENGINE ?? "").trim().toLowerCase()
+  if (raw === "ditto-electron" || raw === "electron" || raw === "ditto") {
+    return "ditto-electron"
+  }
+  if (!raw || raw === "system-chrome") {
+    return "system-chrome"
+  }
+  throw new Error(
+    `Unknown browser engine "${raw}". Expected "system-chrome" or "ditto-electron".`
+  )
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
   getLocalPolicy: () => unknown
+  browserEngine?: LocalBrowserEngineKind
   onControlAction?: (
     action: "take-over" | "hand-back" | "resume",
     params?: { reason?: string; note?: string }
   ) => Promise<unknown>
   onLocalStop?: (reason: string) => Promise<unknown>
+  onActivity?: (activity: {
+    driving?: boolean
+    activeTabIndices?: number[]
+    taskLabel?: string
+  }) => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   openExternal?: (url: string) => Promise<void>
   logError: (message: string, error?: unknown) => void
 }
 
+export interface BrowserSettingsStoreLike {
+  getSettings(): Record<string, unknown>
+  updateSettings(patch: Record<string, unknown>): Record<string, unknown>
+  upsertSitePermission(rule: Record<string, unknown>): Record<string, unknown>
+  removeSitePermission(pattern: string): Record<string, unknown>
+  resolveSitePermissions(urlOrOrigin: string): Record<string, unknown>
+  checkPermission(urlOrOrigin: string, capability: string): string
+  getAutonomousSocialOrigins(): string[]
+  clearDownloadHistory(): Record<string, unknown>
+  clearBrowsingHistory(): Record<string, unknown>
+  recordDownload?(item: Record<string, unknown>): Record<string, unknown>
+  onChange(listener: (next: Record<string, unknown>) => void): () => void
+}
+
+export interface BrowserDownloadStagerLike {
+  stageBuffer(opts: Record<string, unknown>): Promise<Record<string, unknown>>
+  stageFromLocalFile(
+    opts: Record<string, unknown>
+  ): Promise<Record<string, unknown>>
+  listStaged(): Record<string, unknown>[]
+  resolveStagedPath(stagedId: string): string | null
+  removeStaged(stagedId: string): Promise<boolean>
+  pruneExpired(nowMs?: number): Promise<number>
+  clearAll(): Promise<void>
+}
+
 export interface LocalBrowserHandle {
+  chatHost(): ChatHost | undefined
   getRuntime(): BrowserRuntime
   getDriver(): LocalBrowserDriverLike
+  getDownloadStager(): BrowserDownloadStagerLike
+  createCodeModeClient(opts?: Record<string, unknown>): Record<string, unknown>
+  getSettings(): Record<string, unknown>
+  getAutonomousSocialOrigins(): string[]
   stopAutomation(reason?: string): Promise<void>
   syncCompanionControlState(state: "agent" | "human" | "paused"): void
   syncCompanionRelayStatus(status: {
@@ -206,6 +271,8 @@ export function registerLocalBrowser(
   let importer: BrowserProfileImporterLike | undefined
   let companion: BrowserCompanionBridgeLike | undefined
   let dock: DockControllerLike | undefined
+  let settingsStore: BrowserSettingsStoreLike | undefined
+  let downloadStager: BrowserDownloadStagerLike | undefined
   let spaceSubscriptionId: number | null = null
   let lastControlState: "agent" | "human" | "paused" | null = null
   let lastRelayStatus: { connected: boolean; computerId: string } | null = null
@@ -307,6 +374,14 @@ export function registerLocalBrowser(
     }
   }
 
+  const emitSettings = (settings: unknown) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && options.isAppContents(win.webContents)) {
+        win.webContents.send(LOCAL_BROWSER_SETTINGS_EVENT_CHANNEL, settings)
+      }
+    }
+  }
+
   const unsubscribeSpaceChanges = () => {
     if (
       spaceSubscriptionId !== null &&
@@ -343,16 +418,88 @@ export function registerLocalBrowser(
       ? join(app.getAppPath(), `desktop/runtime/src/${name}`)
       : resolve(options.desktopMainDir, `../../desktop/runtime/src/${name}`)
 
-  const ensureInstances = () => {
-    if (!runtime) {
-      const { SystemChromeCdpRuntime } = options.nativeRequire(
-        runtimeModulePath("browser-runtime.cjs")
+  const ensureSettingsStore = (): BrowserSettingsStoreLike => {
+    if (!settingsStore) {
+      const { BrowserSettingsStore } = options.nativeRequire(
+        runtimeModulePath("browser-settings-store.cjs")
       ) as {
-        SystemChromeCdpRuntime: new (
+        BrowserSettingsStore: new (
           opts: Record<string, unknown>
-        ) => BrowserRuntime
+        ) => BrowserSettingsStoreLike
       }
-      runtime = new SystemChromeCdpRuntime({
+      settingsStore = new BrowserSettingsStore({
+        dataDir: app.getPath("userData"),
+      })
+      settingsStore.onChange((next) => {
+        emitSettings(next)
+        const rtWithUpdates = runtime as
+          | (BrowserRuntime & {
+              setDeveloperFullCdp?: (enabled: boolean) => void
+              setDownloadsDir?: (dir: string) => Promise<string>
+            })
+          | undefined
+        if (typeof rtWithUpdates?.setDeveloperFullCdp === "function") {
+          rtWithUpdates.setDeveloperFullCdp(Boolean(next.developerFullCdp))
+        }
+        if (
+          typeof rtWithUpdates?.setDownloadsDir === "function" &&
+          typeof next.downloadLocation === "string"
+        ) {
+          void rtWithUpdates
+            .setDownloadsDir(next.downloadLocation)
+            .catch((err) => {
+              options.logError(
+                "Failed to update browser downloads directory",
+                err
+              )
+            })
+        }
+      })
+    }
+    return settingsStore
+  }
+
+  const ensureDownloadStager = (): BrowserDownloadStagerLike => {
+    if (!downloadStager) {
+      const { BrowserDownloadStager } = options.nativeRequire(
+        runtimeModulePath("browser-download-staging.cjs")
+      ) as {
+        BrowserDownloadStager: new (
+          opts: Record<string, unknown>
+        ) => BrowserDownloadStagerLike
+      }
+      downloadStager = new BrowserDownloadStager({
+        stagingRoot: join(app.getPath("userData"), "ditto-browser-staging"),
+      })
+    }
+    return downloadStager
+  }
+
+  const clearStagedDownloadsBestEffort = async (): Promise<void> => {
+    try {
+      await ensureDownloadStager().clearAll()
+    } catch (error) {
+      options.logError("Failed to clear staged browser downloads", error)
+    }
+  }
+
+  const resolveActiveEngine = (): LocalBrowserEngineKind => {
+    if (options.browserEngine || process.env.DITTO_BROWSER_ENGINE) {
+      return resolveLocalBrowserEngine(options.browserEngine)
+    }
+    const persisted = ensureSettingsStore().getSettings().engine
+    if (persisted === "ditto-electron" || persisted === "system-chrome") {
+      return persisted
+    }
+    return "system-chrome"
+  }
+
+  const ensureInstances = () => {
+    const store = ensureSettingsStore()
+    const selectedEngine = resolveActiveEngine()
+    if (!runtime) {
+      const currentSettings = store.getSettings()
+      const commonOpts = {
         userDataDir: app.getPath("userData"),
         onChange: (next: unknown) => {
           emitStatus(next)
@@ -360,7 +507,74 @@ export function registerLocalBrowser(
           dock?.handleRuntimeStatusChange(next)
         },
         logError: options.logError,
-      })
+      }
+      if (selectedEngine === "ditto-electron") {
+        const { ElectronBrowserRuntime } = options.nativeRequire(
+          runtimeModulePath("electron-browser-runtime.cjs")
+        ) as {
+          ElectronBrowserRuntime: new (
+            opts: Record<string, unknown>
+          ) => BrowserRuntime
+        }
+        runtime = new ElectronBrowserRuntime({
+          ...commonOpts,
+          downloadsDir:
+            typeof currentSettings.downloadLocation === "string" &&
+            currentSettings.downloadLocation.trim()
+              ? currentSettings.downloadLocation.trim()
+              : "",
+          browserSettings: store,
+          confirmDownload: async (req: { url?: string; filename?: string }) => {
+            if (revoking || closed) return false
+            const filename =
+              typeof req?.filename === "string" && req.filename.trim()
+                ? req.filename.trim()
+                : "file"
+            let originLabel = "this website"
+            if (typeof req?.url === "string" && req.url.trim()) {
+              try {
+                originLabel = new URL(req.url.trim()).origin
+              } catch {
+                originLabel = "this website"
+              }
+            }
+            const result = await dialog.showMessageBox({
+              type: "question",
+              buttons: ["Cancel", "Allow download"],
+              defaultId: 0,
+              cancelId: 0,
+              title: "Allow browser download?",
+              message: `Allow ${originLabel} to download "${filename}"?`,
+            })
+            if (revoking || closed) return false
+            return result.response === 1
+          },
+          onDownloadComplete: (record: Record<string, unknown>) => {
+            if (record?.state !== "completed") return
+            const savedPath =
+              typeof record.path === "string" && record.path.trim()
+                ? record.path.trim()
+                : typeof record.savePath === "string"
+                  ? record.savePath.trim()
+                  : ""
+            store.recordDownload?.({
+              ...record,
+              path: savedPath,
+            })
+          },
+          developerFullCdp: Boolean(currentSettings.developerFullCdp),
+          electronModules: { app, BrowserWindow, session },
+        })
+      } else {
+        const { SystemChromeCdpRuntime } = options.nativeRequire(
+          runtimeModulePath("browser-runtime.cjs")
+        ) as {
+          SystemChromeCdpRuntime: new (
+            opts: Record<string, unknown>
+          ) => BrowserRuntime
+        }
+        runtime = new SystemChromeCdpRuntime(commonOpts)
+      }
     }
     if (!driver) {
       const { LocalBrowserDriver } = options.nativeRequire(
@@ -373,12 +587,14 @@ export function registerLocalBrowser(
       driver = new LocalBrowserDriver({
         runtime,
         localPolicy: options.getLocalPolicy(),
+        browserSettings: store,
         onActivity: (activity: {
           driving?: boolean
           activeTabIndices?: number[]
           taskLabel?: string
         }) => {
           companion?.updateDriverActivity(activity)
+          options.onActivity?.(activity)
         },
         logError: options.logError,
       })
@@ -528,6 +744,7 @@ export function registerLocalBrowser(
 
   const handleDeviceRevoked = () => {
     revoking = true
+    options.onActivity?.({ driving: false })
     launcherCoordinator.clearPending()
     try {
       mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 })
@@ -587,6 +804,7 @@ export function registerLocalBrowser(
     ])
       .then(async () => {
         await rt.close("device_revoked")
+        await clearStagedDownloadsBestEffort()
         return rt.wipeProfile()
       })
       .then(() => {
@@ -837,7 +1055,10 @@ export function registerLocalBrowser(
                   "Wait for the active browser operation to finish before wiping the profile.",
               }
             }
-            const op = rt.wipeProfile()
+            const op = (async () => {
+              await clearStagedDownloadsBestEffort()
+              return rt.wipeProfile()
+            })()
             activeImportOp = op
             try {
               return { ok: true, value: await op }
@@ -974,6 +1195,16 @@ export function registerLocalBrowser(
               }
             }
             return { ok: true, value: await trackDockOp(dk.closeDocked()) }
+          }
+          case "dock-chat-size": {
+            const parent = BrowserWindow.fromWebContents(event.sender)
+            return {
+              ok: Boolean(
+                parent &&
+                dk?.status().docked &&
+                sizeBrowserChat(parent, args[0] === true)
+              ),
+            }
           }
           case "dock-set-rect": {
             if (!dk) {
@@ -1260,7 +1491,7 @@ export function registerLocalBrowser(
                 ok: false,
                 code: "device_revoked",
                 error:
-                  "Cannot register the Ditto Companion native host while this device is being revoked.",
+                  "Cannot register the HeyDitto native host while this device is being revoked.",
               }
             }
             const extId = typeof args[0] === "string" ? args[0].trim() : ""
@@ -1334,6 +1565,295 @@ export function registerLocalBrowser(
             return {
               ok: true,
               value: await comp.handleHandBack({ note }),
+            }
+          }
+          case "site-skills-list": {
+            const drvWithSkills = drv as LocalBrowserDriverLike & {
+              siteSkills?: { list?: () => unknown }
+            }
+            return {
+              ok: true,
+              value: drvWithSkills.siteSkills?.list?.() ?? [],
+            }
+          }
+          case "browsing-issues": {
+            const drvWithIssues = drv as LocalBrowserDriverLike & {
+              getBrowsingIssues?: () => unknown
+            }
+            return {
+              ok: true,
+              value: drvWithIssues.getBrowsingIssues?.() ?? [],
+            }
+          }
+          case "settings-get": {
+            return {
+              ok: true,
+              value: ensureSettingsStore().getSettings(),
+            }
+          }
+          case "settings-update": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change browser settings while this device is being revoked.",
+              }
+            }
+            const patch =
+              args[0] && typeof args[0] === "object"
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            return {
+              ok: true,
+              value: ensureSettingsStore().updateSettings(patch),
+            }
+          }
+          case "settings-upsert-site": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change website permissions while this device is being revoked.",
+              }
+            }
+            const rule =
+              args[0] && typeof args[0] === "object"
+                ? (args[0] as Record<string, unknown>)
+                : {}
+            try {
+              return {
+                ok: true,
+                value: ensureSettingsStore().upsertSitePermission(rule),
+              }
+            } catch (error) {
+              return {
+                ok: false,
+                code: "invalid-site-rule",
+                error:
+                  error instanceof Error
+                    ? error.message
+                    : "Could not save website permission rule.",
+              }
+            }
+          }
+          case "settings-remove-site": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change website permissions while this device is being revoked.",
+              }
+            }
+            const pattern = typeof args[0] === "string" ? args[0] : ""
+            return {
+              ok: true,
+              value: ensureSettingsStore().removeSitePermission(pattern),
+            }
+          }
+          case "settings-clear-history": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot clear browsing history while this device is being revoked.",
+              }
+            }
+            return {
+              ok: true,
+              value: ensureSettingsStore().clearBrowsingHistory(),
+            }
+          }
+          case "settings-clear-downloads": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot clear download history while this device is being revoked.",
+              }
+            }
+            return {
+              ok: true,
+              value: ensureSettingsStore().clearDownloadHistory(),
+            }
+          }
+          case "settings-clear-browsing-data": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot clear browsing data while this device is being revoked.",
+              }
+            }
+            if (activeImportOp || activeDockOps.size > 0 || activeLauncherOp) {
+              return {
+                ok: false,
+                code: "browser_operation_in_progress",
+                error:
+                  "Wait for active browser import or window operations to finish before clearing browsing data.",
+              }
+            }
+            const store = ensureSettingsStore()
+            const wipeOp = (async () => {
+              await rt.wipeProfile()
+              await clearStagedDownloadsBestEffort()
+              store.clearBrowsingHistory()
+              store.clearDownloadHistory()
+              return store.getSettings()
+            })()
+            activeImportOp = wipeOp
+            try {
+              return {
+                ok: true,
+                value: await wipeOp,
+              }
+            } finally {
+              if (activeImportOp === wipeOp) activeImportOp = null
+            }
+          }
+          case "settings-pick-download-dir": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change download location while this device is being revoked.",
+              }
+            }
+            const parentWin = BrowserWindow.fromWebContents(event.sender)
+            const picked = parentWin
+              ? await dialog.showOpenDialog(parentWin, {
+                  title: "Choose download location",
+                  properties: ["openDirectory", "createDirectory"],
+                })
+              : await dialog.showOpenDialog({
+                  title: "Choose download location",
+                  properties: ["openDirectory", "createDirectory"],
+                })
+            if (picked.canceled || !picked.filePaths?.[0]) {
+              return {
+                ok: true,
+                value: ensureSettingsStore().getSettings(),
+              }
+            }
+            return {
+              ok: true,
+              value: ensureSettingsStore().updateSettings({
+                downloadLocation: picked.filePaths[0],
+              }),
+            }
+          }
+          case "extensions-list": {
+            const rtWithExt = rt as BrowserRuntime & {
+              listExtensions?: () => unknown[]
+            }
+            return {
+              ok: true,
+              value:
+                typeof rtWithExt.listExtensions === "function"
+                  ? rtWithExt.listExtensions()
+                  : [],
+            }
+          }
+          case "extensions-load-unpacked": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot load browser extensions while this device is being revoked.",
+              }
+            }
+            const rtWithExt = rt as BrowserRuntime & {
+              loadUnpackedExtension?: (dirPath: string) => Promise<unknown>
+            }
+            if (typeof rtWithExt.loadUnpackedExtension !== "function") {
+              return {
+                ok: false,
+                code: "extensions_unsupported",
+                error:
+                  "Active browser runtime does not support loading unpacked extensions.",
+              }
+            }
+            const parentWin = BrowserWindow.fromWebContents(event.sender)
+            const picked = parentWin
+              ? await dialog.showOpenDialog(parentWin, {
+                  title: "Load unpacked browser extension",
+                  properties: ["openDirectory"],
+                })
+              : await dialog.showOpenDialog({
+                  title: "Load unpacked browser extension",
+                  properties: ["openDirectory"],
+                })
+            if (picked.canceled || !picked.filePaths?.[0]) {
+              return { ok: false, code: "cancelled" }
+            }
+            if (revoking || closed) {
+              return {
+                ok: false,
+                code: revoking ? "device_revoked" : "closed",
+                error:
+                  "Cannot load browser extensions while this browser is closing or being revoked.",
+              }
+            }
+            return {
+              ok: true,
+              value: await rtWithExt.loadUnpackedExtension(picked.filePaths[0]),
+            }
+          }
+          case "extensions-remove": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot remove browser extensions while this device is being revoked.",
+              }
+            }
+            const rtWithExt = rt as BrowserRuntime & {
+              removeExtension?: (extensionId: string) => Promise<unknown>
+            }
+            if (typeof rtWithExt.removeExtension !== "function") {
+              return {
+                ok: false,
+                code: "extensions_unsupported",
+                error:
+                  "Active browser runtime does not support removing extensions.",
+              }
+            }
+            const extensionId =
+              typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: await rtWithExt.removeExtension(extensionId),
+            }
+          }
+          case "download-staging-list": {
+            return {
+              ok: true,
+              value: ensureDownloadStager().listStaged(),
+            }
+          }
+          case "download-staging-remove": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot modify staged files while this device is being revoked.",
+              }
+            }
+            const stagedId = typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: {
+                removed: await ensureDownloadStager().removeStaged(stagedId),
+              },
             }
           }
           default:
@@ -1454,14 +1974,44 @@ export function registerLocalBrowser(
   })
 
   return {
+    chatHost: () => {
+      if (process.platform !== "darwin" || !dock?.status().docked) return
+      const pid = (runtime?.status() as { pid?: number } | undefined)?.pid
+      const launcher = join(
+        getBundledLauncherPath(),
+        "Contents",
+        "MacOS",
+        BROWSER_LAUNCHER_EXECUTABLE
+      )
+      if (pid && Number.isInteger(pid) && pid > 1 && existsSync(launcher))
+        return { pid, launcher }
+    },
     getRuntime: () => ensureInstances().runtime,
     getDriver: () => ensureInstances().driver,
+    getDownloadStager: () => ensureDownloadStager(),
+    createCodeModeClient: (clientOpts: Record<string, unknown> = {}) => {
+      const { createBrowserCodeModeClient } = options.nativeRequire(
+        runtimeModulePath("browser-codemode-client.cjs")
+      ) as {
+        createBrowserCodeModeClient: (
+          opts: Record<string, unknown>
+        ) => Record<string, unknown>
+      }
+      return createBrowserCodeModeClient({
+        ...clientOpts,
+        driver: ensureInstances().driver,
+      })
+    },
+    getSettings: () => ensureSettingsStore().getSettings(),
+    getAutonomousSocialOrigins: () =>
+      ensureSettingsStore().getAutonomousSocialOrigins(),
     stopAutomation: async (reason = "stopped") => {
       if (driver) {
         await driver.stopAutomation(reason)
       } else if (runtime) {
         await runtime.stopAutomation(reason)
       }
+      options.onActivity?.({ driving: false })
       companion?.updateLocalPolicyState()
     },
     syncCompanionControlState: (state) => {

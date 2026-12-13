@@ -34,9 +34,16 @@ export function validateUpdateInfo(
   release: UpdateRelease,
   info: UpdateInfo
 ): void {
-  const name = `Ditto-${release.version}-mac-arm64.zip`
+  const allowedNames = [
+    `Ditto-${release.version}-mac-arm64.zip`,
+    `Ditto-${release.version}-win-x64.exe`,
+  ]
+  const name = allowedNames.find((candidate) =>
+    release.zipURL.endsWith(`/${candidate}`)
+  )
   const file = info.files?.[0]
   if (
+    !name ||
     info.version !== release.version ||
     !Array.isArray(info.files) ||
     info.files.length !== 1 ||

@@ -12,6 +12,7 @@ import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
 import { memoryFactRoutes } from "./memoryFacts"
 import { crossToolRoutes } from "./crossTool"
+import { linkPreviewRoutes } from "./linkPreviews"
 import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
 import { createRouter } from "./router"
@@ -32,4 +33,5 @@ export const handleSimulatorRoutes = createRouter([
   ...onboardingProfileRoutes,
   ...crossToolRoutes,
   ...orchestrationRoutes,
+  ...linkPreviewRoutes,
 ])

@@ -101,5 +101,10 @@ export function isLegacyCustomizePrefix(
 export function navigationPathForTab(tab: SettingsSurfaceTab): string {
   if (tab === "friends") return "/friends"
   if (tab === "archived") return "/chat/archive"
-  return `/settings/${isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB}`
+  const resolved = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
+  // The Account page's tab retains the legacy internal id "general" while the
+  // General page opens on "preferences". Canonicalize Account to
+  // /settings/account so the URL matches the displayed section (DITTO-2859).
+  if (resolved === "general") return "/settings/account"
+  return `/settings/${resolved}`
 }

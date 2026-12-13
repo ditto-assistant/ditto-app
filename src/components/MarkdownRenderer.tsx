@@ -21,6 +21,10 @@ import {
   spliceTableRows,
 } from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
+import {
+  extractExternalImageHost,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -41,10 +45,13 @@ import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
+import { InlineLinkPreviewPopover } from "@/components/chat-message/InlineLinkPreviewPopover"
 import {
   buildCompactLinkFallback,
   isCustomLinkLabel,
   isPreviewableLinkUrl,
+  isSafePreviewMediaUrl,
+  parentDomainFaviconUrl,
 } from "@/lib/linkPreview"
 import "./MarkdownRenderer.css"
 
@@ -661,11 +668,27 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
   }
 }
 
-// Scoped toggle mirroring `withDittoLinksDisabled` so chat messages with the
-// `chat_link_previews` feature flag enabled replace public HTTP(S) links with
-// mount slots for compact Open Graph preview cards, while flag-off and
-// non-chat surfaces render the exact plain anchor HTML as before.
+// Scoped toggle mirroring `withDittoLinksDisabled` so chat messages render
+// public HTTP(S) links as favicon links inline in prose (with a preview on
+// hover or long press) and a link alone in its paragraph as a full preview
+// card, while non-chat surfaces render the exact plain anchor HTML as before.
 let linkPreviewsEnabled = false
+// Set while rendering a paragraph whose only content is one previewable link.
+let standaloneLinkParagraph = false
+
+/** The one previewable link a paragraph consists of, ignoring whitespace. */
+const isStandaloneLinkParagraph = (tokens: Token[]): boolean => {
+  const meaningful = tokens.filter(
+    (token) =>
+      token.type !== "br" && !(token.type === "text" && !token.raw.trim())
+  )
+  const only = meaningful[0]
+  return (
+    meaningful.length === 1 &&
+    only?.type === "link" &&
+    isPreviewableLinkUrl((only as Tokens.Link).href)
+  )
+}
 const withLinkPreviewsEnabled = <T,>(run: () => T): T => {
   const previous = linkPreviewsEnabled
   linkPreviewsEnabled = true
@@ -717,6 +740,17 @@ marked.use({
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
+    paragraph({ tokens }: Tokens.Paragraph) {
+      if (!linkPreviewsEnabled || !isStandaloneLinkParagraph(tokens)) {
+        return `<p>${this.parser.parseInline(tokens)}</p>\n`
+      }
+      standaloneLinkParagraph = true
+      try {
+        return `<p>${this.parser.parseInline(tokens)}</p>\n`
+      } finally {
+        standaloneLinkParagraph = false
+      }
+    },
     html({ text, block }: Tokens.HTML | Tokens.Tag) {
       return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
     },
@@ -730,7 +764,7 @@ marked.use({
       text: string
     }) {
       const contextMention = href.match(
-        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow|agent|user)\/(.+)$/
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow|agent|user|space)\/(.+)$/
       )
       if (contextMention) {
         const kind = contextMention[1] as ContextMentionKind
@@ -795,8 +829,35 @@ marked.use({
           href,
           customLabel || undefined
         )
-        const placeholderText = escapeHtml(fallback.title || fallback.domain)
-        return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
+        if (standaloneLinkParagraph) {
+          // Alone in its paragraph: a full preview card mounts here.
+          const placeholderText = escapeHtml(fallback.title || fallback.domain)
+          return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
+        }
+        // In prose: the site's favicon and the link text, underlined. The
+        // preview (with Copy) opens on hover, focus or long press. A bare URL
+        // reads as its domain; the full URL is in the preview.
+        const parentFavicon = parentDomainFaviconUrl(href)
+        const favicon = isSafePreviewMediaUrl(fallback.faviconUrl)
+          ? `<img class="chat-inline-link-favicon" src="${escapeHtmlAttribute(fallback.faviconUrl!)}"${parentFavicon ? ` data-fallback-src="${escapeHtmlAttribute(parentFavicon)}"` : ""} alt="" aria-hidden="true" loading="lazy" referrerpolicy="no-referrer" />`
+          : ""
+        const label = customLabel
+          ? renderLinkText(text)
+          : escapeHtml(fallback.domain || href)
+        const ariaLabel = customLabel
+          ? ""
+          : ` aria-label="${escapeHtmlAttribute(href)}"`
+        // The favicon stays on the line of the label's first word.
+        const firstSpace = label.indexOf(" ")
+        // A label with inline markup is left whole so it can still wrap.
+        const plainLabel = !label.includes("<")
+        const glued =
+          favicon && plainLabel && firstSpace > 0
+            ? `<span class="chat-inline-link-lead">${favicon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
+            : favicon && plainLabel
+              ? `<span class="chat-inline-link-lead">${favicon}${label}</span>`
+              : `${favicon}${label}`
+        return `<a class="chat-inline-link" href="${escapedHref}" target="_blank" rel="noopener noreferrer" data-inline-link-url="${escapedHref}"${labelAttr}${ariaLabel}><span class="chat-inline-link-label">${glued}</span></a>`
       }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
@@ -820,9 +881,18 @@ marked.use({
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
       const escapedAlt = text ? escapeHtmlAttribute(text) : ""
       const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+      // Defer third-party remote images behind click-to-load (P2-5 / DITTO-3914)
+      // so prompt-injected markdown images cannot exfiltrate data on render.
+      if (!isFirstPartyAutoLoadImageSrc(href ?? "")) {
+        const escapedHost = escapeHtml(extractExternalImageHost(href ?? ""))
+        const label = escapedAlt
+          ? `Load external image "${escapedAlt}" (${escapedHost})`
+          : `Load external image (${escapedHost})`
+        return `<div class="image-container markdown-external-image-gate"><button type="button" class="markdown-load-external-image inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/60" data-external-image-src="${escapedHref}" data-external-image-alt="${escapedAlt}"${escapedTitle}>${label}</button></div>`
+      }
       // The `loaded` class is added by a delegated listener, not an inline
       // handler, so rendered markdown never needs inline script.
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" referrerpolicy="no-referrer" /></div>`
     },
   },
 })
@@ -841,7 +911,7 @@ marked.use(markdownMath())
 // <annotation>; both hold only text, so they are kept for screen readers
 // (annotation-xml, which can carry HTML, stays forbidden).
 const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
-  ADD_ATTR: ["target", "encoding"],
+  ADD_ATTR: ["target", "encoding", "referrerpolicy"],
   ADD_TAGS: ["semantics", "annotation"],
 }
 
@@ -1090,8 +1160,9 @@ interface MarkdownRendererProps {
    */
   disableDittoLinks?: boolean
   /**
-   * Render public HTTP(S) links as compact Open Graph preview cards instead of
-   * raw underlined anchors (gated behind `chat_link_previews`, off by default).
+   * Chat links: public HTTP(S) links render as favicon links in prose, with a
+   * preview card (and Copy) on hover, focus or long press, and a link alone in
+   * its paragraph renders as the full preview card.
    */
   linkPreviews?: boolean
 }
@@ -1290,6 +1361,34 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
+    // Explicit click-to-load gate for third-party markdown images (P2-5)
+    const loadImageButton = target.closest(
+      ".markdown-load-external-image"
+    ) as HTMLButtonElement | null
+    if (loadImageButton && loadImageButton.dataset.externalImageSrc) {
+      e.preventDefault()
+      e.stopPropagation()
+      const src = loadImageButton.dataset.externalImageSrc
+      if (isSafeImageSrc(src)) {
+        const img = document.createElement("img")
+        img.src = src
+        img.alt = loadImageButton.dataset.externalImageAlt ?? ""
+        if (loadImageButton.title) img.title = loadImageButton.title
+        img.className = "markdown-image"
+        img.loading = "lazy"
+        img.referrerPolicy = "no-referrer"
+        img.setAttribute("referrerpolicy", "no-referrer")
+        const container = loadImageButton.closest(".image-container")
+        if (container) {
+          container.classList.remove("markdown-external-image-gate")
+          container.replaceChildren(img)
+        } else {
+          loadImageButton.replaceWith(img)
+        }
+      }
+      return
+    }
+
     // Check for artifact link button
     const artifactButton = target.closest(
       ".artifact-link-button"
@@ -1422,6 +1521,9 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
           contentElement = element
         }}
       />
+      <Show when={props.linkPreviews}>
+        <InlineLinkPreviewPopover container={() => contentElement} />
+      </Show>
       <Show when={props.linkPreviews && linkPreviewSlots().length > 0}>
         <For each={linkPreviewSlots()}>
           {(slot) => (

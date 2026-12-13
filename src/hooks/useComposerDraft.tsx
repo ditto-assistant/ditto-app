@@ -195,14 +195,16 @@ export function useComposerDraft(
   // not this account's.
   createEffect(
     () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
-    (_scope, previous) => {
+    (accountScope, previous) => {
       if (previous !== undefined) {
         accountChangedWhileScheduled = true
         cancelDraftWrites()
-        const uid = user()?.uid
+        const sep = accountScope.indexOf(":")
+        const accountVersion = Number(accountScope.slice(0, sep))
+        const uid = accountScope.slice(sep + 1)
         if (uid) {
           pruneDraftsOutsideAccount({
-            accountVersion: accountScopedStateVersion(),
+            accountVersion,
             uid,
           })
           // `pruneDraftsOutsideAccount` may restore retained dirty drafts for

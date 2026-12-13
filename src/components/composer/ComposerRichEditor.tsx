@@ -164,9 +164,11 @@ function makeSyntheticTargetEvent<T extends Event>(
   target: ComposerTextElement
 ): T & { currentTarget: ComposerTextElement } {
   return new Proxy(event, {
-    get(obj, prop, receiver) {
+    get(obj, prop) {
       if (prop === "currentTarget") return target
-      const val = Reflect.get(obj, prop, receiver)
+      // Native FocusEvent and InputEvent getters require the event itself
+      // as their receiver. A proxy fails the browser's brand check.
+      const val = Reflect.get(obj, prop, obj)
       return typeof val === "function" ? val.bind(obj) : val
     },
   }) as T & { currentTarget: ComposerTextElement }

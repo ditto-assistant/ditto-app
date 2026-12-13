@@ -382,7 +382,10 @@ describe("createBrowserLauncherInstaller", () => {
     expect(existsSync(join(appsDir, BROWSER_LAUNCHER_APP_NAME))).toBe(true)
   })
 
-  it("falls back to ~/Applications when /Applications is not writable", async () => {
+  it("falls back to ~/Applications when /Applications is not writable", async ({
+    skip,
+  }) => {
+    if (process.platform === "win32") skip("Requires POSIX directory modes")
     const root = makeTempDir("ditto-launcher-fallback-")
     const bundledRoot = join(root, "bundled")
     const readonlyApps = join(root, "ReadOnlyApps")
@@ -410,7 +413,10 @@ describe("createBrowserLauncherInstaller", () => {
     }
   })
 
-  it("refuses to install a shadow copy in ~/Applications when an existing copy in /Applications is unwritable", async () => {
+  it("refuses to install a shadow copy in ~/Applications when an existing copy in /Applications is unwritable", async ({
+    skip,
+  }) => {
+    if (process.platform === "win32") skip("Requires POSIX directory modes")
     const root = makeTempDir("ditto-launcher-no-shadow-")
     const bundledRoot = join(root, "bundled")
     const readonlyApps = join(root, "ReadOnlyApps")

@@ -1,5 +1,5 @@
 // The public release repository contains unrelated drafts and prereleases. Only
-// a published stable release with the exact Apple-silicon assets is eligible.
+// a published stable release with the exact platform assets is eligible.
 const RELEASE_HOST =
   "https://github.com/ditto-assistant/ditto-desktop-releases/releases/download"
 
@@ -29,13 +29,37 @@ export interface UpdateRelease {
   zipURL: string
 }
 
+function releaseAssetsForTarget(
+  versionString: string,
+  platform: string,
+  arch: string
+): { artifactName: string; feedName: string } | null {
+  if (platform === "darwin" && arch === "arm64") {
+    return {
+      artifactName: `Ditto-${versionString}-mac-arm64.zip`,
+      feedName: "latest-mac.yml",
+    }
+  }
+  if (platform === "win32" && arch === "x64") {
+    return {
+      artifactName: `Ditto-${versionString}-win-x64.exe`,
+      feedName: "latest.yml",
+    }
+  }
+  return null
+}
+
 export function selectUpdateRelease(
   data: unknown,
   currentVersion: string,
   platform: string,
   arch: string
 ): UpdateRelease | null {
-  if (platform !== "darwin" || arch !== "arm64") return null
+  if (
+    !(platform === "darwin" && arch === "arm64") &&
+    !(platform === "win32" && arch === "x64")
+  )
+    return null
   const current = version(currentVersion)
   if (!current) throw new Error("Invalid installed desktop version")
   if (!data || typeof data !== "object")
@@ -58,10 +82,11 @@ export function selectUpdateRelease(
   if (!newer(next, current)) return null
   if (!Array.isArray(release.assets))
     throw new Error("Missing desktop release assets")
+  const targetAssets = releaseAssetsForTarget(match[1], platform, arch)
+  if (!targetAssets) return null
   const base = `${RELEASE_HOST}/${release.tag_name}`
-  const zipName = `Ditto-${match[1]}-mac-arm64.zip`
-  const feedName = "latest-mac.yml"
-  for (const name of [zipName, feedName]) {
+  const { artifactName, feedName } = targetAssets
+  for (const name of [artifactName, feedName]) {
     const assets = release.assets.filter((asset: unknown) =>
       Boolean(
         asset &&
@@ -79,6 +104,6 @@ export function selectUpdateRelease(
   return {
     version: match[1],
     feedURL: `${base}/${feedName}`,
-    zipURL: `${base}/${zipName}`,
+    zipURL: `${base}/${artifactName}`,
   }
 }

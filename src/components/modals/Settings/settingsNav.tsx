@@ -333,6 +333,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <BrainCircuit size={16} />,
     section: "Ditto",
     aliases: [
+      "subscribers",
+      "space analytics",
+      "adoption",
       "memory settings",
       "sharing",
       "personal space",

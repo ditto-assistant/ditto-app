@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, For } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -8,6 +14,7 @@ import {
   resetAppPageRouteState,
   setAppDetailRouteState,
 } from "@/lib/appPageRoutes"
+import { instagramLocalAuthClient } from "@/lib/instagramLocalAuth"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mockState = vi.hoisted(() => ({
@@ -43,6 +50,14 @@ const mockState = vi.hoisted(() => ({
     onOpenRouteApp?: (appId: string) => void
     onCloseRouteApp?: () => void
     onInvalidRouteApp?: () => void
+    nativeApps?: {
+      slug: string
+      name: string
+      description: string
+      connected?: boolean
+      status: string
+      onManage: () => void
+    }[]
   },
 }))
 
@@ -60,7 +75,14 @@ vi.mock("@/components/apps/AppCatalog", () => ({
     onOpenRouteApp?: (appId: string) => void
     onCloseRouteApp?: () => void
     onInvalidRouteApp?: () => void
-    nativeApps: { slug: string; name: string; onManage: () => void }[]
+    nativeApps: {
+      slug: string
+      name: string
+      description: string
+      connected?: boolean
+      status: string
+      onManage: () => void
+    }[]
   }) => {
     mockState.lastCatalogProps = props
     return (
@@ -241,7 +263,7 @@ beforeEach(() => {
     },
   }
   resetAppPageRouteState()
-  setTestFlags({ chat_connectors: true, app_page_urls: true })
+  setTestFlags({ app_page_urls: true })
 })
 
 afterEach(() => {
@@ -287,7 +309,7 @@ describe("AppsTabContent app-detail URL synchronization", () => {
   })
 
   it("does not write appDetailRouteState when FLAG_APP_PAGE_URLS is off", () => {
-    setTestFlags({ chat_connectors: true, app_page_urls: false })
+    setTestFlags({ app_page_urls: false })
     renderAppsTab()
     flush()
 
@@ -315,7 +337,6 @@ describe("AppsTabContent app-detail URL synchronization", () => {
 
   it("clears a permanently unavailable built-in route once features settle", () => {
     setTestFlags({
-      chat_connectors: true,
       app_page_urls: true,
       obsidian: false,
     })
@@ -328,7 +349,7 @@ describe("AppsTabContent app-detail URL synchronization", () => {
   })
 
   it("preserves a dialog opened before FLAG_APP_PAGE_URLS resolves and closes it when a later synced route clears", () => {
-    setTestFlags({ chat_connectors: true, app_page_urls: false })
+    setTestFlags({ app_page_urls: false })
     renderAppsTab()
     flush()
 
@@ -341,7 +362,7 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     expect(appDetailRouteState()).toBeNull()
 
     // Resolving the flag enabled with a null route must not close the dialog.
-    setTestFlags({ chat_connectors: true, app_page_urls: true })
+    setTestFlags({ app_page_urls: true })
     flush()
     expect(screen.getByTestId("catalog-open-native").textContent).toBe(
       "__github"
@@ -357,14 +378,103 @@ describe("AppsTabContent app-detail URL synchronization", () => {
     expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
   })
 
-  it("clears a chat-app route instead of falling through to catalog lookup when chat_connectors is off", () => {
-    setTestFlags({ chat_connectors: false, app_page_urls: true })
+  it("opens a chat-app route with no chat_connectors flag (retired)", () => {
+    setTestFlags({ app_page_urls: true })
     setAppDetailRouteState({ appId: "slack", connectionId: null })
     renderAppsTab()
     flush()
 
-    expect(appDetailRouteState()).toBeNull()
-    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
-    expect(screen.getByTestId("catalog-route-app").textContent).toBe("")
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("slack")
+  })
+
+  it("shows an attention error state on the Instagram row when local status check fails", async () => {
+    const statusSpy = vi
+      .spyOn(instagramLocalAuthClient, "status")
+      .mockResolvedValue({ ok: false, code: "failed" })
+    try {
+      setTestFlags({ instagram_local_auth: true })
+      renderAppsTab()
+      flush()
+
+      await waitFor(() => {
+        const igRow = mockState.lastCatalogProps?.nativeApps?.find(
+          (app) => app.slug === "__instagram_local"
+        )
+        expect(igRow?.status).toBe("attention")
+        expect(igRow?.description).toContain(
+          "Could not check local Instagram connection"
+        )
+        expect(igRow?.description).not.toContain("Connect Instagram inside")
+      })
+    } finally {
+      statusSpy.mockRestore()
+    }
+  })
+
+  it("shows paused scheduled Instagram notice when write_tools is off without marking Instagram connected", async () => {
+    const statusSpy = vi
+      .spyOn(instagramLocalAuthClient, "status")
+      .mockResolvedValue({
+        ok: true,
+        value: {
+          supported: true,
+          platform: "desktop",
+          connected: false,
+          browserAvailable: true,
+          storageBackend: "local_chrome_profile",
+          pendingAuth: false,
+          userPresenceSupported: false,
+          account: null,
+          connectedAt: null,
+          policy: {
+            requireUserPresence: false,
+            writeApprovalMode: "always_ask",
+          },
+        },
+      })
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      instagramWrite: {
+        execute: vi.fn(),
+        listScheduled: vi.fn(async () => ({
+          ok: true,
+          posts: [
+            {
+              id: "ig_sched_paused_1",
+              proposalId: "p1",
+              status: "scheduled",
+              scheduledFor: "2026-12-10T15:00:00.000Z",
+              caption: "Queued post",
+              mediaCount: 1,
+              mediaNames: ["a.jpg"],
+              isCarousel: false,
+              createdAt: "2026-12-09T14:00:00.000Z",
+              updatedAt: "2026-12-09T14:00:00.000Z",
+            },
+          ],
+        })),
+      },
+    }
+    try {
+      setTestFlags({
+        instagram_local_auth: true,
+        instagram_write_tools: false,
+      })
+      renderAppsTab()
+      flush()
+
+      await waitFor(() => {
+        const igRow = mockState.lastCatalogProps?.nativeApps?.find(
+          (app) => app.slug === "__instagram_local"
+        )
+        expect(igRow?.status).toBe("attention")
+        expect(igRow?.connected).toBe(false)
+        expect(igRow?.description).toContain(
+          "Scheduled Instagram posts are paused while disabled"
+        )
+      })
+    } finally {
+      statusSpy.mockRestore()
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
   })
 })

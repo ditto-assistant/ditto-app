@@ -50,6 +50,7 @@ import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
+import { pricingPlan } from "@/lib/pricingIntent"
 import { rememberLanding } from "@/lib/landingNote"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import {
@@ -110,7 +111,12 @@ export default function OnboardingScreen() {
   const profileQuery = useOnboardingProfile()
   const patch = usePatchOnboardingProfile()
 
-  const mode = () => (params.return !== undefined ? "terms-only" : "full")
+  const reviewPlan = pricingPlan(
+    window.location.pathname + window.location.search
+  )
+  const reviewPath = `/settings/usage?plan=${reviewPlan}`
+  const mode = () =>
+    reviewPlan || params.return !== undefined ? "terms-only" : "full"
   const journeyId = () => params.journey?.trim() ?? ""
   const templateMode = () =>
     mode() === "full" && (!!journeyId() || params.template === TEMPLATE_ID)
@@ -299,6 +305,14 @@ export default function OnboardingScreen() {
     navigate(path, { replace: true })
   }
 
+  // Preserve the pricing choice for returning accounts as well as first consent.
+  createEffect(
+    () => !!reviewPlan && ready() && tosAccepted() && current() === null,
+    (accepted) => {
+      if (accepted) leave(reviewPath)
+    }
+  )
+
   // Plain visits (website sign-up links, bookmarks, returning accounts) no
   // longer have a multi-step page here. Wait only until the profile settles so
   // an unfinished cross-tool setup is not bounced, note the landing context for
@@ -474,7 +488,13 @@ export default function OnboardingScreen() {
 
   const onTermsAccepted = () => {
     if (mode() === "terms-only") {
-      leave(safeReturnPath(params.return))
+      if (reviewPlan && !acquisitionSent) {
+        acquisitionSent = true
+        void patch
+          .mutate({ acquisition: urlAcquisition })
+          .catch(() => undefined)
+      }
+      leave(reviewPlan ? reviewPath : safeReturnPath(params.return))
       return
     }
     patch.mutate({ steps: { terms: "completed" } })

@@ -204,7 +204,7 @@ export function LocalChannelDataFlowContract(props: {
         <div class="ditto-local-data-flow-row">
           <dt>Credentials</dt>
           <dd>
-            Stay encrypted on this device — never uploaded to Ditto servers.
+            Stay encrypted on this device. Never uploaded to Ditto servers.
           </dd>
         </div>
         <div class="ditto-local-data-flow-row">
@@ -254,7 +254,7 @@ export function LocalChannelPrivacyModes(props: {
         data-active={active() === "on-demand" ? "true" : "false"}
       >
         <div class="ditto-local-privacy-mode-head">
-          <strong>On-demand only (default — stays on this device)</strong>
+          <strong>On-demand only (default; stays on this device)</strong>
           <span class="ditto-local-privacy-badge">
             {active() === "on-demand" ? "Active" : "Default"}
           </span>

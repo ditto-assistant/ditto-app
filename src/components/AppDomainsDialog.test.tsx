@@ -83,12 +83,17 @@ describe("AppDomainsDialog", () => {
       allowance: {
         planName: "Free",
         platformUsed: 0,
-        platformLimit: 3,
+        platformLimit: 13,
+        staticPlatformUsed: 0,
+        staticPlatformLimit: 10,
+        dynamicPlatformUsed: 0,
+        dynamicPlatformLimit: 3,
         customUsed: 0,
-        customIncluded: 1,
+        customIncluded: 0,
         customHardLimit: 100,
         extraCustomMonthlyCents: 50,
-        canPayExtra: true,
+        customDomainsAllowed: false,
+        canPayExtra: false,
       },
       domains: [],
       maxDomains: 5,
@@ -126,18 +131,76 @@ describe("AppDomainsDialog", () => {
     })
   })
 
-  it("shows $0.50/mo PAYG confirmation and sends acceptExtraCharge past included custom limit", async () => {
+  it("blocks custom domains on the Free plan while keeping free heyditto.app claims active", async () => {
     const response: AppDomainsResponse = {
       platformDomain: "heyditto.app",
       cnameTarget: "cname.heyditto.app",
       allowance: {
         planName: "Free",
         platformUsed: 1,
-        platformLimit: 3,
-        customUsed: 1,
-        customIncluded: 1,
+        platformLimit: 13,
+        staticPlatformUsed: 0,
+        staticPlatformLimit: 10,
+        dynamicPlatformUsed: 1,
+        dynamicPlatformLimit: 3,
+        customUsed: 0,
+        customIncluded: 0,
         customHardLimit: 100,
         extraCustomMonthlyCents: 50,
+        customDomainsAllowed: false,
+        canPayExtra: false,
+      },
+      domains: [
+        {
+          id: "p1",
+          hostname: "pilot.heyditto.app",
+          kind: "platform",
+          status: "active",
+          url: "https://pilot.heyditto.app",
+          records: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        },
+      ],
+      maxDomains: 5,
+      edgeConfigured: true,
+    }
+    vi.mocked(listAppDomains).mockResolvedValue(response)
+
+    renderDialog("Pilot")
+
+    // Stays on the free heyditto.app tab even though a platform domain is already claimed.
+    expect(await screen.findByText(/1 of 3 free/i)).toBeVisible()
+    const platformInput = screen.getByLabelText("Pick a free address")
+    expect(platformInput).toBeEnabled()
+
+    // Switching to Custom domain shows the paid-plan upgrade notice and disables submission.
+    fireEvent.click(screen.getByRole("button", { name: "Custom domain" }))
+    const customInput = await screen.findByLabelText("Your domain")
+    expect(customInput).toBeDisabled()
+    expect(
+      screen.getByText(/Custom domains require a paid Ditto plan/i)
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Add ($0.50/mo)" })).toBeNull()
+  })
+
+  it("shows $0.50/mo PAYG confirmation and sends acceptExtraCharge past included custom limit", async () => {
+    const response: AppDomainsResponse = {
+      platformDomain: "heyditto.app",
+      cnameTarget: "cname.heyditto.app",
+      allowance: {
+        planName: "Pay as you go",
+        platformUsed: 1,
+        platformLimit: 60,
+        staticPlatformUsed: 0,
+        staticPlatformLimit: 50,
+        dynamicPlatformUsed: 1,
+        dynamicPlatformLimit: 10,
+        customUsed: 3,
+        customIncluded: 3,
+        customHardLimit: 100,
+        extraCustomMonthlyCents: 50,
+        customDomainsAllowed: true,
         canPayExtra: true,
       },
       domains: [

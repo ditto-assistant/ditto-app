@@ -524,7 +524,9 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(mockSessions[0], [])
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
     expect(mockOnClose).toHaveBeenCalledOnce()
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("moves through agent results with ArrowDown before Enter", async () => {
@@ -541,7 +543,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("moves backward through results with ArrowUp", async () => {
@@ -1475,7 +1479,9 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(dismiss).not.toHaveBeenCalled()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("closes header search on an outside interaction without blocking the page action", async () => {

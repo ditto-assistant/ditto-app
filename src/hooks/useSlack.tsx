@@ -17,13 +17,17 @@ import {
   type SlackStatus,
   updateSlackInstall,
 } from "@/api/slack"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import {
   getSlackRedirectUri,
   parseSlackOAuthCallbackURL,
+  SLACK_NATIVE_HTTPS_CALLBACK_URL,
   SLACK_OAUTH_CALLBACK_MESSAGE_TYPE,
 } from "@/lib/slackOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
 
 export function useSlackStatus() {
   const { user } = useAuth()
@@ -71,6 +75,9 @@ export function useSlackOAuth() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const [isConnecting, setIsConnecting] = createSignal(false)
   let cleanupNativeFlow: (() => Promise<void>) | undefined
 
@@ -277,7 +284,90 @@ export function useSlackOAuth() {
     }, 500)
   }
 
-  const connect = async () => {
+  const connectDesktop = async (
+    uid: string,
+    { forcePopup = false }: { forcePopup?: boolean } = {}
+  ) => {
+    const oauthBridge = window.dittoDesktop?.oauth
+    if (!oauthBridge?.authorize) {
+      throw new Error("Desktop OAuth bridge is unavailable.")
+    }
+    const redirectUri = SLACK_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getSlackAuthURL(uid, redirectUri)
+    const useSystemBrowser = !forcePopup && desktopSystemBrowserOAuth()
+
+    const result = await oauthBridge.authorize({
+      authorizationUrl: url,
+      redirectUri,
+      ...(useSystemBrowser
+        ? { mode: "system-browser" as const, fallbackToPopup: true }
+        : {}),
+    })
+    if (!result.ok) {
+      if (result.code === "state_mismatch") {
+        toast.error(t(msg("Slack sign-in failed: invalid OAuth state")))
+      } else if (result.code === "invalid") {
+        toast.error(t(msg("Failed to start Slack sign-in")))
+      } else if (result.code !== "cancelled") {
+        if (useSystemBrowser) {
+          toast.error(
+            t(
+              msg(
+                "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+              )
+            ),
+            {
+              action: {
+                label: t(msg("Use in-app window")),
+                onClick: () => void runConnect({ forcePopup: true }),
+              },
+            }
+          )
+        } else {
+          toast.error(t(msg("Failed to start Slack sign-in")))
+        }
+      }
+      setIsConnecting(false)
+      return
+    }
+
+    const callback = parseSlackOAuthCallbackURL(result.callbackUrl)
+    if (!callback) {
+      toast.error(t(msg("Slack sign-in failed: invalid callback")))
+      setIsConnecting(false)
+      return
+    }
+    if (callback.error) {
+      toast.error(
+        t(msg("Slack sign-in failed: {{error}}"), { error: callback.error })
+      )
+      setIsConnecting(false)
+      return
+    }
+    if (callback.state !== state) {
+      toast.error(t(msg("Slack sign-in failed: invalid OAuth state")))
+      setIsConnecting(false)
+      return
+    }
+    if (!callback.code) {
+      toast.error(t(msg("Slack sign-in failed: missing authorization code")))
+      setIsConnecting(false)
+      return
+    }
+
+    try {
+      await exchangeSlackCode(uid, callback.code, state, redirectUri)
+      invalidateSlackQueries(uid)
+      toast.success(t(msg("Slack connected!")))
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to connect Slack"))
+      )
+    }
+    setIsConnecting(false)
+  }
+
+  const runConnect = async (options?: { forcePopup?: boolean }) => {
     if (isConnecting()) return
 
     const uid = user()?.uid
@@ -290,6 +380,8 @@ export function useSlackOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
+      } else if (isBundledDesktopOrigin()) {
+        await connectDesktop(uid, options)
       } else {
         await connectWeb(uid)
       }
@@ -305,6 +397,8 @@ export function useSlackOAuth() {
       setIsConnecting(false)
     }
   }
+
+  const connect = () => runConnect()
 
   const disconnect = async (installId: string) => {
     const uid = user()?.uid

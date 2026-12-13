@@ -1,3 +1,4 @@
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import {
   Accessor,
   createContext,
@@ -9,9 +10,35 @@ import {
   useContext,
 } from "solid-js"
 import { createStore } from "solid-js"
+import type { ChatSocketEvent } from "@/api/chatSocket"
+import { FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD } from "@/api/features"
+import { getStreamStatus } from "@/api/LLM"
+import { useOptionalChatSocket } from "@/contexts/ChatSocketContext"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
+import {
+  isNewThreadDraftAgentID,
+  newThreadDraftAgentID,
+  pendingAgentThreadResetSeq,
+} from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
+import { probeCodeThreadActivity } from "@/lib/codeThreadActivity"
+import {
+  chatQueueKey,
+  type ChatQueueState,
+  eventGraphID,
+  isTerminalQueueMessage,
+  MAIN_SESSION_ID,
+  promptStatusComposerIntent,
+  promptStatusThreadWaiting,
+  queueRowsMatch,
+  streamSessionIDForEvent,
+} from "@/lib/chatSocketBridge"
 import {
   consumeAppendComposerPrefill,
   consumeComposerPrefill,
@@ -22,6 +49,7 @@ import {
   replyDraftFromDraftMeta,
   replyDraftToDraftMeta,
 } from "@/lib/messageReply"
+import { cancelPendingModalFocusRestore } from "@/lib/modal-accessibility"
 import type { JSX } from "@solidjs/web"
 
 type CallbackDisposer = () => void
@@ -42,6 +70,12 @@ export interface ComposeSubmitReceipt {
 }
 
 type SubmitCallback = () => ComposeSubmitReceipt | Promise<ComposeSubmitReceipt>
+
+export interface FocusMainInputOptions {
+  allowStealFromEditable?: boolean
+}
+
+type ReturnFocusCallback = (options?: FocusMainInputOptions) => void
 
 export interface MessageEditDraft {
   pairID: string
@@ -126,6 +160,13 @@ interface ComposeContextType {
   isAnyThreadWaitingInAnyGraph: () => boolean
   /** Every thread id of the graph (default: the active one) waiting on a reply. */
   waitingThreadIds: (graphID?: string) => string[]
+  /**
+   * Registers an active composer socket listener (SendMessage). While a
+   * composer owns socket waiting updates, ComposeProvider defers to it; when
+   * the composer unmounts (for example while Settings > Apps is open),
+   * ComposeProvider keeps waitingByAgentId and isWaitingForResponse updated.
+   */
+  registerComposerSocketHandler?: () => CallbackDisposer
   registerSubmitCallback: (callback: SubmitCallback) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -135,8 +176,10 @@ interface ComposeContextType {
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
   closeComposeModal: () => void
-  registerReturnFocusCallback: (callback: () => void) => CallbackDisposer
-  focusMainInput: () => void
+  registerReturnFocusCallback: (
+    callback: ReturnFocusCallback
+  ) => CallbackDisposer
+  focusMainInput: (options?: FocusMainInputOptions) => void
 }
 
 const ComposeContext = createContext<ComposeContextType | null>(null)
@@ -144,10 +187,24 @@ const ComposeContext = createContext<ComposeContextType | null>(null)
 /** Mirrors useConversationHistory's sentinel for a graph still resolving. */
 const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
 
+function useOptionalQueryClient(): QueryClient | null {
+  try {
+    return useQueryClient()
+  } catch {
+    return null
+  }
+}
+
 export function ComposeProvider(props: { children: JSX.Element }) {
   // Don't destructure promptData - access via object to maintain getter reactivity
   const promptStorage = usePromptStorage()
+  const finishedStreamDraftGuardEnabled = useCachedFeature(
+    FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
+  )
   const { user, accountScopedStateVersion } = useAuth()
+  const chatSocket = useOptionalChatSocket()
+  const conversation = useOptionalConversationHistory()
+  const queryClient = useOptionalQueryClient()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
   const [departingPrompt, setDepartingPrompt] = createSignal<string | null>(
@@ -209,6 +266,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   >(null)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
+  const [clearedDraftPrompt, setClearedDraftPrompt] = createSignal<
+    string | null
+  >(null)
   // Pending attachments — hoisted from SendMessage so they survive a composer
   // remount (see ComposeContextType.images).
   const [images, setImages] = createSignal<Array<string | File>>([])
@@ -234,6 +294,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // the new scope's own draft — each thread keeps its own in-progress text.
   let previousDraftScope: string | null = null
   let previousAccountScope: string | null = null
+  let previousNewThreadResetSeq: number | null = null
   // Identity of the draft last applied, so each resolved value is applied at
   // most once and reading the composer's own text cannot feed back into a loop.
   let lastAppliedHydration: string | null = null
@@ -241,20 +302,28 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     () => ({
       draftScope: promptStorage.scopeKey(),
       accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      resetSeq: pendingAgentThreadResetSeq(),
+      isExplicitNewThread: newThreadDraftAgentID() !== null,
       // Track late server drafts without subscribing to the composer's own text.
       resolved: promptStorage.hydration(),
     }),
-    ({ draftScope, accountScope, resolved }) => {
+    ({ draftScope, accountScope, resetSeq, isExplicitNewThread, resolved }) => {
       const accountChanged =
         previousAccountScope !== null && previousAccountScope !== accountScope
       const scopeChanged =
         previousDraftScope !== null && previousDraftScope !== draftScope
+      const newThreadRestarted =
+        previousNewThreadResetSeq !== null &&
+        previousNewThreadResetSeq !== resetSeq &&
+        isExplicitNewThread
+      previousNewThreadResetSeq = resetSeq
       if (accountChanged) {
         setEditingMessage(null)
         setReplyingToSignal(null)
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
+        setClearedDraftPrompt(null)
         setImages([])
         setDocuments([])
         setAudios([])
@@ -270,7 +339,28 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           for (const id of Object.keys(state)) delete state[id]
         })
         setIsOpen(false)
+        pendingReturnFocus = null
         lastAppliedHydration = null
+      }
+      if (newThreadRestarted && !accountChanged) {
+        // Clicking New Thread again while already composing a New Thread for
+        // the same agent starts a fresh blank thread instead of carrying the
+        // unsent draft forward (DITTO-2586).
+        setEditingMessage(null)
+        setReplyingToSignal(null)
+        composerBeforeEdit = null
+        setLocalMessage("")
+        setUserHasTyped(false)
+        setClearedDraftPrompt(null)
+        setImages([])
+        setDocuments([])
+        setAudios([])
+        lastAppliedHydration = null
+        previousDraftScope = draftScope
+        previousAccountScope = accountScope
+        setAppliedAccountScope(accountScope)
+        untrack(() => promptStorage.discardPrompt())
+        return
       }
       if (scopeChanged) {
         // An edit belongs to the thread where it started. Do not carry the edit
@@ -287,6 +377,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
+        setClearedDraftPrompt(null)
         // Re-apply for the scope we just switched to even if its resolved draft
         // is byte-identical to the one last applied for the previous scope.
         lastAppliedHydration = null
@@ -314,7 +405,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       lastAppliedHydration = identity
       untrack(() => {
         const message = accountChanged || scopeChanged ? "" : localMessage()
-        const typed = !accountChanged && !scopeChanged && userHasTyped()
+        const clearedPrompt =
+          !accountChanged && !scopeChanged ? clearedDraftPrompt() : null
+        const suppressedClearedDraft =
+          finishedStreamDraftGuardEnabled() &&
+          clearedPrompt !== null &&
+          resolved.prompt === clearedPrompt
+        const typed =
+          !accountChanged &&
+          !scopeChanged &&
+          (userHasTyped() || suppressedClearedDraft)
         const editing = !accountChanged && !scopeChanged && editingMessage()
         if (
           initialHydration &&
@@ -388,6 +488,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           return
         }
         if (message === resolved.prompt) return
+        if (resolved.prompt !== "" && resolved.prompt !== clearedPrompt)
+          setClearedDraftPrompt(null)
         setLocalMessage(resolved.prompt)
       })
     }
@@ -399,9 +501,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // (a delayed save would read the agent id after a mid-typing switch).
   const setMessage = (msg: string) => {
     flush()
-    // Mark that user has typed - prevents draft from overwriting
-    if (!userHasTyped() && msg !== "") {
-      setUserHasTyped(true)
+    // Mark that user has typed - prevents draft from overwriting. Also record
+    // the exact prompt cleared from a non-empty hydrated draft (for example on
+    // send) before checking the feature flag, so late flag resolution still
+    // suppresses stale rehydration of that cleared draft without blocking a
+    // distinct new draft later in the same scope.
+    if (msg !== "") {
+      if (!userHasTyped()) setUserHasTyped(true)
+      if (clearedDraftPrompt() !== null) setClearedDraftPrompt(null)
+    } else {
+      const previous = localMessage()
+      if (previous !== "") setClearedDraftPrompt(previous)
     }
     setLocalMessage(msg)
     // Edit text is transactional UI state, not the thread's ordinary draft.
@@ -544,8 +654,39 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   let submitCallbackToken = 0
   let beforeSubmitCallback: (() => string | null | undefined) | null = null
   let beforeSubmitCallbackToken = 0
-  let returnFocusCallback: (() => void) | null = null
+  let returnFocusCallback: ReturnFocusCallback | null = null
   let returnFocusCallbackToken = 0
+  let pendingReturnFocus: {
+    accountScope: string
+    draftScope: string
+    surface: string
+    options?: FocusMainInputOptions
+  } | null = null
+
+  const currentFocusScope = () =>
+    untrack(() => ({
+      accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      draftScope: promptStorage.scopeKey(),
+      surface: mainSurface(),
+    }))
+
+  createEffect(
+    () => ({
+      accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      draftScope: promptStorage.scopeKey(),
+      surface: mainSurface(),
+    }),
+    ({ accountScope, draftScope, surface }) => {
+      if (!pendingReturnFocus) return
+      if (
+        pendingReturnFocus.accountScope !== accountScope ||
+        pendingReturnFocus.draftScope !== draftScope ||
+        pendingReturnFocus.surface !== surface
+      ) {
+        pendingReturnFocus = null
+      }
+    }
+  )
 
   const registerSubmitCallback = (callback: SubmitCallback) => {
     const token = ++submitCallbackToken
@@ -575,9 +716,21 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const registerReturnFocusCallback = (callback: () => void) => {
+  const registerReturnFocusCallback = (callback: ReturnFocusCallback) => {
     const token = ++returnFocusCallbackToken
     returnFocusCallback = callback
+    if (pendingReturnFocus) {
+      const pending = pendingReturnFocus
+      const scope = currentFocusScope()
+      pendingReturnFocus = null
+      if (
+        pending.accountScope === scope.accountScope &&
+        pending.draftScope === scope.draftScope &&
+        pending.surface === scope.surface
+      ) {
+        callback(pending.options)
+      }
+    }
     return () => {
       if (returnFocusCallbackToken !== token) return
       returnFocusCallback = null
@@ -607,9 +760,294 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   const openComposeModal = () => setIsOpen(true)
   const closeComposeModal = () => setIsOpen(false)
-  const focusMainInput = () => {
-    returnFocusCallback?.()
+  const focusMainInput = (options?: FocusMainInputOptions) => {
+    cancelPendingModalFocusRestore()
+    if (returnFocusCallback) {
+      pendingReturnFocus = null
+      returnFocusCallback(options)
+      return
+    }
+    pendingReturnFocus = {
+      ...currentFocusScope(),
+      options,
+    }
   }
+
+  let mountedComposerSocketHandlers = 0
+  let composerHandlerMountSeq = 0
+  const registerComposerSocketHandler = (): CallbackDisposer => {
+    mountedComposerSocketHandlers += 1
+    composerHandlerMountSeq += 1
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      mountedComposerSocketHandlers = Math.max(
+        0,
+        mountedComposerSocketHandlers - 1
+      )
+    }
+  }
+
+  // Resolve the active server session identity for socket/queue checks, matching
+  // SendMessage's `activeThreadId() ?? MAIN_SESSION_ID` semantics. Local-only
+  // New Thread drafts (`__new_thread__:<agentId>`) exist only while no server
+  // thread is selected, so the active server session is Main.
+  const activeServerSessionID = (): string => {
+    const id = promptStorage.agentId()
+    if (!id || isNewThreadDraftAgentID(id)) return MAIN_SESSION_ID
+    return id
+  }
+
+  // Keep per-thread and global waiting flags synced from the realtime socket
+  // even when SendMessage is unmounted (for example while Settings > Apps is
+  // open to connect Instagram or X). When SendMessage is mounted, it handles
+  // these frames directly alongside local-SSE and code-thread state.
+  createEffect(
+    () => chatSocket?.client() ?? null,
+    (client) => {
+      if (!client) return
+      let disposed = false
+      const pendingSyncStatusChecks = new Set<string>()
+      const syncCheckGeneration = new Map<string, number>()
+      const bumpSyncCheckGeneration = (sessionID: string, graphID: string) => {
+        if (!sessionID) return
+        const key = `${graphID}\0${sessionID}`
+        syncCheckGeneration.set(key, (syncCheckGeneration.get(key) ?? 0) + 1)
+      }
+      const clearGlobalWaitingIfIdle = () => {
+        if (
+          isWaitingForResponse() &&
+          !isArtifactAssistantStreamActive() &&
+          !isAnyThreadWaitingInAnyGraph()
+        ) {
+          setIsWaitingForResponse(false)
+        }
+      }
+      const queueHasOtherRunningRow = (
+        sessionID: string,
+        graphID: string,
+        excludeEvent?: ChatSocketEvent
+      ) => {
+        const activeSessionID = activeServerSessionID()
+        const isActiveThread =
+          sessionID === activeSessionID && graphID === activeGraph().kgID
+        const queueState = queryClient?.getQueryData<ChatQueueState>(
+          chatQueueKey(graphID, sessionID)
+        )
+        if (!queueState && !isActiveThread) return true
+        return (queueState?.items ?? []).some(
+          (row) =>
+            row.status === "running" &&
+            (!excludeEvent || !queueRowsMatch(row, excludeEvent))
+        )
+      }
+
+      const verifyScopeIdle = (
+        uid: string,
+        syncSessionID: string,
+        syncGraphID: string
+      ) => {
+        if (
+          !uid ||
+          !syncSessionID ||
+          conversation?.isSessionStreaming(syncSessionID, syncGraphID) ||
+          isArtifactAssistantStreamActive() ||
+          queueHasOtherRunningRow(syncSessionID, syncGraphID)
+        ) {
+          return
+        }
+        const scopeKey = `${syncGraphID}\0${syncSessionID}`
+        const inflightKey = `${uid}\0${scopeKey}`
+        if (pendingSyncStatusChecks.has(inflightKey)) return
+        pendingSyncStatusChecks.add(inflightKey)
+        const checkGen = syncCheckGeneration.get(scopeKey) ?? 0
+        const checkMountSeq = composerHandlerMountSeq
+        void (async () => {
+          try {
+            const status = await getStreamStatus(uid, {
+              sessionId: syncSessionID,
+              kgID: syncGraphID,
+            })
+            if (
+              disposed ||
+              mountedComposerSocketHandlers > 0 ||
+              composerHandlerMountSeq !== checkMountSeq ||
+              user()?.uid !== uid ||
+              status.isStreaming ||
+              (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+              conversation?.isSessionStreaming(syncSessionID, syncGraphID) ||
+              isArtifactAssistantStreamActive() ||
+              queueHasOtherRunningRow(syncSessionID, syncGraphID)
+            ) {
+              return
+            }
+            if (
+              activeCodeThreadId() === syncSessionID ||
+              !!codeThreadJobId(syncSessionID)
+            ) {
+              const probe = await probeCodeThreadActivity(
+                uid,
+                syncSessionID,
+                syncGraphID
+              )
+              if (
+                probe.state !== "idle" ||
+                disposed ||
+                mountedComposerSocketHandlers > 0 ||
+                composerHandlerMountSeq !== checkMountSeq ||
+                user()?.uid !== uid ||
+                (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+                conversation?.isSessionStreaming(syncSessionID, syncGraphID) ||
+                isArtifactAssistantStreamActive() ||
+                queueHasOtherRunningRow(syncSessionID, syncGraphID)
+              ) {
+                return
+              }
+            }
+            setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
+            flush()
+            clearGlobalWaitingIfIdle()
+          } catch {
+            // Keep waiting state intact on transient status check errors.
+          } finally {
+            pendingSyncStatusChecks.delete(inflightKey)
+          }
+        })()
+      }
+
+      const dispose = client.onEvent((event) => {
+        const eventSessionID = event.threadID || event.agentID
+        const threadWaiting = promptStatusThreadWaiting(event)
+        if (threadWaiting?.waiting) {
+          bumpSyncCheckGeneration(
+            threadWaiting.sessionId,
+            threadWaiting.graphID ?? ""
+          )
+        }
+        if (
+          event.type === "stream.start" ||
+          (event.type === "message" &&
+            (event.status === "running" || event.status === "queued"))
+        ) {
+          bumpSyncCheckGeneration(
+            streamSessionIDForEvent(event) || eventSessionID || "",
+            eventGraphID(event)
+          )
+        }
+
+        // SendMessage owns waiting-state updates whenever it is mounted.
+        if (mountedComposerSocketHandlers > 0) return
+
+        if (threadWaiting) {
+          setThreadWaiting(
+            threadWaiting.sessionId,
+            threadWaiting.waiting,
+            threadWaiting.agentId,
+            threadWaiting.graphID
+          )
+          flush()
+          if (!threadWaiting.waiting) {
+            clearGlobalWaitingIfIdle()
+          }
+        }
+
+        if (isTerminalQueueMessage(event)) {
+          const rowSessionID = streamSessionIDForEvent(event) || eventSessionID
+          const rowGraphID = eventGraphID(event)
+          if (
+            rowSessionID &&
+            !conversation?.isSessionStreaming(rowSessionID, rowGraphID) &&
+            !queueHasOtherRunningRow(rowSessionID, rowGraphID, event)
+          ) {
+            setThreadWaiting(
+              rowSessionID,
+              false,
+              event.chatAgentID || undefined,
+              rowGraphID
+            )
+            flush()
+            clearGlobalWaitingIfIdle()
+          }
+          return
+        }
+
+        if (event.type === "resume.miss") {
+          const missSessionID = streamSessionIDForEvent(event) || eventSessionID
+          const missGraphID = eventGraphID(event)
+          if (
+            missSessionID &&
+            !conversation?.isSessionStreaming(missSessionID, missGraphID) &&
+            !queueHasOtherRunningRow(missSessionID, missGraphID)
+          ) {
+            setThreadWaiting(missSessionID, false, undefined, missGraphID)
+            flush()
+            clearGlobalWaitingIfIdle()
+          }
+          return
+        }
+
+        if (event.type === "sync.required") {
+          const uid = user()?.uid ?? ""
+          if (!uid) return
+          const eventSession = streamSessionIDForEvent(event)
+          if (eventSession) {
+            const syncGraphID = eventGraphID(event)
+            if (
+              isThreadWaiting(eventSession, syncGraphID) ||
+              isWaitingForResponse()
+            ) {
+              verifyScopeIdle(uid, eventSession, syncGraphID)
+            }
+            return
+          }
+          const waitingScopes = Object.entries(waitingByAgentId)
+            .filter(([, waiting]) => waiting === true)
+            .map(([key]) => {
+              const sep = key.indexOf("\x00")
+              return sep >= 0
+                ? { graphID: key.slice(0, sep), sessionID: key.slice(sep + 1) }
+                : null
+            })
+            .filter(
+              (scope): scope is { graphID: string; sessionID: string } =>
+                scope !== null &&
+                scope.graphID !== UNRESOLVED_GRAPH_SCOPE &&
+                !!scope.sessionID
+            )
+          for (const scope of waitingScopes) {
+            verifyScopeIdle(uid, scope.sessionID, scope.graphID)
+          }
+          if (
+            waitingScopes.length === 0 &&
+            isWaitingForResponse() &&
+            activeGraph().ready
+          ) {
+            verifyScopeIdle(uid, activeServerSessionID(), activeGraph().kgID)
+          }
+          return
+        }
+
+        if (!activeGraph().ready) return
+        const intent = promptStatusComposerIntent(event, {
+          selfUid: user()?.uid ?? "",
+          sessionId: activeServerSessionID(),
+          kgID: activeGraph().kgID,
+        })
+        if (intent === null || isArtifactAssistantStreamActive()) return
+        if (intent) {
+          if (!isWaitingForResponse()) setIsWaitingForResponse(true)
+        } else if (isWaitingForResponse()) {
+          setIsWaitingForResponse(false)
+        }
+      })
+      return () => {
+        disposed = true
+        pendingSyncStatusChecks.clear()
+        dispose()
+      }
+    }
+  )
 
   return (
     <ComposeContext
@@ -643,6 +1081,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         isAnyThreadWaiting,
         isAnyThreadWaitingInAnyGraph,
         waitingThreadIds,
+        registerComposerSocketHandler,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

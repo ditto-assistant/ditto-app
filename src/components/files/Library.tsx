@@ -1,7 +1,10 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -47,13 +50,15 @@ import {
   libraryTypeIcon,
 } from "@/components/files/libraryModel"
 import type { LibraryItem } from "@/api/library"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { useSafePreviewURL } from "@/components/files/useSafePreviewURL"
 import { createListMotion } from "@/components/shell/listMotion"
 import {
   FILE_CATEGORIES,
   FILE_SOURCE_FILTERS,
   type FileCategory,
 } from "@/components/files/filesState"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   requestAgentTasks,
   requestSettings,
@@ -106,6 +111,7 @@ export default function Library(props: {
         <h1 id="v2-library-title">{t(msg("Library"))}</h1>
         <div class="library-toolbar">
           <LibrarySearch />
+          <LibraryTrash />
           <LibraryNewMenu />
           <FileFilterMenu class="library-icon-button" placement="bottom-end" />
           <FileLayoutToggle />
@@ -365,6 +371,38 @@ function LibraryNewMenu() {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+const SpaceRecovery = lazy(() => import("./SpaceRecovery"))
+
+function LibraryTrash() {
+  const t = useT()
+  const active = useActiveGraphState()
+  const [kg, setKg] = createSignal("")
+  createEffect(
+    () => (active().ready && active().canWrite ? active().kgID : ""),
+    (next) => {
+      setKg((previous) => (previous === next ? previous : ""))
+    }
+  )
+  return (
+    <Show when={active().ready && active().canWrite && active().kgID}>
+      <button
+        type="button"
+        class="library-icon-button library-trash-trigger"
+        aria-label={t(msg("Space Trash"))}
+        title={t(msg("Space Trash"))}
+        onClick={() => setKg(active().kgID)}
+      >
+        <BrandIcon name="trash" />
+      </button>
+      <Show when={kg() === active().kgID}>
+        <Loading>
+          <SpaceRecovery onClose={() => setKg("")} />
+        </Loading>
+      </Show>
+    </Show>
   )
 }
 
@@ -678,15 +716,15 @@ function LibraryEntries() {
             <span />
           </div>
           <ul class="library-rows" aria-label={t(msg("Files"))}>
-            <For each={entries()}>
-              {(entry) => <LibraryRow entry={entry} now={activityNow()} />}
+            <For each={entries()} keyed={(entry) => entry.key}>
+              {(entry) => <LibraryRow entry={entry()} now={activityNow()} />}
             </For>
           </ul>
         </Match>
         <Match when={isGrid()}>
           <ul class="library-grid" aria-label={t(msg("Files"))}>
-            <For each={entries()}>
-              {(entry) => <LibraryCard entry={entry} now={activityNow()} />}
+            <For each={entries()} keyed={(entry) => entry.key}>
+              {(entry) => <LibraryCard entry={entry()} now={activityNow()} />}
             </For>
           </ul>
         </Match>
@@ -898,7 +936,11 @@ function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
 function LibraryRow(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const previewURL = () => entryPreviewURL(props.entry)
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   const hidden = () =>
     props.entry.source === "google_drive" && props.entry.item.hidden
   return (
@@ -915,11 +957,17 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
       >
         <Show
           when={previewURL()}
+          keyed
           fallback={<LibraryGlyph entry={props.entry} />}
         >
           {(url) => (
             <span class="library-thumb" aria-hidden="true">
-              <img src={url()} alt="" loading="lazy" />
+              <img
+                src={url}
+                alt=""
+                loading="lazy"
+                onError={() => markFailed(url)}
+              />
             </span>
           )}
         </Show>
@@ -971,7 +1019,11 @@ export function LibraryCompactActivity(props: {
 function LibraryCard(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const previewURL = () => entryPreviewURL(props.entry)
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   return (
     <li
       class="library-card"
@@ -991,9 +1043,17 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
         <span class="library-card-art" aria-hidden="true">
           <Show
             when={previewURL()}
+            keyed
             fallback={<LibraryGlyph entry={props.entry} large />}
           >
-            {(url) => <img src={url()} alt="" loading="lazy" />}
+            {(url) => (
+              <img
+                src={url}
+                alt=""
+                loading="lazy"
+                onError={() => markFailed(url)}
+              />
+            )}
           </Show>
         </span>
         <span class="library-card-footer">

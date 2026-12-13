@@ -52,7 +52,8 @@ export default function NewAgentSheet(props: {
     mounted = false
   })
   const surfaces = useSurfaceCoordinator()
-  const topSubjectsResult = useTopSubjects()
+  const [contextOpen, setContextOpen] = createSignal(false)
+  const topSubjectsResult = useTopSubjects({ enabled: contextOpen })
   const search = useUnifiedMemorySearch()
 
   const [title, setTitle] = createSignal("")
@@ -297,7 +298,11 @@ export default function NewAgentSheet(props: {
               onInput={(event) => setInstructions(event.currentTarget.value)}
             />
           </label>
-          <details class="agent-context-disclosure">
+          <details
+            class="agent-context-disclosure"
+            open={contextOpen()}
+            onToggle={(event) => setContextOpen(event.currentTarget.open)}
+          >
             <summary>
               <BrandIcon name="plus" />
               <T>Add knowledge and context</T>

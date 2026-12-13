@@ -38,6 +38,9 @@ export default defineConfig({
     },
   },
   preload: {
+    define: {
+      __DITTO_DESKTOP_RELEASE_CHANNEL__: JSON.stringify(desktopReleaseChannel),
+    },
     plugins: [externalizeDepsPlugin()],
     build: {
       outDir: "dist-electron/preload",

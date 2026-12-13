@@ -40,6 +40,8 @@ import {
   type WorkflowOwner,
   type WorkflowPlan,
   WorkflowPlanSchema,
+  writeSpecOwner,
+  writeSpecOwnerAgentId,
 } from "@/api/recipes"
 import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 import {
@@ -53,6 +55,7 @@ import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
 import {
   isWorkflowRoutingValid,
+  normalizeWorkflowRouting,
   WorkflowOwnershipFields,
 } from "@/components/workflows/WorkflowOwnershipFields"
 import {
@@ -205,6 +208,7 @@ export const RecipeApprovalProposalSchema = z.object({
   // The run the applied card's Run now started last, written into the stored
   // card, so a reloaded card still follows and opens it.
   lastRunId: z.string().nullable().optional(),
+  overlappingRunIds: z.string().nullish().catch(undefined),
   // Set when the card came from a template (use_workflow_template): the card
   // re-resolves it once the person connects an app it needs.
   templateId: z.string().nullable().optional(),
@@ -980,17 +984,34 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  // Follow the stored card as it refreshes. A local start fills the gap until
-  // the backend's stamp reaches this copy of the proposal.
-  const storedRunId = () => props.proposal.lastRunId ?? ""
+  // Only ordinary cards carry run stamps in history. For an asynchronous
+  // save the account-scoped ledger owns the receipt, never a replayed pair.
+  const runReceipt = () => {
+    if (!props.proposal.authoringOperationId) return props.proposal
+    if (!user()?.uid || props.recordToChat === false) return
+    const saved = persistedDecision()
+    if (
+      saved?.status === "applied" &&
+      saved.recipeId &&
+      saved.recipeId === savedWorkflow()?.recipeId
+    )
+      return saved
+  }
+  const storedRunId = () => runReceipt()?.lastRunId ?? ""
   const [localRun, setLocalRun] = createSignal<{
     id: string
     previous: string
+    scope: string | undefined
+    recipeId: string
   }>()
   const startedRunId = () => {
     const stored = storedRunId()
     const local = localRun()
-    return local?.previous === stored ? local.id : stored
+    return local?.previous === stored &&
+      local.scope === progressKey() &&
+      local.recipeId === savedWorkflow()?.recipeId
+      ? local.id
+      : stored
   }
   const openSaved = () => {
     const saved = savedWorkflow()
@@ -1001,15 +1022,17 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
+    const scope = progressKey()
+    const previous = storedRunId()
     runNow
       .mutate({
         id: recipeId,
         kgId: workflowKgId(),
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
-        savedCardToolCallId: props.idempotencyKey,
+        savedCardToolCallId: decisionKey(),
       })
       .then((run) => {
-        setLocalRun({ id: run.id, previous: storedRunId() })
+        setLocalRun({ id: run.id, previous, scope, recipeId })
       })
       .catch(() => {})
   }
@@ -1039,6 +1062,15 @@ export const RecipeApprovalCard: Component<{
     )
     return {
       ...live.spec,
+      ...(props.proposal.spec.ownerAgentId
+        ? { ownerAgentId: props.proposal.spec.ownerAgentId }
+        : {}),
+      ...(props.proposal.spec.owner
+        ? { owner: props.proposal.spec.owner }
+        : {}),
+      ...(props.proposal.spec.outputRouting
+        ? { outputRouting: props.proposal.spec.outputRouting }
+        : {}),
       inputSchema: (live.spec.inputSchema ?? []).map((p) =>
         given.get(p.name) !== undefined
           ? { ...p, default: given.get(p.name) }
@@ -1213,6 +1245,12 @@ export const RecipeApprovalCard: Component<{
   const [routingOverride, setRoutingOverride] = createSignal<
     WorkflowOutputRouting | undefined
   >(undefined)
+  const displayedOwner = (): WorkflowOwner | undefined =>
+    ownerOverride() ?? writeSpecOwner(spec())
+  const displayedRouting = (): WorkflowOutputRouting | undefined => {
+    const raw = routingOverride() ?? spec().outputRouting
+    return raw ? normalizeWorkflowRouting(raw) : undefined
+  }
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -1294,15 +1332,33 @@ export const RecipeApprovalCard: Component<{
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
     const allowCardOverrides = !drafted.runsInChat
+    const explicitOwner = allowCardOverrides
+      ? (writeSpecOwner(edited) ?? displayedOwner())
+      : undefined
+    // On create proposals, always send the exact owner and output destination
+    // displayed on the card so the saved workflow matches what the user sees.
+    // On legacy update proposals lacking an owner/routing in the spec and with
+    // no override, omit them so an unrelated edit preserves existing settings.
     const chosenOwner = allowCardOverrides
-      ? (edited?.owner ?? ownerOverride())
+      ? (explicitOwner ??
+        (isUpdate() ? undefined : { agentId: "main", agentUserId: "" }))
       : undefined
+    const chosenOwnerAgentId = allowCardOverrides
+      ? chosenOwner?.agentId?.trim() || ""
+      : writeSpecOwnerAgentId(drafted)
     const chosenRouting = allowCardOverrides
-      ? (edited?.outputRouting ?? routingOverride())
+      ? (edited?.outputRouting ??
+        displayedRouting() ??
+        (isUpdate() ? undefined : normalizeWorkflowRouting(undefined)))
       : undefined
+    const {
+      owner: _legacyOwner,
+      ownerAgentId: _draftOwnerAgentId,
+      ...restDrafted
+    } = drafted
     const withRouting: RecipeWriteSpec = {
-      ...drafted,
-      ...(chosenOwner ? { owner: chosenOwner } : {}),
+      ...restDrafted,
+      ...(chosenOwnerAgentId ? { ownerAgentId: chosenOwnerAgentId } : {}),
       ...(chosenRouting ? { outputRouting: chosenRouting } : {}),
     }
     const base = plan ? { ...withRouting, plan } : withRouting
@@ -1738,11 +1794,16 @@ export const RecipeApprovalCard: Component<{
     return {
       kind: "workflow_card",
       recipeId: saved.recipeId,
+      overlappingRunIds: runReceipt()?.overlappingRunIds,
       automationId: saved.automationId,
       name: spec().name,
       kgId: workflowKgId(),
       description: spec().description || undefined,
-      schedule: s?.summary,
+      schedule: s
+        ? (cronSummary(s) ??
+          s.summary ??
+          (s.runMode === "event" ? t(msg("When an event arrives")) : undefined))
+        : undefined,
       state: saved.automationId || s ? "active" : "manual",
     }
   })
@@ -2156,10 +2217,8 @@ export const RecipeApprovalCard: Component<{
             >
               <WorkflowOwnershipFields
                 compact
-                owner={ownerOverride() ?? spec().owner ?? undefined}
-                outputRouting={
-                  routingOverride() ?? spec().outputRouting ?? undefined
-                }
+                owner={displayedOwner()}
+                outputRouting={displayedRouting()}
                 onChangeOwner={setOwnerOverride}
                 onChangeRouting={setRoutingOverride}
                 disabled={
@@ -2386,7 +2445,14 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div data-recipe-proposal-card>
+    <div
+      data-recipe-proposal-card
+      data-workflow-authoring-key={
+        props.proposal.authoringOperationId && props.recordToChat !== false
+          ? decisionKey()
+          : undefined
+      }
+    >
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard
@@ -2400,8 +2466,8 @@ export const RecipeApprovalCard: Component<{
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
             onUndo={canUndoEdit() ? onUndo : undefined}
-            toolCallId={props.idempotencyKey}
-            lastRunId={props.proposal.lastRunId ?? undefined}
+            toolCallId={decisionKey()}
+            lastRunId={runReceipt()?.lastRunId ?? undefined}
           />
         )}
       </Show>

@@ -287,3 +287,27 @@ describe("ComposerRichEditor", () => {
     scrollFollow.reset()
   })
 })
+
+it("keeps native focus getters bound when the composer loses focus", () => {
+  const next = document.createElement("button")
+  const observed: unknown[] = []
+  render(() => (
+    <ComposerRichEditor
+      aria-label="Message Ditto"
+      placeholder="Message"
+      onBlur={(event) =>
+        observed.push(event.relatedTarget, event.currentTarget)
+      }
+    />
+  ))
+  const field = screen.getByTestId("chat-composer-textarea")
+  const event = new FocusEvent("blur", { relatedTarget: next })
+  Object.defineProperty(event, "relatedTarget", {
+    get(this: FocusEvent) {
+      if (this !== event) throw new TypeError("Illegal invocation")
+      return next
+    },
+  })
+  field.dispatchEvent(event)
+  expect(observed).toEqual([next, field])
+})

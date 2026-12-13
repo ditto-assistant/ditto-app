@@ -77,12 +77,6 @@ function Harness() {
           .map((a) => a.id)
           .join(",")}
       </div>
-      <div data-testid="clients">
-        {pane
-          .clients()
-          .map((a) => a.id)
-          .join(",")}
-      </div>
       <div data-testid="routers">
         {pane
           .routers()
@@ -178,6 +172,7 @@ describe("useAgentPaneDirectory Router placement", () => {
     mocks.firstPartyApps = [claude, routerOnlyInFirstPartyApps]
     mocks.agents = [
       opsAgent,
+      agent("legacy-inbox", { metadata: { mcpInbox: true } }),
       claude,
       routerExternalId,
       routerByConnection,
@@ -187,11 +182,12 @@ describe("useAgentPaneDirectory Router placement", () => {
     render(() => <Harness />)
 
     expect(screen.getByTestId("apps").textContent).toBe("telegram")
-    expect(screen.getByTestId("ai-apps").textContent).toBe("ai-claude")
-    expect(screen.getByTestId("agents").textContent).toBe("ops")
-    expect(screen.getByTestId("clients").textContent).toBe("")
+    expect(screen.getByTestId("ai-apps").textContent).toBe(
+      "ai-claude,legacy-inbox"
+    )
+    expect(screen.getByTestId("agents").textContent).toBe("ops,router-conn-1")
     expect(screen.getByTestId("routers").textContent).toBe(
-      "external:inference-0b16c0000000,router-conn-1,inference:laptop"
+      "external:inference-0b16c0000000,inference:laptop"
     )
   })
 })

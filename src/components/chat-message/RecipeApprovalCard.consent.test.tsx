@@ -17,6 +17,13 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
   useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
   useRecipesList: () => ({ isSuccess: true, data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutate: mocks.mutate }),
@@ -65,6 +72,7 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
 import {
   __resetSupersededProposals,
   RecipeApprovalCard,
+  RecipeApprovalProposalSchema,
 } from "./RecipeApprovalCard"
 import type { JSX } from "@solidjs/web"
 
@@ -391,6 +399,33 @@ describe("RecipeApprovalCard after Apply", () => {
     mocks.runNow.mockReset()
     mocks.openWorkflowTarget.mockReset()
     __resetSupersededProposals()
+  })
+
+  it("restores each overlapping run on the saved proposal", () => {
+    const proposal = RecipeApprovalProposalSchema.parse({
+      ...gatedProposal(),
+      status: "applied",
+      appliedRecipeId: "recipe-new",
+      lastRunId: "latest",
+      overlappingRunIds: '["earlier"]',
+    })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={proposal} idempotencyKey="tc-saved" />
+      ))
+    )
+    const links = screen.getAllByRole("button", { name: "Open run" })
+    expect(links).toHaveLength(2)
+    fireEvent.click(links[0])
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      recipeId: "recipe-new",
+      runId: "earlier",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "latest",
+    })
   })
 
   // "Workflow saved" used to be a dead end, then a snapshot of the proposal.

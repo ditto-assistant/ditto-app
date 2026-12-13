@@ -2,6 +2,7 @@ import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isNativePlatform } from "@/lib/platform"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 export const ResourceSubscriptionSchema = z.object({
   available: z.boolean(),
@@ -15,6 +16,9 @@ export const ResourceSubscriptionSchema = z.object({
   ),
   includedSeats: z.number().int().nonnegative().optional(),
   fundingOwnerUID: z.string().optional(),
+  // An unknown store from a newer backend must not reject the whole
+  // subscription; callers fall back to the generic-store path.
+  nativeStore: z.enum(["apple", "google_play"]).optional().catch(undefined),
   planKey: z.string(),
   legacy: z.boolean(),
   status: z.string(),
@@ -78,7 +82,7 @@ export function resourceSubscriptionURL(companyId?: string) {
 export function checkoutReturnUrl(): string {
   if (isNativePlatform())
     throw new Error("Manage subscriptions on the web on this platform.")
-  return `${window.location.origin}/settings/usage`
+  return `${shareableAppOrigin()}/settings/usage`
 }
 function subscriptionActionURL(action: string, companyId?: string) {
   const base = resourceSubscriptionURL(companyId)

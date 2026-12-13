@@ -9,8 +9,8 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { ChevronLeft } from "lucide-solid"
 import { afterNextPaint } from "@/lib/deferredOpen"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
@@ -29,12 +29,16 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import {
+  FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
+  FLAG_FOLD_THREADS,
+} from "@/api/features"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useInlineActionConfirm } from "@/hooks/useInlineActionConfirm"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -67,6 +71,8 @@ import {
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
+import BackToAgents from "./BackToAgents"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
@@ -74,6 +80,7 @@ import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
+import { AgentMutedThreadsSection } from "./AgentMutedThreadsSection"
 import { AgentOwnedWorkflowsSection } from "@/components/workflows/AgentOwnedWorkflowsSection"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
@@ -173,7 +180,7 @@ const AGENT_ROW_SLICE_MAX = 48
  * the agent's history, its drill-in, which loads them only when opened.
  * Opening an agent opens its conversation where it left off; a new thread is
  * started on purpose from the agent's ··· menu, and its full history is in the
- * same menu. Messaging apps and coding clients are in the launcher, not here.
+ * same menu. Messaging apps and coding clients share the Apps grid.
  */
 export default function BotSidebar(props: {
   onNavigate?: () => void
@@ -186,6 +193,11 @@ export default function BotSidebar(props: {
   const t = useT()
   const { locale } = useAppLocale()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const focusComposerOnAgentSwitch = useFeature(
+    FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
+  )
+  const chrome = useShellChrome()
+  const compose = useOptionalComposeContext()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
@@ -275,7 +287,7 @@ export default function BotSidebar(props: {
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
-  const confirm = useConfirmationDialog()
+  const archivingAgentIds = new Set<string>()
   // Hidden at once on archive, before the directory refetch lands.
   const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
   const others = createMemo(() =>
@@ -511,6 +523,22 @@ export default function BotSidebar(props: {
   }
 
   const kgID = useActiveGraphKgID()
+  const sectionDeleteConfirm = useInlineActionConfirm(
+    () => kgID() || "personal"
+  )
+  const armedSectionDeleteLabel = createMemo(() => {
+    for (const section of sections.sections()) {
+      if (sectionDeleteConfirm.isArmed(section.id)) {
+        return t(
+          msg(
+            "Confirm delete section {{name}}. Press again to delete, or press Escape to cancel."
+          ),
+          { name: section.name }
+        )
+      }
+    }
+    return ""
+  })
   let autoRequests = 0
   let lastLoaded = 0
   let lastKgID: string | undefined
@@ -698,6 +726,7 @@ export default function BotSidebar(props: {
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
+    const switchingAgent = !isActive(agent)
     openAfterPaint(agent, () => {
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
@@ -707,6 +736,9 @@ export default function BotSidebar(props: {
         surfaces.openThread(mainThreadOf(agent))
       }
       props.onNavigate?.()
+      if (switchingAgent && focusComposerOnAgentSwitch()) {
+        compose?.focusMainInput()
+      }
     })
   }
   const openRecent = (agent: ChatAgent, session: Session): void => {
@@ -735,38 +767,27 @@ export default function BotSidebar(props: {
     }
   }
   // Archive, not delete: the agent leaves the pane and its chats stay in
-  // Archive, so it can come back.
-  const archiveAgent = (agent: ChatAgent): void => {
-    confirm.showConfirmationDialog({
-      title: t(msg("Archive {{name}}?"), { name: agent.name }),
-      content: () => (
-        <p>
-          <T>
-            It leaves your agents. Its chats stay in Archive, and you can undo
-            this.
-          </T>
-        </p>
-      ),
-      confirmLabel: t(msg("Archive agent")),
-      variant: "destructive",
-      onConfirm: async () => {
-        try {
-          await updateAgent.mutate({
-            agentId: agent.id,
-            input: { status: "archived" },
-          })
-        } catch {
-          return
-        }
-        setArchivedFlag(agent.id, true)
-        if (isActive(agent)) surfaces.openMainAgent()
-        toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
-          duration: 8_000,
-          action: {
-            label: t(msg("Undo")),
-            onClick: () => void restoreAgent(agent),
-          },
-        })
+  // Archive, so it can come back immediately via Undo or from Archived.
+  const archiveAgent = async (agent: ChatAgent): Promise<void> => {
+    if (archivingAgentIds.has(agent.id)) return
+    archivingAgentIds.add(agent.id)
+    try {
+      await updateAgent.mutate({
+        agentId: agent.id,
+        input: { status: "archived" },
+      })
+    } catch {
+      return
+    } finally {
+      archivingAgentIds.delete(agent.id)
+    }
+    setArchivedFlag(agent.id, true)
+    if (isActive(agent)) surfaces.openMainAgent()
+    toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
+      duration: 8_000,
+      action: {
+        label: t(msg("Undo")),
+        onClick: () => void restoreAgent(agent),
       },
     })
   }
@@ -1165,6 +1186,14 @@ export default function BotSidebar(props: {
             }}
           </Show>
           <ChatAppsSection
+            onConnect={
+              chrome.shows("settings")
+                ? () => {
+                    surfaces.openSettings("apps")
+                    props.onNavigate?.()
+                  }
+                : undefined
+            }
             apps={pane.apps}
             aiApps={pane.aiApps}
             mobile={props.mobile}
@@ -1257,29 +1286,70 @@ export default function BotSidebar(props: {
                         <button
                           type="button"
                           class="bot-heading__action bot-section-remove"
-                          aria-label={t(msg("Delete section {{name}}"), {
-                            name: group().name,
-                          })}
-                          onClick={() =>
-                            confirm.showConfirmationDialog({
-                              title: t(msg("Delete section {{name}}?"), {
-                                name: group().name,
-                              }),
-                              content: () => (
-                                <p>
-                                  <T>
-                                    Agents and chats stay available after the
-                                    section is deleted.
-                                  </T>
-                                </p>
-                              ),
-                              confirmLabel: t(msg("Delete section")),
-                              variant: "destructive",
-                              onConfirm: () => sections.remove(group().id),
-                            })
+                          data-confirming={
+                            sectionDeleteConfirm.isArmed(group().id)
+                              ? "true"
+                              : undefined
                           }
+                          aria-label={
+                            sectionDeleteConfirm.isArmed(group().id)
+                              ? t(msg("Confirm delete section {{name}}"), {
+                                  name: group().name,
+                                })
+                              : t(msg("Delete section {{name}}"), {
+                                  name: group().name,
+                                })
+                          }
+                          title={
+                            sectionDeleteConfirm.isArmed(group().id)
+                              ? t(msg("Click again to delete"))
+                              : undefined
+                          }
+                          {...sectionDeleteConfirm.props(group().id, () => {
+                            const sidebar =
+                              document.activeElement?.closest(".bot-sidebar")
+                            const section =
+                              document.activeElement?.closest(
+                                ".bot-heading"
+                              )?.parentElement
+                            const nextSection = section?.nextElementSibling
+                            const previousSection =
+                              section?.previousElementSibling
+                            void Promise.resolve(
+                              sections.remove(group().id)
+                            ).finally(() => {
+                              queueMicrotask(() => {
+                                if (
+                                  !sidebar ||
+                                  (document.activeElement &&
+                                    document.activeElement !== document.body &&
+                                    sidebar.contains(document.activeElement))
+                                ) {
+                                  return
+                                }
+                                const headingButton =
+                                  ".bot-heading button:not(.bot-section-remove)"
+                                const target =
+                                  nextSection?.querySelector<HTMLButtonElement>(
+                                    headingButton
+                                  ) ??
+                                  previousSection?.querySelector<HTMLButtonElement>(
+                                    headingButton
+                                  ) ??
+                                  sidebar.querySelector<HTMLButtonElement>(
+                                    `${headingButton}, .bot-row__main`
+                                  )
+                                target?.focus({ preventScroll: true })
+                              })
+                            })
+                          })}
                         >
-                          <BrandIcon name="trash" size={14} />
+                          <Show
+                            when={sectionDeleteConfirm.isArmed(group().id)}
+                            fallback={<BrandIcon name="trash" size={14} />}
+                          >
+                            <BrandIcon name="check" size={14} />
+                          </Show>
                         </button>
                       </Show>
                     </h4>
@@ -1353,37 +1423,45 @@ export default function BotSidebar(props: {
                     </For>
                     <For each={group().agents} keyed={(agent) => agent.id}>
                       {(agent) => {
-                        const agentPress = longPress.rowHandlers((trigger) =>
-                          contextMenus.openAgentContextMenu(trigger, agent(), {
-                            onShowHistory: () =>
-                              setSidebarDrill({
-                                kind: "agent",
-                                agent: agent(),
-                              }),
-                            onArchive: () => archiveAgent(agent()),
-                            onNavigate: props.onNavigate,
-                            onMoved: () => {
-                              const drill = sidebarDrill()
-                              if (
-                                drill?.kind === "agent" &&
-                                drill.agent.id === agent().id
-                              ) {
-                                setSidebarDrill(null)
+                        const agentPress = longPress.rowHandlers(
+                          (trigger) => {
+                            if (isOptimisticAgentId(agent().id)) return
+                            contextMenus.openAgentContextMenu(
+                              trigger,
+                              agent(),
+                              {
+                                onShowHistory: () =>
+                                  setSidebarDrill({
+                                    kind: "agent",
+                                    agent: agent(),
+                                  }),
+                                onArchive: () => archiveAgent(agent()),
+                                onNavigate: props.onNavigate,
+                                onMoved: () => {
+                                  const drill = sidebarDrill()
+                                  if (
+                                    drill?.kind === "agent" &&
+                                    drill.agent.id === agent().id
+                                  ) {
+                                    setSidebarDrill(null)
+                                  }
+                                  props.onNavigate?.()
+                                },
+                                sections: sections.sections(),
+                                sectionId: group().id || undefined,
+                                onNewSection: sections.agentsAvailable()
+                                  ? () => void createSectionFor(agent())
+                                  : undefined,
+                                onMoveSection: sections.agentsAvailable()
+                                  ? (id) =>
+                                      void (id
+                                        ? sections.fileAgent(id, agent().id)
+                                        : sections.unfileAgent(agent().id))
+                                  : undefined,
                               }
-                              props.onNavigate?.()
-                            },
-                            sections: sections.sections(),
-                            sectionId: group().id || undefined,
-                            onNewSection: sections.agentsAvailable()
-                              ? () => void createSectionFor(agent())
-                              : undefined,
-                            onMoveSection: sections.agentsAvailable()
-                              ? (id) =>
-                                  void (id
-                                    ? sections.fileAgent(id, agent().id)
-                                    : sections.unfileAgent(agent().id))
-                              : undefined,
-                          })
+                            )
+                          },
+                          { enabled: () => !isOptimisticAgentId(agent().id) }
                         )
                         return (
                           <li class="bot-row">
@@ -1459,7 +1537,12 @@ export default function BotSidebar(props: {
                                   />
                                 </Show>
                               </button>
-                              <Show when={!props.mobile}>
+                              <Show
+                                when={
+                                  !props.mobile &&
+                                  !isOptimisticAgentId(agent().id)
+                                }
+                              >
                                 <span class="bot-row__threads bot-row__menu">
                                   <AgentRowMenu
                                     agent={agent()}
@@ -1642,6 +1725,14 @@ export default function BotSidebar(props: {
           </Show>
         </Match>
       </Switch>
+      <span
+        class="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="bot-section-delete-status"
+      >
+        {armedSectionDeleteLabel()}
+      </span>
     </div>
   )
 }
@@ -1729,17 +1820,7 @@ function UnifiedDiscordPane(props: {
       aria-label={APP_LABELS.discord}
     >
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
       </header>
       <div class="bot-threads__identity">
         <ConnectorLogo provider="discord" size={28} />
@@ -1822,17 +1903,7 @@ function UnifiedGoogleMessagesPane(props: {
       aria-label={APP_LABELS.googlemessages}
     >
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
       </header>
       <div class="bot-threads__identity">
         <ConnectorLogo provider="googlemessages" size={28} />
@@ -1869,17 +1940,7 @@ function LocalChatPane(props: {
   return (
     <section class="bot-threads" aria-label={title()}>
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
       </header>
       <div class="bot-threads__identity">
         <ConnectorLogo provider={props.service} size={28} />
@@ -2014,17 +2075,7 @@ function BotThreads(props: {
   return (
     <section class="bot-threads" aria-label={title()}>
       <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
+        <BackToAgents onBack={props.onBack} />
         <span class="bot-threads__spacer" />
         <Show when={agent()}>
           {(current) => (
@@ -2119,6 +2170,7 @@ function BotThreads(props: {
           isMain={agent()!.kind === "main"}
           onNavigate={props.onNavigate}
         />
+        <AgentMutedThreadsSection isMain={agent()!.kind === "main"} />
       </Show>
       <Show
         when={!lane.isPending() || rows().length}

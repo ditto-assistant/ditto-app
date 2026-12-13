@@ -16,6 +16,7 @@ import {
 } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  location: vi.fn(() => window.location),
   plans: vi.fn(),
   handoff: vi.fn(),
   resources: vi.fn(),
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   native: false,
   members: [] as Array<{ userUid: string; name: string; status: string }>,
 }))
+vi.mock("@solidjs/router", () => ({ useLocation: mocks.location }))
 vi.mock("@/simulator/demoHandoff", () => ({ showDemoHandoff: mocks.handoff }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "me" }) }),
@@ -411,8 +413,13 @@ describe("resource plans and voluntary migrations", () => {
     expect(plus).toHaveAccessibleName("Choose Plus")
     expect(pro).toHaveAccessibleName("Choose Pro")
     expect(payg).toHaveTextContent("$0/ month")
-    expect(payg).toHaveTextContent("Start free · 5B starter pack ($5)")
-    expect(plus).toHaveTextContent("$19/ month10B credits / month")
+    expect(payg).toHaveTextContent("Start free · Optional 5B starter pack ($5)")
+    expect(payg).toHaveTextContent(
+      "Slack, Telegram and one review at a time are included for free"
+    )
+    expect(plus).toHaveTextContent(
+      "$19/ month10B credits / month ($10 of usage)"
+    )
     expect(pro).toHaveTextContent("$97/ month60B credits / month")
     expect(pro).toHaveTextContent(
       "4 seats included (+10B/mo per extra seat at $25/mo)"
@@ -825,6 +832,43 @@ describe("resource plans and voluntary migrations", () => {
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
     expect(plus).toHaveTextContent("0 credits / month")
     expect(plus).not.toHaveTextContent("1B credits / month")
+  })
+  it.each([
+    ["plus", "Plus"],
+    ["pro", "Pro"],
+  ])("opens %s pricing review without starting payment", async (slug, name) => {
+    const previous = window.location.href
+    try {
+      // The destination route is available before history finishes updating.
+      window.history.replaceState({}, "", "/onboarding")
+      mocks.location.mockReturnValueOnce({
+        ...window.location,
+        pathname: "/settings/usage",
+        search: `?plan=${slug}`,
+      })
+      mocks.plans.mockResolvedValue({
+        ...plansFixture(),
+        hostedSubscriptions: true,
+      })
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+      )
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({
+          planKey: "free",
+          purchaseType: "free",
+          status: "active",
+        })
+      )
+      renderCard()
+      await screen.findByRole("heading", { name: `Review ${name}` })
+      expect(
+        screen.getByRole("radio", { name: `Choose ${name}` })
+      ).toHaveAttribute("aria-checked", "true")
+      expect(mocks.hostedCheckout).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, "", previous)
+    }
   })
   it.each(["legacy", "new"])(
     "opens hosted %s Pro confirmation on the first press without setup or an app quote",
@@ -2380,6 +2424,7 @@ describe("resource plans and voluntary migrations", () => {
         billingModel: "flexible_credits",
         includedSeats: 1,
         legacy: false,
+        nativeStore: "apple",
         paidSeats: 1,
         planKey: "solo",
         planVersion: "2026_10_actual_usage_v5",
@@ -2429,6 +2474,7 @@ describe("resource plans and voluntary migrations", () => {
         fundingOwnerUID: "me",
         includedSeats: 4,
         legacy: false,
+        nativeStore: "apple",
         paidSeats: 4,
         planKey: "pro",
         planVersion: "2026_10_actual_usage_v5",
@@ -2448,5 +2494,64 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() =>
       expect(mocks.assign).toHaveBeenCalledWith("co-1", "teammate-1", true)
     )
+  })
+
+  it("shows Managed through Google Play for native Google Play v5 subscriptions without Stripe purchase actions", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        nativeStore: "google_play",
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through Google Play/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through Google Play\. Open Ditto on Android or Google Play Subscriptions to make changes to this plan\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+  })
+
+  it("shows neutral mobile app store copy when nativeStore is omitted", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through mobile app store/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through your mobile app store\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(screen.queryByText(/Managed through Google Play/)).toBeNull()
   })
 })

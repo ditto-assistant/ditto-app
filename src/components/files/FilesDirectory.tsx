@@ -1,3 +1,8 @@
+import {
+  cancelFilePreviewFocusReturn,
+  clearPendingFilePreviewReturnFocusOrigin,
+  rememberFilePreviewReturnFocusOrigin,
+} from "@/components/files/filePreviewFocusReturn"
 import { queryData } from "@/lib/queryData"
 import { uploadFile } from "@/api/userContent"
 import {
@@ -25,7 +30,10 @@ import {
   parseSpaceAppIdFromKg,
 } from "@/api/spaceMediaIngest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
+import {
+  APP_CUSTOM_DOMAINS_FLAG,
+  type SiteAppDomainTarget,
+} from "@/api/appDomains"
 import { redeployAgentApp } from "@/api/agentJobs"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type { LibraryItem, LibrarySource } from "@/api/library"
@@ -191,7 +199,10 @@ interface FilesDirectory {
   isProjectPublishing: (project: ProjectSummary) => boolean
   publishProject: (project: ProjectSummary) => Promise<void>
   appDomainsEnabled: Accessor<boolean>
-  appDomainsProject: Accessor<{ name: string; target: AppDomainTarget } | null>
+  appDomainsProject: Accessor<{
+    name: string
+    target: SiteAppDomainTarget
+  } | null>
   openAppDomains: (project: ProjectSummary) => void
   closeAppDomains: () => void
   createDocument: (kind?: "spreadsheet") => Promise<void>
@@ -327,9 +338,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [publishRevision, setPublishRevision] = createSignal(0)
   const [domainsSelection, setDomainsSelection] = createSignal<{
     name: string
-    target: AppDomainTarget
+    target: SiteAppDomainTarget
   } | null>(null)
-  const projectScopeMatches = (target: AppDomainTarget) =>
+  const projectScopeMatches = (target: SiteAppDomainTarget) =>
     canPublishProjects() &&
     user()?.uid === target.userId &&
     activeGraphKgID() === target.kgID
@@ -526,7 +537,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const appProjectTarget = (
     project: ProjectSummary
-  ): AppDomainTarget | null => {
+  ): SiteAppDomainTarget | null => {
     const userId = user()?.uid
     const kgID = activeGraphKgID()
     if (
@@ -539,8 +550,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return { userId, kgID, projectDir: project.projectDir }
   }
 
-  const projectPublishKey = ({ userId, kgID, projectDir }: AppDomainTarget) =>
-    JSON.stringify([userId, kgID, projectDir])
+  const projectPublishKey = ({
+    userId,
+    kgID,
+    projectDir,
+  }: SiteAppDomainTarget) => JSON.stringify([userId, kgID, projectDir])
 
   const isProjectPublishing = (project: ProjectSummary): boolean => {
     publishRevision()
@@ -549,7 +563,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const publishProjectTarget = async (
-    target: AppDomainTarget
+    target: SiteAppDomainTarget
   ): Promise<void> => {
     if (!projectScopeMatches(target)) return
     const key = projectPublishKey(target)
@@ -1200,6 +1214,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       return
     }
     setRightSidebarOpen(false)
+    cancelFilePreviewFocusReturn()
+    if (!project) {
+      rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
+    }
     noteOpenedArtifact(artifact)
     persistSelection({ artifactId: artifact.id, agentId: artifact.agentId })
     publishRoute(artifact.id, artifact.agentId)
@@ -1225,6 +1243,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (!id) return
     if (deferSurfaceLeave(() => openArtifactById(id, agentId))) return
     invalidateProjectOpen()
+    cancelFilePreviewFocusReturn()
+    rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
     persistSelection({ artifactId: id, agentId })
     publishRoute(id, agentId)
     // Without an owning agent the detail read fans out across every known
@@ -1256,6 +1276,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     (_value, previous) => {
       if (previous === undefined) return
       // Never carry a seeded file or pending selection into another principal/graph.
+      cancelFilePreviewFocusReturn()
+      clearPendingFilePreviewReturnFocusOrigin()
       setPreviewTarget(null)
       setSelectedArtifact(null)
       setView("list")
@@ -1304,6 +1326,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const openProject = async (project: ProjectSummary): Promise<void> => {
     invalidateProjectOpen()
+    cancelFilePreviewFocusReturn()
+    rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
     const revision = projectOpenRevision
     const userId = user()?.uid
     const surface = mainSurface()

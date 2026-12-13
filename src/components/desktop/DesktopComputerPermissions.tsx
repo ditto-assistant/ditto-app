@@ -441,7 +441,7 @@ export default function DesktopComputerPermissions(
           </p>
           <p>
             <T>
-              Permissions can only be granted locally on this Mac—remote
+              Permissions can only be granted locally on this Mac. Remote
               enablement is disabled by design. Because Ditto Computer Use is
               signed with Ditto&apos;s Developer ID, grants stay intact across
               updates.

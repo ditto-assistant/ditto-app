@@ -68,6 +68,7 @@ export function observeTopDrawerGeometry(): () => void {
       root.style.removeProperty(property)
   }
   let header: HTMLElement | null = null
+  let composer: HTMLElement | null = null
   let frame = 0
   const measure = () => {
     frame = 0
@@ -77,19 +78,46 @@ export function observeTopDrawerGeometry(): () => void {
       header = next
       if (header) resize.observe(header)
     }
+    const nextComposer = document.querySelector<HTMLElement>(
+      ".composer-shell-root"
+    )
+    if (composer !== nextComposer) {
+      if (composer) resize.unobserve(composer)
+      composer = nextComposer
+      if (composer) resize.observe(composer)
+    }
     const rect = header?.getBoundingClientRect()
     const viewport = window.visualViewport
+    const viewportTop = viewport?.offsetTop ?? 0
+    const viewportBottom =
+      viewportTop + (viewport?.height ?? window.innerHeight)
     const left = rect ? rect.left : 12
-    const top = rect ? rect.bottom - 1 : (viewport?.offsetTop ?? 0) + 12
+    const top = rect ? rect.bottom - 1 : viewportTop + 12
     const width = rect?.width ?? window.innerWidth - 24
+    const composerRect = composer?.getBoundingClientRect()
+    const composerBottomDocked =
+      !!composerRect &&
+      composerRect.height > 0 &&
+      viewportBottom - composerRect.bottom < 160 &&
+      composerRect.bottom > viewportTop &&
+      composerRect.top < viewportBottom &&
+      composerRect.right > left &&
+      composerRect.left < left + width
+    const availableBottom = composerBottomDocked
+      ? Math.min(
+          viewportBottom - 16,
+          Math.max(composerRect.top, viewportTop) - 12
+        )
+      : viewportBottom - 16
     root.style.setProperty("--drawer-left", `${left}px`)
     root.style.setProperty("--drawer-top", `${top}px`)
     root.style.setProperty("--drawer-width", `${width}px`)
     // Keep a readable message column beside actions, even with a wide sidebar.
     root.dataset.layout = width >= 640 ? "wide" : "stacked"
+    const minAvailable = composerBottomDocked ? 0 : 120
     root.style.setProperty(
       "--drawer-available-height",
-      `${Math.max(120, (viewport?.height ?? window.innerHeight) - top - 16)}px`
+      `${Math.max(minAvailable, Math.round(availableBottom - top))}px`
     )
     root.dataset.attached = rect ? "true" : "false"
   }

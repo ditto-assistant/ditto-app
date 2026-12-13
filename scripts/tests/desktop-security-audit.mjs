@@ -4,10 +4,14 @@ import { existsSync, readFileSync } from "node:fs"
 
 const files = {
   builder: "electron-builder.yml",
+  bundledRenderer: "desktop/bundledRenderer.ts",
+  bundledRendererTest: "desktop/bundledRenderer.test.ts",
   logging: "desktop/logging.ts",
   main: "desktop/main.ts",
   menu: "desktop/menu.ts",
   menuTest: "desktop/menu.test.ts",
+  oauthConnect: "desktop/oauthConnect.ts",
+  oauthConnectTest: "desktop/oauthConnect.test.ts",
   mcpKeys: "src/components/modals/Settings/MCPKeysTabContent.tsx",
   openClawConnect: "src/screens/OpenClawConnect.tsx",
   smoke: "scripts/tests/desktop-smoke.mjs",
@@ -199,8 +203,13 @@ requireIncludes(
 )
 requireIncludes(
   "main",
-  "formatDesktopLogDetail",
-  "desktop logs must pass error details through the redaction helper"
+  "new DesktopFileLogger(",
+  "desktop logs must route through the redacting DesktopFileLogger"
+)
+requireIncludes(
+  "logging",
+  "formatDesktopLogDetail(error)",
+  "DesktopFileLogger must pass error details through the redaction helper"
 )
 requireIncludes(
   "main",
@@ -677,9 +686,89 @@ requireIncludes(
   "built preload exposes the desktop bridge"
 )
 requireIncludes(
+  "main",
+  "protocol.registerSchemesAsPrivileged([BUNDLED_APP_SCHEME_PRIVILEGE])",
+  "bundled local renderer scheme must be registered as privileged before app ready"
+)
+requireIncludes(
+  "main",
+  "registerBundledRendererProtocol(",
+  "packaged desktop must serve its locally bundled renderer via the hardened protocol handler"
+)
+requireIncludes(
+  "bundledRenderer",
+  "BUNDLED_APP_ORIGIN = `${BUNDLED_APP_SCHEME}://${BUNDLED_APP_HOST}`",
+  "bundled renderer defines a single canonical local origin"
+)
+requireIncludes(
+  "bundledRenderer",
+  "allowServiceWorkers: false",
+  "bundled desktop scheme must disable service workers so signed bundle assets cannot be shadowed"
+)
+requireIncludes(
+  "bundledRenderer",
+  "realpathSync",
+  "bundled renderer protocol handler must block symlink escapes outside the renderer root"
+)
+requireIncludes(
+  "bundledRendererTest",
+  "blocks path traversal, malformed encodings, and symlink escapes",
+  "bundled renderer tests must cover path traversal and symlink escape blocking"
+)
+requireIncludes(
+  "security",
+  "BUNDLED_APP_URL",
+  "packaged desktop must default to the local bundled renderer URL"
+)
+requireIncludes(
+  "security",
+  "isBundledAppURL",
+  "desktop URL policy must validate the exact bundled renderer origin"
+)
+requireNotMatches(
+  "security",
+  /DEFAULT_HOSTED_APP_URL|RELEASE_CHANNEL_APP_URLS|TRUSTED_APP_HOSTS/,
+  "packaged desktop security policy must not default to or trust remote hosted UI origins"
+)
+requireIncludes(
+  "securityTest",
+  "refuses remote main-window URLs in packaged builds",
+  "desktop security tests must prove packaged builds refuse remote main-window URLs"
+)
+requireIncludes(
+  "securityTest",
+  "locks trusted app URLs strictly to the active desktop app origin",
+  "desktop security tests must prove trusted app checks stay locked to the active local origin"
+)
+requireIncludes(
   "builder",
   "asar: true",
   "desktop app is packaged as an ASAR archive"
+)
+requireIncludes(
+  "builder",
+  "dist-renderer/**",
+  "desktop app packages the locally built renderer inside the signed ASAR archive"
+)
+requireIncludes(
+  "main",
+  'ipcMain.handle("desktop:oauth-authorize"',
+  "desktop connector OAuth bridge must be registered behind trustedSender IPC"
+)
+requireIncludes(
+  "oauthConnect",
+  "isAllowedDesktopOAuthRedirectUri(",
+  "desktop connector OAuth bridge must restrict intercepted callback URIs to registered Ditto endpoints"
+)
+requireIncludes(
+  "oauthConnect",
+  "createSecureWebPreferences(",
+  "desktop connector OAuth popup must stay sandboxed and preload-free"
+)
+requireIncludes(
+  "oauthConnectTest",
+  "intercepts will-redirect before remote callback loads",
+  "desktop connector OAuth tests must cover redirect interception before remote callback execution"
 )
 
 console.log("Desktop security audit passed")

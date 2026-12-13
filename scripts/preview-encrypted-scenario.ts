@@ -4,7 +4,6 @@ export const ENCRYPTED_AGENT_SCENARIO = "encrypted-agents-v1" as const
 export const ENCRYPTED_PREVIEW_FEATURES = [
   "memory_encryption",
   "memory_private_search_index",
-  "mcp_agent_chat",
 ]
 
 export const PREVIEW_SPECIALISTS = [
@@ -171,4 +170,39 @@ export async function provisionEncryptedScenario(
     agents[specialist.name] = agent.id
   }
   return { scenario: ENCRYPTED_AGENT_SCENARIO, agents }
+}
+
+// The backend explicitly declines provider work when the preview has no reviewed
+// price. Never infer this from zero inserts or an arbitrary backend error.
+export function confirmEncryptedSeed(
+  seed: {
+    memoriesInserted: number
+    memoriesSkipped: number
+    memoriesUnavailable?: string
+  },
+  protection: {
+    enrolled?: boolean
+    unencryptedMemories?: number
+    memoryCount?: number
+  },
+  requested: number
+): void {
+  const unavailable =
+    seed.memoriesUnavailable ===
+    "Reviewed memory and embedding cost profiles are unavailable; no provider work was dispatched."
+  if (
+    protection.enrolled !== true ||
+    protection.unencryptedMemories !== 0 ||
+    !Number.isSafeInteger(protection.memoryCount) ||
+    (protection.memoryCount ?? -1) < (unavailable ? 0 : requested)
+  )
+    throw new Error("Encrypted scenario memories are not fully protected")
+  const counts = [seed.memoriesInserted, seed.memoriesSkipped]
+  if (
+    (seed.memoriesUnavailable !== undefined && !unavailable) ||
+    !counts.every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    seed.memoriesInserted + seed.memoriesSkipped !==
+      (unavailable ? 0 : requested)
+  )
+    throw new Error("Encrypted scenario did not confirm all seeded memories")
 }

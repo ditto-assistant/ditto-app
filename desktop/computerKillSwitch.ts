@@ -123,6 +123,7 @@ export function registerComputerKillSwitch(
     options.notify ??
     ((title, body) => {
       try {
+        if (!Notification.isSupported()) return
         new Notification({ title, body }).show()
       } catch {
         // Notification failure must never block STOP.

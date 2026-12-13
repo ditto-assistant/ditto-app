@@ -275,8 +275,8 @@ export const ChatAppDialog: Component<{
             >
               <p role="status" class="p-3 text-sm">
                 <T>
-                  Chat connections require a paid plan. Compare plans in
-                  Settings › Usage to connect this app.
+                  This connection is unavailable for this account. Try your
+                  personal account or check with your workspace owner.
                 </T>
               </p>
             </Show>

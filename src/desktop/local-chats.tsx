@@ -79,6 +79,8 @@ import {
   resolveProviderPrivacyMode,
 } from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
+import MachineConnectorAccess from "./MachineConnectorAccess"
+import { isMachineConnectorService } from "./machineConnectors"
 import { useFeature } from "@/hooks/useFeatures"
 import { setPendingMessagingRoute } from "@/lib/appPageRoutes"
 import { toast } from "@/lib/toast"
@@ -2208,13 +2210,14 @@ export function LocalChatRows(props: {
     if (props.onSearchChange) props.onSearchChange(value)
     else setLocalSearch(value)
   }
-  const rows = createMemo(() =>
-    (state()?.rows ?? []).filter((row) =>
-      `${row.title} ${row.guildName || ""}`
-        .toLowerCase()
-        .includes(effectiveSearch().toLowerCase())
+  const rows = createMemo(() => {
+    const source = state()?.rows ?? []
+    const needle = effectiveSearch().toLowerCase()
+    if (!needle) return source
+    return source.filter((row) =>
+      `${row.title} ${row.guildName || ""}`.toLowerCase().includes(needle)
     )
-  )
+  })
   const activeRows = createMemo(() =>
     service() === "googlemessages"
       ? rows().filter((row) => row.archived !== true)
@@ -2327,6 +2330,9 @@ export function LocalChatRows(props: {
   }
   const connectionLabel = () => {
     if (!state()?.status?.connected) {
+      if (state()?.status?.reconnectRequired && service()) {
+        return `Reconnect ${localServiceName(service()!)}`
+      }
       if (service() === "discord") return "Connect your Discord account"
       if (service() === "googlemessages") return "Connect Google Messages"
       return "Connect on this Mac"
@@ -2577,17 +2583,24 @@ export function LocalChatRows(props: {
         <div
           class="ditto-discord-empty ditto-discord-empty--compact"
           data-testid="discord-sidebar-disconnected"
+          data-reconnect-required={
+            state()?.status?.reconnectRequired ? "true" : undefined
+          }
         >
           <p class="ditto-discord-empty-copy">
-            Connect Discord to browse your servers, channels, and direct
-            messages here.
+            {state()?.status?.reconnectRequired
+              ? state()?.status?.detail ||
+                "Your Discord session is no longer valid. Reconnect Discord to resume syncing."
+              : "Connect Discord to browse your servers, channels, and direct messages here."}
           </p>
           <button
             type="button"
             class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
             onClick={() => open()}
           >
-            Connect Discord
+            {state()?.status?.reconnectRequired
+              ? "Reconnect Discord"
+              : "Connect Discord"}
           </button>
         </div>
       </Show>
@@ -2617,17 +2630,24 @@ export function LocalChatRows(props: {
                 <div
                   class="ditto-discord-empty ditto-discord-empty--compact"
                   data-testid="googlemessages-sidebar-disconnected"
+                  data-reconnect-required={
+                    state()?.status?.reconnectRequired ? "true" : undefined
+                  }
                 >
                   <p class="ditto-discord-empty-copy">
-                    Connect Google Messages to read and reply to your SMS and
-                    RCS chats here.
+                    {state()?.status?.reconnectRequired
+                      ? state()?.status?.detail ||
+                        "Your Google Messages session is no longer valid. Reconnect Google Messages to resume syncing."
+                      : "Connect Google Messages to read and reply to your SMS and RCS chats here."}
                   </p>
                   <button
                     type="button"
                     class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
                     onClick={() => open()}
                   >
-                    Connect Google Messages
+                    {state()?.status?.reconnectRequired
+                      ? "Reconnect Google Messages"
+                      : "Connect Google Messages"}
                   </button>
                 </div>
               </Show>
@@ -2884,6 +2904,7 @@ function LocalChatSurfaceInner(props: {
   const [busy, setBusy] = createSignal(false)
   const [addingAccount, setAddingAccount] = createSignal(false)
   const [error, setError] = createSignal("")
+  const [showAlternatives, setShowAlternatives] = createSignal(false)
   const [packetBusy, setPacketBusy] = createSignal(false)
   const [qr, setQR] = createSignal("")
   const [pairingEmoji, setPairingEmoji] = createSignal("")
@@ -3055,6 +3076,7 @@ function LocalChatSurfaceInner(props: {
     }
   }
   createEffect(service, (provider) => {
+    setShowAlternatives(false)
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
     const generation = ++loginGeneration
@@ -3109,13 +3131,28 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
   })
-  const connect = async (addAccount = false, method?: "google" | "qr") => {
+  const openGoogleMessagesWeb = async () => {
+    try {
+      const result = await window.dittoDesktop?.openExternal(
+        "https://messages.google.com/web/"
+      )
+      if (result?.ok) return
+    } catch {
+      // Do not display browser errors that might contain private details.
+    }
+    toast.error("Open messages.google.com/web in your browser.")
+  }
+  const connect = async (
+    addAccount = false,
+    method: "google" | "qr" = "google"
+  ) => {
     const provider = service(),
       generation = ++loginGeneration
     const previousAccountIds = new Set(
       connectedAccounts().map((acct) => acct.accountId)
     )
     clearTimeout(qrExpiryTimer)
+    setShowAlternatives(false)
     setBusy(true)
     setAddingAccount(addAccount)
     setQR("")
@@ -3127,7 +3164,7 @@ function LocalChatSurfaceInner(props: {
         provider === "googlemessages"
           ? {
               ...(addAccount ? { addAccount: true } : {}),
-              method: method ?? "google",
+              method,
             }
           : addAccount
             ? { addAccount: true }
@@ -4067,22 +4104,59 @@ function LocalChatSurfaceInner(props: {
               when={state()?.status?.connected}
               fallback={
                 <>
-                  <p>
-                    {service() === "imessage"
-                      ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                      : state()?.status?.configured === false &&
-                          !state()?.status?.permissionDenied
-                        ? "This build needs the local chat component configured before sign-in is available."
-                        : service() === "slack"
-                          ? state()?.status?.permissionDenied
-                            ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
-                            : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
-                          : service() === "discord"
-                            ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
-                            : service() === "googlemessages"
-                              ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
-                              : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
-                  </p>
+                  <Show
+                    when={
+                      service() === "googlemessages" &&
+                      showAlternatives() &&
+                      !busy() &&
+                      !state()?.status?.grantRequired &&
+                      state()?.status?.configured !== false
+                    }
+                    fallback={
+                      <p>
+                        {service() === "imessage"
+                          ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
+                          : state()?.status?.configured === false &&
+                              !state()?.status?.permissionDenied
+                            ? "This build needs the local chat component configured before sign-in is available."
+                            : service() === "slack"
+                              ? state()?.status?.permissionDenied
+                                ? 'Allow Ditto Desktop to access Slack data ("Access data from other apps" or System Settings → Privacy & Security → Full Disk Access).'
+                                : "Ditto reads cached Slack Desktop workspaces, channels, DMs, and local files directly on this Mac (read-only, no Slack sign-in required)."
+                              : service() === "discord"
+                                ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                                : service() === "googlemessages"
+                                  ? error()
+                                    ? null
+                                    : qr()
+                                      ? "Scan the code below to pair this computer."
+                                      : "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
+                                  : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                      </p>
+                    }
+                  >
+                    <p>
+                      If Device pairing on your phone offers “Switch to QR
+                      pairing”, you can connect Ditto with a QR code instead.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy()}
+                      onClick={() => void connect(false, "qr")}
+                    >
+                      Pair Ditto with a QR code
+                    </button>
+                    <p>
+                      Use Messages in your browser while Ditto is disconnected.
+                      Pairing there won’t connect Ditto.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void openGoogleMessagesWeb()}
+                    >
+                      Open Google Messages for web
+                    </button>
+                  </Show>
                   <Show
                     when={
                       (service() === "discord" ||
@@ -4485,10 +4559,43 @@ function LocalChatSurfaceInner(props: {
                       ? "Open Discord on your phone (signed into the account you want to add) → You → Settings → Scan QR Code"
                       : "Open Discord on your phone → You → Settings → Scan QR Code"
                     : service() === "googlemessages"
-                      ? "Open Google Messages on your Android phone → Profile icon → Device pairing → QR code scanner"
+                      ? "Google Messages → Profile icon → Device pairing → Switch to QR pairing → QR code scanner"
                       : "Telegram → Settings → Devices → Link Desktop Device"}
                 </p>
               </div>
+            </Show>
+            <Show
+              when={
+                Boolean(state()?.status?.reconnectRequired) &&
+                !state()?.status?.connected &&
+                !state()?.status?.loginPending
+              }
+            >
+              <div
+                class="ditto-local-update-callout"
+                role="alert"
+                data-testid="local-session-reconnect-notice"
+              >
+                <strong>Reconnect {localServiceName(service())}</strong>
+                <p>
+                  {state()?.status?.detail ||
+                    `Your saved ${localServiceName(service())} session is no longer valid. Reconnect ${localServiceName(service())} to resume syncing. Other connected chat apps are unaffected.`}
+                </p>
+              </div>
+            </Show>
+            <Show
+              when={(() => {
+                const current = service()
+                return isMachineConnectorService(current) ? current : null
+              })()}
+            >
+              {(machineService) => (
+                <MachineConnectorAccess
+                  service={machineService()}
+                  serviceName={localServiceName(service())}
+                  status={state()?.status}
+                />
+              )}
             </Show>
             <div class="ditto-local-setup-actions">
               <Show
@@ -4496,6 +4603,7 @@ function LocalChatSurfaceInner(props: {
                   service() !== "imessage" &&
                   service() !== "slack" &&
                   !state()?.status?.connected &&
+                  !state()?.status?.grantRequired &&
                   state()?.status?.configured !== false
                 }
               >
@@ -4503,38 +4611,33 @@ function LocalChatSurfaceInner(props: {
                   type="button"
                   class="ditto-local-primary-action"
                   disabled={busy()}
-                  onClick={() =>
-                    void connect(
-                      false,
-                      service() === "googlemessages" ? "google" : undefined
-                    )
-                  }
+                  onClick={() => void connect()}
                 >
                   {busy()
                     ? "Waiting for sign-in…"
-                    : service() === "discord"
-                      ? "Connect Discord account (QR code)"
-                      : service() === "googlemessages"
-                        ? "Sign in with Google"
-                        : "Connect on this Mac"}
+                    : state()?.status?.reconnectRequired
+                      ? service() === "discord"
+                        ? "Reconnect Discord account (QR code)"
+                        : service() === "googlemessages"
+                          ? "Reconnect with Google"
+                          : `Reconnect ${localServiceName(service())}`
+                      : service() === "discord"
+                        ? "Connect Discord account (QR code)"
+                        : service() === "googlemessages"
+                          ? "Sign in with Google"
+                          : "Connect on this Mac"}
                 </button>
-              </Show>
-              <Show
-                when={
-                  service() === "googlemessages" &&
-                  !state()?.status?.connected &&
-                  state()?.status?.configured !== false &&
-                  !busy()
-                }
-              >
-                <button
-                  type="button"
-                  data-testid="local-gm-qr-fallback-btn"
-                  disabled={busy() || state()?.loading}
-                  onClick={() => void connect(false, "qr")}
-                >
-                  Use a QR code instead
-                </button>
+                <Show when={service() === "googlemessages" && !busy()}>
+                  <button
+                    type="button"
+                    aria-expanded={showAlternatives() ? "true" : "false"}
+                    onClick={() => setShowAlternatives((v) => !v)}
+                  >
+                    {showAlternatives()
+                      ? "Hide other options"
+                      : "Other ways to connect"}
+                  </button>
+                </Show>
               </Show>
               <Show
                 when={
