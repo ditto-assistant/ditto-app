@@ -97,7 +97,7 @@ const SECRET_RULES: readonly PatternRule[] = [
   {
     category: "credential_assignment",
     regex:
-      /\b[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?:[:=]|:=|=>)\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s"'<>]+)/gi,
+      /\b[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?::=|=>|[:=])\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s"'<>]+)/gi,
   },
 ]
 
@@ -166,16 +166,14 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
       if (ALREADY_REDACTED_RE.test(match)) return match
       if (rule.category === "credential_assignment") {
         // Require a digit or symbol in the assigned value after the FIRST
-        // assignment separator so prose like "password: expired" is not
-        // falsely flagged, while values containing an inner "=" or ":" still
-        // inspect the full value.
-        const eqIdx = match.indexOf("=")
-        const colonIdx = match.indexOf(":")
-        const sepIdx =
-          eqIdx >= 0 && colonIdx >= 0
-            ? Math.min(eqIdx, colonIdx)
-            : Math.max(eqIdx, colonIdx)
-        const rhs = sepIdx >= 0 ? match.slice(sepIdx + 1) : match
+        // assignment operator (treating multi-char operators like ":=" and "=>"
+        // as a single separator) so ordinary prose/code like "password: expired"
+        // or 'password := "hello"' is not falsely flagged, while values
+        // containing inner "=" or ":" still inspect the full value.
+        const sepMatch = /(?::=|=>|[:=])/.exec(match)
+        const rhs = sepMatch
+          ? match.slice(sepMatch.index + sepMatch[0].length)
+          : match
         if (!/[0-9!#$%^&*+=/~]/.test(rhs)) return match
       }
       // Preserve a leading underscore separator when a boundary rule matched it.
@@ -219,8 +217,136 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
 
 const MAX_PEM_WINDOW_EXTENSION = 32 * 1024
 const MAX_LINE_SNAP_EXTENSION = 8 * 1024
-const BOUNDARY_SECRET_PREFIX_RE =
-  /(?:-----BEGIN |(?:gh[pousr]|github_pat)_|sk-(?:ant-|proj-|svcacct-)?|ditto_(?:mcp|inf|key)_|hip_|xox[abprs]-|A(?:KIA|SIA)|[rs]k_(?:live|test)_|AIza|ya29\.|glpat-|npm_|hf_|SG\.|eyJ)/g
+const MAX_CREDENTIAL_EXTENSION = 4 * 1024
+const PEM_CONTINUATION_OVERLAP = 96
+const BOUNDARY_CHECK_RADIUS = 2048
+
+const PRIVATE_KEY_BEGIN_RE = /^-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/
+const PRIVATE_KEY_END_RE = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/
+const CREDENTIAL_ASSIGN_PREFIX_RE =
+  /\b[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|password|passphrase|passwd)\d*["']?\s*(?::=|=>|[:=])\s*/gi
+
+interface SplitCredentialMatch {
+  readonly start: number
+  readonly quote: '"' | "'" | null
+}
+
+/**
+ * Checks whether a credential assignment starting inside [pos, cut) is still
+ * open at `cut` (either an unclosed quoted value or an unquoted value whose
+ * characters continue across `cut`).
+ */
+function findSplitCredentialAssignment(
+  input: string,
+  pos: number,
+  cut: number
+): SplitCredentialMatch | null {
+  const slice = input.slice(pos, cut)
+  if (!CREDENTIAL_CONTEXT_RE.test(slice)) return null
+
+  CREDENTIAL_ASSIGN_PREFIX_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = CREDENTIAL_ASSIGN_PREFIX_RE.exec(slice)) !== null) {
+    const absStart = pos + match.index
+    const absValStart = absStart + match[0].length
+    if (absValStart >= cut) {
+      // Assignment operator sits right at the boundary; value begins in next window.
+      return { start: absStart, quote: null }
+    }
+    const firstChar = input[absValStart]
+    if (firstChar === '"' || firstChar === "'") {
+      const nl = input.indexOf("\n", absValStart + 1)
+      const close = input.indexOf(firstChar, absValStart + 1)
+      const terminatedBeforeCut =
+        (nl !== -1 && nl < cut) || (close !== -1 && close < cut)
+      if (!terminatedBeforeCut) {
+        return { start: absStart, quote: firstChar }
+      }
+      // Advance regex past the closed quoted value.
+      if (close !== -1 && close < cut) {
+        CREDENTIAL_ASSIGN_PREFIX_RE.lastIndex = close - pos + 1
+      }
+    } else {
+      // Unquoted value continues until whitespace, quote, or angle bracket.
+      let idx = absValStart
+      while (idx < cut && !/[\s"'<>]/.test(input[idx] ?? "")) {
+        idx++
+      }
+      if (
+        idx === cut &&
+        cut < input.length &&
+        !/[\s"'<>]/.test(input[cut] ?? "")
+      ) {
+        return { start: absStart, quote: null }
+      }
+      if (idx > absValStart) {
+        CREDENTIAL_ASSIGN_PREFIX_RE.lastIndex = idx - pos
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Finds the earliest start index > pos of any non-PEM secret or high-entropy
+ * token that straddles `cut` within a bounded radius around `cut`.
+ */
+function findStraddlingSecretStart(
+  input: string,
+  pos: number,
+  cut: number
+): number {
+  const bandStart = Math.max(pos, cut - BOUNDARY_CHECK_RADIUS)
+  const bandEnd = Math.min(input.length, cut + BOUNDARY_CHECK_RADIUS)
+  const band = input.slice(bandStart, bandEnd)
+  let earliest = -1
+
+  for (const rule of SECRET_RULES) {
+    if (rule.category === "private_key_block") continue
+    rule.regex.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = rule.regex.exec(band)) !== null) {
+      const absStart = bandStart + m.index
+      const absEnd = absStart + m[0].length
+      if (absStart < cut && absEnd > cut) {
+        if (earliest === -1 || absStart < earliest) {
+          earliest = absStart
+        }
+        break
+      }
+      if (absStart >= cut) break
+    }
+  }
+
+  HIGH_ENTROPY_CANDIDATE_RE.lastIndex = 0
+  let hm: RegExpExecArray | null
+  while ((hm = HIGH_ENTROPY_CANDIDATE_RE.exec(band)) !== null) {
+    const absStart = bandStart + hm.index
+    const absEnd = absStart + hm[0].length
+    if (absStart < cut && absEnd > cut) {
+      if (earliest === -1 || absStart < earliest) {
+        earliest = absStart
+      }
+      break
+    }
+    if (absStart >= cut) break
+  }
+
+  // Also avoid splitting a "-----BEGIN " PEM header across a window boundary.
+  const pemBandStart = Math.max(pos, cut - 96)
+  const pemBandEnd = Math.min(input.length, cut + 96)
+  const pemIdx = input.slice(pemBandStart, pemBandEnd).indexOf("-----BEGIN ")
+  if (pemIdx >= 0) {
+    const absPem = pemBandStart + pemIdx
+    if (absPem < cut && absPem + 64 > cut) {
+      if (earliest === -1 || absPem < earliest) {
+        earliest = absPem
+      }
+    }
+  }
+
+  return earliest
+}
 
 function findSafeWindowCut(
   input: string,
@@ -228,53 +354,42 @@ function findSafeWindowCut(
   targetEnd: number
 ): number {
   // 1. Prefer cutting right after a newline within MAX_LINE_SNAP_EXTENSION.
+  //    Non-PEM secrets never cross newlines, so newline cuts are always safe.
   const nextNl = input.indexOf("\n", targetEnd)
   if (nextNl !== -1 && nextNl - targetEnd <= MAX_LINE_SNAP_EXTENSION) {
     return nextNl + 1
   }
 
-  // 2. For oversized single lines, first check whether a known secret prefix
-  //    falls across the boundary band [targetEnd - 256, targetEnd + 32]; if so,
-  //    cut immediately before that prefix so the full token lands in the next
-  //    bounded window.
-  const bandStart = Math.max(pos + 1, targetEnd - 256)
-  const bandEnd = Math.min(input.length, targetEnd + 32)
-  const band = input.slice(bandStart, bandEnd)
-  BOUNDARY_SECRET_PREFIX_RE.lastIndex = 0
-  let prefixMatch: RegExpExecArray | null
-  let earliestCrossing = -1
-  while ((prefixMatch = BOUNDARY_SECRET_PREFIX_RE.exec(band)) !== null) {
-    const absIdx = bandStart + prefixMatch.index
-    if (absIdx > pos && absIdx < targetEnd) {
-      earliestCrossing = absIdx
-      break
-    }
-  }
-  if (earliestCrossing > pos) {
-    return earliestCrossing
-  }
-
-  // 3. Otherwise snap back to the last delimiter (whitespace/JSON punctuation)
-  //    within 4 KiB so normal tokens are never split mid-word.
+  // 2. For oversized single lines, start from a whitespace boundary within
+  //    4 KiB if available (falling back to targetEnd), then back up past any
+  //    secret or credential assignment that would be split by the cut.
+  let cut = targetEnd
   const searchFloor = Math.max(pos + 1, targetEnd - 4096)
   for (let i = targetEnd - 1; i >= searchFloor; i--) {
     const code = input.charCodeAt(i)
-    if (
-      code === 0x20 || // space
-      code === 0x09 || // tab
-      code === 0x2c || // ,
-      code === 0x3b || // ;
-      code === 0x7b || // {
-      code === 0x7d || // }
-      code === 0x5b || // [
-      code === 0x5d // ]
-    ) {
-      return i + 1
+    if (code === 0x20 || code === 0x09) {
+      cut = i + 1
+      break
     }
   }
 
-  // 4. Hard bounded fallback when an oversized line has no delimiters at all.
-  return targetEnd
+  // Iteratively back up if `cut` splits a credential assignment or any
+  // recognized secret token (bounded to 4 adjustments to stay O(window)).
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let adjusted = cut
+    const splitCred = findSplitCredentialAssignment(input, pos, adjusted)
+    if (splitCred && splitCred.start > pos && splitCred.start < adjusted) {
+      adjusted = splitCred.start
+    }
+    const straddleStart = findStraddlingSecretStart(input, pos, adjusted)
+    if (straddleStart > pos && straddleStart < adjusted) {
+      adjusted = straddleStart
+    }
+    if (adjusted === cut) break
+    cut = adjusted
+  }
+
+  return cut
 }
 
 /**
@@ -297,9 +412,76 @@ export function scanAndRedactSecretsIncremental(
   const counts: Partial<Record<SecretCategory, number>> = {}
   let total = 0
   let pos = 0
+  let inPrivateKeyPem = false
+  let pendingCredentialClose: '"' | "'" | "unquoted" | null = null
 
   while (pos < input.length) {
+    // Handle continuation windows of a private-key PEM block whose END marker
+    // lies beyond MAX_PEM_WINDOW_EXTENSION (or is missing through EOF).
+    if (inPrivateKeyPem) {
+      const scanEnd = Math.min(input.length, pos + effectiveWindow)
+      const slice = input.slice(pos, scanEnd)
+      const endMatch = PRIVATE_KEY_END_RE.exec(slice)
+      if (endMatch) {
+        let absAfterEnd = pos + endMatch.index + endMatch[0].length
+        if (input[absAfterEnd] === "\r") absAfterEnd++
+        if (input[absAfterEnd] === "\n") absAfterEnd++
+        onWindow?.(absAfterEnd - pos)
+        pos = absAfterEnd
+        inPrivateKeyPem = false
+        continue
+      }
+      if (scanEnd >= input.length) {
+        // Unclosed private-key block through EOF: discard remaining body.
+        onWindow?.(input.length - pos)
+        pos = input.length
+        inPrivateKeyPem = false
+        break
+      }
+      // Keep a small tail overlap so a split "-----END ...-----" marker is
+      // detected in the next window while discarding the already-redacted body.
+      const advanceTo = Math.max(pos + 1, scanEnd - PEM_CONTINUATION_OVERLAP)
+      onWindow?.(advanceTo - pos)
+      pos = advanceTo
+      continue
+    }
+
+    // Handle continuation windows of an oversized credential assignment (>1
+    // window wide) so trailing secret bytes are never emitted unredacted.
+    if (pendingCredentialClose !== null) {
+      const scanEnd = Math.min(input.length, pos + effectiveWindow)
+      let closeIdx = -1
+      if (pendingCredentialClose === "unquoted") {
+        for (let i = pos; i < scanEnd; i++) {
+          if (/[\s"'<>]/.test(input[i] ?? "")) {
+            closeIdx = i
+            break
+          }
+        }
+      } else {
+        const qIdx = input.indexOf(pendingCredentialClose, pos)
+        const nlIdx = input.indexOf("\n", pos)
+        if (qIdx !== -1 && qIdx < scanEnd && (nlIdx === -1 || qIdx < nlIdx)) {
+          closeIdx = qIdx + 1
+        } else if (nlIdx !== -1 && nlIdx < scanEnd) {
+          closeIdx = nlIdx
+        }
+      }
+      if (closeIdx !== -1) {
+        onWindow?.(closeIdx - pos)
+        pos = closeIdx
+        pendingCredentialClose = null
+        continue
+      }
+      onWindow?.(scanEnd - pos)
+      pos = scanEnd
+      continue
+    }
+
     let end = Math.min(input.length, pos + effectiveWindow)
+    let entersPemContinuation = false
+    let entersCredentialContinuation: '"' | "'" | "unquoted" | null = null
+
     if (end < input.length) {
       // Search ONLY the current window for private-key PEM headers so scanning
       // stays linear and non-key PEM blocks (like CERTIFICATE) or unclosed
@@ -317,26 +499,82 @@ export function scanAndRedactSecretsIncremental(
                 : Math.min(pemHeaderEnd, pemStart + 128)
             )
           : ""
-      const isPrivateKey =
-        /^-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/.test(pemHeader)
-      const pemSearchEnd = Math.min(
-        input.length,
-        end + MAX_PEM_WINDOW_EXTENSION
-      )
-      const pemEnd = isPrivateKey
-        ? input.slice(pemStart, pemSearchEnd).indexOf("-----END ")
-        : -1
-      if (isPrivateKey && pemEnd >= 0 && pemStart + pemEnd > end) {
-        const absPemEnd = pemStart + pemEnd
-        const afterEnd = input.indexOf("\n", absPemEnd)
-        end =
-          afterEnd >= 0 && afterEnd - end <= MAX_PEM_WINDOW_EXTENSION
-            ? afterEnd + 1
-            : Math.min(input.length, absPemEnd + 64)
+      const isPrivateKey = PRIVATE_KEY_BEGIN_RE.test(pemHeader)
+      const pemAlreadyClosed =
+        isPrivateKey && PRIVATE_KEY_END_RE.test(input.slice(pemStart, end))
+
+      if (isPrivateKey && !pemAlreadyClosed) {
+        const pemSearchEnd = Math.min(
+          input.length,
+          end + MAX_PEM_WINDOW_EXTENSION
+        )
+        const pemTail = input.slice(pemStart, pemSearchEnd)
+        const endMatch = PRIVATE_KEY_END_RE.exec(pemTail)
+        if (endMatch) {
+          const absEndMarkerEnd = pemStart + endMatch.index + endMatch[0].length
+          const afterEnd = input.indexOf("\n", absEndMarkerEnd)
+          end =
+            afterEnd >= 0 && afterEnd - end <= MAX_PEM_WINDOW_EXTENSION
+              ? afterEnd + 1
+              : absEndMarkerEnd
+        } else {
+          // PEM end lies beyond MAX_PEM_WINDOW_EXTENSION (or is unclosed).
+          // Keep this window bounded; scanAndRedactSecrets redacts the header
+          // and first chunk of body, and continuation windows discard the rest.
+          entersPemContinuation = true
+        }
       } else {
         end = findSafeWindowCut(input, pos, end)
+        // Check if a single credential assignment starts right at `pos` and
+        // still runs past `end` (wider than one window).
+        const splitAtStart = findSplitCredentialAssignment(input, pos, end)
+        if (splitAtStart && splitAtStart.start === pos) {
+          const extLimit = Math.min(
+            input.length,
+            end + MAX_CREDENTIAL_EXTENSION
+          )
+          let extendedEnd = -1
+          if (splitAtStart.quote) {
+            const qIdx = input.indexOf(splitAtStart.quote, end)
+            const nlIdx = input.indexOf("\n", end)
+            if (
+              qIdx !== -1 &&
+              qIdx < extLimit &&
+              (nlIdx === -1 || qIdx < nlIdx)
+            ) {
+              extendedEnd = qIdx + 1
+            } else if (nlIdx !== -1 && nlIdx < extLimit) {
+              extendedEnd = nlIdx + 1
+            }
+          } else {
+            for (let i = end; i < extLimit; i++) {
+              if (/[\s"'<>]/.test(input[i] ?? "")) {
+                extendedEnd = i
+                break
+              }
+            }
+          }
+          if (extendedEnd !== -1) {
+            end = extendedEnd
+          } else {
+            entersCredentialContinuation = splitAtStart.quote ?? "unquoted"
+          }
+        }
       }
     }
+
+    if (entersCredentialContinuation !== null) {
+      // Single credential assignment exceeds window + extension: redact the
+      // entire first window and discard continuation bytes in later windows.
+      onWindow?.(end - pos)
+      parts.push("[REDACTED:CREDENTIAL_ASSIGNMENT]")
+      counts.credential_assignment = (counts.credential_assignment ?? 0) + 1
+      total++
+      pos = end
+      pendingCredentialClose = entersCredentialContinuation
+      continue
+    }
+
     const chunk = input.slice(pos, end)
     onWindow?.(chunk.length)
     const res = scanAndRedactSecrets(chunk)
@@ -347,6 +585,9 @@ export function scanAndRedactSecretsIncremental(
       counts[key] = (counts[key] ?? 0) + (cnt ?? 0)
     }
     pos = end
+    if (entersPemContinuation) {
+      inPrivateKeyPem = true
+    }
   }
 
   return {
@@ -356,3 +597,4 @@ export function scanAndRedactSecretsIncremental(
     donationQuarantined: total > 0,
   }
 }
+

@@ -115,4 +115,84 @@ describe("scanAndRedactSecrets", () => {
     expect(quotedRes.findingCount).toBe(1)
     expect(quotedRes.redactedText).not.toContain(longQuotedTail)
   })
+
+  it("treats := as one separator so ordinary Go assignments are not falsely flagged", () => {
+    const benign = 'password := "hello"'
+    const benignRes = scanAndRedactSecrets(benign)
+    expect(benignRes.findingCount).toBe(0)
+    expect(benignRes.donationQuarantined).toBe(false)
+    expect(benignRes.redactedText).toBe(benign)
+
+    const secret = 'password := "hunter2!secret"'
+    const secretRes = scanAndRedactSecrets(secret)
+    expect(secretRes.findingCount).toBe(1)
+    expect(secretRes.donationQuarantined).toBe(true)
+    expect(secretRes.redactedText).not.toContain("hunter2")
+  })
+
+  it("never leaks quoted or comma/semicolon credential values straddling window cuts", () => {
+    const quotedSecret = "QUOTED_BOUNDARY_SECRET_987654"
+    const quotedLine = `${"a ".repeat(2040)}password = "alpha beta gamma ${quotedSecret}" ${"b ".repeat(2040)}`
+    const quotedWindows: number[] = []
+    const quotedRes = scanAndRedactSecretsIncremental(quotedLine, 4096, (len) =>
+      quotedWindows.push(len)
+    )
+    expect(quotedRes.findingCount).toBeGreaterThanOrEqual(1)
+    expect(quotedRes.redactedText).not.toContain(quotedSecret)
+    expect(Math.max(...quotedWindows)).toBeLessThanOrEqual(8192)
+
+    const unquotedTail = "SEMI_SECRET_43210"
+    const unquotedLine = `${"x ".repeat(2042)}api_key=part1,part2;${unquotedTail} ${"y ".repeat(2040)}`
+    const unquotedWindows: number[] = []
+    const unquotedRes = scanAndRedactSecretsIncremental(
+      unquotedLine,
+      4096,
+      (len) => unquotedWindows.push(len)
+    )
+    expect(unquotedRes.findingCount).toBeGreaterThanOrEqual(1)
+    expect(unquotedRes.redactedText).not.toContain(unquotedTail)
+    expect(Math.max(...unquotedWindows)).toBeLessThanOrEqual(8192)
+
+    // Oversized (>1 window) quoted credential assignment still redacts end-to-end.
+    const hugeTail = "HUGE_QUOTED_TAIL_55555"
+    const hugeLine = `${"p ".repeat(50)}password = "${"secretWord9 ".repeat(900)}${hugeTail}" after_marker`
+    const hugeWindows: number[] = []
+    const hugeRes = scanAndRedactSecretsIncremental(hugeLine, 4096, (len) =>
+      hugeWindows.push(len)
+    )
+    expect(hugeRes.findingCount).toBeGreaterThanOrEqual(1)
+    expect(hugeRes.redactedText).not.toContain(hugeTail)
+    expect(hugeRes.redactedText).toContain("after_marker")
+    expect(Math.max(...hugeWindows)).toBeLessThanOrEqual(8192)
+  })
+
+  it("redacts continuation windows of long closed and unclosed private-key PEM blocks", () => {
+    const bodyMarker = "SENSITIVEKEYBODYMARKER7777"
+    const longBody = `${"QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\n".repeat(700)}${bodyMarker}\n`
+    const closedPem = `before\n-----BEGIN RSA PRIVATE KEY-----\n${longBody}-----END RSA PRIVATE KEY-----\nafter_closed`
+    const closedWindows: number[] = []
+    const closedRes = scanAndRedactSecretsIncremental(closedPem, 4096, (len) =>
+      closedWindows.push(len)
+    )
+    expect(closedRes.findingCount).toBe(1)
+    expect(closedRes.redactedText).not.toContain(bodyMarker)
+    expect(closedRes.redactedText).not.toContain("QUFBQUFB")
+    expect(closedRes.redactedText).toContain("before")
+    expect(closedRes.redactedText).toContain("after_closed")
+    expect(Math.max(...closedWindows)).toBeLessThanOrEqual(4096 + 64)
+
+    const unclosedPem = `prefix\n-----BEGIN PRIVATE KEY-----\n${longBody}`
+    const unclosedWindows: number[] = []
+    const unclosedRes = scanAndRedactSecretsIncremental(
+      unclosedPem,
+      4096,
+      (len) => unclosedWindows.push(len)
+    )
+    expect(unclosedRes.findingCount).toBe(1)
+    expect(unclosedRes.redactedText).not.toContain(bodyMarker)
+    expect(unclosedRes.redactedText).not.toContain("QUFBQUFB")
+    expect(unclosedRes.redactedText).toContain("prefix")
+    expect(Math.max(...unclosedWindows)).toBeLessThanOrEqual(4096 + 64)
+  })
 })
+
