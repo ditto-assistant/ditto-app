@@ -269,6 +269,7 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/me/metrics/subscribers", () => ({
     kgID: MAIN_KG_ID,
     currentSubscribers: 0,
+    activity: [],
     series: [],
   })),
   route("GET", "/api/v5/graphs/:appId/metrics/subscribers", ({ params }) => {
@@ -286,6 +287,7 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
       kgID: graph.kgID,
       currentSubscribers: metrics?.currentSubscribers ?? 0,
       series: metrics?.series ?? [],
+      activity: metrics?.activity ?? [],
     }
   }),
   route(
@@ -299,6 +301,7 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
         kgID: company?.mainKgID ?? "",
         currentSubscribers: metrics?.currentSubscribers ?? 0,
         series: metrics?.series ?? [],
+        activity: metrics?.activity ?? [],
       }
     }
   ),
