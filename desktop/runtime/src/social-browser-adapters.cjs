@@ -385,6 +385,8 @@ const X_TRANSITIONS = Object.freeze({
   failed: Object.freeze([]),
 });
 
+const X_PUBLISH_QUEUES = new WeakMap();
+
 class XBrowserAdapter {
   constructor({
     registry = new SiteSkillRegistry(),
@@ -401,7 +403,20 @@ class XBrowserAdapter {
     this.now = now;
   }
 
-  async publishPost(session, input) {
+  publishPost(session, input) {
+    const previous = X_PUBLISH_QUEUES.get(session) || Promise.resolve();
+    const run = previous.then(() => this.publishPostInner(session, input));
+    X_PUBLISH_QUEUES.set(
+      session,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return run;
+  }
+
+  async publishPostInner(session, input) {
     throwIfAborted(input?.signal);
     const text = typeof input?.text === "string" ? input.text.trim() : "";
     const mediaPaths = Array.isArray(input?.mediaPaths) ? input.mediaPaths.filter(Boolean) : [];
@@ -762,6 +777,8 @@ const YT_TRANSITIONS = Object.freeze({
   failed: Object.freeze([]),
 });
 
+const YT_PUBLISH_QUEUES = new WeakMap();
+
 class YouTubeStudioBrowserAdapter {
   constructor({
     registry = new SiteSkillRegistry(),
@@ -778,7 +795,20 @@ class YouTubeStudioBrowserAdapter {
     this.now = now;
   }
 
-  async uploadAndPublish(session, input) {
+  uploadAndPublish(session, input) {
+    const previous = YT_PUBLISH_QUEUES.get(session) || Promise.resolve();
+    const run = previous.then(() => this.uploadAndPublishInner(session, input));
+    YT_PUBLISH_QUEUES.set(
+      session,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return run;
+  }
+
+  async uploadAndPublishInner(session, input) {
     throwIfAborted(input?.signal);
     const videoPath = typeof input?.videoPath === "string" ? input.videoPath.trim() : "";
     const title = typeof input?.title === "string" ? input.title.trim() : "";
@@ -853,6 +883,8 @@ class YouTubeStudioBrowserAdapter {
     let inputReady = false;
     while (this.now() < openDeadline) {
       throwIfAborted(input?.signal);
+      const stepProbe = await session.evaluate(YT_PROBE_SESSION_EXPRESSION);
+      assertNoPageIssue(stepProbe, { platform: "youtube", state: fsm.state, fsm });
       const res = await session.evaluate(YT_OPEN_UPLOAD_DIALOG_EXPRESSION);
       if (res === "input_ready") {
         inputReady = true;
@@ -883,6 +915,8 @@ class YouTubeStudioBrowserAdapter {
     let detailsFilled = false;
     while (this.now() < detailsDeadline) {
       throwIfAborted(input?.signal);
+      const stepProbe = await session.evaluate(YT_PROBE_SESSION_EXPRESSION);
+      assertNoPageIssue(stepProbe, { platform: "youtube", state: fsm.state, fsm });
       const res = await session.evaluate(detailsExpr);
       if (res?.status === "filled") {
         detailsFilled = true;
@@ -902,6 +936,8 @@ class YouTubeStudioBrowserAdapter {
     let visSelected = false;
     while (this.now() < visDeadline) {
       throwIfAborted(input?.signal);
+      const stepProbe = await session.evaluate(YT_PROBE_SESSION_EXPRESSION);
+      assertNoPageIssue(stepProbe, { platform: "youtube", state: fsm.state, fsm });
       const res = await session.evaluate(visExpr);
       if (res?.status === "selected") {
         visSelected = true;
@@ -972,6 +1008,8 @@ class YouTubeStudioBrowserAdapter {
     const verifyDeadline = this.now() + this.publishTimeoutMs;
     while (this.now() < verifyDeadline) {
       throwIfAborted(input?.signal);
+      const stepProbe = await session.evaluate(YT_PROBE_SESSION_EXPRESSION);
+      assertNoPageIssue(stepProbe, { platform: "youtube", state: "submitting", fsm });
       const res = await session.evaluate(YT_READBACK_EXPRESSION);
       if (res?.status === "published" && res.videoUrl) {
         const videoId = extractYouTubeVideoId(res.videoUrl);

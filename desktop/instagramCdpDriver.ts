@@ -310,17 +310,6 @@ export const PROBE_SESSION_EXPRESSION = `(() => {
       'iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="turnstile" i], iframe[src*="arkose" i], [id*="captcha" i], [class*="captcha" i]'
     )
   );
-  if (hasCaptcha) {
-    return {
-      signedIn: false,
-      onLoginOrChallenge: true,
-      username: "",
-      displayName: "",
-      currentUrl: href,
-      issueCode: "captcha_required",
-      issueSignal: "captcha_element",
-    };
-  }
   const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
   const onChallengePath =
     pathname.startsWith("/challenge") ||
@@ -350,6 +339,17 @@ export const PROBE_SESSION_EXPRESSION = `(() => {
       currentUrl: href,
       issueCode: "login_required",
       issueSignal: hasPasswordInput ? "password_input" : "login_path",
+    };
+  }
+  if (hasCaptcha) {
+    return {
+      signedIn: false,
+      onLoginOrChallenge: true,
+      username: "",
+      displayName: "",
+      currentUrl: href,
+      issueCode: "captcha_required",
+      issueSignal: "captcha_element",
     };
   }
   const hasRateLimitBanner = Boolean(
@@ -709,7 +709,7 @@ export const FOCUS_CAPTION_EXPRESSION = `(() => {
   return "focused";
 })()`
 
-function buildFillLocationExpression(location: string): string {
+export function buildFillLocationExpression(location: string): string {
   return `(() => {
     const dialog = document.querySelector('div[role="dialog"]');
     if (!dialog) return "no_dialog";
@@ -717,7 +717,7 @@ function buildFillLocationExpression(location: string): string {
       dialog.querySelector('input[name="creation-location-input"]') ||
       dialog.querySelector('input[data-testid*="location" i]') ||
       dialog.querySelector('input[placeholder*="location" i]') ||
-      dialog.querySelector('input[type="text"]:not([data-testid*="alt" i])');
+      dialog.querySelector('input[aria-label*="location" i], input[name*="location" i]');
     if (!input) return "not_found";
     input.focus();
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -800,6 +800,16 @@ export const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
     dialog.querySelector('div[role="textbox"], div[contenteditable="true"], textarea, input[type="file"]')
   );
   const hasProgress = Boolean(dialog.querySelector('[role="progressbar"]'));
+  if (
+    dialog.querySelector('[role="alert"], [data-testid="share-error"]') ||
+    text.includes("post could not be shared") ||
+    text.includes("couldn't be shared") ||
+    text.includes("can't be posted") ||
+    text.includes("something went wrong") ||
+    text.includes("try again later")
+  ) {
+    return { status: "error", postUrl: "" };
+  }
   if (href && !hasEditorOrInput) {
     return { status: "shared", postUrl: href };
   }
@@ -821,23 +831,44 @@ export const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
   if (!hasEditorOrInput && !hasProgress && hasCompletionVisual) {
     return { status: "shared", postUrl: href };
   }
-  if (
-    dialog.querySelector('[role="alert"], [data-testid="share-error"]') ||
-    text.includes("post could not be shared") ||
-    text.includes("couldn't be shared") ||
-    text.includes("can't be posted") ||
-    text.includes("something went wrong") ||
-    text.includes("try again later")
-  ) {
-    return { status: "error", postUrl: "" };
-  }
   return { status: "pending", postUrl: "" };
 })()`
 
-export function buildProfileReadBackExpression(captionSnippet: string): string {
+export const SNAPSHOT_PROFILE_LINKS_EXPRESSION = `(() => {
+  const ready = Boolean(document.querySelector("main, article"));
+  const links = Array.from(document.querySelectorAll('main a[href^="/p/"], main a[href^="/reel/"], article a[href^="/p/"], article a[href^="/reel/"]'));
+  const urls = [];
+  for (const link of links.slice(0, 24)) {
+    const raw = (link.getAttribute("href") || "").trim();
+    if (!raw) continue;
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      urls.push(parsed.origin + parsed.pathname);
+    } catch {
+      // ignore malformed href
+    }
+  }
+  return { ready, urls };
+})()`
+
+export function buildProfileReadBackExpression(
+  captionSnippet: string,
+  excludedUrls: readonly string[] = []
+): string {
   const normalizedSnippet = captionSnippet.trim().slice(0, 60).toLowerCase()
+  const normalizedExcluded = excludedUrls
+    .map((u) => {
+      try {
+        const parsed = new URL(u)
+        return `${parsed.origin}${parsed.pathname}`
+      } catch {
+        return ""
+      }
+    })
+    .filter(Boolean)
   return `(() => {
     const snippet = ${JSON.stringify(normalizedSnippet)};
+    const excluded = new Set(${JSON.stringify(normalizedExcluded)});
     if (!snippet) {
       return { verified: false, postUrl: "" };
     }
@@ -846,12 +877,22 @@ export function buildProfileReadBackExpression(captionSnippet: string): string {
       return { verified: false, postUrl: "" };
     }
     for (const link of links.slice(0, 6)) {
+      const rawHref = (link.getAttribute("href") || "").trim();
+      if (!rawHref) continue;
+      let resolved;
+      try {
+        resolved = new URL(rawHref, window.location.origin);
+      } catch {
+        continue;
+      }
+      const canonical = resolved.origin + resolved.pathname;
+      if (excluded.has(canonical)) continue;
       const imgAlt = (link.querySelector("img[alt]")?.getAttribute("alt") || "").toLowerCase();
       const linkText = (link.textContent || "").toLowerCase();
       if (imgAlt.includes(snippet) || linkText.includes(snippet)) {
         return {
           verified: true,
-          postUrl: new URL(link.getAttribute("href") || "", window.location.origin).toString(),
+          postUrl: canonical,
         };
       }
     }
@@ -1408,6 +1449,20 @@ export class InstagramCdpDriver {
       const probe = await this.verifySignedInAccount(session, input)
       enterState("account_verified")
 
+      const verifiedUsername = normalizeInstagramUsername(
+        typeof probe?.username === "string" ? probe.username : ""
+      )
+      const prePublishProfileUrl = verifiedUsername
+        ? `${INSTAGRAM_WEB_ORIGIN}/${verifiedUsername}/`
+        : ""
+      const prePublishBaseline =
+        input.verifyReadBack && prePublishProfileUrl
+          ? await this.snapshotProfileBaseline(session, {
+              profileUrl: prePublishProfileUrl,
+              signal: input.signal,
+            })
+          : null
+
       // 1. Open Create -> Post modal
       const createDeadline = this.now() + this.stepTimeoutMs
       let inputReady = false
@@ -1596,6 +1651,7 @@ export class InstagramCdpDriver {
               profileUrl,
               existingPostUrl: safePostUrl,
               caption: input.caption,
+              prePublishBaseline,
               signal: input.signal,
             })
             readBackVerified = readBack.verified
@@ -1780,17 +1836,55 @@ export class InstagramCdpDriver {
     )
   }
 
+  private async snapshotProfileBaseline(
+    session: CdpSession,
+    input: { readonly profileUrl: string; readonly signal?: AbortSignal }
+  ): Promise<readonly string[] | null> {
+    try {
+      assertAllowedInstagramWebUrl(input.profileUrl)
+      const nav = await session.send<{ errorText?: string }>("Page.navigate", {
+        url: input.profileUrl,
+      })
+      if (nav?.errorText) {
+        return null
+      }
+      const deadline = this.now() + Math.min(this.stepTimeoutMs, 10_000)
+      while (this.now() < deadline) {
+        throwIfAborted(input.signal)
+        const snap = await session
+          .evaluate<{ ready?: boolean; urls?: unknown[] }>(
+            SNAPSHOT_PROFILE_LINKS_EXPRESSION
+          )
+          .catch(() => undefined)
+        if (snap?.ready && Array.isArray(snap.urls)) {
+          return snap.urls.filter((u): u is string => typeof u === "string")
+        }
+        await sleepAbortable(this.pollIntervalMs, input.signal)
+      }
+      return null
+    } catch (err) {
+      if (err instanceof InstagramCdpError && err.code === "cancelled") {
+        throw err
+      }
+      return null
+    }
+  }
+
   private async verifyPublishedReadBack(
     session: CdpSession,
     input: {
       readonly profileUrl: string
       readonly existingPostUrl?: string
       readonly caption: string
+      readonly prePublishBaseline: readonly string[] | null
       readonly signal?: AbortSignal
     }
   ): Promise<{ readonly verified: boolean; readonly postUrl?: string }> {
     if (input.existingPostUrl) {
       return { verified: true, postUrl: input.existingPostUrl }
+    }
+    if (input.prePublishBaseline === null) {
+      return { verified: false }
     }
     try {
       assertAllowedInstagramWebUrl(input.profileUrl)
@@ -1801,7 +1895,10 @@ export class InstagramCdpDriver {
         return { verified: false }
       }
       const deadline = this.now() + Math.min(this.stepTimeoutMs, 10_000)
-      const expr = buildProfileReadBackExpression(input.caption)
+      const expr = buildProfileReadBackExpression(
+        input.caption,
+        input.prePublishBaseline
+      )
       while (this.now() < deadline) {
         throwIfAborted(input.signal)
         const res = await session

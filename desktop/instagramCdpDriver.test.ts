@@ -1548,6 +1548,16 @@ describe("InstagramCdpDriver", () => {
               },
             }
           }
+          if (expr.includes("const ready = Boolean")) {
+            return {
+              result: {
+                value: {
+                  ready: true,
+                  urls: ["https://www.instagram.com/p/ExistingOld1/"],
+                },
+              },
+            }
+          }
           if (expr.includes("new post")) return { result: { value: "clicked" } }
           if (expr.includes("input_ready"))
             return { result: { value: "input_ready" } }
@@ -1563,7 +1573,8 @@ describe("InstagramCdpDriver", () => {
               result: { value: { status: "shared", postUrl: "" } },
             }
           }
-          if (expr.includes('main a[href^="/p/"]')) {
+          if (expr.includes("const excluded = new Set")) {
+            expect(expr).toContain("https://www.instagram.com/p/ExistingOld1/")
             return {
               result: {
                 value: {

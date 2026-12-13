@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import {
   buildClickDialogButtonExpression,
+  buildFillLocationExpression,
   buildProfileReadBackExpression,
   CHECK_SHARE_OUTCOME_EXPRESSION,
   ENSURE_POST_MODAL_EXPRESSION,
@@ -108,13 +109,29 @@ describe("Instagram session probe", () => {
     ).toBe("")
   })
 
-  it("detects CAPTCHA and challenge pages as human-takeover issues", () => {
+  it("detects CAPTCHA and challenge pages as human-takeover issues and classifies login pages before CAPTCHA", () => {
     const captchaProbe = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<
       string,
       unknown
     >
     expect(captchaProbe.signedIn).toBe(false)
 
+    // Login path with embedded CAPTCHA markup classifies as login_required first
+    window.history.replaceState(null, "", "/accounts/login/")
+    document.body.innerHTML =
+      '<input type="password" /><iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>'
+    const loginRes = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<
+      string,
+      unknown
+    >
+    expect(loginRes).toMatchObject({
+      signedIn: false,
+      onLoginOrChallenge: true,
+      issueCode: "login_required",
+    })
+
+    // Non-login page with CAPTCHA iframe classifies as captcha_required
+    window.history.replaceState(null, "", "/")
     document.body.innerHTML =
       '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>'
     const res = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<string, unknown>
@@ -261,17 +278,59 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
     }
   })
 
-  it("extracts profile read-back permalink matching caption snippet", () => {
+  it("evaluates error signals before post links, leaves unmarked text inputs untouched for location, and rejects stale read-back URLs", () => {
+    // Error dialog containing a /p/ link must return error, never shared
+    document.body.innerHTML = `
+      <div role="dialog">
+        <div role="alert">Your post could not be shared.</div>
+        <a href="/p/OldPost123/">Previous post</a>
+      </div>
+    `
+    expect((0, eval)(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
+      status: "error",
+      postUrl: "",
+    })
+
+    // Generic unmarked alt-text input must not be overwritten as location
+    document.body.innerHTML = `
+      <div role="dialog">
+        <input id="alt-field" type="text" placeholder="Write alt text..." />
+      </div>
+    `
+    expect((0, eval)(buildFillLocationExpression("Austin, TX"))).toBe(
+      "not_found"
+    )
+    expect(
+      (document.getElementById("alt-field") as HTMLInputElement).value
+    ).toBe("")
+
+    // Profile read-back rejects pre-existing post with reused snippet and accepts newly appearing post
     document.body.innerHTML = `
       <main>
-        <a href="/p/Older1/"><img alt="Older post" /></a>
-        <a href="/p/Newest99/"><img alt="Lanzamiento de Ditto Browser en Español" /></a>
+        <a href="/p/OlderDup/"><img alt="Lanzamiento de Ditto Browser en Español" /></a>
       </main>
     `
-    const res = (0, eval)(
-      buildProfileReadBackExpression("Lanzamiento de Ditto Browser")
+    const existingCanonical = `${window.location.origin}/p/OlderDup/`
+    const stale = (0, eval)(
+      buildProfileReadBackExpression("Lanzamiento de Ditto Browser", [
+        existingCanonical,
+      ])
     ) as { verified: boolean; postUrl: string }
-    expect(res.verified).toBe(true)
-    expect(res.postUrl).toContain("/p/Newest99/")
+    expect(stale.verified).toBe(false)
+    expect(stale.postUrl).toBe("")
+
+    document.body.innerHTML = `
+      <main>
+        <a href="/p/Newest99/"><img alt="Lanzamiento de Ditto Browser en Español" /></a>
+        <a href="/p/OlderDup/"><img alt="Lanzamiento de Ditto Browser en Español" /></a>
+      </main>
+    `
+    const fresh = (0, eval)(
+      buildProfileReadBackExpression("Lanzamiento de Ditto Browser", [
+        existingCanonical,
+      ])
+    ) as { verified: boolean; postUrl: string }
+    expect(fresh.verified).toBe(true)
+    expect(fresh.postUrl).toContain("/p/Newest99/")
   })
 })

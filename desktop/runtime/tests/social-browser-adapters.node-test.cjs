@@ -434,4 +434,122 @@ describe("YouTubeStudioBrowserAdapter", () => {
     assert.ok(YT_READBACK_EXPRESSION.includes("ytcp-uploads-dialog a.ytcp-video-info"));
     assert.ok(!YT_READBACK_EXPRESSION.includes('document.querySelector(\'a[href*="youtu.be/"]'));
   });
+
+  it("serializes concurrent X publishes sharing one session across adapter instances and recovers after error", async () => {
+    const events = [];
+    let releaseFirst;
+    const firstGate = new Promise((resolve) => {
+      releaseFirst = resolve;
+    });
+    let signalFirstEntered;
+    const firstEntered = new Promise((resolve) => {
+      signalFirstEntered = resolve;
+    });
+    let callIdx = 0;
+
+    const sharedSession = {
+      async navigate(url) {
+        callIdx += 1;
+        const id = callIdx;
+        events.push(`nav:${id}:${url}`);
+      },
+      async insertText(text) {
+        events.push(`text:${text}`);
+      },
+      async evaluate(expr) {
+        if (expr.includes("AppTabBar_Profile_Link")) {
+          return { signedIn: true, handle: "heydittoai", currentUrl: "https://x.com/compose/post" };
+        }
+        if (expr.includes("box.focus()")) {
+          if (callIdx === 1) {
+            signalFirstEntered();
+            await firstGate;
+            throw new Error("first publish aborted");
+          }
+          return { status: "focused", currentUrl: "https://x.com/compose/post" };
+        }
+        if (expr.includes("tweetButtonInline")) {
+          return { status: "clicked", currentUrl: "https://x.com/compose/post" };
+        }
+        if (expr.includes('article[data-testid="tweet"]')) {
+          return {
+            status: "published",
+            postUrl: "https://x.com/heydittoai/status/1900999999999",
+            currentUrl: "https://x.com/home",
+          };
+        }
+        return {};
+      },
+    };
+
+    const adapterA = new XBrowserAdapter({ pollIntervalMs: 1, stepTimeoutMs: 200, publishTimeoutMs: 200 });
+    const adapterB = new XBrowserAdapter({ pollIntervalMs: 1, stepTimeoutMs: 200, publishTimeoutMs: 200 });
+
+    const first = adapterA.publishPost(sharedSession, { text: "First post" });
+    const second = adapterB.publishPost(sharedSession, { text: "Second post" });
+
+    await firstEntered;
+    assert.deepEqual(events, ["nav:1:https://x.com/compose/post"]);
+
+    releaseFirst();
+    await assert.rejects(() => first, /first publish aborted/);
+    const secondResult = await second;
+    assert.equal(secondResult.postId, "1900999999999");
+    assert.deepEqual(events, [
+      "nav:1:https://x.com/compose/post",
+      "nav:2:https://x.com/compose/post",
+      "text:Second post",
+    ]);
+  });
+
+  it("classifies mid-upload YouTube CAPTCHA challenges during details polling as human takeover", async () => {
+    let probeCount = 0;
+    const session = {
+      async navigate() {},
+      async setFileInputFiles() {},
+      async evaluate(expr) {
+        if (expr.includes("ytcp-header")) {
+          probeCount += 1;
+          if (probeCount >= 3) {
+            return {
+              signedIn: false,
+              channelId: "",
+              currentUrl: "https://studio.youtube.com/channel/UC1234567890abcd?tok=secret",
+              hasCaptcha: true,
+              hasChallenge: false,
+              hasPasswordInput: false,
+              onLoginPage: false,
+              isRateLimited: false,
+            };
+          }
+          return {
+            signedIn: true,
+            channelId: "UC1234567890abcd",
+            currentUrl: "https://studio.youtube.com/channel/UC1234567890abcd",
+          };
+        }
+        if (expr.includes("ytcp-uploads-file-picker")) return "input_ready";
+        return { status: "not_found" };
+      },
+    };
+
+    const adapter = new YouTubeStudioBrowserAdapter({
+      pollIntervalMs: 1,
+      stepTimeoutMs: 200,
+      publishTimeoutMs: 200,
+    });
+
+    await assert.rejects(
+      () =>
+        adapter.uploadAndPublish(session, {
+          videoPath: "/tmp/launch.mp4",
+          title: "Mid-upload CAPTCHA",
+        }),
+      (err) =>
+        err instanceof SocialAdapterError &&
+        err.code === SOCIAL_ISSUE_CODES.CAPTCHA_REQUIRED &&
+        err.browsingIssue.requiresHumanTakeover === true &&
+        err.browsingIssue.url === "https://studio.youtube.com/channel/UC1234567890abcd",
+    );
+  });
 });
