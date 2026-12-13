@@ -1,0 +1,71 @@
+// Run against the simulator preview with SIMULATOR_URL set to its origin.
+// No live GitHub access. Measure from click dispatch through row visibility.
+import assert from "node:assert/strict"
+import { chromium } from "playwright"
+
+const origin = process.env.SIMULATOR_URL
+if (!origin || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname))
+  throw new Error("Set SIMULATOR_URL to the local preview")
+const browser = await chromium.launch()
+try {
+  for (const width of [390, 607]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 809 },
+      isMobile: true,
+      hasTouch: true,
+    })
+    const rows = page.locator(".personal-prs-row")
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true })
+    page.setDefaultTimeout(10000)
+    await page.goto(
+      new URL("/code?simGitHub=ready&simRouting=url", origin).href
+    )
+    await rows.first().waitFor()
+    await button("Hide bots").click()
+    await rows.first().click()
+    await button("Files").click()
+    await page.locator(".pr-code").first().waitFor()
+    const title = page.locator(".personal-pr-bar .code-task-bar-title")
+    assert.ok(
+      (await title.boundingBox())!.width > 150,
+      "PR title squeezed by actions"
+    )
+    await button("Reviews").click()
+    await page.getByText("src/calendar/format.ts:2").click()
+    await page.locator('[data-focus="true"]').first().waitFor()
+    await button("Checks").click()
+    await page
+      .getByText(/Open PR checks/)
+      .first()
+      .waitFor()
+    await page
+      .getByText(/Next PR/)
+      .first()
+      .click()
+    await page
+      .getByText(/Keep reminders/)
+      .first()
+      .waitFor()
+    await page.goBack()
+    await rows.first().waitFor()
+    await button("Show bots").waitFor()
+    const times: number[] = []
+    for (let i = 0; i < 10; i++) {
+      await rows.nth(i).click()
+      await button("Files").waitFor()
+      const start = performance.now()
+      await button("Back to Code").click()
+      await rows.nth(i).waitFor()
+      times.push(Math.round(performance.now() - start))
+      assert.equal(await button("Show bots").count(), 1)
+    }
+    const sorted = times.toSorted((a, b) => a - b)
+    console.log(
+      JSON.stringify({ width, times, medianMs: (sorted[4]! + sorted[5]!) / 2 })
+    )
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}

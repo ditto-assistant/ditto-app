@@ -1,3 +1,4 @@
+import { clearQueue, queueIdentity, readQueue, saveQueue } from "./prQueue"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Archive,
@@ -290,11 +291,17 @@ export function PersonalPullRequests(): JSX.Element {
     if (status.status !== "success" || status.isPlaceholderData) return false
     return Boolean(untrackedQueryData(status)?.reauthorizationRequired)
   }
+  const identity = () =>
+    queueIdentity(user()?.uid, accountScopedStateVersion(), connection())
+  const saved = readQueue(queryClient, identity())
+  let inbox: HTMLElement | undefined
+  let restore = saved
+  const [peopleOnly, setPeopleOnly] = createSignal(saved?.peopleOnly ?? false)
   const [kind, setKind] = createSignal<
     PersonalPullRequestKind | "conversations" | "archived"
-  >("review-requested")
-  const [page, setPage] = createSignal(1)
-  const [filter, setFilter] = createSignal("")
+  >(saved?.kind ?? "review-requested")
+  const [page, setPage] = createSignal(saved?.page ?? 1)
+  const [filter, setFilter] = createSignal(saved?.filter ?? "")
   const [refreshing, setRefreshing] = createSignal(false)
   const [opening, setOpening] = createSignal<number | string | null>(null)
   const [openError, setOpenError] = createSignal(false)
@@ -318,6 +325,28 @@ export function PersonalPullRequests(): JSX.Element {
     (identity, previous) => {
       if (!previous || identity.every((value, i) => value === previous[i]))
         return
+      const last = readQueue(
+        queryClient,
+        queueIdentity(
+          identity[0],
+          identity[1],
+          identity[3]
+            ? { id: identity[2], githubUserId: identity[3] }
+            : undefined
+        )
+      )
+      if (last && !previous[3]) {
+        restore = last
+        setPage(last.page)
+        setFilter(last.filter)
+        setKind(last.kind)
+        setPeopleOnly(last.peopleOnly)
+        return
+      }
+      clearQueue(queryClient)
+      restore = undefined
+      setPeopleOnly(false)
+      setKind("review-requested")
       setPage(1)
       setFilter("")
       setOpenError(false)
@@ -399,9 +428,30 @@ export function PersonalPullRequests(): JSX.Element {
     return cached.data
   }
   const allItems = () => result()?.items ?? []
+  createEffect(
+    () => result()?.items.length,
+    (count) => {
+      if (!count || restore === undefined) return
+      const { top, listTop } = restore
+      restore = undefined
+      const frame = requestAnimationFrame(() => {
+        const host = inbox?.closest(".code-surface-main")
+        if (host) host.scrollTop = top
+        const list = inbox?.querySelector(".personal-prs-list")
+        if (list) list.scrollTop = listTop
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  )
   const filteredItems = () => {
     const q = filter()
-    return allItems().filter((pr) => matchesFilter(pr, q))
+    return allItems().filter(
+      (pr) =>
+        matchesFilter(pr, q) &&
+        (kind() !== "review-requested" ||
+          !peopleOnly() ||
+          !/(?:\[bot\]$|^dependabot$)/i.test(pr.author?.login ?? ""))
+    )
   }
   const conversationGroups = () => {
     const list = filteredItems()
@@ -433,6 +483,7 @@ export function PersonalPullRequests(): JSX.Element {
   ) => {
     setPage(1)
     setFilter("")
+    setPeopleOnly(false)
     setKind(next)
     setOpenError(false)
     setArchiveError(false)
@@ -519,6 +570,49 @@ export function PersonalPullRequests(): JSX.Element {
         deletions: opened.pullRequest?.deletions ?? pr.deletions,
         changedFiles: opened.pullRequest?.changedFiles ?? pr.changedFiles,
       })
+      const items = filteredItems()
+      const index = items.findIndex((item) => item.id === pr.id)
+      const remaining =
+        index < 0
+          ? []
+          : items.slice(index + 1).map((item) => ({
+              id: item.id,
+              repository: item.repository,
+              number: item.number,
+              title: item.title,
+              url: item.url,
+              updatedAt: item.updatedAt,
+            }))
+      saveQueue(queryClient, {
+        identity: identity(),
+        kind: selectedKind,
+        filter: filter(),
+        page: selectedPage,
+        peopleOnly: peopleOnly(),
+        threadId: opened.threadId,
+        listTop: inbox?.querySelector(".personal-prs-list")?.scrollTop ?? 0,
+        top: inbox?.closest(".code-surface-main")?.scrollTop ?? 0,
+        remaining,
+      })
+      if (opened.pullRequest)
+        queryClient.setQueryData(
+          [
+            "personal-github-pr-conversation",
+            uid,
+            version,
+            connectionId,
+            actor,
+            opened.threadId,
+          ],
+          {
+            uid,
+            version,
+            connectionId,
+            actor,
+            threadId: opened.threadId,
+            data: opened,
+          }
+        )
       surfaces.openThread(opened.threadId)
     } catch (err) {
       if (
@@ -542,7 +636,11 @@ export function PersonalPullRequests(): JSX.Element {
   }
 
   return (
-    <section class="personal-prs" aria-labelledby="personal-prs-title">
+    <section
+      ref={inbox}
+      class="personal-prs"
+      aria-labelledby="personal-prs-title"
+    >
       <div class="personal-prs-heading">
         <div class="personal-prs-heading-copy">
           <h2 id="personal-prs-title">
@@ -717,27 +815,39 @@ export function PersonalPullRequests(): JSX.Element {
                   </p>
                 }
               >
-                <div class="personal-prs-filter">
-                  <Search
-                    class="personal-prs-filter-icon h-3.5 w-3.5"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    class="personal-prs-filter-input"
-                    value={filter()}
-                    onInput={(e) => setFilter(e.currentTarget.value)}
-                    placeholder={t(msg("Filter by title, repo, or author…"))}
-                    aria-label={t(msg("Filter pull requests"))}
-                  />
-                  <Show when={filter().length > 0}>
+                <div class="pr-filters">
+                  <div class="personal-prs-filter">
+                    <Search
+                      class="personal-prs-filter-icon h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      class="personal-prs-filter-input"
+                      value={filter()}
+                      onInput={(e) => setFilter(e.currentTarget.value)}
+                      placeholder={t(msg("Filter by title, repo, or author…"))}
+                      aria-label={t(msg("Filter pull requests"))}
+                    />
+                    <Show when={filter().length > 0}>
+                      <button
+                        type="button"
+                        class="personal-prs-filter-clear"
+                        aria-label={t(msg("Clear filter"))}
+                        onClick={() => setFilter("")}
+                      >
+                        <X class="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </Show>
+                  </div>
+                  <Show when={kind() === "review-requested"}>
                     <button
                       type="button"
-                      class="personal-prs-filter-clear"
-                      aria-label={t(msg("Clear filter"))}
-                      onClick={() => setFilter("")}
+                      class="code-task-bar-button"
+                      aria-pressed={peopleOnly() ? "true" : "false"}
+                      onClick={() => setPeopleOnly((v) => !v)}
                     >
-                      <X class="h-3.5 w-3.5" aria-hidden="true" />
+                      {peopleOnly() ? t(msg("Show bots")) : t(msg("Hide bots"))}
                     </button>
                   </Show>
                 </div>

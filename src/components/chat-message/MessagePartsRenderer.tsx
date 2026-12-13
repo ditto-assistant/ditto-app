@@ -1,3 +1,5 @@
+import { parsePRCard } from "@/api/prPanel"
+import { PRConversationCard } from "@/components/code/PRPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -1287,12 +1289,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       isBrowserLoginOutput(part.toolCallResponse.output)
     )
   }
+  const prCardOf = (part: ContentV2) =>
+    part.type === "tool_result"
+      ? parsePRCard(part.toolCallResponse?.output)
+      : undefined
   const isGenerativeToolResult = (part: ContentV2, partIndex: number) => {
     const browserPromoted =
       part.type === "tool_result" &&
       !suppressedBlankBrowserIndices().has(partIndex) &&
       hasPromotedBrowserSession(part.toolCallResponse?.output)
     return (
+      !!prCardOf(part) ||
       isNonBrowserGenerativeToolResult(part) ||
       browserPromoted ||
       isBrowserLoginToolResult(part) ||
@@ -2109,6 +2116,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const getToolCallLabel = (part: ContentV2) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
+    if (name === "personal_github_submit_review")
+      return t(msg("Prepare GitHub review"))
+    if (name === "show_personal_pr") return t(msg("Show PR evidence"))
     const meta = getToolMeta(name)
     if (
       isViewToolName(name) &&
@@ -2476,6 +2486,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const statusSubtitle = () => {
           const error = resultError()
           if (error) return summarizeToolError(error)
+          if (status() === "done" && name === "personal_github_submit_review")
+            return t(msg("Draft prepared"))
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
         }
@@ -2532,7 +2544,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   label={t(msg("Running"))}
                 />
               </Show>
-              <Show when={status() === "done"}>
+              <Show
+                when={
+                  status() === "done" &&
+                  name !== "personal_github_submit_review"
+                }
+              >
                 <Check
                   size={14}
                   class="shrink-0 text-green-600 dark:text-green-400"
@@ -2887,6 +2904,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!part.toolCallResponse) return null
         // Generic and error results render inside their tool call row (status
         // + disclosure); a second standalone card would just duplicate it.
+        const prCard = prCardOf(part)
+        if (prCard) return <PRConversationCard card={prCard} />
         if (isAbsorbedToolResult(part, index, inAnswer)) return null
         // In the answer, a result promoted because it carries a live browser
         // is that browser and nothing else. Its envelope (session id, view

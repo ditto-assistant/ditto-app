@@ -77,8 +77,8 @@ import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showChat } from "../files/cardSurfaceState"
 import {
-  toggleNotificationsPopover,
   notificationsPopoverOpen,
+  toggleNotificationsPopover,
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
 import Shell from "./Shell"
@@ -224,6 +224,7 @@ vi.mock("@/components/shell/ActivityIsland", () => ({
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  presentationalSvg: (svg: string) => svg,
   default: (props: {
     "aria-label"?: string
     provider?: string

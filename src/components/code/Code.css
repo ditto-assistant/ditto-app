@@ -1697,6 +1697,8 @@
   color: var(--app-ink);
 }
 .personal-prs-list {
+  max-height: min(56dvh, 600px);
+  overflow: auto;
   list-style: none;
   padding: 0;
   margin: 4px 0 0;
@@ -1913,8 +1915,8 @@
 }
 @media (max-width: 639px) {
   .personal-pr-bar .code-task-bar-button {
-    padding: 0;
-    width: 36px;
+    padding: 0 6px;
+    width: auto;
     justify-content: center;
   }
 }
@@ -2128,5 +2130,41 @@
   .personal-prs-icon-link {
     width: 44px;
     height: 44px;
+  }
+}
+.pr-filters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pr-filters .personal-prs-filter {
+  flex: 1;
+  min-width: 170px;
+}
+.pr-filters button {
+  min-height: 44px;
+}
+.personal-pr-empty-body-text {
+  white-space: pre-wrap;
+}
+.personal-pr-bar .code-task-bar-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+@media (max-width: 559px) {
+  .personal-pr-bar {
+    row-gap: 3px;
+  }
+  .personal-pr-bar .code-task-bar-heading {
+    flex: 1 1 calc(100% - 52px);
+    overflow-wrap: anywhere;
+  }
+  .personal-pr-bar .code-task-bar-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+    margin-inline-start: auto;
   }
 }

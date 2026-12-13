@@ -60,6 +60,19 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
 }))
 
+const composer = vi.hoisted(() => ({
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
+  message: () => "",
+}))
+vi.mock("@/contexts/ComposeContext", async (original) => ({
+  ...(await original<typeof import("@/contexts/ComposeContext")>()),
+  useOptionalComposeContext: () => composer,
+}))
+vi.mock("@/lib/codeThreads", async (original) => ({
+  ...(await original<typeof import("@/lib/codeThreads")>()),
+  activePersonalPRThreadId: () => "current-pr",
+}))
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
 
 function envelope(spec: Record<string, unknown> = {}): unknown {
@@ -177,6 +190,67 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByText("friend@example.com")).toBeNull()
   })
 
+  it.each([
+    ["COMMENT", "Post comment"],
+    ["APPROVE", "Approve PR"],
+    ["REQUEST_CHANGES", "Request changes"],
+  ])(
+    "labels the server-bound %s action and permits discard",
+    async (event, label) => {
+      const review = {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          commit: "d".repeat(40),
+          event,
+          body: "Review text",
+        },
+      }
+      api.get.mockResolvedValue(row("pending", review))
+      api.reject.mockResolvedValue({ ok: row("rejected", review) })
+      renderCards(envelope({ ...review, arguments: { event: "APPROVE" } }))
+      expect(await screen.findByRole("button", { name: label })).toBeEnabled()
+      fireEvent.click(screen.getByRole("button", { name: "Discard draft" }))
+      await waitFor(() => expect(api.reject).toHaveBeenCalled())
+      expect(api.approve).not.toHaveBeenCalled()
+    }
+  )
+
+  it("moves text to the composer only after confirmed discard, without posting", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "d".repeat(40),
+        event: "COMMENT",
+        body: "Review text",
+      },
+    }
+    api.get.mockResolvedValue(row("pending", review))
+    let resolve!: (value: unknown) => void
+    api.reject.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Edit draft" })
+    )
+    expect(composer.setMessage).not.toHaveBeenCalled()
+    resolve({ ok: row("rejected", review) })
+    await waitFor(() =>
+      expect(composer.setMessage).toHaveBeenCalledWith(
+        expect.stringContaining("Review text")
+      )
+    )
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(composer.focusMainInput).toHaveBeenCalled()
+  })
   it("hides untrusted GitHub review details until the server row loads", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(

@@ -1719,6 +1719,36 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
+  it("promotes PR panels above collapsed tool activity and checks the thread", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { name: "show_personal_pr", id: "panel", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "panel",
+          output: JSON.stringify({
+            kind: "personal_pr_panel",
+            threadId: "different",
+            repository: "acme/demo",
+            number: 2,
+            baseSha: "a".repeat(40),
+            focus: { view: "diff", headSha: "b".repeat(40) },
+          }),
+        },
+      },
+    ]
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pr-panel" genUIEnabled />
+    ))
+    expect(screen.getByText(/original PR conversation/)).toBeVisible()
+    expect(screen.queryByText(/personal_pr_panel/)).toBeNull()
+  })
+
   it.each([
     {
       name: "double-encoded JSON",

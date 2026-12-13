@@ -1,9 +1,10 @@
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
-import { routes, getAPIBaseURL } from "@/firebaseConfig"
+import { getAPIBaseURL, routes } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
 import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
 import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
@@ -697,13 +698,16 @@ export async function prompt(opts: {
     if (opts.source) {
       body.source = opts.source
     }
-    if (opts.skipMemories) {
+    // Skip seed retrieval from the start for known PRs. The backend also
+    // enforces this from the server-side thread mapping for older clients.
+    const isPR = isKnownPersonalPRThread(tok.ok.userID, opts.sessionId)
+    if (opts.skipMemories || isPR) {
       body.skipMemories = true
     }
     if (opts.omitLegacyToolStream) {
       body.omitLegacyToolStream = true
     }
-    if (opts.memorySourceProviders?.length) {
+    if (!isPR && opts.memorySourceProviders?.length) {
       body.memorySourceProviders = opts.memorySourceProviders
     }
     if (opts.contextMentions?.length) {

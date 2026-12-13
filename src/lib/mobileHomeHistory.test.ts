@@ -13,6 +13,42 @@ import {
 } from "./mobileHomeHistory"
 
 describe("mobileHomeHistory", () => {
+  it("keeps Code under a mobile PR queue and consumes it on Back", () => {
+    const common = { normalize: false, mobileViewport: true, personalPR: true }
+    const first = planMobileAwareHistoryStep({
+      ...common,
+      entryState: { [MOBILE_NAV_STATE_KEY]: "stage" },
+      current: "/code",
+      desired: "/chat/pr1",
+    })
+    expect(first).toMatchObject({
+      kind: "navigate",
+      replace: false,
+      state: { prReturn: "/code" },
+    })
+    if (first.kind !== "navigate") throw new Error()
+    const next = planMobileAwareHistoryStep({
+      ...common,
+      entryState: first.state,
+      current: "/chat/pr1",
+      desired: "/chat/pr2",
+    })
+    expect(next).toMatchObject({
+      kind: "navigate",
+      replace: true,
+      state: { prReturn: "/code" },
+    })
+    if (next.kind !== "navigate") throw new Error()
+    expect(
+      planMobileAwareHistoryStep({
+        ...common,
+        personalPR: false,
+        entryState: next.state,
+        current: "/chat/pr2",
+        desired: "/code",
+      })
+    ).toEqual({ kind: "back" })
+  })
   afterEach(() => {
     window.history.replaceState(null, "", "/")
   })

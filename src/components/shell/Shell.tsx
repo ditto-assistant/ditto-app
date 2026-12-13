@@ -1,4 +1,5 @@
-import { MessageCircle, Minus, ChevronLeft } from "lucide-solid"
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
+import { ChevronLeft, MessageCircle, Minus } from "lucide-solid"
 import {
   FLAG_ANDROID_RENDERING_STABILITY,
   FLAG_FOLD_THREADS,
@@ -1906,7 +1907,12 @@ function ShellHeader(props: {
       isBotMainThread(main, threadId)
     return matchesMainThread ? main : undefined
   })
+  const reviewingPR = () =>
+    mainSurface() === "chat" &&
+    !!activeThreadId() &&
+    activePersonalPRThreadId() === activeThreadId()
   const headerTitle = createMemo(() => {
+    if (reviewingPR()) return t(msg("PR discussion"))
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
@@ -2197,7 +2203,7 @@ function ShellHeader(props: {
           >
             {/* Phones: the agents list is home, so this is a way back to it. */}
             <Show
-              when={!props.isDesktop}
+              when={!props.isDesktop && !reviewingPR()}
               fallback={<BrandIcon name="sidebar" />}
             >
               <ChevronLeft aria-hidden="true" />
