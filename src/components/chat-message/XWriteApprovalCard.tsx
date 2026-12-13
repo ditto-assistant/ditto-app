@@ -423,19 +423,23 @@ export const XWriteApprovalCard: Component<{
                 const staleMs =
                   props.staleApplyingRecoveryMs ?? STALE_APPLYING_RECOVERY_MS
                 if (now - applyingObservedSinceMs >= staleMs) {
-                  let recheckOutcome = ledgerOutcome
+                  let recheckSucceeded = false
+                  let recheckOutcome: string | undefined
                   let recheckReceipt: XWriteExecutionReceipt | undefined
                   if (activeAdapter.getProposalStatus) {
                     const recheck = await activeAdapter
                       .getProposalStatus(currentProposalId)
                       .catch(() => null)
                     if (recheck?.ok) {
+                      recheckSucceeded = true
                       recheckOutcome = recheck.status.outcome
                       recheckReceipt = recheck.status.receipt
                     }
                   }
                   if (spec().proposalId === currentProposalId) {
-                    if (recheckOutcome === "confirmed") {
+                    if (!recheckSucceeded) {
+                      applyingObservedSinceMs = now
+                    } else if (recheckOutcome === "confirmed") {
                       applyingObservedSinceMs = null
                       if (recheckReceipt) setReceipt(recheckReceipt)
                       setCardState("sent")
@@ -483,28 +487,31 @@ export const XWriteApprovalCard: Component<{
                         releaseApplying: true,
                         ...currentBaseMeta(),
                       })
-                      if (
-                        spec().proposalId === currentProposalId &&
-                        !rel.claimError
-                      ) {
-                        if (rel.status === "applied") {
-                          applyingObservedSinceMs = null
-                          setCardState("sent")
-                        } else if (
-                          rel.status === "unknown" ||
-                          rel.outcome === "unknown"
-                        ) {
-                          applyingObservedSinceMs = null
-                          setCardState("uncertain")
-                        } else if (
-                          rel.status === "dismissed" ||
-                          rel.status === "superseded"
-                        ) {
-                          applyingObservedSinceMs = null
-                          setCardState("dismissed")
-                        } else if (rel.status !== "applying") {
-                          applyingObservedSinceMs = null
-                          setCardState("pending")
+                      if (spec().proposalId === currentProposalId) {
+                        if (!rel.claimError) {
+                          if (rel.status === "applied") {
+                            applyingObservedSinceMs = null
+                            setCardState("sent")
+                          } else if (
+                            rel.status === "unknown" ||
+                            rel.outcome === "unknown"
+                          ) {
+                            applyingObservedSinceMs = null
+                            setCardState("uncertain")
+                          } else if (
+                            rel.status === "dismissed" ||
+                            rel.status === "superseded"
+                          ) {
+                            applyingObservedSinceMs = null
+                            setCardState("dismissed")
+                          } else if (rel.status === "applying") {
+                            applyingObservedSinceMs = now
+                          } else {
+                            applyingObservedSinceMs = null
+                            setCardState("pending")
+                          }
+                        } else {
+                          applyingObservedSinceMs = now
                         }
                       }
                     }
@@ -587,10 +594,29 @@ export const XWriteApprovalCard: Component<{
         typeof window === "undefined"
       )
         return
-      const timer = window.setInterval(() => {
-        void flushPendingServerSync()
-      }, props.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS)
-      return () => window.clearInterval(timer)
+      let attempts = 0
+      let timer: number | undefined
+      let cancelled = false
+      const scheduleRetry = () => {
+        if (cancelled || attempts >= 8) return
+        const delay = Math.min(
+          60_000,
+          (props.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS) * 2 ** attempts
+        )
+        timer = window.setTimeout(() => {
+          attempts += 1
+          void flushPendingServerSync().finally(() => {
+            if (!cancelled && pendingServerSync() === pending) {
+              scheduleRetry()
+            }
+          })
+        }, delay)
+      }
+      scheduleRetry()
+      return () => {
+        cancelled = true
+        if (timer !== undefined) window.clearTimeout(timer)
+      }
     }
   )
 

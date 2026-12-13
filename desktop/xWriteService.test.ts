@@ -1168,6 +1168,33 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(r2.postId).toBe("1900123456789000002")
     expect(fetchSpy).toHaveBeenCalledTimes(2)
 
+    // Keyless write that times out after dispatch stays uncertain in the ledger and blocks identical retries.
+    const keylessTimeoutFetch = vi.fn(async () => {
+      throw new Error("socket timed out")
+    })
+    const keylessTimeoutSvc = new XWriteService({
+      authManager: makeSeededAuthManager({ fetchImpl: keylessTimeoutFetch }),
+      confirmWriteAction: async () => true,
+      ledger: new MemoryXWriteProposalLedger(),
+    })
+    await expect(
+      keylessTimeoutSvc.execute({
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Keyless timeout reply",
+      })
+    ).rejects.toMatchObject({ code: "x_api_error" })
+    expect(keylessTimeoutFetch).toHaveBeenCalledTimes(1)
+
+    await expect(
+      keylessTimeoutSvc.execute({
+        action: "reply_post",
+        targetPostId: "189900112233",
+        text: "Keyless timeout reply",
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(keylessTimeoutFetch).toHaveBeenCalledTimes(1)
+
     // Both Memory and File X ledgers preserve uncertain entries past the eviction cap.
     const dir = makeTempDir()
     const memLedger = new MemoryXWriteProposalLedger()

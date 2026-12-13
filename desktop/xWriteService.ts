@@ -994,12 +994,11 @@ export class XWriteService {
         true
       )
     }
-    // Only caller-supplied operation identities participate in durable ledger
-    // deduplication so later intentional identical writes without an explicit
-    // key are never blocked. In-flight deduplication still uses a content-based
-    // fallback key to stop concurrent duplicate dispatches.
-    const durableIdempotencyKey = rawIdempotencyKey
-    const inFlightKey =
+    // Derive a fallback key when the caller omits idempotencyKey so concurrent
+    // in-flight writes and uncertain dispatched writes are fenced against
+    // duplicate posting, while confirmed fallback matches still permit later
+    // intentional identical writes.
+    const idempotencyKey =
       rawIdempotencyKey || this.deriveFallbackIdempotencyKey(request)
 
     if (proposalId) {
@@ -1025,52 +1024,55 @@ export class XWriteService {
       }
     }
 
-    if (inFlightKey && this.inFlightIdempotencyKeys.has(inFlightKey)) {
-      throw new XWriteServiceError(
-        "duplicate_in_flight",
-        "An identical X action is already executing. Wait for it to finish before trying again.",
-        true
-      )
-    }
-
-    if (durableIdempotencyKey) {
-      const prevByKey = this.ledger.findByIdempotencyKey(durableIdempotencyKey)
+    if (idempotencyKey) {
+      if (this.inFlightIdempotencyKeys.has(idempotencyKey)) {
+        throw new XWriteServiceError(
+          "duplicate_in_flight",
+          "An identical X action is already executing. Wait for it to finish before trying again.",
+          true
+        )
+      }
+      const prevByKey = this.ledger.findByIdempotencyKey(idempotencyKey)
       if (prevByKey && (prevByKey.proposalId !== proposalId || !proposalId)) {
         if (prevByKey.outcome === "confirmed") {
-          if (proposalId) {
-            this.ledger.record({ ...prevByKey, proposalId })
+          if (rawIdempotencyKey) {
+            if (proposalId) {
+              this.ledger.record({ ...prevByKey, proposalId })
+            }
+            throw new XWriteServiceError(
+              "already_executed",
+              "This X action was already sent on an earlier approval card.",
+              true
+            )
           }
+        } else {
           throw new XWriteServiceError(
-            "already_executed",
-            "This X action was already sent on an earlier approval card.",
+            "outcome_uncertain",
+            "An earlier approval for this X action ended with an unknown outcome. Check X directly before retrying.",
             true
           )
         }
-        throw new XWriteServiceError(
-          "outcome_uncertain",
-          "An earlier approval for this X action ended with an unknown outcome. Check X directly before retrying.",
-          true
-        )
       }
     }
 
     if (proposalId) {
       this.inFlightProposals.add(proposalId)
     }
-    if (inFlightKey) {
-      this.inFlightIdempotencyKeys.add(inFlightKey)
+    if (idempotencyKey) {
+      this.inFlightIdempotencyKeys.add(idempotencyKey)
     }
 
-    const ledgerProposalId = proposalId || durableIdempotencyKey
+    const ledgerProposalId =
+      proposalId ||
+      rawIdempotencyKey ||
+      (idempotencyKey ? `fallback-${randomUUID()}` : "")
     let dispatched = false
     const markDispatched = () => {
       if (!ledgerProposalId || dispatched) return
       dispatched = true
       this.ledger.record({
         proposalId: ledgerProposalId,
-        ...(durableIdempotencyKey
-          ? { idempotencyKey: durableIdempotencyKey }
-          : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         outcome: "uncertain",
         receipt: {
           action: request.action,
@@ -1088,9 +1090,7 @@ export class XWriteService {
       if (ledgerProposalId) {
         this.ledger.record({
           proposalId: ledgerProposalId,
-          ...(durableIdempotencyKey
-            ? { idempotencyKey: durableIdempotencyKey }
-            : {}),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
           outcome: "confirmed",
           receipt,
           executedAt: new Date(this.now()).toISOString(),
@@ -1115,8 +1115,8 @@ export class XWriteService {
       if (proposalId) {
         this.inFlightProposals.delete(proposalId)
       }
-      if (inFlightKey) {
-        this.inFlightIdempotencyKeys.delete(inFlightKey)
+      if (idempotencyKey) {
+        this.inFlightIdempotencyKeys.delete(idempotencyKey)
       }
     }
   }

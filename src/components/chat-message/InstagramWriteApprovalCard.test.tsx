@@ -979,4 +979,146 @@ describe("InstagramWriteApprovalCard", () => {
       "Cancel scheduled Instagram post"
     )
   })
+
+  it("keeps the applying reservation when ledger recheck is unavailable past the stale window", async () => {
+    let loads = 0
+    const saveStatus = vi.fn(async () => ({ status: "pending" }))
+    const adapter = makeAdapter({
+      getProposalStatus: async () => ({
+        ok: false as const,
+        code: "not_connected",
+        message: "desktop offline",
+      }),
+    })
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={{
+          ok: true,
+          kind: "instagram_write_proposal",
+          status: "awaiting_confirmation",
+          executionTarget: "device_local",
+          neverAutoPost: true,
+          requiresExplicitApproval: true,
+          message: "",
+          spec: {
+            proposalId: "ig-stale-no-ledger",
+            toolCallId: "tc-ig-stale-no-ledger",
+            toolName: "instagram_create_post",
+            action: "create_post",
+            postKind: "single",
+            editable: true,
+            caption: "Stale without ledger",
+          },
+        }}
+        toolCallId="tc-ig-stale-no-ledger"
+        executeOptions={{ adapter }}
+        staleApplyingRecoveryMs={10}
+        pollIntervalMs={15}
+        initialMediaSlides={[
+          {
+            filePath: "/tmp/one.jpg",
+            fileName: "one.jpg",
+            mimeType: "image/jpeg",
+            sizeBytes: 1024,
+          },
+        ]}
+        persistence={{
+          loadStatus: async () => {
+            loads += 1
+            return "applying"
+          },
+          saveStatus,
+        }}
+      />
+    ))
+
+    await waitFor(() => expect(loads).toBeGreaterThanOrEqual(3))
+    expect(saveStatus).not.toHaveBeenCalled()
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    expect(approveBtn.disabled).toBe(true)
+  })
+
+  it("stops automatic settlement retries after bounded backoff and flushes on window focus", async () => {
+    let appliedCalls = 0
+    let allowSuccess = false
+    const saveStatus = vi.fn(async (_id, decision: { status: string }) => {
+      if (decision.status === "applying") {
+        return { status: "applying", claimToken: "tok-backoff" }
+      }
+      if (decision.status === "applied") {
+        appliedCalls += 1
+        if (!allowSuccess) {
+          return { claimError: true }
+        }
+        return { status: "applied", outcome: "posted", postId: "C9focus1" }
+      }
+      return {}
+    })
+    const adapter = makeAdapter({
+      execute: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          action: "create_post" as const,
+          postId: "C9focus1",
+          postUrl: "https://www.instagram.com/p/C9focus1/",
+        },
+      })),
+    })
+
+    render(() => (
+      <InstagramWriteApprovalCard
+        proposal={{
+          ok: true,
+          kind: "instagram_write_proposal",
+          status: "awaiting_confirmation",
+          executionTarget: "device_local",
+          neverAutoPost: true,
+          requiresExplicitApproval: true,
+          message: "",
+          spec: {
+            proposalId: "ig-sync-backoff",
+            toolCallId: "tc-ig-sync-backoff",
+            toolName: "instagram_create_post",
+            action: "create_post",
+            postKind: "single",
+            editable: true,
+            caption: "Backoff post",
+          },
+        }}
+        toolCallId="tc-ig-sync-backoff"
+        executeOptions={{ adapter }}
+        pollIntervalMs={1}
+        initialMediaSlides={[
+          {
+            filePath: "/tmp/one.jpg",
+            fileName: "one.jpg",
+            mimeType: "image/jpeg",
+            sizeBytes: 1024,
+          },
+        ]}
+        persistence={{ loadStatus: async () => "pending", saveStatus }}
+      />
+    ))
+
+    const approveBtn = screen.getByTestId(
+      "instagram-write-approve-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(approveBtn.disabled).toBe(false))
+    fireEvent.click(approveBtn)
+
+    // Initial write + 8 automatic backoff retries = 9 calls, then stops.
+    await waitFor(() => expect(appliedCalls).toBe(9), { timeout: 3000 })
+    expect(outcomeMock).not.toHaveBeenCalled()
+
+    // Window focus still flushes the pending settlement once the server recovers.
+    allowSuccess = true
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() => expect(appliedCalls).toBe(10))
+    await waitFor(() =>
+      expect(outcomeMock).toHaveBeenCalledWith("approved", "Post to Instagram")
+    )
+  })
 })
