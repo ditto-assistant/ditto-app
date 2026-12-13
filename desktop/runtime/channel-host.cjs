@@ -328,7 +328,9 @@ class ChannelRuntime {
     localHarness = null,
     localHarnessPolicy = null,
     connectorAccess = null,
+    now = () => Date.now(),
   }) {
+    this.now = typeof now === "function" ? now : () => Date.now()
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
     for (const entry of fs.readdirSync(this.home)) {
@@ -776,7 +778,7 @@ class ChannelRuntime {
     const safeRequested = validateAccountId(requestedAccountId)
     const cached = this.readStatusCache.get(service)
     let status = null
-    if (cached && Date.now() - cached.at < READ_STATUS_CACHE_TTL_MS) {
+    if (cached && this.now() - cached.at < READ_STATUS_CACHE_TTL_MS) {
       const cachedConnected = this.mux.listConnected(service, cached.status)
       if (
         cachedConnected.length > 0 &&
@@ -1473,7 +1475,7 @@ class ChannelRuntime {
       !normalized.loginPending &&
       !normalized.restoring
     ) {
-      this.readStatusCache.set(service, { status: normalized, at: Date.now() })
+      this.readStatusCache.set(service, { status: normalized, at: this.now() })
     } else {
       this.readStatusCache.delete(service)
     }

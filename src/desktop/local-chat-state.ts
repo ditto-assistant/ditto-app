@@ -558,14 +558,14 @@ export function openLocalConversation(
 ): void {
   setPendingAddAccountRequest(null)
   const accountId = resolveConversationAccountId(service, conversation)
-  const shouldAckDiscord = Boolean(
+  const shouldMarkRead = Boolean(
     service === "discord" &&
     conversation.hasUnread &&
     conversation.lastMessageId &&
-    accountId &&
-    bridge()?.channelAck
+    accountId
   )
-  const targetConversation: LocalConversation = shouldAckDiscord
+  const shouldAckDiscord = shouldMarkRead && Boolean(bridge()?.channelAck)
+  const targetConversation: LocalConversation = shouldMarkRead
     ? {
         ...conversation,
         hasUnread: false,

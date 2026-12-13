@@ -402,12 +402,14 @@ test("ChannelRuntime reuses fresh connected status for immediate reads and inval
     async logout() { return { connected: false } }
     close() {}
   }
+  let nowMs = 1_000_000
   const host = new ChannelRuntime({
     home: root,
     binaryDir: root,
     Channels,
     Sync: class { close() {} },
     localSlack: false,
+    now: () => nowMs,
   })
   t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -420,15 +422,20 @@ test("ChannelRuntime reuses fresh connected status for immediate reads and inval
   ])
   assert.equal(statusCalls, 1, "immediate read sequence must reuse connected status")
 
+  // Advancing past the TTL expires the cached read status cleanly.
+  nowMs += 2500
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  assert.equal(statusCalls, 2, "expired cached read status must refresh")
+
   // Lifecycle event immediately invalidates the read status cache.
   emitEvent({ service: "discord", event: "connection.status", data: { connected: true } })
   assert.equal((await host.call("conversations", "discord")).length, 1)
-  assert.equal(statusCalls, 2, "connection.status event must invalidate cached read status")
+  assert.equal(statusCalls, 3, "connection.status event must invalidate cached read status")
 
   // Logout also invalidates the read status cache.
   await host.call("logout", "discord")
   assert.equal((await host.call("conversations", "discord")).length, 1)
-  assert.ok(statusCalls >= 4, "logout must invalidate cached read status")
+  assert.ok(statusCalls >= 5, "logout must invalidate cached read status")
 })
 
 for (const service of process.platform === "darwin" ? ["imessage"] : []) {
