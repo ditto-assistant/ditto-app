@@ -76,7 +76,12 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
       // Never render a raw response for a request containing a pairing code.
       if (error instanceof ResponseValidationError) setState("version")
       else if (error instanceof AuthRequiredError) setState("http401")
-      else setState("http" + (getErrorStatus(error) ?? "offline"))
+      else {
+        const status = getErrorStatus(error)
+        setState(
+          status && status >= 500 ? "retry" : "http" + (status ?? "offline")
+        )
+      }
     } finally {
       setCode("")
       setBusy(false)

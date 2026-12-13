@@ -97,20 +97,24 @@ it("connects the selected agent, confirms a private code and tests only after pa
   })
 })
 
-it("explains plan refusals without displaying server text", async () => {
-  api.mockRejectedValueOnce(
-    new Error("private input", { cause: { status: 402 } })
-  )
-  render(() => (
-    <TelegramBotSetup
-      secret={{ scope: "demo", name: "BOT_ONE" } as SecretMetadata}
-    />
-  ))
-  flush()
-  fireEvent.click(screen.getByRole("button", { name: "Manage bot" }))
-  await waitFor(() => {
+it.each([
+  [402, "paid chat plan"],
+  [503, "unavailable"],
+] as const)(
+  "explains HTTP %i without displaying server text",
+  async (status, message) => {
+    api.mockRejectedValueOnce(new Error("private input", { cause: { status } }))
+    render(() => (
+      <TelegramBotSetup
+        secret={{ scope: "demo", name: "BOT_ONE" } as SecretMetadata}
+      />
+    ))
     flush()
-    expect(screen.getByRole("status")).toHaveTextContent("paid chat plan")
-  })
-  expect(screen.queryByText(/private input/)).toBeNull()
-})
+    fireEvent.click(screen.getByRole("button", { name: "Manage bot" }))
+    await waitFor(() => {
+      flush()
+      expect(screen.getByRole("status")).toHaveTextContent(message)
+    })
+    expect(screen.queryByText(/private input/)).toBeNull()
+  }
+)
