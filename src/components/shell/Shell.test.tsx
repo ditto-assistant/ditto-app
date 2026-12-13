@@ -4263,6 +4263,107 @@ describe("Shell desktop sidebar", () => {
       }
     }
   )
+
+  it("moves focus to #main-content and to the chat composer or out-of-usage panel from skip links (DITTO-2823)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    render(() => (
+      <Shell
+        chatFeed={
+          <div>
+            <button type="button">Old history action</button>
+            <div data-testid="chat-composer-textarea" tabindex="0">
+              Message Ditto
+            </div>
+          </div>
+        }
+      />
+    ))
+
+    const skipMain = screen.getByRole("link", { name: "Skip to main content" })
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const main = document.getElementById("main-content")!
+    const composer = screen.getByTestId("chat-composer-textarea")
+
+    expect(main).toHaveAttribute("tabindex", "-1")
+    expect(
+      skipMain.compareDocumentPosition(skipComposer) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    fireEvent.click(skipMain)
+    expect(document.activeElement).toBe(main)
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it("routes Skip to message input to the out-of-usage panel when the composer is replaced (DITTO-2823, DITTO-3913)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    render(() => (
+      <Shell
+        chatFeed={
+          <div data-testid="composer-usage-limit-card" tabindex="-1">
+            <button type="button" aria-label="Dismiss usage options">
+              Dismiss
+            </button>
+          </div>
+        }
+      />
+    ))
+
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const dismiss = screen.getByRole("button", {
+      name: "Dismiss usage options",
+    })
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(dismiss)
+  })
+
+  it("falls back to main content when Skip to message input encounters a readonly or hidden composer (DITTO-2823)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    const [hidden, setHidden] = createSignal(false)
+    render(() => (
+      <Shell
+        chatFeed={
+          <div>
+            <div
+              data-testid="chat-composer-textarea"
+              aria-readonly="true"
+              contenteditable="false"
+              style={hidden() ? "display: none" : undefined}
+            >
+              Readonly composer
+            </div>
+          </div>
+        }
+      />
+    ))
+
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const main = document.getElementById("main-content")!
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(main)
+
+    setHidden(true)
+    flush()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(main)
+  })
 })
 
 it.each(["groupme", "GroupMe"])(

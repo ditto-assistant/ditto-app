@@ -3862,4 +3862,69 @@ describe("AppCatalog", () => {
       })
     }
   })
+
+  it("restores keyboard focus to the app row after closing a connected app dialog with Escape (DITTO-2838)", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.catalogApps = [
+        {
+          ...apps[3],
+          slug: "linear",
+          name: "Linear",
+          description: "Track issues and projects",
+          connectionStatus: "connected",
+          connections: [
+            {
+              ...apps[3].connections[0],
+              id: "conn-linear-1",
+              status: "ACTIVE",
+              alias: "Engineering",
+              isDefault: true,
+              needsReconnect: false,
+            },
+          ],
+        },
+      ]
+
+      render(() => <AppCatalog connectionDirectory />)
+      const openLinear = screen.getByRole("button", { name: "Open Linear" })
+      Object.defineProperty(openLinear, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({
+          width: 300,
+          height: 52,
+          top: 20,
+          left: 20,
+          right: 320,
+          bottom: 72,
+          x: 20,
+          y: 20,
+          toJSON: () => ({}),
+        }),
+      })
+      openLinear.focus()
+      expect(openLinear).toHaveFocus()
+
+      fireEvent.click(openLinear)
+      flush()
+      await Promise.resolve()
+      vi.runAllTimers()
+
+      const dialog = screen.getByRole("dialog")
+      expect(
+        within(dialog).getByRole("heading", { name: "Manage Linear accounts" })
+      ).toBeInTheDocument()
+
+      fireEvent.keyDown(dialog, { key: "Escape" })
+      flush()
+      await Promise.resolve()
+      vi.runAllTimers()
+      await Promise.resolve()
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(openLinear).toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -716,15 +716,15 @@ function LibraryEntries() {
             <span />
           </div>
           <ul class="library-rows" aria-label={t(msg("Files"))}>
-            <For each={entries()}>
-              {(entry) => <LibraryRow entry={entry} now={activityNow()} />}
+            <For each={entries()} keyed={(entry) => entry.key}>
+              {(entry) => <LibraryRow entry={entry()} now={activityNow()} />}
             </For>
           </ul>
         </Match>
         <Match when={isGrid()}>
           <ul class="library-grid" aria-label={t(msg("Files"))}>
-            <For each={entries()}>
-              {(entry) => <LibraryCard entry={entry} now={activityNow()} />}
+            <For each={entries()} keyed={(entry) => entry.key}>
+              {(entry) => <LibraryCard entry={entry()} now={activityNow()} />}
             </For>
           </ul>
         </Match>

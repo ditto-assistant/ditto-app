@@ -68,6 +68,7 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
+  createUniqueId,
   flush,
   For,
   Loading,
@@ -1072,6 +1073,11 @@ export default function SendMessage(props: SendMessageProps) {
   const [isContextMenuOpen, setIsContextMenuOpen] = createSignal(false)
   const [isRecallMenuOpen, setIsRecallMenuOpen] = createSignal(false)
   const [isContextFocused, setIsContextFocused] = createSignal(false)
+  const usageLimitHeadingId = createUniqueId()
+  let contextDeckRef: HTMLDivElement | undefined
+  let usageLimitCardRef: HTMLDivElement | undefined
+  let usageLimitDismissRef: HTMLButtonElement | undefined
+  let pendingFocusComposerAfterUsageDismiss = false
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
   )
@@ -2662,6 +2668,7 @@ export default function SendMessage(props: SendMessageProps) {
     openUsageTab()
   }
   const handleDismissUsageCard = () => {
+    pendingFocusComposerAfterUsageDismiss = true
     setUsageLimitCardDismissed(true)
     track("usage_limit_action", { action: "dismiss" })
   }
@@ -10423,25 +10430,134 @@ export default function SendMessage(props: SendMessageProps) {
     scheduleTextareaFocusBurst(focusOptions)
   }
 
+  const isUsageLimitCardAvailable = (): boolean => {
+    const card = usageLimitCardRef
+    if (!card || !card.isConnected) return false
+    if (card.closest("[inert], [hidden], [aria-hidden='true']")) return false
+    return !hasActiveModalRoot()
+  }
+
+  const focusUsageLimitCard = (): boolean => {
+    if (!isUsageLimitCardAvailable()) return false
+    const target =
+      (usageLimitDismissRef &&
+      usageLimitDismissRef.isConnected &&
+      !usageLimitDismissRef.disabled
+        ? usageLimitDismissRef
+        : null) ??
+      usageLimitCardRef?.querySelector<HTMLElement>(
+        "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
+      ) ??
+      usageLimitCardRef
+    if (!target) return false
+    target.focus({ preventScroll: true })
+    return true
+  }
+
+  const focusComposerOrUsageCard = (): boolean => {
+    if (showUsageLimitCard()) {
+      return focusUsageLimitCard()
+    }
+    const textarea = textAreaRef
+    if (isUploading() || !canFocusTextareaNode(textarea)) {
+      return false
+    }
+    textarea.focus({ preventScroll: true })
+    return true
+  }
+
+  const hasOpenOverlayAboveComposer = (): boolean =>
+    hasActiveModalRoot() ||
+    !!document.querySelector(
+      '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert]), [role="menu"]:not([aria-hidden="true"]):not([inert]), [role="listbox"]:not([aria-hidden="true"]):not([inert])'
+    )
+
+  createEffect(showUsageLimitCard, (visible) => {
+    if (!visible) return
+    pendingFocusComposerAfterUsageDismiss = false
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled || !showUsageLimitCard() || hasOpenOverlayAboveComposer())
+        return
+      const active = document.activeElement
+      if (active instanceof Node && usageLimitCardRef?.contains(active)) return
+      if (isEditableElement(active)) return
+      focusUsageLimitCard()
+    })
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
+        return
+      if (hasOpenOverlayAboveComposer()) return
+      if (!isUsageLimitCardAvailable()) return
+      event.preventDefault()
+      event.stopPropagation()
+      handleDismissUsageCard()
+    }
+    window.addEventListener("keydown", onEscape)
+    return () => {
+      cancelled = true
+      window.removeEventListener("keydown", onEscape)
+    }
+  })
+
+  createEffect(
+    () => [composerFieldElement(), showUsageLimitCard()] as const,
+    ([textarea, blocked]) => {
+      if (!pendingFocusComposerAfterUsageDismiss || blocked || !textarea) return
+      pendingFocusComposerAfterUsageDismiss = false
+      let cancelled = false
+      queueMicrotask(() => {
+        if (cancelled || !canFocusTextareaNode(textarea)) return
+        textarea.focus({ preventScroll: true })
+      })
+      return () => {
+        cancelled = true
+      }
+    }
+  )
+
+  onCleanup(() => {
+    pendingFocusComposerAfterUsageDismiss = false
+  })
+
   createHotkey(
     () => registerableKeyboardShortcut("focus-chat-input"),
     () => {
-      const activeElement = document.activeElement
-      if (isEditableElement(activeElement)) return
-
-      const textarea = textAreaRef
-      if (
-        isUploading() ||
-        showSalesPitch() ||
-        !canFocusTextareaNode(textarea)
-      ) {
-        return
-      }
-
-      textarea.focus({ preventScroll: true })
+      if (isEditableElement(document.activeElement)) return
+      if (hasOpenOverlayAboveComposer()) return
+      focusComposerOrUsageCard()
     },
     { ignoreInputs: true }
   )
+
+  onSettled(() => {
+    const onSlashFocusComposer = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.key !== "/" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return
+      }
+      if (isEditableElement(document.activeElement)) return
+      if (hasOpenOverlayAboveComposer()) return
+      if (
+        !composerBodyRef?.isConnected ||
+        composerBodyRef.closest("[inert], [hidden], [aria-hidden='true']")
+      ) {
+        return
+      }
+      if (focusComposerOrUsageCard()) {
+        event.preventDefault()
+      }
+    }
+    window.addEventListener("keydown", onSlashFocusComposer)
+    return () => window.removeEventListener("keydown", onSlashFocusComposer)
+  })
 
   /**
    * Put the caret in the box when something asks Temporary Chats to open
@@ -10926,6 +11042,7 @@ export default function SendMessage(props: SendMessageProps) {
         </Show>
 
         <ComposerFrame
+          id="chat-composer"
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
@@ -11113,73 +11230,90 @@ export default function SendMessage(props: SendMessageProps) {
           <Show
             when={!showUsageLimitCard()}
             fallback={
-              <Card class="w-full border-none shadow-none bg-transparent">
-                <CardHeader class="p-3 pb-1">
-                  <CardTitle class="text-base font-semibold">
-                    <T>You’re out of usage</T>
-                  </CardTitle>
-                  <CardAction>
+              <div
+                ref={(el) => {
+                  usageLimitCardRef = el
+                }}
+                data-testid="composer-usage-limit-card"
+                role="region"
+                aria-labelledby={usageLimitHeadingId}
+                tabindex="-1"
+                class="w-full"
+              >
+                <Card class="w-full border-none shadow-none bg-transparent">
+                  <CardHeader class="p-3 pb-1">
+                    <CardTitle
+                      id={usageLimitHeadingId}
+                      class="text-base font-semibold"
+                    >
+                      <T>You’re out of usage</T>
+                    </CardTitle>
+                    <CardAction>
+                      <Button
+                        ref={(el) => {
+                          usageLimitDismissRef = el
+                        }}
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        class="-mr-1 -mt-1 h-11 w-11 rounded-full text-muted-foreground hover:text-foreground"
+                        aria-label={t(msg("Dismiss usage options"))}
+                        onClick={handleDismissUsageCard}
+                      >
+                        <X class="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </CardAction>
+                  </CardHeader>
+                  <CardContent class="p-3 pt-1 pb-2 text-sm">
+                    <T>
+                      Keep using{" "}
+                      <Badge variant="outline" class="font-medium ml-1">
+                        {preferences.preferences?.mainModel || ""}
+                      </Badge>{" "}
+                      with one of the options below.
+                    </T>
+                  </CardContent>
+                  <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
-                      class="-mr-1 -mt-1 h-11 w-11 rounded-full text-muted-foreground hover:text-foreground"
-                      aria-label={t(msg("Dismiss usage options"))}
-                      onClick={handleDismissUsageCard}
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleBuyTokens}
                     >
-                      <X class="h-4 w-4" aria-hidden="true" />
+                      <Coins class="mr-2 h-4 w-4" />
+                      <T>Buy credits</T>
                     </Button>
-                  </CardAction>
-                </CardHeader>
-                <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  <T>
-                    Keep using{" "}
-                    <Badge variant="outline" class="font-medium ml-1">
-                      {preferences.preferences?.mainModel || ""}
-                    </Badge>{" "}
-                    with one of the options below.
-                  </T>
-                </CardContent>
-                <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    class="w-full justify-start"
-                    onClick={handleBuyTokens}
-                  >
-                    <Coins class="mr-2 h-4 w-4" />
-                    <T>Buy credits</T>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    class="w-full justify-start"
-                    onClick={handleAddApiKey}
-                  >
-                    <KeyRound class="mr-2 h-4 w-4" />
-                    <T>Add your own API key</T>
-                  </Button>
-                  <Show when={showUpgradeCta()}>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       class="w-full justify-start"
-                      onClick={handleChangeSubscription}
+                      onClick={handleAddApiKey}
                     >
-                      <Sparkles class="mr-2 h-4 w-4" />
-                      <Show
-                        when={hasRecurringSubscription()}
-                        fallback={<T>Subscribe to keep using Ditto</T>}
-                      >
-                        <T>Change subscription</T>
-                      </Show>
+                      <KeyRound class="mr-2 h-4 w-4" />
+                      <T>Add your own API key</T>
                     </Button>
-                  </Show>
-                </CardFooter>
-              </Card>
+                    <Show when={showUpgradeCta()}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        class="w-full justify-start"
+                        onClick={handleChangeSubscription}
+                      >
+                        <Sparkles class="mr-2 h-4 w-4" />
+                        <Show
+                          when={hasRecurringSubscription()}
+                          fallback={<T>Subscribe to keep using Ditto</T>}
+                        >
+                          <T>Change subscription</T>
+                        </Show>
+                      </Button>
+                    </Show>
+                  </CardFooter>
+                </Card>
+              </div>
             }
           >
             <>
@@ -11712,6 +11846,12 @@ export default function SendMessage(props: SendMessageProps) {
                     }
                   }}
                   onBlur={(event) => {
+                    if (
+                      event.relatedTarget instanceof Node &&
+                      contextDeckRef?.contains(event.relatedTarget)
+                    ) {
+                      setIsContextFocused(true)
+                    }
                     setIsTextareaFocused(false)
                     syncPromptFocus()
                     if (!hasComposerFocusLease()) return
@@ -11807,6 +11947,9 @@ export default function SendMessage(props: SendMessageProps) {
               >
                 <>
                   <div
+                    ref={(el) => {
+                      contextDeckRef = el
+                    }}
                     class="composer-context-deck"
                     data-layout={composerLayout()}
                     style={{
@@ -11815,11 +11958,13 @@ export default function SendMessage(props: SendMessageProps) {
                       ),
                     }}
                     aria-hidden={composerLayout() === "idle" ? "true" : "false"}
+                    inert={composerLayout() === "idle" ? true : undefined}
                   >
                     <div
                       class="composer-deck-panel composer-context-panel"
                       data-active={isContextPanelVisible() ? "true" : "false"}
                       aria-hidden={!isContextPanelVisible() ? "true" : "false"}
+                      inert={!isContextPanelVisible() ? true : undefined}
                       onFocusIn={() => setIsContextFocused(true)}
                       onFocusOut={(event) => {
                         const panel = event.currentTarget
@@ -12022,6 +12167,7 @@ export default function SendMessage(props: SendMessageProps) {
                       aria-hidden={
                         composerLayout() !== "model" ? "true" : "false"
                       }
+                      inert={composerLayout() !== "model" ? true : undefined}
                     >
                       <div class="composer-model-drawer-section">
                         <div class="composer-context-menu-label">
@@ -12228,17 +12374,16 @@ export default function SendMessage(props: SendMessageProps) {
                         when={isPhoneComposer() && !compactMobileComposer()}
                       >
                         <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={openMobileMentionMenu}
-                              aria-label={t(msg("Add connected source"))}
-                              class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
-                              onPointerDown={vibrateLight}
-                            >
-                              <AtSign class="h-5 w-5" />
-                            </Button>
+                          <TooltipTrigger
+                            as={Button}
+                            variant="ghost"
+                            size="icon"
+                            onClick={openMobileMentionMenu}
+                            aria-label={t(msg("Add connected source"))}
+                            class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
+                            onPointerDown={vibrateLight}
+                          >
+                            <AtSign class="h-5 w-5" />
                           </TooltipTrigger>
                           <TooltipContent>
                             <T>Add connected source</T>
@@ -12254,26 +12399,25 @@ export default function SendMessage(props: SendMessageProps) {
                         }
                       >
                         <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                if (isSimulator) return gate()
-                                if (rejectUnsupportedImageInput()) return
-                                track("media", {
-                                  action: "view",
-                                  context: "camera",
-                                })
-                                props.onCameraOpen()
-                              }}
-                              disabled={!!imageInputDisabledReason()}
-                              aria-label={t(msg("Open camera"))}
-                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={vibrateLight}
-                            >
-                              <Camera class="h-5 w-5" />
-                            </Button>
+                          <TooltipTrigger
+                            as={Button}
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isSimulator) return gate()
+                              if (rejectUnsupportedImageInput()) return
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            disabled={!!imageInputDisabledReason()}
+                            aria-label={t(msg("Open camera"))}
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Camera class="h-5 w-5" />
                           </TooltipTrigger>
                           <TooltipContent>
                             {imageInputDisabledReason() || t(msg("Camera"))}
@@ -12530,31 +12674,30 @@ export default function SendMessage(props: SendMessageProps) {
                         <div>
                           <DropdownMenu placement="top-end">
                             <Tooltip>
-                              <TooltipTrigger asChild>
-                                <DropdownMenuTrigger
-                                  aria-label={
-                                    memoryRecallEnabled()
-                                      ? t(msg("Memory recall on"))
-                                      : t(msg("Memory recall off"))
-                                  }
-                                  aria-pressed={
-                                    memoryRecallEnabled() ? "true" : "false"
-                                  }
+                              <TooltipTrigger
+                                as={DropdownMenuTrigger}
+                                aria-label={
+                                  memoryRecallEnabled()
+                                    ? t(msg("Memory recall on"))
+                                    : t(msg("Memory recall off"))
+                                }
+                                aria-pressed={
+                                  memoryRecallEnabled() ? "true" : "false"
+                                }
+                                class={cn(
+                                  "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
+                                  !memoryRecallEnabled() &&
+                                    "text-muted-foreground/60 ring-dashed"
+                                )}
+                                onPointerDown={vibrateLight}
+                              >
+                                <Brain
                                   class={cn(
-                                    "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
-                                    !memoryRecallEnabled() &&
-                                      "text-muted-foreground/60 ring-dashed"
+                                    "h-5 w-5",
+                                    !memoryRecallEnabled() && "opacity-50"
                                   )}
-                                  onPointerDown={vibrateLight}
-                                >
-                                  <Brain
-                                    class={cn(
-                                      "h-5 w-5",
-                                      !memoryRecallEnabled() && "opacity-50"
-                                    )}
-                                    aria-hidden="true"
-                                  />
-                                </DropdownMenuTrigger>
+                                  aria-hidden="true"
+                                />
                               </TooltipTrigger>
                               <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
                                 {memoryRecallEnabled()
@@ -12581,20 +12724,19 @@ export default function SendMessage(props: SendMessageProps) {
                           fallback={
                             <>
                               <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={startMeetingMode}
-                                    disabled={
-                                      isUploading() || isWaitingForResponse()
-                                    }
-                                    aria-label={t(msg("Meeting mode"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                    onPointerDown={vibrateLight}
-                                  >
-                                    <FileText class="h-5 w-5" />
-                                  </Button>
+                                <TooltipTrigger
+                                  as={Button}
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={startMeetingMode}
+                                  disabled={
+                                    isUploading() || isWaitingForResponse()
+                                  }
+                                  aria-label={t(msg("Meeting mode"))}
+                                  class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <FileText class="h-5 w-5" />
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {isUploading()
@@ -12605,18 +12747,17 @@ export default function SendMessage(props: SendMessageProps) {
                                 </TooltipContent>
                               </Tooltip>
                               <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={startVoiceRecording}
-                                    disabled={isUploading()}
-                                    aria-label={t(msg("Audio message"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                    onPointerDown={vibrateLight}
-                                  >
-                                    <Mic class="h-5 w-5" />
-                                  </Button>
+                                <TooltipTrigger
+                                  as={Button}
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={startVoiceRecording}
+                                  disabled={isUploading()}
+                                  aria-label={t(msg("Audio message"))}
+                                  class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <Mic class="h-5 w-5" />
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {isUploading()
@@ -12629,15 +12770,14 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <DropdownMenu>
                             <Tooltip>
-                              <TooltipTrigger asChild>
-                                <DropdownMenuTrigger
-                                  disabled={isUploading()}
-                                  aria-label={t(msg("Voice options"))}
-                                  class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                  onPointerDown={vibrateLight}
-                                >
-                                  <Mic class="h-5 w-5" />
-                                </DropdownMenuTrigger>
+                              <TooltipTrigger
+                                as={DropdownMenuTrigger}
+                                disabled={isUploading()}
+                                aria-label={t(msg("Voice options"))}
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={vibrateLight}
+                              >
+                                <Mic class="h-5 w-5" />
                               </TooltipTrigger>
                               <TooltipContent>
                                 {isUploading()

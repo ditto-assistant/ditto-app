@@ -1206,9 +1206,72 @@ export default function Shell(props: ShellProps) {
           class="skip-link"
           aria-hidden={sidebarMounted() ? "true" : undefined}
           tabindex={sidebarMounted() ? -1 : undefined}
+          onClick={(event) => {
+            event.preventDefault()
+            chatMain?.focus()
+          }}
         >
-          Skip to main content
+          <T>Skip to main content</T>
         </a>
+        <Show when={conversationSurface()}>
+          <a
+            href="#chat-composer"
+            class="skip-link skip-link-composer"
+            aria-hidden={sidebarMounted() ? "true" : undefined}
+            tabindex={sidebarMounted() ? -1 : undefined}
+            onClick={(event) => {
+              event.preventDefault()
+              const root = chatMain ?? document
+              const isRenderedVisible = (element: HTMLElement) => {
+                if (
+                  !element.isConnected ||
+                  element.closest('[aria-hidden="true"], [inert], [hidden]')
+                ) {
+                  return false
+                }
+                let current: HTMLElement | null = element
+                while (current) {
+                  const style = window.getComputedStyle(current)
+                  if (
+                    style.display === "none" ||
+                    style.visibility === "hidden"
+                  ) {
+                    return false
+                  }
+                  current = current.parentElement
+                }
+                return true
+              }
+              const composerInput = root.querySelector<HTMLElement>(
+                '[data-testid="chat-composer-textarea"]'
+              )
+              if (
+                composerInput &&
+                !composerInput.matches(
+                  ":disabled, [aria-readonly='true'], [contenteditable='false']"
+                ) &&
+                isRenderedVisible(composerInput)
+              ) {
+                composerInput.focus()
+                if (document.activeElement === composerInput) return
+              }
+              const usageCard = root.querySelector<HTMLElement>(
+                '[data-testid="composer-usage-limit-card"]'
+              )
+              const usageTarget =
+                usageCard?.querySelector<HTMLElement>(
+                  "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
+                ) ?? usageCard
+              if (usageTarget && isRenderedVisible(usageTarget)) {
+                usageTarget.focus()
+                if (document.activeElement === usageTarget) return
+              }
+              chatMain?.focus()
+            }}
+          >
+            <T>Skip to message input</T>
+          </a>
+        </Show>
 
         <Show when={isDesktop()}>
           <aside
@@ -1326,6 +1389,7 @@ export default function Shell(props: ShellProps) {
             }}
             id="main-content"
             class="main-content"
+            tabindex="-1"
           >
             <Show when={floating()}>
               <button

@@ -294,6 +294,39 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it("cancels automatic deferred restore when focus moves to another control during retries", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+    setVisibleRect(trigger)
+
+    const closingDialog = document.createElement("div")
+    closingDialog.dataset.modalRoot = "true"
+    document.body.appendChild(closingDialog)
+
+    const overlayButton = document.createElement("button")
+    document.body.appendChild(overlayButton)
+    setVisibleRect(overlayButton)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    restoreFocusAfterModalClose(trigger, {
+      explicit: false,
+      closingRoot: closingDialog,
+    })
+    // First attempt sees active modalRoot and schedules a retry.
+    vi.runOnlyPendingTimers()
+    expect(document.activeElement).toBe(document.body)
+
+    // Before the retry fires, a non-modal overlay takes focus.
+    closingDialog.remove()
+    overlayButton.focus()
+    expect(document.activeElement).toBe(overlayButton)
+
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(overlayButton)
+  })
+
   it("ignores Escape from a foreground modal root", async () => {
     const modalPortal = document.createElement("div")
     modalPortal.id = "modal-root"
