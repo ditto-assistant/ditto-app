@@ -4,6 +4,7 @@ import {
   createSignal,
   For,
   latest,
+  lazy,
   onSettled,
   Show,
   snapshot,
@@ -13,6 +14,7 @@ import {
   AgentSkillsSchema,
   agentSkillsUrl,
   saveAgentSkills,
+  writeSkillFolder,
 } from "@/api/agentSkills"
 import { BookOpen } from "@/components/shell/AppIcons"
 import {
@@ -33,6 +35,11 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
 import { WorkflowCard } from "./WorkflowCard"
 
+const ManageSkills = lazy(() =>
+  import("@/components/agents/AgentSkillsDialog").then((m) => ({
+    default: m.AgentSkillsDialog,
+  }))
+)
 const saved = z.object({
   kind: z.literal("skill_imported"),
   status: z.literal("created"),
@@ -41,16 +48,19 @@ const saved = z.object({
   invocation: z.string().trim().min(1),
   limitations: z.array(z.string()).nullish(),
   kgId: z.string().min(1),
-  agentId: z.literal("main"),
+  agentId: z.string().min(1),
 })
 
 export const SkillImportSchema = z.discriminatedUnion("type", [
   saved.extend({
     type: z.literal("skill"),
+    folderId: z.string().uuid().optional(),
+    owner: z.string().optional(),
     revision: z.number().int().positive(),
   }),
   saved.extend({
     type: z.literal("workflow"),
+    agentId: z.literal("main"),
     recipeId: z.string().min(1),
   }),
 ])
@@ -100,15 +110,14 @@ export const SkillImportCard: Component<{ receipt: Receipt }> = (props) => {
   const graph = useActiveGraphState()
   const { user } = useAuth()
   const receipt = props.receipt
-  // The importer is limited to the caller's personal Main. The receipt
-  // carries a concrete graph ID even though its request alias is empty.
   const inScope = () =>
     !!user() &&
     graph().ready &&
     graph().canWrite &&
-    graph().kgID === "" &&
-    receipt.kgId === `user_memories_${user()?.uid}`
-
+    (graph().kgID || "user_memories_" + user()?.uid) === receipt.kgId &&
+    (receipt.type === "skill" && receipt.folderId
+      ? receipt.owner === user()?.uid
+      : graph().kgID === "" && receipt.agentId === "main")
   if (receipt.type === "skill") {
     return <SavedSkill receipt={receipt} inScope={inScope} />
   }
@@ -163,9 +172,10 @@ const SavedSkill: Component<{
   const { user, isCurrentPrincipal } = useAuth()
   const receipt = props.receipt
   const agent = receipt.agentId
+  const kg = receipt.kgId === "user_memories_" + user()?.uid ? "" : receipt.kgId
   const catalog = useDittoQuery({
-    queryKey: ["agentSkills", agent, ""],
-    url: agentSkillsUrl(agent),
+    queryKey: ["agentSkills", agent, kg],
+    url: agentSkillsUrl(agent, kg),
     schema: AgentSkillsSchema,
     enabled: props.inScope,
     retry: false,
@@ -177,7 +187,7 @@ const SavedSkill: Component<{
     client.invalidateQueries({
       queryKey: ["threadSkills"],
       predicate: ({ queryKey }) =>
-        queryKey[2] === "" && queryKey[3] === user()?.uid,
+        queryKey[2] === kg && queryKey[3] === user()?.uid,
     })
   onSettled(() => {
     if (props.inScope()) void refreshThreads()
@@ -189,12 +199,19 @@ const SavedSkill: Component<{
     if (!data || data.scope.agentId !== agent) return
     // Legacy Personal Main uses an empty storage alias too. Check the
     // owner as well as the concrete id on this chat's receipt.
-    if (data.scope.userId !== user()?.uid) return
-    if (data.scope.kgId && data.scope.kgId !== receipt.kgId) return
+    if (!kg && data.scope.userId !== user()?.uid) return
+    if (
+      kg
+        ? data.scope.kgId !== kg
+        : data.scope.kgId && data.scope.kgId !== receipt.kgId
+    )
+      return
     return data
   }
   const removed = () => {
     const data = view()
+    if (receipt.folderId)
+      return !!data && !data.folders?.some((f) => f.id === receipt.folderId)
     return (
       data &&
       data.revision > receipt.revision &&
@@ -203,6 +220,18 @@ const SavedSkill: Component<{
   }
   const canUndo = () => {
     const data = view()
+    if (receipt.folderId)
+      return (
+        !catalog.isFetching &&
+        data?.folders?.some(
+          (f) =>
+            f.id === receipt.folderId &&
+            f.owner === user()?.uid &&
+            f.home === receipt.kgId &&
+            f.revision === receipt.revision &&
+            !f.targets?.length
+        )
+      )
     return (
       data &&
       !catalog.isFetching &&
@@ -215,6 +244,7 @@ const SavedSkill: Component<{
   // Recheck both the latest scope and Firebase before writing or notifying.
   const stillInScope = () =>
     latest(() => props.inScope() && isCurrentPrincipal())
+  const [manage, setManage] = createSignal(false)
   const [undone, setUndone] = createSignal(false)
   const undo = useMutation(() => ({
     mutationFn: async () => {
@@ -224,8 +254,16 @@ const SavedSkill: Component<{
         throw new StaleSkillImportError("Skill catalog changed before undo")
       // PUT is revision-checked by the server, including changes between
       // this read and the write. Never retry an undo on a newer catalog.
+      if (receipt.folderId) {
+        await writeSkillFolder(kg, principal, {
+          action: "delete",
+          id: receipt.folderId,
+          revision: receipt.revision,
+        })
+        return
+      }
       const next = snapshot(current)
-      return saveAgentSkills(
+      await saveAgentSkills(
         agent,
         "",
         {
@@ -239,7 +277,7 @@ const SavedSkill: Component<{
       if (!stillInScope()) return
       setUndone(true)
       void client.invalidateQueries({
-        queryKey: ["agentSkills", agent, "", user()?.uid],
+        queryKey: ["agentSkills", agent, kg, user()?.uid],
       })
       void refreshThreads()
     },
@@ -271,6 +309,11 @@ const SavedSkill: Component<{
           </Show>
         </div>
         <h3 class={cardTitle}>{receipt.name}</h3>
+        <Show when={receipt.folderId}>
+          <p class={helperText}>
+            <T>Available to every agent in this space</T>
+          </p>
+        </Show>
         <ImportDetails receipt={receipt} />
         <Show when={!undone() && !removed()}>
           <div class="mt-3 text-sm">
@@ -289,6 +332,17 @@ const SavedSkill: Component<{
                 <T>Copied</T>
               </Show>
             </PrimaryAction>
+            <Show when={receipt.folderId && props.inScope()}>
+              <SecondaryAction onClick={() => setManage(true)}>
+                <T>Manage sharing</T>
+              </SecondaryAction>
+              <Show when={manage()}>
+                <ManageSkills
+                  agentId={agent}
+                  onClose={() => setManage(false)}
+                />
+              </Show>
+            </Show>
             <Show when={canUndo()}>
               <SecondaryAction
                 disabled={undo.isPending}

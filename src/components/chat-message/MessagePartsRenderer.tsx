@@ -1355,7 +1355,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { user } = useAuth()
   // The import dispatcher sends a single text part right after its receipt.
   // Keep the original parts for search and copy, and keep the text whenever
-  // the card isn't the active user's complete personal Main result.
+  // the card isn't the active user's complete result for this space.
   const isImportFallback = (part: ContentV2, index: number) => {
     if (!props.compactAssistant || part.type !== "text") return false
     const previous = props.parts[index - 1]
@@ -1368,10 +1368,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       previous.truncated ||
       part.deferred ||
       part.truncated ||
-      isOversizedToolResult(result.output) ||
-      props.kgID ||
-      props.feed?.address.graph ||
-      activeGraphAlias() !== "main"
+      isOversizedToolResult(result.output)
     )
       return false
     const record = parseStructuredRecord(result.output)
@@ -1382,7 +1379,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return (
       !!uid &&
       saved.success &&
-      saved.data.kgId === `user_memories_${uid}` &&
+      (saved.data.type === "skill" && saved.data.folderId
+        ? saved.data.owner === uid &&
+          saved.data.kgId ===
+            (props.kgID || props.feed?.address.graph || `user_memories_${uid}`)
+        : !props.kgID &&
+          !props.feed?.address.graph &&
+          activeGraphAlias() === "main" &&
+          saved.data.kgId === `user_memories_${uid}`) &&
       part.content === skillImportFallback(saved.data)
     )
   }
