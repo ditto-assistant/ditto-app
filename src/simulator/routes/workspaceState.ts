@@ -114,7 +114,12 @@ export interface SimCredits {
 
 export interface SimMetrics {
   currentSubscribers: number
-  series: Array<{ date: string; new: number; cumulative: number }>
+  series: Array<{
+    date: string
+    new: number
+    agents?: number
+    cumulative: number
+  }>
 }
 
 export interface SimAppMetadata {
@@ -404,8 +409,8 @@ const seedMetrics = (): Record<string, SimMetrics> => ({
   "sim-company": {
     currentSubscribers: 7,
     series: [
-      { date: "2026-04-01", new: 2, cumulative: 2 },
-      { date: "2026-04-02", new: 5, cumulative: 7 },
+      { date: "2026-04-01", new: 2, agents: 1, cumulative: 2 },
+      { date: "2026-04-02", new: 5, agents: 2, cumulative: 7 },
     ],
   },
 })

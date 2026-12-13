@@ -64,6 +64,7 @@ import {
   useSpacePrivacySettings,
   useUpdateSpacePrivacySettings,
 } from "@/hooks/useAppStore"
+import { SpaceAdoption } from "./SpaceAdoption"
 import { useCompanies } from "@/hooks/useCompanies"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
@@ -1603,6 +1604,16 @@ export default function KnowledgeGraphsTabContent(props: {
     return accessibleGraphToApp(graph)
   })
   const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
+  const metricsURL = createMemo(() => {
+    const company = managedMainCompany()
+    if (company)
+      return `/api/v5/companies/${encodeURIComponent(company.id)}/metrics/subscribers`
+    if (selectedAppId())
+      return `/api/v5/graphs/${encodeURIComponent(selectedAppId())}/metrics/subscribers`
+    return isMainSelected() && activeAccessGraph()?.isMain
+      ? "/api/v5/me/metrics/subscribers"
+      : undefined
+  })
   // The same managed-Space decision, shaped for the template publish card.
   const managedTemplateSpace = createMemo<ManagedSpace | null>(() => {
     const graph = selectedGraph()
@@ -1800,6 +1811,9 @@ export default function KnowledgeGraphsTabContent(props: {
 
             {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your personal Space, per graph. */}
+            <Show when={metricsURL()} keyed>
+              {(url) => <SpaceAdoption url={url} />}
+            </Show>
             <GraphSharingPanel kg={selectedAppId} />
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
