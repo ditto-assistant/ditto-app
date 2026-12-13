@@ -42,6 +42,13 @@ const SERVICE_CAPABILITIES = Object.freeze({
     loginMethod: "google",
     supportsReplies: false,
   }),
+  linkedin: Object.freeze({
+    service: "linkedin",
+    label: "LinkedIn",
+    multiAccountSupported: false,
+    loginMethod: "browser",
+    supportsReplies: false,
+  }),
 })
 
 const ACCOUNT_ID_MAX = 256

@@ -51,6 +51,7 @@ export const MACHINE_CONNECTOR_SERVICES = [
   "discord",
   "googlemessages",
   "telegram",
+  "linkedin",
 ] as const
 export type MachineConnectorService =
   (typeof MACHINE_CONNECTOR_SERVICES)[number]
@@ -81,11 +82,16 @@ function emptyGrants(): Record<
   MachineConnectorService,
   Record<string, string>
 > {
-  return { discord: {}, googlemessages: {}, telegram: {} }
+  return { discord: {}, googlemessages: {}, telegram: {}, linkedin: {} }
 }
 
 function emptyClaimed(): Record<MachineConnectorService, boolean> {
-  return { discord: false, googlemessages: false, telegram: false }
+  return {
+    discord: false,
+    googlemessages: false,
+    telegram: false,
+    linkedin: false,
+  }
 }
 
 function defaultState(): MachineConnectorGrantsState {

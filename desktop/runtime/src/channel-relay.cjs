@@ -8,7 +8,7 @@ const {
 } = require("./discord-format.cjs")
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-const SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
+const SUPPORTED_SERVICES = new Set(["discord", "googlemessages", "linkedin"])
 const RELAY_CAPABILITIES = ["send_attachments"]
 // Actions with an external effect. Every other action only reads, so its
 // result is withheld if the grant is revoked while it runs.
@@ -35,6 +35,7 @@ const PONG_STALE_MS = 60_000
 function serviceDisplayName(service) {
   if (service === "googlemessages") return "Google Messages"
   if (service === "discord") return "Discord"
+  if (service === "linkedin") return "LinkedIn"
   return "local chat"
 }
 
@@ -139,7 +140,7 @@ function validateJwtForUid(token, uid) {
 class ChannelRelay {
   constructor({
     channelRuntime,
-    services = ["discord", "googlemessages"],
+    services = ["discord", "googlemessages", "linkedin"],
     localHarness = null,
     localHarnessPolicy = null,
     onChange = () => {},
@@ -892,7 +893,7 @@ class ChannelRelay {
             {
               // Bind a queued send to the requesting relay even if the
               // computer changes grants or reconnects before dispatch.
-              ...(service === "googlemessages" ? {
+              ...(service === "googlemessages" || service === "linkedin" ? {
                 beforeSend: () => {
                   if (this.leaseID !== lease) throw new Error("Local chat cloud relay disconnected.")
                   this.assertServiceAllowed(service)

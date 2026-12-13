@@ -886,3 +886,67 @@ test("ChannelRelay paginates list_conversations with offset, limit, total, and h
 
   relay.stop()
 })
+
+test("ChannelRelay supports LinkedIn DM list_conversations and send_message with beforeSend fence", async () => {
+  FakeWebSocket.instances = []
+  const baseRuntime = makeRuntime([
+    { service: "linkedin", accountId: "li-1", displayName: "Peyton Spencer", handle: "peyton-spencer" },
+  ])
+  let sawBeforeSend = false
+  const runtime = {
+    calls: baseRuntime.calls,
+    async call(method, service, ...args) {
+      if (method === "send" && service === "linkedin") {
+        const opts = args[5]
+        sawBeforeSend = typeof opts?.beforeSend === "function"
+        if (sawBeforeSend) opts.beforeSend()
+        return {
+          id: "li-msg-55",
+          accountId: "li-1",
+          channelId: args[0],
+          content: args[1],
+          nonce: args[2],
+          timestamp: "2026-12-13T19:00:00.000Z",
+          author: { displayName: "Peyton Spencer", isSelf: true },
+        }
+      }
+      return baseRuntime.call(method, service, ...args)
+    },
+  }
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+  })
+  const linkPromise = relay.link("uid-li", fakeJwt("uid-li"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const actionId = "44444444-4444-4444-8444-444444444444"
+  const reqId = crypto.randomUUID()
+  const replyPromise = socket.waitFor((m) => m.id === reqId)
+  socket.emit(
+    "message",
+    JSON.stringify({
+      id: reqId,
+      service: "linkedin",
+      action: "send_message",
+      params: {
+        accountId: "li-1",
+        channelId: "li-thread-1",
+        content: "Approved LinkedIn reply",
+        actionId,
+      },
+      deadline: Math.floor(Date.now() / 1000) + 60,
+    }),
+  )
+  const reply = await replyPromise
+  assert.equal(reply.error, undefined)
+  assert.equal(sawBeforeSend, true)
+  assert.equal(reply.result.sent, true)
+  assert.equal(reply.result.service, "linkedin")
+  assert.equal(reply.result.message.id, "li-msg-55")
+  assert.equal(reply.result.message.nonce, actionId)
+  relay.stop()
+})
