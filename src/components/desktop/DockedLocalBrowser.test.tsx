@@ -218,8 +218,15 @@ describe("DockedLocalBrowser", () => {
     const api = installLocalBrowserMock()
     openDockedBrowser("https://example.com")
     const [expanded, setExpanded] = createSignal(false)
+    const [native, setNative] = createSignal(false)
+    const [mini, setMini] = createSignal(false)
     render(() => (
-      <DockedLocalBrowser expanded={expanded()} onExpand={setExpanded} />
+      <DockedLocalBrowser
+        expanded={expanded()}
+        nativeChat={native()}
+        compactChat={mini()}
+        onExpand={setExpanded}
+      />
     ))
     await waitFor(() => expect(api.dockOpen).toHaveBeenCalledOnce())
     const pane = screen.getByTestId("docked-local-browser")
@@ -228,6 +235,21 @@ describe("DockedLocalBrowser", () => {
       screen.getByRole("button", { name: "Expand browser" })
     )
     expect(pane.style.width).toBe("100%")
+    setMini(true)
+    flush()
+    expect(pane.style.paddingBottom).toBe("60px")
+    setNative(true)
+    flush()
+    expect(document.getElementById("main-content")).toBe(pane)
+    expect(pane.style.paddingBottom).toBe("")
+    setMini(false)
+    flush()
+    expect(pane.style.paddingBottom).toBe("")
+    setNative(false)
+    setMini(true)
+    flush()
+    expect(pane.id).toBe("")
+    expect(pane.style.paddingBottom).toBe("60px")
     expect(screen.queryByTestId("docked-browser-resizer")).toBeNull()
     await fireEvent.click(
       screen.getByRole("button", { name: "Exit full view" })

@@ -43,6 +43,7 @@ export const localBrowserPreload = Object.freeze({
   dockUndock: (options?: { persistPreference?: boolean }) =>
     invoke("dock-undock", options ?? {}),
   dockClose: () => invoke("dock-close"),
+  dockChatSize: (mini: boolean) => invoke("dock-chat-size", Boolean(mini)),
   dockSetRect: (rect: Record<string, unknown>) => invoke("dock-set-rect", rect),
   dockSetInputFocus: (suppressed: boolean) =>
     invoke("dock-set-input-focus", Boolean(suppressed)),

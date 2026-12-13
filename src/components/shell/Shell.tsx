@@ -4,6 +4,7 @@ import {
   FLAG_FOLD_THREADS,
   FLAG_LOCAL_COMPUTERS,
 } from "@/api/features"
+import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
@@ -476,6 +477,20 @@ export default function Shell(props: ShellProps) {
   const floating = () =>
     conversationSurface() &&
     (fullBrowser() || (rightSidebarOpen() && rightSidebarFullscreen()))
+  let chatMain: HTMLElement | undefined
+  const [nativeChat, setNativeChat] =
+    createSignal<ReturnType<typeof detachBrowserChat>>()
+  createEffect(fullBrowser, (expanded) => {
+    if (!expanded || !chatMain) return
+    const overlay = detachBrowserChat(chatMain, () => setNativeChat(undefined))
+    if (!overlay) return
+    setNativeChat(overlay)
+    return overlay.close
+  })
+  createEffect(
+    () => [nativeChat(), minimized()] as const,
+    ([overlay, mini]) => overlay?.update(mini)
+  )
   const docked = () => stageWidth() >= 720 && !floating()
   createEffect(showDockedLocalBrowser, (open) => {
     if (!open) setBrowserFull(false)
@@ -1304,7 +1319,13 @@ export default function Shell(props: ShellProps) {
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
           />
-          <main id="main-content" class="main-content">
+          <main
+            ref={(el) => {
+              chatMain = el
+            }}
+            id="main-content"
+            class="main-content"
+          >
             <Show when={floating()}>
               <button
                 type="button"
@@ -1341,6 +1362,7 @@ export default function Shell(props: ShellProps) {
             <Loading fallback={null}>
               <DockedLocalBrowser
                 expanded={fullBrowser()}
+                nativeChat={Boolean(nativeChat())}
                 compactChat={minimized()}
                 onExpand={conversationSurface() ? setBrowserFull : undefined}
               />

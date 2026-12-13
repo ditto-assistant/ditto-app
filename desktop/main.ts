@@ -36,6 +36,7 @@ import {
   type ComputerRelayHandle,
   registerComputerRelay,
 } from "./computerRelay"
+import { bindBrowserChat, CHAT_FRAME, chatOptions } from "./browserChat"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
 import {
   registerSessionStart,
@@ -1596,7 +1597,21 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  contents.setWindowOpenHandler(({ url, disposition, frameName }) => {
+    if (frameName === CHAT_FRAME) {
+      const parent = BrowserWindow.fromWebContents(contents)
+      if (
+        url !== "about:blank" ||
+        !parent ||
+        !openerIsDesktopApp(contents) ||
+        !localBrowserHandle.chatHost()
+      )
+        return { action: "deny" }
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: chatOptions(),
+      }
+    }
     if (xSignInWebContents.has(contents)) {
       if (!isXSignInPopupURL(url)) {
         return { action: "deny" as const }
@@ -1622,6 +1637,15 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("did-create-window", (window, details) => {
+    if (details.frameName === CHAT_FRAME) {
+      const parent = BrowserWindow.fromWebContents(contents)
+      const host = localBrowserHandle.chatHost()
+      if (!parent || !host) return window.destroy()
+      window.webContents.on("will-navigate", (event) => event.preventDefault())
+      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+      bindBrowserChat(parent, window, host)
+      return
+    }
     if (xSignInWebContents.has(contents)) {
       xSignInWebContents.add(window.webContents)
       return
