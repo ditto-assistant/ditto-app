@@ -201,8 +201,8 @@ export function WorkspaceButtons(props: {
                     : "It's your own workspace, so you manage everything there."
                 }`,
               );
-              if (props.counts) runsScrollPending = true;
               switchTo(choice.companyId);
+              if (props.counts) requestRunsScroll();
             }}
             data-company-id={choice.companyId}
             title={`Switch the console to ${choice.name}`}

@@ -2447,6 +2447,15 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       if (endpoint.companyId && !endpointRights(endpoint)?.manage)
         return problem(403, "changing this endpoint requires manage access");
       const input = await body<Json>(request);
+      if (
+        endpoint.companyId &&
+        !canManage(endpoint.companyId) &&
+        (input.toolApprovalMode !== undefined ||
+          input.clientApprovals !== undefined ||
+          input.requiredConnections !== undefined ||
+          input.optionalConnections !== undefined)
+      )
+        return problem(403, "organization policy requires the owner or admin role");
       if (input.providerOptions !== undefined && !isJsonObject(input.providerOptions))
         return problem(400, "providerOptions must be a JSON object");
       if (

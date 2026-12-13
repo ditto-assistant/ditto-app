@@ -298,7 +298,10 @@ export function PathList(props: { paths: string[]; limit?: number }) {
     let prefix = props.paths[0]!.slice(0, props.paths[0]!.lastIndexOf("/") + 1);
     for (const path of props.paths) {
       while (prefix && !path.startsWith(prefix)) {
-        prefix = prefix.slice(0, prefix.lastIndexOf("/", prefix.length - 2) + 1);
+        prefix =
+          prefix.length === 1
+            ? ""
+            : prefix.slice(0, prefix.lastIndexOf("/", prefix.length - 2) + 1);
       }
     }
     return prefix.length >= 16 ? prefix : "";

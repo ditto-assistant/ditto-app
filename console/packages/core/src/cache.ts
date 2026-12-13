@@ -92,6 +92,13 @@ export function summarizeCache(turns: readonly TurnCacheUsage[]): CacheSummary {
     out.completionTokens += Math.max(0, turn.completionTokens ?? 0);
     if (!cacheReported(turn)) continue;
     out.reportedTurns += 1;
+    if (turn.cachedInputTokens == null) {
+      out.cacheWriteInputTokens += Math.min(
+        Math.max(0, turn.cacheWriteInputTokens ?? 0),
+        Math.max(0, turn.promptTokens),
+      );
+      continue;
+    }
     out.reportedPromptTokens += Math.max(0, turn.promptTokens);
     const cached = Math.min(
       Math.max(turn.cachedInputTokens ?? 0, 0),

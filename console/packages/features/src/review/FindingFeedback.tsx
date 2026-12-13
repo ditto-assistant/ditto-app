@@ -19,7 +19,8 @@ export const cleanText = (text: string) => text.replace(BIDI, "");
 const REASON_MAX = 500;
 
 /** "2 said wrong · 1 useful" (zero parts left out), or "". */
-export function feedbackCountsLine(counts: Record<ReviewFeedbackVerdict, number>): string {
+export function feedbackCountsLine(counts?: Record<ReviewFeedbackVerdict, number>): string {
+  if (!counts) return "";
   return FEEDBACK_VERDICTS.filter((v) => counts[v] > 0)
     .map((v) =>
       v === "useful"

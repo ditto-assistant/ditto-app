@@ -259,7 +259,13 @@ export function EndpointTools(props: {
     // approval mode; an endpoint-level manage grant does not reach it.
     const membersChange =
       input.requiredConnections !== undefined || input.optionalConnections !== undefined;
-    if (membersChange && !props.canManage) return;
+    if (
+      (membersChange ||
+        input.toolApprovalMode !== undefined ||
+        input.clientApprovals !== undefined) &&
+      !props.canManage
+    )
+      return;
     const revision = scopeRevision;
     const endpointId = props.endpoint.id;
     const companyId = props.endpoint.companyId;
@@ -635,7 +641,7 @@ export function EndpointTools(props: {
               <Field label="Approval policy">
                 <Select
                   value={mode()}
-                  disabled={disabled()}
+                  disabled={disabled() || !props.canManage}
                   aria-label="Approval policy"
                   onChange={(event) => setApprovalMode(event.currentTarget.value)}
                   options={APPROVAL_MODES.map((entry) => ({ ...entry }))}
@@ -643,13 +649,13 @@ export function EndpointTools(props: {
               </Field>
               <p class="tiny muted">
                 {approvalModeHint(mode())}{" "}
-                {canManage()
+                {props.canManage
                   ? "Bulk changes keep your approval policy."
-                  : "Only an endpoint manager can change tools or policy."}
+                  : "Only an organization owner or admin can change approval policy."}
               </p>
               <Checkbox
                 checked={clientApprovals()}
-                disabled={disabled()}
+                disabled={disabled() || !props.canManage}
                 label="Let the coding agent ask on native MCP"
                 onChange={(on) => void persist({ clientApprovals: on })}
               />

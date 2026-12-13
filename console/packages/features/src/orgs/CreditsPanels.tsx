@@ -413,8 +413,14 @@ function AllowanceRow(props: {
     const usd = limitUsd();
     return usd !== null && usd > 0 ? usdToCredits(usd) : null;
   };
-  const commit = (enabled: boolean) =>
+  const commit = (enabled: boolean) => {
+    if (limitUsd() !== null && (limitTokens() ?? 0) <= 0) {
+      setLimitUsd(usdFromCredits(props.allowance?.limitTokens));
+      toast.error("Enter a positive allowance. To stop spending, turn the allowance off.");
+      return;
+    }
     props.onSave({ period: period(), limitTokens: limitTokens(), enabled });
+  };
   return (
     <tr>
       <td>
@@ -459,12 +465,7 @@ function AllowanceRow(props: {
               aria-label={`Reset period for ${props.member.email || props.member.userUid}`}
               onChange={(event) => {
                 setPeriod(event.currentTarget.value);
-                if (props.allowance)
-                  props.onSave({
-                    period: event.currentTarget.value,
-                    limitTokens: limitTokens(),
-                    enabled: props.allowance.enabled,
-                  });
+                if (props.allowance) commit(props.allowance.enabled);
               }}
               options={PERIODS.map((p) => ({ value: p, label: periodLabel(p) }))}
             />

@@ -862,6 +862,7 @@ describe("share with the team vs teammates connect their own", () => {
       endpointCanManage: true,
       endpoint: endpoint({ requiredConnections: ["jira"] }),
     });
+    expect(screen.getByLabelText("Approval policy").hasAttribute("disabled")).toBe(true);
     await search("jira");
     const checkbox = await screen.findByRole("checkbox", { name: /jira: delete issue/i });
     await waitFor(() => expect(checkbox.hasAttribute("disabled")).toBe(false));

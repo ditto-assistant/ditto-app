@@ -403,7 +403,11 @@ export function OrgProviderKeysPanel(props: {
                                 event.currentTarget.value = String(key().priority);
                                 return;
                               }
-                              patch.mutate({ keyId: key().id, priority });
+                              const field = event.currentTarget;
+                              void patch.mutateAsync({ keyId: key().id, priority }).catch(() => {
+                                if (field.isConnected && field.valueAsNumber === priority)
+                                  field.value = String(key().priority);
+                              });
                             }}
                           />
                         </Show>

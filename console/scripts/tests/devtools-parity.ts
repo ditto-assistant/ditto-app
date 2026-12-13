@@ -229,7 +229,7 @@ try {
         headers["X-Sim-Latency"] === undefined &&
         state.fail === "off" &&
         state.latencyMs === 0 &&
-        window.__sim!.fail === "off"
+        (window.__sim!.fail ?? "off") === "off"
       );
     });
     console.log(app + ": panel select/state/step/reset and CLI status agree on run " + state.run);
@@ -263,7 +263,8 @@ try {
     await page.waitForFunction(() => window.__sim?.fail === "data");
     await page.evaluate(() => window.__sim!.reset({ reload: false }));
     await page.waitForFunction(
-      async () => (await window.__sim!.state()).fail === "off" && window.__sim!.fail === "off",
+      async () =>
+        (await window.__sim!.state()).fail === "off" && (window.__sim!.fail ?? "off") === "off",
     );
     console.log(app + ": default-reload clear, CLI fault sync and compatibility reset agree");
     await page.evaluate(() => {
