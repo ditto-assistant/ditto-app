@@ -8,6 +8,14 @@ function requestFor(hostname: string, forwarded?: string) {
 }
 
 describe("preview connect-src sources", () => {
+  it("pins canonical preview hosts to their own environment", () => {
+    for (const host of ["pr-78-admin.heyditto.ai", "localhost", "pr-77-platform.heyditto.ai"]) {
+      const request = requestFor("pr-77-admin.heyditto.ai", host);
+      expect(previewConnectSources(request, "admin")).toEqual(["https://pr-77-api.heyditto.ai"]);
+      expect(previewAPIConnectSource(request, "platform")).toBeNull();
+    }
+  });
+
   // The whole point of computing this per request: production must never gain
   // the ability to talk to anything outside the enumerated list.
   it("adds nothing on production consoles", () => {

@@ -247,13 +247,24 @@ export function EndpointSettings(props: {
     // compared without it, or every save of this panel on an endpoint with a
     // ceiling would rewrite the bag.
     delete own.ditto_reasoning_ceiling;
+    delete own.ditto_failover;
+    // Preserve options introduced while the editor was open. A key the
+    // operator saw and removed from the JSON must still be deleted.
+    const concurrent = Object.fromEntries(
+      Object.entries(current.providerOptions ?? {}).filter(
+        ([key]) =>
+          !Object.hasOwn(endpoint.providerOptions ?? {}, key) &&
+          ![PRIVATE_ROUTING_OPTION, "ditto_failover", "ditto_reasoning_ceiling"].includes(key),
+      ),
+    );
     const { ditto_reasoning_ceiling: _ceiling, ...storedOptions } = current.providerOptions ?? {};
     return endpointUpdatePatch(
       { ...current, providerOptions: storedOptions },
       {
         providerOptions: {
-          ...harness,
+          ...concurrent,
           ...own,
+          ...harness,
         },
       },
     );
@@ -263,7 +274,7 @@ export function EndpointSettings(props: {
     mutationFn: async (panel: EndpointSettingsPanel) => {
       const endpoint = props.endpoint;
       const patch = patchFor(panel.keys, endpoint);
-      if (panel.keys.includes("providerOptions")) {
+      if (panel.keys.includes("providerOptions") && draft.dirtyKeys().includes("providerOptions")) {
         Object.assign(patch, await providerOptionsPatch(endpoint));
       }
       // A non-positive limit means "unlimited" on the server, so a negative

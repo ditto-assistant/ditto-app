@@ -43,6 +43,7 @@ describe("credits ↔ USD", () => {
     expect(formatUsd(0.0049)).toBe("<$0.01");
     expect(formatUsd(-0.001)).toBe("-<$0.01");
     expect(formatUsd(0.0000229, { precise: true })).toBe("$0.0000229");
+    expect(formatUsd(1e-13, { precise: true })).toBe("<$0.000000000001");
     expect(formatUsd(0.001, { precise: true })).toBe("$0.001");
     expect(formatUsd(0.02, { precise: true })).toBe("$0.02");
     expect(formatUsd(0.0105, { precise: true })).toBe("$0.0105");

@@ -115,6 +115,10 @@ export function Dialog(props: {
             (event.shiftKey ? last : first).focus();
           }
         }}
+        on:cancel={(event) => {
+          event.preventDefault();
+          props.onClose();
+        }}
         onClose={() => props.onClose()}
         onClick={(event) => {
           if (event.target === ref() && settled(event)) props.onClose();
@@ -252,6 +256,11 @@ export function ConfirmHost() {
   const [typed, setTyped] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  createEffect(() => {
+    pending();
+    setTyped("");
+    setError("");
+  });
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -291,7 +300,8 @@ export function ConfirmHost() {
     } catch (cause) {
       if (disposed) return;
       setBusy(false);
-      setError(cause instanceof Error ? cause.message : "Something went wrong");
+      if (pending() === current)
+        setError(cause instanceof Error ? cause.message : "Something went wrong");
     }
   };
   return (

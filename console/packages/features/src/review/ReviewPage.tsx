@@ -2925,8 +2925,8 @@ function SpendByRepository(props: {
         name: id === REMOVED ? "Removed repositories" : (props.names[id] ?? "Removed repositories"),
         now: now.get(id) ?? 0,
         before: before.get(id) ?? 0,
-        nowKnown: now.get(id) !== null,
-        beforeKnown: before.get(id) !== null,
+        nowKnown: now.get(id) != null,
+        beforeKnown: before.get(id) != null,
       }))
       .sort((a, b) => b.now - a.now || b.before - a.before);
   });

@@ -222,7 +222,12 @@ function RovingDayLayer(props: {
   }
 
   return (
-    <div class="impact-calendar-hitlayer">
+    <div
+      class="impact-calendar-hitlayer"
+      onFocusOut={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) props.dismiss();
+      }}
+    >
       <For each={Array.from({ length: props.offset })}>
         {() => <span class="impact-calendar-spacer" aria-hidden="true" />}
       </For>

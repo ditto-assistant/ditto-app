@@ -53,8 +53,10 @@ export function DittoDetail(props: {
   });
   const ancestors = createMemo(() => {
     const chain: DittoNode[] = [];
+    const visited = new Set([graph().appID]);
     let current = parent();
-    while (current) {
+    while (current && !visited.has(current.graph.appID)) {
+      visited.add(current.graph.appID);
       chain.unshift(current);
       const id: string | undefined = current.graph.parentAppID;
       current = id ? (nodes().find((n) => n.graph.appID === id) ?? null) : null;

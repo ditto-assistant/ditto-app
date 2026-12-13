@@ -1271,9 +1271,11 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       if (Number(input.tokens) > 50_000_000_000)
         return problem(402, "your personal balance does not cover that transfer");
       credits.balanceTokens = Number(credits.balanceTokens) + Number(input.tokens);
+      const purchaseId = next();
+      const paymentId = `transfer:${user.userID}:${seq()}`;
       (credits.purchases as Json[]).unshift({
-        id: next(),
-        paymentId: `transfer:${user.userID}:${seq()}`,
+        id: purchaseId,
+        paymentId,
         createdByUid: user.userID,
         cents: 0,
         tokens: Number(input.tokens),
@@ -1282,7 +1284,7 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       return json({
         balanceTokens: credits.balanceTokens,
         transferredTokens: Number(input.tokens),
-        paymentId: `transfer:${user.userID}:${seq()}`,
+        paymentId,
       });
     }
     if ((match = rest.match(/^credits\/allowances\/([^/]+)$/))) {
@@ -2870,9 +2872,9 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
     }
     if (
       (rest === "access/members" && method === "POST") ||
-      (match = rest.match(/^access\/members\/([^/]+)$/))
+      (method === "DELETE" && (match = rest.match(/^access\/members\/([^/]+)$/)))
     ) {
-      const memberUid = match?.[1];
+      const memberUid = method === "DELETE" ? match?.[1] : undefined;
       if (method === "DELETE") {
         const list = grants(endpoint);
         const index = list.findIndex((g) => g.memberUid === memberUid);

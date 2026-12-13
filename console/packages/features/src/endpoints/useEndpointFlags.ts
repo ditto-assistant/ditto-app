@@ -21,7 +21,7 @@ import { errorMessage, toast } from "@heyditto/console-ui";
  * flipped by accident — the same bug, one interaction later.
  */
 export function useEndpointFlags(endpoint: () => InferenceEndpoint, onSaved: () => void) {
-  const [writing, setWriting] = createSignal("");
+  const [writing, setWriting] = createSignal(new Set<keyof InferenceEndpointInput>());
   const toggle = createMutation(() => ({
     mutationFn: (input: InferenceEndpointInput) =>
       inferenceAPI.update(endpoint().id, input, { surface: "console" }),
@@ -30,9 +30,16 @@ export function useEndpointFlags(endpoint: () => InferenceEndpoint, onSaved: () 
   }));
   return {
     setFlag: (field: keyof InferenceEndpointInput, on: boolean) => {
-      setWriting(field);
-      toggle.mutate({ [field]: on }, { onSettled: () => setWriting("") });
+      if (writing().has(field)) return;
+      setWriting((fields) => new Set(fields).add(field));
+      const release = () =>
+        setWriting((fields) => {
+          const next = new Set(fields);
+          next.delete(field);
+          return next;
+        });
+      void toggle.mutateAsync({ [field]: on }).then(release, release);
     },
-    writingFlag: (field: keyof InferenceEndpointInput) => toggle.isPending && writing() === field,
+    writingFlag: (field: keyof InferenceEndpointInput) => writing().has(field),
   };
 }

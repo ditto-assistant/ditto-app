@@ -1269,6 +1269,12 @@ test("personal endpoints and organization moves respect the current account", as
   expect((await request(personal.id, "PATCH")).status).toBe(404);
   const source = state.companies.find((c) => c.id === org.companyId)!;
   source.role = "member";
+  const before = JSON.stringify(state.endpointAccess);
+  const member = state.members[source.id]!.find((m) => m.status === "active")!;
+  const url =
+    "http://sim/api/v5/inference/endpoints/" + org.id + "/access/members/" + member.userUid;
+  expect((await handleConsoleRequest(new Request(url), state)).ok).toBe(false);
+  expect(JSON.stringify(state.endpointAccess)).toBe(before);
   expect((await request(org.id + "/move", "POST")).status).toBe(403);
   expect(org.companyId).toBe(source.id);
 });

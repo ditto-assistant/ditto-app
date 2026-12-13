@@ -261,6 +261,7 @@ export function FindingsPanel(props: {
   const checkHash = (scroll: boolean) => {
     const hash = typeof window === "undefined" ? "" : window.location.hash.slice(1);
     if (!hash.startsWith("finding-")) {
+      setHiddenByFilter("");
       if (missing()) {
         setMissing(false);
         props.onMissing?.(false);
@@ -268,6 +269,7 @@ export function FindingsPanel(props: {
       return;
     }
     requestAnimationFrame(() => {
+      if (window.location.hash.slice(1) !== hash) return;
       const target = document.getElementById(hash);
       // In this run but hidden by the findings filters: show it, don't say "not found".
       // Your filters stay (they are in the URL and in history): say so, with

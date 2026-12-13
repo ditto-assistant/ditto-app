@@ -150,7 +150,7 @@ describe("key destinations", () => {
     // Undo the shell quoting the way a shell would, then what printf does:
     // %% becomes a literal %, %s becomes the credential.
     const [format] = unshq(quoted);
-    const rendered = format.replace(/%%/g, "%").replace("%s", PLAINTEXT);
+    const rendered = format.replaceAll("\\\\", "\\").replace(/%%/g, "%").replace("%s", PLAINTEXT);
     const item = JSON.parse(rendered);
     expect(item.title).toBe(`He said "100%" it's fine`);
     expect(item.fields[0].value).toBe(PLAINTEXT);

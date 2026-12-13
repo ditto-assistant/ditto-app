@@ -315,7 +315,7 @@ function itemTemplate(title: string): string {
     category: "API_CREDENTIAL",
     fields: [{ id: "credential", type: "CONCEALED", value: "\u0000" }],
   });
-  return json.replace(/%/g, "%%").replace('"\\u0000"', '"%s"');
+  return json.replace(/%/g, "%%").replace('"\\u0000"', '"%s"').replaceAll("\\", "\\\\");
 }
 
 const onepassword: Destination = {

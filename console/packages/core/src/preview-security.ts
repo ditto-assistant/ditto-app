@@ -63,6 +63,8 @@ function previewHost(request: Request): string | null {
   const isPreview =
     previewEnvironmentID(actual) !== null || isPreviewChannel(actual) || isLocalHost(actual);
   if (!isPreview) return null;
+  // A canonical PR host already identifies both the service and the backend.
+  if (previewEnvironmentID(actual) !== null) return actual;
   const forwarded = request.headers.get("X-Ditto-Preview-Host");
   return forwarded ? forwarded.toLowerCase() : actual;
 }

@@ -494,6 +494,16 @@ function AllowanceRow(props: {
         </Show>
       </td>
       <td class="end">
+        <Show when={props.canManage && !props.allowance && !manager() && limitTokens() !== null}>
+          <button
+            type="button"
+            class="text-link tiny"
+            disabled={props.busy}
+            onClick={() => commit(false)}
+          >
+            Save disabled limit
+          </button>
+        </Show>
         <Show when={props.canManage && props.allowance && !manager()}>
           <button type="button" class="text-link tiny" onClick={props.onClear}>
             Reset

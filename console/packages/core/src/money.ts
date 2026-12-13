@@ -62,6 +62,7 @@ export function formatUsd(usd: number | null | undefined, options: FormatUsdOpti
   const abs = Math.abs(usd);
   const sign = usd < 0 ? "-" : "";
   if (precise && abs < 0.1) {
+    if (abs < 1e-12) return `${sign}<$0.000000000001`;
     const digits = Number(abs.toPrecision(3)).toString();
     return `${sign}$${digits.includes("e") ? abs.toFixed(12).replace(/0+$/, "") : digits}`;
   }
