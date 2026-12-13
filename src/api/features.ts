@@ -217,6 +217,12 @@ export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
 export const FLAG_DESKTOP_MACHINE_CHAT_CONNECTORS =
   "desktop_machine_chat_connectors"
 
+// Desktop custom frontends and forks: allows loading a sandboxed user or
+// community frontend fork inside Ditto Desktop on an isolated origin and
+// session partition with a token-isolated HeyDitto API proxy. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_DESKTOP_CUSTOM_FRONTENDS = "desktop_custom_frontends"
+
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
 // Ditto cloud). Ships OFF globally; fails closed while unresolved.
