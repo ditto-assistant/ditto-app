@@ -21,6 +21,7 @@ import { msg, T, useT } from "@/i18n"
 import {
   chatTooLong,
   containsDiscordMassMention,
+  withoutDiscordEmails,
   isComposingKey,
   sendBytes,
   sendLength,
@@ -230,7 +231,7 @@ export const TelegramSendApproval: Component<{
     provider() === "discord" &&
     !massMention() &&
     !rawPing() &&
-    /(^|[^\p{L}\p{N}._%+-])@[^\s@]/u.test(value())
+    /@[^\s@]/u.test(withoutDiscordEmails(value()))
   const invalidMention = () =>
     rawPing() || (hasAtName() && !props.literalAtNames?.())
   // Count only once it starts to matter, so a short note stays uncluttered.

@@ -185,6 +185,7 @@ describe("subject rule (server parity)", () => {
 
 it("distinguishes Discord broadcasts from email addresses", () => {
   expect(containsDiscordMassMention("support@here.com")).toBe(false)
+  expect(containsDiscordMassMention(".@here")).toBe(true)
   expect(containsDiscordMassMention("ping:@here")).toBe(true)
   expect(containsDiscordMassMention("(@EVERYONE)")).toBe(true)
 })
