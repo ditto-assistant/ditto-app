@@ -76,7 +76,10 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
   const [settings, setSettings] = createSignal<DesktopLocalBrowserSettings>(
     DEFAULT_BROWSER_SETTINGS
   )
+  const [loaded, setLoaded] = createSignal(false)
+  const [loadError, setLoadError] = createSignal<string | null>(null)
   const [busy, setBusy] = createSignal(false)
+  const controlsDisabled = createMemo(() => busy() || !loaded())
   const [showHistory, setShowHistory] = createSignal(false)
   const [showDownloads, setShowDownloads] = createSignal(false)
   const [showAddSite, setShowAddSite] = createSignal(false)
@@ -93,14 +96,27 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const loadSettings = async () => {
     const localBrowser = api()
-    if (!localBrowser?.getSettings) return
+    if (!localBrowser?.getSettings) {
+      setLoadError(t(msg("Browser settings are unavailable on this platform.")))
+      return
+    }
     try {
       const res = await localBrowser.getSettings()
       if (res.ok && res.value) {
         setSettings(res.value)
+        setLoaded(true)
+        setLoadError(null)
+      } else {
+        setLoadError(
+          (!res.ok && res.error) || t(msg("Could not load browser settings."))
+        )
       }
-    } catch {
-      // Fall back to defaults until Desktop IPC is ready.
+    } catch (error) {
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not load browser settings."))
+      )
     }
   }
 
@@ -110,26 +126,48 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       void loadSettings()
       if (!localBrowser?.onSettings) return
       return localBrowser.onSettings((next) => {
-        if (next) setSettings(next)
+        if (next) {
+          setSettings(next)
+          setLoaded(true)
+          setLoadError(null)
+        }
       })
     }
   )
 
   const patchSettings = async (
     patch: Partial<DesktopLocalBrowserSettings>,
-    successMsg?: string
+    successMsg?: string,
+    rollbackSelect?: HTMLSelectElement,
+    rollbackValue?: string
   ) => {
     const localBrowser = api()
-    if (!localBrowser?.updateSettings) return
+    if (!localBrowser?.updateSettings || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.updateSettings(patch)
       if (res.ok && res.value) {
         setSettings(res.value)
         if (successMsg) toast.success(successMsg)
-      } else if (!res.ok) {
-        toast.error(res.error || t(msg("Could not update browser settings.")))
+      } else {
+        if (rollbackSelect && rollbackValue !== undefined) {
+          rollbackSelect.value = rollbackValue
+        }
+        toast.error(
+          (!res.ok && res.error) || t(msg("Could not update browser settings."))
+        )
+        void loadSettings()
       }
+    } catch (error) {
+      if (rollbackSelect && rollbackValue !== undefined) {
+        rollbackSelect.value = rollbackValue
+      }
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not update browser settings."))
+      )
+      void loadSettings()
     } finally {
       setBusy(false)
     }
@@ -137,19 +175,30 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const updateDefaultPermission = (
     key: keyof DesktopBrowserPermissionSet,
-    value: DesktopBrowserPermissionMode
+    value: DesktopBrowserPermissionMode,
+    selectEl?: HTMLSelectElement
   ) => {
-    void patchSettings({
-      defaultPermissions: {
-        ...settings().defaultPermissions,
-        [key]: value,
+    const previous = settings().defaultPermissions[key]
+    void patchSettings(
+      {
+        defaultPermissions: {
+          ...settings().defaultPermissions,
+          [key]: value,
+        },
       },
-    })
+      undefined,
+      selectEl,
+      previous
+    )
   }
 
-  const upsertSiteRule = async (rule: DesktopBrowserSitePermissionRule) => {
+  const upsertSiteRule = async (
+    rule: DesktopBrowserSitePermissionRule,
+    rollbackSelect?: HTMLSelectElement,
+    rollbackValue?: string
+  ) => {
     const localBrowser = api()
-    if (!localBrowser?.upsertSitePermission) return
+    if (!localBrowser?.upsertSitePermission || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.upsertSitePermission(rule)
@@ -157,9 +206,23 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
         setSettings(res.value)
         setNewPattern("")
         setShowAddSite(false)
-      } else if (!res.ok) {
-        toast.error(res.error || t(msg("Invalid website pattern.")))
+      } else {
+        if (rollbackSelect && rollbackValue !== undefined) {
+          rollbackSelect.value = rollbackValue
+        }
+        toast.error(
+          (!res.ok && res.error) || t(msg("Invalid website pattern."))
+        )
       }
+    } catch (error) {
+      if (rollbackSelect && rollbackValue !== undefined) {
+        rollbackSelect.value = rollbackValue
+      }
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not save website rule."))
+      )
     } finally {
       setBusy(false)
     }
@@ -167,7 +230,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const removeSiteRule = async (pattern: string) => {
     const localBrowser = api()
-    if (!localBrowser?.removeSitePermission) return
+    if (!localBrowser?.removeSitePermission || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.removeSitePermission(pattern)
@@ -176,6 +239,12 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       } else if (!res.ok) {
         toast.error(res.error || t(msg("Could not remove website rule.")))
       }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not remove website rule."))
+      )
     } finally {
       setBusy(false)
     }
@@ -183,7 +252,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const handlePickDownloadDir = async () => {
     const localBrowser = api()
-    if (!localBrowser?.pickDownloadDirectory) return
+    if (!localBrowser?.pickDownloadDirectory || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.pickDownloadDirectory()
@@ -192,6 +261,12 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       } else if (!res.ok) {
         toast.error(res.error || t(msg("Could not update download folder.")))
       }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not update download folder."))
+      )
     } finally {
       setBusy(false)
     }
@@ -199,7 +274,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const handleClearBrowsingData = async () => {
     const localBrowser = api()
-    if (!localBrowser?.clearBrowsingData) return
+    if (!localBrowser?.clearBrowsingData || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.clearBrowsingData()
@@ -210,6 +285,12 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       } else if (!res.ok) {
         toast.error(res.error || t(msg("Could not clear browsing data.")))
       }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not clear browsing data."))
+      )
     } finally {
       setBusy(false)
     }
@@ -217,13 +298,21 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const handleClearHistory = async () => {
     const localBrowser = api()
-    if (!localBrowser?.clearBrowsingHistory) return
+    if (!localBrowser?.clearBrowsingHistory || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.clearBrowsingHistory()
       if (res.ok && res.value) {
         setSettings(res.value)
+      } else if (!res.ok) {
+        toast.error(res.error || t(msg("Could not clear browsing history.")))
       }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not clear browsing history."))
+      )
     } finally {
       setBusy(false)
     }
@@ -231,13 +320,21 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
 
   const handleClearDownloads = async () => {
     const localBrowser = api()
-    if (!localBrowser?.clearDownloadHistory) return
+    if (!localBrowser?.clearDownloadHistory || !loaded()) return
     setBusy(true)
     try {
       const res = await localBrowser.clearDownloadHistory()
       if (res.ok && res.value) {
         setSettings(res.value)
+      } else if (!res.ok) {
+        toast.error(res.error || t(msg("Could not clear download history.")))
       }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not clear download history."))
+      )
     } finally {
       setBusy(false)
     }
@@ -273,6 +370,24 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
         />
       </div>
 
+      {/* Load error banner */}
+      <Show when={loadError()}>
+        <div
+          class="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+          data-testid="browser-settings-load-error"
+        >
+          <span>{loadError()}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadSettings()}
+          >
+            <T>Retry</T>
+          </Button>
+        </div>
+      </Show>
+
       {/* General */}
       <SettingsGroup
         title={t(msg("General"))}
@@ -294,14 +409,14 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
           title={t(msg("Browser engine"))}
           description={t(
             msg(
-              "Choose between System Chrome or Ditto's built-in Electron browser engine."
+              "Choose between System Chrome or Ditto's built-in Electron browser engine. Takes effect after restarting Ditto Desktop."
             )
           )}
           action={
             <select
               aria-label={t(msg("Browser engine"))}
               class={SELECT_CLASS}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               value={settings().engine}
               data-testid="browser-settings-engine-select"
               onChange={(e) =>
@@ -311,7 +426,13 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                       | "system-chrome"
                       | "ditto-electron",
                   },
-                  t(msg("Browser engine preference saved."))
+                  t(
+                    msg(
+                      "Browser engine preference saved. Restart Ditto Desktop to switch engines."
+                    )
+                  ),
+                  e.currentTarget,
+                  settings().engine
                 )
               }
             >
@@ -330,15 +451,20 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             <select
               aria-label={t(msg("Web URL and link open destination"))}
               class={SELECT_CLASS}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               value={settings().webLinkOpenDestination}
               data-testid="browser-settings-web-link-dest"
               onChange={(e) =>
-                void patchSettings({
-                  webLinkOpenDestination: e.currentTarget.value as
-                    | "ditto"
-                    | "system",
-                })
+                void patchSettings(
+                  {
+                    webLinkOpenDestination: e.currentTarget.value as
+                      | "ditto"
+                      | "system",
+                  },
+                  undefined,
+                  e.currentTarget,
+                  settings().webLinkOpenDestination
+                )
               }
             >
               <option value="ditto">{t(msg("Ditto"))}</option>
@@ -356,15 +482,20 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             <select
               aria-label={t(msg("Local URL open destination"))}
               class={SELECT_CLASS}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               value={settings().localUrlOpenDestination}
               data-testid="browser-settings-local-url-dest"
               onChange={(e) =>
-                void patchSettings({
-                  localUrlOpenDestination: e.currentTarget.value as
-                    | "ditto"
-                    | "system",
-                })
+                void patchSettings(
+                  {
+                    localUrlOpenDestination: e.currentTarget.value as
+                      | "ditto"
+                      | "system",
+                  },
+                  undefined,
+                  e.currentTarget,
+                  settings().localUrlOpenDestination
+                )
               }
             >
               <option value="ditto">{t(msg("Ditto"))}</option>
@@ -381,7 +512,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
           action={
             <ToggleSwitch
               checked={settings().showFullUrl}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               aria-label={t(msg("Show full URL"))}
               data-testid="browser-settings-show-full-url"
               onChange={(checked) =>
@@ -406,7 +537,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={busy()}
+                  disabled={controlsDisabled()}
                   data-testid="browser-settings-clear-data-btn"
                   onClick={() => setConfirmClearData(true)}
                 >
@@ -419,7 +550,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={busy()}
+                  disabled={controlsDisabled()}
                   data-testid="browser-settings-clear-data-confirm"
                   onClick={() => void handleClearBrowsingData()}
                 >
@@ -429,7 +560,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={busy()}
+                  disabled={controlsDisabled()}
                   onClick={() => setConfirmClearData(false)}
                 >
                   <T>Cancel</T>
@@ -515,16 +646,21 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             <select
               aria-label={t(msg("Annotation screenshots"))}
               class={SELECT_CLASS}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               value={settings().annotationScreenshots}
               data-testid="browser-settings-annotation-screenshots"
               onChange={(e) =>
-                void patchSettings({
-                  annotationScreenshots: e.currentTarget.value as
-                    | "always"
-                    | "on_demand"
-                    | "never",
-                })
+                void patchSettings(
+                  {
+                    annotationScreenshots: e.currentTarget.value as
+                      | "always"
+                      | "on_demand"
+                      | "never",
+                  },
+                  undefined,
+                  e.currentTarget,
+                  settings().annotationScreenshots
+                )
               }
             >
               <option value="always">{t(msg("Always include"))}</option>
@@ -612,7 +748,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
               type="button"
               variant="outline"
               size="sm"
-              disabled={busy() || !api()?.pickDownloadDirectory}
+              disabled={controlsDisabled() || !api()?.pickDownloadDirectory}
               data-testid="browser-settings-download-location-btn"
               onClick={() => void handlePickDownloadDir()}
             >
@@ -631,7 +767,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
           action={
             <ToggleSwitch
               checked={settings().askWhereToSaveDownloads}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               aria-label={t(msg("Ask where to save downloads"))}
               data-testid="browser-settings-ask-save"
               onChange={(checked) =>
@@ -729,16 +865,21 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             <select
               aria-label={t(msg("History"))}
               class={SELECT_CLASS}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               value={settings().historyAccess}
               data-testid="browser-settings-history-access"
               onChange={(e) =>
-                void patchSettings({
-                  historyAccess: e.currentTarget.value as
-                    | "always_ask"
-                    | "allow"
-                    | "deny",
-                })
+                void patchSettings(
+                  {
+                    historyAccess: e.currentTarget.value as
+                      | "always_ask"
+                      | "allow"
+                      | "deny",
+                  },
+                  undefined,
+                  e.currentTarget,
+                  settings().historyAccess
+                )
               }
             >
               <option value="always_ask">{t(msg("Always ask"))}</option>
@@ -758,7 +899,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
           action={
             <ToggleSwitch
               checked={settings().useSiteToolsByDefault}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               aria-label={t(msg("Use site tools by default"))}
               data-testid="browser-settings-webmcp-toggle"
               onChange={(checked) =>
@@ -940,12 +1081,13 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                     <select
                       aria-label={t(msg("Default browsing permission"))}
                       class={SELECT_CLASS}
-                      disabled={busy()}
+                      disabled={controlsDisabled()}
                       value={settings().defaultPermissions.browsing}
                       onChange={(e) =>
                         updateDefaultPermission(
                           "browsing",
-                          e.currentTarget.value as DesktopBrowserPermissionMode
+                          e.currentTarget.value as DesktopBrowserPermissionMode,
+                          e.currentTarget
                         )
                       }
                     >
@@ -958,12 +1100,13 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                     <select
                       aria-label={t(msg("Default downloads permission"))}
                       class={SELECT_CLASS}
-                      disabled={busy()}
+                      disabled={controlsDisabled()}
                       value={settings().defaultPermissions.downloads}
                       onChange={(e) =>
                         updateDefaultPermission(
                           "downloads",
-                          e.currentTarget.value as DesktopBrowserPermissionMode
+                          e.currentTarget.value as DesktopBrowserPermissionMode,
+                          e.currentTarget
                         )
                       }
                     >
@@ -976,12 +1119,13 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                     <select
                       aria-label={t(msg("Default uploads permission"))}
                       class={SELECT_CLASS}
-                      disabled={busy()}
+                      disabled={controlsDisabled()}
                       value={settings().defaultPermissions.uploads}
                       onChange={(e) =>
                         updateDefaultPermission(
                           "uploads",
-                          e.currentTarget.value as DesktopBrowserPermissionMode
+                          e.currentTarget.value as DesktopBrowserPermissionMode,
+                          e.currentTarget
                         )
                       }
                     >
@@ -994,12 +1138,13 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                     <select
                       aria-label={t(msg("Default posting permission"))}
                       class={SELECT_CLASS}
-                      disabled={busy()}
+                      disabled={controlsDisabled()}
                       value={settings().defaultPermissions.posting}
                       onChange={(e) =>
                         updateDefaultPermission(
                           "posting",
-                          e.currentTarget.value as DesktopBrowserPermissionMode
+                          e.currentTarget.value as DesktopBrowserPermissionMode,
+                          e.currentTarget
                         )
                       }
                     >
@@ -1021,14 +1166,18 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                         <select
                           aria-label={`${rule.pattern} browsing`}
                           class={SELECT_CLASS}
-                          disabled={busy()}
+                          disabled={controlsDisabled()}
                           value={rule.browsing}
                           onChange={(e) =>
-                            void upsertSiteRule({
-                              ...rule,
-                              browsing: e.currentTarget
-                                .value as DesktopBrowserPermissionMode,
-                            })
+                            void upsertSiteRule(
+                              {
+                                ...rule,
+                                browsing: e.currentTarget
+                                  .value as DesktopBrowserPermissionMode,
+                              },
+                              e.currentTarget,
+                              rule.browsing
+                            )
                           }
                         >
                           <option value="allow">
@@ -1044,14 +1193,18 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                         <select
                           aria-label={`${rule.pattern} downloads`}
                           class={SELECT_CLASS}
-                          disabled={busy()}
+                          disabled={controlsDisabled()}
                           value={rule.downloads}
                           onChange={(e) =>
-                            void upsertSiteRule({
-                              ...rule,
-                              downloads: e.currentTarget
-                                .value as DesktopBrowserPermissionMode,
-                            })
+                            void upsertSiteRule(
+                              {
+                                ...rule,
+                                downloads: e.currentTarget
+                                  .value as DesktopBrowserPermissionMode,
+                              },
+                              e.currentTarget,
+                              rule.downloads
+                            )
                           }
                         >
                           <option value="allow">
@@ -1067,14 +1220,18 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                         <select
                           aria-label={`${rule.pattern} uploads`}
                           class={SELECT_CLASS}
-                          disabled={busy()}
+                          disabled={controlsDisabled()}
                           value={rule.uploads}
                           onChange={(e) =>
-                            void upsertSiteRule({
-                              ...rule,
-                              uploads: e.currentTarget
-                                .value as DesktopBrowserPermissionMode,
-                            })
+                            void upsertSiteRule(
+                              {
+                                ...rule,
+                                uploads: e.currentTarget
+                                  .value as DesktopBrowserPermissionMode,
+                              },
+                              e.currentTarget,
+                              rule.uploads
+                            )
                           }
                         >
                           <option value="allow">
@@ -1090,14 +1247,18 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                         <select
                           aria-label={`${rule.pattern} posting`}
                           class={SELECT_CLASS}
-                          disabled={busy()}
+                          disabled={controlsDisabled()}
                           value={rule.posting}
                           onChange={(e) =>
-                            void upsertSiteRule({
-                              ...rule,
-                              posting: e.currentTarget
-                                .value as DesktopBrowserPermissionMode,
-                            })
+                            void upsertSiteRule(
+                              {
+                                ...rule,
+                                posting: e.currentTarget
+                                  .value as DesktopBrowserPermissionMode,
+                              },
+                              e.currentTarget,
+                              rule.posting
+                            )
                           }
                         >
                           <option value="allow">
@@ -1158,7 +1319,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             </div>
             <ToggleSwitch
               checked={settings().developerFullCdp}
-              disabled={busy()}
+              disabled={controlsDisabled()}
               aria-label={t(msg("Enable full CDP access"))}
               data-testid="browser-settings-full-cdp-toggle"
               onChange={(checked) =>

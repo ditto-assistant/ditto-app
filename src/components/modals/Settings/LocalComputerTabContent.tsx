@@ -1403,6 +1403,22 @@ const LocalComputerTabContent: Component = () => {
                                 )
                               }
                             })
+                            .catch((error: unknown) => {
+                              toast.error(
+                                error instanceof Error
+                                  ? error.message
+                                  : t(
+                                      msg(
+                                        "Could not update browser control state."
+                                      )
+                                    )
+                              )
+                              void lb.status?.().then((statusRes) => {
+                                if (statusRes?.ok && statusRes.value) {
+                                  setLocalBrowserStatus(statusRes.value)
+                                }
+                              })
+                            })
                             .finally(() => setLocalBrowserBusy(false))
                         }}
                       />

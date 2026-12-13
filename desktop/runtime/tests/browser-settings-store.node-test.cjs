@@ -181,6 +181,15 @@ test("LocalBrowserDriver enforces Website permissions browsing deny rule", async
         if (method === "Target.attachToTarget") {
           return { sessionId: "s-1" };
         }
+        if (method === "Page.getNavigationHistory") {
+          return {
+            currentIndex: 1,
+            entries: [
+              { id: 1, url: "https://secret.example.com/private" },
+              { id: 2, url: "https://docs.example.com/" },
+            ],
+          };
+        }
         return {};
       },
       onCdpEvent: () => () => {},
@@ -198,6 +207,28 @@ test("LocalBrowserDriver enforces Website permissions browsing deny rule", async
     });
     assert.equal(res.isError, true);
     assert.equal(res.structuredContent.code, "site_permission_denied");
+
+    // "ask" browsing mode fails closed until an explicit approval flow is wired.
+    settings.upsertSitePermission({
+      pattern: "review.example.com",
+      browsing: "ask",
+      downloads: "ask",
+      uploads: "ask",
+      posting: "ask",
+    });
+    const askRes = await driver.call("computer_browser", {
+      action: "open",
+      url: "https://review.example.com/portal",
+    });
+    assert.equal(askRes.isError, true);
+    assert.equal(askRes.structuredContent.code, "site_permission_approval_required");
+
+    // History navigation (back) must also check the destination history entry.
+    const backRes = await driver.call("computer_browser", {
+      action: "back",
+    });
+    assert.equal(backRes.isError, true);
+    assert.equal(backRes.structuredContent.code, "site_permission_denied");
 
     settings.upsertSitePermission({
       pattern: "docs.example.com",

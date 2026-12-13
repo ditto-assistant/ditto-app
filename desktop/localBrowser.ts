@@ -1483,6 +1483,14 @@ export function registerLocalBrowser(
             }
           }
           case "settings-update": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change browser settings while this device is being revoked.",
+              }
+            }
             const patch =
               args[0] && typeof args[0] === "object"
                 ? (args[0] as Record<string, unknown>)
@@ -1493,16 +1501,43 @@ export function registerLocalBrowser(
             }
           }
           case "settings-upsert-site": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change website permissions while this device is being revoked.",
+              }
+            }
             const rule =
               args[0] && typeof args[0] === "object"
                 ? (args[0] as Record<string, unknown>)
                 : {}
-            return {
-              ok: true,
-              value: ensureSettingsStore().upsertSitePermission(rule),
+            try {
+              return {
+                ok: true,
+                value: ensureSettingsStore().upsertSitePermission(rule),
+              }
+            } catch (error) {
+              return {
+                ok: false,
+                code: "invalid-site-rule",
+                error:
+                  error instanceof Error
+                    ? error.message
+                    : "Could not save website permission rule.",
+              }
             }
           }
           case "settings-remove-site": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change website permissions while this device is being revoked.",
+              }
+            }
             const pattern = typeof args[0] === "string" ? args[0] : ""
             return {
               ok: true,
@@ -1510,28 +1545,76 @@ export function registerLocalBrowser(
             }
           }
           case "settings-clear-history": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot clear browsing history while this device is being revoked.",
+              }
+            }
             return {
               ok: true,
               value: ensureSettingsStore().clearBrowsingHistory(),
             }
           }
           case "settings-clear-downloads": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot clear download history while this device is being revoked.",
+              }
+            }
             return {
               ok: true,
               value: ensureSettingsStore().clearDownloadHistory(),
             }
           }
           case "settings-clear-browsing-data": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot clear browsing data while this device is being revoked.",
+              }
+            }
+            if (activeImportOp || activeDockOps.size > 0 || activeLauncherOp) {
+              return {
+                ok: false,
+                code: "browser_operation_in_progress",
+                error:
+                  "Wait for active browser import or window operations to finish before clearing browsing data.",
+              }
+            }
             const store = ensureSettingsStore()
-            store.clearBrowsingHistory()
-            store.clearDownloadHistory()
-            await rt.wipeProfile()
-            return {
-              ok: true,
-              value: store.getSettings(),
+            const wipeOp = (async () => {
+              await rt.wipeProfile()
+              store.clearBrowsingHistory()
+              store.clearDownloadHistory()
+              return store.getSettings()
+            })()
+            activeImportOp = wipeOp
+            try {
+              return {
+                ok: true,
+                value: await wipeOp,
+              }
+            } finally {
+              if (activeImportOp === wipeOp) activeImportOp = null
             }
           }
           case "settings-pick-download-dir": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot change download location while this device is being revoked.",
+              }
+            }
             const parentWin = BrowserWindow.fromWebContents(event.sender)
             const picked = parentWin
               ? await dialog.showOpenDialog(parentWin, {
