@@ -410,10 +410,10 @@ export function installDesktopUpdater(options: {
       return
     }
     manual = isManual
-    await controller.check()
+    const checked = await controller.check()
     checkedAt = Date.now()
     broadcast()
-    if (autoUpdateWhenIdle && controller.state.kind === "available") {
+    if (autoUpdateWhenIdle && checked.kind === "available") {
       await downloadQuietly()
     }
   }
@@ -423,8 +423,8 @@ export function installDesktopUpdater(options: {
       await checkQuietly(true)
     }
     if (controller.state.kind !== "available") return
-    await controller.download()
-    if (autoUpdateWhenIdle && controller.state.kind === "ready") {
+    const downloaded = await controller.download()
+    if (autoUpdateWhenIdle && downloaded.kind === "ready") {
       void evaluateIdleAutoUpdate().catch(logCheck)
     }
   }
