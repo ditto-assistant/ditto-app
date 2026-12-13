@@ -29,7 +29,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 - **kg_id:** `app_<appID>_<ownerUid>` (`""`/`main` = user's main memory). Pass `useActiveGraphKgID()` as v5 `?graph=`, not the alias.
 - **company:** owns graphs via `resource_acl`; members inherit role (**Viewer** read + read-only keys, **Editor** read/write, **Admin/Owner** manage). `kind` is `'company'` vs `'personal'`.
 - **graph key:** CI/agent MCP key scoped to one graph.
-- **FE index:** API (`src/api/companies.ts`, `src/api/appStore.ts`, `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts`), Hooks (`src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`, `src/hooks/useAccessibleKnowledgeGraphs.ts`, `src/hooks/useActiveGraph.ts`), UI (`KnowledgeGraphsTabContent.tsx`, `GraphKeyThreadEditor.tsx`, `CompanyInviteAccept.tsx`; org admin & developer consoles live in `ditto-assistant/console`).
+- **FE index:** API (`src/api/companies.ts`, `src/api/appStore.ts`, `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts`), Hooks (`src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`, `src/hooks/useAccessibleKnowledgeGraphs.ts`, `src/hooks/useActiveGraph.ts`), UI (`KnowledgeGraphsTabContent.tsx`, `GraphKeyThreadEditor.tsx`, `CompanyInviteAccept.tsx`; org admin & developer consoles live in `console/` (see `console/README.md`)).
 
 ## PR Previews & Releases (summary)
 

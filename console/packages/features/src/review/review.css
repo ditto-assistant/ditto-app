@@ -1,0 +1,5001 @@
+/*
+ * Ditto Review. Every colour is a kit role, a status token, or a color-mix()
+ * of them (DESIGN.md §2). Severity is always printed as a word beside its
+ * colour, so no state rests on colour alone.
+ */
+.rv-page {
+  --rv-add: color-mix(in oklab, var(--green) 22%, transparent);
+  --rv-add-strong: color-mix(in oklab, var(--green) 45%, transparent);
+  --rv-del: color-mix(in oklab, var(--danger) 20%, transparent);
+  --rv-del-strong: color-mix(in oklab, var(--danger) 42%, transparent);
+  --rv-flag: color-mix(in oklab, var(--amber) 22%, transparent);
+  min-width: 0;
+}
+.rv-page code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+.rv-none {
+  padding: 8px 0;
+}
+.rv-page .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- figures / KPI strip ------------------------------------------------ */
+.rv-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--well);
+}
+.rv-kpi-skeleton {
+  height: 92px;
+}
+.rv-figure {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px;
+  min-width: 0;
+  border-left: 1px solid var(--line-soft);
+}
+.rv-figure:first-child {
+  border-left: 0;
+}
+.rv-figure .k {
+  font-size: 0.7812rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.rv-figure .v {
+  font-size: 1.625rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.rv-figure .s {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+.rv-kpi-of {
+  font-size: 1rem;
+  color: var(--fg-muted);
+}
+.rv-kpis-run .rv-figure .v {
+  font-size: 1.375rem;
+}
+
+/* --- severity, confidence ------------------------------------------------ */
+.rv-sev {
+  --sev: var(--fg-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in oklab, var(--sev) 45%, transparent);
+  background: color-mix(in oklab, var(--sev) 10%, transparent);
+  color: var(--sev);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  line-height: 1;
+}
+.rv-sev i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--sev);
+}
+.rv-sev[data-severity="critical"] {
+  --sev: var(--danger);
+}
+.rv-sev[data-severity="high"] {
+  --sev: var(--amber);
+}
+.rv-sev[data-severity="medium"] {
+  --sev: var(--blue);
+}
+.rv-sev[data-severity="low"] {
+  --sev: var(--fg-muted);
+}
+.rv-sev.none {
+  border-style: dashed;
+  background: transparent;
+}
+.rv-confidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+.rv-confidence .bar {
+  position: relative;
+  width: 72px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-soft);
+  overflow: visible;
+}
+.rv-confidence .bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--ink);
+}
+.rv-confidence.low .bar i {
+  background: var(--amber);
+}
+.rv-confidence .bar b {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  background: var(--fg-muted);
+  border-radius: 1px;
+}
+.rv-confidence.none {
+  font-weight: 400;
+}
+
+/* --- repositories ------------------------------------------------------- */
+.rv-repos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 14px;
+}
+.rv-repo {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--well);
+  min-width: 0;
+}
+.rv-repo.paused {
+  background: transparent;
+  border-style: dashed;
+}
+.rv-repo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.rv-repo-head svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--fg-muted);
+}
+.rv-repo-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.rv-repo-name:hover {
+  text-decoration: underline;
+}
+.rv-repo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rv-repo-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.rv-repo-facts dt {
+  color: var(--fg-muted);
+}
+.rv-repo-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-repo-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.7812rem;
+  overflow-wrap: anywhere;
+}
+.rv-repo-error p {
+  margin: 0;
+}
+.rv-repo-error a {
+  display: inline-block;
+  margin-top: 6px;
+  color: inherit;
+  font-weight: 600;
+}
+.rv-repo-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.rv-add {
+  margin-top: 16px;
+  padding: 20px;
+  gap: 16px;
+}
+.rv-add h3 {
+  margin: 0;
+}
+/* Labels on one line, controls on the next, hints below: both columns align. */
+.rv-add-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.rv-add-grid .select {
+  min-height: var(--touch);
+}
+.rv-add .actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rv-connection {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* --- runs table --------------------------------------------------------- */
+.rv-run-filters .select {
+  width: auto;
+  min-width: 0;
+  flex: 0 1 180px;
+  min-height: var(--control);
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.rv-table-wrap {
+  border-radius: var(--radius);
+}
+.rv-runs td {
+  vertical-align: top;
+}
+.rv-runs td.mono {
+  white-space: nowrap;
+}
+.rv-run-pr {
+  min-width: 260px;
+}
+.rv-run-link {
+  display: grid;
+  gap: 2px;
+  color: var(--fg);
+  text-decoration: none;
+}
+.rv-run-link:hover .rv-run-title {
+  text-decoration: underline;
+}
+.rv-run-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+.rv-run-repo {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+.rv-run-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rv-run-findings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.rv-runs tbody tr:hover {
+  background: color-mix(in oklab, var(--ink) 3%, transparent);
+}
+
+/* --- manual review picker ------------------------------------------------ */
+.rv-search {
+  position: relative;
+  display: block;
+}
+.rv-search > svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  color: var(--fg-faint);
+  pointer-events: none;
+}
+.rv-search .input {
+  padding-left: 36px;
+  min-height: var(--control);
+}
+.rv-pulls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+}
+.rv-pull {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.rv-pull:first-child {
+  border-top: 0;
+}
+.rv-pull-main {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.rv-pull-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* --- run detail --------------------------------------------------------- */
+.rv-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+  margin-top: -8px;
+}
+.rv-meta-line > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-sha {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.rv-run-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 20px;
+  align-items: start;
+}
+.rv-run-main,
+.rv-run-aside {
+  min-width: 0;
+}
+.rv-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--well);
+  min-width: 0;
+}
+.rv-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rv-card-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  font-size: 1.25rem;
+  line-height: 1.1;
+}
+.rv-card .text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+}
+.rv-card .text-link svg {
+  width: 14px;
+  height: 14px;
+}
+.rv-summary-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+}
+.rv-walkthrough table.table td,
+.rv-walkthrough table.table th {
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+}
+.rv-walkthrough td.mono {
+  white-space: nowrap;
+}
+.rv-index-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+}
+.rv-index-figures .rv-figure {
+  padding: 10px 12px;
+}
+.rv-index-figures .rv-figure .v {
+  font-size: 1.125rem;
+}
+.rv-symbols {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+/* Two lines per symbol: kind, name and references, then the path on its own
+   line. Four columns in the side card squeezed the path to one letter wide. */
+.rv-symbols li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "kind name refs"
+    "path path path";
+  gap: 2px 8px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: 0.8125rem;
+}
+.rv-symbol-kind {
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  color: var(--fg-muted);
+  min-width: 34px;
+}
+.rv-symbol-name {
+  font-weight: 600;
+}
+
+/* --- autofix timeline --------------------------------------------------- */
+.rv-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.rv-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.rv-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 16px;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+.rv-step.done:not(:last-child)::before {
+  background: var(--green);
+}
+.rv-step-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--canvas);
+  box-sizing: border-box;
+  margin-top: 1px;
+}
+.rv-step.done .rv-step-mark {
+  border-color: var(--green);
+  background: var(--green);
+}
+.rv-step.current .rv-step-mark {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--blue) 25%, transparent);
+}
+.rv-step.failed .rv-step-mark {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+.rv-step.unavailable .rv-step-mark {
+  border-color: var(--amber);
+}
+.rv-step.todo .rv-step-label {
+  color: var(--fg-muted);
+}
+.rv-step-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.rv-step-label {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.rv-commits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+/* --- findings ----------------------------------------------------------- */
+.rv-filters {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.rv-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rv-filter-row > .rv-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.rv-sort .select {
+  min-height: var(--control);
+  width: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.rv-filter-label {
+  width: 64px;
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.rv-filter {
+  --sev: var(--fg-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font: 600 0.7812rem/1 var(--sans);
+  cursor: pointer;
+}
+.rv-filter:hover {
+  border-color: var(--fg-muted);
+}
+.rv-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-filter[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--canvas);
+}
+.rv-filter .n {
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+.rv-filter[aria-pressed="true"] .n {
+  color: inherit;
+  opacity: 0.75;
+}
+.rv-filter-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--sev);
+}
+.rv-filter[data-severity="critical"] {
+  --sev: var(--danger);
+}
+.rv-filter[data-severity="high"] {
+  --sev: var(--amber);
+}
+.rv-filter[data-severity="medium"] {
+  --sev: var(--blue);
+}
+.rv-filter-foot {
+  justify-content: space-between;
+}
+.rv-filter-foot .count {
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rv-group {
+  display: grid;
+  gap: 10px;
+}
+.rv-group + .rv-group {
+  margin-top: 8px;
+}
+.rv-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.rv-finding-list {
+  display: grid;
+  gap: 10px;
+}
+.rv-finding {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+.rv-finding.muted {
+  background: transparent;
+}
+.rv-finding-head {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+}
+.rv-finding-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rv-finding-meter {
+  margin-left: auto;
+}
+.rv-finding-toggle {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.rv-finding-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.rv-finding-title {
+  font-size: 0.9688rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rv-finding-toggle .chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--fg-muted);
+  transition: transform 160ms var(--ease);
+}
+.rv-finding.open .rv-finding-toggle .chev {
+  transform: rotate(180deg);
+}
+.rv-finding-loc {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+.rv-finding-loc a {
+  color: inherit;
+}
+.rv-finding-body {
+  padding: 0 16px 16px;
+  min-width: 0;
+}
+.rv-withheld {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--amber);
+  background: color-mix(in oklab, var(--amber) 8%, transparent);
+  font-size: 0.8438rem;
+  border-radius: 0 5px 5px 0;
+}
+.rv-finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.rv-finding-actions a.pill {
+  text-decoration: none;
+}
+.rv-finding-actions svg,
+.rv-page a.pill svg {
+  width: 14px;
+  height: 14px;
+}
+.rv-evidence {
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+}
+.rv-evidence summary {
+  padding: 9px 12px;
+  cursor: pointer;
+  font-size: 0.8438rem;
+  font-weight: 600;
+  min-height: 40px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.35em;
+}
+/* "· confidence 22%" wraps as one piece under the label, never as a column. */
+.rv-evidence summary > .rv-evidence-meta {
+  white-space: nowrap;
+}
+.rv-evidence summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-evidence > div {
+  padding: 0 12px 12px;
+}
+.rv-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- markdown ----------------------------------------------------------- */
+.rv-md {
+  display: grid;
+  gap: 8px;
+  font-size: 0.9062rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rv-md p,
+.rv-md ul,
+.rv-md ol,
+.rv-md blockquote {
+  margin: 0;
+}
+.rv-md ul,
+.rv-md ol {
+  padding-left: 20px;
+}
+.rv-md blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  color: var(--fg-muted);
+}
+.rv-inline-code,
+.rv-md :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
+}
+.rv-md-code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--mono);
+  font-size: 0.7812rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+/* --- code views --------------------------------------------------------- */
+.rv-code {
+  margin: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  min-width: 0;
+}
+.rv-code-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 6px 4px 12px;
+  border-bottom: 1px solid color-mix(in oklab, var(--code-fg) 14%, transparent);
+  font-size: 0.7812rem;
+  font-weight: 600;
+  color: var(--code-muted);
+}
+.rv-code-head > :first-child {
+  flex: 1;
+  min-width: 0;
+  color: var(--code-fg);
+}
+.rv-code-head .icon-btn {
+  color: var(--code-muted);
+}
+/* A link in the dark code header ("open the thread") reads on it, not as a
+   dark-on-dark blank after the "·". */
+.rv-code-head a,
+.rv-code-head .text-link {
+  color: var(--code-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rv-code-meta {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 0.7188rem;
+  white-space: nowrap;
+}
+.rv-add-count {
+  color: var(--green);
+}
+.rv-del-count {
+  color: var(--danger);
+}
+.rv-code-note {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  color: var(--code-muted);
+}
+.rv-code-scroll {
+  overflow-x: auto;
+  max-height: 460px;
+  overflow-y: auto;
+}
+.rv-code-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rv-lines {
+  width: 100%;
+  tab-size: 4;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.7812rem;
+  line-height: 1.55;
+}
+.rv-lines td {
+  padding: 0;
+  vertical-align: top;
+}
+.rv-l .rv-no {
+  width: 1%;
+  min-width: 36px;
+  padding: 0 8px;
+  text-align: right;
+  color: var(--code-muted);
+  opacity: 0.75;
+  user-select: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rv-l .rv-mark {
+  width: 1%;
+  padding: 0 6px 0 2px;
+  user-select: none;
+  color: var(--code-muted);
+}
+.rv-l .rv-text {
+  padding-right: 12px;
+  white-space: pre;
+}
+/* Round 23 desktop: one minified line made a snippet ~11,000px wide, and
+   scrolling to read it took the line numbers off screen. A line past
+   LONG_LINE wraps inside its row; ordinary code keeps its layout. */
+.rv-l .rv-text.rv-long {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rv-l.add {
+  background: var(--rv-add);
+}
+.rv-l.del {
+  background: var(--rv-del);
+}
+.rv-l.add .rv-mark {
+  color: var(--green);
+}
+.rv-l.del .rv-mark {
+  color: var(--danger);
+}
+.rv-l.add mark {
+  background: var(--rv-add-strong);
+  color: inherit;
+  border-radius: 2px;
+}
+.rv-l.del mark {
+  background: var(--rv-del-strong);
+  color: inherit;
+  border-radius: 2px;
+}
+.rv-l.flagged {
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+.rv-l.flagged:not(.add) {
+  background: var(--rv-flag);
+}
+.rv-l.meta td {
+  padding: 2px 12px;
+  color: var(--code-muted);
+  background: color-mix(in oklab, var(--blue) 10%, transparent);
+  white-space: pre;
+}
+
+/* --- settings ----------------------------------------------------------- */
+.rv-settings {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.rv-settings-nav {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 2px;
+}
+.rv-settings-nav a {
+  padding: 7px 10px;
+  border-radius: 5px;
+  color: var(--fg-muted);
+  font-size: 0.8438rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.rv-settings-nav a[aria-current="location"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rv-settings-nav a:hover,
+.rv-settings-nav a:focus-visible {
+  background: color-mix(in oklab, var(--ink) 6%, transparent);
+  color: var(--fg);
+}
+.rv-settings-form {
+  display: grid;
+  gap: 0;
+  max-width: 820px;
+  min-width: 0;
+}
+.rv-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+}
+.rv-settings-group {
+  display: grid;
+  gap: 16px;
+  padding: 26px 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 16px;
+  min-width: 0;
+}
+.rv-settings-group:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.rv-settings-group header {
+  display: grid;
+  gap: 6px;
+}
+.rv-settings-group h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  font-size: 1.25rem;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.rv-settings-group header p {
+  margin: 0;
+  font-size: 0.875rem;
+  max-width: 64ch;
+}
+.rv-settings-group.danger h2 {
+  color: var(--danger);
+}
+.rv-danger {
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in oklab, var(--danger) 40%, transparent);
+  border-radius: var(--radius);
+}
+.rv-danger p {
+  margin: 4px 0 0;
+}
+.rv-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.rv-choice {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  min-width: 0;
+}
+.rv-choice.selected {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  background: var(--surface);
+}
+.rv-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--ink);
+}
+.rv-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-choice-body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.rv-choice-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.rv-choice-copy {
+  font-size: 0.8438rem;
+  color: var(--fg-muted);
+  line-height: 1.5;
+}
+.rv-subpanel {
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--well);
+}
+.rv-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+.rv-range {
+  display: grid;
+  gap: 8px;
+}
+.rv-range-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.rv-range-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch);
+  accent-color: var(--ink);
+}
+.rv-range-value {
+  min-width: 52px;
+  text-align: right;
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rv-row-edit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.rv-instruction-row .rv-row-edit {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px) auto;
+}
+.rv-row-edit .rv-field-error {
+  grid-column: 1 / -1;
+}
+.rv-glob-kind {
+  min-width: 58px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.rv-instruction-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+.rv-probe {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: 520px;
+}
+.rv-field-error {
+  display: block;
+}
+.rv-counter {
+  justify-self: end;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rv-counter.over {
+  color: var(--danger);
+  font-weight: 600;
+}
+.rv-savebar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 10px 30px var(--shadow);
+  animation: rv-rise 220ms var(--ease);
+}
+.rv-savebar-msg {
+  font-weight: 600;
+  font-size: 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@keyframes rv-rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+
+/* --- workspace context, gated controls, first run ----------------------- */
+.rv-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -8px 0 0;
+  font-size: 0.8438rem;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.rv-context strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.rv-role {
+  text-transform: capitalize;
+}
+.rv-gated {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rv-gated-why {
+  font-size: 0.7812rem;
+  color: var(--fg-muted);
+}
+.rv-setup {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--well);
+}
+.rv-setup h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  font-size: 1.25rem;
+}
+.rv-setup-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.rv-setup-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+}
+.rv-setup-step.current {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+.rv-setup-step.done {
+  opacity: 0.75;
+}
+.rv-setup-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+.rv-setup-step.current .rv-setup-mark {
+  border-color: var(--ink);
+}
+.rv-setup-step.done .rv-setup-mark {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--canvas);
+}
+.rv-setup-mark svg {
+  width: 15px;
+  height: 15px;
+}
+.rv-setup-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rv-inflight {
+  font-size: 0.7812rem;
+  font-weight: 600;
+  color: var(--amber);
+}
+/* The Review button stays on the input's row at every width, bottom-aligned. */
+.rv-ref {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: nowrap;
+}
+.rv-ref .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rv-ref > .pill {
+  flex: none;
+  min-height: var(--touch);
+}
+.rv-attempts {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--line);
+  background: var(--well);
+  border-radius: 0 5px 5px 0;
+}
+.rv-attempts p {
+  margin: 0;
+}
+.rv-jump {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow-x: auto;
+  padding: 8px 0;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line-soft);
+  scrollbar-width: thin;
+}
+.rv-jump a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.rv-jump a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-jump-sev .rv-sev {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.rv-card,
+.rv-group {
+  scroll-margin-top: 60px;
+}
+.rv-waiting {
+  align-content: start;
+}
+.rv-facts-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: var(--fg-muted);
+}
+.rv-rule {
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+}
+.rv-rule .select {
+  min-height: var(--touch);
+}
+.rv-probe {
+  display: grid;
+  gap: 8px;
+  max-width: 620px;
+}
+.rv-probe-result {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border-left: 3px solid var(--green);
+  background: color-mix(in oklab, var(--green) 8%, transparent);
+  font-size: 0.8438rem;
+}
+/* Skipped is an answer, not an error: neutral, never red. */
+.rv-probe-result.skipped {
+  border-left-color: var(--fg-muted);
+  background: color-mix(in oklab, var(--ink) 5%, transparent);
+}
+.rv-settings-form.with-savebar {
+  padding-bottom: 96px;
+}
+.rv-fix-link {
+  font-weight: 600;
+  color: var(--danger);
+}
+/* Code that scrolls sideways says so: a fade on the side with more code. */
+.rv-scroll-wrap {
+  position: relative;
+}
+.rv-scroll-wrap::before,
+.rv-scroll-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.rv-scroll-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--code-bg), transparent);
+}
+.rv-scroll-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--code-bg), transparent);
+}
+.rv-scroll-wrap[data-more-left]::before,
+.rv-scroll-wrap[data-more-right]::after {
+  opacity: 1;
+}
+.rv-code-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--code-fg) 35%, transparent) transparent;
+}
+
+/* --- round 2: hand-off, spend, commands, workspaces ---------------------- */
+.rv-applied {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--green);
+  background: color-mix(in oklab, var(--green) 8%, transparent);
+  border-radius: 0 5px 5px 0;
+  font-size: 0.8438rem;
+}
+.rv-applied-fix summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+.rv-applied-fix .rv-finding-actions {
+  margin-top: 6px;
+}
+.rv-figure-link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.rv-figure-link:hover .s,
+.rv-figure-link:focus-visible .s {
+  text-decoration: underline;
+}
+.rv-figure-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rv-spend {
+  display: grid;
+  gap: 8px;
+  padding: 14px 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  scroll-margin-top: 16px;
+}
+.rv-spend:focus {
+  outline: none;
+}
+.rv-spend-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.rv-spend-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8438rem;
+}
+.rv-spend-table td {
+  padding: 6px 8px 6px 0;
+  border-top: 1px solid var(--line-soft);
+  vertical-align: middle;
+}
+.rv-spend-name {
+  overflow-wrap: anywhere;
+}
+.rv-spend-bar {
+  width: 30%;
+}
+.rv-spend-bar i {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ink);
+}
+.rv-spend-usd {
+  text-align: right;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rv-command {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.rv-command-code {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  cursor: copy;
+}
+.rv-command-code:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-ws-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  vertical-align: middle;
+}
+.rv-ws-button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font: 600 0.8125rem/1 var(--sans);
+  cursor: pointer;
+}
+.rv-ws-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-elsewhere {
+  align-items: start;
+}
+.rv-elsewhere .body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.rv-elsewhere p {
+  margin: 0;
+}
+.dialog-body p.rv-error,
+.rv-page p.rv-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: 0 5px 5px 0;
+  font-weight: 600;
+}
+.rv-ref-hint {
+  margin: -6px 0 0;
+}
+.rv-bang-note {
+  grid-column: 1 / -1;
+}
+.rv-model {
+  max-width: 560px;
+}
+.rv-filters-toggle {
+  display: none;
+}
+.rv-skipped summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+.rv-skipped-list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+/* A path is shown whole and wraps at its slashes (Breakable): cut to one
+   line, paths under a long shared directory all read the same. The
+   directory is lighter than the file name. */
+.rv-path-row,
+.rv-path-list li {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-path-dir {
+  opacity: 0.7;
+}
+.rv-filter-selects {
+  display: contents;
+}
+.rv-phone-sort {
+  display: none;
+}
+.rv-phone-sort > .select {
+  width: 100%;
+}
+
+/* --- responsive --------------------------------------------------------- */
+.rv-trigger-inline {
+  display: none;
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .rv-runs .rv-col-trigger {
+    display: none;
+  }
+  .rv-trigger-inline {
+    display: block;
+    margin-top: 4px;
+  }
+  .rv-run-pr {
+    min-width: 200px;
+  }
+  /* Round 22 laptop: beside the side nav the table is ~600-700px, and the
+     Requested column left the pull request ~160-250px. The time joins the
+     trigger under the status ("Push · yesterday"). */
+  .rv-runs .rv-col-requested {
+    display: none;
+  }
+}
+.rv-requested-inline {
+  display: none;
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .rv-requested-inline {
+    display: inline;
+  }
+}
+@media (max-width: 1100px) {
+  .rv-run-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rv-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .rv-kpis .rv-figure:nth-child(4) {
+    border-left: 0;
+  }
+  .rv-kpis .rv-figure:nth-child(n + 4) {
+    border-top: 1px solid var(--line-soft);
+  }
+  /* Five figures in three columns: the last row fills, no empty cell
+     (round 13 evaluator D15). */
+  .rv-kpis .rv-figure:last-child:nth-child(3n + 2) {
+    grid-column: span 2;
+  }
+  .rv-kpis .rv-figure:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 1100px) {
+  .rv-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .rv-settings-nav {
+    position: static;
+    display: flex;
+    /* Wrap rather than scroll: a sideways strip hid most sections. */
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .rv-settings-nav a {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 760px) {
+  .rv-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rv-kpis .rv-figure {
+    border-left: 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .rv-kpis .rv-figure:nth-child(even) {
+    border-left: 1px solid var(--line-soft);
+  }
+  .rv-kpis .rv-figure:first-child,
+  .rv-kpis .rv-figure:nth-child(2) {
+    border-top: 0;
+  }
+  .rv-kpis .rv-figure:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .rv-figure .v {
+    font-size: 1.375rem;
+  }
+  .rv-add-grid,
+  .rv-choices {
+    grid-template-columns: 1fr;
+  }
+  .rv-run-filters .select,
+  .rv-run-filters .search {
+    flex: 1 1 100%;
+  }
+  .rv-phone-sort {
+    display: block;
+  }
+  /* The runs table becomes one card per run: no sideways scrolling on a phone. */
+  .rv-table-wrap {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .rv-runs,
+  .rv-runs tbody,
+  .rv-runs tr,
+  .rv-runs td {
+    display: block;
+  }
+  .rv-runs thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .rv-runs tr {
+    display: grid;
+    /* Three facts a row: two left "Requested" alone on a line, a row taller. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--well);
+  }
+  table.table.rv-runs td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .rv-runs td.rv-run-pr {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .rv-runs td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.7188rem;
+    font-weight: 600;
+    color: var(--fg-muted);
+  }
+  .rv-run-link {
+    min-height: var(--touch);
+    align-content: center;
+  }
+  .rv-pull {
+    flex-wrap: wrap;
+  }
+  .rv-pull .pill {
+    margin-left: auto;
+  }
+  /* The meter shares the badge row when it fits: a collapsed card was
+     four lines tall on a phone. */
+  .rv-finding-meter {
+    margin-left: 0;
+  }
+  .rv-filter {
+    min-height: var(--touch);
+  }
+  .rv-filter-label {
+    flex-basis: 100%;
+    width: auto;
+  }
+
+  .rv-walkthrough td,
+  .rv-walkthrough td.mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .rv-run-findings {
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+  .rv-rule {
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+  }
+  .rv-setup-step {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+  .rv-setup-step > .rv-gated,
+  .rv-setup-step > .pill {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .rv-instruction-row .rv-row-edit {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rv-instruction-row .rv-row-edit .select {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .rv-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch);
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--fg);
+    font: 600 0.875rem/1 var(--sans);
+  }
+  .rv-filter-selects {
+    display: none;
+  }
+  .rv-run-filters[data-open] .rv-filter-selects {
+    display: grid;
+    gap: 8px;
+    flex: 1 1 100%;
+  }
+  .rv-run-filters .search {
+    flex: 1 1 0;
+  }
+  .rv-clear,
+  .rv-filter-foot .text-link {
+    min-height: var(--touch);
+    padding: 0 8px;
+  }
+  /* The whole run card opens the run, not just its title. */
+  .rv-runs tr {
+    position: relative;
+  }
+  .rv-run-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .rv-page .icon-btn.sm {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+  .rv-finding-loc a {
+    display: inline-block;
+    min-height: 32px;
+    line-height: 32px;
+  }
+  .rv-symbols li .truncate {
+    grid-column: 1 / -1;
+    order: 4;
+  }
+  .rv-savebar {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+  .rv-savebar .cluster {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .rv-probe {
+    flex-wrap: wrap;
+  }
+}
+/* --- sharing, stuck runs, waste, thin findings (QA round 3) ------------- */
+.rv-confidence-k {
+  font-size: 0.7188rem;
+  color: var(--fg-muted);
+}
+.rv-finding {
+  scroll-margin-top: 72px;
+}
+.rv-finding:target {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-lines-head th {
+  /* "BASE", "HEAD", "FIXED" never break into "BA/SE". */
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--fg-muted);
+  font: 600 0.6562rem/1.6 var(--sans);
+  letter-spacing: 0.04em;
+  text-align: right;
+  text-transform: uppercase;
+}
+.rv-thin {
+  display: grid;
+  gap: 4px;
+}
+.rv-thin p {
+  margin: 0;
+}
+.rv-warn {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--amber);
+  border-radius: 0 5px 5px 0;
+  background: color-mix(in oklab, var(--amber) 8%, transparent);
+  font-size: 0.8438rem;
+}
+.rv-warn p {
+  margin: 0;
+}
+.rv-ask {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.rv-ask p {
+  margin: 0;
+}
+.rv-ask .pill,
+.rv-ask a.pill {
+  min-height: var(--touch);
+  text-decoration: none;
+}
+.rv-contact {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rv-reviewed {
+  display: block;
+  margin-top: 4px;
+  color: var(--fg-muted);
+}
+.rv-waste {
+  margin: 8px 0 0;
+  font-size: 0.8438rem;
+}
+.rv-waste-link {
+  white-space: nowrap;
+}
+.rv-filters-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 0.75rem;
+}
+.rv-apply-hint code {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.rv-spend-owner {
+  color: var(--fg-muted);
+}
+.rv-run-sub {
+  display: block;
+}
+.rv-run-cost,
+.rv-run-started {
+  white-space: nowrap;
+}
+table.rv-runs th {
+  white-space: nowrap;
+}
+/* A toast never sits on the unsaved-changes bar. */
+body:has(.rv-savebar) .toaster {
+  bottom: calc(var(--rv-savebar-h, 80px) + 24px);
+}
+@media (max-width: 760px) {
+  body:has(.rv-savebar) .toaster {
+    bottom: calc(var(--rv-savebar-h, 120px) + 96px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Spend rows: the repository name gets its own line instead of wrapping into three. */
+  .rv-spend-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 30% auto;
+    align-items: center;
+    column-gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .rv-spend-table td {
+    border-top: 0;
+    padding: 0;
+  }
+  .rv-spend-table td.rv-spend-name {
+    grid-column: 1 / -1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+  .rv-spend-table .rv-spend-bar {
+    width: auto;
+  }
+  /* 44px targets for everything a thumb taps on the review pages. */
+  .rv-page .crumbs a,
+  .rv-jump a,
+  .rv-finding-actions .pill,
+  .rv-finding-actions a.pill,
+  .rv-card a.text-link,
+  .rv-card-head a.text-link,
+  .rv-waste-link,
+  .rv-ws-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch);
+  }
+  .rv-run-cost,
+  .rv-run-started {
+    white-space: normal;
+  }
+}
+/* --- round 4: week findings, estimates, notes, member helpers ---------- */
+.rv-week-head {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rv-week-list {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rv-week-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.rv-week-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rv-week-title {
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rv-week-main .mono {
+  overflow-wrap: anywhere;
+}
+.rv-estimate {
+  display: grid;
+  gap: 4px;
+  max-width: 720px;
+}
+.rv-estimate p {
+  margin: 0;
+}
+.rv-action-note {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--fg-muted);
+}
+.rv-action-note:empty {
+  display: none;
+}
+.rv-ws-button .num {
+  margin-left: 0.3em;
+}
+[data-testid="instruction-severity"] {
+  min-width: 220px;
+}
+/* The envelope on the red "Ask … to retry" button takes the label's colour. */
+.rv-ask a.pill svg,
+.rv-ask .pill svg {
+  color: currentColor;
+  stroke: currentColor;
+}
+@media (max-width: 760px) {
+  .rv-spend-table td.rv-spend-name {
+    white-space: normal;
+    overflow: visible;
+  }
+  .rv-spend-owner {
+    display: block;
+    font-size: 0.6875rem;
+  }
+  .rv-spend-repo {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rv-waste-link {
+    display: flex;
+  }
+  /* The rest of the 44px targets: header pills, selects, text links. */
+  .rv-page .page-head .pill,
+  .rv-page .page-head a.pill,
+  .rv-page .pill,
+  .rv-page a.pill,
+  .rv-page select,
+  .rv-page .select,
+  .rv-page .rv-contact,
+  .rv-page a.text-link,
+  .rv-page button.text-link,
+  .rv-repo-facts a,
+  .rv-finding-loc a,
+  .rv-week-title {
+    min-height: var(--touch);
+  }
+  .rv-page a.text-link,
+  .rv-page button.text-link,
+  .rv-page .rv-contact,
+  .rv-repo-facts a,
+  .rv-finding-loc a,
+  .rv-week-title {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+/* --- round 5: one code-view model per width -------------------------- */
+/* Desktop scrolls sideways, and says so; phones wrap and never scroll. */
+.rv-scroll-hint {
+  /* Above the code (in the header row's band), never over a line of it. */
+  position: absolute;
+  right: 8px;
+  top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--code-muted);
+  font: 600 0.6562rem/1.5 var(--sans);
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  /* No fade over the code, but the "scroll →" chip stays: without it a
+     clipped line read as the end of the code (round 13). */
+  .rv-scroll-wrap::before,
+  .rv-scroll-wrap::after {
+    display: none;
+  }
+  /* Code scrolls sideways in its own box on a phone, no fade over it:
+     wrapped into a phone's width, identifiers broke mid-word on most lines
+     (three rounds of blind QA). Two-column tabs keep deep Go indentation
+     from pushing the code off-screen. */
+  table.rv-lines {
+    tab-size: 2;
+  }
+  /* A narrow gutter leaves the code most of the width: two 34px number
+     columns took a third of a phone's diff. Round 23: 11.5px code was a
+     strain to read; it matches desktop's 12.5px. */
+  table.rv-lines {
+    font-size: 0.7812rem;
+  }
+  .rv-lines th.rv-no,
+  .rv-lines td.rv-no {
+    width: 26px;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: 0.625rem;
+  }
+  /* Round 26 phone: scrolled sideways, the numbers left with the code and a
+     line could not be matched to its number. The gutters stay pinned, on
+     the code's own background (row tints are translucent). */
+  .rv-lines th.rv-no,
+  .rv-lines td.rv-no,
+  .rv-lines th.rv-mark,
+  .rv-lines td.rv-mark {
+    position: sticky;
+    z-index: 1;
+    box-sizing: border-box;
+    background-color: var(--code-bg);
+    /* Fully opaque: the numbers' 0.75 opacity let scrolled code show
+       through the pinned cells (round 29). Muted by colour instead. */
+    opacity: 1;
+  }
+  .rv-lines td.rv-no {
+    color: color-mix(in oklab, var(--code-muted) 75%, var(--code-bg));
+  }
+  /* The "base"/"head" labels do not fit a gutter sized to the numbers; a
+     phone keeps them for screen readers and in the tooltip (the change
+     column already marks removed and added lines). */
+  .rv-lines th.rv-no .rv-no-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  /* --rv-no is set per table from its widest line number (CodeViews). */
+  .rv-lines th.rv-no,
+  .rv-lines td.rv-no {
+    width: var(--rv-no, 30px);
+    min-width: var(--rv-no, 30px);
+    max-width: var(--rv-no, 30px);
+    overflow: hidden;
+  }
+  .rv-lines tr > .rv-no:first-child {
+    left: 0;
+  }
+  .rv-lines tr > .rv-no:nth-child(2) {
+    left: var(--rv-no, 30px);
+  }
+  .rv-lines tr > .rv-mark {
+    left: calc(2 * var(--rv-no, 30px));
+  }
+  .rv-l.add > .rv-no,
+  .rv-l.add > .rv-mark {
+    background-image: linear-gradient(var(--rv-add), var(--rv-add));
+  }
+  /* The flagged tint and its amber edge, which the opaque cells covered. */
+  .rv-l.flagged:not(.add) > .rv-no,
+  .rv-l.flagged:not(.add) > .rv-mark {
+    background-image: linear-gradient(var(--rv-flag), var(--rv-flag));
+  }
+  .rv-l.flagged > .rv-no:first-child {
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  .rv-l.del > .rv-no,
+  .rv-l.del > .rv-mark {
+    background-image: linear-gradient(var(--rv-del), var(--rv-del));
+  }
+  .rv-lines th.rv-mark,
+  .rv-lines td.rv-mark {
+    width: 12px;
+  }
+  .rv-finding-toggle {
+    min-height: var(--touch);
+  }
+}
+.rv-week-item .rv-sev {
+  min-width: 78px;
+}
+.rv-figure-link {
+  text-align: left;
+  align-items: start;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-savebar {
+    animation: none;
+  }
+  .rv-finding-toggle .chev {
+    transition: none;
+  }
+}
+/* --- round 8: touch targets by pointer, spend range, add-flow trigger --- */
+/* A phone in landscape is wider than the phone breakpoint but still a thumb:
+   size tap targets by the pointer, not only by the width. */
+@media (pointer: coarse) {
+  .rv-page .crumbs a,
+  .rv-jump a,
+  .rv-finding-actions .pill,
+  .rv-finding-actions a.pill,
+  .rv-page .pill,
+  .rv-page a.pill,
+  .rv-page select,
+  .rv-page .select,
+  .rv-page .rv-contact,
+  .rv-page a.text-link,
+  .rv-page button.text-link,
+  .rv-waste-link,
+  .rv-ws-button,
+  .rv-repo-facts a,
+  .rv-finding-loc a,
+  .rv-week-title,
+  .rv-filter,
+  .rv-finding-toggle,
+  .rv-radio,
+  .rv-page .switch {
+    min-height: var(--touch);
+  }
+  .rv-page a.text-link,
+  .rv-page button.text-link,
+  .rv-page .rv-contact,
+  .rv-repo-facts a,
+  .rv-finding-loc a,
+  .rv-week-title,
+  .rv-page .crumbs a,
+  .rv-jump a,
+  .rv-waste-link,
+  .rv-ws-button {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+.rv-week {
+  /* The toggle keeps its own place (see WeekFindings); no competing anchor. */
+  overflow-anchor: none;
+}
+.rv-spend-head {
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rv-spend-range {
+  gap: 8px;
+  align-items: end;
+}
+.rv-date {
+  display: grid;
+  gap: 2px;
+}
+.rv-date input {
+  min-width: 9.5em;
+}
+.rv-spend-table tfoot th,
+.rv-spend-table tfoot td {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  font-weight: 600;
+  text-align: left;
+}
+.rv-spend-table tfoot td.rv-spend-usd {
+  text-align: right;
+}
+.rv-spend-lines {
+  overflow-x: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+}
+.rv-lines-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.rv-lines-table th,
+.rv-lines-table td {
+  padding: 6px 10px;
+  border-top: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: top;
+}
+.rv-lines-table thead th {
+  position: sticky;
+  top: 0;
+  border-top: 0;
+  background: var(--surface);
+  font: 600 0.6875rem/1.4 var(--sans);
+  color: var(--fg-muted);
+}
+.rv-lines-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  /* Round 25 laptop: "$0.02" broke to "$0.0" / "2" in a 46px cell. */
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+/* Round 29 laptop: dates split over two lines and "@example-person" broke
+   at its hyphen. Date, pull request and who started it stay whole; the
+   attempt and status text wrap. Below 600px each line is a card. */
+@media (min-width: 601px) {
+  .rv-lines-table td[data-label="Billed"],
+  .rv-lines-table td[data-label="Pull request"] {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+  /* Round 30: with three columns held whole, "Completed" broke as
+     "Complet / ed". Text breaks between words only, and a handle stays
+     whole (.rv-nowrap). */
+  .rv-lines-table td[data-label="Started by"],
+  .rv-lines-table td[data-label="Attempt"],
+  .rv-lines-table td[data-label="Status"] {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+}
+.rv-lines-table tr[data-wasted="yes"] td {
+  color: var(--accent-deep);
+}
+.rv-add-trigger {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rv-add-trigger legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.rv-radio {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+}
+.rv-radio input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.rv-field-warning,
+.rv-readonly-note {
+  display: block;
+  margin-top: 4px;
+}
+.rv-readonly-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--well);
+}
+/* --- round 9 -------------------------------------------------------- */
+.rv-filtered-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--well);
+}
+.rv-manual-cost {
+  margin: 0;
+}
+/* --- round 10: audit + testers ------------------------------------------ */
+/* Path instructions: path, severity, then up / down / remove on one line. */
+.rv-instruction-row .rv-row-edit {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 270px) auto auto auto;
+}
+@media (max-width: 760px) {
+  .rv-instruction-row .rv-row-edit {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .rv-instruction-row .rv-row-edit .select {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  /* The Total row: label, reviews, amount, in the columns of the rows above. */
+  .rv-spend-table tfoot tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 8px;
+  }
+  .rv-spend-table tfoot td:empty {
+    display: none;
+  }
+}
+/* Zoomed in, a repository name still gets a readable column. */
+.rv-spend-table td.rv-spend-name {
+  min-width: 12ch;
+}
+/* Budget and time limit line up whatever their hints say. */
+.rv-grid-3 {
+  align-items: start;
+}
+/* A long pasted link wraps; the title, button and error stay in view. */
+.dialog .rv-ref {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  min-width: 0;
+}
+.dialog .rv-ref .field {
+  /* Room for the button beside it on a phone; a long URL scrolls inside the input. */
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.dialog .rv-ref input {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.dialog .inline-error,
+.dialog .rv-reviewed,
+.dialog .rv-warn,
+.dialog .rv-manual-cost {
+  overflow-wrap: anywhere;
+}
+/* The runs table scrolls sideways at tablet width: shade the edge that has more. */
+.rv-table-wrap {
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 30%, transparent) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.18), transparent) left / 10px 100%
+      no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.18), transparent) right / 10px 100%
+      no-repeat scroll;
+}
+.rv-findings-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+/* Filters sit on one row at their content width, not stacked full-width. */
+.rv-findings-controls .select {
+  width: auto;
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 340px;
+}
+/* Focus never lands under a sticky bar (WCAG 2.4.11): the topbar and the
+   run page's jump bar at the top, the unsaved-changes bar at the bottom. */
+:root:has(.rv-page) {
+  scroll-padding-top: 72px;
+}
+:root:has(.rv-jump) {
+  scroll-padding-top: 128px;
+}
+:root:has(.rv-savebar) {
+  scroll-padding-bottom: calc(var(--rv-savebar-h, 80px) + 32px);
+}
+.rv-finding:focus-visible,
+.rv-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+/* The page heading takes focus on every route change (for screen readers):
+   it is not a control, so no focus rectangle on load (CTO r11 L15). */
+#main h1[tabindex="-1"]:focus,
+#main h1[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+/* Arrowing through repositories must not make the dialog jump. */
+.dialog .rv-pulls,
+.dialog [data-testid="manual-review-no-pulls"] {
+  min-height: 160px;
+}
+
+/* A queued or overrunning row says so in the list, not only on its page. */
+.rv-row-stuck {
+  display: block;
+  margin-top: 4px;
+  color: var(--fg-muted);
+  border-left: 2px solid var(--amber);
+  padding-left: 6px;
+  max-width: 22ch;
+}
+
+/* Focus lands on the Add form's heading while its list loads: no ring on a heading. */
+.rv-add h3:focus {
+  outline: none;
+}
+
+/* What to change, for a finding with no suggested code. */
+.rv-guidance {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+/* Findings grouped by file: a header per file with its count, foldable. */
+.rv-file-group > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+}
+.rv-file-group > summary::-webkit-details-marker {
+  display: none;
+}
+.rv-file-group > summary::before {
+  content: "▾";
+  color: var(--fg-muted);
+}
+.rv-file-group:not([open]) > summary::before {
+  content: "▸";
+}
+.rv-file-group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.rv-file-path {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* What changed since an earlier review of the pull request. */
+.rv-changes-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+.rv-change-count strong {
+  font-variant-numeric: tabular-nums;
+}
+.rv-change-list ul {
+  margin: 6px 0 8px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.rv-change-list summary {
+  cursor: pointer;
+}
+
+/* A sortable column head: the header text is the control. */
+.rv-sort-head {
+  all: unset;
+  cursor: pointer;
+  font: inherit;
+}
+.rv-sort-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* This period vs the one before, per repository. */
+.rv-compare {
+  margin-top: 8px;
+  width: 100%;
+}
+.rv-compare-name {
+  overflow-wrap: anywhere;
+}
+/* Round 27 laptop: "the 7 days before (Sep 19, 02:00 – Sep 26, 02:00 UTC)"
+   stayed on one line, made the table 777px in a 661px box and pushed the
+   current period off screen. Headings wrap between words; amounts do not. */
+table.table.rv-compare thead th {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+table.table.rv-compare td.num {
+  white-space: nowrap;
+}
+.rv-period-range {
+  display: block;
+  font-weight: 400;
+}
+@media (max-width: 600px) {
+  .rv-period-range {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* Scrolled sideways, the amounts keep their repository. */
+  table.table.rv-compare tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface, var(--bg));
+    max-width: 8.5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Every row is the same owner's: the repository is the part that differs. */
+  .rv-compare-owner {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Every run and attempt, on a phone: one card per attempt, Cost always in view. */
+@media (max-width: 600px) {
+  .rv-lines-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .rv-lines-table,
+  .rv-lines-table tbody,
+  .rv-lines-table tr,
+  .rv-lines-table td {
+    display: block;
+    width: 100%;
+  }
+  .rv-lines-table tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .rv-lines-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    border: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .rv-lines-table td::before {
+    content: attr(data-label);
+    color: var(--fg-muted);
+    text-align: left;
+    flex: none;
+  }
+}
+.rv-warn-inline {
+  color: var(--amber-ink, var(--fg));
+  font-weight: 600;
+}
+
+/* Keyboard hints only where there is a keyboard. */
+@media (hover: none) and (pointer: coarse) {
+  .rv-key-hint {
+    display: none;
+  }
+}
+
+/* Settings saved elsewhere since this page loaded: one fieldset per field. */
+.rv-conflict {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+.rv-conflict legend {
+  padding: 0 4px;
+}
+.rv-conflict label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+/* Pushing back on a finding: verdict buttons, counts, a manager's dismissal. */
+.rv-feedback {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 8px;
+}
+.rv-feedback-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.rv-feedback-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rv-feedback-choices .pill[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.rv-feedback-entries ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.rv-not-postable {
+  flex-basis: 100%;
+}
+
+/* Findings list grouped by repository: a quiet heading above each group. */
+.rv-week-item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.rv-week-group {
+  grid-column: 1 / -1;
+  margin: 10px 0 2px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+/* Settings side by side across the workspace's repositories. */
+.rv-compare-settings {
+  margin-top: 14px;
+}
+.rv-compare-settings > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+/* Cells wrap: unwrapped, the table scrolled inside its box at 1024. */
+table.table.rv-compare-table td,
+table.table.rv-compare-table th {
+  white-space: normal;
+  vertical-align: top;
+  padding: 8px 10px;
+}
+/* Headings break between words only: "Reviews" split as "Revie / ws" at
+   1024 (round 13). A heading's longest word sets its column's minimum. */
+table.table.rv-compare-table thead th {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
+}
+table.table.rv-compare-table tbody th {
+  overflow-wrap: anywhere;
+}
+/* Round 30 laptop: a 160px minimum on the two short value columns left
+   the repository 149px, so every name wrapped. Values take their longest
+   word; the repository keeps room for a name. */
+/* Above the stacking breakpoint only: below 601px each row is a card and
+   its cells take the full width. A value takes its longest word down to a
+   4.5rem floor; a longer unbroken token breaks there rather than making
+   the table scroll. */
+@media (min-width: 601px) {
+  .rv-compare-table td:last-child,
+  .rv-compare-table td:nth-last-child(2) {
+    white-space: normal;
+    width: 1%;
+    min-width: 4.5rem;
+    overflow-wrap: anywhere;
+  }
+  table.table.rv-compare-table tbody th {
+    min-width: 12rem;
+  }
+}
+
+/* Scrollers shrink to the column instead of widening the page (QA r11 H1). */
+.rv-jump,
+.rv-settings-nav,
+.rv-table-wrap,
+.rv-compare-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+.rv-run-grid > *,
+.rv-settings > *,
+.rv-page > .stack > * {
+  min-width: 0;
+}
+@media (max-width: 340px) {
+  .page-actions .pill {
+    white-space: normal;
+    height: auto;
+    min-height: var(--control);
+    text-align: left;
+  }
+}
+.rv-settings-group,
+.rv-settings-group header {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rv-settings-group h2 {
+  flex-wrap: wrap;
+}
+.rv-finding-head,
+.rv-range {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rv-finding-toggle,
+.rv-finding-badges,
+.rv-range-row,
+.rv-finding-actions {
+  min-width: 0;
+}
+.rv-finding-actions {
+  flex-wrap: wrap;
+}
+.rv-range-row {
+  flex-wrap: wrap;
+}
+.rv-row-edit .select {
+  min-width: 0;
+  width: 100%;
+}
+.rv-roles > summary {
+  cursor: pointer;
+  min-height: 40px;
+}
+.rv-roles-table th[scope="row"] {
+  font-weight: 600;
+}
+.rv-roles-notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+.rv-recheck {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.rv-activity > summary {
+  cursor: pointer;
+  min-height: 40px;
+}
+.rv-activity-list {
+  margin: 8px 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+/* A tap-reachable explanation ("?" next to the thing it explains). */
+.rv-info {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rv-info-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rv-info-text {
+  flex-basis: 100%;
+  color: var(--fg-muted);
+}
+.rv-symbol-kind {
+  grid-area: kind;
+}
+.rv-symbol-name {
+  grid-area: name;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.rv-symbol-refs {
+  grid-area: refs;
+  white-space: nowrap;
+}
+.rv-symbol-path {
+  grid-area: path;
+  min-width: 0;
+}
+/* A linked finding lands below the sticky jump bar, even after rotation. */
+.rv-finding {
+  scroll-margin-top: 140px;
+}
+/* A location that is a link looks like one. */
+.rv-finding-loc a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Text people typed (reasons, notes): kept as written. Lines stay lines, and
+   right-to-left runs are isolated so they can't reorder the text around them. */
+.rv-user-text {
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
+/* Wide tables scroll in their own box and never widen the page (lead D4,
+   OSS D6): the section's inline size ignores the table's content. */
+.rv-compare-settings,
+[data-testid="week-over-week"] {
+  contain: inline-size;
+  width: 100%;
+  max-width: 100%;
+}
+.rv-compare-settings .rv-compare-wrap,
+[data-testid="week-over-week"] .rv-compare-wrap {
+  overflow-x: auto;
+}
+
+/* The glossary (round 13 copy D28): one term per concept, defined once. */
+.rv-glossary {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  max-width: 72ch;
+}
+.rv-glossary dt {
+  font-weight: 600;
+  color: var(--fg);
+}
+.rv-glossary dd {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .rv-glossary {
+    grid-template-columns: 1fr;
+  }
+  .rv-glossary dd {
+    margin-bottom: 6px;
+  }
+}
+
+/* The weekly table fits a 1366px screen at 125% (round 13 flow D11, copy
+   D22): the window dates wrap under their heading instead of widening the
+   Change column out of view. */
+.rv-wow-table {
+  width: 100%;
+}
+.rv-wow-table thead th .tiny {
+  display: block;
+  white-space: normal;
+  font-weight: 400;
+  max-width: 22ch;
+}
+.rv-wow-table th[scope="row"] {
+  white-space: normal;
+  min-width: 12ch;
+}
+.rv-wow-table td {
+  white-space: normal;
+}
+/* "(incomplete)" is a word in the heading, not a warning box. */
+.rv-wow-table thead .rv-warn {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.section[id],
+[id^="rv-"][id$="-title"] {
+  scroll-margin-top: 56px;
+}
+
+.rv-wow-range {
+  margin: 0 0 6px;
+}
+
+.rv-repo-name {
+  min-width: 0;
+}
+.rv-repo-name-parts {
+  display: grid;
+  min-width: 0;
+}
+.rv-repo-owner {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-repo-short {
+  overflow-wrap: anywhere;
+}
+
+.rv-group-more {
+  justify-self: start;
+  margin-top: 4px;
+}
+/* The comparison is four short columns: full width left wide gaps. */
+
+/* A touch-sized link in a fact row keeps its text on the label's line. */
+.rv-repo-facts a {
+  display: inline-flex;
+  align-items: flex-start;
+}
+.rv-repo-facts {
+  align-items: start;
+}
+
+.rv-walkthrough {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rv-nowrap {
+  white-space: nowrap;
+}
+.rv-path-same {
+  color: var(--fg-muted);
+}
+.rv-walkthrough li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* Numbers line up across tiles: each tile's content starts at the top. */
+.rv-figure {
+  align-content: start;
+}
+@media (max-width: 760px) {
+  .rv-finding-head {
+    padding: 10px 12px;
+    gap: 4px;
+  }
+  /* The run's status gets its own row; a third of a phone was too narrow. */
+  .rv-runs td[data-label="Status"] {
+    grid-column: 1 / -1;
+  }
+  .rv-wow-table {
+    font-size: 0.8125rem;
+  }
+  .rv-wow-table th,
+  .rv-wow-table td {
+    padding: 6px 8px;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+}
+
+.rv-wow-no-change .rv-wow-change {
+  display: none;
+}
+/* A switch with a hint sits beside its label's first line, not mid-paragraph. */
+.rv-page .switch {
+  align-items: flex-start;
+}
+.rv-page .switch .track {
+  flex: none;
+  margin-top: 2px;
+}
+/* Cards in a row share its height: a row of different heights left
+   staggered holes in the grid. */
+.rv-repos {
+  align-items: stretch;
+}
+/* The waste link stays on the review count's line on a phone. */
+.rv-page a.rv-waste-link {
+  display: inline-flex;
+}
+
+@media (max-width: 760px) {
+  /* In a severity group the header already names the severity, and the
+     meter is one tap away: a folded card is a title and a path. */
+  .rv-group[id^="rv-sev-"] .rv-finding .rv-finding-badges > .rv-sev,
+  .rv-group[id^="rv-sev-"] .rv-finding:not(.open) .rv-finding-meter {
+    display: none;
+  }
+}
+
+/* --- round 3 blind QA ---------------------------------------------------- */
+.rv-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.rv-finding .rv-finding-loc a {
+  max-width: 100%;
+  min-width: 0;
+}
+/* The meter keeps its "?" at a distance, and follows the chips instead of
+   dropping right-aligned onto a line of its own. */
+.rv-finding-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+}
+.rv-kpi-of {
+  display: block;
+}
+.rv-public-list {
+  display: grid;
+  gap: 0;
+}
+/* Round 21 phone: an expanded list read as one stream, each title against
+   the next item's badge. Items are separated by a rule and padding. */
+.rv-public-list li {
+  padding: 7px 0;
+}
+.rv-public-list li + li {
+  border-top: 1px solid var(--line-soft);
+}
+/* Badge and file on one line, the title under them at the column's full
+   width: with the badge in a column of its own the sidebar left titles
+   about 200px and they ran to four lines (round 13). */
+.rv-public-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+  row-gap: 2px;
+  align-items: baseline;
+  min-width: 0;
+}
+.rv-public-list li > .rv-sev {
+  grid-row: 1;
+  grid-column: 1;
+}
+.rv-public-path {
+  grid-row: 1;
+  grid-column: 2;
+  min-width: 0;
+  display: flex;
+  white-space: nowrap;
+}
+.rv-public-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-public-tail {
+  flex: none;
+}
+.rv-public-title {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.rv-public-list li[hidden] {
+  display: none;
+}
+.rv-narrow {
+  display: none;
+}
+/* A pull request title is a sentence, not a page name: at display size a
+   long one took three lines and pushed the run's facts down. */
+.rv-run-page .page-head .display {
+  font-size: clamp(1.5rem, 2.6vw, 2.25rem);
+  overflow-wrap: break-word;
+}
+.rv-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The meter leads the chips, so every card has it in the same place. */
+.rv-finding-meter {
+  order: -1;
+}
+/* Long titles in the narrow column: two lines, the rest in the finding. */
+.rv-public-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* A long expanded path list fills the width in columns, not one tall line. */
+.rv-path-list.rv-path-cols {
+  display: block;
+  columns: 26ch auto;
+  column-gap: 24px;
+}
+.rv-path-list.rv-path-cols li {
+  break-inside: avoid;
+}
+.rv-unreviewed > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.rv-unreviewed[open] > summary {
+  margin-bottom: 4px;
+}
+@media (max-width: 760px) {
+  .rv-page .page-head .display {
+    font-size: 1.5rem;
+    overflow-wrap: break-word;
+  }
+  /* Every chip in view: scrolled sideways, the last ones were off-screen. */
+  .rv-jump {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .rv-page .rv-jump a {
+    padding: 0 8px;
+  }
+  .rv-wide {
+    display: none;
+  }
+  .rv-narrow {
+    display: inline;
+  }
+  .rv-findings-controls .select {
+    flex-basis: 120px;
+  }
+}
+/* Wide reference tables become one card per row on a phone: label, value. */
+@media (max-width: 600px) {
+  .rv-stack-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .rv-stack-table,
+  .rv-stack-table tbody,
+  .rv-stack-table tr,
+  .rv-stack-table th,
+  .rv-stack-table td {
+    display: block;
+    width: 100%;
+  }
+  .rv-stack-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  table.table.rv-stack-table th,
+  table.table.rv-stack-table td {
+    padding: 2px 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+  }
+  .rv-stack-table td {
+    display: grid;
+    grid-template-columns: minmax(7rem, 38%) 1fr;
+    gap: 10px;
+  }
+  .rv-stack-table td::before {
+    content: attr(data-label);
+    color: var(--fg-muted);
+    font-weight: 600;
+  }
+}
+.rv-settings-jump {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .rv-settings-nav {
+    display: none;
+  }
+  .rv-settings-jump {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    background: var(--canvas);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .rv-settings-jump .select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :root:has(.rv-settings-jump) {
+    scroll-padding-top: 80px;
+  }
+}
+/* Open, the confidence help takes its own line under the meter instead of
+   squeezing the bar and breaking "confidence" mid-word. */
+.rv-confidence-k {
+  white-space: nowrap;
+}
+.rv-finding-meter {
+  flex-wrap: wrap;
+}
+.rv-finding-meter .rv-info {
+  display: contents;
+}
+.rv-finding-meter:has(.rv-info-text) {
+  flex-basis: 100%;
+}
+@media (max-width: 760px) {
+  /* A run card is the pull request, its status (with the trigger), then
+     findings, cost and time on one line: it was five labelled rows. */
+  .rv-runs .rv-col-trigger {
+    display: none;
+  }
+  .rv-trigger-inline {
+    display: inline;
+    margin-left: 6px;
+  }
+  .rv-runs td[data-label="Status"]::before {
+    display: none;
+  }
+  /* The run page's chips stay one pinned row; a phone swipes along it. */
+  .rv-run-page .rv-jump {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}
+@media (max-width: 760px) {
+  /* The summary is just below the header on a phone: its chip made room
+     for the ones that reach further down. */
+  .rv-run-page .rv-jump-summary {
+    display: none;
+  }
+  /* A folded finding on a phone names its file and line; the directory
+     (often one long generated path for every finding) shows once open. */
+  .rv-finding:not(.open) .rv-finding-loc .rv-path-dir {
+    display: none;
+  }
+  /* Round 17 phone: four full-width filters, the checkbox and two
+     downloads came to ~375px before the first finding. Range and severity
+     share a row (short labels); status and repository keep their own; the
+     two downloads share one. */
+  .rv-findings-controls .select {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .rv-findings-controls [data-testid="findings-range"],
+  .rv-findings-controls [data-testid="findings-severity"] {
+    flex: 1 1 40%;
+  }
+  .rv-findings-controls > .tiny.muted {
+    display: none;
+  }
+
+  .rv-spend-table tr {
+    align-items: start;
+  }
+  /* A bar a few pixels wide reads as a broken chart: the amount says it. */
+  .rv-spend-table .rv-spend-bar {
+    display: none;
+  }
+}
+/* A card's grid column never grows to its widest control (a select's
+   longest option widened the page at high zoom). */
+section.rv-spend {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Cards in a row share its height, and each card's actions sit on its
+   bottom edge: buttons at different heights read as a ragged grid. */
+.rv-repo {
+  display: flex;
+  flex-direction: column;
+}
+.rv-repo > * {
+  min-width: 0;
+}
+.rv-repo-foot {
+  margin-top: auto;
+}
+/* Tables that would otherwise scroll inside their box at tablet width
+   wrap their cells instead. */
+table.table.rv-wow-table th {
+  white-space: normal;
+}
+.rv-compare-settings > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+@media (max-width: 900px) {
+  .rv-wow-table .rv-wide {
+    display: none;
+  }
+  .rv-wow-table .rv-narrow {
+    display: inline;
+  }
+}
+.rv-finding-fold {
+  justify-self: start;
+}
+@media (max-width: 760px) {
+  /* One row per filter group, swiped sideways: wrapped, the groups put
+     about 600px of chips between the heading and the first finding. */
+  .rv-filters .rv-filter-row[role="group"] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+  .rv-filters .rv-filter-row[role="group"] > * {
+    flex: none;
+  }
+  .rv-filters .rv-filter-label {
+    flex-basis: auto;
+    width: auto;
+    min-width: 5.5rem;
+  }
+}
+.rv-settings-jump > span {
+  flex: none;
+  white-space: nowrap;
+}
+/* A wrapped path keeps its lines together (a touch target's height spread
+   them 30px apart). */
+.rv-finding-loc .rv-path-row {
+  line-height: 1.4;
+}
+.rv-finding .rv-finding-loc a {
+  align-items: flex-start;
+}
+/* A file name stays on one line (Firefox broke "Tab-Content-B81p.js" at
+   its hyphens) and elides only when it is wider than the whole column. */
+.rv-path-base {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.rv-path-shared {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+/* Beside the findings, the side column's cards need no chips of their own. */
+@media (min-width: 1101px) {
+  .rv-jump .rv-jump-stacked {
+    display: none;
+  }
+}
+@media (min-width: 1101px) {
+  .rv-run-aside {
+    position: sticky;
+    align-self: start;
+  }
+}
+.rv-jump-strip {
+  display: contents;
+}
+@media (max-width: 400px) {
+  /* The overview's five chips stay one pinned row on a small Android. */
+  .rv-page .rv-jump a {
+    padding: 0 6px;
+    font-size: 0.75rem;
+  }
+  .rv-page .rv-jump {
+    gap: 4px;
+  }
+}
+@media (max-width: 760px) {
+  /* On a phone the overview's findings and the code index name the file;
+     its directory (often one long generated path for all of them) is in
+     the title and on the finding itself. */
+  .rv-week-list .rv-path-dir,
+  .rv-symbols .rv-path-dir {
+    display: none;
+  } /* The severity badge sits above the title rather than in a column of
+     its own, which left the title and its metadata 192px at 360. */
+  .rv-week-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .rv-week-item > .rv-sev {
+    justify-self: start;
+  }
+}
+/* A pull request title takes three lines at most in the runs table (the full
+   title is on the run page): at laptop width they ran to six. */
+.rv-runs .rv-run-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.rv-kv-note {
+  display: block;
+}
+/* The code index names each symbol's file and line; its directory (one
+   long generated path for many rows) is in the row's title. */
+.rv-symbols .rv-path-dir {
+  display: none;
+}
+.rv-seg {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  /* Wherever the run's chips can outgrow the bar, they swipe in a strip
+     and "Run" sits beside it: always one tap away, covering nothing, never
+     cut off at the edge. */
+  .rv-run-page .rv-jump {
+    flex-wrap: nowrap;
+    overflow-x: visible;
+  }
+  .rv-run-page .rv-jump-strip {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .rv-run-page .rv-jump-strip > a,
+  .rv-run-page .rv-jump .rv-jump-run {
+    flex: none;
+  }
+}
+/* Run facts keep label beside value at every width: stacked, a short list
+   of facts ran a phone's height. */
+.rv-run-page .kv {
+  grid-template-columns: minmax(6.5rem, max-content) minmax(0, 1fr);
+  gap: 6px 14px;
+}
+.rv-run-page .kv dd {
+  margin-bottom: 0;
+}
+@media (max-width: 760px) {
+  /* Findings take the card's full width: in a third of it, "5 posted · 1
+     in the PR summary · 3 not on GitHub" stacked a word a line. */
+  .rv-runs td[data-label="Findings"] {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 1100px) {
+  /* The summary sits right under the header: its chip made room for the
+     ones that reach further down, so the strip fits at laptop width. */
+  .rv-run-page .rv-jump-summary {
+    display: none;
+  }
+  /* The trigger rides the status line instead of adding one to every row. */
+  .rv-trigger-inline {
+    display: inline;
+    margin: 0 0 0 6px;
+  }
+}
+@media (max-width: 760px) {
+  /* Round 14 phone: a run card was ~228px, so ten of them took three and a
+     half screens. Findings, cost and time read without their labels, cost
+     and requested share a line, and the title stops at two lines. */
+  .rv-runs tr {
+    gap: 4px 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+  }
+  /* Round 22 phone: one line cut titles before the part that tells two
+     runs apart; two lines, now that the cards are ~117px. */
+  .rv-runs .rv-run-title {
+    -webkit-line-clamp: 2;
+  }
+  .rv-runs td[data-label="Findings"]::before,
+  .rv-runs td[data-label="Cost · time"]::before,
+  .rv-runs td[data-label="Requested"]::before {
+    display: none;
+  }
+  /* Round 18 phone: status and findings each took a line of their own;
+     they share one, status first. */
+  .rv-runs td[data-label="Status"] {
+    grid-column: 1 / 3;
+  }
+  .rv-runs td[data-label="Findings"] {
+    grid-column: 3;
+    justify-self: end;
+    text-align: right;
+  }
+  .rv-runs tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, auto);
+  }
+  .rv-runs td[data-label="Findings"] .rv-run-findings {
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  /* More than one count ("5 posted · 1 in the PR summary · …") takes the
+     card's width on a line of its own, as before. */
+  .rv-runs td[data-label="Findings"]:has(.rv-count-part + .rv-count-part) {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    text-align: left;
+  }
+  .rv-runs td[data-label="Findings"]:has(.rv-count-part + .rv-count-part) .rv-run-findings {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .rv-runs td[data-label="Status"]::before {
+    display: none;
+  }
+  .rv-runs td[data-label="Cost · time"] {
+    grid-column: 1 / 3;
+  }
+  .rv-runs td[data-label="Requested"] {
+    grid-column: 3;
+    justify-self: end;
+    text-align: right;
+  }
+}
+/* Round 14 desktop: a directory's files listed under it once. */
+.rv-path-group .rv-path-dir {
+  display: block;
+}
+.rv-path-files {
+  margin: 1px 0 4px;
+  padding-left: 14px;
+  list-style: none;
+  display: grid;
+  gap: 1px;
+}
+.rv-path-files li {
+  overflow-wrap: anywhere;
+}
+/* Round 26 desktop: in a grouped list a file name has the line to itself;
+   one 7px wider than its column was cut with no visible ellipsis. It wraps
+   instead, and only when it does not fit. */
+.rv-path-files li.rv-path-base {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+/* Round 14 desktop: at laptop width the permissions table squeezed its
+   Member column to a word a line and split "reposito / ry". Fixed columns,
+   broken only between words. */
+@media (min-width: 601px) {
+  table.table.rv-roles-table {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .rv-roles-table thead th:nth-child(1) {
+    width: 34%;
+  }
+  .rv-roles-table thead th:nth-child(2) {
+    width: 28%;
+  }
+  table.table.rv-roles-table th,
+  table.table.rv-roles-table td {
+    overflow-wrap: break-word;
+    word-break: normal;
+    white-space: normal;
+  }
+}
+/* Round 14 desktop: a laptop run row was ~129px, its title four lines
+   beside one-line cost and time. The pull request takes the spare width
+   and its title stops at two lines (the whole title is on hover and on the
+   run page). */
+@media (min-width: 761px) {
+  .rv-runs td.rv-run-pr {
+    width: 30%;
+  }
+  /* The findings line is the longest fact after the title: in 107px it
+     stacked "5 posted · 1 in the PR summary · 3 not on GitHub" five deep.
+     Cost and time stack instead, two short lines. */
+  .rv-runs td[data-label="Findings"] {
+    min-width: 10rem;
+  }
+  .rv-runs td.rv-run-cost {
+    white-space: normal;
+  }
+  .rv-run-time {
+    display: block;
+  }
+  .rv-run-sep {
+    display: none;
+  }
+  .rv-runs .rv-run-title {
+    -webkit-line-clamp: 2;
+  }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* 10rem left the laptop table 7px wider than its frame. */
+  .rv-runs td[data-label="Findings"] {
+    min-width: 8.5rem;
+  }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* Between tablet and laptop the runs table was ~90px wider than its frame
+     and scrolled sideways: the pull request, findings and time give way. */
+  .rv-run-pr {
+    min-width: 150px;
+  }
+  .rv-runs td[data-label="Findings"] {
+    min-width: 0;
+  }
+  table.table.rv-runs th {
+    white-space: normal;
+  }
+  table.table.rv-runs th,
+  table.table.rv-runs td {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  table.table.rv-runs td.rv-run-cost {
+    min-width: 5rem;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+}
+/* One directory of ninety files filled one column and left the other
+   empty: a group flows across columns, a file name never splits. */
+.rv-path-list.rv-path-cols li.rv-path-group {
+  break-inside: auto;
+}
+.rv-path-files li {
+  break-inside: avoid;
+}
+/* Round 15 phone: "--unidiff-" / "zero" split at its hyphen. Each argument
+   of the command stays whole and the line breaks between them; a file name
+   wider than the line still wraps inside itself. */
+.rv-cmd-token {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* Round 15 tablet: headers broke mid-word ("Requeste / d"), and titles
+     clamped to two lines in a narrow column read the same. */
+  table.table.rv-runs th {
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: manual;
+  }
+  .rv-runs td.rv-run-pr {
+    width: 52%;
+  }
+  .rv-runs .rv-run-title {
+    -webkit-line-clamp: 3;
+  }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* Round 16 tablet: "21 hours / ago" and a four-line stuck note beside the
+     title. The time stays on one line; the note stops at two (it is whole
+     on hover and on the run page). */
+  table.table.rv-runs td.rv-run-started {
+    white-space: nowrap;
+  }
+  .rv-runs .rv-row-stuck {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}
+/* Round 16 desktop: "5 posted · 1 in the / PR summary · 3 not / on GitHub"
+   read as a paragraph. Each count stays whole and the line breaks between
+   them. */
+.rv-count-part {
+  white-space: nowrap;
+}
+@media (min-width: 761px) {
+  /* The stuck note ran four lines in a 22ch box beside a two-line title:
+     the cell's width, two lines, the whole note on hover. */
+  .rv-runs .rv-row-stuck {
+    max-width: none;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}
+@media (min-width: 1400px) {
+  /* Round 16 desktop: on a big monitor the run's side column stayed 340px,
+     so its finding titles and facts wrapped as on a phone. Round 19: at
+     1440 the extra 80px came out of the code (528px for 596px of code), so
+     the column grows with the screen instead, to 420px at 1920. */
+  .rv-run-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 22vw, 420px);
+  }
+}
+/* Round 17 desktop: a long generated path filled the snippet header and its
+   end was cut, leaving "…/chunks/web-…". The directory gives way (cut at
+   its end) and the file name stays whole; the full path is on hover. */
+.rv-code-file {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* Round 20 phone: the directory could not shrink under 2ch and the file
+   name would not shrink at all, so on a phone the file box overflowed into
+   "lines 39-42". The directory goes first (to nothing), then the file name
+   is cut at its end; the box itself clips. */
+.rv-code-dir {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.7;
+}
+.rv-code-base {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 1101px) {
+  /* Round 17 desktop: the run's side column ended a screen in and left an
+     empty band beside the rest of the findings. It stays in view under
+     the jump bar and scrolls inside itself when taller than the screen. */
+  .rv-run-aside {
+    top: 72px;
+    max-height: calc(100vh - 88px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+/* Round 18 tablet: the overview's critical/high list printed a generated
+   build path whole and split the file name ("web- / CIAYtgE3.js"). The
+   path takes a line of its own: the directory cut at its end, the file and
+   line kept whole; the full path is on hover. */
+.rv-week-main > .tiny.muted {
+  min-width: 0;
+}
+.rv-week-path {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+}
+.rv-week-path .rv-path-dir {
+  flex: 0 1 auto;
+  min-width: 2ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-week-file {
+  flex: 0 0 auto;
+}
+.rv-week-path .rv-path-dir:empty {
+  display: none;
+}
+/* Round 28 desktop: chips, a paused note or the @ditto command moved a
+   card's facts 28px below its neighbour's. Each card is three subgrid rows
+   of the grid (intro, facts, actions), so the rows line up across cards. */
+.rv-repo-intro,
+.rv-repo-body {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+/* Round 29: a Health line that wrapped, or a missing optional fact, still
+   moved the facts below it; the facts are subgrid rows too: five fact
+   rows (absent ones kept empty) and the error row, so each fact shares a
+   line with the same fact in the neighbouring cards. */
+@media (min-width: 761px) {
+  @supports (grid-template-rows: subgrid) {
+    .rv-repos .rv-repo {
+      display: grid;
+      grid-row: span 8;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+    .rv-repos .rv-repo-intro {
+      margin-bottom: 12px;
+    }
+    .rv-repos .rv-repo-body {
+      grid-row: span 6;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+      gap: 0;
+    }
+    .rv-repos .rv-repo-facts {
+      grid-row: span 5;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+    .rv-repos .rv-repo-facts > dt,
+    .rv-repos .rv-repo-facts > dd {
+      padding-bottom: 4px;
+    }
+    .rv-repos .rv-repo-error {
+      margin-top: 8px;
+    }
+    /* Bottom of the shared row, so a shorter footer's controls line up with
+       a taller neighbour's; the gap above comes from the body. */
+    .rv-repos .rv-repo-foot {
+      margin-top: auto;
+    }
+    /* Round 33, 1920px: an active card fit its switch and buttons on one
+       line, "Reviews paused" wrapped them to two, and the rule above the
+       footer sat 42px higher in the paused card. Always two lines. */
+    .rv-repos .rv-repo-foot {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .rv-repos .rv-repo-body {
+      margin-bottom: 12px;
+    }
+  }
+}
+/* A phone stacks the cards, so nothing to line up with: empty slots fold away. */
+.rv-fact-slot {
+  display: none;
+}
+@media (min-width: 761px) {
+  .rv-fact-slot {
+    display: block;
+  }
+}
+/* Round 18 asked for each card to be as tall as what it says; rounds 24-26
+   found the result ragged (Configure buttons 30-96px apart in one row).
+   Cards in a row share its height again and every card's controls sit on
+   its bottom edge (.rv-repo-foot { margin-top: auto }). */
+/* Round 18 desktop: spend names split at their hyphens ("ditto- / subnet")
+   beside names on one line. A repository name breaks only after its owner
+   and is otherwise kept whole. */
+@media (min-width: 761px) {
+  .rv-spend-table td.rv-spend-name {
+    overflow-wrap: normal;
+  }
+  .rv-spend-table .rv-spend-repo {
+    white-space: nowrap;
+  }
+  /* Up to laptop width every name takes two lines, owner over repository:
+     some on one line and some on two read as a ragged table. */
+  .rv-spend-table .rv-spend-owner {
+    display: inline-block;
+  }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .rv-spend-table .rv-spend-owner {
+    display: block;
+    font-size: 0.6875rem;
+    color: var(--fg-muted);
+  }
+}
+/* Round 19 desktop, round 21 phone: a row was the repository, the title and
+   the author and commit, each on a line. Author and commit ride the
+   repository's line. */
+.rv-run-pr-grid > .rv-run-sub {
+  display: none;
+}
+.rv-run-repo-sub {
+  display: inline;
+  margin-left: 8px;
+  color: var(--fg-muted);
+}
+/* Round 19 phone: the spend section's method note was a 190px paragraph
+   before the CSV link; on a phone it is folded under "How spend is counted"
+   (open on wider screens). */
+.rv-spend-method {
+  margin: 8px 0 0;
+}
+.rv-spend-method > summary {
+  cursor: pointer;
+  min-height: 32px;
+}
+.rv-phone-fold > summary {
+  cursor: pointer;
+  min-height: 32px;
+  color: var(--fg-muted);
+}
+.rv-phone-fold > :not(summary) {
+  margin-top: 6px;
+}
+/* A grid or flex item: without this a fold holding the swiped chip rows
+   took their full width and the page scrolled sideways. */
+.rv-phone-fold {
+  min-width: 0;
+  max-width: 100%;
+}
+/* Spacing by margin, not grid: a grid <details> makes Chromium's content
+   slot a grid item that grows to the swiped rows' full width. */
+.rv-filters > .rv-phone-fold > .rv-filter-row + .rv-filter-row {
+  margin-top: 8px;
+}
+
+/* Round 20 desktop: the console stops at 1440px, so on a 1920 monitor a
+   1627px line of code had 640px and the runs table stayed laptop-narrow.
+   Review pages, which are tables and code, use up to 1760px. */
+:root:has(.rv-page) {
+  --shell-max: 1760px;
+}
+.rv-run-repo-line {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-sha {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.rv-sha > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A code-index row's location: the directory gives way, the file and line
+   stay whole (the full path is the row's title). */
+.rv-symbol-path.rv-path-row {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.rv-symbol-path .rv-path-dir {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-symbol-path .rv-path-dir .rv-seg {
+  white-space: nowrap;
+}
+.rv-symbol-path .rv-path-base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- review swarm (live agent trace) ------------------------------------ */
+/*
+ * Motion here is information, not decoration: a sweep means an agent holds
+ * that slice right now, a blink is a read the engine reported, a mark is a
+ * candidate on its line. Reduced motion keeps every state and drops the
+ * movement (the global rule in styles.css stops the animations).
+ */
+.rv-swarm {
+  --swarm-agent: var(--accent);
+  --swarm-cell: color-mix(in oklab, var(--line) 55%, transparent);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.rv-swarm-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.rv-swarm-hero {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.rv-swarm-big {
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 2.75rem;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  color: var(--accent);
+}
+.rv-swarm:not(.live) .rv-swarm-big {
+  color: var(--ink);
+}
+.rv-swarm-hero-label {
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.rv-swarm-hero-label .muted {
+  font-weight: 400;
+}
+.rv-swarm-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+}
+.rv-swarm-stats div {
+  display: grid;
+  gap: 2px;
+}
+.rv-swarm-stats dt {
+  font-size: 0.6875rem;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.rv-swarm-stats dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+}
+.rv-swarm-map {
+  max-height: 460px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.rv-swarm-grid {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.25fr) repeat(var(--lenses), minmax(0, 1fr));
+  gap: 4px 6px;
+  padding: 8px 10px 10px;
+  align-items: center;
+}
+.rv-swarm-colhead {
+  position: sticky;
+  top: 0;
+  /* Above the cells' tags, pings and marks (z-index 2-3) when scrolled. */
+  z-index: 4;
+  padding: 4px 0 6px;
+  background: var(--surface);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-swarm-file {
+  display: flex;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.rv-swarm-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-faint);
+  direction: rtl;
+  text-align: left;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.rv-swarm-name {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-swarm-file[data-tier="high"] .rv-swarm-name {
+  font-weight: 600;
+}
+.rv-swarm-cell {
+  position: relative;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--swarm-cell);
+  overflow: hidden;
+  transition: background-color 400ms var(--ease);
+}
+.rv-swarm-cell[data-state="none"] {
+  background: transparent;
+  border: 1px dashed var(--line-soft);
+}
+.rv-swarm-cell[data-state="planned"] {
+  background: color-mix(in oklab, var(--swarm-agent) 8%, var(--swarm-cell));
+}
+.rv-swarm-cell[data-state="running"] {
+  background: color-mix(in oklab, var(--swarm-agent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--swarm-agent) 55%, transparent);
+}
+.rv-swarm-cell[data-state="done"] {
+  background: color-mix(in oklab, var(--green) 22%, transparent);
+}
+.rv-swarm-cell[data-state="failed"] {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, var(--danger) 18%, transparent) 0 4px,
+    transparent 4px 8px
+  );
+}
+.rv-swarm-hunk {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--fg-muted) 30%, transparent);
+}
+.rv-swarm-cell[data-state="done"] .rv-swarm-hunk {
+  background: color-mix(in oklab, var(--green) 55%, transparent);
+}
+.rv-swarm-scan {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--swarm-agent) 40%, transparent) 70%,
+    var(--swarm-agent)
+  );
+  animation: rv-swarm-scan 1.6s var(--ease) infinite;
+}
+@keyframes rv-swarm-scan {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(270%);
+  }
+}
+.rv-swarm-tag {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--swarm-agent);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 14px;
+  z-index: 2;
+}
+.rv-swarm-ping {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--swarm-agent);
+  z-index: 2;
+  animation: rv-swarm-ping 900ms var(--ease) forwards;
+}
+.rv-swarm-ping[data-kind="finding"] {
+  background: var(--amber);
+}
+@keyframes rv-swarm-ping {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 0%, transparent);
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+.rv-swarm-mark {
+  --sev: var(--fg-muted);
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--sev);
+  z-index: 3;
+  animation: rv-swarm-drop 420ms var(--ease);
+}
+.rv-swarm-mark[data-severity="critical"] {
+  --sev: var(--danger);
+}
+.rv-swarm-mark[data-severity="high"] {
+  --sev: var(--amber);
+}
+.rv-swarm-mark[data-severity="medium"] {
+  --sev: var(--blue);
+}
+.rv-swarm-mark[data-verdict="pending"] {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.rv-swarm-mark[data-verdict="withheld"],
+.rv-swarm-mark[data-verdict="duplicate"],
+.rv-swarm-mark[data-verdict="comment_limit"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--sev);
+  opacity: 0.55;
+}
+.rv-swarm-mark[data-verdict="posted"] {
+  width: 6px;
+  margin-left: -3px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+@keyframes rv-swarm-drop {
+  from {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+}
+.rv-swarm-foot {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.6fr);
+  gap: 14px;
+  min-width: 0;
+}
+.rv-swarm-chart {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.rv-swarm-chart figcaption,
+.rv-swarm-feed-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.rv-swarm-chart svg {
+  width: 100%;
+  height: 64px;
+  display: block;
+  border-bottom: 1px solid var(--line);
+}
+.rv-swarm-chart path {
+  fill: color-mix(in oklab, var(--accent) 22%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.rv-swarm-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.6875rem;
+}
+.rv-swarm-feed {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.rv-swarm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.rv-swarm-feed ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 0.75rem;
+  min-height: 7.5rem;
+}
+.rv-swarm-feed li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: rv-rise 300ms var(--ease);
+}
+.rv-swarm-feed li code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.rv-swarm-feed li .rv-sev {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 0.625rem;
+}
+.rv-swarm-t {
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+}
+.rv-swarm-who {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--accent);
+}
+.rv-swarm-lens {
+  color: var(--fg-muted);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-swarm-feed li[data-tone="phase"] .rv-swarm-verb {
+  font-weight: 600;
+}
+.rv-swarm-feed li[data-tone="finding"] .rv-swarm-verb {
+  color: var(--amber);
+  font-weight: 600;
+}
+.rv-swarm-feed li[data-tone="posted"] .rv-swarm-verb {
+  color: var(--green);
+  font-weight: 600;
+}
+/* The compact phase rail the live card uses once agents report in. */
+.rv-rail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.rv-rail li {
+  display: grid;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+.rv-rail li::before {
+  content: "";
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.rv-rail li.done::before {
+  background: var(--green);
+}
+.rv-rail li.current {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rv-rail li.current::before {
+  background: linear-gradient(90deg, var(--accent) 0 40%, var(--line) 40%);
+  background-size: 250% 100%;
+  animation: rv-rail 1.8s linear infinite;
+}
+@keyframes rv-rail {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+@media (max-width: 720px) {
+  /* The agent's number already says which lens it works in (the roster). */
+  .rv-swarm-feed .rv-swarm-lens {
+    display: none;
+  }
+  .rv-swarm-foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rv-swarm-grid {
+    grid-template-columns: repeat(var(--lenses), minmax(0, 1fr));
+  }
+  .rv-swarm-colhead-file {
+    display: none;
+  }
+  .rv-swarm-file {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+  }
+  .rv-swarm-big {
+    font-size: 2.25rem;
+  }
+  .rv-swarm-stats {
+    gap: 14px;
+  }
+}
+.rv-swarm-roster {
+  display: grid;
+  gap: 6px;
+}
+.rv-swarm-roster-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.rv-swarm-roster-lens {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-swarm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.rv-swarm-chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  color: var(--fg-faint);
+  animation: rv-swarm-pop 260ms var(--ease);
+  transition:
+    background-color 300ms var(--ease),
+    border-color 300ms var(--ease),
+    color 300ms var(--ease);
+}
+.rv-swarm-chip[data-state="running"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+.rv-swarm-chip[data-state="done"] {
+  border-color: color-mix(in oklab, var(--green) 50%, transparent);
+  background: color-mix(in oklab, var(--green) 18%, transparent);
+  color: var(--fg-muted);
+}
+.rv-swarm-chip[data-state="failed"],
+.rv-swarm-chip[data-state="stopped"] {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+.rv-swarm-verdict {
+  --sev: var(--fg-muted);
+  min-width: 18px;
+}
+.rv-swarm-verdict[data-severity="critical"] {
+  --sev: var(--danger);
+}
+.rv-swarm-verdict[data-severity="high"] {
+  --sev: var(--amber);
+}
+.rv-swarm-verdict[data-severity="medium"] {
+  --sev: var(--blue);
+}
+.rv-swarm-verdict i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1.5px solid var(--sev);
+}
+.rv-swarm-verdict[data-verdict="pending"] i {
+  animation: pulse 1s ease-in-out infinite;
+}
+.rv-swarm-verdict[data-verdict="posted"] {
+  border-color: color-mix(in oklab, var(--green) 55%, transparent);
+}
+.rv-swarm-verdict[data-verdict="posted"] i {
+  background: var(--sev);
+}
+.rv-swarm-verdict[data-verdict="withheld"],
+.rv-swarm-verdict[data-verdict="duplicate"],
+.rv-swarm-verdict[data-verdict="comment_limit"] {
+  opacity: 0.55;
+}
+@keyframes rv-swarm-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.rv-swarm-replay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .rv-swarm-roster-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The global rule ends every animation at its last frame; a read ping's
+     last frame is invisible, so hold it as a still dot instead. */
+  .rv-swarm-ping {
+    animation: none;
+    opacity: 0.85;
+  }
+  /* A running cell keeps its outline and agent tag; the sweep goes. */
+  .rv-swarm-scan {
+    display: none;
+  }
+}
+/* The finished run's trace card sits first in the column: keep it short so
+   the summary and findings stay close. The map scrolls inside. */
+.rv-swarm.compact .rv-swarm-map {
+  max-height: 280px;
+}
+@media (max-width: 720px) {
+  .rv-swarm.compact .rv-swarm-map {
+    max-height: 220px;
+  }
+  .rv-swarm.compact .rv-swarm-chart svg {
+    height: 44px;
+  }
+  .rv-swarm.compact .rv-swarm-feed ol {
+    min-height: 0;
+  }
+}
+
+/* Code in a title is smaller and lighter than the sentence around it. */
+.rv-inline-code {
+  font-weight: 500;
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+/* --- overview: tabs, scope bar, needs you, phone dock --------------------
+   The overview is one job per tab (Reviews · Findings · Spend ·
+   Repositories) under one range and repository. */
+.rv-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  background: var(--canvas);
+}
+.rv-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rv-tab:hover {
+  color: var(--fg);
+}
+.rv-tab[aria-selected="true"] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+.rv-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rv-tab-count {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.rv-panel {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.rv-panel[hidden] {
+  display: none;
+}
+.rv-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+.rv-scope-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.rv-scope-k {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.rv-scope-note {
+  align-self: center;
+}
+.rv-needs {
+  display: grid;
+  gap: 8px;
+}
+.rv-needs[hidden] {
+  display: none;
+}
+.rv-needs-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1rem;
+}
+.rv-needs-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 14px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+.rv-needs-notices {
+  display: grid;
+  gap: 8px;
+}
+.rv-needs-notices:empty {
+  display: none;
+}
+.rv-dock {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  /* The phone layout: the list first, controls at thumb reach. */
+  .rv-page .page-head-row > .stack > p,
+  .rv-page .rv-live {
+    display: none;
+  }
+  /* Review a PR moves to the dock at the bottom. */
+  .rv-page .page-head-row [data-testid="review-pull-request"] {
+    display: none;
+  }
+  /* Four equal tabs; at 200% zoom (195px) they scroll rather than widen
+     the page. */
+  .rv-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rv-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .rv-tab {
+    padding: 0 4px;
+    font-size: 0.875rem;
+  }
+  /* Counts are the KPI strip's job on a phone; a narrow tab keeps its name. */
+  .rv-tab .rv-tab-count {
+    display: none;
+  }
+  .rv-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rv-scope .rv-scope-field:only-of-type,
+  .rv-scope .rv-date,
+  .rv-scope p {
+    grid-column: auto;
+  }
+  .rv-scope .rv-scope-field .select,
+  .rv-scope .rv-scope-field select {
+    width: 100%;
+    min-height: var(--touch);
+  }
+  .rv-scope-note {
+    display: none;
+  }
+  /* One row the thumb scrolls sideways, not a two-column screenful. */
+  .rv-page .rv-kpis {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--gutter, 16px));
+    border-radius: 0;
+    border-inline: 0;
+  }
+  .rv-page .rv-kpis::-webkit-scrollbar {
+    display: none;
+  }
+  .rv-page .rv-kpis .rv-figure {
+    flex: 0 0 auto;
+    min-width: 128px;
+    max-width: 60vw;
+    padding: 10px 14px;
+    border-top: 0;
+    border-left: 1px solid var(--line-soft);
+    scroll-snap-align: start;
+  }
+  .rv-page .rv-kpis .rv-figure:first-child {
+    border-left: 0;
+    padding-left: var(--gutter, 16px);
+  }
+  .rv-page .rv-kpis .rv-figure .v {
+    font-size: 1.25rem;
+  }
+  .rv-page .rv-kpis .rv-figure .s {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rv-dock {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    z-index: 45;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .rv-dock-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    box-shadow: 0 6px 18px color-mix(in oklab, var(--ink) 18%, transparent);
+    cursor: pointer;
+  }
+  .rv-dock-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+  .rv-dock-primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .rv-dock-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* Room for the dock above the app's tab bar. */
+  /* The dock is 48px tall, 84px up (the app's tab bar), plus a gap: the
+     last rows scroll clear of it. */
+  :root:has(.rv-dock) .rv-page {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  /* The tab names the job; the blurb under it pushed the list a third of a
+     screen down. */
+  .rv-panel > .section > .section-head p {
+    display: none;
+  }
+  :root:has(.rv-dock) {
+    scroll-padding-bottom: calc(148px + env(safe-area-inset-bottom));
+  }
+  :root:has(.rv-tabs) {
+    scroll-padding-top: 64px;
+  }
+}
+.rv-needs-gist {
+  display: none;
+}
+.rv-needs-body {
+  display: grid;
+  gap: 8px;
+}
+.rv-needs-body[hidden] {
+  display: none;
+}
+@media (max-width: 760px) {
+  .rv-needs-gist {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    /* A grid item's min-content (the nowrap summary) would push it past the
+       screen; let the summary ellipsize instead. */
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--touch);
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--danger);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .rv-needs-gist-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-muted);
+  }
+  .rv-needs-gist:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .rv-needs-body .rv-needs-title {
+    display: none;
+  }
+}
+.rv-needs-clear {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--green);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+}

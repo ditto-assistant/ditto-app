@@ -1,0 +1,23 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/api-client"
+    },
+    {
+      "path": "./packages/ui"
+    },
+    {
+      "path": "./packages/features"
+    },
+    {
+      "path": "./apps/admin"
+    },
+    {
+      "path": "./apps/platform"
+    }
+  ]
+}

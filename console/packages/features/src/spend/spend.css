@@ -1,0 +1,66 @@
+/* Allowance meter: spent (solid) then held for in-flight work (hatched). */
+.spend-meter {
+  display: grid;
+  gap: 8px;
+}
+.spend-meter .track {
+  position: relative;
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  background: var(--line);
+}
+.spend-meter .track i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+.spend-meter .track i.held {
+  background: repeating-linear-gradient(135deg, var(--accent) 0 4px, transparent 4px 7px);
+}
+.spend-meter .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 0.8125rem;
+}
+.spend-chart {
+  display: grid;
+  gap: 6px;
+}
+.spend-chart .spark {
+  height: 72px;
+}
+.spend-chart .axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+}
+.spend-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 96px;
+}
+.spend-share .bar {
+  flex: 1;
+  height: 6px;
+  min-width: 40px;
+  background: var(--line);
+}
+.spend-share .bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+/* Short cells that must not break mid-word on a phone: the table scrolls instead. */
+.table td.spend-nowrap,
+.table td.spend-nowrap .chip {
+  /* Beats the phone rule that lets chips wrap (ui styles.css, max-width 420px):
+     in a scrolling table a status chip must stay on one line. */
+  white-space: nowrap;
+  max-width: none;
+}
+.spend-refund {
+  display: block;
+}

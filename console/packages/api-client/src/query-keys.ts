@@ -1,0 +1,88 @@
+/** Query-key factories shared by both consoles so invalidation stays consistent. */
+export const queryKeys = {
+  session: ["session"] as const,
+  companies: ["companies"] as const,
+  company: (id: string) => ["companies", id] as const,
+  companyMembers: (id: string) => ["companies", id, "members"] as const,
+  /** The whole roster for the local people directory (distinct from the paged People panel). */
+  companyDirectory: (id: string) => ["companies", id, "directory"] as const,
+  companyInvites: (id: string) => ["companies", id, "invites"] as const,
+  companyInviteLinks: (id: string) => ["companies", id, "invite-links"] as const,
+  companyDomains: (id: string) => ["companies", id, "domains"] as const,
+  companyEnterpriseAuth: (id: string) => ["companies", id, "enterprise-auth"] as const,
+  companyGraphs: (id: string) => ["companies", id, "graphs"] as const,
+  companyLifecycle: (id: string) => ["companies", id, "lifecycle"] as const,
+  companyMetrics: (id: string) => ["companies", id, "metrics"] as const,
+  companyMCPRequests: (id: string) => ["companies", id, "mcp-requests"] as const,
+  myInvitations: ["company-invitations"] as const,
+  joinOptions: ["company-join-options"] as const,
+  incomingTransfers: ["graph-transfers", "incoming"] as const,
+  graphs: ["graphs"] as const,
+  graphKeys: (appId: string) => ["graphs", appId, "keys"] as const,
+  graphKeyThreads: (appId: string, keyId: number) =>
+    ["graphs", appId, "keys", keyId, "threads"] as const,
+  graphShares: (appId: string) => ["graphs", appId, "shares"] as const,
+  graphTransfer: (appId: string) => ["graphs", appId, "transfer"] as const,
+  mcpTools: ["mcp-tools"] as const,
+  apps: (companyId: string) => ["apps", companyId] as const,
+  appPublish: (appId: string) => ["apps", appId, "publish"] as const,
+  appShares: (appId: string) => ["apps", appId, "shares"] as const,
+  appEndpoints: (appId: string) => ["apps", appId, "endpoints"] as const,
+  consentProfile: (appId: string) => ["consent-profile", appId] as const,
+  appTryout: (appId: string) => ["apps", appId, "tryout"] as const,
+  appKeys: (appId: string) => ["apps", appId, "admin-keys"] as const,
+  adminScopes: ["admin-scopes"] as const,
+  endpoints: (companyId: string) => ["inference-endpoints", companyId] as const,
+  /** Under `endpoints(companyId)`, so invalidating the live list refreshes this one too. */
+  archivedEndpoints: (companyId: string) => ["inference-endpoints", companyId, "archived"] as const,
+  endpointKeys: (id: string) => ["inference-endpoints", id, "keys"] as const,
+  endpointSessions: (id: string) => ["inference-endpoints", id, "sessions"] as const,
+  endpointAccess: (id: string) => ["inference-endpoints", id, "access"] as const,
+  endpointHealth: (id: string) => ["endpoints", id, "health"] as const,
+  endpointWebhooks: (id: string) => ["endpoints", id, "webhooks"] as const,
+  endpointSavings: (id: string, days: number) =>
+    ["inference-endpoints", id, "savings", days] as const,
+  endpointModels: (id: string) => ["inference-endpoints", id, "models-seen"] as const,
+  endpointStats: (id: string, hours: number) =>
+    ["inference-endpoints", id, "stats", hours] as const,
+  providerCatalog: ["provider-catalog"] as const,
+  modelCatalog: ["model-catalog"] as const,
+  personalProviderKeys: ["provider-keys", "personal"] as const,
+  personalProviderKeyShares: (provider: string) =>
+    ["provider-keys", "personal", provider, "shares"] as const,
+  companyProviderKeys: (id: string) => ["companies", id, "provider-keys"] as const,
+  companyCredits: (id: string) => ["companies", id, "credits"] as const,
+  companyUsage: (id: string, groupBy: string) => ["companies", id, "usage", groupBy] as const,
+  orgSpendControls: (companyId: string, userID: string) =>
+    ["billing", "org-spend-controls", companyId, userID] as const,
+  /** v5 spend for a scope ("" is the personal plan) and a period index (0 = current). */
+  billingSpend: (companyId: string, period: number) =>
+    ["billing", "spend", companyId || "personal", period] as const,
+  sessionTraces: (id: string) => ["inference-sessions", id, "traces"] as const,
+  inferenceTools: ["inference-tools"] as const,
+  endpointTools: (id: string) => ["inference-endpoints", id, "tools"] as const,
+  endpointConnections: (id: string) => ["inference-endpoints", id, "connections"] as const,
+  mcpConnections: (companyId: string) => ["mcp-connections", companyId] as const,
+  // Scoped lists and single rows live under different segments, so invalidating
+  // one scope can never prefix-match every row's detail query.
+  toolApprovals: (scope: string) => ["tool-approvals", "by-scope", scope] as const,
+  toolApprovalHistory: (scope: string, filter: string) =>
+    ["tool-approvals", "by-scope", scope, "history", filter] as const,
+  toolApproval: (id: string) => ["tool-approvals", "by-id", id] as const,
+  agentAccounts: ["agent-accounts"] as const,
+  serviceAccounts: (companyId: string) => ["service-accounts", companyId] as const,
+  agentThreads: (id: string) => ["agent-accounts", id, "threads"] as const,
+  chatAgents: ["chat-agents"] as const,
+  chatAgentConnections: (id: string) => ["chat-agents", id, "connections"] as const,
+  mcpKeys: ["mcp-keys"] as const,
+  entitlements: ["entitlements"] as const,
+  features: ["features"] as const,
+  templates: (userID: string) => ["templates", userID] as const,
+  onboardingJourneys: (userID: string) => ["onboarding", "journeys", userID] as const,
+  onboardingProfile: (userID: string) => ["onboarding", "profile", userID] as const,
+  termsOfService: ["terms-of-service"] as const,
+  termsStatus: (userID: string) => ["terms-of-service", "status", userID] as const,
+  acknowledgements: (userID: string) => ["user-acknowledgements", userID] as const,
+  onboardingJourney: (userID: string, id: string) =>
+    ["onboarding", "journeys", userID, id] as const,
+};

@@ -1,0 +1,94 @@
+# The browser regression suites, off the PR path: they take ~20 minutes even
+# sharded, and PR CI (.github/workflows/console-ci.yml) is held to about a minute.
+# Run on demand from Actions → Browser regressions → Run workflow, on any branch.
+# Agent-led reviews can select these suites when they are useful.
+name: Console browser regressions
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: console-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: console
+
+jobs:
+  # The browser suites ran one after another in a single job and took ~56 of
+  # its 61 minutes. Each shard is independent (every script builds and serves
+  # its own simulator), so they run side by side; shards are balanced on the
+  # per-script times of a full run, the longest being the production QA.
+  browser:
+    runs-on: ubuntu-latest
+    # Shards take ~13–21 minutes; a wedged one must not hold a runner for
+    # GitHub's six-hour default.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: production-qa
+            run: bun run qa
+          - shard: review-and-pickers
+            run: bun run test:review && bun run test:get-started && bun run test:model-picker && bun run test:tool-picker && bun run test:tool-picker-ux
+          - shard: simulator-smoke
+            run: bun run test:menu-focus && bun run test:simulator
+          - shard: navigation-and-devtools
+            run: bun run test:navigation && bun run test:smart-ports && bun run test:devtools && bun run test:unified-tools && bun run test:devtools-preferences && bun run test:pulse-stress
+    name: browser (${{ matrix.shard }})
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Install Chrome for browser regression tests
+        run: bunx playwright install --with-deps chrome
+
+      - name: Run ${{ matrix.shard }}
+        run: ${{ matrix.run }}
+        env:
+          QA_OUTPUT_DIR: ${{ runner.temp }}/console-qa
+
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-browser-qa-${{ matrix.shard }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/console-qa
+            console/.qa/tool-picker
+            console/.qa/tool-picker-ux
+
+  world-invariants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Simulator world invariants
+        run: bun run test:world-invariants

@@ -1,0 +1,13 @@
+{
+  "name": "Ditto Admin",
+  "short_name": "Ditto Admin",
+  "description": "Organizations, people, Spaces and access for Ditto.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e0eef5",
+  "theme_color": "#e0eef5",
+  "icons": [
+    { "src": "/icons/app-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/app-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
