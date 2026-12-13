@@ -1970,9 +1970,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       cards,
       freshCardIDs,
       answers,
-      notices: notices.map(
-        (notice): AttentionNotice =>
-          answered.has(notice.id) ? { id: notice.id } : notice
+      notices: notices.map((notice): AttentionNotice =>
+        answered.has(notice.id) ? { id: notice.id } : notice
       ),
     }
   })

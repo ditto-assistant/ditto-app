@@ -12,15 +12,15 @@ Repository: `ditto-assistant/ditto-app` (Ditto Desktop lives in `desktop/` for t
 
 ## 1. Top-Level View Structure
 
-| Top-level view | Entry component | Mount / unmount behavior | Subscriptions / timers while hidden |
-| --- | --- | --- | --- |
-| Chat (`chat`, `new-chat`) | `HomeScreen` -> `Shell` -> `ChatFeed` (`src/components/HomeScreen.tsx:307`) | **Stays mounted** across all other surfaces | `useConversationHistory`, `useThreads`, `displayMessages`, `collectedAttentionCards`, `chatQueue` query, `CodeThreadStatusBar`, `useRemoteSession` |
-| Code (`agent-tasks`, `agentTasksView() === "code"`) | `CodeSurface` (`src/components/ChatFeed.tsx:2478`) + `CodeSidebarPanel` (`src/components/shell/StudioSidebar.tsx:357`) | **Unmounts** when switching away via `<Switch>` and `<Show when={codeActive()}>` | None after unmount; while mounted, `CodeSidebarPanel` runs a 60s `setInterval` (`CodeSidebarPanel.tsx:143`) and `CodeTaskBar` runs an 8s `setInterval` (`CodeTaskBar.tsx:199`) |
-| Files (`files`) | `FilesSurface` (`src/components/ChatFeed.tsx:2416`), backed by `FilesDirectoryProvider` (`src/components/HomeScreen.tsx:275`) | `FilesSurface` **unmounts**, `FilesDirectoryProvider` **stays mounted** | `FilesDirectoryProvider` already gates its queries (`useChatAgents`, `useHippiusStorage`, `useRecentArtifactsInfinite`, `useLibraryItems`, `useRecentProjects`) with `enabled: directoryActive` (`src/components/files/FilesDirectory.tsx:429-536`) |
-| Memories (`memories`) | `MemoriesSurface` (`src/components/ChatFeed.tsx:2485`) | **Unmounts** via `<Switch>` | None after unmount |
-| Settings (`settings`) | `AccountSurface` / `SettingsSurface` (`src/components/ChatFeed.tsx:2444`) | **Unmounts** via `<Switch>` | None after unmount |
-| Friends / Studio / Temporary / Archived | `FriendsSurface`, `StudioEntrySurface`, `TemporaryChatSurface`, `ArchivedTabContent` (`src/components/ChatFeed.tsx:2420-2470`) | **Unmount** via `<Switch>` | None after unmount |
-| Desktop background controllers | `FullApp.tsx:805-900` (`DesktopComputerController`, `DesktopMusicController`, `DesktopObsidianController`, `DesktopChannelRelayController`, `DesktopComputerRelayController`, `DesktopSecurityKeyController`, etc.) | **Always mounted** at app root when Electron bridge capabilities exist | Independent `setInterval` timers (30s reconnect/heartbeat loops, 25m token refresh) |
+| Top-level view                                      | Entry component                                                                                                                                                                                                     | Mount / unmount behavior                                                         | Subscriptions / timers while hidden                                                                                                                                                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat (`chat`, `new-chat`)                           | `HomeScreen` -> `Shell` -> `ChatFeed` (`src/components/HomeScreen.tsx:307`)                                                                                                                                         | **Stays mounted** across all other surfaces                                      | `useConversationHistory`, `useThreads`, `displayMessages`, `collectedAttentionCards`, `chatQueue` query, `CodeThreadStatusBar`, `useRemoteSession`                                                                                                  |
+| Code (`agent-tasks`, `agentTasksView() === "code"`) | `CodeSurface` (`src/components/ChatFeed.tsx:2478`) + `CodeSidebarPanel` (`src/components/shell/StudioSidebar.tsx:357`)                                                                                              | **Unmounts** when switching away via `<Switch>` and `<Show when={codeActive()}>` | None after unmount; while mounted, `CodeSidebarPanel` runs a 60s `setInterval` (`CodeSidebarPanel.tsx:143`) and `CodeTaskBar` runs an 8s `setInterval` (`CodeTaskBar.tsx:199`)                                                                      |
+| Files (`files`)                                     | `FilesSurface` (`src/components/ChatFeed.tsx:2416`), backed by `FilesDirectoryProvider` (`src/components/HomeScreen.tsx:275`)                                                                                       | `FilesSurface` **unmounts**, `FilesDirectoryProvider` **stays mounted**          | `FilesDirectoryProvider` already gates its queries (`useChatAgents`, `useHippiusStorage`, `useRecentArtifactsInfinite`, `useLibraryItems`, `useRecentProjects`) with `enabled: directoryActive` (`src/components/files/FilesDirectory.tsx:429-536`) |
+| Memories (`memories`)                               | `MemoriesSurface` (`src/components/ChatFeed.tsx:2485`)                                                                                                                                                              | **Unmounts** via `<Switch>`                                                      | None after unmount                                                                                                                                                                                                                                  |
+| Settings (`settings`)                               | `AccountSurface` / `SettingsSurface` (`src/components/ChatFeed.tsx:2444`)                                                                                                                                           | **Unmounts** via `<Switch>`                                                      | None after unmount                                                                                                                                                                                                                                  |
+| Friends / Studio / Temporary / Archived             | `FriendsSurface`, `StudioEntrySurface`, `TemporaryChatSurface`, `ArchivedTabContent` (`src/components/ChatFeed.tsx:2420-2470`)                                                                                      | **Unmount** via `<Switch>`                                                       | None after unmount                                                                                                                                                                                                                                  |
+| Desktop background controllers                      | `FullApp.tsx:805-900` (`DesktopComputerController`, `DesktopMusicController`, `DesktopObsidianController`, `DesktopChannelRelayController`, `DesktopComputerRelayController`, `DesktopSecurityKeyController`, etc.) | **Always mounted** at app root when Electron bridge capabilities exist           | Independent `setInterval` timers (30s reconnect/heartbeat loops, 25m token refresh)                                                                                                                                                                 |
 
 ## 2. Repeatable Measurement Harness and Baseline Numbers
 
@@ -28,23 +28,23 @@ Harness: `scripts/tests/simulator-hidden-views-audit.ts` (headless Chromium at `
 
 ### Baseline Simulator Measurements (Flag OFF, 2026-12-13T19:14:15Z)
 
-| View | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | Long tasks >= 50 ms (idle 2.5s) | DOM mutations (idle) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes | JS Event Listeners | Mounted `[data-main-surface]` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Chat (initial) | 502 | 0 | 0 | 0 | 6 | 6 / 6 | 40.3 | 6134 | 584 | (chat default) |
-| Code | 497 | 0 | 0 | 0 | 6 | 2 / 0 | 51.8 | 6925 | 646 | `code(display:grid)` |
-| Chat (from Code) | 863 | 1 | 99 | 0 | 9 | 151 / 148 | 62.6 | 8666 | 798 | (chat default) |
-| Settings | 1645 | 3 | 71 | 0 | 9 | 3 / 0 | 48.4 | 8586 | 476 | `account(display:flex)` |
-| Chat (return) | 790 | 1 | 58 | 0 | 9 | 3 / 0 | 63.6 | 10011 | 614 | `settings(display:flex)` |
+| View             | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | Long tasks >= 50 ms (idle 2.5s) | DOM mutations (idle) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes | JS Event Listeners | Mounted `[data-main-surface]` |
+| ---------------- | ---------------: | ---------------------------: | -----------------: | ------------------------------: | -------------------: | -----------------------------: | ----------------: | --------: | -----------------: | ----------------------------- |
+| Chat (initial)   |              502 |                            0 |                  0 |                               0 |                    6 |                          6 / 6 |              40.3 |      6134 |                584 | (chat default)                |
+| Code             |              497 |                            0 |                  0 |                               0 |                    6 |                          2 / 0 |              51.8 |      6925 |                646 | `code(display:grid)`          |
+| Chat (from Code) |              863 |                            1 |                 99 |                               0 |                    9 |                      151 / 148 |              62.6 |      8666 |                798 | (chat default)                |
+| Settings         |             1645 |                            3 |                 71 |                               0 |                    9 |                          3 / 0 |              48.4 |      8586 |                476 | `account(display:flex)`       |
+| Chat (return)    |              790 |                            1 |                 58 |                               0 |                    9 |                          3 / 0 |              63.6 |     10011 |                614 | `settings(display:flex)`      |
 
 ### Before vs After: Hidden ChatFeed Work During Streaming Updates on Code Tab
 
 Measured by `src/lib/chat/hiddenChatFeedGate.test.ts` (200 simulated streaming updates on a 100-message thread while `mainSurface() === "agent-tasks"` / Code):
 
-| Metric | Before (flag OFF, default) | After (flag `defer_hidden_chat_feed` ON) |
-| --- | ---: | ---: |
-| `displayMessages` recomputations while hidden | 201 | 0 |
-| `collectedAttentionCards` scans while hidden | 201 | 0 |
-| `chatQueue` REST query enabled while hidden | Yes | No |
+| Metric                                        | Before (flag OFF, default) | After (flag `defer_hidden_chat_feed` ON) |
+| --------------------------------------------- | -------------------------: | ---------------------------------------: |
+| `displayMessages` recomputations while hidden |                        201 |                                        0 |
+| `collectedAttentionCards` scans while hidden  |                        201 |                                        0 |
+| `chatQueue` REST query enabled while hidden   |                        Yes |                                       No |
 
 With the feature flag OFF (default), simulator behavior remains unchanged (verified by rebuilding the simulator and re-running `scripts/tests/simulator-hidden-views-audit.ts`).
 

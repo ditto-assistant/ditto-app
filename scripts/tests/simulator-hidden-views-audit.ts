@@ -20,7 +20,7 @@ type LongTaskEntry = {
 
 type ViewSample = {
   view: string
-  switchDurationMs: number
+  switchDurationMs: number | null
   longTasksDuringSwitch: number
   maxLongTaskDuringSwitchMs: number
   longTasksWhileIdle: number
@@ -156,14 +156,18 @@ async function measureView(
   page: Page,
   cdp: CDPSession,
   view: string,
-  navigate: () => Promise<void>
+  navigate?: () => Promise<void>
 ): Promise<ViewSample> {
   await resetProbe(page)
-  const t0 = performance.now()
-  await navigate()
-  await page.waitForTimeout(400)
-  const switchDurationMs = Math.round(performance.now() - t0)
+  let switchDurationMs: number | null = null
+  if (navigate) {
+    const t0 = performance.now()
+    await navigate()
+    switchDurationMs = Math.round(performance.now() - t0)
+  }
   const afterSwitch = await readProbe(page)
+  // Allow post-switch layout/animations to settle outside the switch timer.
+  await page.waitForTimeout(400)
 
   await resetProbe(page)
   const beforeMetrics = await getCdpMetrics(cdp)
@@ -228,11 +232,7 @@ async function main() {
 
     const results: ViewSample[] = []
 
-    results.push(
-      await measureView(page, cdp, "Chat (initial)", async () => {
-        await page.waitForTimeout(100)
-      })
-    )
+    results.push(await measureView(page, cdp, "Chat (initial)"))
 
     results.push(
       await measureView(page, cdp, "Code", async () => {
@@ -249,7 +249,9 @@ async function main() {
           .locator('[aria-label="Workspace mode"] button', { hasText: "Chat" })
           .first()
         await chatBtn.click()
-        await page.waitForTimeout(300)
+        await page
+          .locator('[data-main-surface="code"]')
+          .waitFor({ state: "detached", timeout: 15_000 })
       })
     )
 
@@ -260,7 +262,12 @@ async function main() {
           .first()
         await accountBtn.click()
         await page.getByRole("menuitem", { name: /Settings/i }).click()
-        await page.waitForTimeout(800)
+        await page
+          .locator(
+            '[data-main-surface="account"], [data-main-surface="settings"]'
+          )
+          .first()
+          .waitFor({ timeout: 15_000 })
       })
     )
 
@@ -271,8 +278,10 @@ async function main() {
           .first()
         if ((await backBtn.count()) > 0) {
           await backBtn.click()
+          await page
+            .locator('[data-main-surface="account"]')
+            .waitFor({ state: "detached", timeout: 15_000 })
         }
-        await page.waitForTimeout(300)
       })
     )
 
