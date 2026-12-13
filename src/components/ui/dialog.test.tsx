@@ -349,4 +349,93 @@ describe("DialogContent", () => {
     expect(screen.queryByRole("button", { name: "PDF" })).toBeNull()
     expect(trigger).toHaveFocus()
   })
+
+  it("cancels deferred dialog focus restore when a non-modal overlay takes focus during close", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+
+    const overlay = document.createElement("div")
+    const overlayInput = document.createElement("button")
+    overlayInput.type = "button"
+    overlayInput.textContent = "Non-modal overlay action"
+    overlay.appendChild(overlayInput)
+    document.body.appendChild(overlay)
+    setVisibleRect(overlayInput)
+
+    function ControlledAppDialog() {
+      const [open, setOpen] = createSignal(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open Settings App
+          </button>
+          <Dialog open={open()} onOpenChange={setOpen}>
+            <DialogContent>
+              <button type="button">Manage</button>
+            </DialogContent>
+          </Dialog>
+        </>
+      )
+    }
+
+    render(() => <ControlledAppDialog />, { container: appRoot })
+    const opener = screen.getByRole("button", { name: "Open Settings App" })
+    setVisibleRect(opener)
+    opener.focus()
+    fireEvent.click(opener)
+    await Promise.resolve()
+    vi.advanceTimersByTime(100)
+
+    const dialog = screen.getByRole("dialog")
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    // A non-modal overlay takes focus before the deferred restore runs.
+    overlayInput.focus()
+    expect(overlayInput).toHaveFocus()
+
+    await Promise.resolve()
+    vi.advanceTimersByTime(250)
+    await Promise.resolve()
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(overlayInput).toHaveFocus()
+  })
+
+  it("does not steal focus back to the Popover trigger on Escape when focus has moved outside the popover", async () => {
+    render(() => (
+      <>
+        <Popover>
+          <PopoverTrigger>Filter and sort files</PopoverTrigger>
+          <PopoverPortal>
+            <PopoverContent>
+              <button type="button">PDF</button>
+            </PopoverContent>
+          </PopoverPortal>
+        </Popover>
+        <button type="button">Outside control</button>
+      </>
+    ))
+
+    const trigger = screen.getByRole("button", {
+      name: "Filter and sort files",
+    })
+    const outside = screen.getByRole("button", { name: "Outside control" })
+    trigger.focus()
+    fireEvent.click(trigger)
+    await Promise.resolve()
+    vi.runAllTimers()
+
+    expect(screen.getByRole("button", { name: "PDF" })).toBeInTheDocument()
+
+    outside.focus()
+    expect(outside).toHaveFocus()
+
+    fireEvent.keyDown(outside, { key: "Escape" })
+    await Promise.resolve()
+    vi.runAllTimers()
+    await Promise.resolve()
+
+    expect(screen.queryByRole("button", { name: "PDF" })).toBeNull()
+    expect(outside).toHaveFocus()
+  })
 })

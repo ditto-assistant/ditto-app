@@ -37,25 +37,39 @@ function PopoverContent(
   props: ComponentProps<typeof PopoverPrimitive.Content> & { gapSize?: number }
 ) {
   const context = usePopoverContext()
+  let contentRef: HTMLElement | undefined
   const local = props
-  const rest = omit(props, "class", "gapSize", "onEscapeKeyDown")
+  const rest = omit(props, "class", "gapSize", "onEscapeKeyDown", "ref")
   return (
     <PopoverPrimitive.Content
       data-slot="popover-content"
       gapSize={local.gapSize ?? 4}
+      ref={(element) => {
+        contentRef = element
+        if (typeof local.ref === "function") {
+          local.ref(element)
+        }
+      }}
       onEscapeKeyDown={(event) => {
         local.onEscapeKeyDown?.(event)
         if (event.defaultPrevented || context.isModal()) return
         const trigger = context.triggerRef()
         if (!trigger) return
+        const focusWasInside = Boolean(
+          contentRef &&
+          document.activeElement &&
+          contentRef.contains(document.activeElement)
+        )
         queueMicrotask(() => {
           if (
-            !context.isOpen() &&
-            trigger.isConnected &&
-            !trigger.closest("[aria-hidden='true'], [inert]")
+            !focusWasInside ||
+            context.isOpen() ||
+            !trigger.isConnected ||
+            trigger.closest("[aria-hidden='true'], [inert]")
           ) {
-            trigger.focus({ preventScroll: true })
+            return
           }
+          trigger.focus({ preventScroll: true })
         })
       }}
       class={cn(
