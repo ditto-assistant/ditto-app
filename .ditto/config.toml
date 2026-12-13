@@ -3,6 +3,12 @@
 # [simulator] tells Ditto Desktop Video Studio (desktop/runtime/src/video-service.cjs)
 # how to build and serve this app's simulator for video_sim_start. Only the
 # committed copy of this file is read. See .agents/skills/demo-video/SKILL.md.
+#
+# [simulator.gates], [simulator.ci] and [simulator.drift] drive Ditto Review's
+# "Ditto Simulator" pull request check and the scheduled Video Studio drift
+# job (DITTO-3935). Both run in sandboxed Ditto Code jobs, never on Ditto
+# servers, and only from this file on the default branch: a pull request
+# cannot opt the repository in.
 
 [simulator]
 version = 1
@@ -29,3 +35,39 @@ scenarios = [
 [simulator.policy]
 network = "deny"
 fixture_pii = "fictional-only"
+
+# One command per gate, run from the repository root in this order by the
+# check: pii, build, coverage, determinism, prod-clean. build falls back to
+# [simulator] build above. Each exits non-zero on failure.
+[simulator.gates]
+pii = "bun scripts/simulator-gates/pii.ts"
+build = "VITE_SIMULATOR_API_URL=https://api.heyditto.ai bun run build:simulator"
+coverage = "bun run check:simulator-coverage"
+determinism = "bun scripts/simulator-gates/determinism.ts"
+prod-clean = "bun scripts/simulator-gates/prod-clean.ts"
+
+# The automatic pull request check. Only pull requests updated after the
+# repository opted in are checked (no backfill of the open PR backlog), at
+# most two at a time, and only when they change one of these paths.
+[simulator.ci]
+enabled = true
+paths = [
+  "src/**",
+  "packages/sim-runtime/**",
+  "scripts/simulator-gates/**",
+  "scripts/simulator-coverage/**",
+  "scripts/check-simulator-coverage.ts",
+  ".ditto/**",
+  "index.html",
+  "package.json",
+  "bun.lock",
+  "vite.config.ts",
+  "tsconfig.json",
+]
+
+# The scheduled Video Studio drift job: at most one run a day, skipped while a
+# ditto/video-drift-* maintenance PR is open or main has not moved since the
+# last clean run.
+[simulator.drift]
+enabled = true
+interval_days = 1
