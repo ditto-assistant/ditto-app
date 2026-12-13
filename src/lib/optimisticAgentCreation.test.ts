@@ -238,6 +238,94 @@ describe("optimisticAgentCreation", () => {
     ).toBe(false)
   })
 
+  it("normalizes undefined scope kgID to empty string when matching caches", () => {
+    const queryClient = new QueryClient()
+    const dirKey = ["sessions", "", "user-1", "agent-directory", ""]
+    const chatAgentsKey = ["chatAgents", "", 50, false]
+    const mainAgent = makeAgent({ id: "main", kind: "main", name: "Main" })
+    queryClient.setQueryData(dirKey, {
+      pages: [{ agents: [mainAgent], agentsTotal: 1 }],
+      pageParams: [undefined],
+    })
+    queryClient.setQueryData(chatAgentsKey, {
+      agents: [mainAgent],
+    })
+
+    const optId = createOptimisticAgentId()
+    const optimistic = buildOptimisticChatAgent({
+      optimisticId: optId,
+      name: "Unresolved KG Bot",
+      kgId: "",
+    })
+    insertOptimisticAgentInCache(
+      queryClient,
+      { kgID: undefined, uid: "user-1" },
+      optimistic
+    )
+    expect(
+      queryClient
+        .getQueryData<{ pages: ChatSidebarList[] }>(dirKey)!
+        .pages[0]!.agents.map((a) => a.id)
+    ).toEqual(["main", optId])
+    expect(
+      queryClient
+        .getQueryData<{ agents: ChatAgent[] }>(chatAgentsKey)!
+        .agents.map((a) => a.id)
+    ).toEqual(["main", optId])
+
+    const realAgent = chatAgentFromCreatedSession(
+      makeSession({
+        id: "real-unresolved-1",
+        agentId: "real-unresolved-1",
+        title: "Unresolved KG Bot",
+      }),
+      "",
+      {}
+    )
+    replaceOptimisticAgentInCache(
+      queryClient,
+      { kgID: undefined, uid: "user-1" },
+      optId,
+      realAgent
+    )
+    expect(
+      queryClient
+        .getQueryData<{ pages: ChatSidebarList[] }>(dirKey)!
+        .pages[0]!.agents.map((a) => a.id)
+    ).toEqual(["main", "real-unresolved-1"])
+    expect(
+      queryClient
+        .getQueryData<{ agents: ChatAgent[] }>(chatAgentsKey)!
+        .agents.map((a) => a.id)
+    ).toEqual(["main", "real-unresolved-1"])
+
+    const doomedId = createOptimisticAgentId()
+    insertOptimisticAgentInCache(
+      queryClient,
+      { kgID: undefined, uid: "user-1" },
+      buildOptimisticChatAgent({
+        optimisticId: doomedId,
+        name: "Doomed",
+        kgId: "",
+      })
+    )
+    removeOptimisticAgentFromCache(
+      queryClient,
+      { kgID: undefined, uid: "user-1" },
+      doomedId
+    )
+    expect(
+      queryClient
+        .getQueryData<{ pages: ChatSidebarList[] }>(dirKey)!
+        .pages[0]!.agents.map((a) => a.id)
+    ).toEqual(["main", "real-unresolved-1"])
+    expect(
+      queryClient
+        .getQueryData<{ agents: ChatAgent[] }>(chatAgentsKey)!
+        .agents.map((a) => a.id)
+    ).toEqual(["main", "real-unresolved-1"])
+  })
+
   it("migrates local composer drafts on reconcile and discards them on rollback", () => {
     const optId = createOptimisticAgentId()
     saveDraft(

@@ -202,12 +202,17 @@ function isAnyAgentDirectoryForScope(
   )
 }
 
+function normalizeScopeKgID(kgID: string | undefined): string {
+  return kgID ?? ""
+}
+
 export function insertOptimisticAgentInCache(
   queryClient: QueryClient,
-  scope: { kgID: string; uid: string },
+  scope: { kgID: string | undefined; uid: string },
   agent: ChatAgent
 ): void {
-  const { kgID, uid } = scope
+  const kgID = normalizeScopeKgID(scope.kgID)
+  const { uid } = scope
   if (!uid) return
   for (const query of queryClient.getQueryCache().findAll({
     predicate: (q) => isUnsearchedAgentDirectoryForScope(q.queryKey, kgID, uid),
@@ -249,11 +254,12 @@ export function insertOptimisticAgentInCache(
 
 export function replaceOptimisticAgentInCache(
   queryClient: QueryClient,
-  scope: { kgID: string; uid: string },
+  scope: { kgID: string | undefined; uid: string },
   optimisticId: string,
   realAgent: ChatAgent
 ): void {
-  const { kgID, uid } = scope
+  const kgID = normalizeScopeKgID(scope.kgID)
+  const { uid } = scope
   if (!uid) return
   for (const query of queryClient.getQueryCache().findAll({
     predicate: (q) => isAnyAgentDirectoryForScope(q.queryKey, kgID, uid),
@@ -324,10 +330,11 @@ export function replaceOptimisticAgentInCache(
 
 export function removeOptimisticAgentFromCache(
   queryClient: QueryClient,
-  scope: { kgID: string; uid: string },
+  scope: { kgID: string | undefined; uid: string },
   optimisticId: string
 ): void {
-  const { kgID, uid } = scope
+  const kgID = normalizeScopeKgID(scope.kgID)
+  const { uid } = scope
   if (!uid) return
   for (const query of queryClient.getQueryCache().findAll({
     predicate: (q) => isAnyAgentDirectoryForScope(q.queryKey, kgID, uid),

@@ -10,6 +10,8 @@ const mockCreateThread = vi.fn()
 const mockUpdateThread = vi.fn()
 const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
+const mockRegisterThreadMetadata = vi.fn()
+const mockUnregisterThreadMetadata = vi.fn()
 const mockCreateCloseHandler = vi.fn(() => vi.fn())
 const mockTrack = vi.fn()
 const mockFocusMainInput = vi.fn()
@@ -121,6 +123,13 @@ vi.mock("@/hooks/useThreads", () => ({
     setActiveThreadId: (id: string | null) => {
       mockActiveThreadId = id
       mockSetActiveThreadId(id)
+    },
+    registerThreadMetadata: mockRegisterThreadMetadata,
+    unregisterThreadMetadata: (sessionId: string, agentId?: string) => {
+      mockUnregisterThreadMetadata(sessionId, agentId)
+      if (mockActiveThreadId === sessionId) {
+        mockActiveThreadId = null
+      }
     },
     sessions: () => [],
   }),
@@ -1505,5 +1514,67 @@ describe("NewThreadModal", () => {
 
     expect(mockSetActiveThreadId).toHaveBeenCalledTimes(1)
     expect(mockActiveThreadId).toBe("other-agent-thread")
+  })
+
+  it("unregisters optimistic thread metadata when graph scope changes before resolve", async () => {
+    mockOpeningContext = "agent"
+    mockUnregisterThreadMetadata.mockClear()
+    let resolveCreate!: (session: Partial<Session>) => void
+    mockCreateThread.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "CrossGraphSuccess" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    const optSuccessId = mockSetActiveThreadId.mock.calls.at(-1)![0] as string
+    mockKgID = "other-kg"
+    resolveCreate({ id: "server-other-1", title: "CrossGraphSuccess" })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockUnregisterThreadMetadata).toHaveBeenCalledWith(
+      optSuccessId,
+      optSuccessId
+    )
+  })
+
+  it("unregisters optimistic thread metadata when graph scope changes before reject", async () => {
+    mockOpeningContext = "agent"
+    mockUnregisterThreadMetadata.mockClear()
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "CrossGraphFail" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    const optFailId = mockSetActiveThreadId.mock.calls.at(-1)![0] as string
+    mockKgID = "other-kg"
+    rejectCreate(new Error("boom"))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockUnregisterThreadMetadata).toHaveBeenCalledWith(
+      optFailId,
+      optFailId
+    )
   })
 })

@@ -746,6 +746,7 @@ export function NewThreadModal() {
 
         void creationPromise.then(
           (newSession) => {
+            const wasOptimisticActive = activeThreadId() === optimisticId
             const realAgent = chatAgentFromCreatedSession(
               newSession,
               kgID,
@@ -758,6 +759,7 @@ export function NewThreadModal() {
               realAgent
             )
             if (!stillInScope()) {
+              unregisterThreadMetadata?.(optimisticId, optimisticId)
               discardOptimisticComposerDraft(
                 accountVersion,
                 uid,
@@ -775,7 +777,7 @@ export function NewThreadModal() {
               optimisticId,
               newSession.id
             )
-            if (activeThreadId() === optimisticId) {
+            if (wasOptimisticActive) {
               const activeEl =
                 typeof document !== "undefined" ? document.activeElement : null
               const activeTextarea =
@@ -806,6 +808,7 @@ export function NewThreadModal() {
             toast.success(successMessage)
           },
           () => {
+            const wasOptimisticActive = activeThreadId() === optimisticId
             removeOptimisticAgentFromCache(
               queryClient,
               { kgID, uid },
@@ -817,11 +820,9 @@ export function NewThreadModal() {
               kgID,
               optimisticId
             )
-            if (stillInScope()) {
-              unregisterThreadMetadata?.(optimisticId, optimisticId)
-              if (activeThreadId() === optimisticId) {
-                setActiveThreadId(previousActiveThreadId)
-              }
+            unregisterThreadMetadata?.(optimisticId, optimisticId)
+            if (stillInScope() && wasOptimisticActive) {
+              setActiveThreadId(previousActiveThreadId)
             }
             toast.error(errorMessage)
           }

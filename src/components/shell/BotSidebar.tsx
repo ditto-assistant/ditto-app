@@ -1355,39 +1355,46 @@ export default function BotSidebar(props: {
                     </For>
                     <For each={group().agents} keyed={(agent) => agent.id}>
                       {(agent) => {
-                        const agentPress = longPress.rowHandlers((trigger) => {
-                          if (isOptimisticAgentId(agent().id)) return
-                          contextMenus.openAgentContextMenu(trigger, agent(), {
-                            onShowHistory: () =>
-                              setSidebarDrill({
-                                kind: "agent",
-                                agent: agent(),
-                              }),
-                            onArchive: () => archiveAgent(agent()),
-                            onNavigate: props.onNavigate,
-                            onMoved: () => {
-                              const drill = sidebarDrill()
-                              if (
-                                drill?.kind === "agent" &&
-                                drill.agent.id === agent().id
-                              ) {
-                                setSidebarDrill(null)
+                        const agentPress = longPress.rowHandlers(
+                          (trigger) => {
+                            if (isOptimisticAgentId(agent().id)) return
+                            contextMenus.openAgentContextMenu(
+                              trigger,
+                              agent(),
+                              {
+                                onShowHistory: () =>
+                                  setSidebarDrill({
+                                    kind: "agent",
+                                    agent: agent(),
+                                  }),
+                                onArchive: () => archiveAgent(agent()),
+                                onNavigate: props.onNavigate,
+                                onMoved: () => {
+                                  const drill = sidebarDrill()
+                                  if (
+                                    drill?.kind === "agent" &&
+                                    drill.agent.id === agent().id
+                                  ) {
+                                    setSidebarDrill(null)
+                                  }
+                                  props.onNavigate?.()
+                                },
+                                sections: sections.sections(),
+                                sectionId: group().id || undefined,
+                                onNewSection: sections.agentsAvailable()
+                                  ? () => void createSectionFor(agent())
+                                  : undefined,
+                                onMoveSection: sections.agentsAvailable()
+                                  ? (id) =>
+                                      void (id
+                                        ? sections.fileAgent(id, agent().id)
+                                        : sections.unfileAgent(agent().id))
+                                  : undefined,
                               }
-                              props.onNavigate?.()
-                            },
-                            sections: sections.sections(),
-                            sectionId: group().id || undefined,
-                            onNewSection: sections.agentsAvailable()
-                              ? () => void createSectionFor(agent())
-                              : undefined,
-                            onMoveSection: sections.agentsAvailable()
-                              ? (id) =>
-                                  void (id
-                                    ? sections.fileAgent(id, agent().id)
-                                    : sections.unfileAgent(agent().id))
-                              : undefined,
-                          })
-                        })
+                            )
+                          },
+                          { enabled: () => !isOptimisticAgentId(agent().id) }
+                        )
                         return (
                           <li class="bot-row">
                             <div class="bot-row__line">

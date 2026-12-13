@@ -759,10 +759,15 @@ export function ThreadProvider(props: {
     if (!res.ok) throw new Error("Failed to create thread")
     const data: unknown = await res.json()
     // A brand-new agent is unpinned and has no unread counts yet, so only the
-    // recent lane and page 1 of the agent directory need refreshing (avoiding
-    // redundant pinned/unread/counts refetches and multi-page directory churn).
+    // recent lane, authoritative counts, and page 1 of the agent directory need
+    // refreshing (avoiding redundant pinned/unread refetches and multi-page
+    // directory churn).
     queryClient.invalidateQueries({
       queryKey: recentSessionsKey(kgID, uid),
+      exact: true,
+    })
+    queryClient.invalidateQueries({
+      queryKey: countsKey(kgID, uid),
       exact: true,
     })
     void refreshAgentDirectoryHeads(queryClient)
