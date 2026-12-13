@@ -28,6 +28,16 @@ try {
       new URL("/code?simGitHub=ready&simRouting=url", origin).href
     )
     await rows.first().waitFor()
+    // Exercise the normal inbox with its task composer still mounted.
+    // Resize between populated visits to cover mobile and desktop owners.
+    for (const size of [width, 1280, width]) {
+      await page.setViewportSize({ width: size, height: 809 })
+      await rows.filter({ hasText: "Clear the active reminder" }).click()
+      await page.getByText(/selected time zone is passed/).waitFor()
+      await page.locator(".pr-code").first().waitFor()
+      await button("Back to Code").click()
+      await rows.first().waitFor()
+    }
     await button("Expand inbox").click()
     await page.locator(".composer-shell-root").waitFor({ state: "hidden" })
     await button("Hide bots").click()
