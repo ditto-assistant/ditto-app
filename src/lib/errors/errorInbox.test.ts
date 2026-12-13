@@ -332,6 +332,72 @@ describe("fileErrorNotification", () => {
     expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
     expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
   })
+
+  it("does not duplicate a promoted server row or explicit-id durable entry after the coalesce window", async () => {
+    vi.useFakeTimers()
+    try {
+      installSink()
+      mocks.reportErrorNotification.mockResolvedValue({
+        notification: serverRow(),
+        ref: "d3k1q8a0p8m2",
+        recorded: false,
+      })
+
+      // 1. Durable entry promoted to server id ("srv:row-1")
+      fileErrorNotification(serverError(), {
+        id: "explicit-history-id",
+        where: "Workflows › approvals",
+        retention: "history",
+      })
+      flushSolid()
+      await vi.advanceTimersByTimeAsync(0)
+      dismissNotificationPeek()
+      flushSolid()
+      expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+
+      // Advance past COALESCE_MS (30s) and raise the same ref transiently.
+      vi.advanceTimersByTime(31_000)
+      fileErrorNotification(serverError(), {
+        where: "Chat connection",
+        retention: "transient",
+      })
+      flushSolid()
+
+      expect(notificationPeek()).toBeUndefined()
+      expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+
+      // 2. Local durable entry with explicit context.id (before/without server promotion)
+      resetErrorInboxForTest()
+      resetNotificationsForTest()
+      flushSolid()
+
+      fileErrorNotification(serverError(), {
+        id: "explicit-local-id",
+        where: "Workflows › approvals",
+        retention: "history",
+      })
+      flushSolid()
+      dismissNotificationPeek()
+      flushSolid()
+      expect(notificationList().map((entry) => entry.id)).toEqual([
+        "err:explicit-local-id",
+      ])
+
+      vi.advanceTimersByTime(31_000)
+      fileErrorNotification(serverError(), {
+        where: "Chat connection",
+        retention: "transient",
+      })
+      flushSolid()
+
+      expect(notificationPeek()).toBeUndefined()
+      expect(notificationList().map((entry) => entry.id)).toEqual([
+        "err:explicit-local-id",
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe("notifyError", () => {

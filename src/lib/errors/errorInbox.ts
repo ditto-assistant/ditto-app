@@ -67,6 +67,42 @@ const recentlyFiled = new Map<
   string,
   { at: number; retention: "transient" | "history" }
 >()
+// Maps coalesceKey -> live durable notification id (updated when server
+// promotion re-keys the local id via replaceNotificationIdentity), so a later
+// transient filing cannot duplicate or downgrade a durable row even after
+// COALESCE_MS expires or when an explicit context.id was used.
+const durableIdsByKey = new Map<string, string>()
+
+function isDurableEntry(entry: Notification | undefined): boolean {
+  return !!entry && entry.feedback?.retention !== "transient"
+}
+
+function hasLiveDurableEntry(key: string, localId: string): boolean {
+  if (isDurableEntry(getNotification(localId))) return true
+  const trackedId = durableIdsByKey.get(key)
+  if (!trackedId) return false
+  if (isDurableEntry(getNotification(trackedId))) return true
+  durableIdsByKey.delete(key)
+  return false
+}
+
+function rememberDurableId(key: string, id: string): void {
+  durableIdsByKey.delete(key)
+  durableIdsByKey.set(key, id)
+  if (durableIdsByKey.size > 200) {
+    for (const [staleKey, staleId] of durableIdsByKey) {
+      if (!isDurableEntry(getNotification(staleId))) {
+        durableIdsByKey.delete(staleKey)
+      }
+      if (durableIdsByKey.size <= 200) break
+    }
+    while (durableIdsByKey.size > 200) {
+      const oldest = durableIdsByKey.keys().next().value
+      if (oldest === undefined) break
+      durableIdsByKey.delete(oldest)
+    }
+  }
+}
 
 function coalesceKey(ue: UserFacingError, where: string | undefined): string {
   return ue.referenceId
@@ -136,10 +172,7 @@ export function fileErrorNotification(
     const retention = context.retention ?? "history"
     const key = coalesceKey(ue, context.where)
     const localId = context.id ? `err:${context.id}` : `err:${key}`
-    if (
-      retention === "transient" &&
-      getNotification(localId)?.feedback?.retention === "history"
-    ) {
+    if (retention === "transient" && hasLiveDurableEntry(key, localId)) {
       return
     }
     if (shouldCoalesce(key, retention, now)) return
@@ -173,6 +206,7 @@ export function fileErrorNotification(
     })
 
     if (retention === "transient") return
+    rememberDurableId(key, localId)
 
     const durable = sink
     if (!durable) return
@@ -182,12 +216,16 @@ export function fileErrorNotification(
         // The server's row replaces the local one either way: stored, or not
         // stored because the person muted errors (respect that here too).
         if (response.notification) {
-          replaceNotificationIdentity(
-            localId,
-            durable.toEntry(response.notification)
-          )
+          const serverEntry = durable.toEntry(response.notification)
+          if (durableIdsByKey.get(key) === localId) {
+            rememberDurableId(key, serverEntry.id)
+          }
+          replaceNotificationIdentity(localId, serverEntry)
           durable.refresh()
         } else {
+          if (durableIdsByKey.get(key) === localId) {
+            durableIdsByKey.delete(key)
+          }
           removeNotification(localId)
         }
       })
@@ -224,6 +262,7 @@ export function userFacingErrorFromEntry(entry: Notification): UserFacingError {
 export function resetErrorInboxForTest(): void {
   sink = null
   recentlyFiled.clear()
+  durableIdsByKey.clear()
 }
 
 onNotificationScopeReset(resetErrorInboxForTest)
