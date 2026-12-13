@@ -73,6 +73,19 @@ describe("first-session setup fixture", () => {
     expect(main()).toHaveLength(1)
   })
 
+  it("sends no Gmail reply while app-connected replies are off", async () => {
+    vi.useFakeTimers()
+    const { setup, main } = await load("?scenario=empty")
+    setup.setSimulatorAppConnectedReplies(false)
+    setup.scheduleSimulatorAppConnectedReply("gmail")
+    vi.advanceTimersByTime(setup.SIMULATED_INBOX_SCAN_MS)
+    expect(main()).toHaveLength(0)
+    setup.resetSimulatorFirstSessionSetup()
+    setup.scheduleSimulatorAppConnectedReply("gmail")
+    vi.advanceTimersByTime(setup.SIMULATED_INBOX_SCAN_MS)
+    expect(main()).toHaveLength(1)
+  })
+
   it("leaves the established account's Main alone", async () => {
     vi.useFakeTimers()
     const { setup, main } = await load("")

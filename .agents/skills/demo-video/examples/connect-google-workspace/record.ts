@@ -53,6 +53,10 @@ ctx.on("page", (p) => {
 
 // Off camera: agree, then skip setup, like someone who said no to Gmail.
 await ditto.goto(`${SIM_URL}/?scenario=empty&terms=never`)
+// This story asks its own question after connecting; keep the first-session
+// Gmail reply (scenarios/firstSessionSetup.ts) out of Main.
+await ditto.waitForFunction(() => !!(window as any).__dittoSimulator)
+await ditto.evaluate(() => (window as any).__dittoSimulator.setAppConnectedReplies(false))
 await ditto.getByTestId("consent-agree").click()
 await ditto.getByTestId("setup-inbox").waitFor()
 await sleep(600)

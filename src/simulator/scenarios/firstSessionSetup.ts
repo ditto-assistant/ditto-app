@@ -89,13 +89,29 @@ export const SIMULATED_GMAIL_FIRST_PASS = [
 
 let gmailReplyScheduled = false
 let gmailReplyTimer: ReturnType<typeof setTimeout> | undefined
+let appConnectedReplies = true
+
+/**
+ * Turn Ditto's reply to a new connection off (or back on) for this tab. A
+ * recording whose story is not first-run setup (the Google Workspace demo)
+ * turns it off so the first-session reply never lands beside its own answer.
+ */
+export function setSimulatorAppConnectedReplies(enabled: boolean): void {
+  appConnectedReplies = enabled
+}
 
 /**
  * Queue Ditto's reply to the first Gmail connection of a brand-new account.
  * It lands in Main after the simulated inbox pass.
  */
 export function scheduleSimulatorAppConnectedReply(slug: string): void {
-  if (slug !== "gmail" || !isNewUserScenario() || gmailReplyScheduled) return
+  if (
+    slug !== "gmail" ||
+    !appConnectedReplies ||
+    !isNewUserScenario() ||
+    gmailReplyScheduled
+  )
+    return
   gmailReplyScheduled = true
   gmailReplyTimer = setTimeout(() => {
     gmailReplyTimer = undefined
@@ -115,4 +131,5 @@ export function resetSimulatorFirstSessionSetup(): void {
   if (gmailReplyTimer !== undefined) clearTimeout(gmailReplyTimer)
   gmailReplyTimer = undefined
   gmailReplyScheduled = false
+  appConnectedReplies = true
 }
