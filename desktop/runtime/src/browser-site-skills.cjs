@@ -51,9 +51,21 @@ const BUILTIN_SITE_SKILLS = Object.freeze([
     forbiddenPathPrefixes: Object.freeze(["/accounts/emailsignup", "/accounts/signup"]),
     sensitiveActions: Object.freeze(["share_post", "publish_photo", "publish_carousel", "delete_post", "send_dm"]),
     locators: Object.freeze({
-      createButton: Object.freeze({ role: "link", labelContains: "new post", selectorFallback: 'svg[aria-label="New post"]' }),
-      captionInput: Object.freeze({ role: "textbox", labelContains: "caption", selectorFallback: 'div[aria-label*="caption" i][contenteditable="true"]' }),
-      shareButton: Object.freeze({ role: "button", labelContains: "share", selectorFallback: 'div[role="button"]' }),
+      createButton: Object.freeze({
+        role: "link",
+        labelContains: "new post",
+        selectorFallback: '[data-testid="new-post-button"], a[href^="/create/"], svg[aria-label="New post"]',
+      }),
+      captionInput: Object.freeze({
+        role: "textbox",
+        labelContains: "caption",
+        selectorFallback: 'div[role="dialog"] div[role="textbox"], div[role="dialog"] div[contenteditable="true"]',
+      }),
+      shareButton: Object.freeze({
+        role: "button",
+        labelContains: "share",
+        selectorFallback: 'div[role="dialog"] [data-testid="composer-share-button"], div[role="dialog"] header [role="button"]:last-of-type',
+      }),
     }),
     loginPathPrefixes: Object.freeze(["/accounts/login", "/challenge"]),
   }),

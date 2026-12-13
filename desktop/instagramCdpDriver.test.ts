@@ -1458,4 +1458,154 @@ describe("InstagramCdpDriver", () => {
     expect(events).toEqual(["mark", "share-evaluate"])
     expect(onShareNotClicked).toHaveBeenCalledTimes(1)
   })
+
+  it("halts with a structured browsingIssue requiring human takeover on CAPTCHA or 429 rate limits", async () => {
+    const runtime = createMockRuntime(async (method) => {
+      if (method === "Target.getTargets") {
+        return {
+          targetInfos: [
+            { targetId: "ig-tab", type: "page", url: INSTAGRAM_HOME_URL },
+          ],
+        }
+      }
+      if (method === "Target.attachToTarget") return { sessionId: "sess-cap" }
+      if (method === "Runtime.evaluate") {
+        return {
+          result: {
+            value: {
+              signedIn: false,
+              onLoginOrChallenge: true,
+              username: "",
+              displayName: "",
+              currentUrl: "https://www.instagram.com/challenge/?token=secret",
+              issueCode: "captcha_required",
+              issueSignal: "captcha_element",
+            },
+          },
+        }
+      }
+      return {}
+    })
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 50,
+    })
+
+    let caught: unknown
+    try {
+      await driver.publishPost({
+        mediaPaths: ["/tmp/photo.jpg"],
+        caption: "Hello",
+      })
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(InstagramCdpError)
+    const err = caught as InstagramCdpError
+    expect(err.code).toBe("challenge_required")
+    expect(err.browsingIssue).toMatchObject({
+      platform: "instagram",
+      code: "captcha_required",
+      requiresHumanTakeover: true,
+      retryable: false,
+      url: "https://www.instagram.com/challenge/",
+    })
+  })
+
+  it("verifies published post via profile read-back when verifyReadBack is enabled and dialog omits postUrl", async () => {
+    const navigatedUrls: string[] = []
+    let nextClicks = 0
+    const runtime = createMockRuntime(async (method, params) => {
+      switch (method) {
+        case "Target.getTargets":
+          return {
+            targetInfos: [
+              { targetId: "ig-tab", type: "page", url: INSTAGRAM_HOME_URL },
+            ],
+          }
+        case "Target.attachToTarget":
+          return { sessionId: "sess-rb" }
+        case "Page.navigate":
+          navigatedUrls.push(String(params?.url ?? ""))
+          return {}
+        case "DOM.getDocument":
+          return { root: { nodeId: 1 } }
+        case "DOM.querySelector":
+          return { nodeId: 42 }
+        case "Runtime.evaluate": {
+          const expr = String(params?.expression ?? "")
+          if (expr.includes("onLoginOrChallenge")) {
+            return {
+              result: {
+                value: {
+                  signedIn: true,
+                  onLoginOrChallenge: false,
+                  username: "studio.ditto",
+                  displayName: "Ditto Studio",
+                  currentUrl: INSTAGRAM_HOME_URL,
+                },
+              },
+            }
+          }
+          if (expr.includes("new post")) return { result: { value: "clicked" } }
+          if (expr.includes("input_ready"))
+            return { result: { value: "input_ready" } }
+          if (expr.includes('"next"')) {
+            nextClicks += 1
+            return { result: { value: "already_at_caption" } }
+          }
+          if (expr.includes("caption") && expr.includes("box.focus()"))
+            return { result: { value: "focused" } }
+          if (expr.includes('"share"')) return { result: { value: "clicked" } }
+          if (expr.includes("your post has been shared")) {
+            return {
+              result: { value: { status: "shared", postUrl: "" } },
+            }
+          }
+          if (expr.includes('main a[href^="/p/"]')) {
+            return {
+              result: {
+                value: {
+                  verified: true,
+                  postUrl: "https://www.instagram.com/p/ReadBack77/",
+                },
+              },
+            }
+          }
+          return { result: { value: "ok" } }
+        }
+        default:
+          return {}
+      }
+    })
+
+    const driver = new InstagramCdpDriver({
+      getRuntime: () => runtime,
+      pollIntervalMs: 1,
+      stepTimeoutMs: 500,
+      shareTimeoutMs: 500,
+    })
+
+    const res = await driver.publishPost({
+      mediaPaths: ["/tmp/photo.jpg"],
+      caption: "Read back check",
+      verifyReadBack: true,
+    })
+
+    expect(nextClicks).toBe(1)
+    expect(navigatedUrls).toContain("https://www.instagram.com/studio.ditto/")
+    expect(res.readBackVerified).toBe(true)
+    expect(res.postId).toBe("ReadBack77")
+    expect(res.stateTransitions).toEqual([
+      "idle",
+      "account_verified",
+      "create_opened",
+      "media_attached",
+      "crop_step",
+      "caption_step",
+      "submitting",
+      "shared",
+    ])
+  })
 })

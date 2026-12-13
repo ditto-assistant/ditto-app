@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest"
 
-import { PROBE_SESSION_EXPRESSION } from "./instagramCdpDriver"
+import {
+  buildClickDialogButtonExpression,
+  buildProfileReadBackExpression,
+  CHECK_SHARE_OUTCOME_EXPRESSION,
+  ENSURE_POST_MODAL_EXPRESSION,
+  FOCUS_CAPTION_EXPRESSION,
+  OPEN_CREATE_TRIGGER_EXPRESSION,
+  PROBE_SESSION_EXPRESSION,
+} from "./instagramCdpDriver"
 
 function probe(body: string): {
   signedIn: boolean
@@ -65,5 +73,205 @@ describe("Instagram session probe", () => {
       `<main><div style="position: sticky; top: 0"><a href="/someone.else/"><img alt="someone.else's profile picture"></a></div></main><div style="position: fixed; bottom: 0"><a href="/heyditto.ai/"><img alt="heyditto.ai's profile picture"></a></div>${NEW_POST}`
     )
     expect(result).toMatchObject({ signedIn: true, username: "" })
+  })
+
+  it("detects signed-in session and handle across Spanish, Japanese, and German DOMs with zero English text", () => {
+    const plusSquareSvg =
+      '<svg aria-label="Crear" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"></rect><line x1="12" y1="7" x2="12" y2="17"></line><line x1="7" y1="12" x2="17" y2="12"></line></svg>'
+
+    // Spanish wide sidebar
+    expect(
+      probe(
+        `<nav><a href="#">${plusSquareSvg}<span>Crear</span></a><a href="/heyditto.ai/"><img alt="Foto del perfil de heyditto.ai"><span>Perfil</span></a></nav>`
+      )
+    ).toMatchObject({ signedIn: true, username: "heyditto.ai" })
+
+    // Japanese narrow fixed bottom bar
+    expect(
+      probe(
+        `<div style="position: fixed; bottom: 0"><a href="/heyditto.ai/"><img alt="heyditto.aiのプロフィール写真"></a></div>`
+      )
+    ).toMatchObject({ signedIn: true, username: "heyditto.ai" })
+
+    // German wide sidebar
+    expect(
+      probe(
+        `<nav><a href="/heyditto.ai/"><img alt="Profilbild von heyditto.ai"><span>Profil</span></a></nav>`
+      )
+    ).toMatchObject({ signedIn: true, username: "heyditto.ai" })
+
+    // Non-English fixed bar still rejects a mismatched handle in alt text
+    expect(
+      probe(
+        `<div style="position: fixed; bottom: 0"><a href="/heyditto.ai/"><img alt="Foto del perfil de other.user"></a></div>`
+      ).username
+    ).toBe("")
+  })
+
+  it("detects CAPTCHA and challenge pages as human-takeover issues", () => {
+    const captchaProbe = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<
+      string,
+      unknown
+    >
+    expect(captchaProbe.signedIn).toBe(false)
+
+    document.body.innerHTML =
+      '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>'
+    const res = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<string, unknown>
+    expect(res).toMatchObject({
+      signedIn: false,
+      onLoginOrChallenge: true,
+      issueCode: "captcha_required",
+    })
+  })
+})
+
+describe("Instagram locale-independent composer expressions (F5)", () => {
+  afterEach(() => {
+    document.body.innerHTML = ""
+    window.history.replaceState(null, "", "/")
+  })
+
+  it("clicks Create trigger, submenu item, Next, caption focus, Share, and detects completion in Spanish, Japanese, and German", () => {
+    const locales = [
+      {
+        create: "Crear",
+        post: "Publicación",
+        next: "Siguiente",
+        share: "Compartir",
+        headingCrop: "Recortar",
+        headingCaption: "Crear nueva publicación",
+        captionPlaceholder: "Escribe un pie de foto...",
+        sharedHeading: "Se ha compartido tu publicación",
+      },
+      {
+        create: "作成",
+        post: "投稿",
+        next: "次へ",
+        share: "シェア",
+        headingCrop: "切り抜き",
+        headingCaption: "新規投稿を作成",
+        captionPlaceholder: "キャプションを入力...",
+        sharedHeading: "投稿がシェアされました",
+      },
+      {
+        create: "Erstellen",
+        post: "Beitrag",
+        next: "Weiter",
+        share: "Teilen",
+        headingCrop: "Zuschneiden",
+        headingCaption: "Neuen Beitrag erstellen",
+        captionPlaceholder: "Bildunterschrift schreiben...",
+        sharedHeading: "Dein Beitrag wurde geteilt",
+      },
+    ]
+
+    for (const loc of locales) {
+      let createClicked = false
+      document.body.innerHTML = `
+        <nav>
+          <a href="/explore/"><svg><circle cx="12" cy="12" r="10"></circle></svg></a>
+          <a id="create-btn" href="#"><svg aria-label="${loc.create}"><rect x="2" y="2" width="20" height="20"></rect><line x1="12" y1="6" x2="12" y2="18"></line><line x1="6" y1="12" x2="18" y2="12"></line></svg><span>${loc.create}</span></a>
+        </nav>
+      `
+      document.getElementById("create-btn")!.addEventListener("click", () => {
+        createClicked = true
+      })
+      expect((0, eval)(OPEN_CREATE_TRIGGER_EXPRESSION)).toBe("clicked")
+      expect(createClicked).toBe(true)
+
+      // Create submenu with zero English text
+      let submenuClicked = false
+      document.body.innerHTML = `
+        <div role="menu">
+          <div id="post-item" role="menuitem"><span>${loc.post}</span></div>
+          <div role="menuitem"><span>Live</span></div>
+        </div>
+      `
+      document.getElementById("post-item")!.addEventListener("click", () => {
+        submenuClicked = true
+      })
+      expect((0, eval)(ENSURE_POST_MODAL_EXPRESSION)).toBe(
+        "clicked_post_submenu"
+      )
+      expect(submenuClicked).toBe(true)
+
+      // Crop step: Next clicks trailing header button; Share refuses (wrong_state)
+      let nextClicked = false
+      document.body.innerHTML = `
+        <div role="dialog">
+          <div>
+            <button aria-label="Volver"><svg><path d="M15 18l-6-6 6-6"></path></svg></button>
+            <h1>${loc.headingCrop}</h1>
+            <div id="next-btn" role="button">${loc.next}</div>
+          </div>
+          <div><img src="blob:preview" /></div>
+        </div>
+      `
+      document.getElementById("next-btn")!.addEventListener("click", () => {
+        nextClicked = true
+      })
+      expect((0, eval)(buildClickDialogButtonExpression("Share"))).toBe(
+        "wrong_state"
+      )
+      expect((0, eval)(buildClickDialogButtonExpression("Next"))).toBe(
+        "clicked"
+      )
+      expect(nextClicked).toBe(true)
+
+      // Caption step: Next refuses (already_at_caption), focus finds textbox, Share clicks trailing button
+      let shareClicked = false
+      document.body.innerHTML = `
+        <div role="dialog">
+          <div>
+            <button aria-label="Volver"><svg><path d="M15 18l-6-6 6-6"></path></svg></button>
+            <h1>${loc.headingCaption}</h1>
+            <div id="share-btn" role="button">${loc.share}</div>
+          </div>
+          <div>
+            <div role="textbox" contenteditable="true" aria-label="${loc.captionPlaceholder}"></div>
+          </div>
+        </div>
+      `
+      document.getElementById("share-btn")!.addEventListener("click", () => {
+        shareClicked = true
+      })
+      expect((0, eval)(buildClickDialogButtonExpression("Next"))).toBe(
+        "already_at_caption"
+      )
+      expect(shareClicked).toBe(false)
+      expect((0, eval)(FOCUS_CAPTION_EXPRESSION)).toBe("focused")
+      expect((0, eval)(buildClickDialogButtonExpression("Share"))).toBe(
+        "clicked"
+      )
+      expect(shareClicked).toBe(true)
+
+      // Completion dialog without English text (checkmark visual + optional link)
+      document.body.innerHTML = `
+        <div role="dialog">
+          <h1>${loc.sharedHeading}</h1>
+          <img src="https://static.cdninstagram.com/rsrc.php/s/ig_web_creation_assets/checkmark.gif" />
+          <a href="/p/LocPost123/">${loc.sharedHeading}</a>
+        </div>
+      `
+      expect((0, eval)(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
+        status: "shared",
+        postUrl: expect.stringContaining("/p/LocPost123/"),
+      })
+    }
+  })
+
+  it("extracts profile read-back permalink matching caption snippet", () => {
+    document.body.innerHTML = `
+      <main>
+        <a href="/p/Older1/"><img alt="Older post" /></a>
+        <a href="/p/Newest99/"><img alt="Lanzamiento de Ditto Browser en Español" /></a>
+      </main>
+    `
+    const res = (0, eval)(
+      buildProfileReadBackExpression("Lanzamiento de Ditto Browser")
+    ) as { verified: boolean; postUrl: string }
+    expect(res.verified).toBe(true)
+    expect(res.postUrl).toContain("/p/Newest99/")
   })
 })
