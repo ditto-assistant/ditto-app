@@ -128,7 +128,7 @@ it("opens an inline review at the changed hunk and returns to discussion", async
   await fireEvent.click(await screen.findByText("src/foo.ts:22"))
   expect((await screen.findByText("+new")).closest("[data-focus]")).toBeTruthy()
   await fireEvent.click(screen.getByText("Previous view"))
-  expect(await screen.findByText("<img> unsafe")).toBeVisible()
+  expect(await screen.findByText("unsafe")).toBeVisible()
   expect(document.querySelector("img")).toBeNull()
 })
 it("never links a failed check to the provider homepage", async () => {
@@ -223,4 +223,36 @@ it("reads an expanded tool response as a target only, never replaying private so
   expect(reviewText("### Review\n**Fixed** in `a.go`")).toBe(
     "Review\nFixed in a.go"
   )
+})
+
+it("turns partial provider HTML into readable rows without interpreting markup", () => {
+  expect(
+    reviewText(
+      '<table>\n<thead><tr><th width="20">Package</th> <th>Supply Chain<br/>Security</th></tr></thead><tr><td><a href="x">ReportLab</a></td><td>OK</td></tr><script>bad()</script><sub>Details</sub>'
+    )
+  ).toBe("Package · Supply Chain Security\nReportLab · OK\nDetails")
+  expect(reviewText("Map<K, V> and x < y")).toBe("Map<K, V> and x < y")
+})
+
+it("bounds long inline patches around the exact line and preserves expansion", async () => {
+  reply({
+    ...diff,
+    files: [
+      {
+        ...diff.files[0],
+        patch:
+          "@@ -0,0 +1,60 @@\n" +
+          Array.from({ length: 60 }, (_, i) => "+statement" + (i + 1)).join(
+            "\n"
+          ),
+      },
+    ],
+  })
+  render(() => <PRConversationCard card={card} />)
+  const line = await screen.findByText("+statement22")
+  expect(line.closest("a")?.href).toContain("#L22")
+  expect(document.querySelectorAll(".pr-line")).toHaveLength(12)
+  expect(screen.queryByText("+statement60")).toBeNull()
+  await fireEvent.click(screen.getByText("Show all loaded lines"))
+  expect(await screen.findByText("+statement60")).toBeVisible()
 })

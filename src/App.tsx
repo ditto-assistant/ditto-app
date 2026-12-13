@@ -226,7 +226,7 @@ function App() {
               <ConfirmationDialogProvider>
                 <ContextMenuProvider>
                   <AppErrorBoundary>
-                    <Loading fallback={<PageLoader />}>
+                    <Loading fallback={<PageLoader boot />}>
                       {isStudioPrototypeEntry && StudioPrototype ? (
                         <StudioPrototype />
                       ) : isOnboardingEntry ? (

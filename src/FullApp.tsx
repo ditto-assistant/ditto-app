@@ -933,6 +933,13 @@ const FullApp = () => {
 export default FullApp
 
 function MainAppEntry() {
+  // Start the lazy Code chunk while auth and region checks settle on a
+  // direct visit. The surface still mounts only inside AuthenticatedRoute.
+  if (typeof window !== "undefined" && window.location.pathname === "/code") {
+    void import("@/components/code/CodeSurface").catch(() => {
+      // The lazy route owns the load error and retry UI.
+    })
+  }
   const { user, isLoading } = useAuth()
   const desktopHydrating = () => isDesktopApp() && isLoading()
   const desktopLocalFirst = () => isDesktopApp() && !isLoading() && !user()

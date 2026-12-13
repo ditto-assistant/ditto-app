@@ -183,7 +183,13 @@ function LineList(props: {
   const matches = (line: DiffLine) =>
     !!props.focus &&
     (props.side === "base" ? line.old : line.next) === props.focus
-  const anchor = () => props.lines.findIndex(matches)
+  const anchor = createMemo(() => props.lines.findIndex(matches))
+  const [expanded, setExpanded] = createSignal(false)
+  const preview = createMemo(() => {
+    if (expanded() || props.lines.length <= 15) return props.lines
+    const start = Math.min(Math.max(0, anchor() - 4), props.lines.length - 12)
+    return props.lines.slice(start, start + 12)
+  })
   return (
     <>
       <Show when={props.focus && anchor() < 0}>
@@ -192,9 +198,11 @@ function LineList(props: {
         </div>
       </Show>
       <div class="pr-code" tabindex={0}>
-        <For each={props.lines}>
+        <For each={preview()}>
           {(line) => {
-            const old = () => line.next === undefined
+            const old = () =>
+              line.next === undefined ||
+              (props.side === "base" && line.old !== undefined)
             const number = () => (old() ? line.old : line.next)
             return (
               <div
@@ -226,6 +234,11 @@ function LineList(props: {
           }}
         </For>
       </div>
+      <Show when={preview().length < props.lines.length}>
+        <button type="button" onClick={() => setExpanded(true)}>
+          <T>Show all loaded lines</T>
+        </button>
+      </Show>
     </>
   )
 }
@@ -321,7 +334,8 @@ export function PRPanel(props: {
         url: runLink(item.targetUrl),
       })),
     ].sort((a, b) => Number(failed(b.state)) - Number(failed(a.state)))
-  const commentList = () =>
+  const [allComments, setAllComments] = createSignal(false)
+  const commentList = createMemo(() =>
     [
       ...(comments()?.reviews ?? []).toReversed(),
       ...(comments()?.reviewComments ?? []),
@@ -332,6 +346,7 @@ export function PRPanel(props: {
         Number(a.commitId !== props.source.headSha) -
           Number(b.commitId !== props.source.headSha)
     )
+  )
   return (
     <section
       class="pr-evidence not-prose"
@@ -639,7 +654,9 @@ export function PRPanel(props: {
                   </div>
                 </Show>
                 <For
-                  each={commentList()}
+                  each={
+                    allComments() ? commentList() : commentList().slice(0, 6)
+                  }
                   fallback={<T>No comments returned.</T>}
                 >
                   {(item) => (
@@ -713,6 +730,11 @@ export function PRPanel(props: {
                     </article>
                   )}
                 </For>
+                <Show when={!allComments() && commentList().length > 6}>
+                  <button type="button" onClick={() => setAllComments(true)}>
+                    <T>Show remaining comments</T>
+                  </button>
+                </Show>
               </>
             )}
           </Show>

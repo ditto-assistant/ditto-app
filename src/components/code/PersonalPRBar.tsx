@@ -29,7 +29,6 @@ import { useGitHubOAuth } from "@/hooks/useGitHub"
 import { requestCode } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
-import { setActivePersonalPRThreadId } from "@/lib/codeThreads"
 import { toast } from "@/lib/toast"
 import {
   type PersonalPRVisualState,
@@ -139,7 +138,8 @@ export function PersonalPRBar(props: {
   }
 
   const back = () => {
-    setActivePersonalPRThreadId(null)
+    // ChatFeed clears the active PR when the surface actually changes.
+    // Clearing it here invalidates every mounted card before navigation.
     requestCode()
   }
 
