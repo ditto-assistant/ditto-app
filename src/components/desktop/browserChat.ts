@@ -52,6 +52,7 @@ export function detachBrowserChat(main: HTMLElement, restore: () => void) {
   function close() {
     if (closed) return
     closed = true
+    window.removeEventListener("pagehide", close)
     observer.disconnect()
     styles.disconnect()
     unregisterDelegatedRoot(stage)
@@ -59,6 +60,7 @@ export function detachBrowserChat(main: HTMLElement, restore: () => void) {
     restore()
     if (!popup?.closed) popup?.close()
   }
+  window.addEventListener("pagehide", close, { once: true })
   popup.addEventListener("pagehide", close, { once: true })
   return {
     close,

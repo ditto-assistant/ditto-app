@@ -1609,7 +1609,7 @@ function installNavigationGuards(contents: WebContents): void {
         return { action: "deny" }
       return {
         action: "allow",
-        overrideBrowserWindowOptions: chatOptions(parent),
+        overrideBrowserWindowOptions: chatOptions(),
       }
     }
     if (xSignInWebContents.has(contents)) {

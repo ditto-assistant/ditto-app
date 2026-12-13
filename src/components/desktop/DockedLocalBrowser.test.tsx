@@ -240,6 +240,7 @@ describe("DockedLocalBrowser", () => {
     expect(pane.style.paddingBottom).toBe("60px")
     setNative(true)
     flush()
+    expect(document.getElementById("main-content")).toBe(pane)
     expect(pane.style.paddingBottom).toBe("")
     setMini(false)
     flush()
@@ -247,6 +248,7 @@ describe("DockedLocalBrowser", () => {
     setNative(false)
     setMini(true)
     flush()
+    expect(pane.id).toBe("")
     expect(pane.style.paddingBottom).toBe("60px")
     expect(screen.queryByTestId("docked-browser-resizer")).toBeNull()
     await fireEvent.click(

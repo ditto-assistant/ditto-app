@@ -522,6 +522,8 @@ export default function DockedLocalBrowser(
   return (
     <Show when={isVisible()}>
       <aside
+        id={props.nativeChat ? "main-content" : undefined}
+        tabindex={props.nativeChat ? -1 : undefined}
         class="fixed inset-y-0 right-0 z-30 flex min-w-0 flex-col border-l border-border bg-background shadow-lg"
         style={{
           width: props.expanded ? "100%" : `${dockedBrowserWidth()}px`,

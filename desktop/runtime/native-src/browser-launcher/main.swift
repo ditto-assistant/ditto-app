@@ -79,6 +79,11 @@ if arguments.count == 4, arguments[1] == "--watch-chat" {
     if pipe.availableData.isEmpty { exit(0) }
   }
   updateChat()
+  // The expand click activates the shell. Bring just its managed browser
+  // back over the shell once, unless the user already switched applications.
+  if NSWorkspace.shared.frontmostApplication?.processIdentifier == owner {
+    _ = NSRunningApplication(processIdentifier: browser)?.activate(options: [])
+  }
   RunLoop.main.run()
   center.removeObserver(observer)
   exit(0)

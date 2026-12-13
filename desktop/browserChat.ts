@@ -19,11 +19,11 @@ export function chatBounds(host: Electron.Rectangle, compact: boolean) {
   }
 }
 
-export function chatOptions(
-  parent: BrowserWindow
-): Electron.BrowserWindowConstructorOptions {
+export function chatOptions(): Electron.BrowserWindowConstructorOptions {
   return {
-    parent,
+    // An attached NSWindow raises the entire Desktop above Chrome when
+    // the user types. Keep this panel independent and follow the host below.
+    type: "panel",
     show: false,
     frame: false,
     transparent: true,
@@ -106,12 +106,17 @@ export function bindBrowserChat(
   }
   watcher.once("error", stop)
   watcher.once("exit", stop)
+  parent.once("closed", stop)
+  parent.webContents.once("render-process-gone", stop)
   parent.webContents.once("did-navigate", stop)
   child.once("closed", () => {
     if (overlays.get(parent) === resize) overlays.delete(parent)
     for (const event of events) emitter.removeListener(event, sync)
-    if (!parent.isDestroyed())
+    parent.removeListener("closed", stop)
+    if (!parent.isDestroyed()) {
+      parent.webContents.removeListener("render-process-gone", stop)
       parent.webContents.removeListener("did-navigate", stop)
+    }
     lines.close()
     watcher.stdin.end()
   })

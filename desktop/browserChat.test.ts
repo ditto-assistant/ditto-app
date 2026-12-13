@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-import type { BrowserWindow } from "electron"
 import { chatBounds, chatOptions } from "./browserChat"
 
 describe("native browser chat", () => {
@@ -18,9 +17,9 @@ describe("native browser chat", () => {
     }
   })
   it("starts hidden without a privileged preload or node integration", () => {
-    const parent = {} as BrowserWindow
-    const options = chatOptions(parent)
-    expect(options.parent).toBe(parent)
+    const options = chatOptions()
+    expect(options.type).toBe("panel")
+    expect(options.parent).toBeUndefined()
     expect(options.show).toBe(false)
     expect(options.webPreferences).toMatchObject({
       sandbox: true,
