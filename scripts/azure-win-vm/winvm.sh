@@ -269,7 +269,13 @@ sys.exit(1 if failed else 0)
 create_failed() {
   log "create did not finish; deallocating $VM so it stops billing"
   log "fix the error above, then: winvm.sh start && winvm.sh bootstrap (or winvm.sh destroy)"
-  az_ vm deallocate -g "$RG" -n "$VM" --no-wait -o none 2>/dev/null || true
+  if ! az_ vm deallocate -g "$RG" -n "$VM" --no-wait -o none 2>/dev/null; then
+    # Nothing to warn about if the VM was never created.
+    if az_ vm show -g "$RG" -n "$VM" -o none 2>/dev/null; then
+      log "WARNING: could not deallocate $VM; it may still be running and billing."
+      log "         Run 'winvm.sh stop', or deallocate/delete it in the Azure portal."
+    fi
+  fi
 }
 
 cmd_create() {

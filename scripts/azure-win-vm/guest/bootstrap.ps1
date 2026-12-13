@@ -12,6 +12,8 @@ foreach ($d in @($AgentDir, "$AgentDir\in", "$AgentDir\out", "$AgentDir\queue"))
 }
 # Only SYSTEM, Administrators and the QA user may touch the agent folder.
 icacls $AgentDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' "${AdminUser}:(OI)(CI)M" | Out-Null
+# Native commands don't honor $ErrorActionPreference in PowerShell 5.1.
+if ($LASTEXITCODE -ne 0) { throw "icacls failed on $AgentDir (exit code $LASTEXITCODE)" }
 
 # --- OpenSSH server, PowerShell as the default shell, key-only auth --------
 if ((Get-WindowsCapability -Online -Name 'OpenSSH.Server*').State -ne 'Installed') {
@@ -24,6 +26,7 @@ New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType
 $keys = 'C:\ProgramData\ssh\administrators_authorized_keys'
 Set-Content -Path $keys -Value $PublicKey -Encoding ascii
 icacls $keys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls failed on $keys (exit code $LASTEXITCODE)" }
 $cfg = 'C:\ProgramData\ssh\sshd_config'
 $text = Get-Content $cfg -Raw
 if ($text -notmatch '(?m)^PasswordAuthentication no') {

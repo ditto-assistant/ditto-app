@@ -11,21 +11,55 @@ if ($idleMinutes -le 0) { $idleMinutes = 45 }
 $now = (Get-Date).ToUniversalTime()
 
 function Add-IdleLog($msg) { Add-Content -Path $log -Value "$($now.ToString('o')) $msg" }
+# Timestamps are written with ToString('o'); parse them culture-independently.
+$inv = [Globalization.CultureInfo]::InvariantCulture
+$rt = [Globalization.DateTimeStyles]::RoundtripKind
 function Reset-Stamp { Set-Content -Path $stamp -Value $now.ToString('o') }
 
 $busy = $false
-# Remote Desktop: an active session named rdp-tcp#N means a client is attached.
-# With nobody logged on, `query user` exits 1 and writes to stderr; run it through
-# cmd so PowerShell 5.1 does not turn that into a terminating error.
-$sessions = (cmd.exe /c 'query user 2>nul') -join "`n"
-if ($sessions -match 'rdp-tcp#\d+\s+\d+\s+Active') { $busy = $true }
+# Remote Desktop: a session on an RDP-Tcp#N station in the WTSActive state means
+# a client is attached. Read it from the WTS API, not `query user`, whose state
+# column is localized; disconnected sessions are not WTSActive, so they don't count.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DittoWts {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WTS_SESSION_INFO { public int SessionId; public string pWinStationName; public int State; }
+  [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool WTSEnumerateSessionsW(IntPtr server, int reserved, int version, out IntPtr info, out int count);
+  [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr memory);
+  public static bool RdpClientActive() {
+    IntPtr info; int count;
+    if (!WTSEnumerateSessionsW(IntPtr.Zero, 0, 1, out info, out count)) {
+      throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+    try {
+      int size = Marshal.SizeOf(typeof(WTS_SESSION_INFO));
+      for (int i = 0; i < count; i++) {
+        var s = (WTS_SESSION_INFO)Marshal.PtrToStructure(new IntPtr(info.ToInt64() + i * size), typeof(WTS_SESSION_INFO));
+        bool rdp = s.pWinStationName != null && s.pWinStationName.StartsWith("RDP-Tcp#", StringComparison.OrdinalIgnoreCase);
+        if (rdp && s.State == 0 /* WTSActive */) { return true; }
+      }
+      return false;
+    } finally { WTSFreeMemory(info); }
+  }
+}
+'@
+try {
+  if ([DittoWts]::RdpClientActive()) { $busy = $true }
+} catch {
+  # If sessions can't be read, err on the side of not deallocating this run.
+  Add-IdleLog "could not enumerate sessions ($($_.Exception.Message)); treating as busy"
+  $busy = $true
+}
 # Open SSH or RDP connections (agents running commands, file copies).
 $conns = Get-NetTCPConnection -State Established -LocalPort 22, 3389 -ErrorAction SilentlyContinue
 if ($conns) { $busy = $true }
 # A malformed lease is ignored rather than aborting every run.
 try {
   $until = Get-Content "$AgentDir\busy-until" -ErrorAction SilentlyContinue
-  if ($until -and ([datetime]::Parse($until).ToUniversalTime() -gt $now)) { $busy = $true }
+  if ($until -and ([datetime]::Parse($until, $inv, $rt).ToUniversalTime() -gt $now)) { $busy = $true }
 } catch { $until = $null }
 
 if ($busy -or -not (Test-Path $stamp)) {
@@ -34,7 +68,7 @@ if ($busy -or -not (Test-Path $stamp)) {
 }
 
 try {
-  $last = [datetime]::Parse((Get-Content $stamp)).ToUniversalTime()
+  $last = [datetime]::Parse((Get-Content $stamp), $inv, $rt).ToUniversalTime()
 } catch {
   Reset-Stamp
   exit 0

@@ -33,6 +33,7 @@ cat >"$WORK/bin/az" <<'EOF'
 echo "az $*" >>"$WORK/calls"
 args="$*"
 if [[ -n "${MOCK_FAIL:-}" && "$args" == *"$MOCK_FAIL"* ]]; then echo "mock failure: $MOCK_FAIL" >&2; exit 1; fi
+if [[ -n "${MOCK_FAIL2:-}" && "$args" == *"$MOCK_FAIL2"* ]]; then echo "mock failure: $MOCK_FAIL2" >&2; exit 1; fi
 prev=""
 for a in "$@"; do
   # Record what az would read from @file arguments, then make sure the file is private.
@@ -149,6 +150,8 @@ check "state prints unknown when the lookup fails" '[[ "$(tail -1 "$WORK/out")" 
 # --- create failure after the VM exists deallocates it --------------------
 if MOCK_FAIL="vm auto-shutdown" run create --yes; then bad "create fails when auto-shutdown fails"; else ok "create fails when auto-shutdown fails"; fi
 check "failed create deallocates the VM" 'grep -q "vm deallocate -g ditto-win-test -n ditto-win11 --no-wait" "$WORK/calls"'
+if MOCK_FAIL="vm auto-shutdown" MOCK_FAIL2="vm deallocate" run create --yes; then bad "create fails when cleanup deallocate fails"; else ok "create fails when cleanup deallocate fails"; fi
+check "failed cleanup deallocate warns the VM may still bill" 'grep -q "could not deallocate ditto-win11" "$WORK/out"'
 check "failed create still removes the password file" '! ls "$WORK"/winvm-pw.* >/dev/null 2>&1'
 
 # --- bootstrap: Run Command failure and missing marker --------------------
@@ -218,6 +221,18 @@ foreach ($k in $pairs.Keys) {
 }
 if ($AdminUser -ne 'dittoqa' -or $IdleMinutes -ne 45 -or -not $PublicKey.StartsWith('ssh-ed25519 ')) { Write-Host 'bad scalars'; exit 1 }
 PS
+  # The embedded C# (WTS session check, LSA secret store) must compile; parsing alone
+  # doesn't catch C# errors. Linux pwsh compiles it; the DllImports only bind on Windows.
+  cat >"$WORK/compile.ps1" <<'PS'
+param([string]$Path)
+$text = [IO.File]::ReadAllText($Path)
+$m = [regex]::Match($text, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@")
+if (-not $m.Success) { Write-Host "no Add-Type block in $Path"; exit 1 }
+Add-Type -TypeDefinition $m.Groups[1].Value
+PS
+  for f in "$GUEST/idle-watch.ps1" "$GUEST/set-autologon.ps1"; do
+    if pwsh -NoProfile -File "$WORK/compile.ps1" "$f"; then ok "C# in $(basename "$f") compiles"; else bad "C# in $(basename "$f") compiles"; fi
+  done
   if pwsh -NoProfile -File "$WORK/header.ps1" "$GUEST"; then ok "pwsh decodes embedded scripts byte-for-byte"; else bad "pwsh decodes embedded scripts byte-for-byte"; fi
 else
   echo "skip PowerShell parse checks (pwsh not installed)"
