@@ -151,4 +151,28 @@ describe("ToolAccessMatrix", () => {
     flush()
     expect(screen.getByText("No tools match your filter.")).toBeInTheDocument()
   })
+
+  it("renders every tool without pagination when the catalog is at or below the collapse threshold", () => {
+    const catalog: AutomationTool[] = makeToolkitTools("Slack", 45)
+
+    render(() => (
+      <ToolAccessMatrix
+        catalog={catalog}
+        allByDefault
+        priorityToolkits={["slack"]}
+        allowed=""
+        autoApprove=""
+        onAllowedChange={vi.fn()}
+        onAutoApproveChange={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByRole("checkbox", { name: "Allow Slack Action 1" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("checkbox", { name: "Allow Slack Action 45" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Show .* more/i })).toBeNull()
+  })
 })

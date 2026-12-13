@@ -4,6 +4,7 @@ import {
   cancelPendingComposioAppConnection,
   pendingComposioAppConnect,
   releaseComposioAuthorization,
+  removePendingComposioConnection,
 } from "@/hooks/useComposioConnectionCompletion"
 import {
   FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH,
@@ -79,12 +80,13 @@ import { createStore, reconcile } from "solid-js"
 import { deepData, queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { notifyError } from "@/lib/errors"
-import type {
-  ComposioApp,
-  ComposioAppConnectionStatus,
-  ComposioAppsResponse,
-  ComposioCatalogSort,
-  ComposioConnection,
+import {
+  completeComposioConnection,
+  type ComposioApp,
+  type ComposioAppConnectionStatus,
+  type ComposioAppsResponse,
+  type ComposioCatalogSort,
+  type ComposioConnection,
 } from "@/api/composio"
 import {
   useCheckComposioConnection,
@@ -1651,24 +1653,52 @@ export const AppCatalog: Component<{
         })
         return
       }
-      void disconnect
-        .mutate({ slug: app.slug, connectionId: connection.id })
-        .then(
-          () => {
+      void (async () => {
+        // Backend POST .../cancel is currently gated to GSC behind
+        // gsc_connector_recovery. Verify live completion status first for other
+        // connectors so a stale pending catalog row can never delete a grant
+        // that finished activating in the background.
+        if (uid) {
+          const check = await completeComposioConnection(
+            uid,
+            app.slug,
+            connection.id
+          )
+          if (check.ok?.status === "active") {
+            removePendingComposioConnection(uid, connection.id)
             closeIfLastConnection()
-            toast.info(
-              t(msg("{{name}} sign-in cancelled."), { name: app.name })
-            )
-          },
-          (error: unknown) =>
-            notifyError(error, t, {
+            toast.success(t(msg("{{name}} connected."), { name: app.name }))
+            refreshCatalogs()
+            return
+          }
+          if (check.err) {
+            notifyError(check.err, t, {
               operation: t(msg("Couldn't cancel the {{name}} sign-in"), {
                 name: app.name,
               }),
               where: "Apps › Cancel sign-in",
               id: `composio-disconnect:${connection.id}`,
             })
-        )
+            return
+          }
+        }
+        try {
+          await disconnect.mutate({
+            slug: app.slug,
+            connectionId: connection.id,
+          })
+          closeIfLastConnection()
+          toast.info(t(msg("{{name}} sign-in cancelled."), { name: app.name }))
+        } catch (error: unknown) {
+          notifyError(error, t, {
+            operation: t(msg("Couldn't cancel the {{name}} sign-in"), {
+              name: app.name,
+            }),
+            where: "Apps › Cancel sign-in",
+            id: `composio-disconnect:${connection.id}`,
+          })
+        }
+      })()
       return
     }
     const accountName = privateConnectionName(connection, "this account")

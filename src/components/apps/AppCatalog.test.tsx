@@ -2203,42 +2203,100 @@ describe("AppCatalog", () => {
     async (_view, ui, name) => {
       mocks.catalogApps = [pendingDocs()]
       mocks.disconnect.mockResolvedValue({ success: true })
-      render(ui)
-      if (_view === "directory") {
-        expect(screen.queryByText("Connected account")).not.toBeInTheDocument()
-        expect(screen.getByText("Sign-in wasn't finished")).toBeInTheDocument()
+      const completeSpy = vi
+        .spyOn(composioApi, "completeComposioConnection")
+        .mockResolvedValue({
+          ok: {
+            connectedAccountId: "ca-docs-pending",
+            status: "pending",
+            reused: false,
+          },
+        })
+      try {
+        render(ui)
+        if (_view === "directory") {
+          expect(
+            screen.queryByText("Connected account")
+          ).not.toBeInTheDocument()
+          expect(
+            screen.getByText("Sign-in wasn't finished")
+          ).toBeInTheDocument()
+        }
+        const open = screen.getByRole("button", { name })
+        expect(open).toBeEnabled()
+        fireEvent.click(open)
+        flush()
+        const dialog = screen.getByRole("dialog")
+        expect(
+          within(dialog).getByRole("heading", {
+            name: "Manage Google Docs accounts",
+          })
+        ).toBeInTheDocument()
+        expect(
+          within(dialog).getByText(/This sign-in hasn't finished/)
+        ).toBeInTheDocument()
+        const cancelButton = within(dialog).getByRole("button", {
+          name: /Cancel Google Docs account sign-in/i,
+        })
+        expect(cancelButton).toBeEnabled()
+        expect(
+          within(dialog).getByRole("button", {
+            name: "Connect another account",
+          })
+        ).toBeEnabled()
+        fireEvent.click(cancelButton)
+        flush()
+        await waitFor(() =>
+          expect(mocks.disconnect).toHaveBeenCalledWith({
+            slug: "googledocs",
+            connectionId: "ca-docs-pending",
+          })
+        )
+        expect(mocks.confirm).not.toHaveBeenCalled()
+      } finally {
+        completeSpy.mockRestore()
       }
-      const open = screen.getByRole("button", { name })
-      expect(open).toBeEnabled()
-      fireEvent.click(open)
-      flush()
-      const dialog = screen.getByRole("dialog")
-      expect(
-        within(dialog).getByRole("heading", {
-          name: "Manage Google Docs accounts",
-        })
-      ).toBeInTheDocument()
-      expect(
-        within(dialog).getByText(/This sign-in hasn't finished/)
-      ).toBeInTheDocument()
-      const cancelButton = within(dialog).getByRole("button", {
-        name: /Cancel Google Docs account sign-in/i,
-      })
-      expect(cancelButton).toBeEnabled()
-      expect(
-        within(dialog).getByRole("button", { name: "Connect another account" })
-      ).toBeEnabled()
-      fireEvent.click(cancelButton)
-      flush()
-      await waitFor(() =>
-        expect(mocks.disconnect).toHaveBeenCalledWith({
-          slug: "googledocs",
-          connectionId: "ca-docs-pending",
-        })
-      )
-      expect(mocks.confirm).not.toHaveBeenCalled()
     }
   )
+
+  it("preserves a non-GSC pending sign-in that became active before cancel is clicked", async () => {
+    mocks.catalogApps = [pendingDocs()]
+    const toastSuccess = vi.spyOn(toast, "success")
+    const completeSpy = vi
+      .spyOn(composioApi, "completeComposioConnection")
+      .mockResolvedValue({
+        ok: {
+          connectedAccountId: "ca-docs-pending",
+          status: "active",
+          reused: false,
+        },
+      })
+    try {
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Open Google Docs" }))
+      flush()
+      const dialog = screen.getByRole("dialog")
+      fireEvent.click(
+        within(dialog).getByRole("button", {
+          name: /Cancel Google Docs account sign-in/i,
+        })
+      )
+      flush()
+      await waitFor(() =>
+        expect(toastSuccess).toHaveBeenCalledWith("Google Docs connected.")
+      )
+      expect(completeSpy).toHaveBeenCalledWith(
+        "app-catalog-user",
+        "googledocs",
+        "ca-docs-pending"
+      )
+      expect(mocks.disconnect).not.toHaveBeenCalled()
+      expect(mocks.refetch).toHaveBeenCalled()
+    } finally {
+      completeSpy.mockRestore()
+      toastSuccess.mockRestore()
+    }
+  })
 
   it("shows cancel/retry guidance in the review panel after an OAuth popup closes unfinished", async () => {
     const popup = {
@@ -2249,6 +2307,15 @@ describe("AppCatalog", () => {
     const open = vi
       .spyOn(window, "open")
       .mockReturnValue(popup as unknown as Window)
+    const completeSpy = vi
+      .spyOn(composioApi, "completeComposioConnection")
+      .mockResolvedValue({
+        ok: {
+          connectedAccountId: "ca-notion-abandoned",
+          status: "pending",
+          reused: false,
+        },
+      })
     mocks.connect.mockResolvedValue({
       redirectUrl: "https://connect.composio.dev/link/notion",
       connectedAccountId: "ca-notion-abandoned",
@@ -2291,6 +2358,7 @@ describe("AppCatalog", () => {
         })
       )
     } finally {
+      completeSpy.mockRestore()
       open.mockRestore()
     }
   })

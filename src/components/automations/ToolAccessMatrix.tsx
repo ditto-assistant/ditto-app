@@ -230,8 +230,10 @@ export const ToolAccessMatrix: Component<{
   const toggleGroup = (groupKey: string, currentlyExpanded: boolean) => {
     setGroupToggles((prev) => ({ ...prev, [groupKey]: !currentlyExpanded }))
   }
+  // Pagination belongs to the collapsible, unfiltered mode only.
+  const paginated = () => collapsible() && query().trim().length === 0
   const visibleLimitFor = (groupKey: string) =>
-    groupLimits()[groupKey] ?? TOOLS_PAGE_SIZE
+    paginated() ? (groupLimits()[groupKey] ?? TOOLS_PAGE_SIZE) : Infinity
   const showMoreInGroup = (groupKey: string) => {
     setGroupLimits((prev) => ({
       ...prev,

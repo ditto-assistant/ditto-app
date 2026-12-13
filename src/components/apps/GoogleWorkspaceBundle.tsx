@@ -128,6 +128,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
   // A running bundle with no progress past the authorization hold window is
   // treated as abandoned so reopening the dialog never stays stuck on
   // "Signing in…" after a closed popup (DITTO-2064).
+  let activePopup: ComposioConnectWindow | null = null
   const readActiveBundleRun = (
     uid: string | undefined,
     now = Date.now()
@@ -135,7 +136,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
     const current = readComposioBundleRun(now)
     if (
       current?.status === "running" &&
-      now - current.updatedAt >= COMPOSIO_AUTHORIZATION_HOLD_MS
+      now - current.updatedAt >= COMPOSIO_AUTHORIZATION_HOLD_MS &&
+      (!activePopup || activePopup.closed)
     ) {
       if (uid) releaseComposioAppAuthorizations(uid, current.startedAt)
       clearComposioBundleRun()
@@ -152,7 +154,6 @@ export const GoogleWorkspaceBundleDialog: Component<{
     return current ? composioBundleStepStates(current) : {}
   }
   let finishedRunAt = 0
-  let activePopup: ComposioConnectWindow | null = null
   onCleanup(
     onComposioConnectionComplete(() => setRun(readActiveBundleRun(user()?.uid)))
   )

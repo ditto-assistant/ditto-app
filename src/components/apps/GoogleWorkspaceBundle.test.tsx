@@ -307,4 +307,74 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     ).toBeEnabled()
     expect(screen.queryByText(/Waiting for the Google window/i)).toBeNull()
   })
+
+  it("keeps a running bundle past the authorization hold while its consent popup is still open", async () => {
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connectMutate.mockResolvedValueOnce({
+      redirectUrl: "https://connect.composio.dev/gmail",
+      connectedAccountId: "ca-gmail-live",
+    })
+
+    const apps = [makeGoogleApp("gmail", "Gmail")]
+    const bundle: GoogleWorkspaceBundle = {
+      summary: createMemo(() => summarizeGoogleWorkspace(apps)),
+      isPending: () => false,
+      isError: () => false,
+      refetch: vi.fn(),
+      isConnected: vi.fn(async () => false),
+    }
+
+    const baseNow = Date.now()
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(baseNow)
+    try {
+      render(() => (
+        <GoogleWorkspaceBundleDialog
+          bundle={bundle}
+          open={true}
+          onOpenChange={vi.fn()}
+        />
+      ))
+      flush()
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Connect 1 service/i })
+      )
+      flush()
+      await waitFor(() => expect(mocks.connectMutate).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
+        expect(screen.getByText(/Waiting for the Google window/i)).toBeTruthy()
+      )
+
+      // Advance past the authorization hold while the popup is still open.
+      nowSpy.mockReturnValue(baseNow + 4 * 60_000)
+      window.dispatchEvent(new Event("focus"))
+      flush()
+
+      expect(mocks.releaseAuthorizations).not.toHaveBeenCalled()
+      expect(screen.getByText(/Waiting for the Google window/i)).toBeTruthy()
+
+      // Once the popup closes, focusing the main window clears the stale run.
+      popup.closed = true
+      window.dispatchEvent(new Event("focus"))
+      flush()
+
+      expect(mocks.releaseAuthorizations).toHaveBeenCalledWith(
+        "user-1",
+        baseNow
+      )
+      expect(
+        screen.getByRole("button", { name: /Connect 1 service/i })
+      ).toBeEnabled()
+    } finally {
+      nowSpy.mockRestore()
+      open.mockRestore()
+    }
+  })
 })
