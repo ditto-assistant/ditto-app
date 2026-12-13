@@ -15,7 +15,7 @@ All commands go through `scripts/azure-win-vm/winvm.sh` (run `winvm.sh help`). I
 
 ## Rules
 
-1. **Always deallocate when you finish**, including on failure: `scripts/azure-win-vm/winvm.sh stop`.
+1. **Always deallocate a VM you started when you finish**, including on failure: `scripts/azure-win-vm/winvm.sh stop`.
    Wrap your work so `stop` runs even if a step fails. "Stopped" in the portal still bills; only "deallocated" is free.
    A human who started the VM for themselves may want it left on; ask before stopping a VM you did not start.
 2. Never run `create`, `destroy` or `resize` unless the user asked for that exact thing. They change billing.
@@ -28,8 +28,11 @@ All commands go through `scripts/azure-win-vm/winvm.sh` (run `winvm.sh help`). I
 
 ```bash
 W=scripts/azure-win-vm/winvm.sh
+was="$($W state)"                          # running | deallocated | stopped | …
 $W start                                   # ~1-2 min; prints the IP
-trap '$W stop' EXIT                        # never leave it running
+# Stop on exit only if this run started it. If it was already running, someone may
+# be using it: ask the user before stopping it.
+[[ "$was" == running ]] || trap '$W stop' EXIT
 $W install dist/Ditto-*-win-x64.exe        # push + silent NSIS install (per-user)
 $W gui '$exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Ditto.exe | Select-Object -First 1; Start-Process $exe.FullName'
 $W screenshot /tmp/win.png                 # then Read /tmp/win.png to look at it
@@ -64,5 +67,6 @@ the GPU size (`resize gpu`) is only for GPU-specific bugs.
 
 Defaults live in the script; override with env vars or `~/.config/ditto/winvm.env`
 (`WINVM_SUBSCRIPTION`, `WINVM_RG`, `WINVM_NAME`, `WINVM_LOCATION`, `WINVM_SIZE`, `WINVM_OS=win11|server`, …).
-The admin password is stored only in the macOS Keychain (`ditto-winvm`), so `rdp`, `password` and `autologon`
-work only on the Mac that ran `create`.
+The admin password is stored in the macOS Keychain (`ditto-winvm`), so `rdp`, `password` and `autologon`
+work only on the Mac that ran `create`. After `autologon`, the password is also stored on the VM as the
+`DefaultPassword` LSA secret (never as plaintext in a file or registry value).

@@ -55,8 +55,8 @@ scripts/azure-win-vm/winvm.sh stop          # deallocate: compute billing stops
 Agents use `start`, `install <exe>`, `ssh`, `gui`, `screenshot`, `pull` and `stop`; see the skill for the loop.
 `create` sets up OpenSSH (key-only), the idle watcher, a GUI runner task for the interactive desktop, a SYSTEM task
 for `console` handoff, and a signature-checked Chrome install. RDP and SSH are open only to the caller's current IP.
-The admin password is generated locally, kept only in the macOS Keychain, and handed to `az` and the VM through a
-private temp file or stdin, never a command line. `winvm.sh autologon` stores it on the VM as an LSA secret.
+The admin password is generated locally, kept in the macOS Keychain, and handed to Keychain, `az` and the VM through
+stdin or a private temp file, never a command line. `winvm.sh autologon` also stores it on the VM as an LSA secret.
 The VM's managed identity gets a custom role that can only read and deallocate that one VM. If `create` fails
 partway, it deallocates the VM so nothing is left running without its safety nets.
 

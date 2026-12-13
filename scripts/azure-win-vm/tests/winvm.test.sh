@@ -47,6 +47,8 @@ done
 case "$args" in
 "account show"*) echo "Test Subscription" ;;
 *"vm image list-skus"*) printf 'win11-24h2-pro\nwin11-25h2-pro\n' ;;
+"group exists"*) echo "${MOCK_GROUP_EXISTS:-false}" ;;
+*"vm list -g"*) echo "${MOCK_EXISTING_VM:-}" ;;
 *"identity.principalId"*) echo "00000000-0000-0000-0000-000000000001" ;;
 *"vm show"*"--query id"*) echo "/subscriptions/sub/resourceGroups/ditto-win-test/providers/Microsoft.Compute/virtualMachines/ditto-win11" ;;
 *"role definition list"*) echo "" ;;
@@ -126,6 +128,19 @@ check "new password is stored via security -i stdin" 'grep -q "^add-generic-pass
 check "new password never appears in argv" '! grep -q -- "$(sed -n "s/.* -w \"\([^\"]*\)\".*/\1/p" "$WORK/security-stdin")" "$WORK/calls"'
 check "security is never called with add-generic-password in argv" '! grep -q "^security add-generic-password" "$WORK/calls"'
 
+# --- create refuses an existing VM, so its cleanup can never stop it -----
+if MOCK_GROUP_EXISTS=true MOCK_EXISTING_VM=ditto-win11 MOCK_FAIL="vm create" run create --yes; then
+  bad "create refuses when the VM already exists"
+else ok "create refuses when the VM already exists"; fi
+check "refused create explains why" 'grep -q "already exists" "$WORK/out"'
+check "refused create never deallocates" '! grep -q "vm deallocate" "$WORK/calls"'
+check "refused create never calls vm create" '! grep -q "az vm create" "$WORK/calls"'
+if MOCK_GROUP_EXISTS=true run create --yes; then ok "create proceeds in an existing group without the VM"; else bad "create proceeds in an existing group without the VM: $(cat "$WORK/out")"; fi
+
+# --- state prints only the power state --------------------------------------
+if MOCK_POWER=deallocated run state; then ok "state runs"; else bad "state runs"; fi
+check "state prints just the power state" '[[ "$(cat "$WORK/out")" == deallocated ]]'
+
 # --- create failure after the VM exists deallocates it --------------------
 if MOCK_FAIL="vm auto-shutdown" run create --yes; then bad "create fails when auto-shutdown fails"; else ok "create fails when auto-shutdown fails"; fi
 check "failed create deallocates the VM" 'grep -q "vm deallocate -g ditto-win-test -n ditto-win11 --no-wait" "$WORK/calls"'
@@ -135,6 +150,7 @@ check "failed create still removes the password file" '! ls "$WORK"/winvm-pw.* >
 if MOCK_RUNCMD='{"value":[{"code":"ComponentStatus/StdOut/failed","message":"boom"}]}' run bootstrap; then
   bad "bootstrap fails on a /failed component status"
 else ok "bootstrap fails on a /failed component status"; fi
+check "failed Run Command shows its messages" 'grep -q "^boom$" "$WORK/out"'
 if MOCK_RUNCMD='{"value":[{"code":"ComponentStatus/StdOut/succeeded","message":"half done"},{"code":"ComponentStatus/StdErr/succeeded","message":"Add-WindowsCapability : error"}]}' run bootstrap; then
   bad "bootstrap fails without the completion marker"
 else ok "bootstrap fails without the completion marker"; fi

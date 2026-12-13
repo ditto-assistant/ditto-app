@@ -11,6 +11,7 @@
 #   start                   Start VM, allow RDP/SSH from your current IP, wait until reachable
 #   stop | deallocate       Deallocate the VM (stops compute billing)
 #   status                  Power state, size, IP, rough month cost
+#   state                   Just the power state (running/deallocated/…), for scripts
 #   rdp                     Open an RDP session in Windows App (password goes to clipboard)
 #   password                Copy the admin password to the clipboard (never printed)
 #   ssh [cmd...]            SSH in (PowerShell); with args, run them and exit
@@ -248,12 +249,19 @@ run_command_file() {
 import json, sys
 res = json.load(sys.stdin)
 failed = False
+messages = []
 for v in res.get("value", []):
     msg = (v.get("message") or "").strip()
     if msg:
-        print(msg)
+        messages.append(msg)
     if str(v.get("code", "")).endswith("/failed"):
         failed = True
+# stdout is captured by callers (they look for markers); on failure also show
+# the messages on stderr, since the caller exits before printing its capture.
+for msg in messages:
+    print(msg)
+    if failed:
+        print(msg, file=sys.stderr)
 sys.exit(1 if failed else 0)
 ' <<<"$out" || die "run-command reported a failed status on $VM (output above)"
 }
@@ -290,6 +298,14 @@ About to create billable Azure resources:
   safety        nightly deallocate at ${SHUTDOWN_UTC} UTC + idle deallocate after ${IDLE_MINUTES}m
 EOF
   confirm "Create these resources"
+
+  # Refuse to touch an existing VM: the failure cleanup below deallocates $VM,
+  # which must never hit a machine from an earlier run that someone is using.
+  if [[ "$(az_ group exists -n "$RG")" == true ]]; then
+    local existing
+    existing="$(az_ vm list -g "$RG" --query "[?name=='$VM'].name | [0]" -o tsv)"
+    [[ -z "$existing" ]] || die "$VM already exists in $RG; use 'winvm.sh bootstrap' to re-run setup, or 'destroy' first"
+  fi
 
   ensure_password
   az_ group create -n "$RG" -l "$LOCATION" -o none
@@ -398,6 +414,14 @@ cmd_stop() {
   log "deallocating $VM (compute billing stops when this finishes)"
   az_ vm deallocate -g "$RG" -n "$VM" -o none
   log "deallocated"
+}
+
+# Prints only the power state (running, deallocated, stopped, starting, …), for scripts.
+cmd_state() {
+  ensure_az
+  local state
+  state="$(power_state)"
+  echo "${state:-unknown}"
 }
 
 cmd_status() {
@@ -548,6 +572,7 @@ main() {
   start | up) cmd_start "$@" ;;
   stop | deallocate | down) cmd_stop "$@" ;;
   status) cmd_status "$@" ;;
+  state) cmd_state "$@" ;;
   rdp) cmd_rdp "$@" ;;
   password) cmd_password "$@" ;;
   ssh) cmd_ssh "$@" ;;

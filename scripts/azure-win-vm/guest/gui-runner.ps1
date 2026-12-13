@@ -4,6 +4,12 @@
 # waits for <id>.done: first line is the exit code, the rest is the output.
 $AgentDir = 'C:\ditto-agent'
 Get-ChildItem "$AgentDir\queue\*.ps1" | Sort-Object Name | ForEach-Object {
+  # winvm.sh gui gives up after an hour. Anything older was abandoned (e.g. the
+  # runner was stopped mid-run); drop it rather than run it in a later session.
+  if ($_.LastWriteTime -le (Get-Date).AddHours(-1)) {
+    Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+    return
+  }
   $done = [IO.Path]::ChangeExtension($_.FullName, '.done')
   $code = 1
   try {
