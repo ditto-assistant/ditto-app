@@ -106,7 +106,21 @@ export const SubscriberSeriesPointSchema = z.object({
   agents: z.number().int().nonnegative().optional(),
   cumulative: z.number().int().nonnegative(),
 })
+const activityCount = z.number().int().nonnegative()
 export const CompanySubscriberMetricsSchema = z.object({
+  activity: z
+    .array(
+      z.object({
+        date: z.string(),
+        joined: activityCount,
+        departed: activityCount,
+        reached: activityCount,
+        agents: activityCount,
+        searches: activityCount,
+        fetches: activityCount,
+      })
+    )
+    .optional(),
   kgID: z.string(),
   currentSubscribers: z.number().int().nonnegative(),
   series: z.array(SubscriberSeriesPointSchema),

@@ -304,6 +304,11 @@ describe("simulator companies", () => {
       CompanySubscriberMetricsSchema
     )
     expect(metrics.currentSubscribers).toBe(7)
+    expect(metrics.activity?.[0]).toMatchObject({
+      reached: 5,
+      agents: 2,
+      fetches: 4,
+    })
     expect(metrics.series.map((row) => row.agents)).toEqual([1, 2])
     const personal = await ok(
       "/api/v5/me/metrics/subscribers",
