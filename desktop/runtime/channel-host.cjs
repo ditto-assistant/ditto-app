@@ -1634,10 +1634,33 @@ class ChannelRuntime {
     if (this.operations && this.operations.size > 0) {
       reasons.push(`Native chat operations in flight (${this.operations.size})`)
     }
-    const activeLogins = new Set([
-      ...(this.loginInFlight ? Array.from(this.loginInFlight) : []),
-      ...(this.pendingLoginUid ? Array.from(this.pendingLoginUid.keys()) : []),
-    ])
+    const activeLogins = new Set(
+      this.loginInFlight ? Array.from(this.loginInFlight) : []
+    )
+    if (this.pendingLoginUid) {
+      for (const service of Array.from(this.pendingLoginUid.keys())) {
+        if (activeLogins.has(service)) continue
+        const client = this.channels?.clients?.[service]
+        const child = client?.child
+        if (child && (child.exitCode !== null || child.signalCode !== null)) {
+          this.pendingLoginUid.delete(service)
+          continue
+        }
+        activeLogins.add(service)
+        if (!this._pendingLoginProbes) this._pendingLoginProbes = new Set()
+        if (
+          typeof this.livePendingOwner === "function" &&
+          !this._pendingLoginProbes.has(service)
+        ) {
+          this._pendingLoginProbes.add(service)
+          void Promise.resolve(this.livePendingOwner(service))
+            .catch(() => {})
+            .finally(() => {
+              this._pendingLoginProbes?.delete(service)
+            })
+        }
+      }
+    }
     for (const service of activeLogins) {
       reasons.push(`Native chat sign-in or pairing active (${service})`)
     }

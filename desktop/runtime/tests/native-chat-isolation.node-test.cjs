@@ -126,6 +126,20 @@ test("ChannelRuntime reports in-flight operations and active sign-ins for LocalA
   return p.then(() => {
     assert.equal(fakeRuntime.hasActiveWork(), false);
     assert.deepEqual(fakeRuntime.getActiveWorkReasons(), []);
+
+    // Live pending login still blocks idle updates, while an exited sidecar drops its stale claim.
+    fakeRuntime.channels = {
+      clients: {
+        telegram: { child: { exitCode: null, signalCode: null } },
+        discord: { child: { exitCode: 1, signalCode: null } },
+      },
+    };
+    fakeRuntime.pendingLoginUid.set("telegram", "user-1");
+    fakeRuntime.pendingLoginUid.set("discord", "user-1");
+    fakeRuntime.livePendingOwner = async () => "user-1";
+    const reasons = fakeRuntime.getActiveWorkReasons();
+    assert.deepEqual(reasons, ["Native chat sign-in or pairing active (telegram)"]);
+    assert.equal(fakeRuntime.pendingLoginUid.has("discord"), false);
   });
 });
 

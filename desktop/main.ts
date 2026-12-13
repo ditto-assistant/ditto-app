@@ -356,6 +356,25 @@ function getChannelRuntime() {
       binaryDir = fixture
     }
     const localChannelsHome = getLocalChannelsDir()
+    const { assertNativeChatIsolation } = nativeRequire(
+      app.isPackaged
+        ? join(
+            app.getAppPath(),
+            "desktop/runtime/src/native-chat-isolation.cjs"
+          )
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/native-chat-isolation.cjs"
+          )
+    ) as {
+      assertNativeChatIsolation: (opts: Record<string, unknown>) => unknown
+    }
+    assertNativeChatIsolation({
+      channel: "local_channels",
+      browserProfileDir: localBrowserHandle.getRuntime().getProfileDir(),
+      userDataDir: app.getPath("userData"),
+      channelDataDir: localChannelsHome,
+    })
     const googleMessagesSidecar = new GoogleMessagesSidecarManager({
       userDataDir: app.getPath("userData"),
       isPackaged: app.isPackaged,
