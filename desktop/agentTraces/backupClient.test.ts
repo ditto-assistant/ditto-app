@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -276,5 +277,19 @@ describe("AgentTraceBackupEngine end-to-end backup, dedupe, and restore", () => 
     const scrubbedText = readFileSync(scrubbedFile.outputPath, "utf8")
     expect(scrubbedText).not.toContain("LiveBackupCredential")
     expect(scrubbedText).toContain("[REDACTED:OPENAI_OR_ANTHROPIC_KEY]")
+
+    // 5. Restore refuses symlinked directories/files inside targetDir.
+    const symlinkRestoreDir = makeTempDir("ditto-trace-restore-symlink-")
+    const outsideDir = makeTempDir("ditto-trace-outside-")
+    symlinkSync(outsideDir, join(symlinkRestoreDir, "claude_code"))
+    await expect(
+      engine.restoreSnapshot({
+        userId: "uid-peyton",
+        backupRootKey: brk,
+        snapshot: latestSnapshot,
+        transport: relay,
+        targetDir: symlinkRestoreDir,
+      })
+    ).rejects.toThrow(/symlink/i)
   })
 })

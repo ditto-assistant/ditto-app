@@ -67,9 +67,21 @@ describe("AgentTraceVault", () => {
     expect(second.localIndexDek.equals(first.localIndexDek)).toBe(true)
     expect(second.deviceId).toBe(first.deviceId)
 
-    // Recovery key import updates BRK cleanly while preserving deviceId.
+    // Importing a different BRK into a populated vault refuses by default so
+    // existing encrypted snapshots are not silently orphaned.
     const recoveryHex = "ab".repeat(32)
-    const imported = vault.importBackupRootKeyHex(recoveryHex)
+    expect(() => vault.importBackupRootKeyHex(recoveryHex)).toThrow(
+      /already holds a different backup root key/i
+    )
+    // Re-importing the same key is idempotent, and explicit overwrite succeeds.
+    expect(
+      vault
+        .importBackupRootKeyHex(first.backupRootKey.toString("hex"))
+        .backupRootKey.equals(first.backupRootKey)
+    ).toBe(true)
+    const imported = vault.importBackupRootKeyHex(recoveryHex, {
+      overwrite: true,
+    })
     expect(imported.backupRootKey.toString("hex")).toBe(recoveryHex)
     expect(imported.deviceId).toBe(first.deviceId)
 

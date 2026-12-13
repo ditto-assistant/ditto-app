@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
 import { AgentTraceLocalIndex } from "./localIndex"
 
@@ -85,5 +86,41 @@ describe("AgentTraceLocalIndex", () => {
     // destroyAll wipes DB cleanly.
     index.destroyAll()
     expect(existsSync(index.dbPath)).toBe(false)
+  })
+
+  it("skips a corrupt row without aborting search and paginates beyond 500-row batches", () => {
+    const dir = makeTempDir()
+    const dek = randomBytes(32)
+    const index = new AgentTraceLocalIndex(dir, dek)
+
+    const records = []
+    for (let i = 0; i < 600; i++) {
+      records.push({
+        recordId: `rec-${i}`,
+        adapterId: "claude_code" as const,
+        sourceRelativeKey: `claude/s${i}.jsonl`,
+        sessionId: `s-${i}`,
+        role: "user" as const,
+        timestampMs: 1797150000000 + i * 1000,
+        text: i === 0 ? "needle-in-oldest-record" : `filler turn ${i}`,
+      })
+    }
+    index.upsertRecords(records)
+    index.close()
+
+    // Corrupt the newest row's encrypted payload directly in SQLite.
+    const rawDb = new DatabaseSync(index.dbPath)
+    rawDb
+      .prepare(
+        "UPDATE agent_trace_records SET payload_blob = X'deadbeef' WHERE record_id = 'rec-599'"
+      )
+      .run()
+    rawDb.close()
+
+    const reopened = new AgentTraceLocalIndex(dir, dek)
+    const found = reopened.search({ query: "needle-in-oldest-record" })
+    expect(found).toHaveLength(1)
+    expect(found[0]?.recordId).toBe("rec-0")
+    reopened.destroyAll()
   })
 })

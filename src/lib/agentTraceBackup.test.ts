@@ -70,4 +70,37 @@ describe("agentTraceBackup renderer client", () => {
       code: "unsupported_web",
     })
   })
+
+  it("rejects untrusted non-Ditto API origins before invoking Electron IPC", async () => {
+    const backupSpy = vi.fn()
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      agentTraceBackup: {
+        status: vi.fn(),
+        discoverAndIndex: vi.fn(),
+        search: vi.fn(),
+        backupNow: backupSpy,
+        wipeLocal: vi.fn(),
+      },
+    }
+
+    for (const badOrigin of [
+      "https://evil.example.com",
+      "https://api.heyditto.ai.evil.com",
+      "http://api.heyditto.ai",
+      "https://user:pass@api.heyditto.ai",
+    ]) {
+      expect(
+        await runEncryptedAgentTraceBackup({
+          flagEnabled: true,
+          userId: "u1",
+          apiBase: badOrigin,
+          authToken: "secret-token",
+        })
+      ).toEqual({
+        ok: false,
+        code: "invalid_input",
+      })
+    }
+    expect(backupSpy).not.toHaveBeenCalled()
+  })
 })

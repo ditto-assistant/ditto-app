@@ -172,30 +172,86 @@ export function scanAndRedactSecrets(input: string): SecretScanResult {
     })
   }
 
-  // Secondary entropy pass only on lines containing credential keywords to
-  // keep false positives near zero on normal source code and commit SHAs.
-  const lines = text.split("\n")
-  let changed = false
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? ""
-    if (!CREDENTIAL_CONTEXT_RE.test(line)) continue
-    HIGH_ENTROPY_CANDIDATE_RE.lastIndex = 0
-    const updated = line.replace(HIGH_ENTROPY_CANDIDATE_RE, (candidate) => {
-      if (candidate.startsWith("REDACTED")) return candidate
-      if (!isHighEntropySecretToken(candidate)) return candidate
-      changed = true
-      return recordMatch("high_entropy_secret")
-    })
-    if (updated !== line) {
-      lines[i] = updated
+  // Secondary entropy pass scans line-by-line via indexOf without materializing
+  // an unbounded array of all lines for large newline-dense artifacts.
+  let out = ""
+  let pos = 0
+  while (pos <= text.length) {
+    const nl = text.indexOf("\n", pos)
+    const end = nl === -1 ? text.length : nl
+    const line = text.slice(pos, end)
+    if (CREDENTIAL_CONTEXT_RE.test(line)) {
+      HIGH_ENTROPY_CANDIDATE_RE.lastIndex = 0
+      out += line.replace(HIGH_ENTROPY_CANDIDATE_RE, (candidate) => {
+        if (candidate.startsWith("REDACTED")) return candidate
+        if (!isHighEntropySecretToken(candidate)) return candidate
+        return recordMatch("high_entropy_secret")
+      })
+    } else {
+      out += line
     }
-  }
-  if (changed) {
-    text = lines.join("\n")
+    if (nl === -1) break
+    out += "\n"
+    pos = nl + 1
   }
 
   return {
-    redactedText: text,
+    redactedText: out,
+    findingCount: total,
+    countsByCategory: counts,
+    donationQuarantined: total > 0,
+  }
+}
+
+/**
+ * Incrementally scans a large text artifact in bounded line-aligned windows
+ * (preserving multi-line PEM private key blocks across window boundaries) so
+ * giant newline-dense files do not allocate unbounded line arrays or run
+ * regexes over hundreds of megabytes in one shot.
+ */
+export function scanAndRedactSecretsIncremental(
+  input: string,
+  windowChars = 256 * 1024
+): SecretScanResult {
+  if (!input || input.length <= windowChars) {
+    return scanAndRedactSecrets(input)
+  }
+  const effectiveWindow = Math.max(4096, windowChars)
+  const parts: string[] = []
+  const counts: Partial<Record<SecretCategory, number>> = {}
+  let total = 0
+  let pos = 0
+
+  while (pos < input.length) {
+    let end = Math.min(input.length, pos + effectiveWindow)
+    if (end < input.length) {
+      // Align cut on a newline boundary and never split inside a PEM block.
+      const pemStart = input.lastIndexOf("-----BEGIN ", end)
+      const pemEnd = pemStart >= pos ? input.indexOf("-----END ", pemStart) : -1
+      if (pemStart >= pos && (pemEnd === -1 || pemEnd > end)) {
+        const afterEnd =
+          pemEnd >= 0 ? input.indexOf("\n", pemEnd) : input.length
+        end = afterEnd >= 0 ? afterEnd + 1 : input.length
+      } else {
+        const nextNl = input.indexOf("\n", end)
+        if (nextNl !== -1 && nextNl - end < 64 * 1024) {
+          end = nextNl + 1
+        }
+      }
+    }
+    const chunk = input.slice(pos, end)
+    const res = scanAndRedactSecrets(chunk)
+    parts.push(res.redactedText)
+    total += res.findingCount
+    for (const [cat, cnt] of Object.entries(res.countsByCategory)) {
+      const key = cat as SecretCategory
+      counts[key] = (counts[key] ?? 0) + (cnt ?? 0)
+    }
+    pos = end
+  }
+
+  return {
+    redactedText: parts.join(""),
     findingCount: total,
     countsByCategory: counts,
     donationQuarantined: total > 0,

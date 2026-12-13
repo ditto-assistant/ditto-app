@@ -126,9 +126,13 @@ export class AgentTraceVault {
   /**
    * Imports an existing 256-bit Backup Root Key (e.g. from a user's Recovery
    * Kit on a new computer) so previously backed-up cloud snapshots can be
-   * decrypted and restored locally.
+   * decrypted and restored locally. Refuses to silently overwrite a different
+   * existing key unless `overwrite: true` is explicitly passed.
    */
-  importBackupRootKeyHex(backupRootKeyHex: string): AgentTraceVaultKeys {
+  importBackupRootKeyHex(
+    backupRootKeyHex: string,
+    options?: { readonly overwrite?: boolean }
+  ): AgentTraceVaultKeys {
     if (!this.isAvailable()) {
       throw new Error("OS keychain encryption is unavailable on this computer")
     }
@@ -137,6 +141,15 @@ export class AgentTraceVault {
       throw new Error("Backup root key must be 64 hexadecimal characters")
     }
     const existing = this.readSealedPayload()
+    if (
+      existing &&
+      existing.backupRootKeyHex !== trimmed &&
+      options?.overwrite !== true
+    ) {
+      throw new Error(
+        "Vault already holds a different backup root key; wipe or pass overwrite: true"
+      )
+    }
     const payload: SealedAgentTraceVaultPayload = {
       backupRootKeyHex: trimmed,
       localIndexDekHex:
@@ -220,14 +233,23 @@ export class AgentTraceVault {
       sealed,
     }
     const tmpPath = `${this.filePath}.${randomUUID()}.tmp`
-    writeFileSync(tmpPath, JSON.stringify(envelope, null, 2), {
-      mode: 0o600,
-    })
     try {
-      chmodSync(tmpPath, 0o600)
-    } catch {
-      // Ignore on non-POSIX.
+      writeFileSync(tmpPath, JSON.stringify(envelope, null, 2), {
+        mode: 0o600,
+      })
+      try {
+        chmodSync(tmpPath, 0o600)
+      } catch {
+        // Ignore on non-POSIX.
+      }
+      renameSync(tmpPath, this.filePath)
+    } catch (error) {
+      try {
+        rmSync(tmpPath, { force: true })
+      } catch {
+        // Best-effort cleanup of temp file.
+      }
+      throw error
     }
-    renameSync(tmpPath, this.filePath)
   }
 }

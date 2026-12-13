@@ -11,9 +11,24 @@
  * - Restore verifies AEAD authentication, keyed `chunkId`, and per-artifact
  *   SHA-256 checksums before writing, and refuses path traversal (`..`).
  */
-import { createHash, randomBytes } from "node:crypto"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, isAbsolute, normalize, resolve } from "node:path"
+import { createHash, randomBytes, randomUUID } from "node:crypto"
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  dirname,
+  isAbsolute,
+  normalize,
+  relative,
+  resolve,
+  sep,
+} from "node:path"
 import type { AgentTraceAdapterRegistry } from "./adapters"
 import {
   computeChunkId,
@@ -28,7 +43,7 @@ import type {
   AgentTraceIndexUpsertSummary,
   AgentTraceLocalIndex,
 } from "./localIndex"
-import { scanAndRedactSecrets } from "./secretScanner"
+import { scanAndRedactSecretsIncremental } from "./secretScanner"
 import type {
   DiscoveredTraceArtifact,
   DiscoveryContext,
@@ -250,8 +265,15 @@ export class HttpAgentTraceBackupTransport implements AgentTraceBackupTransport 
   }
 }
 
+export interface LocalIndexArtifactError {
+  readonly adapterId: string
+  readonly relativeKey: string
+  readonly message: string
+}
+
 export interface LocalIndexRunSummary extends AgentTraceIndexUpsertSummary {
   readonly discoveredArtifacts: number
+  readonly errors: readonly LocalIndexArtifactError[]
 }
 
 export interface BackupRunSummary {
@@ -283,7 +305,7 @@ function isTextArtifact(artifact: DiscoveredTraceArtifact): boolean {
   )
 }
 
-function resolveSafeRestorePath(
+function ensureSafeRestoreDestination(
   targetDir: string,
   adapterId: string,
   relativeKey: string
@@ -299,11 +321,61 @@ function resolveSafeRestorePath(
     throw new Error(`Refusing unsafe restore path: ${relativeKey}`)
   }
   const base = resolve(targetDir)
+  mkdirSync(base, { recursive: true, mode: 0o700 })
+  const baseReal = realpathSync(base)
+
   const dest = resolve(base, adapterId, cleanRel)
-  if (!dest.startsWith(`${base}/`) && !dest.startsWith(`${base}\\`)) {
+  const relFromBase = relative(base, dest)
+  if (!relFromBase || relFromBase.startsWith("..") || isAbsolute(relFromBase)) {
     throw new Error(`Restore path escapes target directory: ${relativeKey}`)
   }
-  return dest
+
+  // Validate every directory hop inside targetDir, creating missing directories
+  // and refusing symlinks so writes can never escape outside targetDir.
+  const segments = relFromBase.split(sep).filter(Boolean)
+  let current = baseReal
+  for (let i = 0; i < segments.length - 1; i++) {
+    const seg = segments[i] ?? ""
+    if (!seg || seg === "." || seg === "..") {
+      throw new Error(`Refusing unsafe path segment during restore: ${seg}`)
+    }
+    current = resolve(current, seg)
+    try {
+      const st = lstatSync(current)
+      if (st.isSymbolicLink()) {
+        throw new Error(
+          `Refusing symlink directory in restore path: ${current}`
+        )
+      }
+      if (!st.isDirectory()) {
+        throw new Error(`Expected directory in restore path: ${current}`)
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        mkdirSync(current, { mode: 0o700 })
+      } else {
+        throw error
+      }
+    }
+  }
+
+  const finalPath = resolve(current, segments[segments.length - 1] ?? "")
+  try {
+    const destStat = lstatSync(finalPath)
+    if (destStat.isSymbolicLink()) {
+      throw new Error(`Refusing symlink file in restore path: ${finalPath}`)
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw error
+    }
+  }
+
+  const parentReal = realpathSync(dirname(finalPath))
+  if (parentReal !== baseReal && !parentReal.startsWith(`${baseReal}${sep}`)) {
+    throw new Error(`Restore parent escapes target directory: ${relativeKey}`)
+  }
+  return finalPath
 }
 
 export class AgentTraceBackupEngine {
@@ -322,11 +394,22 @@ export class AgentTraceBackupEngine {
     let quarantinedCount = 0
     let totalRedactedSecrets = 0
     const countsByCategory: Record<string, number> = {}
+    const errors: LocalIndexArtifactError[] = []
 
     for (const artifact of artifacts) {
       const adapter = this.registry.get(artifact.adapterId)
       if (!adapter) continue
-      const extracted = await adapter.extractForIndex(artifact)
+      let extracted
+      try {
+        extracted = await adapter.extractForIndex(artifact)
+      } catch (error) {
+        errors.push({
+          adapterId: artifact.adapterId,
+          relativeKey: artifact.relativeKey,
+          message: error instanceof Error ? error.message : "Extraction failed",
+        })
+        continue
+      }
       if (extracted.length === 0) continue
       const summary = options.index.upsertRecords(extracted)
       indexedCount += summary.indexedCount
@@ -343,6 +426,7 @@ export class AgentTraceBackupEngine {
       quarantinedCount,
       totalRedactedSecrets,
       countsByCategory,
+      errors,
     }
   }
 
@@ -364,24 +448,27 @@ export class AgentTraceBackupEngine {
     )
     const scrubSecrets = options.scrubSecretsBeforeBackup === true
 
-    const uniqueChunkPlaintext = new Map<string, Uint8Array>()
+    const knownUploadedOrExisting = new Set<string>()
+    const allSnapshotChunkIds = new Set<string>()
     const manifestArtifacts: EncryptedBackupManifestArtifactV1[] = []
     let logicalBytes = 0
     let totalSecretFindings = 0
+    let uploadedChunks = 0
+    let dedupedChunks = 0
+    let uploadedCiphertextBytes = 0
 
+    // Process one artifact at a time so plaintext chunk buffers are encrypted,
+    // uploaded, and released per artifact instead of retained for the entire run.
     for (const artifact of artifacts) {
-      let bytes: Buffer
-      try {
-        bytes = readFileSync(artifact.absolutePath)
-      } catch {
-        continue
-      }
+      // Do not silently skip unreadable/disappeared artifacts: fail the run so
+      // we never commit an incomplete snapshot claiming success.
+      let bytes: Buffer = readFileSync(artifact.absolutePath)
       if (bytes.length === 0) continue
 
       let secretFindingsCount = 0
       if (isTextArtifact(artifact)) {
         const text = bytes.toString("utf8")
-        const scan = scanAndRedactSecrets(text)
+        const scan = scanAndRedactSecretsIncremental(text)
         secretFindingsCount = scan.findingCount
         totalSecretFindings += scan.findingCount
         if (scrubSecrets && scan.findingCount > 0) {
@@ -391,14 +478,49 @@ export class AgentTraceBackupEngine {
 
       const sha256Hex = createHash("sha256").update(bytes).digest("hex")
       const chunks = chunkBuffer(bytes, options.chunkOptions)
-      const chunkIds: string[] = []
+      const artifactChunkIds: string[] = []
+      const pendingPlaintext = new Map<string, Uint8Array>()
+
       for (const chunk of chunks) {
         const chunkId = computeChunkId(subkeys.chunkIdKey, chunk)
-        chunkIds.push(chunkId)
-        if (!uniqueChunkPlaintext.has(chunkId)) {
-          uniqueChunkPlaintext.set(chunkId, chunk)
+        artifactChunkIds.push(chunkId)
+        allSnapshotChunkIds.add(chunkId)
+        if (
+          !knownUploadedOrExisting.has(chunkId) &&
+          !pendingPlaintext.has(chunkId)
+        ) {
+          pendingPlaintext.set(chunkId, chunk)
         }
       }
+
+      const toCheck = [...pendingPlaintext.keys()]
+      for (let i = 0; i < toCheck.length; i += CHECK_BATCH_SIZE) {
+        const batch = toCheck.slice(i, i + CHECK_BATCH_SIZE)
+        const check = await options.transport.checkChunks(batch)
+        for (const id of check.existing) {
+          knownUploadedOrExisting.add(id)
+          pendingPlaintext.delete(id)
+          dedupedChunks++
+        }
+      }
+
+      for (const [chunkId, plaintext] of pendingPlaintext) {
+        const { frame } = sealChunkFrame(
+          subkeys,
+          options.userId,
+          plaintext,
+          chunkId
+        )
+        const putRes = await options.transport.putChunk(chunkId, frame)
+        knownUploadedOrExisting.add(chunkId)
+        if (putRes.deduped) {
+          dedupedChunks++
+        } else {
+          uploadedChunks++
+          uploadedCiphertextBytes += frame.length
+        }
+      }
+      pendingPlaintext.clear()
 
       logicalBytes += bytes.length
       manifestArtifacts.push({
@@ -408,42 +530,12 @@ export class AgentTraceBackupEngine {
         sizeBytes: bytes.length,
         mtimeMs: artifact.mtimeMs,
         sha256Hex,
-        chunkIds,
+        chunkIds: artifactChunkIds,
         secretFindingsCount,
       })
     }
 
-    const allChunkIds = [...uniqueChunkPlaintext.keys()]
-    const existingSet = new Set<string>()
-    for (let i = 0; i < allChunkIds.length; i += CHECK_BATCH_SIZE) {
-      const batch = allChunkIds.slice(i, i + CHECK_BATCH_SIZE)
-      const check = await options.transport.checkChunks(batch)
-      for (const id of check.existing) existingSet.add(id)
-    }
-
-    let uploadedChunks = 0
-    let dedupedChunks = existingSet.size
-    let uploadedCiphertextBytes = 0
-
-    for (const chunkId of allChunkIds) {
-      if (existingSet.has(chunkId)) continue
-      const plaintext = uniqueChunkPlaintext.get(chunkId)
-      if (!plaintext) continue
-      const { frame } = sealChunkFrame(
-        subkeys,
-        options.userId,
-        plaintext,
-        chunkId
-      )
-      const putRes = await options.transport.putChunk(chunkId, frame)
-      if (putRes.deduped) {
-        dedupedChunks++
-      } else {
-        uploadedChunks++
-        uploadedCiphertextBytes += frame.length
-      }
-    }
-
+    const allChunkIds = [...allSnapshotChunkIds]
     const snapshotId =
       options.snapshotId ??
       `snap_${Date.now()}_${randomBytes(4).toString("hex")}`
@@ -518,13 +610,23 @@ export class AgentTraceBackupEngine {
           `Integrity check failed restoring ${artifact.relativeKey}: SHA-256 mismatch`
         )
       }
-      const destPath = resolveSafeRestorePath(
+      const destPath = ensureSafeRestoreDestination(
         options.targetDir,
         artifact.adapterId,
         artifact.relativeKey
       )
-      mkdirSync(dirname(destPath), { recursive: true, mode: 0o700 })
-      writeFileSync(destPath, reconstructed, { mode: 0o600 })
+      const tmpDest = `${destPath}.${randomUUID()}.tmp`
+      try {
+        writeFileSync(tmpDest, reconstructed, { mode: 0o600 })
+        renameSync(tmpDest, destPath)
+      } catch (error) {
+        try {
+          rmSync(tmpDest, { force: true })
+        } catch {
+          // Best-effort cleanup.
+        }
+        throw error
+      }
       restored.push({
         adapterId: artifact.adapterId,
         relativeKey: artifact.relativeKey,

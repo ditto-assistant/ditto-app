@@ -1931,6 +1931,7 @@ export interface DittoDesktopAgentTraceBackupResult<T> {
     | "unavailable"
     | "invalid_input"
     | "untrusted_sender"
+    | "shutting_down"
     | "failed"
 }
 
@@ -1961,6 +1962,11 @@ export interface DittoDesktopAgentTraceBackupAPI {
       readonly quarantinedCount: number
       readonly totalRedactedSecrets: number
       readonly countsByCategory: Readonly<Record<string, number>>
+      readonly errors?: ReadonlyArray<{
+        readonly adapterId: string
+        readonly relativeKey: string
+        readonly message: string
+      }>
     }>
   >
   search(options: {

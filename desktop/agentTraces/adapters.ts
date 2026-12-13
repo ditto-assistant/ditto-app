@@ -12,7 +12,15 @@
  *   OOM Desktop.
  */
 import { createHash } from "node:crypto"
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+} from "node:fs"
 import { basename, extname, join, relative, sep } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type {
@@ -172,13 +180,36 @@ function readBoundedText(filePath: string): string | null {
   const stat = safeLstat(filePath)
   if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null
   if (stat.size <= 0) return null
-  const buf = readFileSync(filePath)
-  if (buf.length <= MAX_TEXT_READ_BYTES) {
-    return buf.toString("utf8")
+
+  const fd = openSync(filePath, "r")
+  try {
+    const fstat = fstatSync(fd)
+    if (!fstat.isFile() || fstat.size <= 0) return null
+    const toRead = Math.min(fstat.size, MAX_TEXT_READ_BYTES)
+    const startOffset = fstat.size - toRead
+    const buf = Buffer.allocUnsafe(toRead)
+    let totalRead = 0
+    while (totalRead < toRead) {
+      const n = readSync(
+        fd,
+        buf,
+        totalRead,
+        toRead - totalRead,
+        startOffset + totalRead
+      )
+      if (n <= 0) break
+      totalRead += n
+    }
+    const text = buf.subarray(0, totalRead).toString("utf8")
+    if (startOffset > 0) {
+      // Drop leading partial UTF-8 line when tailing an oversized transcript.
+      const firstNewline = text.indexOf("\n")
+      return firstNewline >= 0 ? text.slice(firstNewline + 1) : text
+    }
+    return text
+  } finally {
+    closeSync(fd)
   }
-  // Keep the most recent tail for oversized transcripts while preserving full
-  // bytes during chunked backup.
-  return buf.subarray(buf.length - MAX_TEXT_READ_BYTES).toString("utf8")
 }
 
 function extractTextFromContent(content: unknown): {
@@ -539,8 +570,6 @@ function extractSqliteReadOnly(
     }
 
     return records
-  } catch {
-    return []
   } finally {
     try {
       db?.close()

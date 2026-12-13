@@ -273,50 +273,74 @@ export class AgentTraceLocalIndex {
       .split(/\s+/)
       .filter(Boolean)
 
-    const clauses: string[] = []
-    const params: Array<string | number> = []
+    const baseClauses: string[] = []
+    const baseParams: Array<string | number> = []
     if (options.adapterId) {
-      clauses.push("adapter_id = ?")
-      params.push(options.adapterId)
+      baseClauses.push("adapter_id = ?")
+      baseParams.push(options.adapterId)
     }
     if (!includeQuarantined) {
-      clauses.push("donation_quarantined = 0")
+      baseClauses.push("donation_quarantined = 0")
     }
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : ""
-    const rows = db
-      .prepare(
-        `SELECT record_id, payload_blob FROM agent_trace_records ${where} ORDER BY timestamp_ms DESC LIMIT ?`
-      )
-      .all(...params, queryTerms.length > 0 ? 5_000 : limit) as Array<{
-      record_id: string
-      payload_blob: Uint8Array
-    }>
 
+    const pageSize = queryTerms.length > 0 ? 500 : limit
     const matches: IndexedTraceRecord[] = []
-    for (const row of rows) {
-      const record = openRecordPayload(
-        this.dek,
-        row.record_id,
-        row.payload_blob
-      )
-      if (queryTerms.length === 0) {
-        matches.push(record)
-        if (matches.length >= limit) break
-        continue
+    let cursorTs: number | null = null
+    let cursorId: string | null = null
+
+    while (matches.length < limit) {
+      const clauses = [...baseClauses]
+      const params: Array<string | number> = [...baseParams]
+      if (cursorTs !== null && cursorId !== null) {
+        clauses.push(
+          "(timestamp_ms < ? OR (timestamp_ms = ? AND record_id < ?))"
+        )
+        params.push(cursorTs, cursorTs, cursorId)
       }
-      const haystack = [
-        record.redactedText,
-        record.projectHint ?? "",
-        record.sourceRelativeKey,
-        record.sessionId,
-        ...(record.toolNames ?? []),
-      ]
-        .join("\n")
-        .toLowerCase()
-      if (queryTerms.every((term) => haystack.includes(term))) {
-        matches.push(record)
-        if (matches.length >= limit) break
+      const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : ""
+      const rows = db
+        .prepare(
+          `SELECT record_id, timestamp_ms, payload_blob FROM agent_trace_records ${where} ORDER BY timestamp_ms DESC, record_id DESC LIMIT ?`
+        )
+        .all(...params, pageSize) as Array<{
+        record_id: string
+        timestamp_ms: number
+        payload_blob: Uint8Array
+      }>
+
+      if (rows.length === 0) break
+
+      for (const row of rows) {
+        cursorTs = row.timestamp_ms
+        cursorId = row.record_id
+        let record: IndexedTraceRecord
+        try {
+          record = openRecordPayload(this.dek, row.record_id, row.payload_blob)
+        } catch {
+          // Skip corrupt or tampered row rather than aborting healthy results.
+          continue
+        }
+        if (queryTerms.length === 0) {
+          matches.push(record)
+          if (matches.length >= limit) break
+          continue
+        }
+        const haystack = [
+          record.redactedText,
+          record.projectHint ?? "",
+          record.sourceRelativeKey,
+          record.sessionId,
+          ...(record.toolNames ?? []),
+        ]
+          .join("\n")
+          .toLowerCase()
+        if (queryTerms.every((term) => haystack.includes(term))) {
+          matches.push(record)
+          if (matches.length >= limit) break
+        }
       }
+
+      if (rows.length < pageSize) break
     }
     return matches
   }
@@ -363,8 +387,9 @@ export class AgentTraceLocalIndex {
       const candidate = `${this.dbPath}${suffix}`
       try {
         rmSync(candidate, { force: true })
-      } catch {
-        // Ignore missing sidecars.
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === "ENOENT") continue
+        throw error
       }
     }
   }

@@ -19,7 +19,23 @@ export type AgentTraceBackupClientErrorCode =
   | "unavailable"
   | "invalid_input"
   | "untrusted_sender"
+  | "shutting_down"
   | "failed"
+
+function validateTrustedDittoOrigin(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== "https:") return null
+    if (parsed.username || parsed.password) return null
+    const host = parsed.hostname.toLowerCase()
+    if (host !== "heyditto.ai" && !host.endsWith(".heyditto.ai")) {
+      return null
+    }
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
 
 export type AgentTraceBackupClientResult<T> =
   | { readonly ok: true; readonly value: T }
@@ -109,11 +125,15 @@ export async function runEncryptedAgentTraceBackup(options: {
   if (!bridge) {
     return { ok: false, code: "unsupported_web" } as const
   }
+  const trustedOrigin = validateTrustedDittoOrigin(options.apiBase)
+  if (!trustedOrigin) {
+    return { ok: false, code: "invalid_input" } as const
+  }
   return normalizeResult(
     await bridge.backupNow({
       flagEnabled: true,
       userId: options.userId,
-      apiBase: options.apiBase,
+      apiBase: trustedOrigin,
       authToken: options.authToken,
       enabledAdapters: options.enabledAdapters,
       scrubSecretsBeforeBackup: options.scrubSecretsBeforeBackup === true,

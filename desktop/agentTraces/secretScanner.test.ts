@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { scanAndRedactSecrets } from "./secretScanner"
+import {
+  scanAndRedactSecrets,
+  scanAndRedactSecretsIncremental,
+} from "./secretScanner"
 
 describe("scanAndRedactSecrets", () => {
   it("redacts API keys, GitHub PATs, AWS keys, PEM blocks, JWTs, and DB URLs", () => {
@@ -58,5 +61,22 @@ describe("scanAndRedactSecrets", () => {
     expect(result.redactedText).not.toContain(
       "9f8e7d6c5b4a39281726354453627180a9b8c7d6"
     )
+  })
+
+  it("incrementally scans large newline-dense text without dropping boundary PEM blocks", () => {
+    const filler = "normal trace line\n".repeat(400)
+    const pem =
+      "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY-----\n"
+    const big =
+      filler +
+      pem +
+      filler +
+      "token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890\n"
+    const res = scanAndRedactSecretsIncremental(big, 4096)
+    expect(res.findingCount).toBe(2)
+    expect(res.redactedText).not.toContain("MIIEvQIBADAN")
+    expect(res.redactedText).not.toContain("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    expect(res.redactedText).toContain("[REDACTED:PRIVATE_KEY_BLOCK]")
+    expect(res.redactedText).toContain("[REDACTED:GITHUB_TOKEN]")
   })
 })

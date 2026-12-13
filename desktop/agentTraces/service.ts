@@ -38,7 +38,30 @@ export type AgentTraceBackupErrorCode =
   | "unavailable"
   | "invalid_input"
   | "untrusted_sender"
+  | "shutting_down"
   | "failed"
+
+/**
+ * Validates that an API base URL belongs strictly to Ditto's HTTPS origins
+ * (`https://heyditto.ai` or `https://*.heyditto.ai`) with no embedded
+ * credentials, preventing bearer-token exfiltration to attacker origins.
+ */
+export function validateTrustedDittoApiBase(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== "https:") return null
+  if (parsed.username || parsed.password) return null
+  const host = parsed.hostname.toLowerCase()
+  if (host !== "heyditto.ai" && !host.endsWith(".heyditto.ai")) {
+    return null
+  }
+  return parsed.origin
+}
 
 export type AgentTraceBackupResult<T> =
   | { readonly ok: true; readonly value: T }
@@ -100,13 +123,24 @@ export function registerAgentTraceBackup(
     }
   }
 
+  const guardSenderAndLifecycle = (
+    event: IpcMainInvokeEvent
+  ): AgentTraceBackupErrorCode | null => {
+    if (!options.trustedSender(event)) {
+      return "untrusted_sender"
+    }
+    if (options.isQuitting()) {
+      return "shutting_down"
+    }
+    return null
+  }
+
   const guard = (
     event: IpcMainInvokeEvent,
     flagEnabled: unknown
   ): AgentTraceBackupErrorCode | null => {
-    if (options.isQuitting() || !options.trustedSender(event)) {
-      return "untrusted_sender"
-    }
+    const lifecycleErr = guardSenderAndLifecycle(event)
+    if (lifecycleErr) return lifecycleErr
     if (flagEnabled !== true) {
       return "flag_disabled"
     }
@@ -114,6 +148,21 @@ export function registerAgentTraceBackup(
       return "unavailable"
     }
     return null
+  }
+
+  const wipeLocalState = (): void => {
+    if (openIndex) {
+      openIndex.destroyAll()
+      openIndex = null
+    } else if (vault.hasVault() && vault.isAvailable()) {
+      const keys = vault.ensureKeys()
+      const idx = new AgentTraceLocalIndex(
+        join(baseDir, AGENT_TRACE_LOCAL_DIR),
+        keys.localIndexDek
+      )
+      idx.destroyAll()
+    }
+    vault.destroyAll()
   }
 
   ipcMain.handle(
@@ -216,11 +265,11 @@ export function registerAgentTraceBackup(
     ): Promise<AgentTraceBackupResult<BackupRunSummary>> => {
       const blocked = guard(event, payload?.flagEnabled)
       if (blocked) return { ok: false, code: blocked }
+      const trustedApiBase = validateTrustedDittoApiBase(payload?.apiBase)
       if (
         typeof payload?.userId !== "string" ||
         !payload.userId.trim() ||
-        typeof payload?.apiBase !== "string" ||
-        !payload.apiBase.startsWith("https://") ||
+        !trustedApiBase ||
         typeof payload?.authToken !== "string" ||
         !payload.authToken.trim()
       ) {
@@ -229,7 +278,7 @@ export function registerAgentTraceBackup(
       try {
         const keys = vault.ensureKeys()
         const transport = new HttpAgentTraceBackupTransport(
-          payload.apiBase,
+          trustedApiBase,
           async () => payload.authToken as string
         )
         const summary = await engine.backupNow({
@@ -252,22 +301,10 @@ export function registerAgentTraceBackup(
   ipcMain.handle(
     "desktop:agent-trace-backup:wipe-local",
     async (event): Promise<AgentTraceBackupResult<{ wiped: true }>> => {
-      if (options.isQuitting() || !options.trustedSender(event)) {
-        return { ok: false, code: "untrusted_sender" }
-      }
+      const lifecycleErr = guardSenderAndLifecycle(event)
+      if (lifecycleErr) return { ok: false, code: lifecycleErr }
       try {
-        if (openIndex) {
-          openIndex.destroyAll()
-          openIndex = null
-        } else if (vault.hasVault() && vault.isAvailable()) {
-          const keys = vault.ensureKeys()
-          const idx = new AgentTraceLocalIndex(
-            join(baseDir, AGENT_TRACE_LOCAL_DIR),
-            keys.localIndexDek
-          )
-          idx.destroyAll()
-        }
-        vault.destroyAll()
+        wipeLocalState()
         return { ok: true, value: { wiped: true } }
       } catch (error) {
         options.logError("Failed to wipe local agent trace backup state", error)
@@ -278,7 +315,7 @@ export function registerAgentTraceBackup(
 
   return {
     async clearForSignOut() {
-      closeIndex()
+      wipeLocalState()
     },
     shutdown() {
       closeIndex()
