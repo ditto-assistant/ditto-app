@@ -135,14 +135,14 @@ function validateSkillDefinition(skill) {
       ? skill.capabilities.map((c) => String(c).trim().toLowerCase()).filter(Boolean)
       : [],
     forbiddenPathPrefixes: Array.isArray(skill.forbiddenPathPrefixes)
-      ? skill.forbiddenPathPrefixes.map((p) => String(p).toLowerCase())
+      ? skill.forbiddenPathPrefixes.map((p) => normalizePathnameForMatch(p)).filter((p) => p !== "/")
       : [],
     sensitiveActions: Array.isArray(skill.sensitiveActions)
       ? skill.sensitiveActions.map((a) => String(a).toLowerCase())
       : [],
     locators: skill.locators && typeof skill.locators === "object" ? { ...skill.locators } : {},
     loginPathPrefixes: Array.isArray(skill.loginPathPrefixes)
-      ? skill.loginPathPrefixes.map((p) => String(p).toLowerCase())
+      ? skill.loginPathPrefixes.map((p) => normalizePathnameForMatch(p)).filter((p) => p !== "/")
       : [],
   };
 }

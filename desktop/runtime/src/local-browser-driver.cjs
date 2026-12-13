@@ -2788,10 +2788,13 @@ class LocalBrowserDriver {
         if (!el || el.tagName !== "SELECT") return { ok: false, reason: "Focused element is not a <select>." };
         const wantedVal = ${JSON.stringify(valueArg)};
         const wantedLabel = ${JSON.stringify(optionLabelArg.toLowerCase())};
-        const opt = Array.from(el.options).find((o) =>
-          (wantedVal && o.value === wantedVal) ||
-          (wantedLabel && String(o.label || o.text || "").trim().toLowerCase() === wantedLabel)
-        );
+        const opt = Array.from(el.options).find((o) => {
+          if (wantedVal && o.value !== wantedVal) return false;
+          if (wantedLabel && String(o.label || o.text || "").trim().toLowerCase() !== wantedLabel) {
+            return false;
+          }
+          return true;
+        });
         if (!opt) return { ok: false, reason: "Matching option not found." };
         el.value = opt.value;
         el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2827,12 +2830,13 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       const target = await this._resolveTargetById(targetId, Number.isInteger(args.tab_index) ? args.tab_index : null);
       const sessionId = await this._ensureSession(target.targetId);
+      const locatorArgs = { ...args, x: undefined, y: undefined };
       const deadline = Date.now() + waitMs;
       while (Date.now() < deadline) {
         this._throwIfHumanControlActive();
         let pt = null;
         try {
-          pt = await this._locateElementPoint(sessionId, args);
+          pt = await this._locateElementPoint(sessionId, locatorArgs);
         } catch (err) {
           if (err && typeof err === "object" && err.code === "human_control_active") {
             throw err;

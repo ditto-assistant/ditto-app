@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -444,7 +445,12 @@ class ElectronBrowserRuntime {
           }
           return;
         }
-        const rawFilename = typeof item.getFilename === "function" ? item.getFilename() : "download";
+        const rawFilename =
+          this.downloadBehavior === "allowAndName"
+            ? crypto.randomUUID()
+            : typeof item.getFilename === "function"
+              ? item.getFilename()
+              : "download";
         const { filename: safeName, destPath } = this._reserveDownloadPath(rawFilename);
         if (typeof item.setSavePath === "function") {
           item.setSavePath(destPath);
@@ -823,7 +829,17 @@ class ElectronBrowserRuntime {
         }
         this.downloadBehavior = behavior;
         if (typeof params.downloadPath === "string" && params.downloadPath.trim()) {
-          this.downloadsDir = await ensureSafeProfileDir(params.downloadPath.trim());
+          const requestedPath = path.resolve(params.downloadPath.trim());
+          const allowedRoot = path.resolve(this.profileDir);
+          const rel = path.relative(allowedRoot, requestedPath);
+          if (rel.startsWith("..") || path.isAbsolute(rel)) {
+            const err = new Error(
+              `Refused downloadPath outside Ditto browser profile directory: ${requestedPath}`,
+            );
+            err.code = "download_path_outside_profile";
+            throw err;
+          }
+          this.downloadsDir = await ensureSafeProfileDir(requestedPath);
         }
         return {};
       }
@@ -951,6 +967,9 @@ class ElectronBrowserRuntime {
 
     const entry = this._resolveEntry({ sessionId: opts.sessionId, targetId: params.targetId });
     if (!entry) {
+      if (typeof opts.sessionId === "string" && opts.sessionId.trim()) {
+        throw new Error(`Session with given id not found (${opts.sessionId.trim()}).`);
+      }
       throw new Error(`No browser target available for CDP command ${cleanMethod}.`);
     }
     await this._ensureDebuggerAttached(entry);
