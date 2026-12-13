@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush } from "solid-js"
 import type { User } from "@/api/getUser"
 import {
-  usePromptAutocomplete,
   useInlineCompletion,
+  usePromptAutocomplete,
   usePromptAutocompletePreference,
 } from "./usePromptAutocompletePreference"
 

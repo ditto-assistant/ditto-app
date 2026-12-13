@@ -408,8 +408,8 @@ import {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import {
-  usePromptAutocomplete,
   useInlineCompletion,
+  usePromptAutocomplete,
 } from "@/hooks/usePromptAutocompletePreference"
 import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
 import {

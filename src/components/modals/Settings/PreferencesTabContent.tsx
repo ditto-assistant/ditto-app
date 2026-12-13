@@ -30,8 +30,8 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useFeature } from "@/hooks/useFeatures"
 import {
-  usePromptAutocompletePreference,
   useInlineCompletion,
+  usePromptAutocompletePreference,
 } from "@/hooks/usePromptAutocompletePreference"
 import { useRemoteControlDeliveryPreference } from "@/hooks/useRemoteControlDeliveryPreference"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
