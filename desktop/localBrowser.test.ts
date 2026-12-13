@@ -576,7 +576,7 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     )
   })
 
-  it("selects system-chrome by default and ditto-electron when configured", () => {
+  it("selects system-chrome by default, ditto-electron when configured, and rejects unknown values", () => {
     expect(resolveLocalBrowserEngine(undefined, {})).toBe("system-chrome")
     expect(
       resolveLocalBrowserEngine(undefined, {
@@ -586,5 +586,10 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     expect(resolveLocalBrowserEngine("ditto-electron", {})).toBe(
       "ditto-electron"
     )
+    expect(() =>
+      resolveLocalBrowserEngine(undefined, {
+        DITTO_BROWSER_ENGINE: "ditto_electron",
+      })
+    ).toThrow(/Unknown browser engine/)
   })
 })

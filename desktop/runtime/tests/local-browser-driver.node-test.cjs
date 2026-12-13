@@ -1687,10 +1687,16 @@ test("LocalBrowserDriver Stage 1 upgrades: AX diffs, file chooser upload, 0-999 
   };
 
   const issuesSeen = [];
+  let allowLocalUpload = false;
+  const localUploadRequests = [];
   const driver = new LocalBrowserDriver({
     runtime: stubRuntime,
     localPolicy: policy,
     onBrowsingIssue: (entry) => issuesSeen.push(entry),
+    onApproveUpload: async (req) => {
+      localUploadRequests.push(req);
+      return allowLocalUpload;
+    },
   });
 
   // 1. First snapshot returns full AX tree + site_skill match for X.
@@ -1722,31 +1728,33 @@ test("LocalBrowserDriver Stage 1 upgrades: AX diffs, file chooser upload, 0-999 
   assert.equal(normClick.isError, false);
   assert.deepEqual(clickedCoords[0], { x: 500, y: 200 });
 
-  // 5. File chooser interception upload fails closed without explicit file-scoped consent,
-  // and attaches approved files (including symlinks to regular files) without OS picker.
-  const unapprovedUpload = await driver.call("computer_browser_upload", {
-    role: "button",
-    name: "Add photos or video",
-    files: [sampleFile],
-  });
-  assert.equal(unapprovedUpload.isError, true);
-  assert.equal(unapprovedUpload.structuredContent.code, "upload_approval_required");
-  assert.equal(uploadedPayloads.length, 0);
-
-  const symlinkFile = path.join(tmpDir, "post-link.png");
-  fs.symlinkSync(sampleFile, symlinkFile);
-  const uploadRes = await driver.call(
+  // 5. File chooser interception upload rejects remote callContext consent,
+  // and succeeds ONLY with Mac-local onApproveUpload consent (supporting symlinks to regular files).
+  const remoteOnlyUpload = await driver.call(
     "computer_browser_upload",
     {
       role: "button",
       name: "Add photos or video",
-      files: [symlinkFile],
+      files: [sampleFile],
     },
     { approvedUploadFiles: [sampleFile] },
   );
+  assert.equal(remoteOnlyUpload.isError, true);
+  assert.equal(remoteOnlyUpload.structuredContent.code, "upload_approval_required");
+  assert.equal(uploadedPayloads.length, 0);
+
+  allowLocalUpload = true;
+  const symlinkFile = path.join(tmpDir, "post-link.png");
+  fs.symlinkSync(sampleFile, symlinkFile);
+  const uploadRes = await driver.call("computer_browser_upload", {
+    role: "button",
+    name: "Add photos or video",
+    files: [symlinkFile],
+  });
   assert.equal(uploadRes.isError, false);
   assert.equal(uploadRes.structuredContent.uploaded, true);
   assert.equal(uploadRes.structuredContent.fileCount, 1);
+  assert.equal(localUploadRequests.length, 2);
   assert.equal(uploadedPayloads.length, 1);
   assert.equal(uploadedPayloads[0].backendNodeId, 777);
   assert.deepEqual(uploadedPayloads[0].files, [fs.realpathSync(sampleFile)]);

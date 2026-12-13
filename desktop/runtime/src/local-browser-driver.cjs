@@ -405,7 +405,7 @@ function buildCompactAxLines(axNodes) {
     const n = axNodes[i];
     if (!n || !n.role) continue;
     const ref = `ax${i + 1}`;
-    const namePart = n.name ? ` "${String(n.name).replace(/\s+/g, " ").trim()}"` : "";
+    const namePart = n.name ? ` "${String(n.name).replace(/\s+/g, " ").trim().slice(0, 120)}"` : "";
     lines.push(`[${ref}] ${n.role}${namePart}`);
   }
   return lines;
@@ -678,6 +678,9 @@ class LocalBrowserDriver {
   }
 
   async _evalInTarget(sessionId, expression, { returnByValue = true, awaitPromise = false } = {}) {
+    if (this.runtime?.requiresIsolatedEval && !this.runtime?.developerFullCdp) {
+      return this._evalInIsolatedWorld(sessionId, expression, { returnByValue, awaitPromise });
+    }
     const res = await this.runtime.sendCdp(
       "Runtime.evaluate",
       {
@@ -778,12 +781,16 @@ class LocalBrowserDriver {
     }
   }
 
-  async _evalInIsolatedWorld(sessionId, expression, { frameTree = null, cacheContext = true } = {}) {
+  async _evalInIsolatedWorld(
+    sessionId,
+    expression,
+    { frameTree = null, cacheContext = true, returnByValue = true, awaitPromise = false } = {},
+  ) {
     const evalOnce = async (contextId) => {
       const evalParams = {
         expression,
-        returnByValue: true,
-        awaitPromise: false,
+        returnByValue,
+        awaitPromise,
       };
       if (contextId !== undefined) {
         evalParams.contextId = contextId;
@@ -822,10 +829,18 @@ class LocalBrowserDriver {
     if (frameId) {
       try {
         contextId = await this._createIsolatedWorld(sessionId, frameId, { cacheContext });
-      } catch {
+      } catch (err) {
+        if (this.runtime?.requiresIsolatedEval && !this.runtime?.developerFullCdp) {
+          throw err;
+        }
         // Older or mocked CDP targets without Page.createIsolatedWorld fall back
         // to Runtime.evaluate; origin/URL NEVER come from JS evaluation anyway.
       }
+    }
+    if (contextId === undefined && this.runtime?.requiresIsolatedEval && !this.runtime?.developerFullCdp) {
+      const err = new Error("Failed to create an isolated execution world for browser evaluation.");
+      err.code = "cdp_isolated_context_required";
+      throw err;
     }
 
     try {
@@ -1837,10 +1852,18 @@ class LocalBrowserDriver {
       if (!chosen) {
         throw new Error("No matching tab found to update ownership.");
       }
-      const ownership = this.setTabOwnership(
-        chosen.targetId,
-        normalizeTabOwnership(args.ownership, "deliverable"),
-      );
+      const rawOwnership =
+        args.ownership === undefined
+          ? "deliverable"
+          : typeof args.ownership === "string"
+            ? args.ownership.trim().toLowerCase()
+            : "";
+      if (!TAB_OWNERSHIP_STATES.includes(rawOwnership)) {
+        throw new Error(
+          `Unsupported tab ownership "${rawOwnership}". Expected one of: ${TAB_OWNERSHIP_STATES.join(", ")}.`,
+        );
+      }
+      const ownership = this.setTabOwnership(chosen.targetId, rawOwnership);
       const tabs = await this._formatTabsList();
       return makeMcpResult(
         { ok: true, targetId: chosen.targetId, ownership, tabs },
@@ -2242,7 +2265,9 @@ class LocalBrowserDriver {
       })()`,
     );
     if (!rect || !Number.isFinite(rect.x) || !Number.isFinite(rect.y)) {
-      throw new Error("Target element was not found or is not visible. Call snapshot again.");
+      const err = new Error("Target element was not found or is not visible. Call snapshot again.");
+      err.code = "element_not_found";
+      throw err;
     }
     return rect;
   }
@@ -2620,24 +2645,10 @@ class LocalBrowserDriver {
       );
     }
 
-    // Enforce explicit file-scoped consent before attaching any local file to a web page.
+    // Enforce Mac-local explicit file-scoped consent before attaching any local file
+    // to a web page. Never trust remote relay `callContext` as upload consent.
     let approved = false;
-    const contextApproved = Array.isArray(callContext?.approvedUploadFiles)
-      ? new Set(
-          callContext.approvedUploadFiles
-            .filter((p) => typeof p === "string" && p.trim())
-            .map((p) => {
-              try {
-                return fs.realpathSync(path.resolve(p.trim()));
-              } catch {
-                return path.resolve(p.trim());
-              }
-            }),
-        )
-      : null;
-    if (contextApproved && resolvedFiles.every((f) => contextApproved.has(f))) {
-      approved = true;
-    } else if (this.onApproveUpload) {
+    if (this.onApproveUpload) {
       approved = Boolean(
         await this.onApproveUpload({
           files: resolvedFiles,
@@ -2650,7 +2661,7 @@ class LocalBrowserDriver {
     if (!approved) {
       return makeLocalRefusal(
         "upload_approval_required",
-        "Refused locally: explicit file-scoped user approval is required before uploading local files to a web page.",
+        "Refused locally: explicit file-scoped Mac-local user approval is required before uploading local files to a web page.",
       );
     }
 
@@ -2826,6 +2837,9 @@ class LocalBrowserDriver {
   async _handleWait(args, targetId = "") {
     const waitMs = Math.max(100, Math.min(15_000, Number(args.wait_ms) || 1000));
     const hasLocator = Boolean(args.ref || args.selector || args.role || args.name || args.label || args.target);
+    if (hasLocator && !targetId) {
+      throw new Error("Cannot wait for a locator without a resolved browser tab.");
+    }
     if (hasLocator && targetId) {
       this._throwIfHumanControlActive();
       const target = await this._resolveTargetById(targetId, Number.isInteger(args.tab_index) ? args.tab_index : null);
@@ -2838,7 +2852,9 @@ class LocalBrowserDriver {
         try {
           pt = await this._locateElementPoint(sessionId, locatorArgs);
         } catch (err) {
-          if (err && typeof err === "object" && err.code === "human_control_active") {
+          if (err && typeof err === "object" && err.code === "element_not_found") {
+            pt = null;
+          } else {
             throw err;
           }
         }

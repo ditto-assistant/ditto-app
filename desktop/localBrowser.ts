@@ -177,7 +177,12 @@ export function resolveLocalBrowserEngine(
   if (raw === "ditto-electron" || raw === "electron" || raw === "ditto") {
     return "ditto-electron"
   }
-  return "system-chrome"
+  if (!raw || raw === "system-chrome") {
+    return "system-chrome"
+  }
+  throw new Error(
+    `Unknown browser engine "${raw}". Expected "system-chrome" or "ditto-electron".`
+  )
 }
 
 interface RegisterLocalBrowserOptions {

@@ -76,7 +76,6 @@ const DEFAULT_ALLOWED_CDP_METHODS = Object.freeze(
     "Page.startScreencast",
     "Page.stopLoading",
     "Page.stopScreencast",
-    "Runtime.callFunctionOn",
     "Runtime.disable",
     "Runtime.enable",
     "Runtime.evaluate",
@@ -221,8 +220,11 @@ class ElectronBrowserRuntime {
     this.targets = new Map();
     /** @type {Map<string, string>} sessionId -> targetId */
     this.sessions = new Map();
+    /** @type {Map<string, Set<number>>} targetId -> isolated executionContextIds created via Page.createIsolatedWorld */
+    this.isolatedContextIds = new Map();
     /** @type {Map<string, Set<Function>>} method -> listeners */
     this.cdpListeners = new Map();
+    this.requiresIsolatedEval = true;
     this.nextTargetSeq = 1;
     this.nextSessionSeq = 1;
     this.nextWindowId = 1;
@@ -523,8 +525,14 @@ class ElectronBrowserRuntime {
         if (!isAllowedBrowserUrl(url)) {
           return { action: "deny" };
         }
+        if (this.automationPaused || this.state !== "running") {
+          return { action: "deny" };
+        }
         // Keep popups inside Ditto's managed target set rather than leaking unattached windows.
-        void this._createTargetWindow(url, { show: this.showWindow }).catch((err) => {
+        void this._createTargetWindow(url, {
+          show: this.showWindow,
+          expectedGen: this.generation,
+        }).catch((err) => {
           this.logError("Failed to open popup target inside Ditto Browser", err);
         });
         return { action: "deny" };
@@ -637,6 +645,7 @@ class ElectronBrowserRuntime {
       }
     }
     this.targets.delete(targetId);
+    this.isolatedContextIds.delete(targetId);
     this._emitCdpEvent("Target.targetDestroyed", { targetId }, "");
     for (const [sid, tid] of Array.from(this.sessions.entries())) {
       if (tid === targetId) this.sessions.delete(sid);
@@ -736,7 +745,7 @@ class ElectronBrowserRuntime {
       return this.status();
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
-      if (this.targets.size === 0) {
+      if (this.targets.size === 0 || this.state === "starting") {
         this.state = "stopped";
       }
       this._emitChange();
@@ -972,19 +981,47 @@ class ElectronBrowserRuntime {
       }
       throw new Error(`No browser target available for CDP command ${cleanMethod}.`);
     }
+
+    // With Developer Mode off, require Runtime.evaluate to target an isolated
+    // execution context created via Page.createIsolatedWorld (never main world).
+    if (cleanMethod === "Runtime.evaluate" && !this.developerFullCdp) {
+      const ctxId = params?.contextId;
+      const allowedSet = this.isolatedContextIds.get(entry.targetId);
+      if (!Number.isInteger(ctxId) || !allowedSet || !allowedSet.has(ctxId)) {
+        const err = new Error(
+          "Runtime.evaluate requires an isolated world contextId created via Page.createIsolatedWorld unless Developer Mode (full CDP access) is enabled.",
+        );
+        err.code = "cdp_isolated_context_required";
+        throw err;
+      }
+    }
     await this._ensureDebuggerAttached(entry);
 
     const sendPromise = entry.webContents.debugger.sendCommand(cleanMethod, params || {});
+    let result;
     if (typeof opts.timeoutMs === "number" && opts.timeoutMs > 0) {
-      return Promise.race([
+      result = await Promise.race([
         sendPromise,
         new Promise((_, reject) => {
           const timer = setTimeout(() => reject(new Error(`CDP timeout (${cleanMethod})`)), opts.timeoutMs);
           timer.unref?.();
         }),
       ]);
+    } else {
+      result = await sendPromise;
     }
-    return sendPromise;
+    if (cleanMethod === "Page.createIsolatedWorld" && Number.isInteger(result?.executionContextId)) {
+      let set = this.isolatedContextIds.get(entry.targetId);
+      if (!set) {
+        set = new Set();
+        this.isolatedContextIds.set(entry.targetId, set);
+      }
+      set.add(result.executionContextId);
+    }
+    if (cleanMethod === "Page.navigate" || cleanMethod === "Page.reload") {
+      this.isolatedContextIds.delete(entry.targetId);
+    }
+    return result;
   }
 
   /**

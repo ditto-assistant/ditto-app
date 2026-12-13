@@ -85,6 +85,9 @@ function createFakeElectron() {
               this.currentUrl = params.url;
               return { frameId: "frame-1" };
             }
+            if (method === "Page.createIsolatedWorld") {
+              return { executionContextId: 42 };
+            }
             if (method === "Runtime.evaluate") {
               return { result: { value: "ok" } };
             }
@@ -220,8 +223,22 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   const { sessionId } = await runtime.sendCdp("Target.attachToTarget", { targetId });
   assert.ok(sessionId.startsWith("ditto-sess-"));
 
-  // Allowlisted CDP passes through to webContents.debugger.
-  const evalRes = await runtime.sendCdp("Runtime.evaluate", { expression: "1+1" }, { sessionId });
+  // With Developer Mode off, unscoped main-world Runtime.evaluate is blocked;
+  // evaluation requires an isolated executionContextId from Page.createIsolatedWorld.
+  await assert.rejects(
+    () => runtime.sendCdp("Runtime.evaluate", { expression: "document.cookie" }, { sessionId }),
+    (err) => err?.code === "cdp_isolated_context_required",
+  );
+  const isolatedWorld = await runtime.sendCdp(
+    "Page.createIsolatedWorld",
+    { frameId: "frame-1", worldName: "ditto-policy-probe" },
+    { sessionId },
+  );
+  const evalRes = await runtime.sendCdp(
+    "Runtime.evaluate",
+    { expression: "1+1", contextId: isolatedWorld.executionContextId },
+    { sessionId },
+  );
   assert.equal(evalRes.result.value, "ok");
 
   // Sensitive cookie/response-body CDP methods are blocked unless Developer Mode is enabled,
