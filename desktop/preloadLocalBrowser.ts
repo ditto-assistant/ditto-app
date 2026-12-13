@@ -89,6 +89,13 @@ export const localBrowserPreload = Object.freeze({
   clearDownloadHistory: () => invoke("settings-clear-downloads"),
   clearBrowsingData: () => invoke("settings-clear-browsing-data"),
   pickDownloadDirectory: () => invoke("settings-pick-download-dir"),
+  listExtensions: () => invoke("extensions-list"),
+  loadUnpackedExtension: () => invoke("extensions-load-unpacked"),
+  removeExtension: (extensionId: string) =>
+    invoke("extensions-remove", extensionId),
+  listStagedDownloads: () => invoke("download-staging-list"),
+  removeStagedDownload: (stagedId: string) =>
+    invoke("download-staging-remove", stagedId),
   onStatus(callback: (status: unknown) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       callback(value)

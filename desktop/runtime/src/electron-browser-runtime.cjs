@@ -16,6 +16,7 @@ const {
   normalizeWindowBoundsInput,
   validateAppModeUrl,
 } = require("./browser-runtime.cjs");
+const { BrowserExtensionManager } = require("./browser-extension-manager.cjs");
 
 const DEFAULT_ELECTRON_PARTITION = "persist:ditto-browser";
 const DEFAULT_WINDOW_WIDTH = 1280;
@@ -180,7 +181,10 @@ class ElectronBrowserRuntime {
     perHostUserAgents = null,
     showWindow = true,
     electronModules = null,
+    browserSettings = null,
+    confirmDownload = null,
     onChange = () => {},
+    onDownloadComplete = () => {},
     logError = () => {},
   } = {}) {
     this.platform = platform;
@@ -204,7 +208,13 @@ class ElectronBrowserRuntime {
       perHostUserAgents && typeof perHostUserAgents === "object" ? { ...perHostUserAgents } : {};
     this.showWindow = showWindow !== false;
     this._electronModules = electronModules;
+    this.browserSettings =
+      browserSettings && typeof browserSettings === "object" ? browserSettings : null;
+    this.confirmDownload =
+      typeof confirmDownload === "function" ? confirmDownload : null;
     this.onChange = typeof onChange === "function" ? onChange : () => {};
+    this.onDownloadComplete =
+      typeof onDownloadComplete === "function" ? onDownloadComplete : () => {};
     this.logError = typeof logError === "function" ? logError : () => {};
 
     this.state = "stopped"; // "stopped" | "starting" | "running" | "crashed"
@@ -236,6 +246,46 @@ class ElectronBrowserRuntime {
     this.inFlightDownloadPaths = new Set();
     this.recentDownloads = [];
     this.cleanUserAgent = "";
+    this.extensionManager = new BrowserExtensionManager({
+      getSession: () => this.getSession(),
+      logError: this.logError,
+    });
+  }
+
+  getSession() {
+    if (this.sessionRef) return this.sessionRef;
+    try {
+      const electron = resolveElectronModules(this._electronModules);
+      if (electron?.session?.fromPartition) {
+        return this._configureSession(electron);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async setDownloadsDir(nextDir) {
+    const cleaned = typeof nextDir === "string" ? nextDir.trim() : "";
+    if (!cleaned) {
+      this.downloadsDir = path.join(this.profileDir, DEFAULT_DOWNLOADS_DIRNAME);
+      return this.downloadsDir;
+    }
+    const resolved = await ensureSafeProfileDir(path.resolve(cleaned));
+    this.downloadsDir = resolved;
+    return this.downloadsDir;
+  }
+
+  listExtensions() {
+    return this.extensionManager.listExtensions();
+  }
+
+  async loadUnpackedExtension(dirPath, opts = {}) {
+    return this.extensionManager.loadUnpackedExtension(dirPath, opts);
+  }
+
+  async removeExtension(extensionId) {
+    return this.extensionManager.removeExtension(extensionId);
   }
 
   _reserveDownloadPath(rawFilename) {
@@ -441,6 +491,7 @@ class ElectronBrowserRuntime {
       this.downloadHandlerBound = true;
       sess.on("will-download", (_event, item) => {
         if (!item) return;
+        const downloadUrl = typeof item.getURL === "function" ? String(item.getURL() || "") : "";
         if (this.downloadBehavior === "deny") {
           try {
             item.cancel?.();
@@ -448,6 +499,43 @@ class ElectronBrowserRuntime {
             // Best effort.
           }
           return;
+        }
+        if (
+          this.browserSettings &&
+          typeof this.browserSettings.checkPermission === "function"
+        ) {
+          const decision = downloadUrl
+            ? this.browserSettings.checkPermission(downloadUrl, "downloads")
+            : "deny";
+          if (decision === "deny") {
+            try {
+              item.cancel?.();
+            } catch {
+              // Best effort.
+            }
+            return;
+          }
+          if (decision === "ask") {
+            let allowed = false;
+            if (this.confirmDownload) {
+              try {
+                allowed = this.confirmDownload({
+                  url: downloadUrl,
+                  filename: typeof item.getFilename === "function" ? item.getFilename() : "download",
+                }) === true;
+              } catch {
+                allowed = false;
+              }
+            }
+            if (!allowed) {
+              try {
+                item.cancel?.();
+              } catch {
+                // Best effort.
+              }
+              return;
+            }
+          }
         }
         const rawFilename =
           this.downloadBehavior === "allowAndName"
@@ -462,15 +550,22 @@ class ElectronBrowserRuntime {
         if (typeof item.once === "function") {
           item.once("done", (_doneEvent, state) => {
             this.inFlightDownloadPaths.delete(destPath);
-            this.recentDownloads.unshift({
+            const record = {
               filename: safeName,
+              path: destPath,
               savePath: destPath,
               url: typeof item.getURL === "function" ? item.getURL() : "",
               state: String(state || "completed"),
               completedAt: new Date().toISOString(),
-            });
+            };
+            this.recentDownloads.unshift(record);
             if (this.recentDownloads.length > MAX_RECENT_DOWNLOADS) {
               this.recentDownloads.length = MAX_RECENT_DOWNLOADS;
+            }
+            try {
+              this.onDownloadComplete(record);
+            } catch (err) {
+              this.logError("Failed to record completed browser download", err);
             }
           });
         } else {
