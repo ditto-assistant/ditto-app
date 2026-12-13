@@ -177,6 +177,14 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorConnections: () => ({
     isPending: false,
     data: [
+      {
+        provider: "telegram",
+        id: "personal",
+        accountBinding: "binding",
+        displayName: "Work",
+        status: "active",
+        capabilities: { canSend: true, sendMode: "user", sendHint: "" },
+      },
       { provider: "groupme", capabilities: { canSend: true, sendHint: "" } },
     ],
   }),
@@ -190,6 +198,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
         isSelf: false,
         isBot: false,
       },
+      { id: "123", name: "Helper", username: "", isBot: true, isSelf: false },
     ],
   }),
   useConnectorAutoSync: () => () => false,
@@ -233,7 +242,7 @@ const ownMessage = () => ({
 })
 let client: QueryClient
 let navigate: (sessionID: string) => void
-function mount(existing?: QueryClient) {
+function mount(existing?: QueryClient, telegram = false) {
   client =
     existing ??
     new QueryClient({
@@ -251,11 +260,14 @@ function mount(existing?: QueryClient) {
           {
             id: sessionID(),
             title: "Audit room",
-            metadata: {
-              provider: "groupme",
-              connector: "GroupMe",
-              connectorThreadKind: "group",
-            },
+            type: "external",
+            metadata: telegram
+              ? { provider: "telegram", threadId: "user:123", threadKind: "dm" }
+              : {
+                  provider: "groupme",
+                  connector: "GroupMe",
+                  connectorThreadKind: "group",
+                },
           } as any
         }
       />
@@ -1307,4 +1319,33 @@ it("completes consecutive @mentions and clears emptied drafts without a hydratio
   expect(readLocalDraft(scope)?.meta?.mentions).toEqual([
     { userId: "55555555", label: "Pat" },
   ])
+})
+
+it("keeps Telegram bot status separate from an AI label and sends only on submit", async () => {
+  h.messages = [
+    {
+      ...ownMessage(),
+      senderId: "123",
+      senderName: "Helper",
+      isFromSelf: false,
+      text: "Online",
+    },
+  ]
+  const view = mount(undefined, true)
+  await tick()
+  expect(view.getByText("Telegram bot")).toBeInTheDocument()
+  expect(view.getByText(/Sending as Work/)).toBeInTheDocument()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  flush()
+  expect(
+    view.getByText("Helper · AI agent", { selector: "span", exact: true })
+  ).toBeInTheDocument()
+  expect(h.sends).toHaveLength(0)
+  type("Status only")
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(1))
+  expect(h.sends[0]).toMatchObject({
+    sessionID: scope.agentID,
+    text: "Status only",
+  })
 })

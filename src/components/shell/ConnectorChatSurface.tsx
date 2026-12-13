@@ -124,6 +124,7 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
+import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -2283,6 +2284,7 @@ const MessageActions: Component<{
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
+  labelledPeer?: string
   platform: ConnectorPlatform
   compact: boolean
   parent: ConnectorMessage | undefined
@@ -2299,7 +2301,15 @@ const PlatformMessageRow: Component<{
     connectorMessageAttachments(item().message).some(
       (attachment) => attachment.type === "emoji"
     )
-  const senderName = () => item().message.senderName || item().message.senderId
+  const senderName = () => {
+    const message = item().message
+    const name = message.senderName || message.senderId
+    return !message.isFromSelf &&
+      props.labelledPeer &&
+      message.senderId === props.labelledPeer
+      ? name + " · AI agent"
+      : name
+  }
   const authorName = () =>
     item().message.isFromSelf ? t(msg("You")) : senderName()
   const showAuthor = () =>
@@ -4397,6 +4407,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       void requestDesktopDiscordHistory("")
     }
   )
+  const telegramDM = createMemo(() => {
+    if (
+      local() ||
+      props.session.metadata?.provider !== "telegram" ||
+      connections.isPending
+    )
+      return
+    return telegramContact(
+      user()?.uid,
+      props.session,
+      untrackedQueryData(connections) ?? []
+    )
+  })
   const composer = createMemo(() =>
     connectorComposerState({
       provider: props.session.metadata?.provider?.toLowerCase(),
@@ -5665,7 +5688,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
-    () => mentionsRequested() || userJustWrote()
+    () => mentionsRequested() || userJustWrote() || !!telegramDM()?.labelled()
   )
   const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
     ConnectorParticipant[]
@@ -6543,6 +6566,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         </div>
                       </Show>
                       <PlatformMessageRow
+                        labelledPeer={
+                          telegramDM()?.labelled()
+                            ? telegramDM()?.peer
+                            : undefined
+                        }
                         item={item()}
                         platform={platform()}
                         compact={compactConversation()}
@@ -6682,6 +6710,39 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }}
         >
           <div class="connector-composer-meta">
+            <Show when={telegramDM()}>
+              {(contact) => (
+                <div class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  <span class="break-all">
+                    {t(msg("Sending as {{account}}"), {
+                      account: contact().account,
+                    })}{" "}
+                    · {contact().peer}
+                  </span>
+                  <Show when={botIds().has(contact().peer)}>
+                    <span>{t(msg("Telegram bot"))}</span>
+                  </Show>
+                  <button
+                    type="button"
+                    class="min-h-9 rounded-full px-2 font-medium text-foreground hover:bg-muted"
+                    aria-pressed={contact().labelled() ? "true" : "false"}
+                    title={t(
+                      msg(
+                        "This label applies only in this browser and grants no permissions."
+                      )
+                    )}
+                    onClick={() => {
+                      if (!contact().toggle())
+                        toast.error(t(msg("Couldn’t save the AI agent label")))
+                    }}
+                  >
+                    {contact().labelled()
+                      ? t(msg("Remove AI agent label"))
+                      : t(msg("Label as AI agent"))}
+                  </button>
+                </div>
+              )}
+            </Show>
             <Show when={groupMeFeedback()}>
               <p
                 id={groupMeFeedbackID}

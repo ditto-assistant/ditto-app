@@ -18,6 +18,7 @@ export const SessionMetadataSchema = z
     // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
     provider: z.string().optional(),
     connectionId: z.string().optional(),
+    accountBinding: z.string().optional(),
     connectionID: z.string().optional(),
     logoKey: z.string().optional(),
     avatarUrl: z.string().optional(),
