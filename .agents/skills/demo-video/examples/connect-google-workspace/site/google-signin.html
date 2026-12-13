@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in - Google Accounts</title>
+<!--
+  Local render of Google's hosted sign-in for the connect-google-workspace demo.
+  Fictional account (the simulator names a new connection new@example.com); no network. The recorder drives it through window.gs.
+  Google asks for consent once per service, so the consent step repeats for
+  each service the person kept ticked in Ditto.
+-->
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; height: 100vh; display: grid; place-items: center; background: #f0f4f9;
+    font-family: "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; color: #1f1f1f }
+  .card { width: 1040px; min-height: 460px; background: #fff; border-radius: 28px; padding: 40px 44px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 40px }
+  .g { font-size: 26px; font-weight: 500; letter-spacing: -.5px }
+  .g b:nth-child(1){color:#4285f4} .g b:nth-child(2){color:#ea4335} .g b:nth-child(3){color:#fbbc05}
+  .g b:nth-child(4){color:#4285f4} .g b:nth-child(5){color:#34a853} .g b:nth-child(6){color:#ea4335}
+  .g b { font-weight: 500 }
+  h1 { font-size: 36px; font-weight: 400; margin: 24px 0 12px; line-height: 1.2 }
+  .sub { font-size: 16px; color: #444746; line-height: 1.5 }
+  .sub a { color: #0b57d0; text-decoration: none; font-weight: 500 }
+  .step { font-size: 14px; color: #444746; margin-top: 18px }
+  .acct { display: flex; align-items: center; gap: 14px; padding: 14px 10px; border-bottom: 1px solid #e3e3e3; cursor: pointer; border-radius: 8px }
+  .acct:hover, .acct.hl { background: #f2f2f2 }
+  .av { width: 34px; height: 34px; border-radius: 50%; background: #e8710a; color: #fff; display: grid; place-items: center; font-weight: 500 }
+  .who b { display: block; font-weight: 500; font-size: 15px } .who span { font-size: 14px; color: #444746 }
+  .other { padding: 16px 10px; font-size: 15px; color: #1f1f1f; display: flex; gap: 14px; align-items: center }
+  .perm { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid #e3e3e3; font-size: 15px; line-height: 1.45 }
+  .perm i { width: 24px; height: 24px; border-radius: 6px; flex-shrink: 0; display: grid; place-items: center; color: #fff; font-style: normal; font-size: 12px; font-weight: 700 }
+  .chip { display: inline-flex; gap: 8px; align-items: center; border: 1px solid #c4c7c5; border-radius: 16px; padding: 4px 12px 4px 4px; font-size: 14px; margin-top: 18px }
+  .chip .av { width: 22px; height: 22px; font-size: 11px }
+  .trust { font-size: 13px; color: #444746; line-height: 1.5; margin-top: 18px }
+  .btns { display: flex; justify-content: flex-end; gap: 12px; margin-top: 28px }
+  button { font: inherit; font-size: 14px; font-weight: 500; border-radius: 20px; padding: 10px 24px; border: 0; cursor: pointer }
+  .ghost { background: transparent; color: #0b57d0 } .primary { background: #0b57d0; color: #fff }
+  .hide { display: none !important }
+  .done { font-size: 15px; color: #146c2e; margin-top: 10px }
+</style>
+</head>
+<body>
+<div class="card">
+  <div>
+    <div class="g"><b>G</b><b>o</b><b>o</b><b>g</b><b>l</b><b>e</b></div>
+    <div id="leftChoose">
+      <h1>Choose an account</h1>
+      <div class="sub">to continue to <a>Ditto</a></div>
+    </div>
+    <div id="leftConsent" class="hide">
+      <h1>Ditto wants access to your <span id="svc">Gmail</span></h1>
+      <div class="chip"><span class="av">M</span> new@example.com</div>
+      <div class="step" id="stepOf">Service 1 of 4</div>
+    </div>
+  </div>
+  <div>
+    <div id="choose">
+      <div class="acct" id="acct"><span class="av">M</span><div class="who"><b>Maya Rivera</b><span>new@example.com</span></div></div>
+      <div class="other"><span style="font-size:20px">⊕</span> Use another account</div>
+    </div>
+    <div id="consent" class="hide">
+      <div id="perms"></div>
+      <div class="trust">Make sure you trust Ditto. You can see or remove access at any time in your Google Account.</div>
+      <div class="btns"><button class="ghost">Cancel</button><button class="primary" id="allow">Continue</button></div>
+      <div class="done hide" id="done">✓ Done. You can close this window.</div>
+    </div>
+  </div>
+</div>
+<script>
+  const SERVICES = [
+    { name: "Gmail", color: "#ea4335", letter: "M", perms: ["Read, compose and send email from your Gmail account", "Manage drafts and labels"] },
+    { name: "Google Calendar", color: "#4285f4", letter: "31", perms: ["See, edit, share and delete the calendars you can access", "View and edit events on your calendars"] },
+    { name: "Google Drive", color: "#34a853", letter: "D", perms: ["See, edit, create and delete your Google Drive files"] },
+    { name: "Google Docs", color: "#4285f4", letter: "≡", perms: ["See, edit, create and delete your Google Docs documents"] },
+  ]
+  let i = 0
+  const $ = (id) => document.getElementById(id)
+  function show(n) {
+    const s = SERVICES[n]
+    $("svc").textContent = s.name
+    $("stepOf").textContent = `Service ${n + 1} of ${SERVICES.length}`
+    $("perms").innerHTML = s.perms.map((p) => `<div class="perm"><i style="background:${s.color}">${s.letter}</i><span>${p}</span></div>`).join("")
+  }
+  window.gs = {
+    chooseAccount() {
+      $("choose").classList.add("hide"); $("leftChoose").classList.add("hide")
+      $("consent").classList.remove("hide"); $("leftConsent").classList.remove("hide")
+      show(0)
+    },
+    allow() {
+      i += 1
+      if (i < SERVICES.length) { show(i); return false }
+      $("stepOf").textContent = `${SERVICES.length} of ${SERVICES.length} services`
+      document.querySelector(".btns").classList.add("hide"); $("done").classList.remove("hide")
+      return true
+    },
+  }
+  $("acct").onclick = () => window.gs.chooseAccount()
+  $("allow").onclick = () => window.gs.allow()
+</script>
+</body>
+</html>

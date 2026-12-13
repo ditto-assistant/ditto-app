@@ -65,6 +65,8 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
+import { recordSimulatorConnection } from "./routes/onboarding"
+import { setSimulatorAppConnectedReplies } from "./scenarios/firstSessionSetup"
 import {
   emitSimulatorChatFrame,
   publishConnectorProjectionUpdated,
@@ -365,6 +367,17 @@ declare global {
        * are drivable without a real provider.
        */
       connectGoogle: () => Promise<void>
+      /**
+       * Record Composio apps as connected, as finished hosted sign-ins would,
+       * and refetch the apps catalog. The hosted flow cannot run here, so a
+       * multi-app run (Google Workspace) is completed this way in recordings.
+       */
+      connectComposioApps: (slugs: string[]) => Promise<void>
+      /**
+       * Turn Ditto's reply to a new connection (the first-session Gmail
+       * pass) off or back on for this tab.
+       */
+      setAppConnectedReplies: (enabled: boolean) => void
       /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
@@ -1543,6 +1556,12 @@ export function installSimulatorControls(
       connectSimulatorGoogle()
       await queryClient.invalidateQueries({ queryKey: ["google-status"] })
     },
+    connectComposioApps: async (slugs) => {
+      for (const slug of slugs) recordSimulatorConnection("composio", slug)
+      await queryClient.invalidateQueries({ queryKey: ["composio-apps"] })
+    },
+    setAppConnectedReplies: (enabled) =>
+      setSimulatorAppConnectedReplies(enabled),
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)
       if (!conversations) return
