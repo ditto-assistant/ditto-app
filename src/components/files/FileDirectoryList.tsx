@@ -207,45 +207,47 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
         : formatFileUpdatedAt(artifact.updatedAt || artifact.createdAt, t)
 
   const fileRows = (items: () => AgentArtifact[], depth = 0) => (
-    <For each={items()}>
+    <For each={items()} keyed={fileIdentity}>
       {(artifact) => (
         <FileDirectoryRow
           class={isSidebar() ? "is-sidebar" : undefined}
           depth={depth}
-          icon={artifactIcon(artifact, directory.category())}
-          kind={fileKind(artifact)}
-          previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact)}
-          title={artifactLabel(artifact)}
+          icon={artifactIcon(artifact(), directory.category())}
+          kind={fileKind(artifact())}
+          previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact())}
+          title={artifactLabel(artifact())}
           detail={
             isSidebar()
-              ? artifactDetail(artifact)
+              ? artifactDetail(artifact())
               : [
-                  artifact.createdByName ||
-                    directory.agentDisplayName(artifact.agentId),
-                  fileKind(artifact),
-                  formatFileSize(artifact.sizeBytes),
+                  artifact().createdByName ||
+                    directory.agentDisplayName(artifact().agentId),
+                  fileKind(artifact()),
+                  formatFileSize(artifact().sizeBytes),
                 ]
                   .filter(Boolean)
                   .join(" · ")
           }
-          layoutKey={fileIdentity(artifact)}
-          location={isSidebar() ? undefined : fileFolder(artifact)}
-          addedAt={artifact.createdAt}
-          onLocation={() => directory.selectFolderFilter(fileFolder(artifact))}
-          starred={directory.isStarred(artifact)}
+          layoutKey={fileIdentity(artifact())}
+          location={isSidebar() ? undefined : fileFolder(artifact())}
+          addedAt={artifact().createdAt}
+          onLocation={() =>
+            directory.selectFolderFilter(fileFolder(artifact()))
+          }
+          starred={directory.isStarred(artifact())}
           onToggleStarred={
-            isSidebar() ? undefined : () => directory.toggleStarred(artifact)
+            isSidebar() ? undefined : () => directory.toggleStarred(artifact())
           }
           selected={
-            directory.previewTarget()?.artifactId === artifact.id &&
-            directory.previewTarget()?.agentId === artifact.agentId
+            directory.previewTarget()?.artifactId === artifact().id &&
+            directory.previewTarget()?.agentId === artifact().agentId
           }
-          onClick={() => openArtifact(artifact)}
+          onClick={() => openArtifact(artifact())}
           actions={
             isSidebar() ? undefined : (
               <FileRowMenu
-                artifact={artifact}
-                onOpen={() => openArtifact(artifact)}
+                artifact={artifact()}
+                onOpen={() => openArtifact(artifact())}
               />
             )
           }

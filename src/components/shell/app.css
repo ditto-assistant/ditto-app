@@ -227,8 +227,13 @@ body.platform-native.native-keyboard-animating
   transform: translateY(-72px);
 }
 
-.skip-link:focus {
+.skip-link:focus,
+.skip-link:focus-visible {
   transform: translateY(0);
+}
+
+main#main-content:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .desktop-sidebar {
@@ -13287,9 +13292,17 @@ html:not(.dark) .portal-scope .message-dialog button {
   z-index: 40;
 }
 
-.product-shell .composer-message-box-row textarea:focus-visible {
+.product-shell .composer-message-box-row textarea:focus-visible,
+.product-shell .composer-message-box-row .composer-tiptap:focus-visible {
   outline: 0 !important;
   box-shadow: none !important;
+}
+
+.product-shell
+  .composer-form-body:has(
+    :is(textarea:focus-visible, .composer-tiptap:focus-visible)
+  ) {
+  box-shadow: var(--app-focus-ring);
 }
 
 .product-shell .composer-message-box-row .composer-mention-overlay {

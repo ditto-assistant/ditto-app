@@ -195,7 +195,10 @@ function getActiveModalRoots() {
     document.querySelectorAll<HTMLElement>("[data-modal-root='true']")
   ).filter(
     (element) =>
-      element.isConnected && element.getAttribute("aria-hidden") !== "true"
+      element.isConnected &&
+      element.getAttribute("aria-hidden") !== "true" &&
+      !element.hidden &&
+      !element.inert
   )
 }
 
@@ -301,10 +304,11 @@ function scheduleModalFocusRestore(
 }
 
 export function restoreFocusAfterModalClose(
-  target: HTMLElement | null | undefined
+  target: HTMLElement | null | undefined,
+  options?: { explicit?: boolean }
 ) {
   if (!target) return
-  scheduleModalFocusRestore(() => target, true)
+  scheduleModalFocusRestore(() => target, options?.explicit ?? true)
 }
 
 function getFocusableElements(container: HTMLElement) {
