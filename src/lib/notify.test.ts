@@ -45,6 +45,7 @@ describe("notify", () => {
     notify({ id: "job-7", surface: "notification", title: "Running" })
     notify({
       id: "job-7",
+      surface: "notification",
       severity: "critical",
       title: "Failed",
       body: "Try again",

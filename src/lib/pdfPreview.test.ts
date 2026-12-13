@@ -20,7 +20,7 @@ describe("PDF preview URL routing", () => {
     vi.stubGlobal("fetch", directFetch)
     const blob = await fetchPdfPreviewBlob(url)
     expect(blob.type).toBe("application/pdf")
-    expect(directFetch).toHaveBeenCalledWith(url)
+    expect(directFetch).toHaveBeenCalledExactlyOnceWith(url, undefined)
     expect(authFetch).not.toHaveBeenCalled()
   })
 
