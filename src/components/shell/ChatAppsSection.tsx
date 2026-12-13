@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/tooltip"
 import { msg, T, useT } from "@/i18n"
 import { triggerGestureHaptic } from "@/lib/haptics"
+import { preloadLocalChats } from "@/desktop/lazy-local-chats"
+import { localServices, type LocalService } from "@/desktop/local-chat-model"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import {
   APP_LABELS,
@@ -154,6 +156,19 @@ export default function ChatAppsSection(props: {
     clearPendingHoldDrag()
     clearOutsideClickSuppression()
   })
+
+  const warmLocalChatsChunk = (entry: SidebarAppEntry): void => {
+    if (
+      entry.kind !== "messaging" ||
+      typeof window === "undefined" ||
+      !window.dittoDesktop?.channels
+    ) {
+      return
+    }
+    if (localServices.includes(entry.provider as LocalService)) {
+      void preloadLocalChats()
+    }
+  }
 
   const aiApps = () => props.aiApps?.() ?? []
 
@@ -742,6 +757,12 @@ export default function ChatAppsSection(props: {
                           aria-keyshortcuts={
                             props.mobile && !editing() ? "Shift+F10" : undefined
                           }
+                          onPointerEnter={() => {
+                            if (!editing()) warmLocalChatsChunk(entry())
+                          }}
+                          onFocus={() => {
+                            if (!editing()) warmLocalChatsChunk(entry())
+                          }}
                           onPointerDown={(event: PointerEvent) => {
                             if (editing()) {
                               beginTileDrag(entry(), {
@@ -898,6 +919,12 @@ export default function ChatAppsSection(props: {
                           aria-label={t(msg("Hide {{name}}"), {
                             name: entry().label,
                           })}
+                          onPointerEnter={() => {
+                            if (!editing()) warmLocalChatsChunk(entry())
+                          }}
+                          onFocus={() => {
+                            if (!editing()) warmLocalChatsChunk(entry())
+                          }}
                           onPointerDown={(event: PointerEvent) => {
                             event.stopPropagation()
                           }}

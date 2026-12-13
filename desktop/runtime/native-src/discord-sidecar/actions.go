@@ -242,6 +242,7 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 			}
 		}
 	}
+	acct.markReady()
 	if refreshed := strings.TrimSpace(ready.AuthToken); refreshed != "" {
 		if acctID := acct.accountID(); acctID != "" {
 			acct.token = refreshed
