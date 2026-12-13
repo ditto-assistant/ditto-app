@@ -298,6 +298,16 @@ function writeTailAccountArg(method, args) {
 
 // Only named channel operations cross IPC. Provider credentials remain in the
 // encrypted native credential store; no token or arbitrary process/file API is exposed.
+const READ_STATUS_CACHE_TTL_MS = 2000
+const STATUS_INVALIDATING_EVENTS = new Set([
+  "connection.status",
+  "connection.ready",
+  "login.completed",
+  "login.failed",
+  "connection.error",
+  "access.changed",
+])
+
 class ChannelRuntime {
   constructor({
     home,
@@ -350,7 +360,12 @@ class ChannelRuntime {
     this.relayOptions = { allowLocal, localHarness, localHarnessPolicy }
     this.extraRelays = new Map()
     this.renderEmit = emit
+    this.readStatusCache = new Map()
+    this.readStatusGen = new Map()
     const forwardEmit = (event) => {
+      if (event?.service && STATUS_INVALIDATING_EVENTS.has(event.event)) {
+        this.invalidateReadStatus(event.service)
+      }
       const machineConnector =
         event && MACHINE_CONNECTOR_SERVICES.has(event.service)
       // Decide visibility before the pending sign-in is consumed, so the
@@ -539,7 +554,25 @@ class ChannelRuntime {
    * account switches: relay presence is rebuilt from grants, and the renderer
    * is told to re-read connector status.
    */
+  invalidateReadStatus(service) {
+    if (service) {
+      this.readStatusCache.delete(service)
+      this.readStatusGen.set(
+        service,
+        (this.readStatusGen.get(service) || 0) + 1
+      )
+      return
+    }
+    this.readStatusCache.clear()
+    for (const key of this.supportedServices || []) {
+      this.readStatusGen.set(key, (this.readStatusGen.get(key) || 0) + 1)
+    }
+    for (const key of this.readStatusGen.keys()) {
+      this.readStatusGen.set(key, (this.readStatusGen.get(key) || 0) + 1)
+    }
+  }
   onAccessChanged() {
+    this.invalidateReadStatus()
     this.refreshAllPresence()
     for (const service of MACHINE_CONNECTOR_SERVICES) {
       try {
@@ -672,6 +705,7 @@ class ChannelRuntime {
   }
   setMultiAccountEnabled(enabled) {
     this.multiAccountEnabled = Boolean(enabled)
+    this.invalidateReadStatus()
     return { multiAccountEnabled: this.multiAccountEnabled }
   }
   track(promise) {
@@ -739,9 +773,23 @@ class ChannelRuntime {
     return { status, account: matched }
   }
   async resolveReadAccount(service, requestedAccountId) {
-    const status = await this.status(service)
-    const connected = this.mux.listConnected(service, status)
     const safeRequested = validateAccountId(requestedAccountId)
+    const cached = this.readStatusCache.get(service)
+    let status = null
+    if (cached && Date.now() - cached.at < READ_STATUS_CACHE_TTL_MS) {
+      const cachedConnected = this.mux.listConnected(service, cached.status)
+      if (
+        cachedConnected.length > 0 &&
+        (!safeRequested ||
+          cachedConnected.some((acct) => acct.accountId === safeRequested))
+      ) {
+        status = cached.status
+      }
+    }
+    if (!status) {
+      status = await this.status(service)
+    }
+    const connected = this.mux.listConnected(service, status)
     if (connected.length === 0) {
       if (safeRequested) {
         // Fail closed when caller requested a specific accountId while none are connected.
@@ -886,30 +934,46 @@ class ChannelRuntime {
             : addAccount
               ? { addAccount: true }
               : undefined
-        return this.channels.startLogin(service, loginOpts)
-      }
-      case "cancel-login":
-        return this.channels.cancelLogin(service)
-      case "logout": {
-        const requested = validateAccountId(args[0])
-        if (service === "discord") {
-          const status = await this.status(service)
-          const connected = this.mux.listConnected(service, status)
-          if (requested) {
-            this.mux.resolve(service, requested, status, {
-              requireExplicit: true,
-            })
-          } else if (connected.length > 1) {
-            this.mux.resolve(service, "", status)
-          }
+        this.invalidateReadStatus(service)
+        try {
+          return await this.channels.startLogin(service, loginOpts)
+        } finally {
+          this.invalidateReadStatus(service)
         }
-        const loggedOut = await this.channels.logout(
-          service,
-          requested || undefined
-        )
-        if (service === "discord" || service === "googlemessages")
-          this.relay?.refreshPresence()
-        return loggedOut
+      }
+      case "cancel-login": {
+        this.invalidateReadStatus(service)
+        try {
+          return await this.channels.cancelLogin(service)
+        } finally {
+          this.invalidateReadStatus(service)
+        }
+      }
+      case "logout": {
+        this.invalidateReadStatus(service)
+        try {
+          const requested = validateAccountId(args[0])
+          if (service === "discord") {
+            const status = await this.status(service)
+            const connected = this.mux.listConnected(service, status)
+            if (requested) {
+              this.mux.resolve(service, requested, status, {
+                requireExplicit: true,
+              })
+            } else if (connected.length > 1) {
+              this.mux.resolve(service, "", status)
+            }
+          }
+          const loggedOut = await this.channels.logout(
+            service,
+            requested || undefined
+          )
+          if (service === "discord" || service === "googlemessages")
+            this.relay?.refreshPresence()
+          return loggedOut
+        } finally {
+          this.invalidateReadStatus(service)
+        }
       }
       case "messages": {
         const id = conversation(args[0])
@@ -1372,33 +1436,48 @@ class ChannelRuntime {
     }
   }
   async status(service) {
+    const gen = this.readStatusGen.get(service) || 0
     const status = await this.channels.status(service)
+    let normalized
     if (service === "imessage" && status.connected) {
       const user = { id: IMESSAGE_ACCOUNT, displayName: "This Mac" }
-      return {
+      normalized = {
         ...status,
         user,
         accounts: [{ accountId: IMESSAGE_ACCOUNT, connected: true, user }],
       }
+    } else {
+      const accounts = this.mux.listConnected(service, status)
+      normalized = {
+        ...status,
+        multiAccountSupported: this.mux.supportsMultiAccount(service),
+        multiAccountEnabled:
+          this.multiAccountEnabled && this.mux.supportsMultiAccount(service),
+        accounts: accounts.map((acct) => ({
+          accountId: acct.accountId,
+          connected: acct.connected,
+          user: {
+            id: acct.accountId,
+            displayName: acct.displayName,
+            handle: acct.handle,
+            avatarUrl: acct.avatarUrl,
+          },
+          detail: acct.detail,
+        })),
+      }
     }
-    const accounts = this.mux.listConnected(service, status)
-    return {
-      ...status,
-      multiAccountSupported: this.mux.supportsMultiAccount(service),
-      multiAccountEnabled:
-        this.multiAccountEnabled && this.mux.supportsMultiAccount(service),
-      accounts: accounts.map((acct) => ({
-        accountId: acct.accountId,
-        connected: acct.connected,
-        user: {
-          id: acct.accountId,
-          displayName: acct.displayName,
-          handle: acct.handle,
-          avatarUrl: acct.avatarUrl,
-        },
-        detail: acct.detail,
-      })),
+    if (
+      !this.closing &&
+      (this.readStatusGen.get(service) || 0) === gen &&
+      normalized.connected === true &&
+      !normalized.loginPending &&
+      !normalized.restoring
+    ) {
+      this.readStatusCache.set(service, { status: normalized, at: Date.now() })
+    } else {
+      this.readStatusCache.delete(service)
     }
+    return normalized
   }
   syncCall(method, uid, ...args) {
     return this.track(this.performSync(method, uid, ...args))
@@ -1562,6 +1641,7 @@ class ChannelRuntime {
   close() {
     if (this.closed) return this.closed
     this.closing = true
+    this.invalidateReadStatus()
     this.stopExtraRelays()
     this.relay?.stop()
     const children = Object.values(this.channels.clients)

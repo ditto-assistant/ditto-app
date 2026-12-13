@@ -379,6 +379,58 @@ test("Google Messages requires explicit on-demand sidecar configuration (no bund
   await assert.rejects(host.call("login", "googlemessages"), /not configured/)
 })
 
+test("ChannelRuntime reuses fresh connected status for immediate reads and invalidates on lifecycle transitions", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-status-cache-"))
+  let statusCalls = 0
+  let emitEvent = () => {}
+  class Channels {
+    constructor(_bin, _home, emit) {
+      this.clients = {}
+      emitEvent = emit
+    }
+    async status() {
+      statusCalls += 1
+      return {
+        connected: true,
+        user: { id: "d-1", displayName: "Me" },
+        accounts: [{ accountId: "d-1", connected: true, user: { id: "d-1", displayName: "Me" } }],
+      }
+    }
+    async conversations() { return [{ id: "ch-1", accountId: "d-1", title: "general", kind: "channel" }] }
+    async messages() { return [{ id: "m-1", channelId: "ch-1", content: "hi" }] }
+    async listEmojis() { return [] }
+    async logout() { return { connected: false } }
+    close() {}
+  }
+  const host = new ChannelRuntime({
+    home: root,
+    binaryDir: root,
+    Channels,
+    Sync: class { close() {} },
+    localSlack: false,
+  })
+  t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
+
+  // Opening Discord: status -> conversations -> messages + emojis should invoke sidecar status only once.
+  assert.equal((await host.call("status", "discord")).connected, true)
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  await Promise.all([
+    host.call("messages", "discord", "ch-1", 50, ""),
+    host.call("emojis", "discord", "g-1"),
+  ])
+  assert.equal(statusCalls, 1, "immediate read sequence must reuse connected status")
+
+  // Lifecycle event immediately invalidates the read status cache.
+  emitEvent({ service: "discord", event: "connection.status", data: { connected: true } })
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  assert.equal(statusCalls, 2, "connection.status event must invalidate cached read status")
+
+  // Logout also invalidates the read status cache.
+  await host.call("logout", "discord")
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  assert.ok(statusCalls >= 4, "logout must invalidate cached read status")
+})
+
 for (const service of process.platform === "darwin" ? ["imessage"] : []) {
   test(`${service}: an uncertain send without a receipt API stays fenced`, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))

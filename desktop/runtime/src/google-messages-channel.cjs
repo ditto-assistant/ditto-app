@@ -624,7 +624,7 @@ class GoogleMessagesChannel {
     }
   }
 
-  ensureBackgroundSyncScheduled() {
+  ensureBackgroundSyncScheduled(savedSession) {
     if (
       this.closed ||
       this.bgSyncTimer ||
@@ -634,7 +634,8 @@ class GoogleMessagesChannel {
     ) {
       return
     }
-    const saved = this.readSavedSession()
+    const saved =
+      savedSession !== undefined ? savedSession : this.readSavedSession()
     if (!saved) return
     const rateLimitDelay = Math.max(0, this.rateLimitedUntil - this.now())
     const delay = Math.max(
@@ -754,7 +755,9 @@ class GoogleMessagesChannel {
     const saved =
       inspection && inspection.state === "valid"
         ? inspection.record
-        : this.readSavedSession() || null
+        : inspection && inspection.state === "empty"
+          ? null
+          : this.readSavedSession() || null
     if (saved) {
       const rateLimited = this.rateLimitedUntil > this.now()
       return {
@@ -1139,9 +1142,10 @@ class GoogleMessagesChannel {
     return { connected: false }
   }
 
-  async syncNow({ force = false, mode = "" } = {}) {
+  async syncNow({ force = false, mode = "", savedSession } = {}) {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.readSavedSession()
+    const saved =
+      savedSession !== undefined ? savedSession : this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1409,10 +1413,16 @@ class GoogleMessagesChannel {
 
   async fetchThreadMessages(
     conversationId,
-    { cursor = "", limit = DEFAULT_THREAD_PAGE_LIMIT, force = false } = {},
+    {
+      cursor = "",
+      limit = DEFAULT_THREAD_PAGE_LIMIT,
+      force = false,
+      savedSession,
+    } = {},
   ) {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.readSavedSession()
+    const saved =
+      savedSession !== undefined ? savedSession : this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1756,25 +1766,30 @@ class GoogleMessagesChannel {
         "This local account changed or is not connected. Refresh before continuing.",
       )
     }
-    this.ensureBackgroundSyncScheduled()
+    this.ensureBackgroundSyncScheduled(saved)
     const existingCount = this.db
       .prepare("SELECT COUNT(*) AS count FROM conversations")
       .get().count
     if (existingCount > 0) {
       // Serve locally synced conversations immediately and refresh in the background
       // so opening Ditto Desktop never blocks on sidecar startup or network sync.
-      void this.syncNow({ force: false, mode: "live" }).catch(() => {})
+      void this.syncNow({
+        force: false,
+        mode: "live",
+        savedSession: saved,
+      }).catch(() => {})
     } else {
       await this.syncNow({
         force: true,
         mode: "catalog",
+        savedSession: saved,
       })
-    }
-    const current = this.readSavedSession()
-    if (!current || current.accountId !== saved.accountId) {
-      throw new Error(
-        "This local account changed or is not connected. Refresh before continuing.",
-      )
+      const current = this.readSavedSession()
+      if (!current || current.accountId !== saved.accountId) {
+        throw new Error(
+          "This local account changed or is not connected. Refresh before continuing.",
+        )
+      }
     }
     const rows = this.db
       .prepare(
@@ -1802,8 +1817,9 @@ class GoogleMessagesChannel {
         "This local account changed or is not connected. Refresh before continuing.",
       )
     }
-    this.ensureBackgroundSyncScheduled()
+    this.ensureBackgroundSyncScheduled(saved)
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)))
+    let awaitedSync = false
     if (!beforeId) {
       const existingCount = this.db
         .prepare("SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?")
@@ -1814,11 +1830,14 @@ class GoogleMessagesChannel {
         void this.fetchThreadMessages(conversationId, {
           limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
           force: false,
+          savedSession: saved,
         }).catch(() => {})
       } else {
+        awaitedSync = true
         const fetchResult = await this.fetchThreadMessages(conversationId, {
           limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
           force: true,
+          savedSession: saved,
         })
         if (fetchResult?.rateLimited) {
           const err = new Error(
@@ -1830,11 +1849,13 @@ class GoogleMessagesChannel {
         }
       }
     }
-    const current = this.readSavedSession()
-    if (!current || current.accountId !== saved.accountId) {
-      throw new Error(
-        "This local account changed or is not connected. Refresh before continuing.",
-      )
+    if (awaitedSync) {
+      const current = this.readSavedSession()
+      if (!current || current.accountId !== saved.accountId) {
+        throw new Error(
+          "This local account changed or is not connected. Refresh before continuing.",
+        )
+      }
     }
 
     const queryOlder = (anchor) =>

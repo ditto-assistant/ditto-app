@@ -84,7 +84,20 @@ type discordAccount struct {
 	guildOrder     map[string]int
 	relationships  map[string]*discordgo.Relationship
 	readyUsers     map[string]*discordgo.User
+	readyCh        chan struct{}
+	readyOnce      sync.Once
+	readyReceived  bool
 	legacy         bool
+}
+
+func (a *discordAccount) markReady() {
+	if a == nil {
+		return
+	}
+	a.readyReceived = true
+	if a.readyCh != nil {
+		a.readyOnce.Do(func() { close(a.readyCh) })
+	}
 }
 
 func (a *discordAccount) accountID() string {
@@ -104,6 +117,7 @@ type sidecar struct {
 	ctx       context.Context
 	out       *output
 	mu        sync.RWMutex
+	restoreMu sync.Mutex
 	connectMu sync.Mutex
 	// credMu orders vault/keyring reads and writes with logout, so a restore or a
 	// finishing login can never resurrect a credential logout just removed.
@@ -858,6 +872,9 @@ func (s *sidecar) clearRateLimit() {
 }
 
 func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
+	s.restoreMu.Lock()
+	defer s.restoreMu.Unlock()
+
 	if rl := s.rateLimits.active(); rl != nil && !s.status().Connected {
 		s.setConnectionError(rl.Error())
 		if emitEvent {
@@ -882,16 +899,20 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 	}
 
 	// Connect each saved account independently so one stale credential never
-	// prevents other accounts from restoring.
+	// prevents other accounts from restoring. Restore multiple saved accounts
+	// concurrently so cold start pays one round trip instead of N.
 	ids := make([]string, 0, len(saved))
 	for id := range saved {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 
+	type restoreTarget struct {
+		id  string
+		tok string
+	}
 	seenTokens := make(map[string]bool, len(saved))
-	var firstErr error
-	revokedCount := 0
+	targets := make([]restoreTarget, 0, len(ids))
 	for _, id := range ids {
 		tok := saved[id]
 		if tok == "" {
@@ -901,17 +922,45 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 		if s.isAccountConnected(id) {
 			continue
 		}
-		if _, _, connErr := s.connectAccount(s.ctx, tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
+		targets = append(targets, restoreTarget{id: id, tok: tok})
+	}
+
+	var firstErr error
+	revokedCount := 0
+	if len(targets) == 1 {
+		target := targets[0]
+		if _, _, connErr := s.connectAccount(s.ctx, target.tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if isUnauthorizedError(connErr) {
-				s.pruneRevokedCredential(id, tok, generation)
+				s.pruneRevokedCredential(target.id, target.tok, generation)
 				revokedCount++
 			} else if firstErr == nil {
 				firstErr = connErr
 			}
 		}
+	} else if len(targets) > 1 {
+		errs := make([]error, len(targets))
+		var wg sync.WaitGroup
+		wg.Add(len(targets))
+		for i, target := range targets {
+			go func(idx int, t restoreTarget) {
+				defer wg.Done()
+				_, _, errs[idx] = s.connectAccount(s.ctx, t.tok, generation, true)
+			}(i, target)
+		}
+		wg.Wait()
+		for i, connErr := range errs {
+			if connErr != nil && !errors.Is(connErr, context.Canceled) {
+				if isUnauthorizedError(connErr) {
+					s.pruneRevokedCredential(targets[i].id, targets[i].tok, generation)
+					revokedCount++
+				} else if firstErr == nil {
+					firstErr = connErr
+				}
+			}
+		}
 	}
 
-	if legacyToken != "" && !seenTokens[legacyToken] {
+	if legacyToken != "" && !seenTokens[legacyToken] && !s.isTokenConnected(legacyToken) {
 		acct, _, connErr := s.connectAccount(s.ctx, legacyToken, generation, true)
 		if connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if isUnauthorizedError(connErr) {
@@ -960,6 +1009,23 @@ func (s *sidecar) isAccountConnected(accountID string) bool {
 	defer s.mu.RUnlock()
 	acct, ok := s.accounts[accountID]
 	return ok && acct != nil && acct.session != nil
+}
+
+func (s *sidecar) isTokenConnected(token string) bool {
+	if token == "" {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.session != nil && s.legacyToken == token {
+		return true
+	}
+	for _, acct := range s.accounts {
+		if acct != nil && acct.session != nil && acct.token == token {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *sidecar) startLogin(addAccount bool) (any, error) {
@@ -1388,9 +1454,6 @@ func (s *sidecar) prepareDiscordSession(ctx context.Context, token string) (*dis
 }
 
 func (s *sidecar) connectAccount(ctx context.Context, token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
-	s.connectMu.Lock()
-	defer s.connectMu.Unlock()
-
 	s.mu.RLock()
 	if s.authGeneration != expectedLoginGen {
 		s.mu.RUnlock()
@@ -1407,6 +1470,9 @@ func (s *sidecar) connectAccount(ctx context.Context, token string, expectedLogi
 		return nil, 0, errors.New("Discord returned an empty user identity")
 	}
 	acctID := self.ID
+
+	s.connectMu.Lock()
+	defer s.connectMu.Unlock()
 
 	s.mu.Lock()
 	if s.authGeneration != expectedLoginGen {
@@ -1440,6 +1506,9 @@ func (s *sidecar) connectAccount(ctx context.Context, token string, expectedLogi
 		guildOrder:     make(map[string]int),
 		relationships:  make(map[string]*discordgo.Relationship),
 		readyUsers:     make(map[string]*discordgo.User),
+	}
+	if needsOpen {
+		acct.readyCh = make(chan struct{})
 	}
 	// Register gateway handlers BEFORE session.Open() so READY is never missed.
 	s.attachAccountHandlers(acct, nextGen)
@@ -1784,99 +1853,169 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 	return s.listConversationsForAccount("")
 }
 
-func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversation, error) {
-	acct, err := s.resolveAccount(accountID)
-	if err != nil {
-		return nil, err
+const readyWaitTimeout = 1500 * time.Millisecond
+
+func (s *sidecar) waitForAccountReady(acct *discordAccount, timeout time.Duration) {
+	if acct == nil || acct.readyCh == nil {
+		return
 	}
+	select {
+	case <-acct.readyCh:
+		return
+	default:
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	if s.ctx != nil {
+		select {
+		case <-acct.readyCh:
+		case <-s.ctx.Done():
+		case <-timer.C:
+		}
+		return
+	}
+	select {
+	case <-acct.readyCh:
+	case <-timer.C:
+	}
+}
+
+type accountDirectorySnapshot struct {
+	accountID  string
+	ready      bool
+	readyUsers map[string]*discordgo.User
+	readStates map[string]readStateEntry
+	guildOrder map[string]int
+}
+
+func (s *sidecar) snapshotAccountDirectory(acct *discordAccount) accountDirectorySnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if acct == nil {
+		return accountDirectorySnapshot{}
+	}
+	snap := accountDirectorySnapshot{
+		accountID: acct.accountID(),
+		ready:     acct.readyReceived,
+	}
+	srcUsers := acct.readyUsers
+	srcReadStates := acct.readStates
+	srcGuildOrder := acct.guildOrder
+	if acct.legacy {
+		srcUsers = s.readyUsers
+		srcReadStates = s.readStates
+		srcGuildOrder = s.guildOrder
+	}
+	if len(srcUsers) > 0 {
+		snap.readyUsers = make(map[string]*discordgo.User, len(srcUsers))
+		for id, u := range srcUsers {
+			snap.readyUsers[id] = u
+		}
+	}
+	if len(srcReadStates) > 0 {
+		snap.readStates = make(map[string]readStateEntry, len(srcReadStates))
+		for id, rs := range srcReadStates {
+			snap.readStates[id] = rs
+		}
+	}
+	if len(srcGuildOrder) > 0 {
+		snap.guildOrder = make(map[string]int, len(srcGuildOrder))
+		for id, pos := range srcGuildOrder {
+			snap.guildOrder[id] = pos
+		}
+	}
+	return snap
+}
+
+func (snap *accountDirectorySnapshot) applyReadState(conv *wireConversation) {
+	if conv == nil || conv.ID == "" {
+		return
+	}
+	if snap.accountID != "" && conv.AccountID == "" {
+		conv.AccountID = snap.accountID
+	}
+	entry, ok := snap.readStates[conv.ID]
+	if !ok {
+		return
+	}
+	conv.LastReadMessageID = entry.LastMessageID
+	conv.MentionCount = entry.MentionCount
+	if conv.LastMessageID != "" && entry.LastMessageID != "" {
+		conv.HasUnread = compareSnowflakes(conv.LastMessageID, entry.LastMessageID) > 0
+	} else if conv.MentionCount > 0 {
+		conv.HasUnread = true
+	}
+}
+
+func (s *sidecar) tryListConversationsFromReadyState(acct *discordAccount, snap *accountDirectorySnapshot) ([]wireConversation, bool) {
+	if acct == nil || acct.session == nil || !acct.session.StateEnabled || acct.session.State == nil || snap == nil || !snap.ready {
+		return nil, false
+	}
+
 	session := acct.session
-	applyState := func(conv *wireConversation) {
-		s.applyReadStateForAccount(acct, conv)
+	session.State.RLock()
+	defer session.State.RUnlock()
+	if len(session.State.Guilds) == 0 && len(session.State.PrivateChannels) == 0 {
+		return nil, false
 	}
-	reqToken := s.accountTokenSnapshot(acct)
-	privateChannels, err := session.UserChannels()
-	if err != nil {
-		s.handleUnauthorizedAccount(acct, reqToken, err)
-		return nil, fmt.Errorf("list Discord direct messages: %w", err)
+	// If any guild is still unavailable or unloaded, let the REST path fill the gaps.
+	for _, g := range session.State.Guilds {
+		if g == nil || g.Unavailable || g.Channels == nil || g.Name == "" {
+			return nil, false
+		}
 	}
-	seenPrivate := make(map[string]bool, len(privateChannels))
-	conversations := make([]wireConversation, 0, len(privateChannels))
-	for _, channel := range privateChannels {
+
+	seenPrivate := make(map[string]bool, len(session.State.PrivateChannels))
+	conversations := make([]wireConversation, 0, len(session.State.PrivateChannels)+len(session.State.Guilds)*8)
+	for _, channel := range session.State.PrivateChannels {
 		if channel == nil || seenPrivate[channel.ID] {
 			continue
 		}
+		resolved := channel
+		if len(channel.Recipients) == 0 && len(channel.RecipientIDs) > 0 && len(snap.readyUsers) > 0 {
+			recipients := make([]*discordgo.User, 0, len(channel.RecipientIDs))
+			for _, rid := range channel.RecipientIDs {
+				if u := snap.readyUsers[rid]; u != nil {
+					recipients = append(recipients, u)
+				}
+			}
+			if len(recipients) == len(channel.RecipientIDs) {
+				cloned := *channel
+				cloned.Recipients = recipients
+				resolved = &cloned
+			}
+		}
+		if len(resolved.Recipients) == 0 && strings.TrimSpace(resolved.Name) == "" {
+			return nil, false
+		}
 		seenPrivate[channel.ID] = true
-		conv := conversationFromChannel(channel, "", "", "")
-		applyState(&conv)
+		conv := conversationFromChannel(resolved, "", "", "")
+		snap.applyReadState(&conv)
 		conversations = append(conversations, conv)
 	}
-	if session.StateEnabled && session.State != nil {
-		session.State.RLock()
-		for _, channel := range session.State.PrivateChannels {
-			if channel == nil || seenPrivate[channel.ID] {
-				continue
-			}
-			seenPrivate[channel.ID] = true
-			conv := conversationFromChannel(channel, "", "", "")
-			applyState(&conv)
-			conversations = append(conversations, conv)
-		}
-		session.State.RUnlock()
-	}
 
-	var guilds []*discordgo.UserGuild
-	afterID := ""
-	for page := 0; page < 5; page++ {
-		guildReqToken := s.accountTokenSnapshot(acct)
-		batch, guildErr := session.UserGuilds(200, "", afterID, true)
-		if guildErr != nil {
-			s.handleUnauthorizedAccount(acct, guildReqToken, guildErr)
-			return nil, fmt.Errorf("list Discord servers: %w", guildErr)
+	for _, g := range session.State.Guilds {
+		guildPos := snap.guildOrder[g.ID]
+		memberCount := g.MemberCount
+		if memberCount == 0 {
+			memberCount = len(g.Members)
 		}
-		guilds = append(guilds, batch...)
-		if len(batch) < 200 {
-			break
-		}
-		afterID = batch[len(batch)-1].ID
+		rows := buildGuildChannelConversations(
+			g.Channels,
+			g.Threads,
+			g.ID,
+			g.Name,
+			guildIconURL(&discordgo.UserGuild{ID: g.ID, Icon: g.Icon}),
+			guildPos,
+			memberCount,
+			snap.applyReadState,
+		)
+		conversations = append(conversations, rows...)
 	}
-	// Guild channel requests are independent. A small worker bound prevents a
-	// large account from making the inbox wait on hundreds of serial round trips.
-	sem := make(chan struct{}, 8)
-	var group sync.WaitGroup
-	var conversationsMu sync.Mutex
-	for _, guild := range guilds {
-		guildPos := s.guildPositionForAccount(acct, guild.ID)
-		if cached, ok := cachedGuildConversations(session, guild, guildPos, applyState); ok {
-			conversationsMu.Lock()
-			conversations = append(conversations, cached...)
-			conversationsMu.Unlock()
-			continue
-		}
-		group.Add(1)
-		sem <- struct{}{}
-		go func(guild *discordgo.UserGuild, guildPos int) {
-			defer group.Done()
-			defer func() { <-sem }()
-			channels, channelErr := session.GuildChannels(guild.ID)
-			if channelErr != nil {
-				return
-			}
-			local := buildGuildChannelConversations(
-				channels,
-				nil,
-				guild.ID,
-				guild.Name,
-				guildIconURL(guild),
-				guildPos,
-				guild.ApproximateMemberCount,
-				applyState,
-			)
-			conversationsMu.Lock()
-			conversations = append(conversations, local...)
-			conversationsMu.Unlock()
-		}(guild, guildPos)
-	}
-	group.Wait()
+	return conversations, true
+}
+
+func sortWireConversations(conversations []wireConversation) {
 	sort.SliceStable(conversations, func(i, j int) bool {
 		a, b := conversations[i], conversations[j]
 		aDM := a.GuildID == ""
@@ -1915,6 +2054,180 @@ func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversat
 		}
 		return a.Position < b.Position
 	})
+}
+
+func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversation, error) {
+	acct, err := s.resolveAccount(accountID)
+	if err != nil {
+		return nil, err
+	}
+	session := acct.session
+
+	// On a freshly opened gateway, give READY a bounded window to arrive so
+	// the entire directory is served from Gateway state with zero REST calls.
+	s.waitForAccountReady(acct, readyWaitTimeout)
+	snap := s.snapshotAccountDirectory(acct)
+	if readyRows, ok := s.tryListConversationsFromReadyState(acct, &snap); ok {
+		sortWireConversations(readyRows)
+		return readyRows, nil
+	}
+
+	// REST fallback: fetch direct messages and guilds concurrently so cold or
+	// partially loaded accounts pay one REST RTT instead of two sequential RTTs.
+	var (
+		privateChannels []*discordgo.Channel
+		dmErr           error
+		dmReqToken      string
+		guilds          []*discordgo.UserGuild
+		guildErr        error
+		guildReqToken   string
+		fetchWG         sync.WaitGroup
+	)
+	fetchWG.Add(2)
+	go func() {
+		defer fetchWG.Done()
+		dmReqToken = s.accountTokenSnapshot(acct)
+		privateChannels, dmErr = session.UserChannels()
+	}()
+	go func() {
+		defer fetchWG.Done()
+		afterID := ""
+		for page := 0; page < 5; page++ {
+			guildReqToken = s.accountTokenSnapshot(acct)
+			batch, batchErr := session.UserGuilds(200, "", afterID, true)
+			if batchErr != nil {
+				guildErr = batchErr
+				return
+			}
+			guilds = append(guilds, batch...)
+			if len(batch) < 200 {
+				break
+			}
+			afterID = batch[len(batch)-1].ID
+		}
+	}()
+	fetchWG.Wait()
+
+	if dmErr != nil {
+		s.handleUnauthorizedAccount(acct, dmReqToken, dmErr)
+		return nil, fmt.Errorf("list Discord direct messages: %w", dmErr)
+	}
+	if guildErr != nil {
+		s.handleUnauthorizedAccount(acct, guildReqToken, guildErr)
+		return nil, fmt.Errorf("list Discord servers: %w", guildErr)
+	}
+
+	// Refresh read-state and guild-order snapshot once before scanning state
+	// so we never acquire s.mu while holding session.State.RLock().
+	snap = s.snapshotAccountDirectory(acct)
+	applyState := snap.applyReadState
+
+	seenPrivate := make(map[string]bool, len(privateChannels))
+	conversations := make([]wireConversation, 0, len(privateChannels))
+	for _, channel := range privateChannels {
+		if channel == nil || seenPrivate[channel.ID] {
+			continue
+		}
+		seenPrivate[channel.ID] = true
+		conv := conversationFromChannel(channel, "", "", "")
+		applyState(&conv)
+		conversations = append(conversations, conv)
+	}
+	if session.StateEnabled && session.State != nil {
+		session.State.RLock()
+		for _, channel := range session.State.PrivateChannels {
+			if channel == nil || seenPrivate[channel.ID] {
+				continue
+			}
+			seenPrivate[channel.ID] = true
+			conv := conversationFromChannel(channel, "", "", "")
+			applyState(&conv)
+			conversations = append(conversations, conv)
+		}
+		session.State.RUnlock()
+	}
+
+	// Build an O(1) guild-cache snapshot under one State read lock before
+	// fetching any remaining uncached guilds over REST.
+	var uncachedGuilds []struct {
+		guild *discordgo.UserGuild
+		pos   int
+	}
+	if session.StateEnabled && session.State != nil {
+		session.State.RLock()
+		stateByID := make(map[string]*discordgo.Guild, len(session.State.Guilds))
+		for _, cached := range session.State.Guilds {
+			if cached != nil && !cached.Unavailable && cached.Channels != nil {
+				stateByID[cached.ID] = cached
+			}
+		}
+		for _, guild := range guilds {
+			guildPos := snap.guildOrder[guild.ID]
+			if cached, ok := stateByID[guild.ID]; ok {
+				memberCount := cached.MemberCount
+				if memberCount == 0 {
+					memberCount = len(cached.Members)
+				}
+				rows := buildGuildChannelConversations(
+					cached.Channels,
+					cached.Threads,
+					guild.ID,
+					guild.Name,
+					guildIconURL(guild),
+					guildPos,
+					memberCount,
+					applyState,
+				)
+				conversations = append(conversations, rows...)
+				continue
+			}
+			uncachedGuilds = append(uncachedGuilds, struct {
+				guild *discordgo.UserGuild
+				pos   int
+			}{guild: guild, pos: guildPos})
+		}
+		session.State.RUnlock()
+	} else {
+		for _, guild := range guilds {
+			uncachedGuilds = append(uncachedGuilds, struct {
+				guild *discordgo.UserGuild
+				pos   int
+			}{guild: guild, pos: snap.guildOrder[guild.ID]})
+		}
+	}
+
+	// Guild channel requests are independent. A small worker bound prevents a
+	// large account from making the inbox wait on hundreds of serial round trips.
+	sem := make(chan struct{}, 8)
+	var group sync.WaitGroup
+	var conversationsMu sync.Mutex
+	for _, item := range uncachedGuilds {
+		group.Add(1)
+		sem <- struct{}{}
+		go func(guild *discordgo.UserGuild, guildPos int) {
+			defer group.Done()
+			defer func() { <-sem }()
+			channels, channelErr := session.GuildChannels(guild.ID)
+			if channelErr != nil {
+				return
+			}
+			local := buildGuildChannelConversations(
+				channels,
+				nil,
+				guild.ID,
+				guild.Name,
+				guildIconURL(guild),
+				guildPos,
+				guild.ApproximateMemberCount,
+				applyState,
+			)
+			conversationsMu.Lock()
+			conversations = append(conversations, local...)
+			conversationsMu.Unlock()
+		}(item.guild, item.pos)
+	}
+	group.Wait()
+	sortWireConversations(conversations)
 	return conversations, nil
 }
 

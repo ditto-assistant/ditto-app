@@ -2210,13 +2210,14 @@ export function LocalChatRows(props: {
     if (props.onSearchChange) props.onSearchChange(value)
     else setLocalSearch(value)
   }
-  const rows = createMemo(() =>
-    (state()?.rows ?? []).filter((row) =>
-      `${row.title} ${row.guildName || ""}`
-        .toLowerCase()
-        .includes(effectiveSearch().toLowerCase())
+  const rows = createMemo(() => {
+    const source = state()?.rows ?? []
+    const needle = effectiveSearch().toLowerCase()
+    if (!needle) return source
+    return source.filter((row) =>
+      `${row.title} ${row.guildName || ""}`.toLowerCase().includes(needle)
     )
-  )
+  })
   const activeRows = createMemo(() =>
     service() === "googlemessages"
       ? rows().filter((row) => row.archived !== true)

@@ -185,8 +185,11 @@ import {
   DISCORD_BOT_ACCOUNT_FILTER,
   discordAccountFilter,
   initializeLocalChannels,
+  localHeaderSession,
   localSelection,
+  localSessions,
   markLocalConversationRead,
+  openLocalConversation,
   refreshChannel,
   setChannels,
   setDiscordAccountFilter,
@@ -3180,5 +3183,93 @@ describe("Google Messages unified sidebar list", () => {
     const discordHeader = view.getByTestId("discord-sidebar-header")
     expect(discordHeader.textContent).toContain("Discord User · Connected")
     expect(discordHeader.textContent).not.toContain("Reconnect Discord")
+  })
+
+  it("merges large Discord directories in linear time and keeps row/session identities stable on read click", async () => {
+    const largeRows: LocalConversation[] = []
+    for (let i = 0; i < 60; i++) {
+      largeRows.push({
+        id: `dm-${i}`,
+        accountId: "self-1",
+        title: `Friend ${i}`,
+        kind: "direct",
+        lastMessageId: String(9_000_000_000_000 + 60 - i),
+        latestMessageAt: "2026-12-13T10:00:00.000Z",
+        hasUnread: i === 0,
+      })
+    }
+    for (let g = 0; g < 60; g++) {
+      for (let c = 0; c < 31; c++) {
+        largeRows.push({
+          id: `ch-${g}-${c}`,
+          accountId: "self-1",
+          title: `channel-${c}`,
+          kind: "channel",
+          guildId: `guild-${g}`,
+          guildName: `Server ${g}`,
+          guildPosition: g + 1,
+          position: c,
+          lastMessageId: String(8_000_000_000_000 + g * 100 + c),
+          latestMessageAt: "2026-12-13T09:00:00.000Z",
+          hasUnread: false,
+        })
+      }
+    }
+
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "self-1", displayName: "Me" },
+      accounts: [
+        {
+          accountId: "self-1",
+          connected: true,
+          user: { id: "self-1", displayName: "Me" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(async () =>
+      largeRows.map((row) => ({ ...row }))
+    )
+
+    await refreshChannel("discord")
+    // Mark one DM as newer locally, then refresh again to verify O(N) merge preserves live state.
+    touchLocalConversationActivity("discord", "dm-1", {
+      accountId: "self-1",
+      messageId: "9999999999999",
+      timestamp: "2026-12-13T11:00:00.000Z",
+      isSelf: false,
+      isViewing: false,
+      isMention: true,
+    })
+    await refreshChannel("discord")
+
+    const mergedRows = channels().discord?.rows ?? []
+    expect(mergedRows.length).toBe(largeRows.length)
+    const dm1 = mergedRows.find((r) => r.id === "dm-1")
+    expect(dm1?.lastMessageId).toBe("9999999999999")
+    expect(dm1?.hasUnread).toBe(true)
+    expect(dm1?.mentionCount).toBe(1)
+
+    // Opening an already-read conversation must not clone rows or rebuild Session objects.
+    flush()
+    const sessionsBefore = localSessions()
+    const readRow = mergedRows[10]!
+    openLocalConversation("discord", readRow)
+    flush()
+    expect(channels().discord?.rows).toBe(mergedRows)
+    expect(localSessions()).toBe(sessionsBefore)
+    expect(localHeaderSession()?.id).toContain(readRow.id)
+
+    // Opening an unread Discord conversation clears unread in a single update and reuses untouched Session objects.
+    const unreadRow = mergedRows[0]!
+    openLocalConversation("discord", unreadRow)
+    flush()
+    const afterUnreadRows = channels().discord?.rows ?? []
+    expect(afterUnreadRows[0]?.hasUnread).toBe(false)
+    expect(afterUnreadRows[0]?.mentionCount).toBe(0)
+    expect(localSelection()?.conversation?.hasUnread).toBe(false)
+    const sessionsAfter = localSessions()
+    expect(sessionsAfter[10]).toBe(sessionsBefore[10])
   })
 })
