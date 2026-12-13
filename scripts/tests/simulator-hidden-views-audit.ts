@@ -96,16 +96,12 @@ async function installProbes(page: Page): Promise<void> {
           : false
         const sim = window.__dittoSimulator
         const queries = sim?.queryStates?.() ?? []
-        const activeQueries = queries.filter(
-          (q: { observers?: number }) => (q.observers ?? 0) > 0
+        const activeQueries = queries.filter((q) => q.observerCount > 0)
+        const chatQueueQueryActive = activeQueries.some((q) =>
+          JSON.stringify(q.queryKey).includes("chatQueue")
         )
-        const chatQueueQueryActive = activeQueries.some(
-          (q: { queryKey?: unknown }) =>
-            JSON.stringify(q.queryKey ?? "").includes("chatQueue")
-        )
-        const conversationHistoryQueryActive = activeQueries.some(
-          (q: { queryKey?: unknown }) =>
-            JSON.stringify(q.queryKey ?? "").includes("conversationHistory")
+        const conversationHistoryQueryActive = activeQueries.some((q) =>
+          JSON.stringify(q.queryKey).includes("conversationHistory")
         )
         return {
           longTasks: [...longTasks],
