@@ -1157,7 +1157,7 @@ describe("InstagramCdpDriver", () => {
           case "DOM.querySelector":
             return { nodeId: 42 }
           case "DOM.setFileInputFiles":
-            uploadedBatches.push([...(params?.files as unknown[])])
+            uploadedBatches.push([...((params?.files ?? []) as unknown[])])
             return {}
           case "Runtime.evaluate": {
             const expr = String(params?.expression ?? "")

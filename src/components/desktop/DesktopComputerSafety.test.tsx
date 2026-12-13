@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, afterEach } from "vitest"
-import { render, fireEvent, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, waitFor } from "@solidjs/testing-library"
 import DesktopComputerSafety from "./DesktopComputerSafety"
 import type { DesktopComputerLocalPolicyStatus } from "@/types/desktop"
 

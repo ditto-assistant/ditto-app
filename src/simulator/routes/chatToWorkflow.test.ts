@@ -37,12 +37,12 @@ import { scriptToolCalls } from "../mockRecipes"
 import {
   DIGEST_SIGNATURE,
   lastMondayISO,
+  WORKFLOW_FROM_CHAT_PAIR_ID as PAIR,
   resetWorkflowSuggestionState,
   runWorkflowFromChatTurn,
   seedWorkflowFromChatScenario,
-  simulatorWorkflowSuggestion,
-  WORKFLOW_FROM_CHAT_PAIR_ID as PAIR,
   WORKFLOW_FROM_CHAT_SESSION_ID as SESSION,
+  simulatorWorkflowSuggestion,
 } from "../scenarios/workflowFromChat"
 import { SIMULATOR_USER_ID as uid } from "../simulatorConfig"
 

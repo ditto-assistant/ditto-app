@@ -26,7 +26,6 @@ import {
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { toast } from "@/lib/toast"
 import StudioSidebar from "./StudioSidebar"
-import { setSidebarDrill, sidebarDrill } from "./agentPane"
 vi.mock("./BotSidebar", () => ({
   default: () => (
     <nav aria-label="Bots">

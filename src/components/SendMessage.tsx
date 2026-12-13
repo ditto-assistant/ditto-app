@@ -58,10 +58,10 @@ import {
 import {
   isInvalidReplyTargetError,
   type MessageReplyRef,
-  type ResolvedMessageReply,
   replyDraftKey,
   replyDraftToRef,
   replyDraftToResolved,
+  type ResolvedMessageReply,
 } from "@/lib/messageReply"
 import {
   createEffect,
@@ -130,17 +130,14 @@ import {
   FLAG_FOLD_THREADS,
   FLAG_SPACE_MENTIONS,
 } from "@/api/features"
-import {
-  type ConversationSurfaceContext,
-  TEMPORARY_CHAT_SURFACE_CONTEXT,
-} from "@/api/sessions"
+import { type ConversationSurfaceContext } from "@/api/sessions"
 import {
   CHAT_COMMAND_CAPABILITY,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   CHAT_PROGRESS_CAPABILITY,
+  chatSocketCapabilities,
   type ChatSocketClient,
   type ChatSocketEvent,
-  CHAT_DRAFT_EMOTE_CAPABILITY,
-  chatSocketCapabilities,
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,
@@ -1965,7 +1962,6 @@ export default function SendMessage(props: SendMessageProps) {
     isSessionStreaming,
     isAnySessionStreaming,
     startRemoteStream,
-    clearRemoteStream,
     finishRemoteStream,
     settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
@@ -3628,9 +3624,6 @@ export default function SendMessage(props: SendMessageProps) {
   const visibleMentions = createMemo(() =>
     visibleComposerMentions(composerText())
   )
-
-  const transportMessage = (value: string) =>
-    serializeComposerMentions(value, composerMentions())
 
   const handleMentionSelect = (item: MentionOption) => {
     if (item.action) {

@@ -39,9 +39,9 @@ import {
   getKGGraph,
   getKGGraphCluster,
   getKGGraphUnclustered,
-  searchSubjects,
   type GraphNode,
   type KGGraph,
+  searchSubjects,
 } from "@/api/kg"
 import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"
@@ -69,7 +69,7 @@ import {
   type RegionSummary,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
-import { fitToSafeArea, overlayInsets, type FitPoint } from "./map/fitView"
+import { type FitPoint, fitToSafeArea, overlayInsets } from "./map/fitView"
 import { buildTerritory, type Territory } from "./map/territory"
 import { displaySubjectDescription } from "@/lib/subjectDescription"
 

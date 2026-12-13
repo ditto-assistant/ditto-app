@@ -11,8 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
   type BrowserSession,
-  type DesktopBrowserSnapshot,
   createBrowserSession,
+  type DesktopBrowserSnapshot,
   executeBrowserAction,
   getBrowserSnapshot,
   listBrowserTabs,

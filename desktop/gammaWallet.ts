@@ -14,9 +14,9 @@ import {
 import { homedir } from "node:os"
 import { join, sep } from "node:path"
 import {
+  btauthHeaders,
   type BtauthScheme,
   type BtauthSigner,
-  btauthHeaders,
   isSs58Address,
   ss58Decode,
 } from "./btauth"

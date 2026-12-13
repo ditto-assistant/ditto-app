@@ -7,8 +7,8 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 import {
-  ProposeChannelPrivilegeResponseSchema,
   proposeChannelPrivilegeChange,
+  ProposeChannelPrivilegeResponseSchema,
 } from "./channelPrivileges"
 
 describe("proposeChannelPrivilegeChange", () => {

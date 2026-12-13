@@ -1,8 +1,8 @@
 import {
   combineTransactionSteps,
-  getChangedRanges,
   type Command,
   type Editor,
+  getChangedRanges,
   InputRule,
   markInputRule,
   mergeAttributes,
@@ -40,8 +40,8 @@ import {
   Fragment,
   Mark,
   type MarkType,
-  type Node as ProseMirrorNode,
   type NodeType,
+  type Node as ProseMirrorNode,
   type ResolvedPos,
 } from "@tiptap/pm/model"
 import {

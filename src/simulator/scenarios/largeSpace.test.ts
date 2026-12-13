@@ -2,15 +2,15 @@ import type { Memory } from "@/types/memory"
 import { describe, expect, it } from "vitest"
 import {
   LARGE_SPACE_SPECS,
-  seededLargeSpaceSpec,
-  largeSpaceMemoryCount,
-  largeSpaceMemoryPage,
-  largeSpaceMemoryById,
-  largeSpaceSubjectForMemory,
-  largeSpaceSubjects,
   largeSpaceFixture,
   largeSpaceHistoryPage,
+  largeSpaceMemoryById,
+  largeSpaceMemoryCount,
+  largeSpaceMemoryPage,
   largeSpaceSessionId,
+  largeSpaceSubjectForMemory,
+  largeSpaceSubjects,
+  seededLargeSpaceSpec,
 } from "./largeSpace"
 
 const subnet = LARGE_SPACE_SPECS["large-space-subnet"]

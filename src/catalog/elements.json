@@ -307,19 +307,6 @@
     "route": "/files"
   },
   {
-    "id": "element-artifacts-modal-artifact-audio-preview",
-    "label": "Artifact Audio Preview",
-    "group": "Shared",
-    "source": "src/components/ArtifactsModal.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled"],
-    "fixture": "{\"localComponent\":\"ArtifactAudioPreview\"}",
-    "line": 11202,
-    "endLine": 11393,
-    "screenId": "artifacts-hub",
-    "route": "/files"
-  },
-  {
     "id": "element-artifacts-modal-source-code-editor",
     "label": "Source Code Editor",
     "group": "Shared",

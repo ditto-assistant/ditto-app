@@ -13,15 +13,13 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { showChat } from "@/components/files/cardSurfaceState"
 import { setSidebarDrill, sidebarDrill } from "@/components/shell/agentPane"
 import {
-  channels,
   clearLocalSelection,
-  discordAccountFilter,
   DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   localSelection,
   openLocalConversation,
   setChannels,
   setDiscordAccountFilter,
-  setLocalSelection,
 } from "@/desktop/local-chat-state"
 import type {
   LocalConversation,

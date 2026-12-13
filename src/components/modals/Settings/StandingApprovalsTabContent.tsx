@@ -10,9 +10,9 @@ import {
   listSpaceChatAppPermissions,
   listSpaceChatAppReadAudit,
   revokeSpaceChatAppPermission,
-  type SpaceChatAppReadPermission,
   spaceChatAppPermissionsQueryKey,
   spaceChatAppReadAuditQueryKey,
+  type SpaceChatAppReadPermission,
 } from "@/api/spaceChatAppPermissions"
 import {
   consolidateStandingApprovals,
@@ -25,8 +25,8 @@ import {
   revokeStandingApproval,
   standingApprovalAuditQueryKey,
   type StandingApprovalGrant,
-  type StandingApprovalToolGroup,
   standingApprovalsQueryKey,
+  type StandingApprovalToolGroup,
   standingGrantScopeLabel,
   standingTargetKindLabel,
 } from "@/api/standingApprovals"

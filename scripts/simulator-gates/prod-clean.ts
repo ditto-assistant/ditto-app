@@ -13,7 +13,7 @@
  * simulator module path.
  */
 import { spawnSync } from "node:child_process"
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
 const root = join(import.meta.dir, "..", "..")

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import {
-  CompleteMCPServerOAuthResponseSchema,
   completeMCPServerOAuth,
+  CompleteMCPServerOAuthResponseSchema,
   createMCPServer,
   CreateMCPServerRequestSchema,
   deleteMCPServer,

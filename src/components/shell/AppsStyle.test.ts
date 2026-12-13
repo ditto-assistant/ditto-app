@@ -32,10 +32,6 @@ const settingsNav = readFileSync(
   "utf8"
 )
 const homeScreen = readFileSync(resolve("src/hooks/useHomeScreen.ts"), "utf8")
-const shellSource = readFileSync(
-  resolve("src/components/shell/Shell.tsx"),
-  "utf8"
-)
 const connectorLogo = readFileSync(
   resolve("src/components/connectors/ConnectorLogo.tsx"),
   "utf8"

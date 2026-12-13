@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { fitToSafeArea, type FitPoint } from "./fitView"
+import { type FitPoint, fitToSafeArea } from "./fitView"
 
 const insets = { top: 60, right: 12, bottom: 140, left: 12 }
 

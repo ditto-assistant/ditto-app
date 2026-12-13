@@ -183,7 +183,7 @@ export function withCachedQueryData<
   let lastKey: QueryKey | undefined
   const revision = useQueryCacheRevision(() => lastKey ?? [])
   return new Proxy(query, {
-    get(target, property, receiver) {
+    get(target, property) {
       if (property === "data") {
         const key = queryKey()
         lastKey = key

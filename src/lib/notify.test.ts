@@ -5,10 +5,10 @@ import { notify } from "./notify"
 import { toastNotificationId } from "./toast"
 import {
   getNotification,
+  notificationList,
+  notificationPeek,
   resetNotificationsForTest,
   setNotificationScope,
-  notificationPeek,
-  notificationList,
   unreadNotificationCount,
 } from "@/components/notifications/notificationList"
 

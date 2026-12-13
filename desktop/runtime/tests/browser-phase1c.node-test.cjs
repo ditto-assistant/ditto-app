@@ -16,7 +16,6 @@ const {
 const { BrowserDownloadStager } = require("../src/browser-download-staging.cjs");
 const { BrowserAuthHandoff } = require("../src/browser-auth-handoff.cjs");
 const {
-  BrowserExtensionManager,
   getChromeWebStoreInstallUrl,
 } = require("../src/browser-extension-manager.cjs");
 const { BrowserSettingsStore } = require("../src/browser-settings-store.cjs");

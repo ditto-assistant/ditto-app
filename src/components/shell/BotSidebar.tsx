@@ -1768,7 +1768,6 @@ function UnifiedDiscordPane(props: {
   onBeforeOpen?: () => void
   onNavigate?: () => void
 }) {
-  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const [search, setSearch] = createSignal("")
@@ -1851,7 +1850,6 @@ function UnifiedGoogleMessagesPane(props: {
   onBeforeOpen?: () => void
   onNavigate?: () => void
 }) {
-  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const [search, setSearch] = createSignal("")

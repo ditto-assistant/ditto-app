@@ -30,8 +30,8 @@ vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({ isPending: true, data: [] }),
 }))
 import {
-  useConnectorMessages,
   useConnectorAutoSync,
+  useConnectorMessages,
 } from "./useConnectorMessages"
 import type { JSX } from "@solidjs/web"
 

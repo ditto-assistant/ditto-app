@@ -1,4 +1,4 @@
-import { FULL_APP_URL, createDefaultCompanionState } from "./protocol.js"
+import { createDefaultCompanionState, FULL_APP_URL } from "./protocol.js"
 
 // Security invariant: sidepanel.js NEVER registers a window "message" listener
 // from the embedded https://app.heyditto.ai iframe. Web origins have zero access

@@ -1,25 +1,12 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  mainSurface,
-  setMainSurface,
-  settingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
-import {
-  clearPendingAgentThread,
-  pendingAgentThread,
-  startNewAgentThread,
-} from "@/hooks/usePendingAgentThread"
+import { setMainSurface } from "@/hooks/useHomeScreen"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import type { BeforeLeaveEventArgs } from "@solidjs/router"
-import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import ViewUrlSync from "./ViewUrlSync"
-import {
-  cardSurfaceView,
-  showCards,
-  showChat,
-} from "@/components/files/cardSurfaceState"
+import { showChat } from "@/components/files/cardSurfaceState"
 
 const [pathname, setPathname] = createSignal("/chat/research-main")
 const [search, setSearch] = createSignal("?graph=team-space")
@@ -27,7 +14,7 @@ const [hash, setHash] = createSignal("")
 const [authPending, setAuthPending] = createSignal(false)
 const [signedIn, setSignedIn] = createSignal(true)
 const [emailVerified, setEmailVerified] = createSignal(true)
-const [tokenRevision, setTokenRevision] = createSignal(0)
+const [tokenRevision] = createSignal(0)
 const [threadId, setThreadId] = createSignal<string | null>(null)
 let beforeLeave: (event: BeforeLeaveEventArgs) => void
 // The real router commits a navigation in a transition, after navigate()

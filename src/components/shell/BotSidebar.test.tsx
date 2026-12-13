@@ -981,7 +981,9 @@ describe("BotSidebar", () => {
         ref={(el) =>
           Object.defineProperty(el, "scrollTop", {
             get: () => scrolled.at(-1) ?? 480,
-            set: (value: number) => scrolled.push(value),
+            set: (value: number) => {
+              scrolled.push(value)
+            },
           })
         }
       >

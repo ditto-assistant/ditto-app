@@ -8,11 +8,11 @@ import {
   getRecording,
   listRecordings,
   LIVE_WINDOW_MS,
-  onRecordingsChanged,
   loadRecordingPcm,
   markReleased,
   markStopped,
   MAX_AGE_MS,
+  onRecordingsChanged,
   resetRecordingStoreForTests,
 } from "./recordingStore"
 

@@ -77,8 +77,8 @@ import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showChat } from "../files/cardSurfaceState"
 import {
-  toggleNotificationsPopover,
   notificationsPopoverOpen,
+  toggleNotificationsPopover,
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
 import Shell from "./Shell"
@@ -1793,7 +1793,8 @@ describe("Shell desktop sidebar", () => {
     expect(options()).toEqual({ enabled: true, ignoreInputs: false })
 
     expect(rightSidebarOpen()).toBe(false)
-    ;(thisChatHotkey?.[1] as () => void)()
+    if (!thisChatHotkey) throw new Error("Missing chat hotkey")
+    ;(thisChatHotkey[1] as () => void)()
     flush()
     await waitFor(() => expect(rightSidebarOpen()).toBe(true))
     expect(

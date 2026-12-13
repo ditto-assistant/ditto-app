@@ -1,8 +1,8 @@
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
-  type ChatAppPick,
   ChatAppChoiceSchema,
+  type ChatAppPick,
   ChatAppSelectedSchema,
 } from "@/api/mcpChatApps"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"

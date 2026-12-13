@@ -14,9 +14,9 @@ const ActivityIsland = () => (
   </>
 )
 import {
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   upsertNotification,
-  notificationsPopoverOpen,
 } from "../notifications/notificationList"
 
 const mocks = vi.hoisted(() => ({

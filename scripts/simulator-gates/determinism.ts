@@ -19,7 +19,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { join } from "node:path"
-import { chromium, type Browser, type Page } from "playwright"
+import { type Browser, chromium, type Page } from "playwright"
 import { PNG } from "pngjs"
 
 const root = join(import.meta.dir, "..", "..")

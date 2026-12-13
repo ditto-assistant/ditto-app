@@ -117,7 +117,8 @@ try {
         const k = Math.min(1, (t - t0) / 3200)
         const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2
         scrollTo(0, from + (to - from) * e)
-        k < 1 ? requestAnimationFrame(step) : done()
+        if (k < 1) requestAnimationFrame(step)
+        else done()
       }
       requestAnimationFrame(step)
     })

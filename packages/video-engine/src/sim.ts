@@ -23,9 +23,9 @@ import {
   SIM_OPS,
   type SimOp,
   simReady,
-  withScenario,
   STATEFUL_SIM_OPS,
   VIEWPORT,
+  withScenario,
 } from "./record-lib"
 
 export const MAX_A11Y_CHARS = 200_000

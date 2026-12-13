@@ -3334,7 +3334,7 @@ describe("ConnectorChatSurface message actions", () => {
     menu = screen.getByTestId("message-menu")
     fireEvent.click(menu.querySelector(".connector-menu-reactions button")!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍", "replace")
     fireEvent.contextMenu(row, { clientX: 80, clientY: 90 })
     flush()
     fireEvent.pointerDown(document.body)
@@ -3472,7 +3472,7 @@ describe("ConnectorChatSurface message actions", () => {
     expect(pill?.getAttribute("aria-pressed")).toBe("true")
     fireEvent.click(pill!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
 
     fireEvent.click(screen.getAllByTestId("action-react")[0])
     flush()
@@ -3481,7 +3481,7 @@ describe("ConnectorChatSurface message actions", () => {
       .querySelectorAll("button")[0]
     fireEvent.click(choice)
     flush()
-    expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍", "replace")
   })
 
   it("renders distinct GroupMe custom reactions and adds their typed key without unliking", () => {
@@ -3532,13 +3532,15 @@ describe("ConnectorChatSurface message actions", () => {
     flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith(
       "500",
-      "groupme:emoji:1:52"
+      "groupme:emoji:1:52",
+      "replace"
     )
     fireEvent.click(other)
     flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith(
       "500",
-      "groupme:emoji:1:53"
+      "groupme:emoji:1:53",
+      "replace"
     )
     const unsupported = screen.getByRole("button", {
       name: "React with ⭐ (4)",
@@ -3570,7 +3572,7 @@ describe("ConnectorChatSurface message actions", () => {
       })
     )
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
   })
 
   it("keeps the quick reaction picker selectable through transcript scroll", () => {
@@ -3587,7 +3589,7 @@ describe("ConnectorChatSurface message actions", () => {
     expect(mocks.threadReact).not.toHaveBeenCalled()
     fireEvent.click(picker.querySelector('[title="Thumbs up"]')!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍", "replace")
   })
 
   it("still dismisses the quick reaction picker for outside scrolling", () => {
@@ -3635,7 +3637,7 @@ describe("ConnectorChatSurface message actions", () => {
     expect(picker.querySelector('[title="Thumbs up"]')).toBeNull()
     fireEvent.click(picker.querySelector('[title="Handshake"]')!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤝")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤝", "replace")
     expect(screen.queryByTestId("reaction-picker")).toBeNull()
   })
 
@@ -5047,7 +5049,7 @@ describe("ConnectorChatSurface touch gestures", () => {
 
     // One request, not two, and the emoji the chat actually allows.
     expect(mocks.threadReact).toHaveBeenCalledTimes(1)
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍", "replace")
 
     // The spurious first-tap menu is the regression this guards: wait past the
     // window in which it would have appeared.
@@ -5081,7 +5083,11 @@ describe("ConnectorChatSurface touch gestures", () => {
     const row = rowFor("500")
     tap(row)
     tap(row)
-    expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+      "500",
+      "",
+      "replace"
+    )
   })
 
   it("takes back a reaction this account already made", async () => {
@@ -5099,7 +5105,7 @@ describe("ConnectorChatSurface touch gestures", () => {
 
     // "" is the remove direction of the same one-reaction-per-message route.
     expect(mocks.threadReact).toHaveBeenCalledTimes(1)
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
     await afterDoubleTapWindow()
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
@@ -5296,7 +5302,7 @@ describe("ConnectorChatSurface touch gestures", () => {
 
     tap(row, 120, 140)
     tap(row, 121, 140)
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
 
     const compatibilityClick = new MouseEvent("click", {
       bubbles: true,
@@ -5361,7 +5367,11 @@ describe("ConnectorChatSurface touch gestures", () => {
       const react = () => {
         tap(row, 87, 625)
         tap(row, 88, 625)
-        expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith("500", "")
+        expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+          "500",
+          "",
+          "replace"
+        )
         expect(rowFor("500")).toBe(row)
         expect(row.querySelector(".connector-reactions")).toBeNull()
       }
@@ -5810,7 +5820,8 @@ describe("GroupMe custom reaction picker", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "React with 👍" }))
     expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
       platformMessage.messageId,
-      "👍"
+      "👍",
+      "replace"
     )
   })
   it("focuses search for a mouse on a hybrid touchscreen device", async () => {
@@ -5921,7 +5932,8 @@ describe("GroupMe custom reaction picker", () => {
       flush()
       expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
         platformMessage.messageId,
-        "groupme:emoji:1:52"
+        "groupme:emoji:1:52",
+        "replace"
       )
     }
   )
@@ -5961,7 +5973,8 @@ describe("GroupMe custom reaction picker", () => {
       flush()
       expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
         platformMessage.messageId,
-        key
+        key,
+        "replace"
       )
       expect(screen.queryByTestId("reaction-picker")).toBeNull()
     }
@@ -6999,14 +7012,15 @@ it("uses human catalog names and a translated fallback for unsupported GroupMe r
   ).toBeVisible()
   fireEvent.click(unknown)
   flush()
-  expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+  expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
   fireEvent.click(
     screen.getByRole("button", { name: "React with brown bottle (2)" })
   )
   flush()
   expect(mocks.threadReact).toHaveBeenLastCalledWith(
     "500",
-    "groupme:emoji:1:52"
+    "groupme:emoji:1:52",
+    "replace"
   )
 })
 

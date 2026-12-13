@@ -18,8 +18,8 @@ import {
   formatStandingTargetLabel,
   groupStandingApprovalsByTool,
   standingApprovalAuditQueryKey,
-  standingApprovalsQueryKey,
   type StandingApprovalGrant,
+  standingApprovalsQueryKey,
 } from "@/api/standingApprovals"
 
 const api = vi.hoisted(() => ({
