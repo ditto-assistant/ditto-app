@@ -5682,13 +5682,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [replyClock, setReplyClock] = createSignal(Date.now())
   // The participant list says which senders are bots. It loads for the
   // mention picker, and also right after the user writes, so the thread can
-  // tell that it is waiting on a bot (FB-116).
+  // tell that it is waiting on a bot (FB-116). Personal Telegram DMs
+  // use their mirrored roster for the bot badge regardless of the AI label.
   const userJustWrote = createMemo(
     () => replyWaitDeadline(thread.messages()) > replyClock()
   )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
-    () => mentionsRequested() || userJustWrote() || !!telegramDM()?.labelled()
+    () => mentionsRequested() || userJustWrote() || !!telegramDM()
   )
   const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
     ConnectorParticipant[]

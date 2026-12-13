@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   writeGate: null as any,
   principal: null as any,
   accountVersion: 1,
+  loginRevision: (): number => 1,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -176,11 +177,16 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   },
   useConnectorConnections: () => ({
     isPending: false,
+    get dataUpdatedAt() {
+      return h.loginRevision()
+    },
     data: [
       {
         provider: "telegram",
         id: "personal",
-        accountBinding: "binding",
+        get accountBinding() {
+          return "binding-" + h.loginRevision()
+        },
         displayName: "Work",
         status: "active",
         capabilities: { canSend: true, sendMode: "user", sendHint: "" },
@@ -188,8 +194,10 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       { provider: "groupme", capabilities: { canSend: true, sendHint: "" } },
     ],
   }),
-  useConnectorParticipants: () => ({
-    isSuccess: true,
+  useConnectorParticipants: (_id: unknown, enabled: () => boolean) => ({
+    get isSuccess() {
+      return enabled()
+    },
     data: [
       {
         id: "55555555",
@@ -346,6 +354,7 @@ beforeEach(() => {
   h.readGate = null
   h.writeGate = null
   h.principal = null
+  h.loginRevision = () => 1
   h.accountVersion = 1
   localStorage.clear()
   clearAllLocalDrafts()
@@ -1348,4 +1357,20 @@ it("keeps Telegram bot status separate from an AI label and sends only on submit
     sessionID: scope.agentID,
     text: "Status only",
   })
+})
+
+it("drops the Telegram AI label when a background refresh changes the login", async () => {
+  const [revision, setRevision] = createSignal(1)
+  h.loginRevision = revision
+  const view = mount(undefined, true)
+  await tick()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  flush()
+  expect(
+    view.getByRole("button", { name: "Remove AI agent label" })
+  ).toBeVisible()
+  setRevision(2)
+  flush()
+  expect(view.getByRole("button", { name: "Label as AI agent" })).toBeVisible()
+  expect(h.sends).toHaveLength(0)
 })
