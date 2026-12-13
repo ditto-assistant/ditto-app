@@ -38,12 +38,12 @@ import "./conversationalWelcome.css"
  * Before consent it is a greeting and one consent card: what agreeing means
  * as short points (the Terms and Privacy Policy, AI processing, age, and the
  * setup emails), an optional (unticked) product-email box, and I agree /
- * Not now. The wording is warm, plain and first person, and kept short
+ * Sign out and finish later. The wording is warm, plain and first person, and kept short
  * (DITTO-2776); the legal documents are unchanged and Romanee owns this
  * wording. Agreeing records the Terms and
  * AI processing exactly as the welcome modal does, then marks the `terms`
  * step without finishing setup. The card then folds into the person's own
- * "I agree" reply. Not now keeps the old confirm-then-sign-out.
+ * "I agree" reply. Sign out and finish later keeps the old confirm-then-sign-out.
  *
  * After consent, with `inbox_first_setup` on, the same chat carries setup
  * (SetupConversation). With it off (and while flags load) it is exactly what
@@ -310,7 +310,7 @@ export default function ConversationalWelcome(props: {
                   data-testid="consent-decline"
                   onClick={terms.decline}
                 >
-                  <T>Not now</T>
+                  <T>Sign out and finish later</T>
                 </Button>
               </div>
               <ConsentLine

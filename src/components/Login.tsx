@@ -152,6 +152,7 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
+import { pricingPlan } from "@/lib/pricingIntent"
 import {
   campaignOfDestination,
   detectBrowserContext,
@@ -468,6 +469,7 @@ const LoginForm = (props: LoginFormProps) => {
   // An ad visitor's campaign tags ride inside the destination; analytics
   // counts sign-up views, completions, and auth failures per ad (DITTO-2748),
   // including whether auth ran in X's in-app WebView. Ids only.
+  const reviewPlan = pricingPlan(postLoginDestination)
   const campaign = campaignOfDestination(postLoginDestination)
   // Firebase session changes are broadcast to idle tabs. Only the tab
   // completing authentication may route this UID through its campaign.
@@ -2443,6 +2445,12 @@ const LoginForm = (props: LoginFormProps) => {
                 <T>
                   Sign in or create an account, then review the agent and
                   connect the exact accounts it may use.
+                </T>
+              ) : reviewPlan ? (
+                <T>
+                  Continue to review{" "}
+                  <Var>{reviewPlan === "plus" ? "Plus" : "Pro"}</Var>. You can
+                  change plans before paying.
                 </T>
               ) : isCreatingAccount() ? (
                 <T>Create your account to start building memory with Ditto.</T>

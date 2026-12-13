@@ -177,9 +177,9 @@ describe("useChatApps error handling", () => {
     expect(chatApps!.billingError()).toBe(false)
   })
   it("waits for eligible billing instead of treating an unresolved plan as free", async () => {
-    const paid = resourcesFixture({
+    const free = resourcesFixture({
       billingModel: "flexible_credits",
-      planKey: "payg",
+      planKey: "free",
       features: {
         review: true,
         customDomains: false,
@@ -187,7 +187,7 @@ describe("useChatApps error handling", () => {
         paidChatConnections: true,
       },
     })
-    mocks.refetchBilling.mockResolvedValue({ data: paid })
+    mocks.refetchBilling.mockResolvedValue({ data: free })
     mocks.connectProvider.mockResolvedValue({
       ok: { connection: { id: "test" } },
     })
@@ -203,38 +203,28 @@ describe("useChatApps error handling", () => {
     expect(mocks.connectProvider).toHaveBeenCalledOnce()
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
-  it.each([false, true])(
-    "keeps paid-plan recovery in the caller's flow, Settings=%s",
-    async (inSettings) => {
-      mocks.billing = resourcesFixture({
-        billingModel: "flexible_credits",
-        planKey: "free",
-        features: {
-          review: false,
-          customDomains: false,
-          remoteControl: false,
-          paidChatConnections: false,
-        },
-      })
-      let chatApps: ReturnType<typeof useChatApps> | undefined
-      const Probe = () => {
-        chatApps = useChatApps({ openBillingOnPaidPlanRequired: inSettings })
-        return <p>ready</p>
-      }
-      render(() => <Probe />)
-      flush()
-      await chatApps!.handleConnect("telegram", {})
-      expect(mocks.connectProvider).not.toHaveBeenCalled()
-      expect(chatApps!.requiresPaidPlan()).toBe(true)
-      expect(mocks.requestSettings).toHaveBeenCalledTimes(inSettings ? 1 : 0)
-      if (inSettings) {
-        expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
-        expect(
-          mocks.setSettingsSurfaceTab.mock.invocationCallOrder[0]
-        ).toBeLessThan(mocks.requestSettings.mock.invocationCallOrder[0]!)
-      }
-    }
-  )
+  it("respects denied access without sending the user to checkout", async () => {
+    mocks.billing = resourcesFixture({
+      billingModel: "flexible_credits",
+      features: {
+        review: false,
+        customDomains: false,
+        remoteControl: false,
+        paidChatConnections: false,
+      },
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    await chatApps!.handleConnect("telegram", {})
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    expect(chatApps!.requiresPaidPlan()).toBe(true)
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+  })
 
   it("reports failed list loads as a retryable error without throwing", async () => {
     let boundaryError: unknown = null

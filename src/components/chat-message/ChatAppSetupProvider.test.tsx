@@ -303,16 +303,16 @@ describe("connecting a chat app during setup", () => {
     expect(takeOnboardingReturn()).toBe("/")
   })
 
-  it("says a chat app needs a paid plan, with no way into Settings", async () => {
+  it("shows an unavailable chat app without an upsell", async () => {
     setPaid(true)
     const { container } = render(() => (
       <ChatAppConnectionsCard apps={[tile("telegram", "Telegram")]} />
     ))
     // A receipt that says so, not a control that opens a form.
     const receipt = await screen.findByRole("group", {
-      name: "Telegram: On paid plans",
+      name: "Telegram: Unavailable for this account",
     })
-    expect(receipt).toHaveTextContent("On paid plans")
+    expect(receipt).toHaveTextContent("Unavailable for this account")
     expect(
       screen.queryByRole("button", { name: "Connect Telegram" })
     ).toBeNull()
