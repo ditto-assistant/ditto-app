@@ -52,6 +52,20 @@ export function buildDittoTree(graphs: GraphSummary[]): DittoNode[] {
   };
   const seen = new Set<string>();
   const nodes = roots.sort(byName).map((g) => build(g, 0, [], [], seen));
+  // A cyclic component has no root. Start at the repeated ancestor so
+  // descendants remain attached even when listed before their parents.
+  for (const graph of graphs) {
+    if (seen.has(graph.appID)) continue;
+    const chain = new Set<string>();
+    let root = graph;
+    while (root.parentAppID && !chain.has(root.appID)) {
+      chain.add(root.appID);
+      const parent = byId.get(root.parentAppID);
+      if (!parent) break;
+      root = parent;
+    }
+    nodes.push(build(root, 0, [], [], seen));
+  }
   const main = nodes.filter((n) => n.graph.isMain);
   const parents = nodes.filter((n) => !n.graph.isMain && n.children.length > 0);
   const apps = parents.filter((n) => n.graph.kind === "app");

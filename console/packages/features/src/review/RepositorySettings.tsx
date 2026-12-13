@@ -731,6 +731,7 @@ function SettingsForm(props: {
           return;
         }
       }
+      let modelUpdate: { target: string; value: string } | undefined;
       if (modelDirty()) {
         // The model belongs to an endpoint. If the repository moved to another
         // endpoint since this page loaded, the endpoint on screen is no longer
@@ -744,9 +745,7 @@ function SettingsForm(props: {
           );
           return;
         }
-        await inferenceAPI.update(target, { model: model() }, { surface: "console" });
-        await invalidate(["review-endpoints", props.uid, props.companyId]);
-        setModelChoice(null);
+        modelUpdate = { target, value: model() };
       }
       // Named in the toast: a keyboard save must say what it saved.
       const savedLabels = changedLabels();
@@ -755,7 +754,8 @@ function SettingsForm(props: {
       // half-sent or silently dropped.
       const sentDraft = draft();
       let next = sentDraft;
-      if (settingsDirty()) {
+      const saveSettings = settingsDirty();
+      if (saveSettings) {
         const send = (from: ReviewRepository) =>
           reviewAPI.save(props.companyId, {
             ...saveBody(draftFromRepository(from), initial(), sentDraft),
@@ -782,6 +782,10 @@ function SettingsForm(props: {
           // Saved by someone else between the read and this save.
           fresh = current;
           const conflicts = settingsConflicts(initial(), draft(), draftFromRepository(current));
+          if (modelUpdate && current.endpointId !== initial().endpointId) {
+            setServerError("The endpoint changed. Reload before saving the model.");
+            return;
+          }
           if (conflicts.length) {
             askAboutConflicts(current, conflicts);
             return;
@@ -798,6 +802,28 @@ function SettingsForm(props: {
           ? { ...next, ...Object.fromEntries(later.map((key) => [key, draft()[key]])) }
           : next,
       );
+      // Never change a shared endpoint until the settings revision is accepted.
+      if (modelUpdate) {
+        try {
+          if (next.endpointId !== modelUpdate.target)
+            throw new Error("The repository endpoint changed. Reload before changing the model.");
+          await inferenceAPI.update(
+            modelUpdate.target,
+            { model: modelUpdate.value },
+            { surface: "console" },
+          );
+          if (modelChoice() === modelUpdate.value) setModelChoice(null);
+          await invalidate(["review-endpoints", props.uid, props.companyId]);
+        } catch (cause) {
+          if (!saveSettings) throw cause;
+          setServerError(
+            "Repository settings saved. Check the model before retrying. " +
+              reviewSaveProblem(cause),
+          );
+          await invalidate(reviewKey(props.uid, props.companyId));
+          return;
+        }
+      }
       setAttempted(false);
       toast.success(
         `Review settings saved: ${savedLabels.join(", ")}${

@@ -10,10 +10,24 @@ import {
   SearchSelect,
   Select,
   Switch,
+  UsdInput,
   WorkspaceSwitcher,
 } from "./index";
 
 afterEach(() => cleanup());
+
+it("preserves zero and fractional drafts in optional dollar fields", () => {
+  const [usd, setUsd] = createSignal<number | null>(null);
+  render(() => <UsdInput allowEmpty usd={usd()} onUsd={setUsd} />);
+  const input = screen.getByRole("spinbutton") as HTMLInputElement;
+  fireEvent.input(input, { target: { value: "0" } });
+  expect(input.value).toBe("0");
+  fireEvent.input(input, { target: { value: "0.50" } });
+  expect(input.value).toBe("0.50");
+  expect(usd()).toBe(0.5);
+  fireEvent.blur(input);
+  expect(input.value).toBe("0.5");
+});
 
 describe("Select", () => {
   it("shows the bound value even though options render after the element", () => {

@@ -605,9 +605,11 @@ export function GraphAccessPanel(props: {
   const [picked, setPicked] = createSignal<PickedPerson | null>(null);
   const [companyId, setCompanyId] = createSignal(props.companies[0]?.id ?? "");
   const [role, setRole] = createSignal("viewer");
+  // A directory refresh can replace the company object without changing the grant target.
+  const grantScope = createMemo(() => JSON.stringify([props.appId, props.companyId]));
   createEffect(
     on(
-      () => JSON.stringify([props.appId, props.companyId]),
+      grantScope,
       () => {
         setTarget("");
         setPicked(null);

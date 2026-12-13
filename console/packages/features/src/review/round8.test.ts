@@ -273,12 +273,10 @@ describe("round 8: recommended budget (D4, D5)", () => {
 });
 
 describe("round 8: path rule checks (D9, D10)", () => {
-  it("rejects ***, backslashes and a trailing slash", () => {
+  it("rejects *** and backslashes but accepts a folder prefix", () => {
     expect(globProblem("***")).toMatch(/three or more \*/);
     expect(globProblem("docs\\**")).toMatch(/Use \/ between folders/);
-    expect(globProblem("services/billing/")).toBe(
-      "A trailing / matches nothing: write services/billing/** for everything under the folder.",
-    );
+    expect(globProblem("services/billing/")).toBeNull();
     expect(globProblem("services/billing/**")).toBeNull();
   });
 

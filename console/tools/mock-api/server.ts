@@ -111,7 +111,8 @@ export function createConsoleSimulator() {
     }
     if (url.pathname === "/__sim/reset" && url.searchParams.has("scenario")) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
-      const target = url.searchParams.get("scenario")!;
+      const requested = url.searchParams.get("scenario")!.trim();
+      const target = requested === "empty" ? resolveScenario(requested).name : requested;
       for (const existing of sim.api.runs())
         if (target === "all" || existing.scenario === target) sim.api.deleteRun(existing.id);
       return reply({ reset: target });

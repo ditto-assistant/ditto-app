@@ -72,17 +72,21 @@ export function useApprovalDecision(onSettled: () => void) {
     },
   }));
 
-  const run = (approval: ToolApproval, allow: boolean, always = false): void => {
+  const run = async (approval: ToolApproval, allow: boolean, always = false) => {
     if (decidingId()) {
       // Never drop a confirmed decision silently: the person pressed a button
       // and is owed an answer.
-      toast.error("Another approval decision is still in progress — try again in a moment");
+      const message = "Another approval decision is still in progress — try again in a moment";
+      if (allow) throw new Error(message);
+      toast.error(message);
       return;
     }
     setDecidingId(approval.id);
-    void decide
+    await decide
       .mutateAsync({ id: approval.id, allow, always })
-      .catch(() => undefined)
+      .catch((cause: unknown) => {
+        if (allow) throw new Error(errorMessage(cause));
+      })
       .finally(() => setDecidingId(null));
   };
 
@@ -112,7 +116,7 @@ export function useApprovalDecision(onSettled: () => void) {
         </div>
       ),
       onConfirm: async () => {
-        run(approval, true, always);
+        await run(approval, true, always);
       },
     });
   };
@@ -122,19 +126,24 @@ export function useApprovalDecision(onSettled: () => void) {
    * own decision on the server; the toast reports how many ran, failed or were
    * not run, so a partial outcome is never presented as a clean one.
    */
-  const runAll = (groupKey: string, group: ToolApproval[], allow: boolean): void => {
+  const runAll = async (groupKey: string, group: ToolApproval[], allow: boolean) => {
     if (decidingId()) {
-      toast.error("Another approval decision is still in progress — try again in a moment");
+      const message = "Another approval decision is still in progress — try again in a moment";
+      if (allow) throw new Error(message);
+      toast.error(message);
       return;
     }
     setDecidingId(groupKey);
-    void toolApprovalAPI
+    await toolApprovalAPI
       .decideMany(
         group.map((approval) => approval.id),
         allow ? "approve" : "reject",
       )
       .then((results) => reportBatch(group, results, allow))
-      .catch((cause: unknown) => toast.error(errorMessage(cause)))
+      .catch((cause: unknown) => {
+        if (allow) throw new Error(errorMessage(cause));
+        toast.error(errorMessage(cause));
+      })
       .finally(() => {
         setDecidingId(null);
         onSettled();
@@ -164,7 +173,7 @@ export function useApprovalDecision(onSettled: () => void) {
         </div>
       ),
       onConfirm: async () => {
-        runAll(groupKey, group, true);
+        await runAll(groupKey, group, true);
       },
     });
   };

@@ -105,6 +105,20 @@ const graphs: GraphSummary[] = [
 ];
 
 describe("buildDittoTree", () => {
+  it("keeps cyclic parents and their descendants visible exactly once", () => {
+    const graph = graphs[0]!;
+    const tree = buildDittoTree([
+      { ...graph, appID: "leaf", parentAppID: "a" },
+      { ...graph, appID: "a", parentAppID: "b" },
+      { ...graph, appID: "b", parentAppID: "a" },
+    ]);
+    expect(
+      flattenDittoTree(tree)
+        .map((node) => node.graph.appID)
+        .sort(),
+    ).toEqual(["a", "b", "leaf"]);
+  });
+
   it("orders main first, then parents with nested children, then standalone", () => {
     const tree = buildDittoTree(graphs);
     expect(tree.map((n) => n.graph.appID)).toEqual([

@@ -256,6 +256,7 @@ export function ActionMenu(props: {
 }) {
   const [open, setOpen] = createSignal(false);
   const setRoot = useOutsideClose(open, () => setOpen(false));
+  useBackCloses(open, () => setOpen(false));
   return (
     <div ref={setRoot} class="action-menu">
       <IconButton

@@ -336,6 +336,15 @@ describe("round 12 M5/M6: pending posts settle in one checker, from the current 
     expect(pending.isPostPending("run-1", "p")).toBe(false);
   });
 
+  it("expires a post even when its run read never returns", async () => {
+    pending.setPendingReader(() => new Promise<ReviewRunDetail>(() => {}));
+    pending.markPostPending("c", "run-1", "p", { retryMs: 1_000 });
+    const entry = pending.pendingPosts()["run-1:p"]!;
+    void pending.checkPending(entry.nextAt);
+    await pending.checkPending(entry.until + 1);
+    expect(pending.isPostPending("run-1", "p")).toBe(false);
+  });
+
   it("stops at the deadline after one last read, and never calls it not posted without the backend", async () => {
     pending.setPendingReader(async () =>
       detail(raw({ id: "p", status: "withheld", postPending: true })),

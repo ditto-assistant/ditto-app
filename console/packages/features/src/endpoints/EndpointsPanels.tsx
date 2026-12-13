@@ -364,7 +364,7 @@ function ArchivedEndpoints(props: { companyId: string }) {
         <Show
           when={retained.isReady()}
           fallback={
-            <Show when={retained.error()} fallback={<LoadingRows />}>
+            <Show when={retained.error()} fallback={open() && <LoadingRows />}>
               <ErrorState
                 title="Couldn't load archived endpoints"
                 message="Try again in a moment."

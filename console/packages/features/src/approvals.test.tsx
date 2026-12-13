@@ -181,6 +181,17 @@ describe("tool approvals queue", () => {
     await waitFor(() => expect(mocks.approve).toHaveBeenCalledWith("approval-1"));
   });
 
+  it("keeps a failed approval in the confirmation dialog", async () => {
+    mocks.list.mockResolvedValue({ approvals: [approval()], canDecide: true });
+    mocks.approve.mockRejectedValueOnce(new Error("Approval expired"));
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /^approve once$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /run it/i }));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").textContent).toContain("Approval expired"),
+    );
+  });
+
   it("groups calls to the same tool from one session into one decision", async () => {
     mocks.list.mockResolvedValue({
       approvals: [

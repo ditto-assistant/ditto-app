@@ -1,4 +1,4 @@
-import { type JSX, Show, splitProps } from "solid-js";
+import { createSignal, type JSX, Show, splitProps } from "solid-js";
 import {
   CREDITS_RATE_NOTE,
   creditsToUsd,
@@ -70,7 +70,14 @@ export function UsdInput(
     "class",
     "style",
   ]);
-  const shown = () => (local.usd === null || (local.allowEmpty && local.usd <= 0) ? "" : local.usd);
+  // Preserve the browser's editing buffer (including 0. and trailing zeros)
+  // when the parent echoes the numeric value. External changes still win.
+  const [draft, setDraft] = createSignal<{ raw: string; usd: number | null }>();
+  const shown = () => {
+    const edit = draft();
+    if (edit && edit.usd === local.usd) return edit.raw;
+    return local.usd === null || (local.allowEmpty && local.usd <= 0) ? "" : local.usd;
+  };
   return (
     <span class={`usd-input ${local.class ?? ""}`} style={local.style}>
       <span class="usd-input-row">
@@ -84,14 +91,12 @@ export function UsdInput(
           step="0.01"
           {...rest}
           value={shown()}
+          on:blur={() => setDraft(undefined)}
           onInput={(event) => {
             const raw = event.currentTarget.value.trim();
-            if (raw === "") {
-              local.onUsd(local.allowEmpty ? null : 0);
-              return;
-            }
-            const next = Number(raw);
-            local.onUsd(Number.isFinite(next) ? next : 0);
+            const usd = raw === "" && local.allowEmpty ? null : Number(raw) || 0;
+            setDraft({ raw, usd });
+            local.onUsd(usd);
           }}
         />
       </span>

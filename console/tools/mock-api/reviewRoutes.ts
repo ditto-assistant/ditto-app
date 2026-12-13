@@ -1195,7 +1195,7 @@ export async function handleReview(
           advanceRuns(state, now);
           const run = state.reviewRuns.find((r) => r.id === runId);
           if (!run) return stop();
-          const attempt = (Array.isArray(run.attempts) ? run.attempts.length : 0) + 1;
+          const attempt = tallyOf(run).replaced + 1;
           const base = (attempt - 1) * 100_000;
           const terminal = !["queued", "running", "publishing"].includes(run.status);
           let events: ReviewTraceEvent[] = [];

@@ -243,6 +243,13 @@ function announce(entry: PendingPost, verdict: PendingVerdict) {
  * Exported for tests; the 1 s ticker calls it while anything is pending.
  */
 export async function checkPending(now: number) {
+  // A stalled read must not keep an expired entry alive forever.
+  for (const [key, entry] of Object.entries(pending())) {
+    if (entry.reading && now > entry.until) {
+      settlePostPending(key);
+      announce(entry, "unknown");
+    }
+  }
   const due = Object.entries(pending()).filter(
     ([, entry]) => !entry.reading && (now >= entry.nextAt || now > entry.until),
   );
@@ -259,7 +266,7 @@ export async function checkPending(now: number) {
         // A failed read is no answer: try again next time, until the deadline.
       }
       const current = pending()[key];
-      if (!current) return;
+      if (!current || current.since !== entry.since) return;
       const finding = raw ? normalizeFinding(raw, 0) : undefined;
       const verdict = read ? pendingVerdict(finding) : "waiting";
       const deadline = now > current.until;

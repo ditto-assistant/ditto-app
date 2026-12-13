@@ -328,6 +328,7 @@ export function FindingsPanel(props: {
   // Filter and sort changes are history entries (Back undoes a filter), and
   // live in the URL, so a reload or a shared link keeps them.
   let fromHistory = false;
+  let editingSearch = false;
   const setFilters = (next: FindingFilters) => keepPlace(() => setFiltersSignal(next));
   const setSort = (next: FindingSort) => keepPlace(() => setSortSignal(next));
   createEffect(
@@ -342,8 +343,11 @@ export function FindingsPanel(props: {
         // A filter or sort change is not "this finding": a copied link must
         // not jump to whichever finding was opened last (round 13 D16).
         if (url.hash.startsWith("#finding-")) url.hash = "";
-        if (url.href !== window.location.href)
-          window.history.pushState(window.history.state, "", url.href);
+        if (url.href !== window.location.href) {
+          if (editingSearch) window.history.replaceState(window.history.state, "", url.href);
+          else window.history.pushState(window.history.state, "", url.href);
+        }
+        editingSearch = false;
         setLocationHash(window.location.hash);
       },
       { defer: true },
@@ -519,7 +523,10 @@ export function FindingsPanel(props: {
               placeholder="Search findings"
               aria-label="Search findings"
               value={filters().query}
-              onInput={(event) => patch({ query: event.currentTarget.value })}
+              onInput={(event) => {
+                editingSearch = true;
+                patch({ query: event.currentTarget.value });
+              }}
             />
           </label>
           <label class="rv-sort">

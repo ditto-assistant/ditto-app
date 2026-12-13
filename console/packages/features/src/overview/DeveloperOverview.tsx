@@ -1,6 +1,12 @@
 import { createEffect, createMemo, createSignal, For, Show, on } from "solid-js";
 import { developerAPI } from "@heyditto/api-client";
-import { createQuery, formatCompact, useAuth, useWorkspace } from "@heyditto/console-core";
+import {
+  createQuery,
+  formatCompact,
+  siblingConsoleURL,
+  useAuth,
+  useWorkspace,
+} from "@heyditto/console-core";
 import { BrandSelect, ErrorText, LoadingRows } from "@heyditto/console-ui";
 import { useAuthScopedQuery } from "../hooks";
 import { activityStats, spendSeries } from "./metrics";
@@ -398,7 +404,7 @@ export function DeveloperOverviewPage() {
                 <span>Teamwide metrics and access controls</span>
                 <a
                   class="text-link"
-                  href={"https://admin.heyditto.ai/orgs/" + workspace.companyId()}
+                  href={siblingConsoleURL("admin", "/orgs/" + workspace.companyId())}
                 >
                   Open {workspace.activeCompany()?.name ?? "organization"} in Admin ↗
                 </a>

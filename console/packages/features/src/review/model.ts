@@ -4737,8 +4737,6 @@ export function globProblem(glob: string): string | null {
   if (glob.length > 200) return "Keep globs to 200 characters or fewer.";
   if (/\*{3,}/.test(glob)) return "Use ** for any depth; three or more * in a row is not a glob.";
   if (glob.includes("\\")) return "Use / between folders, not \\.";
-  if (glob.endsWith("/"))
-    return `A trailing / matches nothing: write ${glob}** for everything under the folder.`;
   return null;
 }
 
@@ -4780,7 +4778,7 @@ export function draftWarnings(draft: SettingsDraft): SettingsErrors {
     // minSeverityFor); every matching rule's instructions still apply.
     if (!row.minSeverity) return;
     const sample = sampleOf(glob);
-    const later = draft.pathInstructions.findIndex(
+    const later = draft.pathInstructions.findLastIndex(
       (other, j) =>
         j > index &&
         other.minSeverity &&

@@ -1105,6 +1105,8 @@ describe("archiving and restoring endpoints", () => {
     renderList("org-1");
     await screen.findByText("Klyro");
     expect(mocks.listArchived).not.toHaveBeenCalled();
+    const folded = await screen.findByTestId("archived-endpoints");
+    expect(folded.querySelector('[aria-busy="true"], .skeleton, .skel, .spinner')).toBeNull();
     await openArchived();
     const row = await screen.findByTestId("archived-endpoint");
     expect(mocks.listArchived).toHaveBeenCalledWith("org-1");

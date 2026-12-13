@@ -1535,10 +1535,8 @@ table.table td.end {
   background-position: right 12px center;
   cursor: pointer;
 }
-@media (prefers-color-scheme: dark) {
-  .select {
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23edeae6' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
-  }
+[data-ditto-mode="dark"] .select {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23edeae6' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
 }
 .inline-form {
   display: flex;
@@ -1600,7 +1598,7 @@ table.table td.end {
   /* Off is a hollow thumb on the left, on a filled one on the right: a dark
      filled square read as "checked" (OSS round 12 D9). */
   box-sizing: border-box;
-  border: 2px solid var(--muted);
+  border: 2px solid var(--fg-muted);
   background: transparent;
   transition: transform 0.18s var(--ease);
 }

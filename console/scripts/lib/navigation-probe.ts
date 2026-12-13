@@ -91,15 +91,24 @@ export async function probeNavigation(input: {
   };
   const loading = new Set<string>();
   const observer = new MutationObserver((records) => {
-    for (const record of records)
+    for (const record of records) {
+      if (record.type === "attributes" && record.target instanceof Element) {
+        const target = record.target;
+        if (target.matches(LOADING) && target.closest("#main")) loading.add(describe(target));
+      }
       for (const node of record.addedNodes) {
         if (!(node instanceof Element)) continue;
         const hit = node.matches(LOADING) ? node : node.querySelector(LOADING);
         // Only the routed page: the shell's own controls may be busy on their own terms.
         if (hit && hit.closest("#main")) loading.add(describe(hit));
       }
+    }
   });
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["class", "aria-busy"],
+  });
 
   // Everything routed before the push: focus must not stay in (or on) it.
   const before = new Set(Array.from(document.querySelector("#main")?.children ?? []));
