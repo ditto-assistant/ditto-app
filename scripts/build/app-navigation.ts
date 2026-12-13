@@ -32,11 +32,15 @@ export const navigationRoute = {
 // This route runs only after Workbox has missed the current precache.
 // While the new worker controls an older page, that page may still lazy-load
 // hashed chunks which Hosting has rotated out. Never serve legacy HTML.
+// generateSW supports function handlers. In workbox-build/lib/runtime-caching-converter,
+// the function branch serializes entry.handler.toString() directly into registerRoute.
+// Keep this self-contained and read-only so misses never repopulate the old cache.
 export const legacyAssetRoute = {
   urlPattern: ({ sameOrigin, url }: { sameOrigin: boolean; url: URL }) =>
     sameOrigin && /^\/assets\/[^/]+-[\w-]{8,}\.(js|css)$/.test(url.pathname),
   handler: async ({ request }: { request: Request }) => {
-    const cacheName = "workbox-precache-v2-" + self.location.origin + "/"
+    const worker = self as unknown as { registration: ServiceWorkerRegistration }
+    const cacheName = "workbox-precache-v2-" + worker.registration.scope
     return (await caches.match(request, { cacheName, ignoreSearch: true })) ?? fetch(request)
   },
 }
