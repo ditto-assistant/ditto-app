@@ -18,6 +18,8 @@ type Pending = {
   replyTarget?: ComposioReplyTarget
   reconnect?: boolean
   returned?: boolean
+  /** Highest untargeted callback timestamp already checked once for this row. */
+  checkedCallbackAt?: number
   slug: string
   id: string
   started: number
@@ -42,6 +44,16 @@ export const COMPOSIO_AUTHORIZATION_HOLD_MS = 3 * 60_000
 const holdsAuthorization = (row: Pending) =>
   row.authorizing !== false &&
   Date.now() - row.started < COMPOSIO_AUTHORIZATION_HOLD_MS
+
+/**
+ * Whether an attempt is still actively awaiting authorization (unreleased).
+ * Unlike `holdsAuthorization` (the 3-minute overlap guard), this stays true
+ * for the full 15-minute `lifetime` until the popup closes or is released.
+ */
+const isActivelyAuthorizing = (row: Pending) => row.authorizing !== false
+
+const isReconnectVerifying = (row: Pending) =>
+  isActivelyAuthorizing(row) || row.returned === true
 
 type CompletionCallback = {
   connectionId?: string
@@ -79,11 +91,27 @@ function isPollablePending(
   callback: CompletionCallback | null
 ): boolean {
   if (row.reconnect) return matchesReconnectCallback(row, callback)
-  // Abandoned or popup-closed attempts (`authorizing === false`) and attempts
-  // past the authorization hold must stop polling POST .../complete immediately
-  // and across reloads (DITTO-3705). A verified callback return (`returned`) or
-  // a late hosted callback event still triggers verification.
-  return row.returned === true || holdsAuthorization(row)
+  // Explicitly released/abandoned attempts (`authorizing === false`) stop
+  // polling POST .../complete immediately and across reloads (DITTO-3705).
+  // Unreleased attempts keep verifying for `lifetime`, and a verified callback
+  // return (`returned`) also verifies.
+  return row.returned === true || isActivelyAuthorizing(row)
+}
+
+function hasUncheckedStoredCallback(
+  row: Pending,
+  callback: CompletionCallback | null
+): callback is { completedAt: number; connectionId?: undefined } {
+  return (
+    !row.reconnect &&
+    !isPollablePending(row, callback) &&
+    callback !== null &&
+    !callback.connectionId &&
+    typeof callback.completedAt === "number" &&
+    Number.isFinite(callback.completedAt) &&
+    callback.completedAt >= row.started &&
+    (row.checkedCallbackAt ?? 0) < callback.completedAt
+  )
 }
 
 const [revision, setRevision] = createSignal(0)
@@ -202,13 +230,11 @@ export function pendingComposioAppReconnect(uid: string, slug: string) {
   const rows = read(uid)
     .filter((row) => row.slug === slug && row.reconnect)
     .sort((left, right) => right.started - left.started)
-  const row =
-    rows.find((row) => holdsAuthorization(row) || row.returned === true) ??
-    rows[0]
+  const row = rows.find(isReconnectVerifying) ?? rows[0]
   return row
     ? {
         id: row.id,
-        verifying: holdsAuthorization(row) || row.returned === true,
+        verifying: isReconnectVerifying(row),
       }
     : undefined
 }
@@ -225,10 +251,7 @@ export function abandonedComposioReconnectSlugs(uid: string): string[] {
   }
   const slugs: string[] = []
   for (const [slug, rows] of bySlug) {
-    const verifying = rows.some(
-      (row) => holdsAuthorization(row) || row.returned === true
-    )
-    if (!verifying) slugs.push(slug)
+    if (!rows.some(isReconnectVerifying)) slugs.push(slug)
   }
   return slugs.sort()
 }
@@ -238,7 +261,9 @@ export function isComposioAppAbandoned(uid: string, slug: string): boolean {
   revision()
   const rows = read(uid).filter((row) => row.slug === slug)
   if (rows.length === 0) return false
-  return !rows.some((row) => holdsAuthorization(row) || row.returned === true)
+  return !rows.some(
+    (row) => isActivelyAuthorizing(row) || row.returned === true
+  )
 }
 
 export function pendingComposioAppConnect(uid: string, slug: string) {
@@ -468,13 +493,37 @@ export function useComposioConnectionCompletion(
       return
     }
     const callback = readCompletionCallback()
-    const entries = read(uid).filter(
+    const currentRows = read(uid)
+    const entries = currentRows.filter(
       (row) =>
         isPollablePending(row, callback) ||
         (callbackCompletedAt !== undefined &&
           !row.reconnect &&
-          callbackCompletedAt >= row.started)
+          callbackCompletedAt >= row.started &&
+          (row.checkedCallbackAt ?? 0) < callbackCompletedAt)
     )
+    if (callbackCompletedAt !== undefined) {
+      const needsStamp = currentRows.some(
+        (row) =>
+          !row.reconnect &&
+          !isPollablePending(row, callback) &&
+          callbackCompletedAt >= row.started &&
+          (row.checkedCallbackAt ?? 0) < callbackCompletedAt
+      )
+      if (needsStamp) {
+        write(
+          uid,
+          currentRows.map((row) =>
+            !row.reconnect &&
+            !isPollablePending(row, callback) &&
+            callbackCompletedAt >= row.started &&
+            (row.checkedCallbackAt ?? 0) < callbackCompletedAt
+              ? { ...row, checkedCallbackAt: callbackCompletedAt }
+              : row
+          )
+        )
+      }
+    }
     if (entries.length === 0) {
       // Tear down any active polling interval once every pending attempt has
       // either expired, been released/abandoned, or settled, without writing
@@ -672,7 +721,14 @@ export function useComposioConnectionCompletion(
     ({ uid, enabled }) => {
       if (!enabled || !uid) return
       const callback = readCompletionCallback()
-      if (!read(uid).some((row) => isPollablePending(row, callback))) return
+      const rows = read(uid)
+      if (
+        callback &&
+        rows.some((row) => hasUncheckedStoredCallback(row, callback))
+      ) {
+        void refresh({ callbackCompletedAt: callback.completedAt })
+      }
+      if (!rows.some((row) => isPollablePending(row, callback))) return
       if (authBackoffUid !== uid) {
         authBackoffUid = uid
         authRetryAfter = 0

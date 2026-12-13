@@ -280,13 +280,12 @@ const hasAbandonedReconnect = (uid: string | undefined, app: ComposioApp) => {
   const reconnectAttempt = uid
     ? pendingComposioAppReconnect(uid, app.slug)
     : undefined
-  if (reconnectAttempt && !reconnectAttempt.verifying) return true
+  if (reconnectAttempt) return !reconnectAttempt.verifying
   const connectAttempt = uid
     ? pendingComposioAppConnect(uid, app.slug)
     : undefined
   return (
-    !reconnectAttempt?.verifying &&
-    !connectAttempt?.authorizing &&
+    (!connectAttempt || connectAttempt.notFinished) &&
     app.connections.some(canReconnectConnection)
   )
 }
@@ -1760,6 +1759,13 @@ export const AppCatalog: Component<{
         if (activeConnectionPopup) {
           window.clearInterval(activeConnectionPopup.pollTimer)
           activeConnectionPopup.cleanupListeners?.()
+          activeConnectionPopup.popup?.close()
+          if (activeConnectionPopup.connectionId !== connectedAccountId) {
+            releaseComposioAuthorization(
+              authUser()?.uid ?? "",
+              activeConnectionPopup.connectionId
+            )
+          }
         }
         activeConnectionPopup = flow
       })
@@ -1907,24 +1913,34 @@ export const AppCatalog: Component<{
     const isTrackedReconnect = Boolean(
       uid && pendingComposioAppReconnect(uid, app.slug)?.id === connection.id
     )
-    if (isPendingConnection(connection) && !isTrackedReconnect) {
+    const cancelPendingConnection = (options?: { isReconnect?: boolean }) => {
       if (gscRecovery() && uid && app.slug === GSC_CONNECTOR_SLUG) {
-        void cancelPendingComposioAppConnection(
+        return cancelPendingComposioAppConnection(
           uid,
           app.slug,
           connection.id
         ).then((outcome) => {
           if (outcome === "failed") {
             toast.error(
-              t(msg("Couldn't cancel the {{name}} sign-in. Try again."), {
-                name: app.name,
-              })
+              options?.isReconnect
+                ? t(msg("Couldn't disconnect {{name}}. Try again."), {
+                    name: app.name,
+                  })
+                : t(msg("Couldn't cancel the {{name}} sign-in. Try again."), {
+                    name: app.name,
+                  })
             )
             return
           }
           closeIfLastConnection()
           if (outcome === "active") {
             toast.success(t(msg("{{name}} connected."), { name: app.name }))
+          } else if (options?.isReconnect) {
+            toast.success(
+              t(msg("{{account}} disconnected."), {
+                account: privateConnectionName(connection, app.name),
+              })
+            )
           } else {
             toast.info(
               t(msg("{{name}} sign-in cancelled."), { name: app.name })
@@ -1932,9 +1948,8 @@ export const AppCatalog: Component<{
           }
           refreshCatalogs()
         })
-        return
       }
-      void (async () => {
+      return (async () => {
         // Backend POST .../cancel is currently gated to GSC behind
         // gsc_connector_recovery. Verify live completion status first for other
         // connectors so a stale pending catalog row can never delete a grant
@@ -1954,10 +1969,16 @@ export const AppCatalog: Component<{
           }
           if (check.err) {
             notifyError(check.err, t, {
-              operation: t(msg("Couldn't cancel the {{name}} sign-in"), {
-                name: app.name,
-              }),
-              where: "Apps › Cancel sign-in",
+              operation: options?.isReconnect
+                ? t(msg("Couldn't disconnect {{name}}"), {
+                    name: app.name,
+                  })
+                : t(msg("Couldn't cancel the {{name}} sign-in"), {
+                    name: app.name,
+                  }),
+              where: options?.isReconnect
+                ? "Apps › Disconnect"
+                : "Apps › Cancel sign-in",
               id: `composio-disconnect:${connection.id}`,
             })
             return
@@ -1969,17 +1990,36 @@ export const AppCatalog: Component<{
             connectionId: connection.id,
           })
           closeIfLastConnection()
-          toast.info(t(msg("{{name}} sign-in cancelled."), { name: app.name }))
+          if (options?.isReconnect) {
+            toast.success(
+              t(msg("{{account}} disconnected."), {
+                account: privateConnectionName(connection, app.name),
+              })
+            )
+          } else {
+            toast.info(
+              t(msg("{{name}} sign-in cancelled."), { name: app.name })
+            )
+          }
         } catch (error: unknown) {
           notifyError(error, t, {
-            operation: t(msg("Couldn't cancel the {{name}} sign-in"), {
-              name: app.name,
-            }),
-            where: "Apps › Cancel sign-in",
+            operation: options?.isReconnect
+              ? t(msg("Couldn't disconnect {{name}}"), {
+                  name: app.name,
+                })
+              : t(msg("Couldn't cancel the {{name}} sign-in"), {
+                  name: app.name,
+                }),
+            where: options?.isReconnect
+              ? "Apps › Disconnect"
+              : "Apps › Cancel sign-in",
             id: `composio-disconnect:${connection.id}`,
           })
         }
       })()
+    }
+    if (isPendingConnection(connection) && !isTrackedReconnect) {
+      void cancelPendingConnection()
       return
     }
     const accountName = privateConnectionName(connection, "this account")
@@ -1998,26 +2038,30 @@ export const AppCatalog: Component<{
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () =>
-        disconnect.mutate({ slug: app.slug, connectionId: connection.id }).then(
-          () => {
-            closeIfLastConnection()
-            toast.success(
-              t(msg("{{account}} disconnected."), {
-                account: privateConnectionName(connection, app.name),
-              })
-            )
-          },
-          (error: unknown) =>
-            // Same contract as chat connectors: a reference and Send
-            // feedback, one notification per connection (DITTO-2816).
-            notifyError(error, t, {
-              operation: t(msg("Couldn't disconnect {{name}}"), {
-                name: app.name,
-              }),
-              where: "Apps › Disconnect",
-              id: `composio-disconnect:${connection.id}`,
-            })
-        ),
+        isPendingConnection(connection)
+          ? cancelPendingConnection({ isReconnect: true })
+          : disconnect
+              .mutate({ slug: app.slug, connectionId: connection.id })
+              .then(
+                () => {
+                  closeIfLastConnection()
+                  toast.success(
+                    t(msg("{{account}} disconnected."), {
+                      account: privateConnectionName(connection, app.name),
+                    })
+                  )
+                },
+                (error: unknown) =>
+                  // Same contract as chat connectors: a reference and Send
+                  // feedback, one notification per connection (DITTO-2816).
+                  notifyError(error, t, {
+                    operation: t(msg("Couldn't disconnect {{name}}"), {
+                      name: app.name,
+                    }),
+                    where: "Apps › Disconnect",
+                    id: `composio-disconnect:${connection.id}`,
+                  })
+              ),
     })
   }
 

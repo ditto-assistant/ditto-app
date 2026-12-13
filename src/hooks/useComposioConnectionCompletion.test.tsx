@@ -952,3 +952,151 @@ it("tracks abandoned reconnect slugs and clears them when callback returns or re
   expect(abandonedComposioReconnectSlugs("completion-user")).toEqual([])
   expect(isComposioAppAbandoned("completion-user", "gmail")).toBe(false)
 })
+
+it("keeps verifying an unreleased attempt past the 3-minute hold until released or expired", async () => {
+  vi.useFakeTimers()
+  try {
+    const started = Date.now() - COMPOSIO_AUTHORIZATION_HOLD_MS - 1_000
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          slug: "googledocs",
+          id: "ca-open-connect",
+          name: "Google Docs",
+          started,
+          authorizing: true,
+        },
+        {
+          slug: "gmail",
+          id: "ca-open-reconnect",
+          name: "Gmail",
+          started,
+          reconnect: true,
+          authorizing: true,
+        },
+      ])
+    )
+    mocks.complete.mockResolvedValue({
+      ok: {
+        status: "pending",
+        connectedAccountId: "ca-open-connect",
+        reused: false,
+      },
+    })
+
+    // Overlap guard lapsed after 3m, but verification stays active until released.
+    expect(() =>
+      assertNoPendingComposioConnection("completion-user", "googledocs")
+    ).not.toThrow()
+    expect(isComposioAppAbandoned("completion-user", "googledocs")).toBe(false)
+    expect(pendingComposioAppReconnect("completion-user", "gmail")).toEqual({
+      id: "ca-open-reconnect",
+      verifying: true,
+    })
+    expect(abandonedComposioReconnectSlugs("completion-user")).toEqual([])
+    expect(isComposioAppAbandoned("completion-user", "gmail")).toBe(false)
+
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(mocks.complete).toHaveBeenCalledTimes(2)
+
+    // Explicitly releasing stops polling and marks the reconnect abandoned.
+    releaseComposioAuthorization("completion-user", "ca-open-connect")
+    releaseComposioAuthorization("completion-user", "ca-open-reconnect")
+    expect(isComposioAppAbandoned("completion-user", "googledocs")).toBe(true)
+    expect(pendingComposioAppReconnect("completion-user", "gmail")).toEqual({
+      id: "ca-open-reconnect",
+      verifying: false,
+    })
+    expect(abandonedComposioReconnectSlugs("completion-user")).toEqual([
+      "gmail",
+    ])
+
+    mocks.complete.mockClear()
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(mocks.complete).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("replays a stored untargeted initial-connect callback once on remount without re-arming polling", async () => {
+  vi.useFakeTimers()
+  try {
+    const started = Date.now() - 5_000
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          slug: "hubspot",
+          id: "ca-hubspot-abandoned",
+          name: "HubSpot",
+          started,
+          authorizing: false,
+        },
+        {
+          slug: "googlecalendar",
+          id: "ca-gcal-unmounted-cb",
+          name: "Google Calendar",
+          started,
+          authorizing: false,
+        },
+      ])
+    )
+    // Callback was written while no hook instance was mounted.
+    localStorage.setItem(
+      "apps:composio-connection-complete",
+      JSON.stringify({ completedAt: Date.now(), nonce: "offline-cb" })
+    )
+    mocks.complete.mockImplementation(
+      async (_uid: string, _slug: string, id: string) =>
+        id === "ca-gcal-unmounted-cb"
+          ? {
+              ok: {
+                status: "active",
+                connectedAccountId: id,
+                reused: false,
+              },
+            }
+          : {
+              ok: {
+                status: "pending",
+                connectedAccountId: id,
+                reused: false,
+              },
+            }
+    )
+
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googlecalendar",
+      "ca-gcal-unmounted-cb"
+    )
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "hubspot",
+      "ca-hubspot-abandoned"
+    )
+    expect(mocks.success).toHaveBeenCalledWith(
+      "Google Calendar connected.",
+      expect.anything()
+    )
+
+    // No further polling on interval ticks or another remount for the same callback.
+    mocks.complete.mockClear()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.complete).not.toHaveBeenCalled()
+
+    cleanup()
+    mount()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.complete).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
