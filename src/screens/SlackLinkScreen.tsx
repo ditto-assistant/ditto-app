@@ -193,10 +193,11 @@ export default function SlackLinkScreen() {
                 when={state() === "error" || !!peekErr()}
                 fallback={
                   <div class="space-y-3">
-                    <p class="text-sm text-muted-foreground">
+                    <p class="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
                       <T>
-                        Confirm the workspace and user above before linking.
-                        Messages from that Slack user will run against this
+                        Only link if you just asked the Ditto bot for this link
+                        yourself. If someone sent you this link, close this page
+                        — linking lets that Slack user run messages against your
                         Ditto account.
                       </T>
                     </p>

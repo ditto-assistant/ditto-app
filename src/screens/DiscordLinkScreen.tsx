@@ -188,11 +188,12 @@ export default function DiscordLinkScreen() {
                 when={state() === "error" || !!peekErr()}
                 fallback={
                   <div class="space-y-3">
-                    <p class="text-sm text-muted-foreground">
+                    <p class="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
                       <T>
-                        Confirm the server and user above before linking.
-                        Messages from that Discord user will run against this
-                        Ditto account.
+                        Only link if you just asked the Ditto bot for this link
+                        yourself. If someone sent you this link, close this page
+                        — linking lets that Discord user run messages against
+                        your Ditto account.
                       </T>
                     </p>
                     <Button
