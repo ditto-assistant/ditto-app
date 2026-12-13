@@ -158,7 +158,9 @@ export function simulatedTrace(run: ReviewRun, result: ReviewResult, window: num
     });
   }
   // A style note the engine drops before verifying: a candidate with no verdict.
-  const noter = agents.find((a) => a !== cutOff && a !== failing);
+  const noter = agents.find(
+    (a) => a !== cutOff && a !== failing && !findings.some((f) => f.path === a.paths[0]),
+  );
   if (wide && noter) {
     const file = files.find((f) => f.path === noter.paths[0])!;
     at(noter.start + (noter.end - noter.start) * 0.5, {

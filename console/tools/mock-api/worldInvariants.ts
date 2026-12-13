@@ -109,7 +109,7 @@ export function endpointSpendCredits(
   if (!endpoint) return 0;
   const slug = String(endpoint.slug);
   const ledger = (world.usageLedger ?? [])
-    .filter((row) => row.endpoint === slug && row.leg !== "byok")
+    .filter((row) => row.endpoint === slug && row.leg !== "byok" && row.member !== "ditto-review")
     .reduce((sum, row) => sum + row.dittoTokens, 0);
   const reviews = reviewSpendRows(world, since, until)
     .filter((row) => row.endpoint === slug)

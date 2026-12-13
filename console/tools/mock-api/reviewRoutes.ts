@@ -1879,6 +1879,8 @@ export async function handleReview(
     } catch {
       return problem(400, "invalid request");
     }
+    if (!input || typeof input.fullName !== "string") return problem(400, "invalid repository");
+    input.fullName = input.fullName.trim();
     // Omitted v2 settings keep the saved row's values.
     const saved0 = selected.find(
       (r) =>

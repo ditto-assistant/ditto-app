@@ -222,6 +222,7 @@
   color: var(--accent-ink);
 }
 .model-picker-list {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 4px 6px 6px;

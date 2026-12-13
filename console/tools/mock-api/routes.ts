@@ -1289,6 +1289,7 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
     }
     if ((match = rest.match(/^credits\/allowances\/([^/]+)$/))) {
       if (!manager) return forbid();
+      if (method !== "PUT" && method !== "DELETE") return problem(405, "method not allowed");
       const credits = (companyCredits[companyId] ??= {
         balanceTokens: 0,
         balanceMillicents: 0,

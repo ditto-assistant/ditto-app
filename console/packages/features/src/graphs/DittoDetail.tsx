@@ -48,12 +48,12 @@ export function DittoDetail(props: {
   const graph = () => node()!.graph;
   const name = () => graph().name || graph().appID;
   const parent = createMemo(() => {
-    const id = graph().parentAppID;
+    const id = node()?.graph.parentAppID;
     return id ? (nodes().find((n) => n.graph.appID === id) ?? null) : null;
   });
   const ancestors = createMemo(() => {
     const chain: DittoNode[] = [];
-    const visited = new Set([graph().appID]);
+    const visited = new Set([props.appID]);
     let current = parent();
     while (current && !visited.has(current.graph.appID)) {
       visited.add(current.graph.appID);

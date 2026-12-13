@@ -201,7 +201,11 @@ export function EndpointSystemPrompt(props: {
       <Show when={props.canManage}>
         <footer class="panel-foot">
           <span class="tiny muted">
-            {draft.dirty() ? "Unsaved changes · kept in this browser until you save" : "Saved"}
+            {draft.dirty()
+              ? storageKey()
+                ? "Unsaved changes · kept in this browser until you save"
+                : "Unsaved changes · save before leaving"
+              : "Saved"}
           </span>
           <Pill
             tone={draft.dirty() ? "coral" : "ghost"}

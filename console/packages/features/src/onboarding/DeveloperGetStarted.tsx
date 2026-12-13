@@ -221,6 +221,7 @@ export function DeveloperGetStartedPage(props: {
   const send = (patch: OnboardingProfilePatch) => {
     const owner = userID();
     const run = queue.then(async () => {
+      if (owner !== userID()) throw new Error("Account changed");
       const next = await onboardingProfileAPI.patch(patch);
       client.setQueryData(queryKeys.onboardingProfile(owner), next);
       return next;
@@ -230,26 +231,34 @@ export function DeveloperGetStartedPage(props: {
   };
 
   // First touch: acquisition and the default role, once per identity.
-  let firstTouchFor = "";
+  const firstTouches = new Map<string, OnboardingProfilePatch>();
+  const attempted = new Set<string>();
   createEffect(() => {
     const current = profile();
     const owner = userID();
-    if (!current || !owner || firstTouchFor === owner) return;
-    firstTouchFor = owner;
+    if (!current || !owner || attempted.has(owner)) return;
     const search = props.search ?? (typeof window !== "undefined" ? window.location.search : "");
-    const patch = firstTouchPatch(current, search);
+    const patch = firstTouches.get(owner) ?? firstTouchPatch(current, search);
     if (!patch) return;
-    send(patch).catch(() => {
-      // A campaign parameter the server rejects must not cost the referrer.
-      if (patch.acquisition && Object.keys(patch.acquisition).length > 2)
-        send({
-          ...patch,
-          acquisition: {
-            referrer: patch.acquisition.referrer!,
-            audience: patch.acquisition.audience!,
-          },
-        }).catch(() => undefined);
-    });
+    firstTouches.set(owner, patch);
+    attempted.add(owner);
+    send(patch)
+      .catch((err) => {
+        // A campaign parameter the server rejects must not cost the referrer.
+        if (owner === userID() && patch.acquisition && Object.keys(patch.acquisition).length > 2)
+          return send({
+            ...patch,
+            acquisition: {
+              referrer: patch.acquisition.referrer!,
+              audience: patch.acquisition.audience!,
+            },
+          });
+        throw err;
+      })
+      .then(
+        () => firstTouches.delete(owner),
+        () => attempted.delete(owner),
+      );
   });
 
   // Record what the console observed done, so the app does not ask again.

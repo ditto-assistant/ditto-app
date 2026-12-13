@@ -1038,7 +1038,7 @@ function SettingsForm(props: {
     // default: keys and other traffic on the endpoint are invisible from here.
     const deletable = Boolean(ep && !others.length && props.canManage);
     const limit =
-      ep?.spendLimitTokens != null && ep.spendLimitTokens >= 0
+      ep?.spendLimitTokens != null && ep.spendLimitTokens > 0
         ? `a ${formatCreditsUsd(ep.spendLimitTokens)} spend limit`
         : "no spend limit";
     const keepsHistory = Boolean(props.keepsHistory);

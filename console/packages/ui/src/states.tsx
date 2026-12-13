@@ -62,7 +62,7 @@ export function loadProblem(error: unknown): string {
   const message = typeof e.message === "string" ? e.message : "";
   if (
     typeof e.status !== "number" &&
-    (e.name === "TypeError" || /NetworkError|Failed to fetch|Load failed|network/i.test(message))
+    /NetworkError|Failed to fetch|Load failed|network|fetch failed/i.test(message)
   )
     return "Couldn't reach Ditto. Check your connection and try again.";
   if (typeof e.status === "number" && e.status >= 500)

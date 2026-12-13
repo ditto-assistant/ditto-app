@@ -1,6 +1,6 @@
 import { createMutation } from "@tanstack/solid-query";
 import { ArrowRightLeft, Bot, Plus, Power } from "lucide-solid";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, createEffect, on, For, Show } from "solid-js";
 import {
   type InferenceEndpoint,
   queryKeys,
@@ -244,7 +244,19 @@ function ServiceAccountRow(props: {
   const [period, setPeriod] = createSignal<SpendPeriod>(
     a().spendPeriod === "never" ? "monthly" : a().spendPeriod,
   );
+  let editing = false;
+  createEffect(
+    on(
+      () => [a().spendLimitTokens, a().spendPeriod] as const,
+      () => {
+        if (editing) return;
+        setLimitUsd(a().spendLimitTokens ? a().spendLimitTokens! / 1_000_000_000 : null);
+        setPeriod(a().spendPeriod === "never" ? "monthly" : a().spendPeriod);
+      },
+    ),
+  );
   const commit = (nextPeriod: SpendPeriod = period()) => {
+    editing = false;
     const usd = limitUsd();
     props.onBudget(usd && usd > 0 ? usdToCredits(usd) : 0, usd && usd > 0 ? nextPeriod : "never");
   };
@@ -286,13 +298,16 @@ function ServiceAccountRow(props: {
           <Show when={live()}>
             <UsdInput
               usd={limitUsd()}
-              onUsd={setLimitUsd}
+              onUsd={(value) => {
+                editing = true;
+                setLimitUsd(value);
+              }}
               allowEmpty
               emptyLabel="no budget"
               placeholder="no budget"
               aria-label={`Budget for ${a().name}`}
               style={{ width: "130px" }}
-              onBlur={() => commit()}
+              onBlur={() => editing && commit()}
             />
             <Show when={limitUsd()}>
               <Select

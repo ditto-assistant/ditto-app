@@ -166,7 +166,7 @@ export function KeyQuickSetup(props: {
       <Show when={props.canMint !== false && current().cli && blocks().length > 0}>
         <CodeBlock title={blocks()[0].title} code={blocks()[0].code} />
       </Show>
-      <Show when={secondary().length > 0}>
+      <Show when={(props.canMint !== false || target() !== "agents") && secondary().length > 0}>
         <div class="grid-2">
           <For each={secondary()}>
             {(block) => <CodeBlock title={block.title} code={block.code} />}

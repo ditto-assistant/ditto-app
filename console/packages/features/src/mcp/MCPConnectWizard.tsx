@@ -183,19 +183,28 @@ export function MCPConnectWizard(props: MCPConnectWizardProps) {
   // let the backend's challenge/discovery decide whether that endpoint supports
   // OAuth. This avoids asking people to select a protocol they should not have
   // to understand, while still leaving a deliberate headers path below.
+  let oauthDraft: { signature: string; connection: MCPConnection } | undefined;
   const connectWithOAuth = async (): Promise<void> => {
     if (!canLeaveServerStep() || oauthConnecting()) return;
     setOAuthConnecting(true);
     const outcome = await runOAuthPopup({
       name: "ditto-mcp-oauth",
       authorizationURL: async () => {
-        const connection = await mcpConnectionAPI.create(props.companyId, {
+        const company = props.companyId;
+        const input = {
           ...connectionInput(),
-          config: { url: trimmedURL(), authType: "oauth" },
-        });
+          config: { url: trimmedURL(), authType: "oauth" as const },
+        };
+        const signature = JSON.stringify([company, input]);
+        const connection =
+          oauthDraft?.signature === signature
+            ? oauthDraft.connection
+            : await mcpConnectionAPI.create(company, input);
+        if (props.companyId !== company) throw new Error("Workspace changed. Start again.");
+        oauthDraft = { signature, connection };
         setCreated(connection);
-        void invalidate(queryKeys.mcpConnections(props.companyId));
-        return mcpConnectionAPI.startOAuth(props.companyId, connection.id);
+        void invalidate(queryKeys.mcpConnections(company));
+        return mcpConnectionAPI.startOAuth(company, connection.id);
       },
     });
     setOAuthConnecting(false);
