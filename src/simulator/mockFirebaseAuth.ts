@@ -134,6 +134,10 @@ export const indexedDBLocalPersistence = {}
 export const browserPopupRedirectResolver = {}
 export const initializeAuth = () => getAuth()
 export const linkWithCredential = async () => ({ user: fakeUser })
+export const PhoneAuthProvider = {
+  credential: () => ({}),
+}
+
 export const EmailAuthProvider = {
   credential: () => ({}),
   credentialWithLink: () => ({}),

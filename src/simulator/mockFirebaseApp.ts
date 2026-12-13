@@ -12,6 +12,11 @@ export const initializeApp = (_options?: unknown, name = "[DEFAULT]") => {
 }
 
 export const getApps = () => apps
+export const getApp = (name = "[DEFAULT]") => {
+  const app = apps.find((candidate) => candidate.name === name)
+  if (!app) throw new FirebaseError("app/no-app", `Unknown app ${name}`)
+  return app
+}
 export const deleteApp = async (app: { name: string }) => {
   const index = apps.indexOf(app)
   if (index >= 0) apps.splice(index, 1)
