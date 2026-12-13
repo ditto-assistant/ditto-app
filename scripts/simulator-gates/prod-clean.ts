@@ -66,8 +66,9 @@ function main(): number {
     for (const k of Object.keys(env))
       if (k.startsWith("VITE_SIMULATOR")) delete env[k]
     const built = spawnSync(
-      "bunx",
-      ["vite", "build", "--outDir", dir, "--emptyOutDir"],
+      // bun itself: runners can lack a bunx binary on PATH.
+      process.execPath,
+      ["x", "vite", "build", "--outDir", dir, "--emptyOutDir"],
       { cwd: root, env, stdio: "inherit" }
     )
     if (built.status !== 0) {
