@@ -121,10 +121,11 @@ describe("BrowserSettingsSection", () => {
     expect(view.queryByText(/Solve CAPTCHAs/i)).toBeNull()
     expect(view.getByTestId("browser-settings-captcha-notice")).toBeTruthy()
 
-    // Change browser engine to Ditto Electron.
+    // Change browser engine to Ditto Electron once persisted settings load.
     const engineSelect = view.getByTestId(
       "browser-settings-engine-select"
     ) as HTMLSelectElement
+    await waitFor(() => expect(engineSelect.disabled).toBe(false))
     fireEvent.change(engineSelect, { target: { value: "ditto-electron" } })
     await waitFor(() =>
       expect(updateSettings).toHaveBeenCalledWith({ engine: "ditto-electron" })
