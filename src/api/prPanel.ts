@@ -51,7 +51,7 @@ export type PRView = PRCard["focus"]["view"]
 const evidence = z.discriminatedUnion("kind", [card, issue])
 export function parsePRCard(output: unknown) {
   if (typeof output === "string") {
-    if (output.length > 12000 || !output.includes("personal_pr_")) return
+    if (output.length > 100000 || !output.includes("personal_pr_")) return
     try {
       output = JSON.parse(output)
     } catch {

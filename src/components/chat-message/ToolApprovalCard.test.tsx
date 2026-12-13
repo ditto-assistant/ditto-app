@@ -262,7 +262,10 @@ describe("ToolApprovalCard", () => {
     )
     expect(screen.queryByText(/spoofed-actor/)).toBeNull()
     expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
-    expect(approveButtons()[0]).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Loading review/ })
+    ).toBeDisabled()
+    expect(screen.queryByText("Approve")).toBeNull()
     expect(api.approve).not.toHaveBeenCalled()
   })
 
@@ -312,7 +315,9 @@ describe("ToolApprovalCard", () => {
     )
     renderCards()
     await screen.findByText(/Couldn't load the full review details/)
-    expect(approveButtons()[0]).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Review unavailable" })
+    ).toBeDisabled()
     expect(api.approve).not.toHaveBeenCalled()
   })
 
@@ -396,7 +401,9 @@ describe("ToolApprovalCard", () => {
     )
     renderCards()
     await screen.findByText(/Couldn't load the full review details/)
-    expect(approveButtons()[0]).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Review unavailable" })
+    ).toBeDisabled()
     expect(api.approve).not.toHaveBeenCalled()
   })
 

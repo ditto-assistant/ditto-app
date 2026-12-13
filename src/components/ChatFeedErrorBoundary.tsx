@@ -33,6 +33,7 @@ interface ChatFeedErrorBoundaryProps {
    * user after they navigate elsewhere.
    */
   resetKey?: string
+  personalPR?: boolean
 }
 
 function OptionalLazyFallback(props: {
@@ -123,6 +124,7 @@ export function isStaleBranchRead(error: Error): boolean {
 const STALE_READ_RETRY_WINDOW_MS = 5_000
 
 interface StaleReadRetry {
+  prKey?: string
   lastAt: number
 }
 
@@ -130,6 +132,7 @@ const ChatFeedFallback: Component<{
   error: Error
   reset: () => void
   resetKey?: string
+  personalPR?: boolean
   /** Set once a silent redraw has already been tried for this error. */
   redrawn?: boolean
   /** The owning boundary's retry window. */
@@ -138,17 +141,25 @@ const ChatFeedFallback: Component<{
   const error = untrack(() => props.error)
   const outdated = isOutdatedChunkError(error)
   const staleRetry = untrack(() => props.staleRetry)
+  const route = untrack(() => props.resetKey)
+  // Retry the render only. No network replay, draft clearing or auto-send.
+  // A second failure on this route remains visible and manually recoverable.
+  const prRetry =
+    untrack(() => props.personalPR) && !!route && staleRetry.prKey !== route
   if (
     !untrack(() => props.redrawn) &&
     !outdated &&
-    isStaleBranchRead(error) &&
-    Date.now() - staleRetry.lastAt > STALE_READ_RETRY_WINDOW_MS
+    (prRetry ||
+      (!props.personalPR &&
+        isStaleBranchRead(error) &&
+        Date.now() - staleRetry.lastAt > STALE_READ_RETRY_WINDOW_MS))
   ) {
+    if (prRetry) staleRetry.prKey = route
     staleRetry.lastAt = Date.now()
-    console.warn("[ChatFeedErrorBoundary] redrawing after a stale read", error)
+    console.warn("[ChatFeedErrorBoundary] retrying a failed render", error)
     track("error", {
       component: "ChatFeed",
-      context: "stale_read_retry",
+      context: prRetry ? "pr_thread_render_retry" : "stale_read_retry",
       error_type: analyticsErrorType(error),
     })
     // A redraw that works unmounts this fallback. One that throws the same
@@ -295,6 +306,7 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
           error={normalizeError(error())}
           reset={reset}
           resetKey={props.resetKey}
+          personalPR={props.personalPR}
           staleRetry={staleRetry}
         />
       )}

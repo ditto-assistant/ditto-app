@@ -55,6 +55,37 @@ describe("ChatFeedErrorBoundary", () => {
     vi.restoreAllMocks()
   })
 
+  it("retries PR hydration once without requiring a manual chat reload", async () => {
+    let renders = 0
+    function Hydrating() {
+      if (++renders === 1) throw new Error("transient render failure")
+      return <div>PR composer ready</div>
+    }
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="chat:pr1" personalPR>
+        <Hydrating />
+      </ChatFeedErrorBoundary>
+    ))
+    expect(await screen.findByText("PR composer ready")).toBeVisible()
+    expect(renders).toBe(2)
+    expect(
+      events().filter((e) => e.context === "pr_thread_render_retry")
+    ).toHaveLength(1)
+  })
+  it("leaves persistent PR failures recoverable without looping", async () => {
+    let renders = 0
+    function Broken(): never {
+      renders++
+      throw new Error("persistent")
+    }
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="chat:pr2" personalPR>
+        <Broken />
+      </ChatFeedErrorBoundary>
+    ))
+    expect(await screen.findByText("Reload Chat")).toBeVisible()
+    expect(renders).toBe(2)
+  })
   it("auto-recovers via AppUpdatingScreen when a lazy surface chunk is stale", async () => {
     const StaleSurface = lazy(() =>
       Promise.reject(new TypeError(CHUNK_ERROR_MSG))

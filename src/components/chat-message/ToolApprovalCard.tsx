@@ -2179,7 +2179,19 @@ export const ToolApprovalCard: Component<{
                                     isGitHubReview() &&
                                     githubReviewDetailsComplete()
                                   }
-                                  fallback={<T>Approve</T>}
+                                  fallback={
+                                    <Show
+                                      when={isGitHubReview()}
+                                      fallback={<T>Approve</T>}
+                                    >
+                                      <Show
+                                        when={row()}
+                                        fallback={<T>Loading review…</T>}
+                                      >
+                                        <T>Review unavailable</T>
+                                      </Show>
+                                    </Show>
+                                  }
                                 >
                                   {reviewAction()}
                                 </Show>

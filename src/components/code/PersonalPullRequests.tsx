@@ -296,6 +296,7 @@ export function PersonalPullRequests(): JSX.Element {
   const saved = readQueue(queryClient, identity())
   let inbox: HTMLElement | undefined
   let restore = saved
+  const [focused, setFocused] = createSignal(saved?.focused ?? false)
   const [peopleOnly, setPeopleOnly] = createSignal(saved?.peopleOnly ?? false)
   const [kind, setKind] = createSignal<
     PersonalPullRequestKind | "conversations" | "archived"
@@ -341,10 +342,12 @@ export function PersonalPullRequests(): JSX.Element {
         setFilter(last.filter)
         setKind(last.kind)
         setPeopleOnly(last.peopleOnly)
+        setFocused(last.focused ?? false)
         return
       }
       clearQueue(queryClient)
       restore = undefined
+      setFocused(false)
       setPeopleOnly(false)
       setKind("review-requested")
       setPage(1)
@@ -413,6 +416,7 @@ export function PersonalPullRequests(): JSX.Element {
     const actor = connection()?.githubUserId
     const selectedKind = kind()
     const selectedPage = page()
+    void query.dataUpdatedAt
     const cached =
       query.status === "success" ? untrackedQueryData(query) : undefined
     if (
@@ -432,13 +436,15 @@ export function PersonalPullRequests(): JSX.Element {
     () => result()?.items.length,
     (count) => {
       if (!count || restore === undefined) return
-      const { top, listTop } = restore
+      const { top, listTop, settledTop } = restore
       restore = undefined
       const frame = requestAnimationFrame(() => {
         const host = inbox?.closest(".code-surface-main")
         if (host) host.scrollTop = top
         const list = inbox?.querySelector(".personal-prs-list")
         if (list) list.scrollTop = listTop
+        const settled = inbox?.querySelectorAll(".personal-prs-list")[1]
+        if (settled) settled.scrollTop = settledTop ?? 0
       })
       return () => cancelAnimationFrame(frame)
     }
@@ -529,6 +535,8 @@ export function PersonalPullRequests(): JSX.Element {
     const connectionId = connection()?.id
     const selectedKind = kind()
     const selectedPage = page()
+    const selectedFilter = filter(),
+      selectedPeople = peopleOnly()
     if (!uid || !actor || graph().status !== "main" || opening() !== null)
       return
     if (startNew && deletedCurrent()?.pr !== pr) return
@@ -544,6 +552,8 @@ export function PersonalPullRequests(): JSX.Element {
         graph().status !== "main" ||
         kind() !== selectedKind ||
         page() !== selectedPage ||
+        filter() !== selectedFilter ||
+        peopleOnly() !== selectedPeople ||
         connection()?.id !== connectionId ||
         connection()?.githubUserId !== actor ||
         opened.actor.id !== actor
@@ -570,7 +580,8 @@ export function PersonalPullRequests(): JSX.Element {
         deletions: opened.pullRequest?.deletions ?? pr.deletions,
         changedFiles: opened.pullRequest?.changedFiles ?? pr.changedFiles,
       })
-      const items = filteredItems()
+      const groups = conversationGroups()
+      const items = [...groups.active, ...groups.settled]
       const index = items.findIndex((item) => item.id === pr.id)
       const remaining =
         index < 0
@@ -589,7 +600,10 @@ export function PersonalPullRequests(): JSX.Element {
         filter: filter(),
         page: selectedPage,
         peopleOnly: peopleOnly(),
+        focused: focused(),
         threadId: opened.threadId,
+        settledTop:
+          inbox?.querySelectorAll(".personal-prs-list")[1]?.scrollTop ?? 0,
         listTop: inbox?.querySelector(".personal-prs-list")?.scrollTop ?? 0,
         top: inbox?.closest(".code-surface-main")?.scrollTop ?? 0,
         remaining,
@@ -639,6 +653,7 @@ export function PersonalPullRequests(): JSX.Element {
     <section
       ref={inbox}
       class="personal-prs"
+      data-focused={focused() ? "true" : undefined}
       aria-labelledby="personal-prs-title"
     >
       <div class="personal-prs-heading">
@@ -654,6 +669,16 @@ export function PersonalPullRequests(): JSX.Element {
         </div>
         <Show when={graph().status === "main" && connection()}>
           <div class="personal-prs-heading-meta">
+            <button
+              type="button"
+              class="code-link pr-expand"
+              aria-pressed={focused() ? "true" : "false"}
+              onClick={() => setFocused(!focused())}
+            >
+              <Show when={focused()} fallback={<T>Expand inbox</T>}>
+                <T>Show tasks</T>
+              </Show>
+            </button>
             <Show when={connection()?.githubLogin}>
               {(login) => (
                 <span class="personal-prs-account">

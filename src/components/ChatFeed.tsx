@@ -2595,11 +2595,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       </Loading>
                     )}
                   </Show>
-                  <Show when={activePersonalPRThread()}>
+                  <Show when={activePersonalPRThread()} keyed>
                     {(prThreadId) => (
                       <Loading fallback={null}>
                         <PersonalPRBar
-                          threadId={prThreadId()}
+                          threadId={prThreadId}
                           reviewing={!!streamingAssistant()}
                         />
                       </Loading>
@@ -2697,10 +2697,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                         >
                           <Show
                             when={activePersonalPRThread()}
+                            keyed
                             fallback={<EmptyThread />}
                           >
                             {(prThreadId) => (
-                              <PersonalPREmptyState threadId={prThreadId()} />
+                              <PersonalPREmptyState threadId={prThreadId} />
                             )}
                           </Show>
                         </Match>

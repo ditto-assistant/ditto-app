@@ -46,3 +46,13 @@ export function descriptionText(text: string) {
     .replace(/\n\s*\n/g, "\n")
     .trim()
 }
+
+// Reduce formatting noise without rendering third-party HTML or images.
+export function reviewText(text: string) {
+  return text
+    .replace(/^#{1,6}[ \t]+/gm, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\n]+\)/g, "$1")
+    .trim()
+}

@@ -1917,7 +1917,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         item.type !== "activity" &&
         !(item.type === "part" && item.part.type === "token_usage")
     )
-    // Cards always sit above the bubbled answer.
+    // Keep the verdict ahead of tall PR viewers. Preserve the order of
+    // the remaining parts, particularly real approval controls.
+    const panels = items.filter(
+      (item) => item.type === "part" && prCardOf(item.part)
+    )
+    if (panels.length) {
+      const seen = new Set<string>()
+      const unique = panels.filter((item) => {
+        if (item.type !== "part") return true
+        const card = prCardOf(item.part)
+        if (!card || card.kind !== "personal_pr_panel") return true
+        const key = JSON.stringify(card)
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      const moved = new Set(panels)
+      return [...items.filter((item) => !moved.has(item)), ...unique]
+    }
+    // Other cards sit above the bubbled answer.
     const key = answerBubbleKey()
     const at = key ? items.findIndex((item) => item.key === key) : -1
     if (at < 0 || at === items.length - 1) return items

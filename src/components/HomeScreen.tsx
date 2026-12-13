@@ -33,6 +33,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
 import Shell from "@/components/shell/Shell"
 import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -297,6 +298,10 @@ export default function HomeScreen() {
               </Show>
               <div class="min-h-0 flex-1">
                 <ChatFeedErrorBoundary
+                  personalPR={
+                    mainSurface() === "chat" &&
+                    isKnownPersonalPRThread(user()?.uid, activeThreadId())
+                  }
                   resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeGraph().status}:${activeThreadId() ?? ""}:${mainSurface()}`}
                 >
                   <ChatFeed

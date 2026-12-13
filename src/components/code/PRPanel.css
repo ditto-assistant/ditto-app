@@ -149,3 +149,17 @@
     display: none;
   }
 }
+
+.pr-evidence[data-inline] .pr-toolbar {
+  height: auto;
+  gap: 8px;
+}
+.pr-evidence[data-inline] .pr-panel {
+  max-height: min(32dvh, 400px);
+}
+.pr-evidence[data-inline] .pr-code {
+  max-height: 22dvh;
+}
+.pr-panel .pr-state {
+  font-weight: 600;
+}

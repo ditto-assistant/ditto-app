@@ -158,6 +158,10 @@ export function rememberPersonalPRThread(
 ): void {
   if (!uid || !threadId) return
   const key = prThreadKey(uid, threadId)
+  // Multiple evidence cards subscribe to the same detail. Avoid repeatedly
+  // invalidating every mounted PR subscriber while hydrating the thread.
+  const prior = prEntries.get(key)
+  if (prior && JSON.stringify(prior) === JSON.stringify(summary)) return
   const next = new Map(prEntries)
   next.delete(key)
   next.set(key, summary)
