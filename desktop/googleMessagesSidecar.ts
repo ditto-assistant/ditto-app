@@ -82,32 +82,32 @@ export interface GoogleMessagesSidecarManifest {
 /**
  * Pinned release manifest for `ditto-assistant/google-messages-bridge`.
  *
- * The SHA-256 digests below were verified against the public `v0.3.1` release,
+ * The SHA-256 digests below were verified against the public `v0.3.2` release,
  * which includes Developer ID-signed and notarized macOS binaries.
  */
 export const GOOGLE_MESSAGES_BRIDGE_MANIFEST: GoogleMessagesSidecarManifest = {
-  version: "v0.3.1",
+  version: "v0.3.2",
   repo: "ditto-assistant/google-messages-bridge",
   assets: {
     "darwin-arm64": {
       filename: "google-messages-bridge-darwin-arm64",
       sha256:
-        "b3abc5855583fda30100dc0a1442e8c38228239574b28f17184a743d2a443205",
+        "e13ba4167f80b728d19c1def8493ed3ec88d88ed583217315ee9840a88f60098",
     },
     "darwin-x64": {
       filename: "google-messages-bridge-darwin-x64",
       sha256:
-        "5cbc2756f67d0a0f38b359c745631b2e749bfb740d44394e88fbf7f058c94dd4",
+        "de38d96b5898119c86f7fe972aa92387580364e71df89545f04150eca23820c8",
     },
     "linux-x64": {
       filename: "google-messages-bridge-linux-x64",
       sha256:
-        "adddcd0e9f7196661a77544788001b3c8c0ebdb3ab924e235b47c95499caa0df",
+        "c40c4173131d6afef884cf75cc3a6ac47af68a9a7d4d85b85722192cd4e21a19",
     },
     "win32-x64": {
       filename: "google-messages-bridge-win-x64.exe",
       sha256:
-        "08de853c5d4f6b128b7e9f046ea40105a8e630ca11551845ee7b4f59c4019f45",
+        "6bdb9a54127684c618e22d1748b55258273a03ca05a094f3de6fdbf7145ca4fa",
     },
   },
 }
@@ -874,7 +874,19 @@ export class GoogleMessagesSidecarManager {
               typeof event.error !== "string"
             )
               continue
-            if (event.error.startsWith("fetch Messages configuration:")) {
+            if (
+              event.error === "Google Messages requires additional verification"
+            ) {
+              this.logError(
+                "Google Messages pairing failed during device lookup (403, verification required, code 49)"
+              )
+            } else if (event.error === "Google Messages denied device lookup") {
+              this.logError(
+                "Google Messages pairing failed during device lookup (forbidden 403)"
+              )
+            } else if (
+              event.error.startsWith("fetch Messages configuration:")
+            ) {
               this.logError(
                 "Google Messages pairing failed during configuration"
               )

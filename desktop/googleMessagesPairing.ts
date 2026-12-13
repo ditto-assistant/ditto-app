@@ -2,6 +2,14 @@
 // Only translate known terminal results. Never forward provider text as instructions.
 export const pairingHints = new Map([
   [
+    "Google Messages requires additional verification",
+    "Google requires an extra security check before it can show your phone. Ditto can’t complete that check yet.",
+  ],
+  [
+    "Google Messages denied device lookup",
+    "Google denied Ditto access to the device list for this account (403). No pairing request reached your phone.",
+  ],
+  [
     "could not start pairing; check Google Messages on the Android phone and try again",
     "Ditto couldn’t start pairing with Google Messages. Check your internet connection and sign in again with the Google Account on your phone.",
   ],
