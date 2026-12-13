@@ -112,19 +112,27 @@ export default function FilesSurface() {
             ? `project:${target.project.agentId}:${target.project.projectDir}`
             : null,
         }
+        documentPaneRef =
+          surfaceRef?.querySelector<HTMLElement>(".files-document-pane") ??
+          undefined
         return
       }
       if (previous && lastOpenTarget) {
         const closedTarget = lastOpenTarget
         const closedOrigin = lastOpenReturnOrigin
+        const closedPane =
+          documentPaneRef ??
+          surfaceRef?.querySelector<HTMLElement>(".files-document-pane") ??
+          null
         lastOpenTarget = null
         lastOpenReturnOrigin = null
+        documentPaneRef = undefined
         clearPendingFilePreviewReturnFocusOrigin()
         scheduleFilePreviewFocusReturn({
           source: "surface",
           origin: closedOrigin,
           scope: surfaceRef ?? null,
-          closingRoot: documentPaneRef ?? null,
+          closingRoot: closedPane,
           layoutKeys: [closedTarget.projectKey],
           identities: [
             {
@@ -235,13 +243,7 @@ export default function FilesSurface() {
       </Switch>
       <Show when={directory.view() === "editor" && directory.previewTarget()}>
         {(target) => (
-          <aside
-            ref={(element) => {
-              documentPaneRef = element
-            }}
-            class="files-document-pane"
-            aria-label="Selected file"
-          >
+          <aside class="files-document-pane" aria-label="Selected file">
             <FilesNestedTaskReturn
               visible={canReturnToTasks() && !isWide()}
               onReturn={returnFromFiles}
