@@ -59,6 +59,18 @@ vi.mock("@/hooks/useFeatures", () => ({
     return false
   },
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "thread-1" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+vi.mock("@/hooks/useComputers", () => ({
+  useComputers: () => ({
+    query: { isSuccess: false },
+    computers: () => [],
+  }),
+}))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => true,
   browserMinimized: () => minimizedSig(),
