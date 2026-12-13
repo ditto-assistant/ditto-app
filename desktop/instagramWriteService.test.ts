@@ -1499,6 +1499,9 @@ describe("InstagramWriteService", () => {
         return {
           postId: `C9staged${callIndex}`,
           postUrl: `https://www.instagram.com/p/C9staged${callIndex}/`,
+          mediaCount: 1,
+          isCarousel: false,
+          publishedAt: "2026-12-13T16:00:00.000Z",
         }
       }
     )
@@ -1525,17 +1528,17 @@ describe("InstagramWriteService", () => {
     const staged1 = await svc.stageArtifactMedia({
       apiBaseUrl: "https://api.heyditto.ai",
       bearerToken: "tok",
-      items: [{ artifactId: "art-a", name: "slide.png" }],
+      items: [{ agentId: "main", artifactId: "art-a", name: "slide.png" }],
     })
     const staged2 = await svc.stageArtifactMedia({
       apiBaseUrl: "https://api.heyditto.ai",
       bearerToken: "tok",
-      items: [{ artifactId: "art-a", name: "slide.png" }],
+      items: [{ agentId: "main", artifactId: "art-a", name: "slide.png" }],
     })
     const stagedDistinct = await svc.stageArtifactMedia({
       apiBaseUrl: "https://api.heyditto.ai",
       bearerToken: "tok",
-      items: [{ artifactId: "art-b", name: "slide.png" }],
+      items: [{ agentId: "main", artifactId: "art-b", name: "slide.png" }],
     })
     // Different UUID staging directories for identical bytes.
     expect(staged1[0]!.filePath).not.toBe(staged2[0]!.filePath)
@@ -1608,6 +1611,39 @@ describe("InstagramWriteService", () => {
       expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
         proposalId: "ig-uncertain-sticky",
         outcome: "uncertain",
+      })
+    }
+
+    // Recording a confirmed entry when the ledger is full of uncertain entries retains the new entry.
+    const fullUncertainMem = new MemoryInstagramWriteProposalLedger()
+    const fullUncertainFile = new FileInstagramWriteProposalLedger(
+      join(dir, "full-uncertain-ig-ledger.json")
+    )
+    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
+      for (let i = 0; i < 500; i += 1) {
+        ledger.record({
+          proposalId: `ig-uncertain-fill-${i}`,
+          idempotencyKey: `ig:${(10000 + i).toString(16).padStart(32, "0")}`,
+          outcome: "uncertain",
+          executedAt: "2026-12-13T16:00:00.000Z",
+          receipt: { action: "create_post" },
+        })
+      }
+      const confirmedKey = "ig:cafebabecafebabecafebabecafebabe"
+      ledger.record({
+        proposalId: "ig-confirmed-after-full-uncertain",
+        idempotencyKey: confirmedKey,
+        outcome: "confirmed",
+        executedAt: "2026-12-13T16:02:00.000Z",
+        receipt: { action: "create_post", postId: "C9kept1" },
+      })
+      expect(ledger.get("ig-confirmed-after-full-uncertain")).toMatchObject({
+        outcome: "confirmed",
+        receipt: { postId: "C9kept1" },
+      })
+      expect(ledger.findByIdempotencyKey(confirmedKey)).toMatchObject({
+        proposalId: "ig-confirmed-after-full-uncertain",
+        outcome: "confirmed",
       })
     }
   })

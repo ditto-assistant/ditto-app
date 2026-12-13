@@ -257,7 +257,7 @@ export class MemoryInstagramWriteProposalLedger implements InstagramWriteProposa
     if (this.entries.size > LEDGER_MAX_ENTRIES) {
       for (const [key, existing] of this.entries) {
         if (this.entries.size <= LEDGER_MAX_ENTRIES) break
-        if (existing.outcome !== "uncertain") {
+        if (key !== entry.proposalId && existing.outcome !== "uncertain") {
           this.entries.delete(key)
         }
       }
@@ -386,7 +386,7 @@ export class FileInstagramWriteProposalLedger implements InstagramWriteProposalL
     if (this.cache.size > LEDGER_MAX_ENTRIES) {
       for (const [key, existing] of this.cache) {
         if (this.cache.size <= LEDGER_MAX_ENTRIES) break
-        if (existing.outcome !== "uncertain") {
+        if (key !== entry.proposalId && existing.outcome !== "uncertain") {
           this.cache.delete(key)
         }
       }
@@ -1486,7 +1486,7 @@ export class InstagramWriteService {
       )
     }
     const idempotencyKey =
-      rawIdempotencyKey || this.deriveFallbackIdempotencyKey(request)
+      rawIdempotencyKey || (await this.deriveFallbackIdempotencyKey(request))
 
     if (proposalId) {
       if (this.inFlightProposals.has(proposalId)) {
@@ -1623,11 +1623,11 @@ export class InstagramWriteService {
     }
   }
 
-  private hashMediaFileForFallbackKey(filePath: string): string {
+  private async hashMediaFileForFallbackKey(filePath: string): Promise<string> {
     const trimmed = filePath.trim()
     if (!trimmed) return ""
     try {
-      const info = fs.lstatSync(trimmed)
+      const info = await fs.promises.lstat(trimmed)
       if (
         info.isSymbolicLink() ||
         !info.isFile() ||
@@ -1635,22 +1635,31 @@ export class InstagramWriteService {
       ) {
         return `path:${trimmed}`
       }
-      const digest = createHash("sha256")
-        .update(fs.readFileSync(trimmed))
-        .digest("hex")
+      const digest = await new Promise<string>((resolve, reject) => {
+        const hash = createHash("sha256")
+        const stream = fs.createReadStream(trimmed)
+        stream.on("data", (chunk) => hash.update(chunk))
+        stream.on("error", reject)
+        stream.on("end", () => resolve(hash.digest("hex")))
+      })
       return `sha256:${digest}`
     } catch {
       return `path:${trimmed}`
     }
   }
 
-  private deriveFallbackIdempotencyKey(
+  private async deriveFallbackIdempotencyKey(
     request: InstagramWriteExecuteRequest
-  ): string {
+  ): Promise<string> {
     if (!VALID_ACTIONS.has(request.action)) return ""
     const account = (this.authManager.status().account?.username ?? "")
       .trim()
       .toLowerCase()
+    const mediaDigests = await Promise.all(
+      (request.mediaFiles ?? []).map((m) =>
+        this.hashMediaFileForFallbackKey(m.filePath)
+      )
+    )
     const payload = JSON.stringify([
       request.action,
       account,
@@ -1658,9 +1667,7 @@ export class InstagramWriteService {
       (request.location ?? "").trim(),
       (request.scheduledFor ?? "").trim(),
       (request.scheduledPostId ?? "").trim(),
-      (request.mediaFiles ?? []).map((m) =>
-        this.hashMediaFileForFallbackKey(m.filePath)
-      ),
+      mediaDigests,
     ])
     return `ig:${createHash("sha256").update(payload).digest("hex").slice(0, 32)}`
   }

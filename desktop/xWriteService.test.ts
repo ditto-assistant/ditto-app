@@ -1197,5 +1197,38 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
         outcome: "uncertain",
       })
     }
+
+    // Recording a confirmed entry when the ledger is full of uncertain entries retains the new entry.
+    const fullUncertainMem = new MemoryXWriteProposalLedger()
+    const fullUncertainFile = new FileXWriteProposalLedger(
+      join(dir, "x-full-uncertain-ledger.json")
+    )
+    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
+      for (let i = 0; i < 500; i += 1) {
+        ledger.record({
+          proposalId: `x-uncertain-fill-${i}`,
+          idempotencyKey: `x:${(10000 + i).toString(16).padStart(32, "0")}`,
+          outcome: "uncertain",
+          executedAt: "2026-12-13T16:00:00.000Z",
+          receipt: { action: "reply_post", targetPostId: "189900112233" },
+        })
+      }
+      const confirmedKey = "x:cafebabecafebabecafebabecafebabe"
+      ledger.record({
+        proposalId: "x-confirmed-after-full-uncertain",
+        idempotencyKey: confirmedKey,
+        outcome: "confirmed",
+        executedAt: "2026-12-13T16:02:00.000Z",
+        receipt: { action: "reply_post", postId: "1900999999999999999" },
+      })
+      expect(ledger.get("x-confirmed-after-full-uncertain")).toMatchObject({
+        outcome: "confirmed",
+        receipt: { postId: "1900999999999999999" },
+      })
+      expect(ledger.findByIdempotencyKey(confirmedKey)).toMatchObject({
+        proposalId: "x-confirmed-after-full-uncertain",
+        outcome: "confirmed",
+      })
+    }
   })
 })

@@ -293,7 +293,7 @@ export class MemoryXWriteProposalLedger implements XWriteProposalLedger {
     if (this.entries.size > LEDGER_MAX_ENTRIES) {
       for (const [key, existing] of this.entries) {
         if (this.entries.size <= LEDGER_MAX_ENTRIES) break
-        if (existing.outcome !== "uncertain") {
+        if (key !== entry.proposalId && existing.outcome !== "uncertain") {
           this.entries.delete(key)
         }
       }
@@ -432,7 +432,7 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
     if (this.cache.size > LEDGER_MAX_ENTRIES) {
       for (const [key, existing] of this.cache) {
         if (this.cache.size <= LEDGER_MAX_ENTRIES) break
-        if (existing.outcome !== "uncertain") {
+        if (key !== sanitized.proposalId && existing.outcome !== "uncertain") {
           this.cache.delete(key)
         }
       }
