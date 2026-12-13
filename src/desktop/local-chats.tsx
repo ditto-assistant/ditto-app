@@ -4106,7 +4106,7 @@ function LocalChatSurfaceInner(props: {
                   <Show
                     when={
                       service() === "googlemessages" &&
-                      (error() || showAlternatives()) &&
+                      showAlternatives() &&
                       !busy() &&
                       !state()?.status?.grantRequired &&
                       state()?.status?.configured !== false
@@ -4125,9 +4125,11 @@ function LocalChatSurfaceInner(props: {
                               : service() === "discord"
                                 ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
                                 : service() === "googlemessages"
-                                  ? qr()
-                                    ? "Scan the code below to pair this computer."
-                                    : "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
+                                  ? error()
+                                    ? null
+                                    : qr()
+                                      ? "Scan the code below to pair this computer."
+                                      : "On your Android phone, open Google Messages → account menu → Device pairing. Use the same Google Account here and tap the matching emoji on your phone. Your paired session stays on this computer."
                                   : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                       </p>
                     }
@@ -4149,7 +4151,6 @@ function LocalChatSurfaceInner(props: {
                     </p>
                     <button
                       type="button"
-                      class="ditto-local-primary-action"
                       onClick={() => void openGoogleMessagesWeb()}
                     >
                       Open Google Messages for web
@@ -4625,9 +4626,7 @@ function LocalChatSurfaceInner(props: {
                           ? "Sign in with Google"
                           : "Connect on this Mac"}
                 </button>
-                <Show
-                  when={service() === "googlemessages" && !error() && !busy()}
-                >
+                <Show when={service() === "googlemessages" && !busy()}>
                   <button
                     type="button"
                     aria-expanded={showAlternatives() ? "true" : "false"}
