@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   directoryPending: (() => false) as () => boolean,
   directoryError: (() => false) as () => boolean,
   refetchDirectory: vi.fn(),
+  nextDirectory: vi.fn(),
+  moreDirectory: false,
+  busy: (() => false) as () => boolean,
   activeThreadId: null as string | null,
   sessions: [] as Session[],
   scopedRows: {} as Record<string, Session[]>,
@@ -38,6 +41,9 @@ vi.mock("@/components/shell/agentPane", () => ({
       isPending: () => mocks.directoryPending(),
       isError: () => mocks.directoryError(),
       refetch: () => mocks.refetchDirectory(),
+      hasNextPage: () => mocks.moreDirectory,
+      isFetching: () => mocks.busy(),
+      fetchNextPage: () => mocks.nextDirectory(),
     },
   }),
 }))
@@ -137,6 +143,9 @@ beforeEach(() => {
   mocks.directoryPending = () => false
   mocks.directoryError = () => false
   mocks.refetchDirectory.mockReset()
+  mocks.moreDirectory = false
+  mocks.busy = () => false
+  mocks.nextDirectory.mockReset()
   mocks.activeThreadId = null
   mocks.sessions = []
   mocks.scopedRows = {}
@@ -291,6 +300,34 @@ describe("CodeRoutersSection", () => {
     expect(sectionToggle).toHaveAttribute("aria-expanded", "false")
     expect(listBody).toHaveAttribute("hidden")
     expect(listBody).toHaveStyle({ display: "none" })
+    expect(threadsRegion).toBeInTheDocument()
+    await fireEvent.click(sectionToggle)
+    flush()
+    expect(threadsRegion).toBeVisible()
+  })
+
+  it("rearms a failed directory read after recovery without looping on success", () => {
+    const [busy, setBusy] = createSignal(false)
+    const [failed, setFailed] = createSignal(false)
+    mocks.moreDirectory = true
+    mocks.busy = busy
+    mocks.directoryError = failed
+    render(() => <CodeRoutersSection />)
+    expect(mocks.nextDirectory).toHaveBeenCalledOnce()
+    setBusy(true)
+    flush()
+    setFailed(true)
+    setBusy(false)
+    flush()
+    expect(mocks.nextDirectory).toHaveBeenCalledOnce()
+    setFailed(false)
+    flush()
+    expect(mocks.nextDirectory).toHaveBeenCalledTimes(2)
+    setBusy(true)
+    flush()
+    setBusy(false)
+    flush()
+    expect(mocks.nextDirectory).toHaveBeenCalledTimes(2)
   })
 
   it("archives only selected shortcuts, keeps search and restores after reload", async () => {

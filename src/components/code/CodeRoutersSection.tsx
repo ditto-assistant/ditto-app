@@ -227,9 +227,14 @@ export function CodeRoutersSection(props: {
   let requested = ""
   createEffect(
     () =>
-      more() && !directory.isFetching() && !directory.isError() ? scope() : "",
+      directory?.isError?.()
+        ? null
+        : more() && !directory.isFetching()
+          ? scope()
+          : "",
     (key) => {
-      if (key && requested !== key) {
+      if (key === null) requested = ""
+      else if (key && requested !== key) {
         requested = key
         void directory.fetchNextPage()
       }
@@ -421,7 +426,7 @@ export function CodeRoutersSection(props: {
                         aria-hidden="true"
                       />
                     </button>
-                    <Show when={expanded() && !sectionCollapsed()}>
+                    <Show when={expanded()}>
                       <div
                         id={threadsListId()}
                         class="code-router-threads"
