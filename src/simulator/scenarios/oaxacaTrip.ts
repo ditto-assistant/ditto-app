@@ -115,7 +115,16 @@ function savePage() {
   const bytes = new TextEncoder().encode(OAXACA_PAGE.html).length
   updateSimulatorArtifacts((artifacts) => [
     {
-      ...artifacts[0]!,
+      ...(artifacts[0] ?? {
+        downloadURL: "",
+        fileURL: "",
+        previewURL: "",
+        storageKey: "",
+        fileID: "",
+        sourcePairID: "simulator-pair-1",
+        messageRole: "assistant",
+        contentIndex: 0,
+      }),
       id: OAXACA_PAGE.id,
       userId: SIMULATOR_USER_ID,
       agentId: OAXACA_PAGE.agentId,

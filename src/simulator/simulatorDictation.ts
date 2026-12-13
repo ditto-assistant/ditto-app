@@ -297,8 +297,14 @@ export function installSimulatorDictation() {
   const nativeGetUserMedia = media.getUserMedia.bind(media)
   media.getUserMedia = async (constraints?: MediaStreamConstraints) => {
     if (script && constraints?.audio && !constraints.video) {
+      if (script.audioURL) {
+        // Word timings are relative to playback, which starts only after
+        // the recording has been fetched and decoded.
+        const stream = await scriptedMicrophone(script.audioURL)
+        micOpenedAt = performance.now()
+        return stream
+      }
       micOpenedAt = performance.now()
-      if (script.audioURL) return scriptedMicrophone(script.audioURL)
       const stream = await nativeGetUserMedia(constraints)
       micOpenedAt = performance.now()
       return stream

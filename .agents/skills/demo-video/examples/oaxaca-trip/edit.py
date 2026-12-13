@@ -45,7 +45,7 @@ class Frames:
 TAKE, MEM = Frames(REC / "take"), Frames(REC / "memory")
 # The X cut uses a second take of the same run in a narrow Desktop window
 # (560x960), so its UI reads at phone size without over-cropping.
-TAKE_X, MEM_X = Frames(REC / "take_x"), Frames(REC / "memory_x")
+TAKE_X, MEM_X = Frames(REC / "take-narrow"), Frames(REC / "memory-narrow")
 INBOX = REC / "inbox/inbox.png"
 INBOX_X = REC / "inbox/inbox_x.png"
 NEWTIME = [json.loads((REC / "inbox/newtime.json").read_text())]  # css rects (x, y, w, h)
@@ -56,8 +56,8 @@ def events(name):
     return {e["type"]: e["t"] for e in json.loads((REC / name / "events.json").read_text())}
 
 
-EV, EV_X = events("take"), events("take_x")
-EV_X["pill"], EV["pill"] = events("memory_x")["pill"], events("memory")["pill"]
+EV, EV_X = events("take"), events("take-narrow")
+EV_X["pill"], EV["pill"] = events("memory-narrow")["pill"], events("memory")["pill"]
 # Each beat's anchor event: the narrow take's segment keeps the wide one's
 # offset from it and its duration, so both cuts share one timeline and mix.
 ANCHOR = {"voice": "mic", "memory": "pill", "found": "page-card", "page": "page-full", "glide": "glide",
@@ -573,7 +573,9 @@ def render(kind):
         img = compose(fi / FPS, landscape=(kind != "x"))
         p.stdin.write(img.convert("RGB").tobytes())
     p.stdin.close()
-    p.wait()
+    returncode = p.wait()
+    if returncode != 0:
+        raise subprocess.CalledProcessError(returncode, cmd)
     print("wrote", out)
 
 
