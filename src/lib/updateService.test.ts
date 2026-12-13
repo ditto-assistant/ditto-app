@@ -194,6 +194,7 @@ describe("updateService", () => {
         "Unable to preload CSS for /assets/a.css",
       ]) {
         expect(handleLazyLoadError(new TypeError(message))).toBe(true)
+        expect(handleLazyLoadError(message)).toBe(true)
       }
     })
 
