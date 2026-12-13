@@ -458,6 +458,7 @@ class LocalBrowserDriver {
     onBrowsingIssue = null,
     onApproveUpload = null,
     siteSkills = null,
+    browserSettings = null,
     logError = () => {},
   } = {}) {
     if (!runtime) {
@@ -470,6 +471,7 @@ class LocalBrowserDriver {
     this.onBrowsingIssue = typeof onBrowsingIssue === "function" ? onBrowsingIssue : null;
     this.onApproveUpload = typeof onApproveUpload === "function" ? onApproveUpload : null;
     this.siteSkills = siteSkills || new SiteSkillRegistry();
+    this.browserSettings = browserSettings || null;
     this.logError = typeof logError === "function" ? logError : () => {};
 
     this.activeTargetId = "";
@@ -1482,6 +1484,50 @@ class LocalBrowserDriver {
       }
     }
 
+    // Enforce Settings > Browser per-site Website permissions matrix (browsing, uploads).
+    if (this.browserSettings && typeof this.browserSettings.checkPermission === "function") {
+      const permissionTarget = destUrl || realOrigin || realUrl;
+      if (permissionTarget && !isTabMeta && action !== "human_input" && action !== "takeover") {
+        const browsePerm = this.browserSettings.checkPermission(permissionTarget, "browsing");
+        if (browsePerm !== "allow") {
+          const code =
+            browsePerm === "ask" ? "site_permission_approval_required" : "site_permission_denied";
+          const reason =
+            browsePerm === "ask"
+              ? `Refused locally: Website permissions require explicit approval before browsing ${redactTabUrl(permissionTarget)}.`
+              : `Refused locally: Website permissions block browsing on ${redactTabUrl(permissionTarget)}.`;
+          this.localPolicy?.appendLog({
+            toolName,
+            decision: "refused_locally",
+            outcome: "blocked",
+            code,
+            reason,
+            targetOrigin: realOrigin || destUrl || realUrl,
+            isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+            args,
+          });
+          return makeLocalRefusal(code, reason);
+        }
+        if (action === "upload_files") {
+          const uploadPerm = this.browserSettings.checkPermission(permissionTarget, "uploads");
+          if (uploadPerm === "deny") {
+            const reason = `Refused locally: Website permissions block file uploads on ${redactTabUrl(permissionTarget)}.`;
+            this.localPolicy?.appendLog({
+              toolName,
+              decision: "refused_locally",
+              outcome: "blocked",
+              code: "site_upload_denied",
+              reason,
+              targetOrigin: realOrigin || destUrl || realUrl,
+              isSecureField: Boolean(currentTarget.isSecureField || logSecure),
+              args,
+            });
+            return makeLocalRefusal("site_upload_denied", reason);
+          }
+        }
+      }
+    }
+
     const tracksDriving = action !== "human_input" && action !== "takeover";
     let reportedDriving = false;
 
@@ -1998,6 +2044,10 @@ class LocalBrowserDriver {
         return {
           url: String(location.href || ""),
           title: String(document.title || ""),
+          viewport: {
+            width: Math.max(1, Math.round(window.innerWidth || 0)),
+            height: Math.max(1, Math.round(window.innerHeight || 0)),
+          },
           text,
           text_total_chars: total,
           text_truncated: truncated,
@@ -2040,6 +2090,9 @@ class LocalBrowserDriver {
       url,
       origin,
       title: domData?.title || target.title || "",
+      ...(domData?.viewport && domData.viewport.width > 0 && domData.viewport.height > 0
+        ? { viewport: domData.viewport }
+        : {}),
       text: domData?.text || "",
       text_total_chars: domData?.text_total_chars || 0,
       text_truncated: Boolean(domData?.text_truncated),
@@ -2581,6 +2634,18 @@ class LocalBrowserDriver {
       );
       if (!decision.allowed) {
         return makeLocalRefusal(decision.code, decision.reason);
+      }
+    }
+    if (destUrl && this.browserSettings && typeof this.browserSettings.checkPermission === "function") {
+      const browsePerm = this.browserSettings.checkPermission(destUrl, "browsing");
+      if (browsePerm !== "allow") {
+        const code =
+          browsePerm === "ask" ? "site_permission_approval_required" : "site_permission_denied";
+        const reason =
+          browsePerm === "ask"
+            ? `Refused locally: Website permissions require explicit approval before navigating to ${redactTabUrl(destUrl)}.`
+            : `Refused locally: Website permissions block browsing on ${redactTabUrl(destUrl)}.`;
+        return makeLocalRefusal(code, reason);
       }
     }
     this._throwIfHumanControlActive();

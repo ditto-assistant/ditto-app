@@ -1352,6 +1352,55 @@ export interface DesktopLocalBrowserLauncherStatus {
   targetDir: string | null
 }
 
+export type DesktopBrowserPermissionMode = "allow" | "ask" | "deny"
+
+export interface DesktopBrowserPermissionSet {
+  browsing: DesktopBrowserPermissionMode
+  downloads: DesktopBrowserPermissionMode
+  uploads: DesktopBrowserPermissionMode
+  posting: DesktopBrowserPermissionMode
+}
+
+export interface DesktopBrowserSitePermissionRule extends DesktopBrowserPermissionSet {
+  pattern: string
+}
+
+export interface DesktopBrowserDownloadItem {
+  id: string
+  filename: string
+  path: string
+  url: string
+  origin: string
+  bytes: number
+  createdAt: string
+}
+
+export interface DesktopBrowserHistoryItem {
+  id: string
+  url: string
+  origin: string
+  title: string
+  visitedAt: string
+}
+
+export interface DesktopLocalBrowserSettings {
+  version: number
+  engine: "system-chrome" | "ditto-electron"
+  webLinkOpenDestination: "ditto" | "system"
+  localUrlOpenDestination: "ditto" | "system"
+  showFullUrl: boolean
+  annotationScreenshots: "always" | "on_demand" | "never"
+  downloadLocation: string
+  askWhereToSaveDownloads: boolean
+  historyAccess: "always_ask" | "allow" | "deny"
+  useSiteToolsByDefault: boolean
+  developerFullCdp: boolean
+  defaultPermissions: DesktopBrowserPermissionSet
+  sitePermissions: DesktopBrowserSitePermissionRule[]
+  downloadHistory: DesktopBrowserDownloadItem[]
+  browsingHistory: DesktopBrowserHistoryItem[]
+}
+
 export interface DittoDesktopLocalBrowserAPI {
   setAvailable?(available: boolean): Promise<DesktopLocalBrowserResult<boolean>>
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
@@ -1487,6 +1536,32 @@ export interface DittoDesktopLocalBrowserAPI {
   ): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserCompanionControlResult>
   >
+  getSettings?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  updateSettings?(
+    patch: Partial<DesktopLocalBrowserSettings>
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserSettings>>
+  upsertSitePermission?(
+    rule: DesktopBrowserSitePermissionRule
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserSettings>>
+  removeSitePermission?(
+    pattern: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserSettings>>
+  clearBrowsingHistory?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  clearDownloadHistory?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  clearBrowsingData?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  pickDownloadDirectory?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  listSiteSkills?(): Promise<DesktopLocalBrowserResult<unknown[]>>
+  listBrowsingIssues?(): Promise<DesktopLocalBrowserResult<unknown[]>>
   onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void
   onImportProgress?(
     callback: (progress: DesktopBrowserImportProgress) => void
@@ -1496,6 +1571,9 @@ export interface DittoDesktopLocalBrowserAPI {
   ): () => void
   onDockStatus?(
     callback: (status: DesktopLocalBrowserDockStatus) => void
+  ): () => void
+  onSettings?(
+    callback: (settings: DesktopLocalBrowserSettings) => void
   ): () => void
 }
 
