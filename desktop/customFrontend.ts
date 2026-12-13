@@ -248,7 +248,27 @@ function isAllowedApiPath(rawPath: string): boolean {
   if (normalized.origin !== "https://heyditto.invalid") {
     return false
   }
-  const pathname = normalized.pathname
+  let decodedPathname = normalized.pathname
+  try {
+    while (decodedPathname.includes("%")) {
+      const next = decodeURIComponent(decodedPathname)
+      if (next === decodedPathname) {
+        break
+      }
+      decodedPathname = next
+    }
+    if (/[?#\\]/.test(decodedPathname)) {
+      return false
+    }
+    const canonical = new URL(decodedPathname, normalized.origin)
+    if (canonical.origin !== normalized.origin) {
+      return false
+    }
+    decodedPathname = canonical.pathname
+  } catch {
+    return false
+  }
+  const pathname = decodedPathname
   if (
     DENIED_API_PATH_PREFIXES.some(
       (prefix) => pathname === prefix || pathname.startsWith(prefix)
@@ -284,10 +304,7 @@ function sanitizeResponseHeaders(headers: Headers): Record<string, string> {
   const clean: Record<string, string> = {}
   headers.forEach((value, key) => {
     const lower = key.toLowerCase()
-    if (
-      BLOCKED_RESPONSE_HEADERS.has(lower) ||
-      lower.startsWith("x-ditto-internal-")
-    ) {
+    if (BLOCKED_RESPONSE_HEADERS.has(lower) || lower.startsWith("x-ditto-")) {
       return
     }
     clean[lower] = value
@@ -370,6 +387,9 @@ export class CustomFrontendManager {
       partition: webPreferences.partition,
       webPreferences,
     }
+    if (this.activeFork) {
+      await this.options.sessionAdapter.destroyView(this.activeFork.manifest.id)
+    }
     this.activeFork = loaded
     return loaded
   }
@@ -424,6 +444,9 @@ export class CustomFrontendManager {
     }
 
     const body = await response.text()
+    if (this.revokedForkIds.has(forkId)) {
+      throw new Error(`Custom frontend "${forkId}" has been revoked`)
+    }
     return {
       status: response.status,
       headers: sanitizeResponseHeaders(response.headers),

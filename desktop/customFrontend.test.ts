@@ -154,6 +154,39 @@ describe("CustomFrontendManager", () => {
         })
       ).rejects.toThrow("Vite dev URL must be a loopback http:// URL")
     })
+
+    it("destroys the previous view without clearing its storage when switching forks", async () => {
+      const bundleDir = makeTempBundleDir()
+      const adapter = makeAdapter()
+      const manager = new CustomFrontendManager({
+        apiBaseUrl: "https://api.heyditto.ai",
+        forkPreloadPath: "/app/dist-electron/preload/forkPreload.cjs",
+        getAuthToken: () => "secret-token",
+        isFeatureEnabled: () => true,
+        sessionAdapter: adapter,
+      })
+
+      await manager.loadFork({
+        bundleDir,
+        commitSha: "abcdef1",
+        id: "fork-one",
+        mode: "bundle",
+        name: "Fork One",
+        repo: "example/fork-one",
+      })
+      await manager.loadFork({
+        bundleDir,
+        commitSha: "abcdef2",
+        id: "fork-two",
+        mode: "bundle",
+        name: "Fork Two",
+        repo: "example/fork-two",
+      })
+
+      expect(adapter.destroyView).toHaveBeenCalledWith("fork-one")
+      expect(adapter.clearStorageData).not.toHaveBeenCalled()
+      expect(manager.getActiveFork()?.manifest.id).toBe("fork-two")
+    })
   })
 
   describe("token isolation", () => {
@@ -176,6 +209,7 @@ describe("CustomFrontendManager", () => {
               "set-cookie": "session=secret-cookie; HttpOnly",
               "x-api-key": "leaked-key",
               "x-ditto-internal-trace": "internal",
+              "x-ditto-user-id": "user-123",
             },
             status: 200,
           })
@@ -227,6 +261,7 @@ describe("CustomFrontendManager", () => {
       expect(res.headers["set-cookie"]).toBeUndefined()
       expect(res.headers["x-api-key"]).toBeUndefined()
       expect(res.headers["x-ditto-internal-trace"]).toBeUndefined()
+      expect(res.headers["x-ditto-user-id"]).toBeUndefined()
       expect(res.body).not.toContain("firebase-id-token-do-not-expose")
     })
 
@@ -258,6 +293,14 @@ describe("CustomFrontendManager", () => {
       await expect(
         manager.proxyApiRequest("community-minimal", {
           path: "/api/v5/auth/session",
+        })
+      ).rejects.toThrow(
+        "Requested API path is not allowed for custom frontends"
+      )
+
+      await expect(
+        manager.proxyApiRequest("community-minimal", {
+          path: "/api/v5/%61uth/session",
         })
       ).rejects.toThrow(
         "Requested API path is not allowed for custom frontends"
@@ -335,6 +378,48 @@ describe("CustomFrontendManager", () => {
       ).rejects.toThrow('Custom frontend "community-minimal" has been revoked')
 
       await expect(manager.loadFork(manifest)).rejects.toThrow(
+        'Custom frontend "community-minimal" has been revoked'
+      )
+    })
+
+    it("rejects an in-flight API proxy request if the fork is revoked before the response returns", async () => {
+      const bundleDir = makeTempBundleDir()
+      let resolveFetch: ((response: Response) => void) | undefined
+      const fetchMock = vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve
+          })
+      ) as unknown as typeof fetch
+
+      const manager = new CustomFrontendManager({
+        apiBaseUrl: "https://api.heyditto.ai",
+        fetchImpl: fetchMock,
+        forkPreloadPath: "/app/dist-electron/preload/forkPreload.cjs",
+        getAuthToken: () => "secret-token",
+        isFeatureEnabled: () => true,
+        sessionAdapter: makeAdapter(),
+      })
+
+      await manager.loadFork({
+        bundleDir,
+        commitSha: "abcdef1",
+        id: "community-minimal",
+        mode: "bundle",
+        name: "Minimal",
+        repo: "example/ditto-minimal",
+      })
+
+      const pendingRequest = manager.proxyApiRequest("community-minimal", {
+        path: "/api/v5/conversations",
+      })
+
+      await manager.revokeFork("community-minimal")
+      resolveFetch?.(
+        new Response(JSON.stringify({ ok: true }), { status: 200 })
+      )
+
+      await expect(pendingRequest).rejects.toThrow(
         'Custom frontend "community-minimal" has been revoked'
       )
     })
