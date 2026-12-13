@@ -51,6 +51,7 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 }))
 // Keep HomeScreen and the real notification dialog; isolate the unrelated shell.
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ pathname: "/" }) }))
+vi.mock("@/components/CodeThreadStatusBar", () => ({ default: () => null }))
 vi.mock("@tanstack/solid-query", () => ({ useQueryClient: () => ({}) }))
 vi.mock("@/hooks/useModal", () => ({ ModalId: {}, useModal: () => ({}) }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({

@@ -40,6 +40,7 @@ vi.mock("@solidjs/router", () => ({
     },
   }),
 }))
+vi.mock("@/components/CodeThreadStatusBar", () => ({ default: () => null }))
 vi.mock("@tanstack/solid-query", () => ({ useQueryClient: () => ({}) }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "qa" }) }),

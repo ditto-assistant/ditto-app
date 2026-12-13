@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import type { AgentJob } from "@/api/agentJobs"
 
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "actor" }) }),
 }))
