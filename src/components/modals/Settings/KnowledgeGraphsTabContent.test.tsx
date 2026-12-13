@@ -142,9 +142,25 @@ vi.mock("@/hooks/useCompanies", () => ({
   useSpaceMetrics: () => successQuery({ currentSubscribers: 0, series: [] }),
 }))
 
-vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => pendingQuery(),
-  findKnowledgeGraphByAlias: () => ({ isMain: true, mode: "personal" }),
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/hooks/useAccessibleKnowledgeGraphs")
+  >()),
+  useAccessibleKnowledgeGraphs: () =>
+    successQuery({
+      knowledgeGraphs: [
+        {
+          alias: "main",
+          kgID: "user_memories_test-uid",
+          mode: "personal",
+          role: "owner",
+          isMain: true,
+          appID: "",
+          canRead: true,
+          canWrite: true,
+        },
+      ],
+    }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
 }))
 
@@ -158,7 +174,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
-  activeGraphAlias: () => "",
+  activeGraphAlias: () => "main",
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -217,13 +233,13 @@ const subscription = (
   ...over,
 })
 
-it("mounts Space adoption on the personal Space when opening sharing settings", () => {
+it("mounts Space adoption on the personal Space when opening sharing settings", async () => {
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
       <KnowledgeGraphsTabContent />
     </QueryClientProvider>
   ))
-  expect(screen.getByText("Space adoption")).toBeInTheDocument()
+  expect(await screen.findByText("Space adoption")).toBeInTheDocument()
 })
 
 describe("GraphIdentity", () => {
