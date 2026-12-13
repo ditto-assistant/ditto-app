@@ -224,14 +224,31 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   const evalRes = await runtime.sendCdp("Runtime.evaluate", { expression: "1+1" }, { sessionId });
   assert.equal(evalRes.result.value, "ok");
 
-  // Sensitive cookie/response-body CDP methods are blocked unless Developer Mode is enabled.
+  // Sensitive cookie/response-body CDP methods are blocked unless Developer Mode is enabled,
+  // while the trusted importer path allows ONLY cookie import/cleanup methods.
   await assert.rejects(
     () => runtime.sendCdp("Storage.getCookies", {}, { sessionId }),
     (err) => err?.code === "cdp_method_blocked",
   );
   await assert.rejects(
+    () => runtime.sendCdp("Storage.setCookies", { cookies: [] }, { sessionId }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+  await assert.rejects(
     () => runtime.sendCdp("Network.getCookies", {}, { sessionId }),
     (err) => err?.code === "cdp_method_blocked",
+  );
+  await runtime.sendTrustedImporterCdp("Storage.setCookies", { cookies: [] });
+  await runtime.sendTrustedImporterCdp("Storage.getCookies", {});
+  await assert.rejects(
+    () => runtime.sendTrustedImporterCdp("Runtime.evaluate", { expression: "1" }),
+    (err) => err?.code === "cdp_method_blocked",
+  );
+
+  // Unknown windowId is rejected rather than falling back to the active window.
+  await assert.rejects(() => runtime.sendCdp("Browser.getWindowBounds", { windowId: 99999 }));
+  await assert.rejects(() =>
+    runtime.sendCdp("Browser.setWindowBounds", { windowId: 99999, bounds: { width: 800 } }),
   );
 
   // Non-web schemes are refused on Page.navigate.

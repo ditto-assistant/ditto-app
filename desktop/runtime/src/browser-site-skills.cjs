@@ -83,6 +83,26 @@ const BUILTIN_SITE_SKILLS = Object.freeze([
   }),
 ]);
 
+function normalizePathnameForMatch(rawPathname) {
+  let decoded = String(rawPathname || "/");
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // Keep raw pathname if percent-encoding is malformed.
+  }
+  const collapsed = decoded.replace(/\\+/g, "/").replace(/\/{2,}/g, "/");
+  const segments = [];
+  for (const part of collapsed.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      segments.pop();
+    } else {
+      segments.push(part);
+    }
+  }
+  return `/${segments.join("/")}`.toLowerCase();
+}
+
 function normalizeHost(rawHost) {
   return typeof rawHost === "string" ? rawHost.trim().toLowerCase().replace(/\.$/, "") : "";
 }
@@ -204,7 +224,7 @@ class SiteSkillRegistry {
     if (!skillId) return null;
     const skill = this.skillsById.get(skillId);
     if (!skill) return null;
-    const pathname = parsed.pathname.toLowerCase();
+    const pathname = normalizePathnameForMatch(parsed.pathname);
     const isForbiddenPath = skill.forbiddenPathPrefixes.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
     );
@@ -218,9 +238,10 @@ class SiteSkillRegistry {
       pathname,
       isForbiddenPath,
       isLoginPath,
-      recommendedTier: isLoginPath
-        ? SITE_SKILL_TIERS.TIER2_FRONTIER_LLM
-        : SITE_SKILL_TIERS.TIER0_DETERMINISTIC,
+      recommendedTier:
+        isLoginPath || isForbiddenPath
+          ? SITE_SKILL_TIERS.TIER2_FRONTIER_LLM
+          : SITE_SKILL_TIERS.TIER0_DETERMINISTIC,
     };
   }
 

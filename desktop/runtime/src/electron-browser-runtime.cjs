@@ -24,9 +24,12 @@ const MAX_RECENT_DOWNLOADS = 50;
 
 /**
  * Origin-scoped CDP method allowlist active by default (Developer Mode off).
- * Blocks credential/cookie/response-body exfiltration methods (`Storage.getCookies`,
+ * Blocks dedicated cookie and network response-body CDP methods (`Storage.getCookies`,
  * `Network.getCookies`, `Network.getAllCookies`, `Network.getResponseBody`, etc.)
- * unless the user explicitly enables `developerFullCdp`.
+ * on the agent-facing `sendCdp()` path unless the user explicitly enables
+ * `developerFullCdp`. Note: `Runtime.evaluate` / `Runtime.callFunctionOn` remain
+ * allowlisted for DOM automation and are governed by origin policy and isolated
+ * worlds rather than this method filter alone.
  */
 const DEFAULT_ALLOWED_CDP_METHODS = Object.freeze(
   new Set([
@@ -88,11 +91,21 @@ const DEFAULT_ALLOWED_CDP_METHODS = Object.freeze(
 
 const SENSITIVE_CDP_DENYLIST = Object.freeze(
   new Set([
+    "Network.deleteCookies",
     "Network.getAllCookies",
     "Network.getCookies",
     "Network.getResponseBody",
     "Network.getResponseBodyForInterception",
     "Storage.getCookies",
+    "Storage.setCookies",
+  ]),
+);
+
+const TRUSTED_IMPORTER_CDP_METHODS = Object.freeze(
+  new Set([
+    "Network.deleteCookies",
+    "Storage.getCookies",
+    "Storage.setCookies",
   ]),
 );
 
@@ -463,6 +476,7 @@ class ElectronBrowserRuntime {
     initialUrl = "about:blank",
     { windowBounds = null, show = this.showWindow, expectedGen = null } = {},
   ) {
+    const createGen = expectedGen ?? this.generation;
     const safeUrl = validateAppModeUrl(initialUrl || "about:blank");
     const electron = resolveElectronModules(this._electronModules);
     if (!this.sessionRef) {
@@ -529,13 +543,14 @@ class ElectronBrowserRuntime {
 
     this.targets.set(targetId, entry);
     this.activeTargetId = targetId;
+    this._emitCdpEvent("Target.targetCreated", { targetInfo: this._targetInfo(entry) }, "");
 
     if (typeof win.loadURL === "function") {
       await win.loadURL(safeUrl);
     }
     // Cancellation guard: if stopAutomation() or close() bumped generation while
     // loadURL() was awaiting, never attach the debugger afterwards.
-    if (expectedGen !== null && expectedGen !== this.generation) {
+    if (createGen !== this.generation) {
       if (!this.automationPaused) {
         this._removeTargetEntry(targetId);
         if (typeof win.isDestroyed === "function" ? !win.isDestroyed() : true) {
@@ -545,6 +560,7 @@ class ElectronBrowserRuntime {
       throw new Error("Browser launch cancelled.");
     }
     await this._ensureDebuggerAttached(entry);
+    this._emitCdpEvent("Target.targetInfoChanged", { targetInfo: this._targetInfo(entry) }, "");
     return entry;
   }
 
@@ -615,6 +631,7 @@ class ElectronBrowserRuntime {
       }
     }
     this.targets.delete(targetId);
+    this._emitCdpEvent("Target.targetDestroyed", { targetId }, "");
     for (const [sid, tid] of Array.from(this.sessions.entries())) {
       if (tid === targetId) this.sessions.delete(sid);
     }
@@ -692,6 +709,13 @@ class ElectronBrowserRuntime {
           }
           await this._ensureDebuggerAttached(entry);
         }
+        const activeEntry = this._resolveEntry({});
+        if (activeEntry && initialUrl && initialUrl !== "about:blank") {
+          const safeResumeUrl = validateAppModeUrl(initialUrl);
+          if (typeof activeEntry.win.loadURL === "function") {
+            await activeEntry.win.loadURL(safeResumeUrl);
+          }
+        }
       }
 
       if (gen !== this.generation) {
@@ -700,6 +724,9 @@ class ElectronBrowserRuntime {
 
       this.state = "running";
       this._emitChange();
+      if (options.windowBounds) {
+        await this.setWindowBounds(options.windowBounds).catch(() => {});
+      }
       return this.status();
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
@@ -814,7 +841,10 @@ class ElectronBrowserRuntime {
 
       case "Target.createTarget": {
         const url = validateAppModeUrl(params.url || "about:blank");
-        const created = await this._createTargetWindow(url, { show: this.showWindow });
+        const created = await this._createTargetWindow(url, {
+          show: this.showWindow,
+          expectedGen: this.generation,
+        });
         return { targetId: created.targetId };
       }
 
@@ -864,18 +894,28 @@ class ElectronBrowserRuntime {
       }
 
       case "Browser.getWindowBounds": {
-        const entry =
-          Array.from(this.targets.values()).find((e) => e.windowId === params.windowId) ||
-          this._resolveEntry({});
-        if (!entry) throw new Error("No active browser window found.");
+        const hasWindowId = params.windowId !== undefined && params.windowId !== null;
+        const entry = hasWindowId
+          ? Array.from(this.targets.values()).find((e) => e.windowId === params.windowId) || null
+          : this._resolveEntry({});
+        if (!entry) {
+          throw new Error(
+            hasWindowId ? `Unknown browser windowId: ${params.windowId}` : "No active browser window found.",
+          );
+        }
         return { bounds: this._readBoundsFromWindow(entry) };
       }
 
       case "Browser.setWindowBounds": {
-        const entry =
-          Array.from(this.targets.values()).find((e) => e.windowId === params.windowId) ||
-          this._resolveEntry({});
-        if (!entry) throw new Error("No active browser window found.");
+        const hasWindowId = params.windowId !== undefined && params.windowId !== null;
+        const entry = hasWindowId
+          ? Array.from(this.targets.values()).find((e) => e.windowId === params.windowId) || null
+          : this._resolveEntry({});
+        if (!entry) {
+          throw new Error(
+            hasWindowId ? `Unknown browser windowId: ${params.windowId}` : "No active browser window found.",
+          );
+        }
         const b = params.bounds || {};
         if (b.windowState === "minimized") {
           entry.win.minimize?.();
@@ -926,6 +966,29 @@ class ElectronBrowserRuntime {
       ]);
     }
     return sendPromise;
+  }
+
+  /**
+   * Trusted internal seam for `BrowserProfileImporter` cookie import/readback/cleanup.
+   * Keeps `Storage.setCookies`, `Storage.getCookies`, and `Network.deleteCookies`
+   * blocked on the agent-facing `sendCdp()` path when Developer Mode is off.
+   */
+  async sendTrustedImporterCdp(method, params = {}, opts = {}) {
+    if (!this.isRunning()) {
+      throw new Error("Local browser runtime is not running.");
+    }
+    const cleanMethod = typeof method === "string" ? method.trim() : "";
+    if (!TRUSTED_IMPORTER_CDP_METHODS.has(cleanMethod)) {
+      const err = new Error(`CDP method "${cleanMethod}" is not permitted on the trusted importer path.`);
+      err.code = "cdp_method_blocked";
+      throw err;
+    }
+    const entry = this._resolveEntry({ sessionId: opts.sessionId, targetId: params.targetId });
+    if (!entry) {
+      throw new Error(`No browser target available for importer CDP command ${cleanMethod}.`);
+    }
+    await this._ensureDebuggerAttached(entry);
+    return entry.webContents.debugger.sendCommand(cleanMethod, params || {});
   }
 
   async getWindowBounds(targetId) {

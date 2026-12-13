@@ -1075,6 +1075,14 @@ class LocalBrowserDriver {
         const refArg = typeof args.ref === "string" ? args.ref.trim() : "";
         const selectorArg = typeof args.selector === "string" ? args.selector.trim() : "";
         const targetTextArg = typeof args.target === "string" ? args.target.trim() : "";
+        const roleArg = typeof args.role === "string" ? args.role.trim().toLowerCase() : "";
+        const nameArg =
+          typeof args.name === "string"
+            ? args.name.trim()
+            : typeof args.label === "string"
+              ? args.label.trim()
+              : "";
+        const exactMatch = args.exact === true;
         const rawX = Number(args.x);
         const rawY = Number(args.y);
         const hasPointArg =
@@ -1111,6 +1119,62 @@ class LocalBrowserDriver {
               const sel = ${JSON.stringify(selectorArg)};
               if (sel) {
                 try { const n = document.querySelector(sel); if (n) return n; } catch {}
+              }
+              const wantedRole = ${JSON.stringify(roleArg)};
+              const wantedName = ${JSON.stringify(nameArg)};
+              const exact = ${exactMatch ? "true" : "false"};
+              if (wantedRole || wantedName) {
+                const getAccRole = (el) => {
+                  const explicit = (el.getAttribute("role") || "").trim().toLowerCase();
+                  if (explicit) return explicit;
+                  const tag = el.tagName.toLowerCase();
+                  if (tag === "a" && el.hasAttribute("href")) return "link";
+                  if (tag === "button") return "button";
+                  if (tag === "textarea") return "textbox";
+                  if (tag === "select") return "combobox";
+                  if (tag === "input") {
+                    const t = (el.getAttribute("type") || "text").toLowerCase();
+                    if (t === "button" || t === "submit" || t === "reset") return "button";
+                    if (t === "checkbox") return "checkbox";
+                    if (t === "radio") return "radio";
+                    return "textbox";
+                  }
+                  if (el.isContentEditable) return "textbox";
+                  return tag;
+                };
+                const getAccName = (el) => {
+                  const aria = (el.getAttribute("aria-label") || "").trim();
+                  if (aria) return aria;
+                  if (el.id) {
+                    const lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+                    if (lbl && lbl.innerText) return lbl.innerText.trim();
+                  }
+                  const parentLbl = el.closest("label");
+                  if (parentLbl && parentLbl.innerText) return parentLbl.innerText.trim();
+                  return (
+                    el.innerText ||
+                    el.getAttribute("placeholder") ||
+                    el.getAttribute("title") ||
+                    el.getAttribute("name") ||
+                    ""
+                  ).trim();
+                };
+                const matchesName = (actual, expected) => {
+                  if (!expected) return true;
+                  const a = actual.toLowerCase();
+                  const e = expected.toLowerCase();
+                  return exact ? a === e : a === e || a.includes(e);
+                };
+                const candidates = [...document.querySelectorAll('a,button,input,textarea,select,[role],[aria-label],[contenteditable="true"]')].filter((n) => {
+                  const r = n.getBoundingClientRect();
+                  const s = getComputedStyle(n);
+                  return s.visibility !== "hidden" && s.display !== "none" && (r.width > 0 || r.height > 0);
+                });
+                const byRoleName = candidates.find((n) => {
+                  if (wantedRole && getAccRole(n) !== wantedRole) return false;
+                  return matchesName(getAccName(n), wantedName);
+                });
+                if (byRoleName) return byRoleName;
               }
               const t = ${JSON.stringify(targetTextArg)};
               if (t && /^(?:g\\d+)?e\\d+$/.test(t)) {
@@ -1773,7 +1837,10 @@ class LocalBrowserDriver {
       if (!chosen) {
         throw new Error("No matching tab found to update ownership.");
       }
-      const ownership = this.setTabOwnership(chosen.targetId, args.ownership || "deliverable");
+      const ownership = this.setTabOwnership(
+        chosen.targetId,
+        normalizeTabOwnership(args.ownership, "deliverable"),
+      );
       const tabs = await this._formatTabsList();
       return makeMcpResult(
         { ok: true, targetId: chosen.targetId, ownership, tabs },
@@ -2587,6 +2654,16 @@ class LocalBrowserDriver {
       );
     }
 
+    // Re-verify tab origin after async approval before attaching any files.
+    const postApprovalInfo = await this._readCdpTargetInfo(target);
+    const postApprovalOrigin = postApprovalInfo.origin || "";
+    if (authorizedOrigin && postApprovalOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
+      return makeLocalRefusal(
+        "origin_changed",
+        `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${postApprovalOrigin || "unknown"} after upload approval.`,
+      );
+    }
+
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
 
@@ -2595,10 +2672,13 @@ class LocalBrowserDriver {
     let unsubChooser = null;
     let chooserResolved = null;
     let chooserRejected = null;
+    let clickInitiated = false;
     const chooserPromise = new Promise((resolve, reject) => {
       chooserResolved = resolve;
       chooserRejected = reject;
     });
+    // Prevent Node unhandledRejection if timeout fires before await chooserPromise.
+    chooserPromise.catch(() => {});
     const chooserTimeoutMs = Math.max(1_000, Math.min(15_000, Number(args.timeout_ms) || 5_000));
     let timeoutHandle = null;
 
@@ -2608,7 +2688,13 @@ class LocalBrowserDriver {
       { sessionId },
     );
     try {
+      const point = await this._locateElementPoint(sessionId, args);
+      this._throwIfHumanControlActive();
+
+      // Subscribe right before dispatching the click and ignore any pre-click chooser
+      // so an unrelated chooser on the same tab cannot intercept the approved files.
       unsubChooser = this.runtime.onCdpEvent("Page.fileChooserOpened", (params, evSessionId) => {
+        if (!clickInitiated) return;
         if (evSessionId && evSessionId !== sessionId) return;
         chooserResolved(params || {});
       });
@@ -2617,8 +2703,7 @@ class LocalBrowserDriver {
       }, chooserTimeoutMs);
       timeoutHandle.unref?.();
 
-      const point = await this._locateElementPoint(sessionId, args);
-      this._throwIfHumanControlActive();
+      clickInitiated = true;
       await this._dispatchMouseClick(sessionId, point.x, point.y);
 
       const chooserEvent = await chooserPromise;
@@ -2626,6 +2711,17 @@ class LocalBrowserDriver {
       if (typeof backendNodeId !== "number") {
         throw new Error("File chooser event did not include backendNodeId.");
       }
+
+      // Final TOCTOU origin check immediately before supplying local file paths.
+      const preSetInfo = await this._readCdpTargetInfo(target);
+      const preSetOrigin = preSetInfo.origin || "";
+      if (authorizedOrigin && preSetOrigin.toLowerCase() !== authorizedOrigin.toLowerCase()) {
+        return makeLocalRefusal(
+          "origin_changed",
+          `Refused locally: browser tab origin changed from ${authorizedOrigin} to ${preSetOrigin || "unknown"} before attaching upload files.`,
+        );
+      }
+
       await this.runtime.sendCdp(
         "DOM.setFileInputFiles",
         { files: resolvedFiles, backendNodeId },

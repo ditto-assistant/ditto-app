@@ -1767,7 +1767,9 @@ class BrowserProfileImporter {
       const slice = cookieEntries.slice(offset, offset + COOKIE_BATCH_SIZE);
       const batchParams = slice.map((entry) => entry.cdpCookie);
       try {
-        await this.runtime.sendCdp("Storage.setCookies", { cookies: batchParams });
+        await (this.runtime.sendTrustedImporterCdp
+          ? this.runtime.sendTrustedImporterCdp("Storage.setCookies", { cookies: batchParams })
+          : this.runtime.sendCdp("Storage.setCookies", { cookies: batchParams }));
         consecutiveFailures = 0;
         for (const entry of slice) {
           candidateEntries.push(entry);
@@ -1780,7 +1782,9 @@ class BrowserProfileImporter {
         for (let i = 0; i < slice.length; i += 1) {
           const entry = slice[i];
           try {
-            await this.runtime.sendCdp("Storage.setCookies", { cookies: [entry.cdpCookie] });
+            await (this.runtime.sendTrustedImporterCdp
+              ? this.runtime.sendTrustedImporterCdp("Storage.setCookies", { cookies: [entry.cdpCookie] })
+              : this.runtime.sendCdp("Storage.setCookies", { cookies: [entry.cdpCookie] }));
             consecutiveFailures = 0;
             candidateEntries.push(entry);
           } catch {
@@ -1811,7 +1815,9 @@ class BrowserProfileImporter {
     if (candidateEntries.length > 0) {
       let storedKeyValueSet = null;
       try {
-        const readback = await this.runtime.sendCdp("Storage.getCookies", {});
+        const readback = await (this.runtime.sendTrustedImporterCdp
+          ? this.runtime.sendTrustedImporterCdp("Storage.getCookies", {})
+          : this.runtime.sendCdp("Storage.getCookies", {}));
         if (Array.isArray(readback?.cookies)) {
           storedKeyValueSet = new Set();
           for (const c of readback.cookies) {
@@ -2349,7 +2355,9 @@ class BrowserProfileImporter {
         // Legacy manifests written before CHIPS partitionKey hashing only stored unpartitioned hashes.
         const allowLegacyUnpartitionedFallback = manifest.cookieHashesIncludePartitionKey !== true;
         if (this.runtime.isRunning()) {
-          const allRes = await this.runtime.sendCdp("Storage.getCookies", {});
+          const allRes = await (this.runtime.sendTrustedImporterCdp
+            ? this.runtime.sendTrustedImporterCdp("Storage.getCookies", {})
+            : this.runtime.sendCdp("Storage.getCookies", {}));
           const currentCookies = Array.isArray(allRes?.cookies) ? allRes.cookies : [];
           const toDelete = currentCookies.filter((c) => {
             const bare = String(c.domain || "").replace(/^\./, "");
@@ -2404,11 +2412,17 @@ class BrowserProfileImporter {
                 }
                 try {
                   if (pageSessionId) {
-                    await this.runtime.sendCdp("Network.deleteCookies", delParams, {
-                      sessionId: pageSessionId,
-                    });
+                    await (this.runtime.sendTrustedImporterCdp
+                      ? this.runtime.sendTrustedImporterCdp("Network.deleteCookies", delParams, {
+                          sessionId: pageSessionId,
+                        })
+                      : this.runtime.sendCdp("Network.deleteCookies", delParams, {
+                          sessionId: pageSessionId,
+                        }));
                   } else {
-                    await this.runtime.sendCdp("Network.deleteCookies", delParams);
+                    await (this.runtime.sendTrustedImporterCdp
+                      ? this.runtime.sendTrustedImporterCdp("Network.deleteCookies", delParams)
+                      : this.runtime.sendCdp("Network.deleteCookies", delParams));
                   }
                   cleared.cookies += 1;
                   const bare = String(c.domain || "").replace(/^\./, "");

@@ -20,6 +20,12 @@ test("SiteSkillRegistry ships built-in social packs for X, Instagram, and YouTub
   const igSignup = reg.matchUrl("https://www.instagram.com/accounts/emailsignup/");
   assert.equal(igSignup.skill.id, "instagram");
   assert.equal(igSignup.isForbiddenPath, true);
+  assert.equal(igSignup.recommendedTier, SITE_SKILL_TIERS.TIER2_FRONTIER_LLM);
+
+  // Percent-encoded and double-slash variants are normalized before matching forbidden/login gates.
+  const igEncodedSignup = reg.matchUrl("https://www.instagram.com//%61ccounts/emailsignup/");
+  assert.equal(igEncodedSignup.isForbiddenPath, true);
+  assert.equal(igEncodedSignup.recommendedTier, SITE_SKILL_TIERS.TIER2_FRONTIER_LLM);
 
   const ytStudio = reg.matchUrl("https://studio.youtube.com/channel/UC123/videos");
   assert.equal(ytStudio.skill.id, "youtube");
