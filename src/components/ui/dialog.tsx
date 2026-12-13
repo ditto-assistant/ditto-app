@@ -207,6 +207,7 @@ function DialogContent(
 ) {
   const context = useDialogContext()
   const drawer = useContext(DrawerDialogContext)
+  let contentElement: HTMLElement | undefined
   const local = props
   const rest = omit(
     props,
@@ -267,9 +268,13 @@ function DialogContent(
             getModalReturnFocusDefault()
           if (!target) return
           event.preventDefault()
-          restoreFocusAfterModalClose(target, { explicit: false })
+          restoreFocusAfterModalClose(target, {
+            explicit: false,
+            closingRoot: contentElement ?? null,
+          })
         }}
         ref={(element) => {
+          contentElement = element
           if (typeof local.ref === "function") {
             local.ref(element)
           }

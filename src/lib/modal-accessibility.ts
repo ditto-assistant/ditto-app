@@ -244,9 +244,33 @@ export function cancelPendingModalFocusRestore() {
   }
 }
 
+function isUnownedFocus(
+  active: Element | null,
+  closingRoot: HTMLElement | null | undefined,
+  initialActive: Element | null
+) {
+  if (
+    !active ||
+    active === document.body ||
+    active === document.documentElement ||
+    !active.isConnected
+  ) {
+    return true
+  }
+  if (closingRoot?.contains(active)) return true
+  if (
+    active instanceof HTMLElement &&
+    active.closest("[aria-hidden='true'], [inert], [hidden]")
+  ) {
+    return true
+  }
+  return closingRoot ? false : active === initialActive
+}
+
 function scheduleModalFocusRestore(
   resolveTarget: () => HTMLElement | null | undefined,
-  explicit: boolean
+  explicit: boolean,
+  closingRoot?: HTMLElement | null
 ) {
   // Never let a focus trap's automatic cleanup clobber an explicit
   // restoreFocusAfterModalClose() call that the modal's owner just scheduled.
@@ -260,6 +284,8 @@ function scheduleModalFocusRestore(
   pendingFocusRestoreToken += 1
   pendingFocusRestoreExplicit = explicit
   const currentToken = pendingFocusRestoreToken
+  const initialActive =
+    typeof document !== "undefined" ? document.activeElement : null
   let attempts = 0
 
   if (pendingFocusRestoreTimer !== null) {
@@ -270,6 +296,14 @@ function scheduleModalFocusRestore(
   const tryRestoreFocus = () => {
     if (currentToken !== pendingFocusRestoreToken) return
     if (typeof document === "undefined" || typeof window === "undefined") {
+      pendingFocusRestoreTimer = null
+      pendingFocusRestoreExplicit = false
+      return
+    }
+    if (
+      !explicit &&
+      !isUnownedFocus(document.activeElement, closingRoot, initialActive)
+    ) {
       pendingFocusRestoreTimer = null
       pendingFocusRestoreExplicit = false
       return
@@ -305,10 +339,14 @@ function scheduleModalFocusRestore(
 
 export function restoreFocusAfterModalClose(
   target: HTMLElement | null | undefined,
-  options?: { explicit?: boolean }
+  options?: { explicit?: boolean; closingRoot?: HTMLElement | null }
 ) {
   if (!target) return
-  scheduleModalFocusRestore(() => target, options?.explicit ?? true)
+  scheduleModalFocusRestore(
+    () => target,
+    options?.explicit ?? true,
+    options?.closingRoot
+  )
 }
 
 function getFocusableElements(container: HTMLElement) {
@@ -435,18 +473,22 @@ export function activateModalFocusTrap({
     // Resolve the return-focus target lazily inside the deferred restore task
     // so tearing down a modal never forces a synchronous style/layout flush
     // immediately after lifting inert on #root.
-    scheduleModalFocusRestore(() => {
-      if (returnFocusTo && isElementVisibleForFocus(returnFocusTo)) {
-        return returnFocusTo
-      }
-      if (
-        previouslyFocusedElement &&
-        isElementVisibleForFocus(previouslyFocusedElement)
-      ) {
-        return previouslyFocusedElement
-      }
-      return getModalReturnFocusDefault()
-    }, false)
+    scheduleModalFocusRestore(
+      () => {
+        if (returnFocusTo && isElementVisibleForFocus(returnFocusTo)) {
+          return returnFocusTo
+        }
+        if (
+          previouslyFocusedElement &&
+          isElementVisibleForFocus(previouslyFocusedElement)
+        ) {
+          return previouslyFocusedElement
+        }
+        return getModalReturnFocusDefault()
+      },
+      false,
+      modalElement
+    )
   }
 }
 
