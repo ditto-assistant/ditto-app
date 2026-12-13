@@ -158,6 +158,7 @@ export const TelegramSendApproval: Component<{
   /** The app, until the presentation says (from the held tool's name). */
   provider?: string
   /** The envelope's draft, shown read-only until the server row loads. */
+  literalAtNames?: Accessor<boolean>
   placeholderText: Accessor<string>
   result: Accessor<unknown>
   /** Whether the app confirmed the send; defaults to the provider's receipt check. */
@@ -223,6 +224,15 @@ export const TelegramSendApproval: Component<{
   const tooLong = () => chatTooLong(value(), maxLength(), maxBytes())
   const massMention = () =>
     provider() === "discord" && containsDiscordMassMention(value())
+  const rawPing = () =>
+    provider() === "discord" && /<@[!&]?[0-9]+>/.test(value())
+  const hasAtName = () =>
+    provider() === "discord" &&
+    !massMention() &&
+    !rawPing() &&
+    /(^|[^\p{L}\p{N}._%+-])@[^\s@]/u.test(value())
+  const invalidMention = () =>
+    rawPing() || (hasAtName() && !props.literalAtNames?.())
   // Count only once it starts to matter, so a short note stays uncluttered.
   const showCount = () =>
     length() >= Math.floor(maxLength() * 0.8) ||
@@ -254,6 +264,7 @@ export const TelegramSendApproval: Component<{
     !empty() &&
     !tooLong() &&
     !massMention() &&
+    !invalidMention() &&
     !!props.presentation() &&
     recipientKnown()
 
@@ -693,7 +704,9 @@ export const TelegramSendApproval: Component<{
               }}
               aria-describedby={hintId}
               aria-invalid={
-                empty() || tooLong() || massMention() ? "true" : undefined
+                empty() || tooLong() || massMention() || invalidMention()
+                  ? "true"
+                  : undefined
               }
               spellcheck
               class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-snug text-foreground caret-foreground sm:text-[15px] transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -701,6 +714,23 @@ export const TelegramSendApproval: Component<{
             />
           </Show>
 
+          <Show when={props.state() === "pending" && invalidMention()}>
+            <p role="alert" class="mt-2 text-sm text-destructive">
+              <T>
+                This draft cannot mention someone. Select the person in Discord
+                or ask Ditto for a plain text draft without mentions.
+              </T>
+            </p>
+          </Show>
+          <Show
+            when={
+              props.state() === "pending" && hasAtName() && !invalidMention()
+            }
+          >
+            <p class="mt-2 text-sm text-muted-foreground">
+              <T>These @names will appear as plain text.</T>
+            </p>
+          </Show>
           <Show when={props.state() === "pending" && invalidPreview()}>
             <p role="alert" class="mt-2 text-sm text-destructive">
               <T>
