@@ -801,7 +801,7 @@ export const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
   );
   const hasProgress = Boolean(dialog.querySelector('[role="progressbar"]'));
   if (
-    dialog.querySelector('[role="alert"], [data-testid="share-error"]') ||
+    dialog.querySelector('[data-testid="share-error"]') ||
     text.includes("post could not be shared") ||
     text.includes("couldn't be shared") ||
     text.includes("can't be posted") ||

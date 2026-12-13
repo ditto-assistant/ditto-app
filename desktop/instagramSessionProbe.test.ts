@@ -291,6 +291,18 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
       postUrl: "",
     })
 
+    // Success confirmation announced via role="alert" must still classify as shared
+    document.body.innerHTML = `
+      <div role="dialog">
+        <div role="alert">Your post has been shared.</div>
+        <a href="/p/AlertSuccess1/">View post</a>
+      </div>
+    `
+    expect((0, eval)(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
+      status: "shared",
+      postUrl: expect.stringContaining("/p/AlertSuccess1/"),
+    })
+
     // Generic unmarked alt-text input must not be overwritten as location
     document.body.innerHTML = `
       <div role="dialog">
