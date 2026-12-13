@@ -73,6 +73,7 @@ import {
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
+import { registerAgentTraceBackup } from "./agentTraces/service"
 import { registerXLocalAuth } from "./xLocalAuth"
 import { registerXWriteService } from "./xWriteService"
 import { registerInstagramLocalAuth } from "./instagramLocalAuth"
@@ -1140,6 +1141,23 @@ async function clearPlaidLocalForSignOut(): Promise<void> {
   }
 }
 
+const agentTraceBackupHandle = registerAgentTraceBackup({
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+})
+
+async function clearAgentTraceBackupForSignOut(): Promise<void> {
+  try {
+    await agentTraceBackupHandle.clearForSignOut()
+  } catch (error) {
+    logDesktopError(
+      "Failed to clear agent trace backup handle on sign-out",
+      error
+    )
+  }
+}
+
 const xLocalAuthManager = registerXLocalAuth({
   trustedSender,
   isQuitting: () => quitting,
@@ -1311,6 +1329,7 @@ desktopIdentityHandle = registerDesktopIdentity({
       )
     } finally {
       await clearPlaidLocalForSignOut()
+      await clearAgentTraceBackupForSignOut()
       await clearXLocalAuthForSignOut()
       await clearInstagramLocalForSignOut()
     }
@@ -1328,6 +1347,11 @@ app.on("before-quit", (event) => {
     plaidLocalHandle.shutdown()
   } catch (error) {
     logDesktopError("Failed to shut down Plaid local service", error)
+  }
+  try {
+    agentTraceBackupHandle.shutdown()
+  } catch (error) {
+    logDesktopError("Failed to shut down agent trace backup service", error)
   }
   xLocalAuthManager.shutdown()
   instagramWriteService.shutdown()
@@ -1974,6 +1998,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
       }
     }
     await clearPlaidLocalForSignOut()
+    await clearAgentTraceBackupForSignOut()
     await clearXLocalAuthForSignOut()
     await clearInstagramLocalForSignOut()
   }

@@ -323,6 +323,7 @@ export interface DittoDesktopAPI {
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   plaidLocal?: DittoDesktopPlaidLocalAPI
+  agentTraceBackup?: DittoDesktopAgentTraceBackupAPI
   xLocalAuth?: DittoDesktopXLocalAuthAPI
   xWrite?: DittoDesktopXWriteAPI
   instagramLocalAuth?: DittoDesktopInstagramLocalAuthAPI
@@ -1998,6 +1999,98 @@ export interface DittoDesktopInstagramWriteAPI {
   onScheduleChange?(
     callback: (posts: DesktopInstagramScheduledPost[]) => void
   ): () => void
+}
+
+export interface DittoDesktopAgentTraceBackupResult<T> {
+  readonly ok: boolean
+  readonly value?: T
+  readonly code?:
+    | "flag_disabled"
+    | "unavailable"
+    | "invalid_input"
+    | "untrusted_sender"
+    | "shutting_down"
+    | "failed"
+}
+
+export interface DittoDesktopAgentTraceBackupAPI {
+  status(options: { flagEnabled: boolean }): Promise<
+    DittoDesktopAgentTraceBackupResult<{
+      readonly keychainAvailable: boolean
+      readonly hasVault: boolean
+      readonly adapters: ReadonlyArray<{
+        readonly id: string
+        readonly displayName: string
+      }>
+      readonly indexStats: {
+        readonly totalRecords: number
+        readonly quarantinedRecords: number
+        readonly totalRedactedSecrets: number
+        readonly byAdapter: Readonly<Record<string, number>>
+      } | null
+    }>
+  >
+  discoverAndIndex(options: {
+    flagEnabled: boolean
+    enabledAdapters?: readonly string[]
+  }): Promise<
+    DittoDesktopAgentTraceBackupResult<{
+      readonly discoveredArtifacts: number
+      readonly indexedCount: number
+      readonly quarantinedCount: number
+      readonly totalRedactedSecrets: number
+      readonly countsByCategory: Readonly<Record<string, number>>
+      readonly errors?: ReadonlyArray<{
+        readonly adapterId: string
+        readonly relativeKey: string
+        readonly message: string
+      }>
+    }>
+  >
+  search(options: {
+    flagEnabled: boolean
+    query?: string
+    adapterId?: string
+    limit?: number
+  }): Promise<
+    DittoDesktopAgentTraceBackupResult<
+      ReadonlyArray<{
+        readonly recordId: string
+        readonly adapterId: string
+        readonly sourceRelativeKey: string
+        readonly sessionId: string
+        readonly role: string
+        readonly timestampMs: number
+        readonly projectHint?: string
+        readonly redactedText: string
+        readonly toolNames?: readonly string[]
+        readonly secretFindingCount: number
+        readonly donationQuarantined: boolean
+      }>
+    >
+  >
+  backupNow(options: {
+    flagEnabled: boolean
+    userId: string
+    apiBase: string
+    authToken: string
+    enabledAdapters?: readonly string[]
+    scrubSecretsBeforeBackup?: boolean
+  }): Promise<
+    DittoDesktopAgentTraceBackupResult<{
+      readonly snapshotId: string
+      readonly deviceId: string
+      readonly artifactCount: number
+      readonly totalChunks: number
+      readonly uploadedChunks: number
+      readonly dedupedChunks: number
+      readonly uploadedCiphertextBytes: number
+      readonly logicalBytes: number
+      readonly scrubbedSecrets: boolean
+      readonly secretFindingsCount: number
+    }>
+  >
+  wipeLocal(): Promise<DittoDesktopAgentTraceBackupResult<{ wiped: true }>>
 }
 
 declare global {
