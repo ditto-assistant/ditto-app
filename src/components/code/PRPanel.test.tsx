@@ -1,0 +1,213 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, expect, it, vi } from "vitest"
+import { createSignal, flush } from "solid-js"
+import { parsePRCard, type PRCard } from "@/api/prPanel"
+import { PRConversationCard, PRPanel } from "./PRPanel"
+import { descriptionText, runLink, splitPatch } from "./prEvidence"
+const mock = vi.hoisted(() => ({ fetch: vi.fn(), active: (): string => "t" }))
+vi.mock("@/lib/fetch", () => ({ fetchWithDittoHeaders: mock.fetch }))
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://example.com",
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "a" }),
+    accountScopedStateVersion: () => 2,
+  }),
+}))
+vi.mock("@/lib/codeThreads", () => ({
+  activePersonalPRThreadId: () => mock.active(),
+}))
+vi.mock("./usePersonalPRConversation", () => ({
+  usePersonalPRConversation: () => ({
+    detail: () => ({ pullRequest: source }),
+    query: { isPending: false },
+    connection: () => ({ githubUserId: 5, id: "conn" }),
+  }),
+}))
+const headSha = "a".repeat(40),
+  baseSha = "b".repeat(40)
+const source = {
+  threadId: "t",
+  repository: "acme/demo",
+  number: 7,
+  headSha,
+  baseSha,
+}
+const card: PRCard = {
+  ...source,
+  kind: "personal_pr_panel",
+  focus: { view: "diff", headSha, path: "src/foo.ts", line: 22 },
+}
+const diff = {
+  headSha,
+  baseSha,
+  totalFiles: 1,
+  files: [
+    {
+      filename: "src/foo.ts",
+      status: "modified",
+      patch: "@@ -20,2 +21,2 @@\n same\n-old\n+new",
+      patchTruncated: false,
+      patchUnavailable: false,
+    },
+  ],
+  incomplete: false,
+}
+const reply = (data: unknown) =>
+  mock.fetch.mockResolvedValueOnce(Response.json(data))
+afterEach(() => {
+  cleanup()
+  mock.fetch.mockReset()
+  mock.active = () => "t"
+})
+it("displays verified tool evidence inline and opens the changed line on that head", async () => {
+  expect(parsePRCard(JSON.stringify(card))).toEqual(parsePRCard(card))
+  expect(
+    parsePRCard({ ...card, focus: { ...card.focus, path: "../escape" } })
+  ).toBeUndefined()
+  reply(diff)
+  render(() => <PRConversationCard card={card} />)
+  const line = await screen.findByText("+new")
+  expect(line.closest("[data-focus]")).toBeTruthy()
+  expect(line.closest("a")).toHaveAttribute(
+    "href",
+    "https://github.com/acme/demo/blob/" + headSha + "/src/foo.ts#L22"
+  )
+  expect(screen.getByText("-old").closest("a")?.href).toContain(
+    baseSha + "/src/foo.ts#L21"
+  )
+  expect(mock.fetch).toHaveBeenCalledTimes(1)
+})
+it("does not fetch for an old head or an unrelated thread", () => {
+  render(() => (
+    <PRConversationCard
+      card={{ ...card, focus: { ...card.focus, headSha: baseSha } }}
+    />
+  ))
+  expect(screen.getByText(/no longer available/)).toBeVisible()
+  mock.active = () => "other"
+  render(() => <PRConversationCard card={card} />)
+  expect(screen.getByText(/original PR conversation/)).toBeVisible()
+  expect(mock.fetch).not.toHaveBeenCalled()
+})
+it("opens an inline review at the changed hunk and returns to discussion", async () => {
+  const comments = {
+    headSha,
+    reviews: null,
+    reviewComments: [
+      {
+        id: 123,
+        author: "sam",
+        body: "<img> unsafe",
+        path: "src/foo.ts",
+        line: 22,
+        commitId: headSha,
+      },
+    ],
+    issueComments: null,
+    reviewsIncomplete: false,
+    reviewCommentsIncomplete: false,
+    issueCommentsIncomplete: false,
+  }
+  reply(comments)
+  reply(diff)
+  reply(comments)
+  render(() => <PRPanel source={source} actor={5} />)
+  expect(mock.fetch).not.toHaveBeenCalled()
+  await fireEvent.click(screen.getByText("Reviews"))
+  await fireEvent.click(await screen.findByText("src/foo.ts:22"))
+  expect((await screen.findByText("+new")).closest("[data-focus]")).toBeTruthy()
+  await fireEvent.click(screen.getByText("Previous view"))
+  expect(await screen.findByText("<img> unsafe")).toBeVisible()
+  expect(document.querySelector("img")).toBeNull()
+})
+it("never links a failed check to the provider homepage", async () => {
+  reply({
+    headSha,
+    checkRuns: [
+      {
+        name: "ci",
+        status: "completed",
+        conclusion: "failure",
+        detailsUrl: "https://example.com/",
+      },
+    ],
+    statuses: null,
+    checkRunsIncomplete: false,
+    statusesIncomplete: false,
+  })
+  render(() => <PRPanel source={source} actor={5} />)
+  await fireEvent.click(screen.getByText("Checks"))
+  expect(
+    await screen.findByRole("link", { name: /Open PR checks/ })
+  ).toHaveAttribute("href", "https://github.com/acme/demo/pull/7/checks")
+})
+it("hides stale data on an actor change and cancels an outstanding read", async () => {
+  const [actor, setActor] = createSignal(5)
+  reply(diff)
+  mock.fetch.mockReturnValueOnce(new Promise(() => {}))
+  render(() => (
+    <PRPanel source={source} actor={actor()} initial={{ view: "diff" }} />
+  ))
+  await screen.findByText("+new")
+  setActor(6)
+  flush()
+  await waitFor(() => expect(mock.fetch).toHaveBeenCalledTimes(2))
+  expect(screen.queryByText("+new")).toBeNull()
+  await fireEvent.click(screen.getByLabelText("Close evidence"))
+  expect(mock.fetch.mock.calls[1][1].signal.aborted).toBe(true)
+})
+it("rejects mismatched revisions and retries", async () => {
+  reply({ ...diff, headSha: baseSha })
+  reply(diff)
+  render(() => <PRPanel source={source} actor={5} initial={{ view: "diff" }} />)
+  expect(await screen.findByText(/Revision changed/)).toBeVisible()
+  expect(screen.queryByText("+new")).toBeNull()
+  await fireEvent.click(screen.getByText("Retry"))
+  expect(await screen.findByText("+new")).toBeVisible()
+})
+it("shows an unread file without an automatic retry", async () => {
+  reply({
+    revision: headSha,
+    path: "src/A B.ts",
+    content: "line",
+    startLine: 83,
+    truncated: false,
+  })
+  render(() => (
+    <PRConversationCard
+      card={{
+        threadId: "t",
+        kind: "personal_pr_file_issue",
+        reason: "bounds",
+        path: "src/A B.ts",
+        side: "head",
+        line: 83,
+      }}
+    />
+  ))
+  expect(mock.fetch).not.toHaveBeenCalled()
+  await fireEvent.click(screen.getByText(/Retry on current revision/))
+  expect(await screen.findByText("line")).toBeVisible()
+  const url = new URL(mock.fetch.mock.calls[0][0])
+  expect(url.searchParams.get("path")).toBe("src/A B.ts")
+  expect(url.searchParams.get("start")).toBe("63")
+})
+it("resets dual gutters per hunk and strips template markup", () => {
+  expect(
+    splitPatch("@@ -1 +1 @@\n-old\n+new\n@@ -19 +30 @@\n same").at(-1)
+  ).toMatchObject({ old: 19, next: 30 })
+  expect(
+    descriptionText(
+      "<!-- hidden --><details><summary>hello</summary></details>"
+    )
+  ).toBe("hello")
+  expect(runLink("javascript:void(0)")).toBeUndefined()
+})

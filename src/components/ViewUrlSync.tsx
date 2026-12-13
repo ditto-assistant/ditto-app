@@ -19,6 +19,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
@@ -52,8 +53,8 @@ import {
 import {
   channels,
   clearLocalSelection,
-  discordAccountFilter,
   DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   initializeLocalChannels,
   localSelection,
   openLocalConversation,
@@ -849,6 +850,10 @@ export default function ViewUrlSync() {
           normalize: replaceNormalization,
           entryState: window.history.state,
           mobileViewport: !mobileNavDisabledForDesktop(),
+          personalPR: isKnownPersonalPRThread(
+            auth.user()?.uid,
+            surfaces.activeThreadId()
+          ),
         })
         reflectionsInFlight.push(desired)
         reflecting = true

@@ -418,10 +418,10 @@ export function CodeSurface(props: {
               <CodeStartStatus />
               <CodeGateCard gate={gate} />
               <CodeAttentionStrip />
-              <CodeConnectedHostsStrip />
               <Show when={personalPRInboxEnabled()}>
                 <PersonalPullRequests />
               </Show>
+              <CodeConnectedHostsStrip />
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
                   <CodeSidebarPanel title={t(msg("Your tasks"))} />

@@ -89,9 +89,10 @@ describe("PersonalPREmptyState", () => {
 
     renderEmpty()
 
-    await screen.findByRole("heading", {
-      name: "Harden webhook signature verification",
-    })
+    await screen.findByText(/Verifies HMAC-SHA256/)
+    expect(
+      screen.queryByText("Harden webhook signature verification")
+    ).toBeNull()
     expect(
       screen.getByText(/Verifies HMAC-SHA256 in constant time/)
     ).toBeInTheDocument()

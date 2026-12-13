@@ -1,4 +1,7 @@
 import "./Code.css"
+import { PRPanel } from "./PRPanel"
+import { NextPR } from "./NextPR"
+import { queueIdentity, readQueue } from "./prQueue"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Archive,
@@ -10,7 +13,14 @@ import {
   GitPullRequestDraft,
   RefreshCw,
 } from "lucide-solid"
-import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import { GitHubPRConversationDeletedError } from "@/api/github"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -54,7 +64,10 @@ function PRStateIcon(props: { state: PersonalPRVisualState; size?: number }) {
  * title/status/branches/diff stats/head SHA, refresh, Open on GitHub, and
  * archive/restore. Shares the calm hairline grammar of CodeTaskBar.
  */
-export function PersonalPRBar(props: { threadId: string }): JSX.Element {
+export function PersonalPRBar(props: {
+  threadId: string
+  reviewing?: boolean
+}): JSX.Element {
   const t = useT()
   const queryClient = useQueryClient()
   const { user, accountScopedStateVersion } = useAuth()
@@ -272,6 +285,22 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
       </div>
 
       <div class="code-task-bar-actions">
+        <Show
+          when={
+            graph().status === "main" &&
+            readQueue(
+              queryClient,
+              queueIdentity(
+                user()?.uid,
+                accountScopedStateVersion(),
+                connection()
+              )
+            )?.threadId === props.threadId &&
+            connection()
+          }
+        >
+          {(conn) => <NextPR threadId={props.threadId} connection={conn()} />}
+        </Show>
         <Show when={connection() && graph().status === "main"}>
           <button
             type="button"
@@ -331,6 +360,18 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
       </div>
 
       <div class="code-task-bar-below">
+        <Show when={props.reviewing}>
+          <ReviewTimer />
+        </Show>
+        <Show when={detail()?.pullRequest}>
+          {(live) => (
+            <PRPanel
+              source={{ ...live(), threadId: props.threadId }}
+              actor={connection()?.githubUserId}
+              connectionId={connection()?.id}
+            />
+          )}
+        </Show>
         <Show
           when={
             pr()?.visualState === "merged" || pr()?.visualState === "closed"
@@ -407,5 +448,20 @@ export function PersonalPRBar(props: { threadId: string }): JSX.Element {
         </Show>
       </div>
     </div>
+  )
+}
+
+function ReviewTimer() {
+  const started = performance.now()
+  const [seconds, setSeconds] = createSignal(0)
+  const handle = setInterval(
+    () => setSeconds(Math.floor((performance.now() - started) / 1000)),
+    1000
+  )
+  onCleanup(() => clearInterval(handle))
+  return (
+    <span class="personal-pr-bar-notice">
+      <T>Review in progress</T> · {seconds()}s
+    </span>
   )
 }

@@ -1,3 +1,5 @@
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
 import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import {
@@ -709,6 +711,19 @@ export const ToolApprovalCard: Component<{
     return labels
   })
 
+  const compose = useOptionalComposeContext()
+  const postedLabel = () =>
+    args().event === "COMMENT"
+      ? t(msg("Comment posted on GitHub"))
+      : args().event === "REQUEST_CHANGES"
+        ? t(msg("Changes requested on GitHub"))
+        : t(msg("PR approved on GitHub"))
+  const reviewAction = () =>
+    args().event === "COMMENT"
+      ? t(msg("Post comment"))
+      : args().event === "REQUEST_CHANGES"
+        ? t(msg("Request changes"))
+        : t(msg("Approve PR"))
   const githubReviewNotSent = () =>
     isGitHubReview() &&
     row()?.error ===
@@ -951,6 +966,12 @@ export const ToolApprovalCard: Component<{
         // A known send drawn on the generic card (its row has no
         // presentation) may still have gone out: never say nothing changed
         // (review f_254a8150147f).
+        if (isGitHubReview())
+          return t(
+            msg(
+              "Couldn’t confirm the decision. Check the PR on GitHub before retrying."
+            )
+          )
         return sendIntent()
           ? t(
               msg(
@@ -961,6 +982,46 @@ export const ToolApprovalCard: Component<{
     }
   }
 
+  // A signed proposal is immutable. Require a confirmed discard before
+  // putting editable text in this PR's composer for a fresh proposal.
+  const editReview = async () => {
+    const thread = activePersonalPRThreadId(),
+      uid = auth.user()?.uid,
+      id = approvalId()
+    if (
+      !compose ||
+      !thread ||
+      !uid ||
+      compose.message() ||
+      !isGitHubReview() ||
+      !githubReviewDetailsComplete()
+    )
+      return
+    const { event, body } = args()
+    const comments = githubReviewComments()
+    const replacement =
+      t(
+        msg(
+          "Prepare a new GitHub review draft for my confirmation. Keep this event and text."
+        )
+      ) +
+      "\n" +
+      JSON.stringify(
+        { event, body, ...(comments.length ? { comments } : {}) },
+        null,
+        2
+      )
+    if (
+      !(await decide("reject")) ||
+      auth.user()?.uid !== uid ||
+      thread !== activePersonalPRThreadId() ||
+      id !== approvalId() ||
+      compose.message()
+    )
+      return
+    compose.setMessage(replacement)
+    compose.focusMainInput()
+  }
   const decide = async (
     decision: "approve" | "always" | "reject",
     send: { edits?: SendEdits; expectedSender?: string } = {}
@@ -1136,7 +1197,7 @@ export const ToolApprovalCard: Component<{
       // Publish the confirmed outcome; sibling clients mirror via WebSocket
       // `chat.card.updated`, so no follow-up GET refetch is needed here.
       flush()
-      return
+      return response.ok.status === "rejected"
     }
     if (response.err) {
       setResponseRef(toUserFacingError(response.err, t).referenceId)
@@ -1627,7 +1688,14 @@ export const ToolApprovalCard: Component<{
             fallback={
               <Show
                 when={state() === "applied"}
-                fallback={<T>Rejected. Nothing was sent or changed.</T>}
+                fallback={
+                  <Show
+                    when={isGitHubReview()}
+                    fallback={<T>Rejected. Nothing was sent or changed.</T>}
+                  >
+                    <T>Draft discarded. Nothing was posted.</T>
+                  </Show>
+                }
               >
                 <Show
                   when={isWhatsAppSend()}
@@ -1635,7 +1703,14 @@ export const ToolApprovalCard: Component<{
                     <Show
                       when={alwaysAllowed()}
                       fallback={
-                        <T>Approved. Ditto is picking it up from here.</T>
+                        <Show
+                          when={isGitHubReview()}
+                          fallback={
+                            <T>Approved. Ditto is picking it up from here.</T>
+                          }
+                        >
+                          {postedLabel()}
+                        </Show>
                       }
                     >
                       <T>Always allowed. Ditto is picking it up from here.</T>
@@ -1769,7 +1844,14 @@ export const ToolApprovalCard: Component<{
                   fallback={
                     <Show
                       when={state() === "expired"}
-                      fallback={<T>Approval required</T>}
+                      fallback={
+                        <Show
+                          when={isGitHubReview()}
+                          fallback={<T>Approval required</T>}
+                        >
+                          <T>GitHub review draft</T>
+                        </Show>
+                      }
                     >
                       <T>Expired, older approval</T>
                     </Show>
@@ -1964,7 +2046,18 @@ export const ToolApprovalCard: Component<{
                       <Show
                         when={chatAppRead()}
                         fallback={
-                          <T>Nothing happens unless you tap Approve.</T>
+                          <Show
+                            when={isGitHubReview()}
+                            fallback={
+                              <T>Nothing happens unless you tap Approve.</T>
+                            }
+                          >
+                            <T>
+                              Nothing has been posted. Editing discards this
+                              draft and moves the text to your composer for a
+                              new confirmation.
+                            </T>
+                          </Show>
                         }
                       >
                         <Show
@@ -2078,7 +2171,20 @@ export const ToolApprovalCard: Component<{
                         <Show
                           when={chatAppRead()}
                           fallback={
-                            <Show when={isSend()} fallback={<T>Approve</T>}>
+                            <Show
+                              when={isSend()}
+                              fallback={
+                                <Show
+                                  when={
+                                    isGitHubReview() &&
+                                    githubReviewDetailsComplete()
+                                  }
+                                  fallback={<T>Approve</T>}
+                                >
+                                  {reviewAction()}
+                                </Show>
+                              }
+                            >
                               <T>Send</T>
                             </Show>
                           }
@@ -2097,7 +2203,14 @@ export const ToolApprovalCard: Component<{
                         fallback={
                           <Show
                             when={isGroupMeSend()}
-                            fallback={<T>Running…</T>}
+                            fallback={
+                              <Show
+                                when={isGitHubReview()}
+                                fallback={<T>Running…</T>}
+                              >
+                                <T>Posting…</T>
+                              </Show>
+                            }
                           >
                             <T>Sending GroupMe message…</T>
                           </Show>
@@ -2107,6 +2220,24 @@ export const ToolApprovalCard: Component<{
                       </Show>
                     </Show>
                   </Button>
+                  <Show
+                    when={
+                      isGitHubReview() &&
+                      githubReviewDetailsComplete() &&
+                      compose &&
+                      activePersonalPRThreadId()
+                    }
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11"
+                      disabled={state() !== "pending" || !!compose?.message()}
+                      onClick={() => void editReview()}
+                    >
+                      <T>Edit draft</T>
+                    </Button>
+                  </Show>
                   <Show when={offersAlwaysAllow()}>
                     <Button
                       size="sm"
@@ -2140,7 +2271,13 @@ export const ToolApprovalCard: Component<{
                       when={state() === "rejecting"}
                       fallback={
                         <>
-                          <X size={14} aria-hidden="true" /> <T>Reject</T>
+                          <X size={14} aria-hidden="true" />{" "}
+                          <Show
+                            when={isGitHubReview()}
+                            fallback={<T>Reject</T>}
+                          >
+                            <T>Discard draft</T>
+                          </Show>
                         </>
                       }
                     >
@@ -2315,7 +2452,14 @@ export const ToolApprovalCard: Component<{
                         <>
                           <X size={14} aria-hidden="true" />
                           {state() === "rejected" ? (
-                            <T>Rejected. Nothing was sent or changed.</T>
+                            <Show
+                              when={isGitHubReview()}
+                              fallback={
+                                <T>Rejected. Nothing was sent or changed.</T>
+                              }
+                            >
+                              <T>Draft discarded. Nothing was posted.</T>
+                            </Show>
                           ) : state() === "expired" ? (
                             <T>
                               Expired, older approval. Nothing was sent or
@@ -2343,7 +2487,16 @@ export const ToolApprovalCard: Component<{
                           <Show
                             when={alwaysAllowed()}
                             fallback={
-                              <T>Approved. Ditto is picking it up from here.</T>
+                              <Show
+                                when={isGitHubReview()}
+                                fallback={
+                                  <T>
+                                    Approved. Ditto is picking it up from here.
+                                  </T>
+                                }
+                              >
+                                {postedLabel()}
+                              </Show>
                             }
                           >
                             <T>

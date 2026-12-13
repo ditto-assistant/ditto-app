@@ -593,3 +593,56 @@ it("offers one-click Switch to Personal Space and Connect GitHub actions", async
   expect(mocks.connectGitHub).toHaveBeenCalledTimes(1)
   mocks.connected = () => true
 })
+
+it("restores the human filter, query and scroll when returning from a review", async () => {
+  mocks.uid = () => "alice"
+  mocks.version = () => 1
+  mocks.graphStatus = () => "main"
+  mocks.connected = () => true
+  mocks.reauthorizationRequired = () => false
+  mocks.connection = () => ({ id: "alice-connection", githubUserId: 11 })
+  mocks.list.mockReset().mockResolvedValue(
+    page([
+      pr,
+      {
+        ...pr,
+        id: 2,
+        number: 4,
+        title: "private bot",
+        ...{ author: { login: "dependabot[bot]" } },
+      },
+    ])
+  )
+  mocks.open.mockReset().mockResolvedValue({ actor: { id: 11 }, threadId: "t" })
+  mocks.navigate.mockClear()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={client}>
+        <div class="code-surface-main">
+          <PersonalPullRequests />
+        </div>
+      </QueryClientProvider>
+    ))
+  const view = mount()
+  await screen.findByText("private bot")
+  await fireEvent.click(screen.getByText("Hide bots"))
+  await fireEvent.input(screen.getByRole("searchbox"), {
+    target: { value: "private" },
+  })
+  const list = view.container.querySelector(".personal-prs-list")!
+  list.scrollTop = 121
+  await fireEvent.click(screen.getByText(pr.title))
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("t"))
+  view.unmount()
+  const next = mount()
+  expect(await screen.findByRole("searchbox")).toHaveValue("private")
+  expect(screen.queryByText("private bot")).toBeNull()
+  await waitFor(() =>
+    expect(next.container.querySelector(".personal-prs-list")?.scrollTop).toBe(
+      121
+    )
+  )
+})
