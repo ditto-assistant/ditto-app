@@ -36,7 +36,12 @@ import {
   type ComputerRelayHandle,
   registerComputerRelay,
 } from "./computerRelay"
+import { bindBrowserChat, CHAT_FRAME, chatOptions } from "./browserChat"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
+import {
+  registerSessionStart,
+  type SessionStartHostConstructor,
+} from "./sessionStart"
 import {
   extractDittoBrowserLaunchUrlFromArgv,
   parseDittoBrowserLaunchUrl,
@@ -630,17 +635,20 @@ ipcMain.handle(
         case "choose-workspace": {
           // The disposable smoke profile cannot drive a native folder dialog.
           const smokeFolder = process.env.DITTO_DESKTOP_SMOKE_WORKSPACE
-          if (areSmokeHooksEnabled() && smokeFolder)
-            return { ok: true, value: runtime.selectWorkspace(smokeFolder) }
+          if (areSmokeHooksEnabled() && smokeFolder) {
+            const value = runtime.selectWorkspace(smokeFolder)
+            sessionStart.settingsChanged()
+            return { ok: true, value }
+          }
           const selection = await dialog.showOpenDialog({
             properties: ["openDirectory"],
           })
           if (selection.canceled || !selection.filePaths[0])
             return { ok: true, value: runtime.status() }
-          return {
-            ok: true,
-            value: runtime.selectWorkspace(selection.filePaths[0]),
-          }
+          const value = runtime.selectWorkspace(selection.filePaths[0])
+          // Ditto-started sessions use the chosen project; re-advertise it.
+          sessionStart.settingsChanged()
+          return { ok: true, value }
         }
         case "run":
           if (typeof args[0] !== "string" || typeof args[1] !== "string") break
@@ -657,6 +665,34 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+// "Let Ditto start coding sessions on this computer": the per-account opt-in,
+// the host connection's session starts through the bundled Ditto CLI, and the
+// Settings list (sessionStart.ts, docs/desktop-session-start.md).
+const sessionStart = registerSessionStart({
+  trustedSender,
+  isQuitting: () => quitting,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  userDataDir: () => app.getPath("userData"),
+  activeUid: () => activeDesktopUid,
+  projects: () => {
+    const workspace = getLocalRuntime().currentWorkspace()
+    return workspace ? [workspace] : []
+  },
+  loadHost: () =>
+    (
+      nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/src/session-start.cjs")
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/src/session-start.cjs"
+            )
+      ) as { SessionStartHost: SessionStartHostConstructor }
+    ).SessionStartHost,
+})
+app.on("browser-window-focus", () => sessionStart.noteFocus())
 
 const legacyImport = installLegacyImport({
   load: () =>
@@ -1188,6 +1224,8 @@ desktopIdentityHandle = registerDesktopIdentity({
   log: logDesktopError,
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
+  sessionStartHost: () => sessionStart.host(),
+  stopAccountSessions: () => sessionStart.stopAll(),
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
@@ -1197,6 +1235,8 @@ desktopIdentityHandle = registerDesktopIdentity({
     ),
   onAccountActivated: (uid) => {
     activeDesktopUid = uid || null
+    // The next account's own opt-in decides whether this computer advertises.
+    sessionStart.settingsChanged()
     // The new active account's grants now decide what it may use.
     notifyConnectorAccessChanged()
     const persistence = getDesktopSessionPersistence()
@@ -1210,6 +1250,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountSignedOut: () => {
     activeDesktopUid = null
+    sessionStart.settingsChanged()
     notifyConnectorAccessChanged()
     try {
       getDesktopSessionPersistence().clearActiveAccount()
@@ -1291,6 +1332,8 @@ app.on("before-quit", (event) => {
   xLocalAuthManager.shutdown()
   instagramWriteService.shutdown()
   instagramLocalAuthManager.shutdown()
+  // Sessions Ditto started here stop with Desktop, like Remote Control.
+  sessionStart.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1554,7 +1597,21 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  contents.setWindowOpenHandler(({ url, disposition, frameName }) => {
+    if (frameName === CHAT_FRAME) {
+      const parent = BrowserWindow.fromWebContents(contents)
+      if (
+        url !== "about:blank" ||
+        !parent ||
+        !openerIsDesktopApp(contents) ||
+        !localBrowserHandle.chatHost()
+      )
+        return { action: "deny" }
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: chatOptions(),
+      }
+    }
     if (xSignInWebContents.has(contents)) {
       if (!isXSignInPopupURL(url)) {
         return { action: "deny" as const }
@@ -1580,6 +1637,15 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("did-create-window", (window, details) => {
+    if (details.frameName === CHAT_FRAME) {
+      const parent = BrowserWindow.fromWebContents(contents)
+      const host = localBrowserHandle.chatHost()
+      if (!parent || !host) return window.destroy()
+      window.webContents.on("will-navigate", (event) => event.preventDefault())
+      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+      bindBrowserChat(parent, window, host)
+      return
+    }
     if (xSignInWebContents.has(contents)) {
       xSignInWebContents.add(window.webContents)
       return

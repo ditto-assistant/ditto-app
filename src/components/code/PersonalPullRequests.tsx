@@ -1,5 +1,26 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Archive,
+  ArchiveRestore,
+  ExternalLink,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
+  MessageSquare,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import {
   GitHubPRConversationDeletedError,
   listPersonalPRConversations,
@@ -9,14 +30,238 @@ import {
   type PersonalPullRequestKind,
 } from "@/api/github"
 import { Button } from "@/components/ui/button"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { useGitHubStatus } from "@/hooks/useGitHub"
+import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { rememberPersonalPRThread } from "@/lib/codeThreads"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  type PersonalPRVisualState,
+  resolvePersonalPRVisualState,
+} from "./usePersonalPRConversation"
 import type { JSX } from "@solidjs/web"
+
+function formatRelativeAge(
+  iso: string | undefined,
+  t: ReturnType<typeof useT>
+): string {
+  if (!iso) return ""
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return ""
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000))
+  if (diffSec < 60) return t(msg("just now"))
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return t(msg("{{count}}m ago"), { count: diffMin })
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return t(msg("{{count}}h ago"), { count: diffHr })
+  const diffDay = Math.floor(diffHr / 24)
+  if (diffDay < 30) return t(msg("{{count}}d ago"), { count: diffDay })
+  const diffMo = Math.floor(diffDay / 30)
+  if (diffMo < 12) return t(msg("{{count}}mo ago"), { count: diffMo })
+  return t(msg("{{count}}y ago"), { count: Math.floor(diffMo / 12) })
+}
+
+function PRRowStateIcon(props: { state: PersonalPRVisualState }) {
+  return (
+    <span class="personal-prs-state-icon" data-pr-state={props.state}>
+      <Switch>
+        <Match when={props.state === "merged"}>
+          <GitMerge class="h-4 w-4" aria-hidden="true" />
+        </Match>
+        <Match when={props.state === "closed"}>
+          <GitPullRequestClosed class="h-4 w-4" aria-hidden="true" />
+        </Match>
+        <Match when={props.state === "draft"}>
+          <GitPullRequestDraft class="h-4 w-4" aria-hidden="true" />
+        </Match>
+        <Match when={props.state === "open"}>
+          <GitPullRequest class="h-4 w-4" aria-hidden="true" />
+        </Match>
+      </Switch>
+    </span>
+  )
+}
+
+function matchesFilter(pr: PersonalPullRequest, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  if (pr.title.toLowerCase().includes(q)) return true
+  if (pr.repository.toLowerCase().includes(q)) return true
+  if (`#${pr.number}`.includes(q) || String(pr.number) === q) return true
+  if (pr.author?.login.toLowerCase().includes(q)) return true
+  if (pr.labels?.some((l) => l.name.toLowerCase().includes(q))) return true
+  return false
+}
+
+function PRListItem(props: {
+  pr: PersonalPullRequest
+  kind: PersonalPullRequestKind | "conversations" | "archived"
+  opening: number | string | null
+  archiving: boolean
+  onOpen: (pr: PersonalPullRequest) => void
+  onToggleArchive: (pr: PersonalPullRequest) => void
+}): JSX.Element {
+  const t = useT()
+  const visualState = () => resolvePersonalPRVisualState(props.pr)
+  const hasDiff = () =>
+    (props.pr.additions ?? 0) > 0 || (props.pr.deletions ?? 0) > 0
+  const updatedAge = () => formatRelativeAge(props.pr.updatedAt, t)
+  const labels = () => (props.pr.labels ?? []).slice(0, 3)
+  const isOpeningThis = () => props.opening === props.pr.id
+  const safeUrl = () =>
+    props.pr.url && props.pr.url.startsWith("https://github.com/")
+      ? props.pr.url
+      : null
+
+  return (
+    <li class="personal-prs-item">
+      <button
+        type="button"
+        class="personal-prs-row"
+        disabled={props.opening !== null}
+        onClick={() => props.onOpen(props.pr)}
+      >
+        <PRRowStateIcon state={visualState()} />
+        <span class="personal-prs-row-body">
+          <span class="personal-prs-title-line">
+            <span class="personal-prs-title">{props.pr.title}</span>
+            <Show when={props.pr.draft && visualState() === "draft"}>
+              <span class="personal-prs-draft-tag">
+                <T>Draft</T>
+              </span>
+            </Show>
+            <Show when={labels().length > 0}>
+              <span class="personal-prs-labels">
+                <For each={labels()}>
+                  {(label) => (
+                    <span
+                      class="personal-prs-label"
+                      style={
+                        label.color
+                          ? {
+                              "--pr-label-color": `#${label.color}`,
+                            }
+                          : undefined
+                      }
+                    >
+                      {label.name}
+                    </span>
+                  )}
+                </For>
+              </span>
+            </Show>
+          </span>
+          <span class="personal-prs-meta">
+            <span class="personal-prs-repo">
+              {props.pr.repository} #{props.pr.number}
+            </span>
+            <Show when={props.pr.author?.login}>
+              {(login) => <span>@{login()}</span>}
+            </Show>
+            <Show when={props.pr.state}>
+              <span>
+                <Show
+                  when={props.pr.state === "merged"}
+                  fallback={
+                    <Show
+                      when={props.pr.state === "closed"}
+                      fallback={<T>Open</T>}
+                    >
+                      <T>Closed</T>
+                    </Show>
+                  }
+                >
+                  <T>Merged</T>
+                </Show>
+              </span>
+            </Show>
+            <Show when={hasDiff()}>
+              <span class="personal-pr-diffstat">
+                <span class="personal-pr-diff-add">
+                  +{props.pr.additions ?? 0}
+                </span>{" "}
+                <span class="personal-pr-diff-del">
+                  -{props.pr.deletions ?? 0}
+                </span>
+              </span>
+            </Show>
+            <Show when={(props.pr.comments ?? 0) > 0}>
+              <span class="personal-prs-comments">
+                <MessageSquare class="h-3 w-3" aria-hidden="true" />
+                {props.pr.comments}
+              </span>
+            </Show>
+            <Show when={updatedAge()}>
+              <span>{updatedAge()}</span>
+            </Show>
+            <Show when={isOpeningThis()}>
+              <span class="personal-prs-opening-inline">
+                <T>Opening…</T>
+              </span>
+            </Show>
+          </span>
+        </span>
+      </button>
+      <div class="personal-prs-row-actions">
+        <Show when={safeUrl()}>
+          {(url) => (
+            <a
+              class="personal-prs-icon-link"
+              href={url()}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t(msg("Open #{{number}} on GitHub"), {
+                number: props.pr.number,
+              })}
+              title={t(msg("Open on GitHub"))}
+            >
+              <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          )}
+        </Show>
+        <Show
+          when={
+            (props.kind === "conversations" || props.kind === "archived") &&
+            typeof props.pr.id === "string"
+          }
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={props.archiving}
+            onClick={() => props.onToggleArchive(props.pr)}
+            aria-label={
+              props.kind === "archived"
+                ? t(msg("Restore {{title}}"), {
+                    title: props.pr.title,
+                  })
+                : t(msg("Archive {{title}}"), {
+                    title: props.pr.title,
+                  })
+            }
+          >
+            <Show
+              when={props.kind === "archived"}
+              fallback={
+                <>
+                  <Archive class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Archive</T>
+                </>
+              }
+            >
+              <ArchiveRestore class="h-3.5 w-3.5" aria-hidden="true" />
+              <T>Restore</T>
+            </Show>
+          </Button>
+        </Show>
+      </div>
+    </li>
+  )
+}
 
 /** Personal GitHub results are kept separate from the current Code workspace. */
 export function PersonalPullRequests(): JSX.Element {
@@ -27,6 +272,7 @@ export function PersonalPullRequests(): JSX.Element {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const status = useGitHubStatus()
+  const oauth = useGitHubOAuth()
   const connection = createMemo(() => {
     void user()?.uid
     void accountScopedStateVersion()
@@ -37,10 +283,19 @@ export function PersonalPullRequests(): JSX.Element {
       ? (data.connection ?? null)
       : null
   })
+  const needsReauth = () => {
+    void user()?.uid
+    void accountScopedStateVersion()
+    void status.dataUpdatedAt
+    if (status.status !== "success" || status.isPlaceholderData) return false
+    return Boolean(untrackedQueryData(status)?.reauthorizationRequired)
+  }
   const [kind, setKind] = createSignal<
     PersonalPullRequestKind | "conversations" | "archived"
   >("review-requested")
   const [page, setPage] = createSignal(1)
+  const [filter, setFilter] = createSignal("")
+  const [refreshing, setRefreshing] = createSignal(false)
   const [opening, setOpening] = createSignal<number | string | null>(null)
   const [openError, setOpenError] = createSignal(false)
   const [archiveError, setArchiveError] = createSignal(false)
@@ -64,6 +319,7 @@ export function PersonalPullRequests(): JSX.Element {
       if (!previous || identity.every((value, i) => value === previous[i]))
         return
       setPage(1)
+      setFilter("")
       setOpenError(false)
       setArchiveError(false)
       setDeleted(null)
@@ -142,10 +398,41 @@ export function PersonalPullRequests(): JSX.Element {
       return undefined
     return cached.data
   }
+  const allItems = () => result()?.items ?? []
+  const filteredItems = () => {
+    const q = filter()
+    return allItems().filter((pr) => matchesFilter(pr, q))
+  }
+  const conversationGroups = () => {
+    const list = filteredItems()
+    if (kind() !== "conversations") {
+      return { active: list, settled: [] as PersonalPullRequest[] }
+    }
+    const active: PersonalPullRequest[] = []
+    const settled: PersonalPullRequest[] = []
+    for (const item of list) {
+      if (item.state === "merged" || item.state === "closed") {
+        settled.push(item)
+      } else {
+        active.push(item)
+      }
+    }
+    return { active, settled }
+  }
+  const refreshList = async () => {
+    if (refreshing()) return
+    setRefreshing(true)
+    try {
+      await query.refetch()
+    } finally {
+      setRefreshing(false)
+    }
+  }
   const selectKind = (
     next: PersonalPullRequestKind | "conversations" | "archived"
   ) => {
     setPage(1)
+    setFilter("")
     setKind(next)
     setOpenError(false)
     setArchiveError(false)
@@ -212,6 +499,26 @@ export function PersonalPullRequests(): JSX.Element {
       )
         return
       setDeleted(null)
+      rememberPersonalPRThread(uid, opened.threadId, {
+        repository: opened.pullRequest?.repository ?? pr.repository,
+        number: opened.pullRequest?.number ?? pr.number,
+        title: opened.pullRequest?.title ?? pr.title,
+        url:
+          opened.pullRequest?.url ??
+          pr.url ??
+          `https://github.com/${pr.repository}/pull/${pr.number}`,
+        state: opened.pullRequest?.mergedAt
+          ? "merged"
+          : (opened.pullRequest?.state ?? pr.state),
+        draft: opened.pullRequest?.draft ?? pr.draft,
+        authorLogin: opened.pullRequest?.author?.login ?? pr.author?.login,
+        baseRef: opened.pullRequest?.baseRef ?? pr.baseRef,
+        headRef: opened.pullRequest?.headRef ?? pr.headRef,
+        headSha: opened.pullRequest?.headSha ?? pr.headSha,
+        additions: opened.pullRequest?.additions ?? pr.additions,
+        deletions: opened.pullRequest?.deletions ?? pr.deletions,
+        changedFiles: opened.pullRequest?.changedFiles ?? pr.changedFiles,
+      })
       surfaces.openThread(opened.threadId)
     } catch (err) {
       if (
@@ -233,10 +540,11 @@ export function PersonalPullRequests(): JSX.Element {
       setOpening(null)
     }
   }
+
   return (
     <section class="personal-prs" aria-labelledby="personal-prs-title">
       <div class="personal-prs-heading">
-        <div>
+        <div class="personal-prs-heading-copy">
           <h2 id="personal-prs-title">
             <T>Pull requests</T>
           </h2>
@@ -246,65 +554,117 @@ export function PersonalPullRequests(): JSX.Element {
             </T>
           </p>
         </div>
+        <Show when={graph().status === "main" && connection()}>
+          <div class="personal-prs-heading-meta">
+            <Show when={connection()?.githubLogin}>
+              {(login) => (
+                <span class="personal-prs-account">
+                  {t(msg("Connected as {{login}}"), { login: login() })}
+                </span>
+              )}
+            </Show>
+            <button
+              type="button"
+              class="personal-prs-refresh"
+              aria-label={t(msg("Refresh pull requests"))}
+              title={t(msg("Refresh pull requests"))}
+              disabled={refreshing()}
+              onClick={() => void refreshList()}
+            >
+              <RefreshCw
+                class={
+                  refreshing() ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
+                }
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </Show>
       </div>
       <Show
         when={graph().status === "main"}
         fallback={
-          <p class="personal-prs-message">
-            <T>Switch to Personal Space to see your pull requests.</T>
-          </p>
+          <div class="personal-prs-callout">
+            <p class="personal-prs-message">
+              <T>Switch to Personal Space to see your pull requests.</T>
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setActiveGraphAlias("main")}
+            >
+              <T>Switch to Personal Space</T>
+            </Button>
+          </div>
         }
       >
         <Show
           when={connection()}
           fallback={
-            <p class="personal-prs-message">
-              <T>
-                Check your GitHub connection above to see your pull requests.
-              </T>
-            </p>
+            <div class="personal-prs-callout">
+              <p class="personal-prs-message">
+                <Show
+                  when={needsReauth()}
+                  fallback={
+                    <T>
+                      Connect GitHub to review and discuss your pull requests
+                      here.
+                    </T>
+                  }
+                >
+                  <T>
+                    Reconnect GitHub to refresh access to your pull requests.
+                  </T>
+                </Show>
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={oauth.isConnecting()}
+                onClick={() => void oauth.connect()}
+              >
+                <Show when={needsReauth()} fallback={<T>Connect GitHub</T>}>
+                  <T>Reconnect GitHub</T>
+                </Show>
+              </Button>
+            </div>
           }
         >
-          <Show when={connection()?.githubLogin}>
-            {(login) => (
-              <p class="personal-prs-message">
-                {t(msg("Connected as {{login}}"), { login: login() })}
-              </p>
-            )}
-          </Show>
-          <div
-            class="personal-prs-tabs"
-            role="group"
-            aria-label={t(msg("Pull request list"))}
-          >
-            <button
-              type="button"
-              aria-pressed={kind() === "review-requested" ? "true" : "false"}
-              onClick={() => selectKind("review-requested")}
+          <div class="personal-prs-bar">
+            <div
+              class="personal-prs-tabs"
+              role="group"
+              aria-label={t(msg("Pull request list"))}
             >
-              <T>Needs your review</T>
-            </button>
-            <button
-              type="button"
-              aria-pressed={kind() === "authored" ? "true" : "false"}
-              onClick={() => selectKind("authored")}
-            >
-              <T>Your pull requests</T>
-            </button>
-            <button
-              type="button"
-              aria-pressed={kind() === "conversations" ? "true" : "false"}
-              onClick={() => selectKind("conversations")}
-            >
-              <T>Conversations</T>
-            </button>
-            <button
-              type="button"
-              aria-pressed={kind() === "archived" ? "true" : "false"}
-              onClick={() => selectKind("archived")}
-            >
-              <T>Archived</T>
-            </button>
+              <button
+                type="button"
+                aria-pressed={kind() === "review-requested" ? "true" : "false"}
+                onClick={() => selectKind("review-requested")}
+              >
+                <T>Needs your review</T>
+              </button>
+              <button
+                type="button"
+                aria-pressed={kind() === "authored" ? "true" : "false"}
+                onClick={() => selectKind("authored")}
+              >
+                <T>Your pull requests</T>
+              </button>
+              <button
+                type="button"
+                aria-pressed={kind() === "conversations" ? "true" : "false"}
+                onClick={() => selectKind("conversations")}
+              >
+                <T>Conversations</T>
+              </button>
+              <button
+                type="button"
+                aria-pressed={kind() === "archived" ? "true" : "false"}
+                onClick={() => selectKind("archived")}
+              >
+                <T>Archived</T>
+              </button>
+            </div>
           </div>
           <Show when={kind() === "conversations"}>
             <p class="personal-prs-message">
@@ -325,10 +685,13 @@ export function PersonalPullRequests(): JSX.Element {
             <Show
               when={!query.isError}
               fallback={
-                <div class="personal-prs-message" role="alert">
-                  <T>Couldn't load pull requests.</T>{" "}
+                <div class="personal-prs-callout" role="alert">
+                  <p class="personal-prs-message">
+                    <T>Couldn't load pull requests.</T>
+                  </p>
                   <Button
                     variant="outline"
+                    size="sm"
                     onClick={() => void query.refetch()}
                   >
                     <T>Try again</T>
@@ -337,7 +700,7 @@ export function PersonalPullRequests(): JSX.Element {
               }
             >
               <Show
-                when={(result()?.items.length ?? 0) > 0}
+                when={allItems().length > 0}
                 fallback={
                   <p class="personal-prs-message">
                     <Show
@@ -354,70 +717,108 @@ export function PersonalPullRequests(): JSX.Element {
                   </p>
                 }
               >
-                <ul class="personal-prs-list">
-                  <For each={result()?.items}>
-                    {(pr) => (
-                      <li>
-                        <button
-                          type="button"
-                          class="personal-prs-row"
-                          disabled={opening() !== null}
-                          onClick={() => void open(pr)}
-                        >
-                          <span class="personal-prs-title">{pr.title}</span>
-                          <span class="personal-prs-meta">
-                            {pr.repository} #{pr.number}
-                            <Show when={pr.state}>
-                              {" · "}
-                              <Show
-                                when={pr.state === "merged"}
-                                fallback={
-                                  <Show
-                                    when={pr.state === "closed"}
-                                    fallback={<T>Open</T>}
-                                  >
-                                    <T>Closed</T>
-                                  </Show>
-                                }
-                              >
-                                <T>Merged</T>
-                              </Show>
-                            </Show>
-                          </span>
-                        </button>
-                        <Show
-                          when={
-                            (kind() === "conversations" ||
-                              kind() === "archived") &&
-                            typeof pr.id === "string"
-                          }
-                        >
-                          <Button
-                            variant="outline"
-                            disabled={archiving()}
-                            onClick={() => void toggleArchive(pr)}
-                            aria-label={
-                              kind() === "archived"
-                                ? t(msg("Restore {{title}}"), {
-                                    title: pr.title,
-                                  })
-                                : t(msg("Archive {{title}}"), {
-                                    title: pr.title,
-                                  })
-                            }
-                          >
-                            <Show
-                              when={kind() === "archived"}
-                              fallback={<T>Archive</T>}
-                            >
-                              <T>Restore</T>
-                            </Show>
-                          </Button>
-                        </Show>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+                <div class="personal-prs-filter">
+                  <Search
+                    class="personal-prs-filter-icon h-3.5 w-3.5"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    class="personal-prs-filter-input"
+                    value={filter()}
+                    onInput={(e) => setFilter(e.currentTarget.value)}
+                    placeholder={t(msg("Filter by title, repo, or author…"))}
+                    aria-label={t(msg("Filter pull requests"))}
+                  />
+                  <Show when={filter().length > 0}>
+                    <button
+                      type="button"
+                      class="personal-prs-filter-clear"
+                      aria-label={t(msg("Clear filter"))}
+                      onClick={() => setFilter("")}
+                    >
+                      <X class="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </Show>
+                </div>
+                <Show
+                  when={filteredItems().length > 0}
+                  fallback={
+                    <p class="personal-prs-message">
+                      <Show
+                        when={page() > 1 || result()?.hasMore}
+                        fallback={<T>No pull requests match that filter.</T>}
+                      >
+                        <T>No pull requests on this page match that filter.</T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <Show
+                    when={
+                      kind() === "conversations" &&
+                      conversationGroups().settled.length > 0
+                    }
+                    fallback={
+                      <ul class="personal-prs-list">
+                        <For each={filteredItems()}>
+                          {(pr) => (
+                            <PRListItem
+                              pr={pr}
+                              kind={kind()}
+                              opening={opening()}
+                              archiving={archiving()}
+                              onOpen={(item) => void open(item)}
+                              onToggleArchive={(item) =>
+                                void toggleArchive(item)
+                              }
+                            />
+                          )}
+                        </For>
+                      </ul>
+                    }
+                  >
+                    <Show when={conversationGroups().active.length > 0}>
+                      <ul class="personal-prs-list">
+                        <For each={conversationGroups().active}>
+                          {(pr) => (
+                            <PRListItem
+                              pr={pr}
+                              kind={kind()}
+                              opening={opening()}
+                              archiving={archiving()}
+                              onOpen={(item) => void open(item)}
+                              onToggleArchive={(item) =>
+                                void toggleArchive(item)
+                              }
+                            />
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                    <div class="personal-prs-subsection">
+                      <h3 class="personal-prs-subsection-title">
+                        <T>Settled</T>
+                      </h3>
+                      <ul class="personal-prs-list">
+                        <For each={conversationGroups().settled}>
+                          {(pr) => (
+                            <PRListItem
+                              pr={pr}
+                              kind={kind()}
+                              opening={opening()}
+                              archiving={archiving()}
+                              onOpen={(item) => void open(item)}
+                              onToggleArchive={(item) =>
+                                void toggleArchive(item)
+                              }
+                            />
+                          )}
+                        </For>
+                      </ul>
+                    </div>
+                  </Show>
+                </Show>
               </Show>
               <Show when={result()?.incomplete}>
                 <p class="personal-prs-message">
@@ -486,8 +887,8 @@ export function PersonalPullRequests(): JSX.Element {
           </Show>
           <Show when={deletedCurrent()}>
             {(saved) => (
-              <div class="personal-prs-message" role="status">
-                <p>
+              <div class="personal-prs-callout" role="status">
+                <p class="personal-prs-message">
                   <T>
                     This conversation was deleted. A new conversation won't
                     restore deleted history.
@@ -495,6 +896,7 @@ export function PersonalPullRequests(): JSX.Element {
                 </p>
                 <Button
                   variant="outline"
+                  size="sm"
                   disabled={opening() !== null}
                   onClick={() => void open(saved().pr, true)}
                 >

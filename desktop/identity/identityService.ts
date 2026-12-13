@@ -137,6 +137,11 @@ export interface IdentityDeps {
       }
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
+  /**
+   * Stops coding sessions Ditto started on this computer. They run with this
+   * account's key, so they stop with its other services, like Remote Control.
+   */
+  stopAccountSessions?(): void
   /** Optional hook invoked only when the active desktop account actually changes. */
   onAccountSwitch?: () => Promise<void> | void
   /**
@@ -515,6 +520,11 @@ export class DesktopIdentity {
     this.devices = null
     this.remote?.stop()
     this.remote = null
+    try {
+      this.deps.stopAccountSessions?.()
+    } catch {
+      // Stopping must not block sign-out or an account switch.
+    }
     await this.endpoint?.close()
     this.endpoint = null
     this.remoteTasks.clear()

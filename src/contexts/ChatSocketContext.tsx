@@ -188,6 +188,10 @@ export function shouldSurfaceChatSocketError(
   return !thread || !wasReported(thread.threadID)
 }
 
+export function useOptionalChatSocket(): ChatSocketContextValue | null {
+  return useContext(ChatSocketContext)
+}
+
 export function useChatSocket(): ChatSocketContextValue {
   const context = useContext(ChatSocketContext)
   if (!context) {

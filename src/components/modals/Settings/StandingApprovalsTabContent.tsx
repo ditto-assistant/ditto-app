@@ -2,6 +2,7 @@ import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   FLAG_APPROVALS_PAGE_REDESIGN,
+  FLAG_CHANNEL_PRIVILEGE_LEVELS,
   FLAG_MULTI_LEVEL_ALWAYS_APPROVE,
   FLAG_SPACE_CHAT_APP_READ_GATE,
 } from "@/api/features"
@@ -46,6 +47,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
+import ChannelPrivilegesSection from "./ChannelPrivilegesSection"
 import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
@@ -147,6 +149,9 @@ export default function StandingApprovalsTabContent() {
   const redesignEnabled = tryUseFeatureFlag(FLAG_APPROVALS_PAGE_REDESIGN)
   const spaceChatReadGateEnabled = tryUseFeatureFlag(
     FLAG_SPACE_CHAT_APP_READ_GATE
+  )
+  const channelPrivilegesEnabled = tryUseFeatureFlag(
+    FLAG_CHANNEL_PRIVILEGE_LEVELS
   )
   const [revokingId, setRevokingId] = createSignal<string | null>(null)
   const [revokingChatReadId, setRevokingChatReadId] = createSignal<
@@ -638,6 +643,16 @@ export default function StandingApprovalsTabContent() {
                                   </span>
                                 )}
                               </Show>
+                              <Show when={grant.pausedReason}>
+                                {(reason) => (
+                                  <span
+                                    class="block text-xs text-[var(--status-warning)]"
+                                    data-grant-paused={grant.id}
+                                  >
+                                    {reason()}
+                                  </span>
+                                )}
+                              </Show>
                             </span>
                           }
                           action={
@@ -856,6 +871,16 @@ export default function StandingApprovalsTabContent() {
                                             </p>
                                           )}
                                         </Show>
+                                        <Show when={grant.pausedReason}>
+                                          {(reason) => (
+                                            <p
+                                              class="text-xs text-[var(--status-warning)]"
+                                              data-grant-paused={grant.id}
+                                            >
+                                              {reason()}
+                                            </p>
+                                          )}
+                                        </Show>
                                       </div>
 
                                       <div class="shrink-0">
@@ -1046,6 +1071,10 @@ export default function StandingApprovalsTabContent() {
           </Show>
         </DialogContent>
       </Dialog>
+
+      <Show when={channelPrivilegesEnabled()}>
+        <ChannelPrivilegesSection />
+      </Show>
 
       <Show when={spaceChatReadGateEnabled()}>
         <SettingsGroup title={<T>Space chat-app read permissions</T>}>

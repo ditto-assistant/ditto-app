@@ -332,4 +332,39 @@ describe("createMobileLongPress", () => {
 
     controller.dispose()
   })
+
+  it("cancels an active long press on an enabled row when a second finger touches a disabled row", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const enabledRow = attachRow(controller)
+    const disabledRow = attachRow(controller, { enabled: () => false })
+
+    enabledRow.button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 1,
+        isPrimary: true,
+        clientX: 40,
+        clientY: 60,
+      })
+    )
+    expect(enabledRow.button.getAttribute("data-long-pressing")).toBe("true")
+
+    disabledRow.button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 2,
+        isPrimary: false,
+        clientX: 80,
+        clientY: 120,
+      })
+    )
+    expect(enabledRow.button.getAttribute("data-long-pressing")).toBeNull()
+
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS + 100)
+    expect(enabledRow.open).not.toHaveBeenCalled()
+    expect(disabledRow.open).not.toHaveBeenCalled()
+    expect(hapticsMock.triggerGestureHaptic).not.toHaveBeenCalled()
+
+    controller.dispose()
+  })
 })

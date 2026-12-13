@@ -102,7 +102,11 @@ const mocks = vi.hoisted(() => ({
   fileAgent: vi.fn(),
   unfileAgent: vi.fn(),
   renameSection: vi.fn(),
+  removeSection: vi.fn(),
   foldThreads: false,
+  focusComposerOnAgentSwitch: false,
+  focusMainInput: vi.fn(),
+  setMessage: vi.fn(),
   graphAlias: "main",
   graphState: null as null | {
     alias: string
@@ -174,7 +178,7 @@ vi.mock("@/hooks/useChatSections", () => ({
     fileAgent: mocks.fileAgent,
     unfileAgent: mocks.unfileAgent,
     rename: mocks.renameSection,
-    remove: vi.fn(),
+    remove: mocks.removeSection,
   }),
 }))
 
@@ -265,9 +269,17 @@ vi.mock("./RemoteSessions", () => ({
     <p>remote sessions for {props.harness}</p>
   ),
 }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => ({
+    focusMainInput: mocks.focusMainInput,
+    setMessage: mocks.setMessage,
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
-    key === "fold_threads" && mocks.foldThreads,
+    (key === "fold_threads" && mocks.foldThreads) ||
+    (key === "composer_focus_on_agent_switch" &&
+      mocks.focusComposerOnAgentSwitch),
 }))
 vi.mock("./AgentRowMenu", () => ({
   default: (props: {
@@ -369,6 +381,9 @@ describe("BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
+    mocks.focusComposerOnAgentSwitch = false
+    mocks.focusMainInput.mockReset()
+    mocks.setMessage.mockReset()
     mocks.sharedAgents = () => []
     mocks.sharedLoading = false
     mocks.unregister.mockReset()
@@ -2033,15 +2048,12 @@ describe("BotSidebar", () => {
     ).toBeNull()
   })
 
-  it("archives an agent after confirming, hides it at once and offers undo", async () => {
+  it("archives an agent immediately without confirmation, hides it at once, and offers undo", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
-    expect(mocks.updateAgent).not.toHaveBeenCalled()
-    const config = mocks.confirm.mock.calls[0]![0] as {
-      onConfirm: () => Promise<void>
-    }
-    await config.onConfirm()
+    await Promise.resolve()
     flush()
+    expect(mocks.confirm).not.toHaveBeenCalled()
     expect(mocks.updateAgent).toHaveBeenCalledWith({
       agentId: "ops",
       input: { status: "archived" },
@@ -2066,26 +2078,46 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
-  // Click handlers run with no reactive owner. Building the confirmation's
-  // <T> content there throws NoOwnerError in production Solid; dev Solid only
-  // warns, so the warning is the signal (DITTO-1936).
-  it("asks to archive an agent or delete a section from an ownerless click", () => {
-    mocks.agentsAvailable = true
-    mocks.sections = [
-      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
-    ]
-    render(() => <BotSidebar />)
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
-    fireEvent.click(screen.getByRole("button", { name: "Delete section Work" }))
-    const ownerless = warn.mock.calls.filter((args) =>
-      args.some((arg) => String(arg).includes("NO_OWNER"))
-    )
-    warn.mockRestore()
-    expect(ownerless).toEqual([])
-    expect(mocks.confirm).toHaveBeenCalledTimes(2)
-    for (const [config] of mocks.confirm.mock.calls) {
-      expect(config.content).toBeTypeOf("function")
+  it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
+    vi.useFakeTimers()
+    try {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+      ]
+      render(() => <BotSidebar />)
+
+      const removeBtn = screen.getByRole("button", {
+        name: "Delete section Work",
+      })
+      fireEvent.click(removeBtn)
+      flush()
+
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(mocks.removeSection).not.toHaveBeenCalled()
+      expect(removeBtn).toHaveAttribute("data-confirming", "true")
+      expect(removeBtn).toHaveAccessibleName("Confirm delete section Work")
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        /Confirm delete section Work/
+      )
+
+      // Disarms automatically after 3 seconds.
+      vi.advanceTimersByTime(3_000)
+      flush()
+      expect(removeBtn).not.toHaveAttribute("data-confirming")
+      expect(removeBtn).toHaveAccessibleName("Delete section Work")
+      expect(screen.getByTestId("bot-section-delete-status")).toHaveTextContent(
+        ""
+      )
+
+      // Two clicks within the window delete the section directly.
+      fireEvent.click(removeBtn)
+      flush()
+      fireEvent.click(removeBtn)
+      flush()
+      expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+    } finally {
+      vi.useRealTimers()
     }
   })
 
@@ -2753,5 +2785,89 @@ describe("BotSidebar", () => {
       "shared-thread-1",
       "shared-agent-1"
     )
+  })
+
+  it("focuses the composer when switching to a different agent with the flag enabled", async () => {
+    mocks.focusComposerOnAgentSwitch = true
+    mocks.activeThreadId = "agent-a-main"
+    mocks.agents = () => [
+      agent("agent-a", { name: "Agent A" }),
+      agent("agent-b", { name: "Agent B" }),
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agent B$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("agent-b-main")
+    )
+    expect(mocks.focusMainInput).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not focus the composer on agent switch when the flag is off by default", async () => {
+    mocks.activeThreadId = "agent-a-main"
+    mocks.agents = () => [
+      agent("agent-a", { name: "Agent A" }),
+      agent("agent-b", { name: "Agent B" }),
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agent B$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("agent-b-main")
+    )
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  it("does not reset the draft or re-focus when re-clicking the active agent", async () => {
+    mocks.focusComposerOnAgentSwitch = true
+    mocks.activeThreadId = "agent-a-main"
+    mocks.agents = () => [
+      agent("agent-a", { name: "Agent A" }),
+      agent("agent-b", { name: "Agent B" }),
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agent A$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("agent-a-main")
+    )
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
   })
 })

@@ -217,6 +217,8 @@ interface AccountEditFormProps {
   authDisplayName: string | null
   onCancel: () => void
   onSuccess: () => void
+  /** Called once the form has focused its first field on mount. */
+  onAutoFocused?: () => void
 }
 
 const AccountEditForm: Component<AccountEditFormProps> = (props) => {
@@ -226,8 +228,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const lastNameId = createUniqueId()
   let firstNameInput: HTMLInputElement | undefined
   onSettled(() => {
-    if (props.autoFocus !== false)
-      firstNameInput?.focus({ preventScroll: true })
+    if (props.autoFocus === false) return
+    firstNameInput?.focus({ preventScroll: true })
+    props.onAutoFocused?.()
   })
   const [pending, setPending] = createSignal(false)
   // Why the backend refused the last handle, shown under the field.
@@ -826,6 +829,10 @@ export const AccountProfileEditor: Component<{
   const authAvatar = useUserAvatar()
   const [editingProfile, setEditingProfile] =
     createSignal<EditingProfile | null>(null)
+  // Reset remounts the form and disables the button that had focus, which
+  // would drop keyboard and screen-reader users onto the page body. The
+  // remounted form takes focus on its first field instead (DITTO-3864).
+  const [focusAfterReset, setFocusAfterReset] = createSignal(false)
   const currentProfile = createMemo(() => {
     const profile = queryData(userQuery)
     return profile === undefined ? undefined : deep(profile)
@@ -903,15 +910,18 @@ export const AccountProfileEditor: Component<{
                   <AccountEditForm
                     user={editing.user}
                     embedded={props.embedded}
-                    autoFocus={!props.embedded}
+                    autoFocus={!props.embedded || focusAfterReset()}
+                    onAutoFocused={() => setFocusAfterReset(false)}
                     avatar={avatar}
                     currentAvatarURL={() =>
                       userAvatarSrc(currentProfile()?.avatarURL)
                     }
                     authDisplayName={editing.authDisplayName}
                     onCancel={() => {
-                      if (props.embedded) setEditingProfile(null)
-                      else props.onClose?.()
+                      if (props.embedded) {
+                        setFocusAfterReset(true)
+                        setEditingProfile(null)
+                      } else props.onClose?.()
                     }}
                     onSuccess={() => {
                       if (!props.embedded) props.onClose?.()

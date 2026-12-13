@@ -1128,13 +1128,11 @@ function AccountLanding(props: {
                 ? t(msg("Plan"))
                 : hasPaidPlan()
                   ? t(msg("Manage plan"))
-                  : t(msg("Ditto Pro"))}
+                  : t(msg("Plans and billing"))}
             </strong>
             <Show when={!profile.isError && profileData()}>
               <small>
-                {hasPaidPlan()
-                  ? plan()
-                  : t(msg("More storage and managed inference"))}
+                {hasPaidPlan() ? plan() : t(msg("Compare Free, Plus and Pro"))}
               </small>
             </Show>
           </span>

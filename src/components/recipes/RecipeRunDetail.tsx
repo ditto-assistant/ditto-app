@@ -448,12 +448,13 @@ export const RecipeRunDetail: Component<{
             {/* A question the run is stopped on. First, like an approval:
                 nothing else moves until it is answered. */}
             <Show when={question()?.stepRun.id} keyed>
-              {(_stepRunId) => (
+              {(stepRunId) => (
                 <RunQuestionForm
                   form={untrack(() => question()!.form)}
                   pending={answer.isPending}
                   onAnswer={(answers) =>
                     answer.mutate({
+                      stepRunId,
                       runId: r().id,
                       recipeId: r().recipeId,
                       answers,

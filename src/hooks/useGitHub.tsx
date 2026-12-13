@@ -34,26 +34,35 @@ import {
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
 import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  untrackedQueryData,
+  withCachedQueryData,
+} from "@/lib/untrackedQueryData"
 
 type UseGitHubStatusOptions = {
   enabled?: boolean | Accessor<boolean>
 }
 
+const EMPTY_GITHUB_STATUS: GitHubStatus = {
+  connected: false,
+  reauthorizationRequired: false,
+  connection: null,
+  dittoAccounts: [],
+}
+
 export function useGitHubStatus(options: UseGitHubStatusOptions = {}) {
   const { user } = useAuth()
-  return useQuery(() => ({
-    queryKey: ["github-status", user()?.uid],
+  const queryKey = () => ["github-status", user()?.uid] as const
+  const query = useQuery(() => ({
+    queryKey: queryKey(),
     queryFn: () => getGitHubStatus(user()!.uid),
     enabled: resolveEnabled(options.enabled) && !!user()?.uid,
-    placeholderData: {
-      connected: false,
-      reauthorizationRequired: false,
-      connection: null,
-      dittoAccounts: [],
-    } satisfies GitHubStatus,
+    placeholderData: EMPTY_GITHUB_STATUS,
     staleTime: 30_000,
   }))
+  return withCachedQueryData(query, queryKey, {
+    placeholderData: () => EMPTY_GITHUB_STATUS,
+  })
 }
 
 type UseGitHubReposOptions = {

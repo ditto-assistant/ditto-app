@@ -35,6 +35,7 @@ import {
 } from "@/api/spaceChatAppPermissions"
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
+import { PageLinkApproval } from "./PageLinkApproval"
 import {
   formatPasskeyError,
   isBundledDesktopPasskeyUnsupported,
@@ -90,6 +91,7 @@ import {
   emailSendConfirmed,
 } from "./EmailSendApproval"
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
+import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
@@ -242,6 +244,21 @@ const GITHUB_REVIEW_FIELDS = [
   ["commit", msg("Commit")],
   ["event", msg("Review action")],
   ["body", msg("Message")],
+] as const
+
+// A chat app's sending permission change (DITTO-3802): the server sends the
+// change in words (channelprivileges.CardFields), never the account binding
+// or state fingerprint. Labelled here so the card reads the same in chat, in
+// Settings and on the Approvals page, where no envelope carries labels.
+const CHANNEL_PRIVILEGE_TOOL = "propose_channel_privilege_change"
+const CHANNEL_PRIVILEGE_FIELDS = [
+  ["channel", msg("Chat app")],
+  ["current_permission", msg("Now")],
+  ["new_permission", msg("Change to")],
+  ["what_it_means", msg("What it means")],
+  ["recipients", msg("Allowlisted chats")],
+  ["automation_account", msg("Automation account")],
+  ["reason_given_by_ditto", msg("Ditto's reason")],
 ] as const
 
 function displayValue(value: unknown): string | null {
@@ -669,11 +686,16 @@ export const ToolApprovalCard: Component<{
   const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
-  // Approve stays disabled until the server's copy replaces it.
+  // Approve stays disabled until the server's copy replaces it. A GitHub
+  // review or a sending permission change shows nothing until then: unverified
+  // values would read as the account's current and proposed settings.
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
-    if (props.proposal.spec.toolName === "personal_github_submit_review")
+    if (
+      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
+    )
       return {}
     return props.proposal.spec.arguments ?? {}
   })
@@ -691,9 +713,60 @@ export const ToolApprovalCard: Component<{
     isGitHubReview() &&
     row()?.error ===
       "This review was not sent. Check the pull request and connection, then request a new approval."
+  const githubReviewComments = createMemo(() => {
+    if (!isGitHubReview()) return []
+    const raw = args().comments
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return []
+      const item = entry as Record<string, unknown>
+      if (
+        typeof item.path !== "string" ||
+        !item.path.trim() ||
+        typeof item.line !== "number" ||
+        !Number.isSafeInteger(item.line) ||
+        item.line < 1 ||
+        typeof item.body !== "string" ||
+        !item.body.trim()
+      ) {
+        return []
+      }
+      const side =
+        item.side === "LEFT" || item.side === "RIGHT" ? item.side : "RIGHT"
+      return [{ path: item.path, line: item.line, side, body: item.body }]
+    })
+  })
+  const githubReviewUrl = createMemo(() => {
+    if (!isGitHubReview()) return null
+    const value = args()
+    if (
+      typeof value.repository !== "string" ||
+      typeof value.pullRequest !== "number" ||
+      !Number.isSafeInteger(value.pullRequest) ||
+      value.pullRequest < 1
+    ) {
+      return null
+    }
+    const parts = value.repository.split("/")
+    if (
+      parts.length !== 2 ||
+      parts.some(
+        (seg) =>
+          !seg || seg === "." || seg === ".." || !/^[A-Za-z0-9_.-]+$/.test(seg)
+      )
+    ) {
+      return null
+    }
+    return `https://github.com/${parts[0]}/${parts[1]}/pull/${value.pullRequest}`
+  })
   const githubReviewDetailsComplete = () => {
     if (!isGitHubReview()) return true
     const value = args()
+    const rawComments = value.comments
+    const commentsValid =
+      rawComments === undefined ||
+      (Array.isArray(rawComments) &&
+        rawComments.length === githubReviewComments().length)
     return (
       typeof value.actor === "string" &&
       !!value.actor.trim() &&
@@ -706,7 +779,8 @@ export const ToolApprovalCard: Component<{
       /^[0-9a-f]{40}$/.test(value.commit) &&
       typeof value.event === "string" &&
       ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(value.event) &&
-      typeof value.body === "string"
+      typeof value.body === "string" &&
+      commentsValid
     )
   }
 
@@ -716,6 +790,17 @@ export const ToolApprovalCard: Component<{
   const rows = createMemo(() => {
     if (isGitHubReview()) {
       return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
+    // The server row is authoritative once loaded; the envelope may be a
+    // lookalike (as isGitHubReview and isXWrite).
+    if (
+      (row()?.toolName ?? props.proposal.spec.toolName) ===
+      CHANNEL_PRIVILEGE_TOOL
+    ) {
+      return CHANNEL_PRIVILEGE_FIELDS.flatMap(([key, label]) => {
         const value = displayValue(args()[key])
         return value ? [{ key, label: t(label), value }] : []
       })
@@ -843,7 +928,9 @@ export const ToolApprovalCard: Component<{
   // card can cause (an allowlist; never the wire text), then from the
   // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
-    const refusal = sendEditRefusalText(t, getErrorCode(error))
+    const refusal =
+      sendEditRefusalText(t, getErrorCode(error)) ??
+      channelPrivilegeRefusalText(t, getErrorCode(error))
     if (refusal) return refusal
     switch (getErrorStatus(error)) {
       case 400:
@@ -1489,6 +1576,29 @@ export const ToolApprovalCard: Component<{
   }
 
   function genericCard() {
+    return (
+      <Show
+        when={
+          row()?.toolName === "publish_artifact" &&
+          row()?.surface === "chat" &&
+          ["pending", "approving", "rejecting", "applied"].includes(state())
+        }
+        fallback={defaultApprovalCard()}
+      >
+        <PageLinkApproval
+          approval={row()!}
+          userId={auth.user()?.uid}
+          state={state()}
+          error={decisionError()}
+          onApprove={() => void decide("approve")}
+          onReject={() => void decide("reject")}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
+
+  function defaultApprovalCard() {
     const decidedView = () => (
       <DecidedApprovalShell
         expanded={collapse.expanded}
@@ -1554,6 +1664,53 @@ export const ToolApprovalCard: Component<{
               )}
             </For>
           </dl>
+        </Show>
+
+        <Show when={isGitHubReview() && githubReviewComments().length > 0}>
+          <div
+            class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+            data-testid="github-review-inline-comments"
+          >
+            <p class="font-medium text-muted-foreground">
+              {githubReviewComments().length === 1
+                ? t(msg("1 inline comment"))
+                : t(msg("{{count}} inline comments"), {
+                    count: githubReviewComments().length,
+                  })}
+            </p>
+            <ul class="space-y-1.5">
+              <For each={githubReviewComments()}>
+                {(comment) => (
+                  <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                    <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {comment.path}:{comment.line}
+                      <Show when={comment.side === "LEFT"}>{" (base)"}</Show>
+                    </div>
+                    <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {comment.body}
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
+
+        <Show
+          when={isGitHubReview() && state() === "applied" && githubReviewUrl()}
+        >
+          {(url) => (
+            <div class="mt-2">
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                <T>View pull request on GitHub</T>
+              </a>
+            </div>
+          )}
         </Show>
 
         <details
@@ -1727,6 +1884,59 @@ export const ToolApprovalCard: Component<{
                     )}
                   </For>
                 </dl>
+              </Show>
+
+              <Show
+                when={isGitHubReview() && githubReviewComments().length > 0}
+              >
+                <div
+                  class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+                  data-testid="github-review-inline-comments"
+                >
+                  <p class="font-medium text-muted-foreground">
+                    {githubReviewComments().length === 1
+                      ? t(msg("1 inline comment"))
+                      : t(msg("{{count}} inline comments"), {
+                          count: githubReviewComments().length,
+                        })}
+                  </p>
+                  <ul class="space-y-1.5">
+                    <For each={githubReviewComments()}>
+                      {(comment) => (
+                        <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                          <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {comment.path}:{comment.line}
+                            <Show when={comment.side === "LEFT"}>
+                              {" (base)"}
+                            </Show>
+                          </div>
+                          <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                            {comment.body}
+                          </p>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+
+              <Show
+                when={
+                  isGitHubReview() && state() === "applied" && githubReviewUrl()
+                }
+              >
+                {(url) => (
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      <T>View pull request on GitHub</T>
+                    </a>
+                  </p>
+                )}
               </Show>
 
               <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">

@@ -108,6 +108,9 @@ export const patchOnboardingProfile = (
   fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
     method: "PATCH",
     body: patch,
+    // Reloading after consent can cancel this small first-touch write before
+    // setup resumes. Leave unrelated patches out of the keepalive quota.
+    ...(patch.acquisition && expectedUserID ? { keepalive: true } : {}),
     ...(expectedUserID ? { expectedUserID } : {}),
   })
 

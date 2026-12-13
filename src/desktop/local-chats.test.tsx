@@ -101,6 +101,7 @@ const {
 vi.hoisted(() => {
   ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
     platform: "electron",
+    openExternal: vi.fn().mockResolvedValue({ ok: true }),
     channels: {
       channelStatus,
       channelConversations,
@@ -1299,7 +1300,92 @@ describe("Local Discord organized directory UI", () => {
     })
   })
 
-  it("renders local Google Messages setup with Google sign-in emoji pairing and QR fallback", async () => {
+  it("offers separate web access after pairing fails and only opens it on request", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const open = window.dittoDesktop!.openExternal
+    vi.mocked(open).mockClear()
+    const web = { name: "Open Google Messages for web" }
+    expect(surface.queryByRole("button", web)).toBeNull()
+    channelLogin.mockRejectedValueOnce(
+      new Error(
+        "Google requires an extra security check before it can show your phone."
+      )
+    )
+    await fireEvent.click(
+      await surface.findByRole("button", { name: "Sign in with Google" })
+    )
+    expect(await surface.findByText(/extra security check/)).toBeTruthy()
+    expect(surface.queryByRole("button", web)).toBeNull()
+    expect(surface.queryByText(/Pair Ditto with a QR code/)).toBeNull()
+    expect(surface.queryByText(/tap the matching emoji/)).toBeNull()
+    expect(
+      surface.getByRole("button", { name: "Sign in with Google" })
+    ).toBeTruthy()
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Other ways to connect" })
+    )
+    const button = await surface.findByRole("button", web)
+    expect(surface.getByText(/won’t connect Ditto/)).toBeTruthy()
+    expect(open).not.toHaveBeenCalled()
+    await fireEvent.click(button)
+    expect(open).toHaveBeenCalledWith("https://messages.google.com/web/")
+    expect(channelLogin).toHaveBeenCalledTimes(1)
+  })
+
+  it("pairs directly by QR on request without a Google login", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const action = { name: "Pair Ditto with a QR code" }
+    expect(surface.queryByRole("button", action)).toBeNull()
+    await fireEvent.click(
+      await surface.findByRole("button", { name: "Other ways to connect" })
+    )
+    expect(channelLogin).not.toHaveBeenCalled()
+    const qrButton = await surface.findByRole("button", action)
+    const pending = {
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "qr",
+      qrDataUrl: "data:image/png;base64,YQ==",
+      expiresInSeconds: 120,
+    }
+    channelLogin.mockResolvedValueOnce(pending)
+    channelStatus.mockResolvedValue(pending)
+    await fireEvent.click(qrButton)
+    expect(channelLogin).toHaveBeenLastCalledWith("googlemessages", {
+      method: "qr",
+    })
+    expect(
+      await surface.findByAltText("Scan with Google Messages on your phone")
+    ).toBeTruthy()
+    expect(surface.queryByText(/matching emoji/)).toBeNull()
+    expect(surface.queryByRole("button", action)).toBeNull()
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Cancel sign-in" })
+    )
+    await waitFor(() =>
+      expect(
+        surface.queryByAltText("Scan with Google Messages on your phone")
+      ).toBeNull()
+    )
+  })
+
+  it("offers Google account pairing and returns to it after cancellation", async () => {
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
@@ -1318,7 +1404,11 @@ describe("Local Discord organized directory UI", () => {
       expect(
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
-      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+      expect(
+        surface.getByText(
+          /open Google Messages → account menu → Device pairing/
+        )
+      ).toBeTruthy()
       expect(
         surface.getByText("On-demand only (default; stays on this device)")
       ).toBeTruthy()
@@ -1362,7 +1452,7 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
 
-    // Cancel and switch to QR fallback.
+    // Cancel the current attempt without changing the device pairing.
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
@@ -1373,34 +1463,11 @@ describe("Local Discord organized directory UI", () => {
       surface.getByRole("button", { name: "Cancel sign-in" })
     )
     await waitFor(() => {
-      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
-    })
-
-    channelLogin.mockResolvedValueOnce({
-      connected: false,
-      configured: true,
-      loginPending: true,
-      pairingMethod: "qr",
-      qrDataUrl: "data:image/png;base64,GMFAKEQR",
-      expiresInSeconds: 180,
-    })
-    channelStatus.mockResolvedValue({
-      connected: false,
-      configured: true,
-      loginPending: true,
-      pairingMethod: "qr",
-      qrDataUrl: "data:image/png;base64,GMFAKEQR",
-      detail: "Scan the QR code in Google Messages.",
-    })
-    await fireEvent.click(surface.getByTestId("local-gm-qr-fallback-btn"))
-
-    await waitFor(() => {
-      expect(channelLogin).toHaveBeenCalledWith("googlemessages", {
-        method: "qr",
-      })
+      expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
+      expect(surface.queryByText("Pair Ditto with a QR code")).toBeNull()
       expect(
-        surface.getByAltText("Scan with Google Messages on your phone")
-      ).toBeTruthy()
+        surface.getByRole("button", { name: "Sign in with Google" })
+      ).toBeEnabled()
     })
   })
 
@@ -3107,7 +3174,7 @@ describe("Google Messages unified sidebar list", () => {
     expect(
       view.getByRole("button", { name: "Reconnect with Google" })
     ).toBeTruthy()
-    expect(view.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+    expect(view.queryByText("Pair Ditto with a QR code")).toBeNull()
 
     // Sibling Discord stays connected and unaffected.
     const discordHeader = view.getByTestId("discord-sidebar-header")

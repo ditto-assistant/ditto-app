@@ -1,4 +1,5 @@
 import { deepData, queryData } from "@/lib/queryData"
+import { useLocation } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import {
   type Component,
@@ -143,9 +144,16 @@ const WebResourcePlanCard: Component<{
   const [reviewingPlan, setReviewingPlan] = createSignal(false)
   const [hasReviewedPlan, setHasReviewedPlan] = createSignal(false)
   const [pendingRestoredFlex, setPendingRestoredFlex] = createSignal<boolean>()
+  // During an in-app redirect the router updates before browser history.
+  const location = useLocation()
+  const landingChoice = new URLSearchParams(location.search).get("plan")
+  let reviewFromPricing =
+    location.pathname === "/settings/usage" &&
+    (landingChoice === "plus" || landingChoice === "pro")
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
+  let revealRestoredReview = false
   createEffect(
     () => ({
       next: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
@@ -170,12 +178,20 @@ const WebResourcePlanCard: Component<{
         setNeedsPaymentReconciliation(false)
         subscriptionInitialized = false
         selectionRestored = false
+        revealRestoredReview = false
         setPlanKey(planChoices(companyId)[0]!)
         setSeats("1")
         setFlexSelected(false)
         setReviewingPlan(false)
         setHasReviewedPlan(false)
         setPendingRestoredFlex(undefined)
+        if (reviewFromPricing && !companyId && user()?.uid) {
+          reviewFromPricing = false
+          setPlanKey(landingChoice === "plus" ? "solo" : "pro")
+          setPendingRestoredFlex(false)
+          selectionRestored = true
+          return
+        }
         try {
           const saved = JSON.parse(
             sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
@@ -270,6 +286,7 @@ const WebResourcePlanCard: Component<{
         !choices.some((plan) => plan.planKey === selected)
       ) {
         selectionRestored = false
+        revealRestoredReview = false
         const currentPlan = choices.find(
           (plan) => plan.planKey === current?.planKey
         )
@@ -372,6 +389,7 @@ const WebResourcePlanCard: Component<{
     }),
     ({ savedFlex, catalog, settled, eligible }) => {
       if (savedFlex === undefined || !catalog || !settled) return
+      revealRestoredReview = true
       setFlexSelected(savedFlex && eligible)
       setReviewingPlan(true)
       setHasReviewedPlan(true)
@@ -541,6 +559,7 @@ const WebResourcePlanCard: Component<{
     setBusy(true)
     try {
       if (hosted) {
+        setQuoteError("")
         rememberSelection(owner)
         if (import.meta.env.VITE_SIMULATOR) {
           const { showDemoHandoff } = await import("@/simulator/demoHandoff")
@@ -629,6 +648,14 @@ const WebResourcePlanCard: Component<{
           setFundingUnavailable(true)
         else {
           resetQuote()
+          if (hosted)
+            setQuoteError(
+              t(
+                msg(
+                  "Stripe did not open. Check your current plan and receipts before trying again. If this continues, send feedback from the account menu."
+                )
+              )
+            )
           notifyError(error, t, {
             operation: t(msg("Unable to change the subscription")),
             where: "Settings › Billing",
@@ -855,8 +882,8 @@ const WebResourcePlanCard: Component<{
       title={props.companyId ? <T>Plans and seats</T> : <T>Plans</T>}
       description={
         <T>
-          Start on Pay as you go or pick a monthly plan for included credits and
-          unlocked connectors.
+          Connect chat apps on your device for free. AI replies use credits.
+          Monthly plans include usage and higher limits.
         </T>
       }
     >
@@ -1281,7 +1308,7 @@ const WebResourcePlanCard: Component<{
                                   ? t(msg("Start free · add credits anytime"))
                                   : t(
                                       msg(
-                                        "Start free · {{credits}} starter pack ({{amount}})"
+                                        "Start free · Optional {{credits}} starter pack ({{amount}})"
                                       ),
                                       {
                                         credits:
@@ -1293,15 +1320,29 @@ const WebResourcePlanCard: Component<{
                                         ),
                                       }
                                     )
-                                : t(msg("{{credits}} / month"), {
-                                    credits: formatCredits(includedUnits(), t),
-                                  })}
+                                : t(
+                                    msg(
+                                      "{{credits}} / month ({{amount}} of usage)"
+                                    ),
+                                    {
+                                      credits: formatCredits(
+                                        includedUnits(),
+                                        t
+                                      ),
+                                      amount: planPrice(
+                                        Math.round(
+                                          (includedUnits() * 100) /
+                                            plans().creditUnitsPerUSD
+                                        )
+                                      ),
+                                    }
+                                  )}
                             </span>
                             <span class="text-xs text-muted-foreground">
                               {deposit()
                                 ? t(
                                     msg(
-                                      "Unlimited spaces, workflows & BYOK. Starter pack unlocks Slack, Telegram & Review."
+                                      "Slack, Telegram and one review at a time are included for free."
                                     )
                                   )
                                 : plan.planKey === "pro"
@@ -1327,7 +1368,7 @@ const WebResourcePlanCard: Component<{
                                       )
                                   : t(
                                       msg(
-                                        "All chat connectors, Ditto Review, Remote Control & higher limits."
+                                        "Parallel reviews, remote control and higher limits."
                                       )
                                     )}
                             </span>
@@ -1360,7 +1401,17 @@ const WebResourcePlanCard: Component<{
                 </span>
                 <Show when={guidedSelection() && reviewingPlan()}>
                   <div class="flex items-center justify-between gap-2 border-t pt-4">
-                    <h4 class="text-sm font-semibold">
+                    <h4
+                      class="text-sm font-semibold scroll-mt-16"
+                      ref={(heading) => {
+                        if (!revealRestoredReview) return
+                        revealRestoredReview = false
+                        requestAnimationFrame(() => {
+                          if (heading.isConnected)
+                            heading.scrollIntoView?.({ block: "start" })
+                        })
+                      }}
+                    >
                       <T>
                         Review{" "}
                         <Var>
@@ -1850,10 +1901,11 @@ const WebResourcePlanCard: Component<{
                     <Show when={hostedSubscriptions()}>
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          Review and confirm your subscription on Stripe, where
-                          you can enter your billing details. Stripe shows any
-                          tax, proration and the date your plan changes.
-                          Subscribing does not enable automatic top-ups.
+                          Ditto is billed by Omni Aura. Review your subscription
+                          on Stripe. If asked for a Link code, you can choose
+                          Pay without Link. Stripe shows any tax, proration and
+                          the date your plan changes. Subscribing does not
+                          enable automatic top-ups.
                         </T>
                       </p>
                     </Show>

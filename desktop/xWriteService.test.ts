@@ -32,6 +32,7 @@ import { type XLocalAuthFetch, XLocalAuthManager } from "./xLocalAuth"
 import { DEFAULT_X_LOCAL_POLICY, XLocalVault } from "./xLocalVault"
 import {
   PINNED_X_GRAPHQL_OPERATION_IDS,
+  X_RESOLUTION_REUSE_MS,
   XGraphqlOperationIds,
 } from "./xGraphqlOperations"
 import {
@@ -323,6 +324,111 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       expect(urls).toEqual([X_WEB_CREATE_RETWEET_URL])
       expect(ledger.get("prop-unresolved-1")).toBeNull()
     }
+  })
+
+  it("reproduces reply_post HTTP 404 after CreateTweet rotation when x.com/i/api/graphql rejects the refreshed id and omits new providedVariables", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+    const logs: string[] = []
+    const rotatedCreateTweetId = "NwgCWZ8TWUGzqDDvW7Mutg"
+    const rotatedNoteTweetId = "qJ36swe5I4QXu2dKB5PBpA"
+    const targetPostId = "2130000000000000001"
+    let now = 1_797_022_000_000
+
+    const fetchImpl: XLocalAuthFetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      calls.push({ url, body: JSON.parse(String(init?.body)) })
+      return new Response("", { status: 404 })
+    }
+    const resolve = vi.fn(async () => ({
+      ...PINNED_X_GRAPHQL_OPERATION_IDS,
+      CreateTweet: rotatedCreateTweetId,
+      createTweetNoteTweetMutation: rotatedNoteTweetId,
+    }))
+    const ledger = new FileXWriteProposalLedger(
+      join(makeTempDir(), "reply-404-ledger.json")
+    )
+    const service = new XWriteService({
+      authManager: makeSeededAuthManager({
+        fetchImpl,
+        writeApprovalMode: "always_ask",
+      }),
+      confirmWriteAction: async () => true,
+      ledger,
+      operationIds: new XGraphqlOperationIds({ resolve, now: () => now }),
+      logError: (msg) => logs.push(msg),
+      now: () => now,
+    })
+
+    await expect(
+      service.execute({
+        proposalId: "prop-reply-404-repro",
+        action: "reply_post",
+        targetPostId,
+        text: "Great recap, thanks for having us on!",
+      })
+    ).rejects.toMatchObject({
+      code: "x_api_error",
+      message: "X rejected the request: HTTP 404",
+      explicitRejection: true,
+      httpStatus: 404,
+    })
+
+    // First attempt hits the stale pinned id, then refreshes and retries once
+    // on x.com/i/api/graphql (not api.x.com/graphql).
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(calls.map((c) => c.url)).toEqual([
+      X_WEB_CREATE_TWEET_URL,
+      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`,
+    ])
+
+    // Both attempts preserve the 19-digit target post ID as a string, omit
+    // conversation_control, and still send only the 8 hardcoded provided
+    // variables (missing the 9th live x-web variable composerv2).
+    const retryVariables = calls[1]!.body.variables as Record<string, unknown>
+    expect(calls[1]!.body.queryId).toBe(rotatedCreateTweetId)
+    expect(retryVariables.reply).toEqual({
+      in_reply_to_tweet_id: targetPostId,
+      exclude_reply_user_ids: [],
+    })
+    expect(retryVariables.media).toEqual({
+      media_entities: [],
+      possibly_sensitive: false,
+    })
+    expect(retryVariables).not.toHaveProperty("conversation_control")
+    expect(retryVariables).not.toHaveProperty(
+      "__relay_internal__pv__composerv2enabledrelayprovider"
+    )
+
+    // Explicit 404 releases the proposal ledger entry so nothing is locked as sent.
+    expect(ledger.get("prop-reply-404-repro")).toBeNull()
+    expect(logs).toEqual([
+      "X local write returned HTTP 404",
+      "X CreateTweet id rotated; retrying with x.com's current id",
+      "X local write returned HTTP 404",
+    ])
+
+    // A second approval click within the 60s reuse window reuses the cached
+    // rotated id without another bundle walk and surfaces the same HTTP 404.
+    now += Math.floor(X_RESOLUTION_REUSE_MS / 2)
+    await expect(
+      service.execute({
+        proposalId: "prop-reply-404-repro",
+        action: "reply_post",
+        targetPostId,
+        text: "Great recap, thanks for having us on!",
+      })
+    ).rejects.toMatchObject({
+      code: "x_api_error",
+      message: "X rejected the request: HTTP 404",
+      explicitRejection: true,
+      httpStatus: 404,
+    })
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(calls).toHaveLength(3)
+    expect(calls[2]!.url).toBe(
+      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`
+    )
+    expect(ledger.get("prop-reply-404-repro")).toBeNull()
   })
 
   it("enforces main-process confirmation under always_ask and runs all 5 X writes strictly to x.com", async () => {

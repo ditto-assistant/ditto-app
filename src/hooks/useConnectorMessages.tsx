@@ -67,6 +67,7 @@ import {
 import {
   beginConnectorReactionIntent,
   CONNECTOR_REACTION_INTENT_TTL_MS,
+  type ConnectorReactionMode,
   expireConnectorReactionIntent,
   failConnectorReactionIntent,
   optimisticConnectorReactions,
@@ -81,6 +82,7 @@ import { useAuth } from "@/hooks/useAuth"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
+  withCachedQueryData,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isRequestCancelledError, toUserFacingError } from "@/lib/errors"
@@ -119,7 +121,8 @@ const isRetryableConnectorQueryError = (error: unknown): boolean => {
  * degrades to its "no connection" state instead of blanking the thread.
  */
 export function useConnectorConnections(enabled?: Accessor<boolean>) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: "connector-connections",
     url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
     schema: ConnectionListSchema,
@@ -128,6 +131,10 @@ export function useConnectorConnections(enabled?: Accessor<boolean>) {
     enabled,
     staleTime: 60 * 1000,
   })
+  return withCachedQueryData(query, () => [
+    "connector-connections",
+    user()?.uid,
+  ])
 }
 
 /** Strip the transport prefix off a Ditto error for user-facing toasts. */
@@ -175,8 +182,17 @@ export interface UseConnectorMessagesResult {
    *  needs no text); pass retryActionId only when retrying the same logical
    *  message after an ambiguous failure. */
   send: (text: string, opts?: ConnectorSendArgs) => void
-  /** Toggle this account's reaction on a message ("" clears it). */
-  react: (messageID: string, emoji: string) => void
+  /**
+   * Send this account's reaction on a message. In `replace` mode (the
+   * default) `emoji` becomes the account's one reaction and "" clears it; in
+   * `toggle` mode (desktop-relayed Discord) `emoji` adds or removes that one
+   * reaction and "" removes the first one the account holds.
+   */
+  react: (
+    messageID: string,
+    emoji: string,
+    mode?: ConnectorReactionMode
+  ) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
   /** Rewrite an owned message; reuse actionId for the same edit's retry. */
   edit: (
@@ -228,8 +244,9 @@ interface ConnectorMessageOpVariables {
 }
 
 interface ConnectorReactVariables extends ConnectorMessageOpVariables {
-  /** "" clears this account's reaction. */
+  /** The key the request sends; what "" means depends on `mode`. */
   emoji: string
+  mode: ConnectorReactionMode
   requestID: string
 }
 export { optimisticConnectorReactions }
@@ -782,7 +799,9 @@ export function useConnectorMessages(
       },
       message,
       input.emoji,
-      input.requestID
+      input.requestID,
+      Date.now(),
+      input.mode
     )
     replaceMessage(input.key, optimistic.message)
     window.setTimeout(() => {
@@ -1069,7 +1088,11 @@ export function useConnectorMessages(
         mentions: [...(sendOpts?.mentions ?? [])],
       })
     },
-    react: (messageID: string, emoji: string) => {
+    react: (
+      messageID: string,
+      emoji: string,
+      mode: ConnectorReactionMode = "replace"
+    ) => {
       const id = sessionID()
       const principal = user()
       if (!id || !principal || !messageID) return
@@ -1079,6 +1102,7 @@ export function useConnectorMessages(
         key: messagesQueryKey(principal.uid, id),
         messageID,
         emoji,
+        mode,
         requestID: crypto.randomUUID(),
       })
     },

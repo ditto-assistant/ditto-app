@@ -43,7 +43,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "STOP" })
       await chrome.action.setBadgeBackgroundColor({ color: "#dc2626" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — STOPPED on this Mac",
+        title: "HeyDitto — STOPPED on this Mac",
       })
       return
     }
@@ -51,7 +51,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "AI" })
       await chrome.action.setBadgeBackgroundColor({ color: "#0891b2" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — Agent is driving",
+        title: "HeyDitto — Agent is driving",
       })
       return
     }
@@ -59,7 +59,7 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "YOU" })
       await chrome.action.setBadgeBackgroundColor({ color: "#d97706" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — You have control",
+        title: "HeyDitto — You have control",
       })
       return
     }
@@ -67,12 +67,12 @@ async function updateActionBadge() {
       await chrome.action.setBadgeText({ text: "II" })
       await chrome.action.setBadgeBackgroundColor({ color: "#64748b" })
       await chrome.action.setTitle({
-        title: "Ditto Companion — Agent paused",
+        title: "HeyDitto — Agent paused",
       })
       return
     }
     await chrome.action.setBadgeText({ text: "" })
-    await chrome.action.setTitle({ title: "Open Ditto Side Panel" })
+    await chrome.action.setTitle({ title: "Open HeyDitto" })
   } catch {
     // Badge APIs are best-effort; never fail state updates.
   }

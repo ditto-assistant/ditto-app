@@ -7,6 +7,7 @@ import {
   kindFromServerKind,
   markAllNotificationsSeen,
   markNotificationSeen,
+  needsYouList,
   notificationList as notificationListSignal,
   notificationPeekQueue as notificationPeekQueueSignal,
   notificationPeek as notificationPeekSignal,
@@ -365,6 +366,58 @@ describe("durable server notifications", () => {
     body: "Refactor the parser",
     timestamp: 10,
     ...overrides,
+  })
+
+  it("silences only the visible Space and keeps its question actionable", () => {
+    setNotificationScope("user-1")
+    setVisibleThread("space", "agent")
+    const read = vi.fn()
+    setNotificationReadSync(read)
+    const entry = serverEntry({
+      serverKind: "workflow_needs_you",
+      kind: "workflow",
+      threadKey: "space:agent",
+      actionable: true,
+    })
+    upsertNotification(entry)
+    expect(notificationPeek()).toBeUndefined()
+    expect(unreadNotificationCount()).toBe(0)
+    expect(needsYouList()).toHaveLength(1)
+    expect(read).toHaveBeenCalledWith(["n1"])
+    upsertNotification({
+      ...entry,
+      id: "srv:n2",
+      serverId: "n2",
+      threadKey: "other:agent",
+    })
+    expect(unreadNotificationCount()).toBe(1)
+    expect(notificationPeek()?.id).toBe("srv:n2")
+    markAllNotificationsSeen()
+    expect(unreadNotificationCount()).toBe(0)
+    expect(needsYouList()).toHaveLength(2)
+    replaceServerNotifications([
+      entry,
+      { ...entry, id: "srv:n2", serverId: "n2", actionable: false },
+    ])
+    expect(notificationPeek()).toBeUndefined()
+    expect(needsYouList()).toHaveLength(1)
+  })
+
+  it("never sends a read for a decision without a durable alert", () => {
+    setNotificationScope("user-1")
+    const read = vi.fn()
+    setNotificationReadSync(read)
+    upsertNotification(
+      serverEntry({
+        serverId: "pending:run:step",
+        id: "srv:pending:run:step",
+        actionable: true,
+        read: true,
+      })
+    )
+    markNotificationSeen("srv:pending:run:step")
+    markAllNotificationsSeen()
+    expect(read).not.toHaveBeenCalled()
   })
 
   it("pushes a durable read to the server when marking all seen", () => {

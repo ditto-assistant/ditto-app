@@ -75,6 +75,9 @@ vi.mock("./CodeRoutersSection", () => ({
     return null
   },
 }))
+vi.mock("./CodePRSidebarSection", () => ({
+  CodePRSidebarSection: () => null,
+}))
 vi.mock("./codeModeState", () => ({
   codeTaskPrefs: () => ({
     view: "repo",

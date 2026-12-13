@@ -9,7 +9,9 @@ import {
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { type ChatHost, sizeBrowserChat } from "./browserChat"
 import {
+  BROWSER_LAUNCHER_EXECUTABLE,
   type BrowserLauncherHandoffResult,
   createBrowserLauncherCoordinator,
   createBrowserLauncherInstaller,
@@ -180,6 +182,7 @@ interface RegisterLocalBrowserOptions {
 }
 
 export interface LocalBrowserHandle {
+  chatHost(): ChatHost | undefined
   getRuntime(): BrowserRuntime
   getDriver(): LocalBrowserDriverLike
   stopAutomation(reason?: string): Promise<void>
@@ -979,6 +982,16 @@ export function registerLocalBrowser(
             }
             return { ok: true, value: await trackDockOp(dk.closeDocked()) }
           }
+          case "dock-chat-size": {
+            const parent = BrowserWindow.fromWebContents(event.sender)
+            return {
+              ok: Boolean(
+                parent &&
+                dk?.status().docked &&
+                sizeBrowserChat(parent, args[0] === true)
+              ),
+            }
+          }
           case "dock-set-rect": {
             if (!dk) {
               return {
@@ -1264,7 +1277,7 @@ export function registerLocalBrowser(
                 ok: false,
                 code: "device_revoked",
                 error:
-                  "Cannot register the Ditto Companion native host while this device is being revoked.",
+                  "Cannot register the HeyDitto native host while this device is being revoked.",
               }
             }
             const extId = typeof args[0] === "string" ? args[0].trim() : ""
@@ -1458,6 +1471,18 @@ export function registerLocalBrowser(
   })
 
   return {
+    chatHost: () => {
+      if (process.platform !== "darwin" || !dock?.status().docked) return
+      const pid = (runtime?.status() as { pid?: number } | undefined)?.pid
+      const launcher = join(
+        getBundledLauncherPath(),
+        "Contents",
+        "MacOS",
+        BROWSER_LAUNCHER_EXECUTABLE
+      )
+      if (pid && Number.isInteger(pid) && pid > 1 && existsSync(launcher))
+        return { pid, launcher }
+    },
     getRuntime: () => ensureInstances().runtime,
     getDriver: () => ensureInstances().driver,
     stopAutomation: async (reason = "stopped") => {

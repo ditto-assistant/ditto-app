@@ -102,6 +102,9 @@ describe("RecipeRunSchema", () => {
       RecipeRunSchema.parse({ ...base, kgId: "app_company_owner" }).kgId
     ).toBe("app_company_owner")
     expect(RecipeRunSchema.parse(base).kgId).toBe("")
+    expect(RecipeRunSchema.parse({ ...base, trigger: "repeat" }).trigger).toBe(
+      "repeat"
+    )
   })
 })
 

@@ -111,6 +111,7 @@ export interface CreateAgentArtifactInput {
 }
 
 export interface UpdateAgentArtifactContentInput {
+  requireUnpublished?: boolean
   agentId: string
   artifactId: string
   content: string
@@ -455,6 +456,7 @@ export function updateAgentArtifactContent(
       user: options.user,
       body: {
         content: input.content,
+        ...(input.requireUnpublished ? { requireUnpublished: true } : {}),
         ...(input.path ? { path: input.path } : {}),
         title: input.title ?? "",
         ...(input.baseRevision !== undefined
@@ -488,12 +490,42 @@ export function updateAgentArtifactBinary(
   )
 }
 
-export function renameAgentArtifact(input: RenameAgentArtifactInput) {
+export async function copySpaceFile(
+  input: {
+    agentId: string
+    artifactId: string
+    source: string
+    destination: string
+    revision: number
+    path: string
+  },
+  expectedUserID: string
+) {
+  if (!Number.isSafeInteger(input.revision) || input.revision < 1)
+    throw new Error("Invalid source revision")
+  const { agentId, artifactId, ...body } = input
+  return fetchDittoAPIOrThrow(
+    () => `${artifactPath(agentId, artifactId)}/copy`,
+    z.object({
+      id: z.string(),
+      agentId: z.string(),
+      revision: z.number(),
+      path: z.string(),
+    }),
+    { method: "POST", expectedUserID, body }
+  )
+}
+
+export function renameAgentArtifact(
+  input: RenameAgentArtifactInput,
+  expectedUserID?: string
+) {
   return fetchDittoAPIOrThrow(
     () =>
       `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
+      ...(expectedUserID ? { expectedUserID } : {}),
       method: "PATCH",
       body: {
         path: input.path,

@@ -56,6 +56,20 @@ function classifyDiagnosticError(code, rawMessage) {
   return "";
 }
 
+function quoteWindowsCmdArg(value) {
+  const text = String(value);
+  if (/[%"\r\n\0]/.test(text)) {
+    throw new Error("Unsupported character in Windows batch path.");
+  }
+  return `"${text}"`;
+}
+
+// cmd.exe /s strips one pair of surrounding quotes from the whole /c string.
+// Wrap the quoted script and arguments so paths with spaces survive that strip.
+function windowsBatchCommand(binary, stateDir) {
+  return `"${quoteWindowsCmdArg(binary)} --state-dir ${quoteWindowsCmdArg(stateDir)}"`;
+}
+
 function resolveSidecarBinary(binaryDir, baseName, platform = process.platform) {
   if (platform === "win32") {
     for (const ext of [".exe", ".cmd", ""]) {
@@ -118,12 +132,13 @@ class Sidecar {
     const isWinCmd = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(this.binary);
     const spawnCmd = isWinCmd ? process.env.ComSpec || "cmd.exe" : this.binary;
     const spawnArgs = isWinCmd
-      ? ["/d", "/s", "/c", this.binary, "--state-dir", this.stateDir]
+      ? ["/d", "/v:off", "/s", "/c", windowsBatchCommand(this.binary, this.stateDir)]
       : ["--state-dir", this.stateDir];
     const child = spawn(spawnCmd, spawnArgs, {
       stdio: ["pipe", "pipe", "pipe"],
       env: buildSidecarEnv(process.env, process.platform),
       windowsHide: true,
+      windowsVerbatimArguments: isWinCmd,
     });
     this.child = child;
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
@@ -1415,4 +1430,9 @@ class LocalChannels {
   }
 }
 
-module.exports = { LocalChannels, resolveSidecarBinary, buildSidecarEnv };
+module.exports = {
+  LocalChannels,
+  resolveSidecarBinary,
+  buildSidecarEnv,
+  windowsBatchCommand,
+};

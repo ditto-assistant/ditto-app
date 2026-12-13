@@ -3,14 +3,18 @@ import {
   workflowDraftFromHref,
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
+import { Dynamic } from "@solidjs/web"
+import { requestWorkflowQuestion } from "@/components/workflows/workflowQuestionNavigation"
 import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
 import {
   type Component,
   createEffect,
   createSignal,
+  createUniqueId,
   For,
   Loading,
   Show,
+  untrack,
 } from "solid-js"
 import {
   AlertTriangle,
@@ -31,6 +35,7 @@ import {
 } from "lucide-solid"
 import { toast } from "@/lib/toast"
 import {
+  canDismissNotification,
   dismissNotificationPeek,
   getNotification,
   getNotificationContent,
@@ -40,6 +45,8 @@ import {
   isNotificationUnread,
   markAllNotificationsSeen,
   markNotificationSeen,
+  needsYou,
+  needsYouList,
   type Notification,
   notificationList,
   notificationPreviewText,
@@ -59,12 +66,17 @@ import {
   updateApplying,
 } from "@/lib/updateService"
 import { getNotificationPendingLabel } from "./notificationActionLabel"
-import { dismissInboxNotification } from "@/hooks/useNotificationInbox"
+import {
+  dismissInboxNotification,
+  inboxStatus,
+  refreshNotificationInbox,
+} from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import {
   requestAgentTasks,
   requestFileSuggestionReview,
+  requestFriends,
   requestThread,
 } from "@/hooks/useHomeScreen"
 import {
@@ -72,7 +84,12 @@ import {
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { reviveGenUICard } from "@/components/shell/genUIDeckIndex"
-import { cardSurfaceView, showCards } from "@/components/files/cardSurfaceState"
+import {
+  cardSurfaceView,
+  showCards,
+  showChat,
+} from "@/components/files/cardSurfaceState"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   allowToolApproval,
   declineToolApproval,
@@ -133,19 +150,75 @@ export const kindIcon = (entry: Notification) => {
   }
 }
 
-/**
- * The run a "workflow needs you" entry is about, read from its link. Only for
- * that kind: other workflow notifications link to runs that ask nothing.
- */
-const waitingRun = (
+/** The drawer stays compact until asked. Keep a started answer mounted when
+ * collapsed, keyed to this step, so a refresh cannot wipe what was typed. */
+const WorkflowQuestionActions: Component<{
   entry: Notification
-): { recipeId: string; runId: string } | undefined => {
-  if (entry.serverKind !== "workflow_needs_you" || !entry.href) return undefined
-  try {
-    return workflowRunFromHref(new URL(entry.href, window.location.href))
-  } catch {
-    return undefined
+  compact?: boolean
+  onOpenChat: () => void
+}> = (props) => {
+  const t = useT()
+  const formId = createUniqueId()
+  const [disclosure, setDisclosure] = createSignal<
+    "initial" | "open" | "closed"
+  >("initial")
+  const expanded = () => !props.compact || disclosure() === "open"
+  const revision = getNotificationScopeRevision()
+  const { id, workflowQuestion: question } = untrack(() => props.entry)
+  if (!question) return null
+  const answered = () => {
+    if (revision !== getNotificationScopeRevision()) return
+    const current = getNotification(id)
+    if (
+      current?.workflowQuestion?.runId !== question.runId ||
+      current.workflowQuestion.stepRunId !== question.stepRunId
+    )
+      return
+    dismissNotificationPeek(id, "action")
+    upsertNotification({
+      ...current,
+      actionable: false,
+      done: true,
+      workflowQuestion: undefined,
+      thread: undefined,
+      threadKey: undefined,
+    })
+    markNotificationSeen(id)
   }
+  return (
+    <div class="notification-actions">
+      <Show when={props.compact}>
+        <button
+          type="button"
+          class="notification-action is-primary"
+          aria-expanded={expanded() ? "true" : "false"}
+          aria-controls={formId}
+          onClick={() => setDisclosure(expanded() ? "closed" : "open")}
+        >
+          {expanded() ? t(msg("Hide question")) : t(msg("Answer here"))}
+        </button>
+      </Show>
+      <Show when={props.entry.thread}>
+        <button
+          type="button"
+          class="notification-action"
+          onClick={props.onOpenChat}
+        >
+          {t(msg("Open chat"))}
+        </button>
+      </Show>
+      <div id={formId} class="w-full min-w-0" hidden={!expanded()}>
+        <Show when={!props.compact || disclosure() !== "initial"}>
+          <NotificationRunQuestion
+            recipeId={question.recipeId}
+            runId={question.runId}
+            stepRunId={question.stepRunId}
+            onAnswered={answered}
+          />
+        </Show>
+      </div>
+    </div>
+  )
 }
 
 const timeAgo = (timestamp: number): string => {
@@ -216,7 +289,12 @@ export async function runNotificationApproval(
       return false
     }
     if (current)
-      upsertNotification({ ...current, approvalId: undefined, done: true })
+      upsertNotification({
+        ...current,
+        approvalId: undefined,
+        actionable: false,
+        done: true,
+      })
     return true
   })
 }
@@ -524,18 +602,22 @@ const ErrorNotificationDetail: Component<{
 
 /** Shared list body between the popover and the full-screen surface. */
 export const NotificationList: Component<{
+  compact?: boolean
+  needsOnly?: boolean
   emptyHint?: string
   onDismiss?: (entry: Notification) => void
   /** False while the list's container is closed but kept mounted. */
   active?: boolean
 }> = (props) => {
   const t = useT()
+  const rows = () => (props.needsOnly ? needsYouList() : notificationList())
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const workspaceDirectory = useWorkspaceDirectory()
-  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
-    createSignal<Notification | null>(null)
+  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<
+    string | null
+  >(null)
   // The error entry whose detail is open. One at a time, so the list stays a
   // list rather than a wall of expanded panels.
   const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
@@ -547,6 +629,17 @@ export const NotificationList: Component<{
     kgID: string
   ): boolean =>
     !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
+
+  // Settings, Friends and Tasks render behind the full inbox. Close it with
+  // the destination change, only once any editor underneath lets us leave.
+  const navigate = (open: () => void) => {
+    const revision = getNotificationScopeRevision()
+    runAfterSurfaceLeave(() => {
+      if (revision !== getNotificationScopeRevision()) return
+      if (cardSurfaceView() === "cards") showChat()
+      open()
+    })
+  }
 
   const activate = (entry: Notification): void => {
     if (entry.error) {
@@ -564,10 +657,12 @@ export const NotificationList: Component<{
       // not mean access was revoked. Keep the row mounted and retry as soon as
       // its reactive pending accessor settles instead of opening the wrong
       // generic task list.
-      setPendingWorkspaceEntry(entry)
+      setPendingWorkspaceEntry(entry.id)
       return
     }
-    toggleNotificationsPopover(false)
+    // A stale workspace should leave a workflow's inline answer available.
+    // Close the drawer only once we know its chat can be opened.
+    if (!entry.thread) toggleNotificationsPopover(false)
     // Reading a row IS acknowledging it — for a server-backed entry this also
     // POSTs the durable read, so the badge clears on every device, not just here.
     markNotificationSeen(entry.id)
@@ -589,26 +684,33 @@ export const NotificationList: Component<{
       return
     }
     if (entry.taskTarget) {
-      const activeWorkspace = workspaceDirectory.activeWorkspace()
-      const targetWorkspace = workspaceDirectory
-        .workspaces()
-        .find((workspace) =>
-          workspaceMatchesGraphScope(workspace, entry.taskTarget?.kgID ?? "")
-        )
-      if (!workspaceMatchesGraphScope(activeWorkspace, entry.taskTarget.kgID)) {
-        if (!targetWorkspace) {
-          // The notification names a graph the current directory cannot
-          // resolve (for example, access was revoked). The task list is the
-          // honest fallback; opening the id in the active graph would show the
-          // wrong workspace or silently ignore the request.
-          requestAgentTasks()
-          return
+      const task = entry.taskTarget
+      // AgentJobsList addresses Personal Space as the empty graph, while
+      // alerts for an encrypted task carry the owner's canonical graph id.
+      const kgID = notificationGraphId(task.kgID, task.userId)
+      navigate(() => {
+        if (
+          !workspaceMatchesGraphScope(
+            workspaceDirectory.activeWorkspace(),
+            kgID
+          )
+        ) {
+          const targetWorkspace = workspaceDirectory
+            .workspaces()
+            .find((workspace) => workspaceMatchesGraphScope(workspace, kgID))
+          if (!targetWorkspace) {
+            // Access may have been revoked. Never open the id in another Space.
+            requestAgentTasks()
+            return
+          }
+          workspaceDirectory.selectWorkspace(targetWorkspace)
         }
-        workspaceDirectory.selectWorkspace(targetWorkspace)
-      }
-      // The request survives the graph transition. AgentJobsList consumes it
-      // once its active user + kg scope matches this exact target.
-      requestAgentTask(entry.taskTarget)
+        requestAgentTask({ ...task, kgID })
+      })
+      return
+    }
+    if (entry.serverKind === "friend_request") {
+      navigate(requestFriends)
       return
     }
     if (entry.fileSuggestionTarget) {
@@ -658,6 +760,20 @@ export const NotificationList: Component<{
       const target = targetWorkspace?.isMain
         ? { ...thread, graphId: "" }
         : thread
+      const openThread = () => {
+        toggleNotificationsPopover(false)
+        const question = entry.workflowQuestion
+        if (question && needsYou(entry)) {
+          requestWorkflowQuestion(
+            target,
+            question.runId,
+            question.stepRunId,
+            question.pairId
+          )
+        } else {
+          requestThread(target)
+        }
+      }
       // ChatFeed only opens a session in the graph it belongs to, so a reply
       // in another space must switch to that space first; without the switch
       // the request waited for a graph the person never selected and the tap
@@ -673,7 +789,7 @@ export const NotificationList: Component<{
           // on Main still opens when the directory failed to load.
           if (target.graphId === "") {
             setActiveGraphAlias("main")
-            requestThread(target)
+            openThread()
             return
           }
           // Revoked, or the directory failed to load. A request parked for a
@@ -685,7 +801,7 @@ export const NotificationList: Component<{
         }
         workspaceDirectory.selectWorkspace(targetWorkspace)
       }
-      requestThread(target)
+      openThread()
       return
     }
     if (entry.href) {
@@ -705,22 +821,28 @@ export const NotificationList: Component<{
         target.origin === window.location.origin &&
         target.pathname === "/agents"
       ) {
-        requestAgentTasks()
+        navigate(requestAgentTasks)
         return
       }
       // A kept workflow draft opens in the editor without reloading the app.
       const draft = workflowDraftFromHref(target)
       if (draft) {
-        openWorkflowTarget({ draftRecipeId: draft })
+        navigate(() => openWorkflowTarget({ draftRecipeId: draft }))
         return
       }
       // A run opens in place too: reloading the app to show one run loses
       // whatever the person was in the middle of.
       const run = workflowRunFromHref(target)
       if (run) {
-        openWorkflowTarget(run)
+        navigate(() => openWorkflowTarget(run))
         return
       }
+      // A socket may carry a stale chat URL before the authority check.
+      if (
+        entry.serverKind === "workflow_needs_you" &&
+        target.pathname.startsWith("/chat/")
+      )
+        return
       window.location.assign(entry.href)
     }
   }
@@ -745,80 +867,106 @@ export const NotificationList: Component<{
       props.active === false || workspaceDirectory.isPending()
         ? null
         : pendingWorkspaceEntry(),
-    (entry) => {
-      if (!entry) return
+    (id) => {
+      if (!id) return
       setPendingWorkspaceEntry(null)
-      activate(entry)
+      const current = getNotification(id)
+      if (current) activate(current)
     }
   )
 
   return (
     <Show
-      when={notificationList().length > 0}
+      when={rows().length > 0}
       fallback={
-        <div class="notifications-empty">
-          <span class="notifications-empty-symbol">
-            <CircleCheck aria-hidden="true" />
-          </span>
-          <div class="notifications-empty-copy">
-            <strong>You're all caught up</strong>
-            <p>
-              {props.emptyHint ??
-                "Agent updates, approvals, and connection changes appear here."}
-            </p>
+        <Show
+          when={inboxStatus() === "ready"}
+          fallback={
+            <div class="notifications-loading" role="status">
+              <Show
+                when={inboxStatus() === "error"}
+                fallback={t(msg("Loading notifications…"))}
+              >
+                <p>{t(msg("Couldn't refresh notifications."))}</p>
+                <button
+                  type="button"
+                  class="notification-action"
+                  onClick={refreshNotificationInbox}
+                >
+                  {t(msg("Try again"))}
+                </button>
+              </Show>
+            </div>
+          }
+        >
+          <div class="notifications-empty" role="status">
+            <span class="notifications-empty-symbol">
+              <CircleCheck aria-hidden="true" />
+            </span>
+            <div class="notifications-empty-copy">
+              <strong>{t(msg("You're all caught up"))}</strong>
+              <p>
+                {props.emptyHint ??
+                  t(
+                    msg(
+                      "Agent updates, approvals, and connection changes appear here."
+                    )
+                  )}
+              </p>
+            </div>
           </div>
-        </div>
+        </Show>
       }
     >
       <ul class="notifications-list">
-        <For each={notificationList()}>
+        <For each={rows()} keyed={(row) => row.id}>
           {(entry) => {
-            const Icon = kindIcon(entry)
-            const detailId = `v2-notification-detail-${entry.id.replace(/[^\w-]/g, "_")}`
+            const revision = getNotificationScopeRevision()
+            const detailId = createUniqueId()
             const expanded = () =>
-              !!entry.error && expandedErrorId() === entry.id
+              !!entry().error && expandedErrorId() === entry().id
             return (
               <li
                 class={[
                   "notification-item",
                   {
-                    "is-dismissible":
-                      entry.action !== "apply_update" &&
-                      (!!entry.serverId || !!entry.error || !!entry.feedback) &&
-                      entry.feedback?.dismissible !== false,
+                    "is-dismissible": canDismissNotification(entry()),
                     // A workflow's question is a third child of the row too
                     // (see the grid in v2.css): without this it is dealt into
                     // the 44px dismiss column.
                     "has-actions":
-                      !!entry.feedback?.actions?.length ||
-                      !!entry.approvalId ||
-                      entry.action === "apply_update" ||
+                      !!entry().feedback?.actions?.length ||
+                      !!entry().approvalId ||
+                      entry().action === "apply_update" ||
                       expanded() ||
-                      (!entry.done && !!waitingRun(entry)),
+                      (needsYou(entry()) && !!entry().workflowQuestion),
                   },
                 ]}
                 data-expanded={expanded() ? "true" : "false"}
+                data-actionable={needsYou(entry()) ? "true" : undefined}
               >
                 <button
                   type="button"
                   class="notification-row"
-                  data-kind={entry.kind}
-                  data-severity={entry.severity ?? "info"}
-                  data-unread={isNotificationUnread(entry.id)}
+                  data-kind={entry().kind}
+                  data-severity={entry().severity ?? "info"}
+                  data-unread={isNotificationUnread(entry().id)}
                   aria-expanded={
-                    entry.error ? (expanded() ? "true" : "false") : undefined
+                    entry().error ? (expanded() ? "true" : "false") : undefined
                   }
                   aria-controls={expanded() ? detailId : undefined}
                   onClick={() =>
-                    entry.action === "apply_update"
-                      ? markNotificationSeen(entry.id)
-                      : activate(entry)
+                    entry().action === "apply_update" ||
+                    entry().kind === "tool_approval"
+                      ? markNotificationSeen(entry().id)
+                      : activate(entry())
                   }
                 >
                   <span class="notification-icon" aria-hidden="true">
-                    <Icon
+                    <Dynamic
+                      component={kindIcon(entry())}
                       class={
-                        entry.feedback?.status === "loading"
+                        entry().feedback?.status === "loading"
                           ? "feedback-spinner"
                           : undefined
                       }
@@ -826,24 +974,33 @@ export const NotificationList: Component<{
                   </span>
                   <span class="notification-copy">
                     <strong>
-                      {getNotificationContent(entry.id)?.title ?? entry.title}
+                      {getNotificationContent(entry().id)?.title ??
+                        entry().title}
                     </strong>
                     <Show when={!expanded()}>
                       <span>
-                        {getNotificationContent(entry.id)?.description ??
-                          notificationPreviewText(entry)}
+                        {getNotificationContent(entry().id)?.description ??
+                          notificationPreviewText(entry())}
                       </span>
                     </Show>
                   </span>
                   <span class="notification-meta">
+                    <Show when={needsYou(entry()) && !props.needsOnly}>
+                      <span class="notification-state">
+                        {t(msg("Needs you"))}
+                      </span>
+                    </Show>
+                    <Show when={entry().done || entry().actionable === false}>
+                      <span>{t(msg("No action needed"))}</span>
+                    </Show>
                     <time
                       class="notification-time"
-                      datetime={new Date(entry.timestamp).toISOString()}
-                      title={new Date(entry.timestamp).toLocaleString()}
+                      datetime={new Date(entry().timestamp).toISOString()}
+                      title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {timeAgo(entry.timestamp)}
+                      {timeAgo(entry().timestamp)}
                     </time>
-                    <Show when={isNotificationUnread(entry.id)}>
+                    <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
                         <span class="sr-only">Unread</span>
                       </span>
@@ -852,16 +1009,17 @@ export const NotificationList: Component<{
                 </button>
                 <Show
                   when={
-                    entry.feedback?.actions?.length &&
-                    !entry.approvalId &&
+                    entry().feedback?.actions?.length &&
+                    !entry().approvalId &&
+                    !entry().workflowQuestion &&
                     !expanded()
                   }
                 >
                   <div class="notification-actions">
-                    <NotificationFeedbackActions entry={entry} />
+                    <NotificationFeedbackActions entry={entry()} />
                   </div>
                 </Show>
-                <Show when={entry.action === "apply_update"}>
+                <Show when={entry().action === "apply_update"}>
                   <div class="notification-actions">
                     <button
                       type="button"
@@ -880,14 +1038,14 @@ export const NotificationList: Component<{
                         pending={updateApplying()}
                       />
                     </button>
-                    <Show when={entry.severity !== "critical"}>
+                    <Show when={entry().severity !== "critical"}>
                       <button
                         type="button"
                         class="notification-action"
                         disabled={updateApplying()}
                         onClick={() => {
-                          markNotificationSeen(entry.id)
-                          dismissNotificationPeek(entry.id)
+                          markNotificationSeen(entry().id)
+                          dismissNotificationPeek(entry().id)
                         }}
                       >
                         {t(msg("Later"))}
@@ -899,56 +1057,39 @@ export const NotificationList: Component<{
                     person who can allow a destructive call is usually not at
                     the machine that made it, and a queue you have to navigate
                     to is a queue that does not get cleared. */}
-                <Show when={entry.approvalId}>
+                <Show when={entry().approvalId}>
                   <div class="notification-actions">
-                    <NotificationApprovalActions entry={entry} />
+                    <NotificationApprovalActions entry={entry()} />
                   </div>
                 </Show>
-                {/* A workflow's question is answered here too, for the same
-                    reason. Only while the row is unhandled: once answered the
-                    run has moved on and there is nothing left to ask. */}
-                <Show when={!entry.done && waitingRun(entry)}>
-                  {(run) => (
-                    <div class="notification-actions">
-                      <NotificationRunQuestion
-                        recipeId={run().recipeId}
-                        runId={run().runId}
-                        // Answering IS reading it, as with an approval: the
-                        // row must not keep its badge for a settled question.
-                        onAnswered={() => markNotificationSeen(entry.id)}
-                      />
-                    </div>
+                <Show
+                  when={
+                    needsYou(entry()) && entry().workflowQuestion?.stepRunId
+                  }
+                  keyed
+                >
+                  {(_stepRunId) => (
+                    <WorkflowQuestionActions
+                      entry={entry()}
+                      compact={props.compact}
+                      onOpenChat={() => activate(entry())}
+                    />
                   )}
                 </Show>
                 <Show when={expanded()}>
-                  <ErrorNotificationDetail entry={entry} id={detailId} />
+                  <ErrorNotificationDetail entry={entry()} id={detailId} />
                 </Show>
-                {/* Dismiss is only offered for durable rows and errors: a
-                    local entry (a Gen UI card awaiting an answer) is removed
-                    by answering it, and a dismiss button there would look like
-                    a way to decline that silently drops the card instead. An
-                    error has nothing to answer, so even its session-only copy
-                    (inbox off, or not filed yet) can be cleared. */}
-                <Show
-                  when={
-                    entry.action !== "apply_update" &&
-                    (entry.serverId || entry.error || entry.feedback) &&
-                    entry.feedback?.dismissible !== false
-                  }
-                >
+                <Show when={canDismissNotification(entry())}>
                   <button
                     type="button"
                     class="notification-dismiss"
-                    disabled={
-                      isNotificationPending(entry.id) ||
-                      (entry.action === "apply_update" && updateApplying())
-                    }
-                    aria-label={`Dismiss: ${entry.title}`}
-                    onClick={() =>
-                      entry.serverId
-                        ? props.onDismiss?.(entry)
-                        : removeNotification(entry.id)
-                    }
+                    disabled={isNotificationPending(entry().id)}
+                    aria-label={`Dismiss: ${entry().title}`}
+                    onClick={() => {
+                      if (revision !== getNotificationScopeRevision()) return
+                      if (entry().serverId) props.onDismiss?.(entry())
+                      else removeNotification(entry().id)
+                    }}
                   >
                     <X aria-hidden="true" />
                   </button>
@@ -1100,10 +1241,9 @@ export const NotificationsPopover: Component<{
             boundary that would show a status over a closed drawer. */}
         <Loading fallback={<DrawerLoadingStatus visible={active()} />}>
           <NotificationList
+            compact
             active={active()}
-            onDismiss={(entry) =>
-              entry.serverId && dismissInboxNotification(entry.serverId)
-            }
+            onDismiss={dismissInboxNotification}
           />
         </Loading>
       </Show>
@@ -1111,41 +1251,102 @@ export const NotificationsPopover: Component<{
   )
 }
 
-/** Full-screen notifications — the surface that used to be the card deck. */
+/** Both filters share one keyed list, so switching tabs preserves a draft. */
 export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   props
-) => (
-  <section
-    id="v2-attention-card-surface"
-    class="notifications-surface"
-    aria-label="Notifications"
-  >
-    <header class="notifications-header is-surface">
-      <h2>Notifications</h2>
-      <div class="notifications-header-actions">
-        <button
-          type="button"
-          class="notifications-view-all"
-          onClick={() => markAllNotificationsSeen()}
-        >
-          Mark all read
-        </button>
+) => {
+  const t = useT()
+  const [tab, setTab] = createSignal<"needs" | "all">("all")
+  return (
+    <section
+      id="v2-attention-card-surface"
+      class="notifications-surface"
+      aria-label={t(msg("Notifications"))}
+    >
+      <header class="notifications-header is-surface">
+        <h2>{t(msg("Notifications"))}</h2>
         <Show when={cardSurfaceView() === "cards" && props.onDone}>
           <button
             type="button"
             class="notifications-view-all"
             onClick={() => props.onDone?.()}
           >
-            Done
+            {t(msg("Done"))}
           </button>
         </Show>
+      </header>
+      <div class="notifications-toolbar">
+        <div role="tablist" aria-label={t(msg("Filter notifications"))}>
+          <For each={["needs", "all"] as const}>
+            {(filter) => (
+              <button
+                type="button"
+                role="tab"
+                class="notifications-tab"
+                id={`notifications-${filter}`}
+                aria-controls="notifications-panel"
+                aria-selected={tab() === filter ? "true" : "false"}
+                tabindex={tab() === filter ? 0 : -1}
+                onClick={() => setTab(filter)}
+                onKeyDown={(event) => {
+                  const next =
+                    event.key === "Home"
+                      ? "needs"
+                      : event.key === "End"
+                        ? "all"
+                        : event.key === "ArrowLeft" ||
+                            event.key === "ArrowRight"
+                          ? filter === "all"
+                            ? "needs"
+                            : "all"
+                          : null
+                  if (!next) return
+                  event.preventDefault()
+                  setTab(next)
+                  document.getElementById(`notifications-${next}`)?.focus()
+                }}
+              >
+                <Show when={filter === "needs"} fallback={t(msg("All"))}>
+                  {t(msg("Needs you"))}
+                  <span
+                    class="notifications-count"
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
+                    {needsYouList().length}
+                  </span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+        <button
+          type="button"
+          class="notifications-view-all"
+          disabled={!unreadNotificationCount()}
+          onClick={() => markAllNotificationsSeen()}
+        >
+          {t(msg("Mark all read"))}
+        </button>
       </div>
-    </header>
-    <NotificationList
-      emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here."
-      onDismiss={(entry) =>
-        entry.serverId && dismissInboxNotification(entry.serverId)
-      }
-    />
-  </section>
-)
+      <div
+        id="notifications-panel"
+        role="tabpanel"
+        aria-labelledby={`notifications-${tab()}`}
+        tabindex={0}
+      >
+        <NotificationList
+          needsOnly={tab() === "needs"}
+          emptyHint={
+            tab() === "needs"
+              ? t(msg("No questions or approvals are waiting for you."))
+              : t(
+                  msg("Your updates, questions and approvals will appear here.")
+                )
+          }
+          onDismiss={dismissInboxNotification}
+        />
+      </div>
+    </section>
+  )
+}

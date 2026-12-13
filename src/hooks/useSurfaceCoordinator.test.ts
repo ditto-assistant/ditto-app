@@ -16,6 +16,7 @@ import {
   showCards,
 } from "@/components/files/cardSurfaceState"
 import { setSettingsHeld } from "@/lib/settingsHold"
+import { setActivePersonalPRThreadId } from "@/lib/codeThreads"
 import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 
 const mocks = vi.hoisted(() => ({
@@ -920,6 +921,36 @@ describe("useSurfaceCoordinator", () => {
       flush()
       expect(pendingAgentThread()).toBeNull()
       dispose()
+    })
+  })
+
+  it("leaves an active personal PR thread for Main Ditto when opening Chats", () => {
+    mocks.activeThreadID = "pr-thread-99"
+    mocks.agents = [{ id: "main", name: "Ditto", mainThreadId: "main-1" }]
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        setActivePersonalPRThreadId("pr-thread-99")
+      })
+      flush()
+      vi.clearAllMocks()
+      try {
+        runWithOwner(null, () => {
+          surfaces.openPrimary("chats")
+        })
+        flush()
+        flush()
+        expect(mocks.setActiveThreadId).toHaveBeenCalledWith("main-1", {
+          resolvedIn: "",
+        })
+        expect(mocks.requestMainAgent).toHaveBeenCalledOnce()
+      } finally {
+        runWithOwner(null, () => {
+          setActivePersonalPRThreadId(null)
+        })
+        flush()
+        dispose()
+      }
     })
   })
 })

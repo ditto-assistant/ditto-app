@@ -335,6 +335,46 @@ describe("passport workspace safety", () => {
     ).toBeDisabled()
   })
 
+  it("shows a loading estimate, not an error, while the signed-in user is restored", async () => {
+    authState.uid = ""
+    render(() => <ExportPassportCard />)
+    flush()
+
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.getByText("Memories").parentElement?.textContent
+    ).not.toContain("—")
+    expect(
+      screen.getByRole("button", { name: "Download your data" })
+    ).toBeDisabled()
+    expect(passportMocks.estimate).not.toHaveBeenCalled()
+
+    authState.uid = "passport-user"
+    setActiveGraph({ ...activeGraph() })
+    flush()
+
+    const download = screen.getByRole("button", { name: "Download your data" })
+    await waitFor(() => expect(download).toBeEnabled())
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+  })
+
+  it("shows a loading estimate, not an error, while the workspace resolves", () => {
+    setActiveGraph({
+      alias: "team",
+      kgID: "",
+      status: "loading",
+      label: "Loading Space…",
+      canWrite: false,
+      ready: false,
+    })
+    render(() => <ExportPassportCard />)
+    flush()
+
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+    expect(passportMocks.estimate).not.toHaveBeenCalled()
+  })
+
   it("keeps a resolved export estimate through equivalent graph metadata refreshes", async () => {
     passportMocks.estimate.mockResolvedValue({
       ok: { memories: 2, subjects: 1, subject_links: 1, approx_bytes: 100 },

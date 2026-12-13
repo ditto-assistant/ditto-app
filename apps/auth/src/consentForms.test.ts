@@ -4,6 +4,7 @@ import type { ConsentRequest } from "@/api/appGrants"
 import type { AuthPageData } from "./contracts"
 import {
   consentSpendTokens,
+  oauthFormCapabilities,
   parseAppConsentForm,
   parseOAuthConsentForm,
   selectedLinkAccountIDs,
@@ -491,5 +492,69 @@ describe("chat apps on the native consent form (DITTO-2804)", () => {
     )
     expect(result?.chat_connections).toBeUndefined()
     expect(result?.scope?.split(" ")).not.toContain("chats:read")
+  })
+})
+
+describe("server report consent", () => {
+  it("rejects incompatible required reports and omits ineligible optional metadata", () => {
+    const data = page("profile email")
+    const params = data.oauth!.params
+    params.required_connectors = "google_analytics"
+    expect(oauthFormCapabilities(data).invalidReports).toBe(true)
+    expect(parseOAuthConsentForm(form(), data)).toBeNull()
+    delete params.required_connectors
+    params.optional_connectors = "google_analytics"
+    const request = parseOAuthConsentForm(form(), data)
+    expect(request).not.toBeNull()
+    expect(request).not.toHaveProperty("optional_connectors")
+    expect(request).not.toHaveProperty("connector_choices")
+    expect(
+      parseOAuthConsentForm(form({ connector_choice: "forged" }), data)
+    ).toBeNull()
+  })
+  it("rejects malformed provider lists consistently with the authorization endpoint", () => {
+    const data = page("openid profile email")
+    for (const providers of [
+      "google_analytics,google_analytics",
+      "google_search_console,",
+      " google_analytics",
+    ]) {
+      data.oauth!.params.optional_connectors = providers
+      expect(oauthFormCapabilities(data).invalidReports).toBe(true)
+      expect(parseOAuthConsentForm(form(), data)).toBeNull()
+    }
+  })
+  it("requires a live choice per required provider and never trusts posted providers", () => {
+    const data = page("openid profile email")
+    const request = data.oauth!
+    request.params.required_connectors = "google_analytics"
+    request.params.optional_connectors = "google_search_console"
+    request.context!.trusted = true
+    request.context!.connectorChoices = [
+      { provider: "google_analytics", choice: "one", label: "First" },
+      { provider: "google_analytics", choice: "two", label: "Second" },
+      { provider: "google_search_console", choice: "three", label: "Search" },
+    ]
+    for (const ids of [[], ["three"], ["one", "one"], ["one", "stale"]]) {
+      expect(
+        parseOAuthConsentForm(form({ connector_choice: ids }), data)
+      ).toBeNull()
+    }
+    const checked = form({
+      connector_choice: ["one", "two"],
+      required_connectors: "other",
+    })
+    expect(parseOAuthConsentForm(checked, data)).toMatchObject({
+      required_connectors: "google_analytics",
+      optional_connectors: "google_search_console",
+      connector_choices: ["one", "two"],
+    })
+    request.context!.connectorChoices = []
+    expect(parseOAuthConsentForm(checked, data)).toBeNull()
+    delete request.params.required_connectors
+    expect(parseOAuthConsentForm(form(), data)).toMatchObject({
+      optional_connectors: "google_search_console",
+      connector_choices: [],
+    })
   })
 })

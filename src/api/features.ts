@@ -304,6 +304,11 @@ export const FLAG_AGENT_DIRECT_MESSAGING = "agent_direct_messaging"
 // Ships OFF globally; fails closed while unresolved.
 export const FLAG_SPACE_CHAT_APP_READ_GATE = "space_chat_app_read_gate"
 
+// Per-chat-app sending permissions (DITTO-3802, DITTO-3839): Settings shows each
+// app's level and its audit trail, and can request a change, which is always an
+// approval card the person approves. Ships OFF globally.
+export const FLAG_CHANNEL_PRIVILEGE_LEVELS = "channel_privilege_levels"
+
 // Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
 // domains under app_domains, Ditto Code jobs can stage and publish multi-file
 // sites behind approval cards, and job results report live vs staged vs pending
@@ -331,6 +336,12 @@ export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
 // holds the recording when the person stops (backend dictation sessions, 24 h
 // retention). Ships OFF globally; the device-local copy does not need it.
 export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
+
+// Focus the chat composer input after switching to a different agent in the
+// sidebar, once the new agent thread view mounts. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH =
+  "composer_focus_on_agent_switch"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

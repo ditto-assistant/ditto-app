@@ -29,6 +29,7 @@ import {
   FolderOpen,
   Globe,
   Loader2,
+  MessagesSquare,
   Pencil,
   WandSparkles,
   X,
@@ -160,6 +161,7 @@ import {
 } from "@/components/files/filePreviewChrome"
 import type { JSX } from "@solidjs/web"
 
+const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
 const AppDomainsDialog = lazy(() => import("@/components/AppDomainsDialog"))
@@ -227,6 +229,7 @@ export default function FilePreview(props: {
   const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
   const [domainsOpen, setDomainsOpen] = createSignal(false)
+  const [discussionKey, setDiscussionKey] = createSignal<string | null>(null)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
   const [assistantPrompt, setAssistantPrompt] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
@@ -290,6 +293,9 @@ export default function FilePreview(props: {
   const { sessions } = useThreads()
   const activeGraph = useActiveGraphState()
   const activeKgID = useActiveGraphKgID()
+  createEffect(activeKgID, () => {
+    setConfirmingDelete(false)
+  })
   const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
     boolean | null
   >(null)
@@ -445,6 +451,34 @@ export default function FilePreview(props: {
       metadata.originPairID.trim()
       ? metadata.originPairID
       : null
+  })
+  const discussionScope = createMemo(() => {
+    const graph = activeGraph()
+    const file = detail()?.artifact
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      !file ||
+      !graph.ready ||
+      !graph.kgID ||
+      graph.kgID !== activeKgID() ||
+      file.kgId !== graph.kgID ||
+      (graph.mode !== "company" && graph.mode !== "shared") ||
+      file.id !== props.target.artifactId ||
+      file.metadata?.origin === "space-file-discussion" ||
+      !["markdown", "html", "csv"].includes(file.artifactType)
+    )
+      return null
+    return JSON.stringify([uid, graph.kgID, file.agentId, file.id])
+  })
+  const openDiscussion = () => {
+    setActionsOpen(false)
+    setShareOpen(false)
+    setDomainsOpen(false)
+    setDiscussionKey(discussionScope())
+  }
+  createEffect(discussionScope, (key) => {
+    if (key !== untrack(discussionKey)) setDiscussionKey(null)
   })
   const canCopyContent = createMemo(() => canShowSource() && !!draft())
   const editable = () => !!artifact()?.editable
@@ -1445,6 +1479,7 @@ export default function FilePreview(props: {
       if (
         shareOpen() ||
         assistantOpen() ||
+        discussionKey() !== null ||
         confirmingDelete() ||
         details() !== null ||
         leaveOpen() ||
@@ -2095,10 +2130,34 @@ export default function FilePreview(props: {
     if (!scope) return
     const key = draftOwnershipKey()
     if (!key) return
-    await deleteArtifact.mutate({
-      agentId: file.agentId,
-      artifactId: file.id,
-    })
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (
+      kg === undefined ||
+      (file.kgId ?? "") !== kg ||
+      (kg && (!uid || !activeGraph().canWrite || !file.revision))
+    ) {
+      toast.error(
+        t(
+          msg(
+            "Check your Space access and reopen this file before deleting it."
+          )
+        )
+      )
+      return
+    }
+    try {
+      await deleteArtifact.mutate({
+        agentId: file.agentId,
+        artifactId: file.id,
+        ...(kg && uid
+          ? { kg, retention: { uid, revision: file.revision } }
+          : {}),
+      })
+    } catch {
+      // The mutation reports failure and rolls back. Keep the draft intact.
+      return
+    }
     clearFileDraft(scope)
     if (!stillOwnsDraft(key)) return
 
@@ -2374,6 +2433,19 @@ export default function FilePreview(props: {
                 <T>Share</T>
               </span>
             </button>
+            <Show when={discussionScope()}>
+              <button
+                type="button"
+                class="preview-ribbon-action preview-secondary"
+                aria-haspopup="dialog"
+                onClick={openDiscussion}
+              >
+                <MessagesSquare size={16} aria-hidden="true" />
+                <span>
+                  <T>Discuss</T>
+                </span>
+              </button>
+            </Show>
             <Show when={canManageArtifactDomains()}>
               <button
                 type="button"
@@ -2547,6 +2619,13 @@ export default function FilePreview(props: {
           }}
         >
           <div class="preview-drawer-group" role="none">
+            <Show when={discussionScope()}>
+              <DrawerAction
+                icon={<MessagesSquare size={16} aria-hidden="true" />}
+                label={t(msg("Discuss and ask Ditto"))}
+                onSelect={openDiscussion}
+              />
+            </Show>
             <Show
               when={
                 displayKind() === "markdown" &&
@@ -2664,7 +2743,13 @@ export default function FilePreview(props: {
               )}
             </Show>
           </div>
-          <Show when={editable()}>
+          <Show
+            when={
+              editable() &&
+              activeKgID() !== undefined &&
+              (artifact()?.kgId ?? "") === activeKgID()
+            }
+          >
             <div class="preview-drawer-group" role="none">
               <DrawerAction
                 icon="trash"
@@ -2940,6 +3025,19 @@ export default function FilePreview(props: {
         </Switch>
       </div>
 
+      <Show when={discussionKey() && discussionKey() === discussionScope()}>
+        <Loading>
+          <FileDiscussion
+            file={detail()!.artifact}
+            spaceName={activeGraph().label}
+            canWrite={!!writableActiveGraphTarget(activeGraph())}
+            onClose={() => {
+              setDiscussionKey(null)
+              restoreDialogFocus()
+            }}
+          />
+        </Loading>
+      </Show>
       <Show when={assistantOpen()}>
         <DocumentAssistantSheet
           title={title()}
@@ -3022,7 +3120,7 @@ export default function FilePreview(props: {
         }}
       />
 
-      <Show when={confirmingDelete()}>
+      <Show when={confirmingDelete() && activeKgID() !== undefined}>
         <Dialog
           open={confirmingDelete()}
           onOpenChange={(open) => {
@@ -3034,9 +3132,28 @@ export default function FilePreview(props: {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete this file?</DialogTitle>
+              <DialogTitle>
+                {activeKgID()
+                  ? t(msg("Move to Space Trash?"))
+                  : "Delete this file?"}
+              </DialogTitle>
               <DialogDescription>
-                “{title()}” is removed from your files. This cannot be undone.
+                <Show
+                  when={activeKgID()}
+                  fallback={
+                    <>
+                      “{title()}” is removed from your files. This cannot be
+                      undone.
+                    </>
+                  }
+                >
+                  {t(
+                    msg(
+                      "Editors can restore “{{name}}” for 30 days. Space admins can permanently delete it sooner."
+                    ),
+                    { name: title() }
+                  )}
+                </Show>
               </DialogDescription>
             </DialogHeader>
             <DialogFooter class="flex-row gap-2 sm:flex-row">
@@ -3055,7 +3172,11 @@ export default function FilePreview(props: {
                 disabled={deleteArtifact.isPending}
                 onClick={() => void remove()}
               >
-                {deleteArtifact.isPending ? "Deleting…" : "Delete"}
+                {deleteArtifact.isPending
+                  ? "Deleting…"
+                  : activeKgID()
+                    ? t(msg("Move to Trash"))
+                    : "Delete"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -3434,10 +3555,18 @@ function FileShare(props: {
   const publish = usePublishAgentArtifactShare()
   const unpublish = useUnpublishAgentArtifactShare()
   const share = createMemo(() => queryData(shareQuery))
-  const currentVisibility = createMemo<"private" | ShareVisibility>(() => {
+  const currentVisibility = createMemo<
+    "private" | "unlisted" | ShareVisibility
+  >(() => {
     if (!share()?.published) return "private"
     const vis = share()?.visibility
-    if (vis === "friends" || vis === "shared" || vis === "public") return vis
+    if (
+      vis === "friends" ||
+      vis === "shared" ||
+      vis === "public" ||
+      vis === "unlisted"
+    )
+      return vis
     return "public"
   })
   const currentHandle = createMemo(() => {
@@ -3457,7 +3586,7 @@ function FileShare(props: {
   })
   const shareOptions = createMemo(() => {
     const options: Array<{
-      id: "private" | ShareVisibility
+      id: "private" | "unlisted" | ShareVisibility
       label: string
       detail: string
     }> = [
@@ -3479,10 +3608,20 @@ function FileShare(props: {
         detail: t(msg("Your Ditto friends")),
       })
     }
+    if (currentVisibility() === "unlisted") {
+      options.push({
+        id: "unlisted",
+        label: t(msg("Unlisted")),
+        detail: t(msg("Anyone with the link can view the approved copy")),
+      })
+    }
     options.push({
       id: "public",
       label: t(msg("Public")),
-      detail: t(msg("Anyone with the link")),
+      detail:
+        currentVisibility() === "unlisted"
+          ? t(msg("List this file on your public profile"))
+          : t(msg("Anyone with the link")),
     })
     return options
   })
@@ -3707,6 +3846,11 @@ function FileShare(props: {
                 <p class="share-popover-label">
                   <T>General access</T>
                 </p>
+                <Show when={currentVisibility() === "unlisted"}>
+                  <p class="mb-2 px-2 text-sm">
+                    <T>Choose Private to turn off the link.</T>
+                  </p>
+                </Show>
                 <Show when={shareQuery.isError}>
                   <div class="share-popover-error" role="alert">
                     <span>
@@ -3740,8 +3884,15 @@ function FileShare(props: {
                             "is-active": isActive(),
                             "is-pending": isPending(),
                           }}
-                          disabled={shareQuery.isPending || busy()}
-                          onClick={() => void setVisibility(option.id)}
+                          disabled={
+                            option.id === "unlisted" ||
+                            shareQuery.isPending ||
+                            busy()
+                          }
+                          onClick={() => {
+                            if (option.id !== "unlisted")
+                              void setVisibility(option.id)
+                          }}
                         >
                           <span class="person-copy">
                             <strong>{option.label}</strong>

@@ -27,6 +27,7 @@ import {
 } from "@/components/files/FileDirectoryControls"
 import FileDirectoryList from "@/components/files/FileDirectoryList"
 import Library from "@/components/files/Library"
+import { SidebarSpaceSwitcher } from "@/components/shell/WorkspaceStrip"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import MemoryGraphFiles from "@/components/files/MemoryGraphFiles"
 import {
@@ -703,7 +704,9 @@ export function FilesSidebarDirectory() {
       class="files-sidebar-directory"
       aria-label={t(msg("Library sidebar"))}
     >
-      {/* The panel is already titled Library; its views need no heading. */}
+      <Show when={workspaces.workspaces().length > 1}>
+        <SidebarSpaceSwitcher />
+      </Show>
       <nav class="files-sidebar-list" aria-label={t(msg("Library views"))}>
         <For each={LIBRARY_SIDEBAR_TABS}>
           {(tab) => (

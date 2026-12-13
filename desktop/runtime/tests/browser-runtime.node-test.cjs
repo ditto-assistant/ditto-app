@@ -10,8 +10,25 @@ const path = require("node:path");
 const {
   SystemChromeCdpRuntime,
   buildSystemChromeArgs,
+  defaultDittoProfileDir,
   SYNC_DISCLOSURE,
 } = require("../src/browser-runtime.cjs");
+
+test("macOS browser profile follows the explicit Desktop data directory override", () => {
+  const homeDir = path.join(os.tmpdir(), "test-home");
+  const userDataDir = path.join(os.tmpdir(), "desktop-qa");
+
+  assert.equal(
+    defaultDittoProfileDir("darwin", homeDir, userDataDir, {}),
+    path.join(homeDir, "Library", "Application Support", "Ditto", "browser-profile"),
+  );
+  assert.equal(
+    defaultDittoProfileDir("darwin", homeDir, userDataDir, {
+      DITTO_DESKTOP_USER_DATA_DIR: userDataDir,
+    }),
+    path.join(userDataDir, "browser-profile"),
+  );
+});
 
 function createFakeCdpProcess(handler) {
   const child = new EventEmitter();

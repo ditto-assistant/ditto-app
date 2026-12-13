@@ -3137,3 +3137,182 @@ html:not(.dark) .studio-shell.product-shell {
     );
   }
 }
+
+/* Both columns resolve their percentages against the same stage. */
+.studio-shell.product-shell .shell-stage[data-docked] {
+  grid-template-columns: minmax(0, 1fr);
+  --inspector-width: clamp(
+    320px,
+    var(--details-size, 38%),
+    min(440px, 100% - 380px)
+  );
+}
+.studio-shell.product-shell
+  .shell-stage[data-docked]:has([data-file-preview="true"]),
+.studio-shell.product-shell .shell-stage[data-docked][data-resized] {
+  --inspector-width: clamp(320px, var(--details-size, 52%), 100% - 380px);
+}
+.studio-shell.product-shell .shell-stage[data-docked] > main#main-content {
+  margin-right: var(--inspector-width);
+}
+.studio-shell.product-shell
+  .shell-stage[data-docked]
+  .shell-header[data-device]
+  #v2-context-right-pane.header-context-drawer[data-presentation="side"] {
+  position: absolute;
+  inset: 100% 0 auto auto;
+  width: var(--inspector-width);
+  height: calc(100dvh - 100% - var(--app-desktop-safe-top, 0px));
+  max-height: none;
+  border: 0;
+  border-left: 1px solid var(--app-line);
+  border-radius: 0;
+  background: var(--app-surface);
+  box-shadow: none;
+  clip-path: none;
+}
+.details-divider {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.details-divider:is(:focus-visible, :hover, :active) {
+  box-shadow: inset 3px 0 var(--app-muted);
+}
+.studio-shell.product-shell .shell-stage[data-floating] > main#main-content {
+  position: fixed;
+  z-index: 121;
+  inset: auto 16px max(10px, env(safe-area-inset-bottom)) auto;
+  width: min(540px, 100% - 32px);
+  height: min(42dvh - 20px, 380px);
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  border: 1px solid var(--app-line);
+  border-radius: 22px;
+  background: var(--app-canvas);
+  box-shadow: 0 10px 44px #0004;
+  overflow: hidden;
+}
+.studio-shell.product-shell
+  .shell-stage[data-floating="mini"]
+  > main#main-content {
+  width: max-content;
+  grid-template-columns: max-content;
+  height: 46px;
+}
+.studio-shell .floating-chat-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 14px;
+}
+.shell-stage[data-floating="mini"] .shell-main-layer {
+  /* Some composer controls set visibility locally. Hide the whole layer
+     together without unmounting the feed or dropping a draft. */
+  position: absolute;
+  visibility: hidden;
+  opacity: 0;
+}
+.shell-stage[data-floating] .context-overview {
+  padding-bottom: 45dvh;
+}
+@media (max-width: 719px) {
+  .studio-shell.product-shell
+    .shell-stage[data-floating="open"]
+    > main#main-content {
+    inset: auto 6px max(6px, env(safe-area-inset-bottom)) 6px;
+    width: auto;
+    height: 56dvh;
+  }
+  .context-overview {
+    padding: 12px;
+  }
+  .shell-stage[data-floating="open"] .context-overview {
+    padding-bottom: 60dvh;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell-stage[data-floating="open"] > main {
+    animation: chat-rise 180ms ease-out;
+  }
+  @keyframes chat-rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+}
+
+.studio-shell.product-shell
+  .shell-stage[data-docked]
+  .shell-header[data-device] {
+  border-inline: 0;
+}
+
+.studio-shell.product-shell
+  .shell-stage[data-floating]
+  .shell-header[data-device]
+  #v2-context-right-pane {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.studio-shell.product-shell
+  .shell-stage[data-floating]
+  .context-pane__title-row,
+.studio-shell.product-shell .shell-stage[data-floating] .context-overview {
+  width: min(100%, 800px);
+  margin-inline: auto;
+}
+.studio-shell .shell-stage[data-floating="mini"] .context-overview {
+  padding-bottom: 80px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-shell.product-shell
+    .shell-stage:not(:has(.details-divider:active)):not([data-floating])
+    > main#main-content {
+    transition: margin-right 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* In the native child the window itself supplies the inset and dimensions. */
+html[data-browser-chat],
+html[data-browser-chat] body,
+html[data-browser-chat] .studio-shell.product-shell,
+html[data-browser-chat] .studio-shell.product-shell .shell-stage {
+  background: transparent;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+html[data-browser-chat]
+  .studio-shell.product-shell
+  .shell-stage[data-floating]
+  > main#main-content {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-shadow: none;
+}
+html[data-browser-chat]
+  .studio-shell.product-shell
+  .shell-stage[data-floating="mini"]
+  > main#main-content {
+  grid-template-columns: 1fr;
+}
+html[data-browser-chat] .chat-empty-hero {
+  padding: 8px 16px 24px;
+  gap: 10px;
+}
+html[data-browser-chat] .chat-empty-hero-title {
+  font-size: 20px;
+}
+html[data-browser-chat] .chat-empty-hero-subtitle,
+html[data-browser-chat] .chat-empty-hero-chips {
+  display: none;
+}

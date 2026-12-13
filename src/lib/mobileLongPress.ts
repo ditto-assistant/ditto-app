@@ -248,7 +248,7 @@ export function createMobileLongPress(options: {
           clearClickSuppression()
           clearContextMenuSuppression()
         }
-        if (!options.enabled() || !isRowEnabled()) return
+        if (!options.enabled()) return
         if (!isTouchLikePointer(event.pointerType)) return
         if (!event.isPrimary) {
           cancelActivePress()
@@ -257,6 +257,7 @@ export function createMobileLongPress(options: {
         if (!(event.currentTarget instanceof HTMLElement)) return
         const target = event.currentTarget
         cancelActivePress()
+        if (!isRowEnabled()) return
 
         const pointerId = event.pointerId
         const startX = event.clientX

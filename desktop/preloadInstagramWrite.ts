@@ -90,6 +90,22 @@ export interface DesktopInstagramPickedMediaFile {
   readonly fileName: string
   readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
   readonly sizeBytes: number
+  readonly altText?: string
+  readonly artifactId?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaItem {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+  readonly name?: string
+  readonly altText?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaRequest {
+  readonly apiBaseUrl: string
+  readonly bearerToken: string
+  readonly items: readonly DesktopInstagramStageArtifactMediaItem[]
 }
 
 const VALID_ACTIONS = new Set<string>([
@@ -207,6 +223,12 @@ function sanitizePickedFile(
     fileName: r.fileName,
     mimeType: r.mimeType,
     sizeBytes: r.sizeBytes,
+    ...(typeof r.altText === "string" && r.altText
+      ? { altText: r.altText }
+      : {}),
+    ...(typeof r.artifactId === "string" && r.artifactId
+      ? { artifactId: r.artifactId }
+      : {}),
   }
 }
 
@@ -434,6 +456,72 @@ export const instagramWritePreload = {
   > {
     try {
       const res = (await ipcRenderer.invoke(CHANNEL, "pick-media-files")) as {
+        ok?: boolean
+        files?: unknown[]
+        code?: unknown
+        message?: unknown
+      } | null
+      if (!res || res.ok !== true || !Array.isArray(res.files)) {
+        return {
+          ok: false,
+          code: typeof res?.code === "string" ? res.code : "failed",
+          ...(typeof res?.message === "string" ? { message: res.message } : {}),
+        }
+      }
+      const files = res.files
+        .map(sanitizePickedFile)
+        .filter((f): f is DesktopInstagramPickedMediaFile => f !== null)
+      return { ok: true, files }
+    } catch {
+      return { ok: false, code: "failed" }
+    }
+  },
+
+  async stageArtifactMedia(
+    request: DesktopInstagramStageArtifactMediaRequest
+  ): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  > {
+    if (
+      !request ||
+      typeof request !== "object" ||
+      typeof request.apiBaseUrl !== "string" ||
+      typeof request.bearerToken !== "string" ||
+      !Array.isArray(request.items)
+    ) {
+      return { ok: false, code: "invalid_request" }
+    }
+    const cleanItems: DesktopInstagramStageArtifactMediaItem[] = request.items
+      .filter(
+        (item): item is DesktopInstagramStageArtifactMediaItem =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof item.artifactId === "string" &&
+          item.artifactId.trim().length > 0
+      )
+      .map((item) => ({
+        agentId:
+          typeof item.agentId === "string" && item.agentId.trim()
+            ? item.agentId.trim()
+            : "main",
+        artifactId: item.artifactId.trim(),
+        ...(typeof item.kg === "string" && item.kg.trim()
+          ? { kg: item.kg.trim() }
+          : {}),
+        ...(typeof item.name === "string" && item.name.trim()
+          ? { name: item.name.trim() }
+          : {}),
+        ...(typeof item.altText === "string" && item.altText.trim()
+          ? { altText: item.altText.trim() }
+          : {}),
+      }))
+    try {
+      const res = (await ipcRenderer.invoke(CHANNEL, "stage-artifact-media", {
+        apiBaseUrl: request.apiBaseUrl,
+        bearerToken: request.bearerToken,
+        items: cleanItems,
+      })) as {
         ok?: boolean
         files?: unknown[]
         code?: unknown

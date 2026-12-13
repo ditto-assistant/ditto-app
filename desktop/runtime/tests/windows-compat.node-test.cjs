@@ -19,9 +19,24 @@ const { LocalSlackReader } = require("../src/local-slack.cjs");
 const {
   resolveSidecarBinary,
   buildSidecarEnv,
+  windowsBatchCommand,
 } = require("../src/channels.cjs");
 const { signalSpawnedTree } = require("../src/browser-runtime.cjs");
-const { BrowserCompanionBridge } = require("../src/browser-companion-bridge.cjs");
+const {
+  BrowserCompanionBridge,
+  NATIVE_HOSTS_DIRNAME,
+  NATIVE_MANIFEST_FILENAME,
+} = require("../src/browser-companion-bridge.cjs");
+
+// Registration writes fs.promises.realpath (native). The JavaScript
+// realpathSync keeps an 8.3 short temp path such as RUNNER~1.
+function registeredManifestPath(profileDir) {
+  return path.join(
+    fs.realpathSync.native(profileDir),
+    NATIVE_HOSTS_DIRNAME,
+    NATIVE_MANIFEST_FILENAME,
+  );
+}
 
 test("Windows Chromium 32-byte AES-256-GCM v10 encrypt/decrypt round-trips cookies (v20 & v24) and passwords", () => {
   const key = crypto.randomBytes(32);
@@ -250,6 +265,19 @@ test("channels resolveSidecarBinary prefers .exe/.cmd on Windows and buildSideca
   assert.equal(env.LOCALAPPDATA, "C:\\Users\\Alice\\AppData\\Local");
   assert.equal(env.TEMP, "C:\\Temp");
   assert.equal("SECRET_TOKEN" in env, false);
+
+  assert.throws(
+    () => windowsBatchCommand("sidecar.cmd", "%TEMP%"),
+    /Unsupported character/,
+  );
+  const command = windowsBatchCommand(
+    'C:\\Program Files\\Ditto\\ditto-discord-sidecar.cmd',
+    'C:\\Users\\Alice\\App Data\\state',
+  );
+  assert.equal(
+    command,
+    '""C:\\Program Files\\Ditto\\ditto-discord-sidecar.cmd" --state-dir "C:\\Users\\Alice\\App Data\\state""',
+  );
 });
 
 test("signalSpawnedTree waits for Windows taskkill callback and falls back to child.kill only on failure", () => {
@@ -362,7 +390,7 @@ test("BrowserCompanionBridge fails on Windows registry write errors and preserve
 
   await bridgeA.registerNativeHost(extId);
   await bridgeB.registerNativeHost(extId);
-  const manifestB = bridgeB.getNativeManifestPath();
+  const manifestB = registeredManifestPath(profileB);
   assert.ok(registry.size > 0);
   for (const val of registry.values()) {
     assert.equal(val, manifestB);

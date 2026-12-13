@@ -11,6 +11,7 @@ export interface ConversationFile {
   id: string
   agentId: string | null
   title: string
+  filename?: string
   origin: "created" | "attached" | "referenced"
 }
 export interface ConversationSource {
@@ -185,6 +186,7 @@ export function conversationContext(messages: readonly Memory[]) {
     files.set(key, {
       id,
       agentId,
+      filename: str(item.originalFilename) || str(item.path) || old?.filename,
       title: title === "Untitled file" && old ? old.title : title,
       origin: old?.origin === "created" ? "created" : origin,
     })

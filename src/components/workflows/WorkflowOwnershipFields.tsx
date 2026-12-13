@@ -107,14 +107,18 @@ export const WorkflowOwnershipFields: Component<
   // Never suspend: guard `.data` behind `isSuccess`.
   const agentsQuery = useChatAgents({ dittoAgentsOnly: true })
 
-  const currentOwnerId = () => props.owner?.agentId?.trim() || "main"
+  const isMainId = (id: string) => id === "main" || id.startsWith("main:")
+  const currentOwnerId = () => {
+    const raw = props.owner?.agentId?.trim() || "main"
+    return isMainId(raw) ? "main" : raw
+  }
   const routing = createMemo(() =>
     normalizeWorkflowRouting(props.outputRouting)
   )
 
   const agentOptions = createMemo(() => {
     const loaded = agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
-    const mainAgent = loaded.find((a) => a.kind === "main" || a.id === "main")
+    const mainAgent = loaded.find((a) => a.kind === "main" || isMainId(a.id))
     const options: Array<{ id: string; label: string }> = [
       {
         id: "main",
@@ -124,7 +128,7 @@ export const WorkflowOwnershipFields: Component<
     const seen = new Set<string>(["main"])
     const specialists = loaded
       .filter(
-        (a) => a.status !== "archived" && a.kind !== "main" && a.id !== "main"
+        (a) => a.status !== "archived" && a.kind !== "main" && !isMainId(a.id)
       )
       .sort((a, b) => a.name.localeCompare(b.name))
     for (const agent of specialists) {
@@ -205,7 +209,7 @@ export const WorkflowOwnershipFields: Component<
             value={currentOwnerId()}
             onChange={(e) => {
               const agentId = e.currentTarget.value.trim() || "main"
-              const prevId = props.owner?.agentId?.trim() || "main"
+              const prevId = currentOwnerId()
               props.onChangeOwner({
                 agentId,
                 agentUserId:

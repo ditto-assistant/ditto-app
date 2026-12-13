@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +79,9 @@ func TestSessionVaultEncryptsMultipleAccountsAtRestAndRejectsTampering(t *testin
 	if err != nil {
 		t.Fatalf("stat vault file: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	// Windows reports a writable file as 0666. vault.go skips chmod there
+	// because the NTFS ACL, not the Unix mode, is the access control.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("vault file permissions = %o, want 0600", info.Mode().Perm())
 	}
 
@@ -159,8 +162,8 @@ func TestSessionVaultPreservesLegacyDefaultKeychainEntry(t *testing.T) {
 
 func TestSessionVaultLogoutClearsMigratedLegacyAfterReauthAndPreservesUnrelatedLegacy(t *testing.T) {
 	for _, mode := range []struct {
-		name      string
-		useDir    bool
+		name   string
+		useDir bool
 	}{
 		{name: "encrypted-file-vault", useDir: true},
 		{name: "keyring-only", useDir: false},

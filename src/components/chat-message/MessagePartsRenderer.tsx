@@ -10,6 +10,8 @@ import {
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
@@ -161,6 +163,7 @@ import {
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
+import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
 import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
@@ -559,6 +562,11 @@ const TOOL_META: Record<
     icon: SlidersHorizontal,
     activeLabel: "Preparing the next screen...",
     doneLabel: "Prepared the next screen",
+  },
+  import_skill: {
+    icon: BookOpen,
+    activeLabel: msg("Importing a skill…"),
+    doneLabel: msg("Checked the skill"),
   },
   // Workflow tools. Without these the generic renderer treats a built-in as an
   // MCP tool and shows formatToolName() with a plug icon — which surfaced the
@@ -1099,10 +1107,13 @@ const hasPromotedBrowserSession = (output: unknown) => {
 
 const isNonBrowserGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return (
-    isGenerativeCardOutput(part.toolCallResponse?.output) ||
-    isAskUserQuestionResult(part.toolCallResponse?.output)
-  )
+  const result = part.toolCallResponse
+  const match = matchGenerativeCard(result?.output)
+  // Keep generated lookalikes inside Details even when raw tool output is
+  // visible. Only the backend can identify a saved import.
+  if (match?.kind === "skill_imported")
+    return result?.originToolName === "import_skill"
+  return !!match || isAskUserQuestionResult(result?.output)
 }
 
 export const isGenUIPart = (part: ContentV2): boolean => {
@@ -1334,10 +1345,45 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
     return null
   })
+  const { user } = useAuth()
+  // The import dispatcher sends a single text part right after its receipt.
+  // Keep the original parts for search and copy, and keep the text whenever
+  // the card isn't the active user's complete personal Main result.
+  const isImportFallback = (part: ContentV2, index: number) => {
+    if (!props.compactAssistant || part.type !== "text") return false
+    const previous = props.parts[index - 1]
+    const result = previous?.toolCallResponse
+    if (
+      previous?.type !== "tool_result" ||
+      result?.originToolName !== "import_skill" ||
+      !result.output ||
+      previous.deferred ||
+      previous.truncated ||
+      part.deferred ||
+      part.truncated ||
+      isOversizedToolResult(result.output) ||
+      props.kgID ||
+      props.feed?.address.graph ||
+      activeGraphAlias() !== "main"
+    )
+      return false
+    const record = parseStructuredRecord(result.output)
+    if (!record || getToolResultError(record, t, result.originToolName))
+      return false
+    const saved = SkillImportSchema.safeParse(record)
+    const uid = user()?.uid
+    return (
+      !!uid &&
+      saved.success &&
+      saved.data.kgId === `user_memories_${uid}` &&
+      part.content === skillImportFallback(saved.data)
+    )
+  }
   const nonImageParts = createMemo(() =>
     props.parts.filter(
-      (p) =>
+      (p, index) =>
         p.type !== "image" &&
+        !isImportFallback(p, index) &&
         !(
           p.type === "text" &&
           homeAnswer() !== null &&
@@ -1752,7 +1798,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const cardIndices = primary.flatMap((item) =>
       item.type === "part" &&
       item.part.type === "tool_result" &&
-      !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output)
+      (item.part.toolCallResponse?.originToolName === "import_skill" ||
+        !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output))
         ? [item.index]
         : []
     )

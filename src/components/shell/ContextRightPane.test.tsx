@@ -174,7 +174,10 @@ describe("ContextRightPane", () => {
       name: "Conversation context",
     })
     expect(context).toBeVisible()
-    expect(screen.getByRole("button", { name: "Configure" })).toBeVisible()
+    // The library can render before the lazy contact controls.
+    expect(
+      await screen.findByRole("button", { name: "Configure" })
+    ).toBeVisible()
     expect(screen.queryByText("Other chats")).not.toBeInTheDocument()
     expect(screen.getByText("Assistant files")).toBeVisible()
     expect(
@@ -189,6 +192,24 @@ describe("ContextRightPane", () => {
     expect(
       screen.queryByRole("button", { name: /^About |Back to chat details/ })
     ).not.toBeInTheDocument()
+  })
+
+  it("expands and restores the library in place", async () => {
+    render(() => <ContextRightPane headerDrawer />)
+    const overview = screen.getByRole("region", {
+      name: "Chat details overview",
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand chat details" })
+    )
+    expect(rightSidebarFullscreen()).toBe(true)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Exit full view" })
+    )
+    expect(rightSidebarFullscreen()).toBe(false)
+    expect(screen.getByRole("region", { name: "Chat details overview" })).toBe(
+      overview
+    )
   })
 
   it.each(["contact", "agent-tasks"] as const)(

@@ -814,7 +814,7 @@ describe("desktop security policy", () => {
 
   it("allows Firebase Auth's Google popup loader scripts in desktop CSP", () => {
     expect(getDesktopContentSecurityPolicy()).toContain(
-      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com https://plausible.io"
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com"
     )
   })
 

@@ -179,6 +179,9 @@ describe("signInToGoogleMessages", () => {
       },
     })
     expect(runIsolatedBrowser).toHaveBeenCalledTimes(1)
+    expect(runIsolatedBrowser).toHaveBeenCalledWith(
+      expect.objectContaining({ privateWindow: true })
+    )
     expect(state.windows).toHaveLength(0)
   })
 

@@ -471,6 +471,7 @@ describe("Studio sidebar: the agents pane", () => {
       for (const name of [
         "Add another account",
         "Settings",
+        "Plans and billing",
         "Send feedback",
         "Log out",
         "Sign out of all accounts",
