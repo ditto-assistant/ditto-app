@@ -10,6 +10,7 @@ export type ChatCardDecision =
   | "submitted"
   | "applied"
   | "failed"
+  | "unknown"
   /**
    * A provider key card's key was saved (DITTO-2731), or a login card's login
    * (FB-128); those cards' only decision.

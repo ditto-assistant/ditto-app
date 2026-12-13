@@ -843,7 +843,7 @@ export async function getRecipeByKey(
 // written into the stored card itself, so a reload, the same card on another
 // surface, and the assistant's next turn all see the decision.
 export const ChatCardStatusSchema = z.object({
-  status: z.enum(["applied", "dismissed"]),
+  status: z.enum(["pending", "applying", "applied", "failed", "dismissed"]),
   recipeId: z.string().optional(),
   automationId: z.string().optional(),
 })
@@ -858,9 +858,47 @@ export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
     "applying",
     "applied",
     "started",
+    "failed",
+    "unknown",
     "dismissed",
     "superseded",
   ]),
+  outcome: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  postId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  postUrl: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  profileUrl: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  scheduledPostId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  error: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  errorCode: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  idempotencyKey: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  conflictCardId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
 })
 export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
 
@@ -912,8 +950,20 @@ export function setChatCardStatus(
   body: ChatCardStatus & {
     appendOnly?: boolean
     kind?: string
+    outcome?: string
     postId?: string
+    postUrl?: string
+    profileUrl?: string
+    targetPostId?: string
     scheduledPostId?: string
+    scheduledFor?: string
+    error?: string
+    errorCode?: string
+    proposalId?: string
+    idempotencyKey?: string
+    action?: string
+    toolName?: string
+    releaseApplying?: boolean
   }
 ): Promise<Result<ChatCardStatusRead>> {
   return fetchDittoAPI(

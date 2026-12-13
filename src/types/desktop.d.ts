@@ -1636,6 +1636,7 @@ export type DesktopXReplySettings =
 
 export interface DesktopXWriteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: DesktopXWriteAction
   readonly text?: string
   readonly targetPostId?: string
@@ -1774,6 +1775,7 @@ export interface DesktopInstagramMediaFileInput {
 
 export interface DesktopInstagramWriteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: DesktopInstagramWriteAction
   readonly caption?: string
   readonly location?: string

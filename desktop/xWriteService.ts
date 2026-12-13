@@ -27,7 +27,7 @@
  */
 import { app, dialog, ipcMain } from "electron"
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import {
@@ -109,6 +109,7 @@ const NUMERIC_ID_REGEX = /^[0-9]{1,24}$/
 const HANDLE_REGEX = /^[A-Za-z0-9_]{1,15}$/
 const PIN_REGEX = /^[0-9]{4,16}$/
 const PROPOSAL_ID_REGEX = /^[A-Za-z0-9_.:-]{1,128}$/
+const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9_.:-]{8,128}$/
 
 const FORBIDDEN_CREDENTIAL_KEYS = new Set([
   "auth_token",
@@ -145,6 +146,7 @@ export type XReplySettings =
 
 export interface XWriteExecuteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: XWriteActionType
   readonly text?: string
   readonly targetPostId?: string
@@ -204,6 +206,7 @@ export type XWriteServiceErrorCode =
   | XLocalAuthErrorCode
   | "invalid_request"
   | "already_executed"
+  | "duplicate_in_flight"
   | "outcome_uncertain"
   | "x_dm_pin_required"
   | "x_dm_encrypted_protocol_required"
@@ -249,6 +252,7 @@ export interface XEncryptedDMExecutor {
 
 export interface XWriteLedgerEntry {
   readonly proposalId: string
+  readonly idempotencyKey?: string
   readonly outcome: "uncertain" | "confirmed"
   readonly receipt: XWriteReceipt
   readonly executedAt: string
@@ -256,6 +260,7 @@ export interface XWriteLedgerEntry {
 
 export interface XWriteProposalLedger {
   get(proposalId: string): XWriteLedgerEntry | null
+  findByIdempotencyKey?(idempotencyKey: string): XWriteLedgerEntry | null
   record(entry: XWriteLedgerEntry): void
   remove?(proposalId: string): void
 }
@@ -269,6 +274,15 @@ export class MemoryXWriteProposalLedger implements XWriteProposalLedger {
 
   get(proposalId: string): XWriteLedgerEntry | null {
     return this.entries.get(proposalId) ?? null
+  }
+
+  findByIdempotencyKey(idempotencyKey: string): XWriteLedgerEntry | null {
+    const trimmed = idempotencyKey.trim()
+    if (!trimmed) return null
+    for (const entry of this.entries.values()) {
+      if (entry.idempotencyKey === trimmed) return entry
+    }
+    return null
   }
 
   record(entry: XWriteLedgerEntry): void {
@@ -338,6 +352,10 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
                     : "uncertain"
             this.cache.set(rec.proposalId, {
               proposalId: rec.proposalId,
+              ...(typeof rec.idempotencyKey === "string" &&
+              IDEMPOTENCY_KEY_REGEX.test(rec.idempotencyKey)
+                ? { idempotencyKey: rec.idempotencyKey }
+                : {}),
               outcome,
               executedAt: rec.executedAt,
               receipt,
@@ -376,10 +394,24 @@ export class FileXWriteProposalLedger implements XWriteProposalLedger {
     return this.cache.get(proposalId) ?? null
   }
 
+  findByIdempotencyKey(idempotencyKey: string): XWriteLedgerEntry | null {
+    this.ensureLoaded()
+    const trimmed = idempotencyKey.trim()
+    if (!trimmed) return null
+    for (const entry of this.cache.values()) {
+      if (entry.idempotencyKey === trimmed) return entry
+    }
+    return null
+  }
+
   record(entry: XWriteLedgerEntry): void {
     this.ensureLoaded()
     const sanitized: XWriteLedgerEntry = {
       proposalId: entry.proposalId,
+      ...(entry.idempotencyKey &&
+      IDEMPOTENCY_KEY_REGEX.test(entry.idempotencyKey)
+        ? { idempotencyKey: entry.idempotencyKey }
+        : {}),
       outcome: entry.outcome,
       executedAt: entry.executedAt,
       receipt: sanitizeReceiptForLedger(
@@ -679,6 +711,7 @@ export class XWriteService {
   private readonly logError: (message: string) => void
   private readonly now: () => number
   private readonly inFlightProposals = new Set<string>()
+  private readonly inFlightIdempotencyKeys = new Set<string>()
 
   constructor(options: XWriteServiceOptions) {
     this.authManager = options.authManager
@@ -940,6 +973,17 @@ export class XWriteService {
         true
       )
     }
+    const rawIdempotencyKey = (request.idempotencyKey ?? "").trim()
+    if (rawIdempotencyKey && !IDEMPOTENCY_KEY_REGEX.test(rawIdempotencyKey)) {
+      throw new XWriteServiceError(
+        "invalid_request",
+        "Invalid idempotencyKey.",
+        true
+      )
+    }
+    const idempotencyKey =
+      rawIdempotencyKey || this.deriveFallbackIdempotencyKey(request)
+
     if (proposalId) {
       const existing = this.ledger.get(proposalId)
       if (existing) {
@@ -956,19 +1000,56 @@ export class XWriteService {
       }
       if (this.inFlightProposals.has(proposalId)) {
         throw new XWriteServiceError(
-          "already_executed",
-          "This X action is already in progress."
+          "duplicate_in_flight",
+          "This X action is already in progress.",
+          true
         )
       }
-      this.inFlightProposals.add(proposalId)
     }
 
+    if (idempotencyKey) {
+      if (this.inFlightIdempotencyKeys.has(idempotencyKey)) {
+        throw new XWriteServiceError(
+          "duplicate_in_flight",
+          "An identical X action is already executing. Wait for it to finish before trying again.",
+          true
+        )
+      }
+      const prevByKey = this.ledger.findByIdempotencyKey?.(idempotencyKey)
+      if (prevByKey && prevByKey.proposalId !== proposalId) {
+        if (prevByKey.outcome === "confirmed") {
+          if (proposalId) {
+            this.ledger.record({ ...prevByKey, proposalId })
+          }
+          throw new XWriteServiceError(
+            "already_executed",
+            "This X action was already sent on an earlier approval card.",
+            true
+          )
+        }
+        throw new XWriteServiceError(
+          "outcome_uncertain",
+          "An earlier approval for this X action ended with an unknown outcome. Check X directly before retrying.",
+          true
+        )
+      }
+    }
+
+    if (proposalId) {
+      this.inFlightProposals.add(proposalId)
+    }
+    if (idempotencyKey) {
+      this.inFlightIdempotencyKeys.add(idempotencyKey)
+    }
+
+    const ledgerProposalId = proposalId || idempotencyKey
     let dispatched = false
     const markDispatched = () => {
-      if (!proposalId || dispatched) return
+      if (!ledgerProposalId || dispatched) return
       dispatched = true
       this.ledger.record({
-        proposalId,
+        proposalId: ledgerProposalId,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         outcome: "uncertain",
         receipt: {
           action: request.action,
@@ -983,9 +1064,10 @@ export class XWriteService {
 
     try {
       const receipt = await this.executeValidated(request, markDispatched)
-      if (proposalId) {
+      if (ledgerProposalId) {
         this.ledger.record({
-          proposalId,
+          proposalId: ledgerProposalId,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
           outcome: "confirmed",
           receipt,
           executedAt: new Date(this.now()).toISOString(),
@@ -998,19 +1080,43 @@ export class XWriteService {
       // outcomes (network drop, unreadable 200 body, missing postId) keep the
       // proposal marked in the ledger so retries never duplicate-post.
       if (
-        proposalId &&
+        ledgerProposalId &&
         dispatched &&
         err instanceof XWriteServiceError &&
         err.explicitRejection
       ) {
-        this.ledger.remove?.(proposalId)
+        this.ledger.remove?.(ledgerProposalId)
       }
       throw err
     } finally {
       if (proposalId) {
         this.inFlightProposals.delete(proposalId)
       }
+      if (idempotencyKey) {
+        this.inFlightIdempotencyKeys.delete(idempotencyKey)
+      }
     }
+  }
+
+  private deriveFallbackIdempotencyKey(request: XWriteExecuteRequest): string {
+    if (!VALID_ACTIONS.has(request.action)) return ""
+    const account = (this.authManager.status().account?.username ?? "")
+      .trim()
+      .toLowerCase()
+    // SHA-256 is one-way so DM drafts never appear in ledger keys.
+    const payload = JSON.stringify([
+      request.action,
+      account,
+      (request.targetPostId ?? "").trim(),
+      (request.text ?? "").trim(),
+      (request.replySettings ?? "").trim(),
+      (request.recipientHandle ?? "").trim().toLowerCase(),
+      (request.recipientUserId ?? "").trim(),
+      (request.dmConversationId ?? "").trim(),
+      request.encryptedDm === true,
+      (request.mediaIds ?? []).map((id) => id.trim()),
+    ])
+    return `x:${createHash("sha256").update(payload).digest("hex").slice(0, 32)}`
   }
 
   private async executeValidated(
@@ -1649,6 +1755,10 @@ export function registerXWriteService(
         const receipt = await service.execute({
           proposalId:
             typeof raw.proposalId === "string" ? raw.proposalId : undefined,
+          idempotencyKey:
+            typeof raw.idempotencyKey === "string"
+              ? raw.idempotencyKey
+              : undefined,
           action: raw.action as XWriteActionType,
           text: typeof raw.text === "string" ? raw.text : undefined,
           targetPostId:

@@ -158,6 +158,7 @@ export type InstagramWriteMediaAttachment = z.infer<
 export const InstagramWriteProposalSpecSchema = z.object({
   proposalId: z.string().min(1),
   toolCallId: z.string().optional(),
+  idempotencyKey: z.string().optional(),
   toolName: z.string().min(1),
   action: InstagramWriteActionSchema,
   postKind: z.enum(["single", "carousel"]).optional(),
@@ -247,6 +248,7 @@ export type InstagramWriteErrorCode =
   | "feature_disabled"
   | "approval_required"
   | "already_executed"
+  | "duplicate_in_flight"
   | "outcome_uncertain"
   | "user_presence_unavailable"
   | "user_presence_denied"
@@ -438,6 +440,7 @@ function mapErrorCode(raw: string): InstagramWriteErrorCode {
     case "feature_disabled":
     case "approval_required":
     case "already_executed":
+    case "duplicate_in_flight":
     case "outcome_uncertain":
     case "user_presence_unavailable":
     case "user_presence_denied":
@@ -473,6 +476,8 @@ function defaultMessageForCode(code: InstagramWriteErrorCode): string {
       return "Explicit confirmation is required before this Instagram action can run."
     case "already_executed":
       return "This Instagram action was already completed."
+    case "duplicate_in_flight":
+      return "An identical Instagram post is already executing. Wait for it to finish before trying again."
     case "outcome_uncertain":
       return "This Instagram post was already dispatched and its outcome could not be confirmed. Check Instagram directly before trying again."
     case "user_presence_denied":
@@ -544,6 +549,7 @@ export async function executeInstagramWriteAction(
     }
     const result = await adapter.execute({
       proposalId: spec.proposalId,
+      ...(spec.idempotencyKey ? { idempotencyKey: spec.idempotencyKey } : {}),
       action: "cancel_scheduled_post",
       scheduledPostId: schedId,
     })
@@ -615,6 +621,7 @@ export async function executeInstagramWriteAction(
 
   const result = await adapter.execute({
     proposalId: spec.proposalId,
+    ...(spec.idempotencyKey ? { idempotencyKey: spec.idempotencyKey } : {}),
     action: spec.action,
     caption: resolvedCaption,
     ...(spec.location ? { location: spec.location } : {}),

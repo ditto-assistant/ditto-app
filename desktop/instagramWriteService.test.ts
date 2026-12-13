@@ -42,6 +42,7 @@ import {
   type InstagramPublisherLike,
   InstagramWriteService,
   isAllowedDittoFeatureApiOrigin,
+  MemoryInstagramWriteProposalLedger,
   registerInstagramWriteService,
 } from "./instagramWriteService"
 import { InstagramCdpError } from "./instagramCdpDriver"
@@ -1311,7 +1312,7 @@ describe("InstagramWriteService", () => {
       service.execute({
         proposalId,
         action: "create_post",
-        caption: "Share",
+        caption: `Share ${proposalId}`,
         mediaFiles: [{ filePath: img }],
       })
 
@@ -1341,5 +1342,135 @@ describe("InstagramWriteService", () => {
     expect(service.getProposalStatus("prop-share-missing").outcome).toBe(
       "pending"
     )
+  })
+
+  it("suppresses a second card with the same idempotencyKey while executing, after timeout/unknown, and after confirmed publish", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    let releaseFirst!: () => void
+    let firstStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+
+    const publishPost = vi.fn(async () => {
+      firstStarted()
+      await gate
+      return {
+        postId: "C9idem1",
+        postUrl: "https://www.instagram.com/p/C9idem1/",
+        profileUrl: "https://www.instagram.com/studio.ditto/",
+        mediaCount: 1,
+        isCarousel: false,
+        publishedAt: "2026-12-11T21:48:00.000Z",
+      }
+    })
+
+    const ledgerPath = join(dir, "ig-idem-ledger.json")
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new FileInstagramWriteProposalLedger(ledgerPath),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-11T21:48:00.000Z"),
+    })
+
+    const key = "ig:aaaa1111bbbb2222cccc3333dddd4444"
+    const firstPromise = service.execute({
+      proposalId: "ig-card-first",
+      idempotencyKey: key,
+      action: "create_post",
+      caption: "What is new in Ditto",
+      mediaFiles: [{ filePath: img }],
+    })
+    await started
+
+    // Second card with different proposalId but same idempotencyKey is rejected while first executes.
+    await expect(
+      service.execute({
+        proposalId: "ig-card-second",
+        idempotencyKey: key,
+        action: "create_post",
+        caption: "What is new in Ditto",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "duplicate_in_flight" })
+    expect(publishPost).toHaveBeenCalledTimes(1)
+
+    releaseFirst()
+    const receipt = await firstPromise
+    expect(receipt.postUrl).toBe("https://www.instagram.com/p/C9idem1/")
+
+    // After first confirms, a second card with same idempotencyKey is rejected (even across reload).
+    const reloaded = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new FileInstagramWriteProposalLedger(ledgerPath),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-11T21:49:00.000Z"),
+    })
+    await expect(
+      reloaded.execute({
+        proposalId: "ig-card-third",
+        idempotencyKey: key,
+        action: "create_post",
+        caption: "What is new in Ditto",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "already_executed" })
+    expect(publishPost).toHaveBeenCalledTimes(1)
+    expect(reloaded.getProposalStatus("ig-card-third")).toMatchObject({
+      executed: true,
+      outcome: "confirmed",
+      receipt: { postUrl: "https://www.instagram.com/p/C9idem1/" },
+    })
+
+    // Unknown outcome on timeout blocks both same-card and second-card retries with no second publish.
+    const timeoutPublish = vi.fn(
+      async (input: { onBeforeShareClick?: () => void }) => {
+        input.onBeforeShareClick?.()
+        throw new InstagramCdpError(
+          "share_timeout",
+          "Instagram did not confirm sharing before timing out. Check Instagram before retrying."
+        )
+      }
+    )
+    const timeoutKey = "ig:99998888777766665555444433332222"
+    const timeoutSvc = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost: timeoutPublish },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new MemoryInstagramWriteProposalLedger(),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-11T21:50:00.000Z"),
+    })
+    await expect(
+      timeoutSvc.execute({
+        proposalId: "ig-timeout-1",
+        idempotencyKey: timeoutKey,
+        action: "create_post",
+        caption: "Timeout post",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(timeoutPublish).toHaveBeenCalledTimes(1)
+
+    await expect(
+      timeoutSvc.execute({
+        proposalId: "ig-timeout-2",
+        idempotencyKey: timeoutKey,
+        action: "create_post",
+        caption: "Timeout post",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(timeoutPublish).toHaveBeenCalledTimes(1)
   })
 })

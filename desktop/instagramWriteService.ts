@@ -18,7 +18,7 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, powerMonitor } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import {
@@ -64,6 +64,7 @@ const MISSED_GRACE_WINDOW_MS = 15 * 60 * 1000
 const MAX_TIMEOUT_CHUNK_MS = 24 * 60 * 60 * 1000 // Safe below 2^31-1 ms
 const LEDGER_MAX_ENTRIES = 500
 const PROPOSAL_ID_REGEX = /^[A-Za-z0-9_.:-]{1,128}$/
+const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9_.:-]{8,128}$/
 
 export type InstagramWriteActionType =
   | "create_post"
@@ -77,6 +78,7 @@ export interface InstagramWriteMediaInput {
 
 export interface InstagramWriteExecuteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: InstagramWriteActionType
   readonly caption?: string
   readonly location?: string
@@ -157,6 +159,7 @@ export type InstagramWriteServiceErrorCode =
   | "disallowed_host"
   | "invalid_request"
   | "already_executed"
+  | "duplicate_in_flight"
   | "outcome_uncertain"
   | "session_expired"
   | "account_mismatch"
@@ -180,6 +183,7 @@ export class InstagramWriteServiceError extends Error {
 
 export interface InstagramWriteLedgerEntry {
   readonly proposalId: string
+  readonly idempotencyKey?: string
   readonly outcome: "uncertain" | "confirmed"
   readonly receipt: InstagramWriteReceipt
   readonly executedAt: string
@@ -187,6 +191,9 @@ export interface InstagramWriteLedgerEntry {
 
 export interface InstagramWriteProposalLedger {
   get(proposalId: string): InstagramWriteLedgerEntry | null
+  findByIdempotencyKey?(
+    idempotencyKey: string
+  ): InstagramWriteLedgerEntry | null
   record(entry: InstagramWriteLedgerEntry): void
   remove?(proposalId: string): void
 }
@@ -231,6 +238,17 @@ export class MemoryInstagramWriteProposalLedger implements InstagramWriteProposa
 
   get(proposalId: string): InstagramWriteLedgerEntry | null {
     return this.entries.get(proposalId) ?? null
+  }
+
+  findByIdempotencyKey(
+    idempotencyKey: string
+  ): InstagramWriteLedgerEntry | null {
+    const trimmed = idempotencyKey.trim()
+    if (!trimmed) return null
+    for (const entry of this.entries.values()) {
+      if (entry.idempotencyKey === trimmed) return entry
+    }
+    return null
   }
 
   record(entry: InstagramWriteLedgerEntry): void {
@@ -286,6 +304,10 @@ export class FileInstagramWriteProposalLedger implements InstagramWriteProposalL
               rec.outcome === "confirmed" ? "confirmed" : "uncertain"
             this.cache.set(rec.proposalId, {
               proposalId: rec.proposalId,
+              ...(typeof rec.idempotencyKey === "string" &&
+              IDEMPOTENCY_KEY_REGEX.test(rec.idempotencyKey)
+                ? { idempotencyKey: rec.idempotencyKey }
+                : {}),
               outcome,
               executedAt: rec.executedAt,
               receipt,
@@ -327,10 +349,26 @@ export class FileInstagramWriteProposalLedger implements InstagramWriteProposalL
     return this.cache.get(proposalId) ?? null
   }
 
+  findByIdempotencyKey(
+    idempotencyKey: string
+  ): InstagramWriteLedgerEntry | null {
+    this.ensureLoaded()
+    const trimmed = idempotencyKey.trim()
+    if (!trimmed) return null
+    for (const entry of this.cache.values()) {
+      if (entry.idempotencyKey === trimmed) return entry
+    }
+    return null
+  }
+
   record(entry: InstagramWriteLedgerEntry): void {
     this.ensureLoaded()
     this.cache.set(entry.proposalId, {
       proposalId: entry.proposalId,
+      ...(entry.idempotencyKey &&
+      IDEMPOTENCY_KEY_REGEX.test(entry.idempotencyKey)
+        ? { idempotencyKey: entry.idempotencyKey }
+        : {}),
       outcome: entry.outcome,
       executedAt: entry.executedAt,
       receipt: sanitizeReceipt(
@@ -486,6 +524,7 @@ export class InstagramWriteService {
   private readonly now: () => number
 
   private readonly inFlightProposals = new Set<string>()
+  private readonly inFlightIdempotencyKeys = new Set<string>()
   private readonly publishingScheduleIds = new Set<string>()
   private readonly pendingStatusWrites = new Map<
     string,
@@ -1427,10 +1466,21 @@ export class InstagramWriteService {
         true
       )
     }
+    const rawIdempotencyKey = request.idempotencyKey?.trim() || ""
+    if (rawIdempotencyKey && !IDEMPOTENCY_KEY_REGEX.test(rawIdempotencyKey)) {
+      throw new InstagramWriteServiceError(
+        "invalid_request",
+        "Invalid idempotencyKey.",
+        true
+      )
+    }
+    const idempotencyKey =
+      rawIdempotencyKey || this.deriveFallbackIdempotencyKey(request)
+
     if (proposalId) {
       if (this.inFlightProposals.has(proposalId)) {
         throw new InstagramWriteServiceError(
-          "already_executed",
+          "duplicate_in_flight",
           "This Instagram action is already in progress.",
           true
         )
@@ -1450,18 +1500,54 @@ export class InstagramWriteService {
           true
         )
       }
-      this.inFlightProposals.add(proposalId)
     }
 
+    if (idempotencyKey) {
+      if (this.inFlightIdempotencyKeys.has(idempotencyKey)) {
+        throw new InstagramWriteServiceError(
+          "duplicate_in_flight",
+          "An identical Instagram post is already executing. Wait for it to finish before trying again.",
+          true
+        )
+      }
+      const prevByKey = this.ledger.findByIdempotencyKey?.(idempotencyKey)
+      if (prevByKey && prevByKey.proposalId !== proposalId) {
+        if (prevByKey.outcome === "confirmed") {
+          if (proposalId) {
+            this.ledger.record({ ...prevByKey, proposalId })
+          }
+          throw new InstagramWriteServiceError(
+            "already_executed",
+            "This Instagram post was already published on an earlier approval card.",
+            true
+          )
+        }
+        throw new InstagramWriteServiceError(
+          "outcome_uncertain",
+          "An earlier approval for this Instagram post ended with an unknown outcome. Check Instagram before retrying.",
+          true
+        )
+      }
+    }
+
+    if (proposalId) {
+      this.inFlightProposals.add(proposalId)
+    }
+    if (idempotencyKey) {
+      this.inFlightIdempotencyKeys.add(idempotencyKey)
+    }
+
+    const ledgerProposalId = proposalId || idempotencyKey
     let dispatched = false
     try {
       const result = await this.executeInner(
         request,
         () => {
           dispatched = true
-          if (proposalId) {
+          if (ledgerProposalId) {
             this.ledger.record({
-              proposalId,
+              proposalId: ledgerProposalId,
+              ...(idempotencyKey ? { idempotencyKey } : {}),
               outcome: "uncertain",
               executedAt: new Date(this.now()).toISOString(),
               receipt: { action: request.action },
@@ -1472,12 +1558,13 @@ export class InstagramWriteService {
           // The driver proved Share was never clicked: nothing reached
           // Instagram, so the proposal stays retryable.
           dispatched = false
-          if (proposalId) this.ledger.remove?.(proposalId)
+          if (ledgerProposalId) this.ledger.remove?.(ledgerProposalId)
         }
       )
-      if (proposalId) {
+      if (ledgerProposalId) {
         this.ledger.record({
-          proposalId,
+          proposalId: ledgerProposalId,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
           outcome: "confirmed",
           executedAt: new Date(this.now()).toISOString(),
           receipt: result,
@@ -1503,19 +1590,41 @@ export class InstagramWriteService {
       // Instagram-held scheduling reports its own outcome: an explicit
       // rejection after configure (nothing created) stays retryable.
       if (
-        proposalId &&
+        ledgerProposalId &&
         dispatched &&
         request.action !== "create_post" &&
         mapped.explicitRejection
       ) {
-        this.ledger.remove?.(proposalId)
+        this.ledger.remove?.(ledgerProposalId)
       }
       throw mapped
     } finally {
       if (proposalId) {
         this.inFlightProposals.delete(proposalId)
       }
+      if (idempotencyKey) {
+        this.inFlightIdempotencyKeys.delete(idempotencyKey)
+      }
     }
+  }
+
+  private deriveFallbackIdempotencyKey(
+    request: InstagramWriteExecuteRequest
+  ): string {
+    if (!VALID_ACTIONS.has(request.action)) return ""
+    const account = (this.authManager.status().account?.username ?? "")
+      .trim()
+      .toLowerCase()
+    const payload = JSON.stringify([
+      request.action,
+      account,
+      (request.caption ?? "").trim(),
+      (request.location ?? "").trim(),
+      (request.scheduledFor ?? "").trim(),
+      (request.scheduledPostId ?? "").trim(),
+      (request.mediaFiles ?? []).map((m) => m.filePath.trim()),
+    ])
+    return `ig:${createHash("sha256").update(payload).digest("hex").slice(0, 32)}`
   }
 
   private async executeInner(
