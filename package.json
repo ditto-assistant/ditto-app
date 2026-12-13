@@ -246,7 +246,7 @@
     "katex": "0.18.11",
     "libphonenumber-js": "^1.13.18",
     "lucide-solid": "^0.564.0",
-    "marked": "^18.4.1",
+    "marked": "^18.0.0",
     "onnxruntime-web": "^1.26.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.2.108",
