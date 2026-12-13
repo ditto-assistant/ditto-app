@@ -354,6 +354,12 @@ export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
 export const FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH =
   "composer_focus_on_agent_switch"
 
+// Defer hidden ChatFeed work (message list projection, attention-card scanning,
+// and chat queue REST polling) while a non-chat top-level surface (such as Code,
+// Files, Memories, or Settings) is active. Ships OFF globally; fails closed
+// while unresolved.
+export const FLAG_DEFER_HIDDEN_CHAT_FEED = "defer_hidden_chat_feed"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

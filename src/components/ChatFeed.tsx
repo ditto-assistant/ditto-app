@@ -88,6 +88,7 @@ import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_AGENT_GROUP_CHATS,
   FLAG_COLLAPSE_CROSS_AGENT_MESSAGES,
+  FLAG_DEFER_HIDDEN_CHAT_FEED,
   FLAG_FOLD_THREADS,
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
@@ -232,6 +233,7 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
+import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
   type ChatScrollController,
@@ -960,6 +962,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // exact cache key the composer/socket reducers already maintain. The rows
   // are read from the cache (useChatQueueSnapshot below), never this query's
   // `.data`, so a thread switch is not held behind this fetch (DITTO-2553).
+  const deferHiddenChatFeed = useFeature(FLAG_DEFER_HIDDEN_CHAT_FEED)
+  const chatWorkDeferred = () =>
+    shouldDeferHiddenChatWork(mainSurface(), deferHiddenChatFeed())
+
   useQuery(() => ({
     queryKey: chatQueueKey(activeGraph().kgID, activeAgentID()),
     queryFn: () =>
@@ -970,7 +976,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
-      !isOptimisticAgentId(activeAgentID()),
+      !isOptimisticAgentId(activeAgentID()) &&
+      !chatWorkDeferred(),
     // The socket keeps this per-agent cache authoritative: every queue row
     // change rides the user topic as a `message` frame (ChatSocketContext
     // patches the exact same key), and each (re)connect hydrates a snapshot. So
@@ -1622,9 +1629,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   // Rows deleted while still saving stay hidden through refetches, socket
   // projections and reloads until their saved pair is gone (ditto-app#4064).
-  const displayMessages = createMemo(() =>
-    withoutPendingDeletes(messages()).slice().reverse()
-  )
+  const displayMessages = createMemo(() => {
+    if (chatWorkDeferred()) return []
+    return withoutPendingDeletes(messages()).slice().reverse()
+  })
   const isLoading = createMemo(
     () =>
       !isNewChatSurface() &&
@@ -1835,6 +1843,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
+    if (chatWorkDeferred()) {
+      return { cards: [], freshCardIDs: [], answers: [], notices: [] }
+    }
     const cards: AttentionCard[] = []
     const freshCardIDs: string[] = []
     // A memo may not write reactive state: upserting the notification here
