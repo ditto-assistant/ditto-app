@@ -1321,8 +1321,17 @@ describe("Local Discord organized directory UI", () => {
     await fireEvent.click(
       await surface.findByRole("button", { name: "Sign in with Google" })
     )
+    expect(await surface.findByText(/extra security check/)).toBeTruthy()
+    expect(surface.queryByRole("button", web)).toBeNull()
+    expect(surface.queryByText(/Pair Ditto with a QR code/)).toBeNull()
+    expect(surface.queryByText(/tap the matching emoji/)).toBeNull()
+    expect(
+      surface.getByRole("button", { name: "Sign in with Google" })
+    ).toBeTruthy()
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Other ways to connect" })
+    )
     const button = await surface.findByRole("button", web)
-    expect(surface.getByText(/extra security check/)).toBeTruthy()
     expect(surface.getByText(/won’t connect Ditto/)).toBeTruthy()
     expect(open).not.toHaveBeenCalled()
     await fireEvent.click(button)
