@@ -5,6 +5,7 @@ import {
   createQuery,
   createRetainedQuery,
   getInferenceBase,
+  isManagerRole,
   useAuth,
   useWorkspace,
 } from "@heyditto/console-core";
@@ -83,6 +84,12 @@ function EndpointPage() {
       (mineRetained.data()?.endpoints ?? []).find((e) => e.id === params().endpointId) ??
       null,
   );
+  const mayManageCompany = () => {
+    const id = endpoint()?.companyId;
+    if (!id) return true;
+    const owner = companies().find((c) => c.id === id);
+    return owner?.kind === "personal" || isManagerRole(owner?.role);
+  };
   const baseUrl = () =>
     scopedRetained.data()?.baseUrl ?? mineRetained.data()?.baseUrl ?? `${getInferenceBase()}/v1`;
   const pending = () =>
@@ -141,9 +148,9 @@ function EndpointPage() {
                 }
                 endpoint={current()}
                 baseUrl={baseUrl()}
-                companyId={workspace.companyId()}
+                companyId={current().companyId ?? ""}
                 companies={companies()}
-                canManage={workspace.canManage()}
+                canManage={mayManageCompany()}
                 onDeleted={() => navigate("/endpoints")}
               />
             </>

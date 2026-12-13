@@ -4229,7 +4229,7 @@ dialog.dialog.mobile-navigation {
   padding: 0 0 0 18px;
 }
 .consent-preview .danger-text {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 /* One held call in the approvals queue.

@@ -110,7 +110,7 @@ export const companyAPI = {
    * the whole organization (server cap 2000) so local search is complete.
    */
   async members(companyId: string, options: { limit?: number } = {}): Promise<CompanyMember[]> {
-    const suffix = options.limit ? `?limit=${options.limit}` : "";
+    const suffix = `?limit=${options.limit ?? 2000}`;
     const res = await fetchDitto<{ members?: Partial<CompanyMember>[] }>(
       `/api/v5/companies/${enc(companyId)}/members${suffix}`,
     );

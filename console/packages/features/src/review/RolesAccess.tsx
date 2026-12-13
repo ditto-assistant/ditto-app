@@ -84,8 +84,8 @@ export function RolesAccess(props: { endpointId?: string }) {
         </li>
         <li>
           Recorded review sessions are visible only to the review endpoint's creator or an admin of
-          the Ditto it records into; a session's traces only to its own user. How long they are kept
-          is the endpoint's trace retention setting
+          the Ditto it records into; a session's traces only to its own user. The endpoint's privacy
+          settings control recording
           {props.endpointId ? (
             <>
               {": "}
@@ -93,7 +93,7 @@ export function RolesAccess(props: { endpointId?: string }) {
                 class="text-link"
                 href={`/endpoints/${encodeURIComponent(props.endpointId)}?tab=access&section=privacy#endpoint-settings-privacy`}
               >
-                see it on the endpoint
+                view recording settings
               </a>
             </>
           ) : null}

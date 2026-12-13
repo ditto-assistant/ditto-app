@@ -3,6 +3,7 @@ import {
   createContext,
   createEffect,
   createMemo,
+  createRoot,
   createSignal,
   type JSX,
   onCleanup,
@@ -98,7 +99,9 @@ export function useAppearance(): AppearanceContextValue {
       typeof document !== "undefined"
         ? document.documentElement.getAttribute("data-console-kind")
         : null;
-    standalone = createAppearanceController(kind === "admin" ? "admin" : "developer");
+    standalone = createRoot(() =>
+      createAppearanceController(kind === "admin" ? "admin" : "developer"),
+    );
   }
   return standalone;
 }

@@ -397,12 +397,14 @@ export function OrgProviderKeysPanel(props: {
                             value={key().priority}
                             aria-label={`Priority for ${label(key())}`}
                             style={{ width: "72px" }}
-                            onChange={(event) =>
-                              patch.mutate({
-                                keyId: key().id,
-                                priority: Number(event.currentTarget.value),
-                              })
-                            }
+                            onChange={(event) => {
+                              const priority = event.currentTarget.valueAsNumber;
+                              if (!Number.isSafeInteger(priority) || priority < 1) {
+                                event.currentTarget.value = String(key().priority);
+                                return;
+                              }
+                              patch.mutate({ keyId: key().id, priority });
+                            }}
                           />
                         </Show>
                       </td>

@@ -1880,7 +1880,13 @@ export async function handleReview(
       return problem(400, "invalid request");
     }
     // Omitted v2 settings keep the saved row's values.
-    const saved0 = selected.find((r) => r.fullName === String(input.fullName ?? ""));
+    const saved0 = selected.find(
+      (r) =>
+        r.fullName.toLowerCase() ===
+        String(input.fullName ?? "")
+          .trim()
+          .toLowerCase(),
+    );
     if (input.enabled !== false) {
       // One active registration per GitHub repository (production's unique
       // index review_repositories_enabled_repo): a second workspace gets a
@@ -1989,7 +1995,9 @@ export async function handleReview(
         400,
         "Select an endpoint belonging to this workspace, without an app billing override.",
       );
-    const existing = selected.find((r) => r.fullName === value.fullName);
+    const existing = selected.find(
+      (r) => r.fullName.toLowerCase() === value.fullName.toLowerCase(),
+    );
     // Main (#3080 `settingsRevision`): a save from a stale revision
     // is refused with the stored settings, never merged silently.
     if (

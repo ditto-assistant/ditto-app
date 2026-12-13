@@ -118,6 +118,7 @@ export function AppsList(props: {
     onError: (cause) => toast.error(errorMessage(cause)),
   }));
   const capped = () => atLimit(usage.apps());
+  const canCreate = () => !create.isPending && !capped() && name().trim().length >= 2;
   return (
     <div class="stack">
       <Show when={!props.companyId}>
@@ -152,13 +153,15 @@ export function AppsList(props: {
               placeholder="Acme Assistant"
               disabled={capped()}
               onInput={(event) => setName(event.currentTarget.value)}
-              onKeyDown={(event) => event.key === "Enter" && name().trim() && create.mutate()}
+              onKeyDown={(event) =>
+                event.key === "Enter" && !event.isComposing && canCreate() && create.mutate()
+              }
             />
           </Field>
           <Pill
             tone="coral"
             busy={create.isPending}
-            disabled={name().trim().length < 2 || capped()}
+            disabled={!canCreate()}
             title={capped() ? "You've reached your plan's app limit" : undefined}
             data-testid="create-app"
             onClick={() => create.mutate()}

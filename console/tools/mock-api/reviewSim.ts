@@ -1120,7 +1120,7 @@ export function simulatedReview(
     };
   }
   const cost = priced(reviewModel, usage, VERIFY_MODEL);
-  const budget = (repo.budgetCents ?? 100) / 100;
+  const budget = (settings?.budgetCents ?? repo.budgetCents ?? 100) / 100;
   if ((cost.costUsd ?? 0) >= budget * 0.9) {
     // Ditto stops starting work at 90% of the budget; the calls already
     // running finish, inside the key's cap (the budget): never above it.

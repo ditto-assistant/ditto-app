@@ -38,7 +38,10 @@ function AccessPage() {
   const enterpriseAuthOn = () => retainedFeatures.data()?.enterprise_managed_auth === true;
   const [selected, setSelected] = createSignal("");
   const current = () =>
-    selected() || graphList().find((g) => g.isMain)?.appID || graphList()[0]?.appID || "";
+    graphList().find((g) => g.appID === selected())?.appID ||
+    graphList().find((g) => g.isMain)?.appID ||
+    graphList()[0]?.appID ||
+    "";
   return (
     <Show when={org.company()}>
       {(company) => (

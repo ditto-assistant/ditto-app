@@ -30,6 +30,7 @@ describe("formatRelative calendar days", () => {
   it("counts days by the calendar across a month boundary", () => {
     const now = new Date(2026, 0, 1, 0, 4).getTime();
     expect(formatRelative(new Date(2025, 11, 30, 22, 0), "never", now)).toBe("2 days ago");
+    expect(formatRelative(new Date(2025, 11, 31, 22), "never", now)).toBe("yesterday");
     const evening = new Date(2026, 0, 1, 20, 0).getTime();
     expect(formatRelative(new Date(2025, 11, 31, 10, 0), "never", evening)).toBe("yesterday");
   });

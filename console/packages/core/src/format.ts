@@ -49,7 +49,6 @@ export function formatRelative(
   if (abs < 45) return "just now";
   const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
   for (const [unit, size] of RELATIVE_UNITS) {
-    if (abs < size) continue;
     if (unit === "day") {
       // Calendar days, not 24-hour spans: 10 pm on Dec 30 is "2 days ago"
       // at 12:04 am on Jan 1, never "yesterday".
@@ -58,8 +57,10 @@ export function formatRelative(
         return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
       };
       const days = Math.round((midnight(date.getTime()) - midnight(now)) / 86_400_000);
-      return formatter.format(days, "day");
+      if (days) return formatter.format(days, "day");
+      continue;
     }
+    if (abs < size) continue;
     return formatter.format(Math.round(seconds / size), unit);
   }
   return formatter.format(seconds, "second");

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 
-const base = process.env.IMPACT_BASE_URL || "http://localhost:3031";
+const base = process.env.IMPACT_BASE_URL || "http://localhost:3250";
 const out = process.env.QA_OUTPUT_DIR || "/tmp/unovis-spend-interactions";
 mkdirSync(out, { recursive: true });
 
@@ -19,7 +19,10 @@ async function openRange(page: Page, label: string, expectedPoints: number) {
 
 async function rows(page: Page): Promise<Row[]> {
   const response = await page.request.get(
-    "http://localhost:3480/api/v5/developer/overview?days=30",
+    new URL(
+      "/api/v5/developer/overview?days=30",
+      process.env.IMPACT_API_BASE_URL || "http://localhost:3450",
+    ).href,
     { headers: { Cookie: "sim_scenario=org-owner" } },
   );
   const data = await response.json();

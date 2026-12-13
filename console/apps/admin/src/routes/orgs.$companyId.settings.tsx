@@ -95,6 +95,8 @@ function SettingsPage() {
     mutationFn: async () => {
       const c = org.company();
       if (!c) return;
+      const nextSlug = slug().trim().replace(/^@/, "").trim();
+      if (slugDirty() && !nextSlug) throw new Error("Enter an organization handle.");
       const expiry = Number(approvalExpiry());
       if (
         name().trim() !== c.name ||
@@ -109,7 +111,6 @@ function SettingsPage() {
           ...(expiry !== c.toolApprovalExpiryMinutes ? { toolApprovalExpiryMinutes: expiry } : {}),
         });
       }
-      const nextSlug = slug().trim().replace(/^@/, "");
       if (nextSlug && nextSlug !== c.slug) await companyAPI.updateSlug(c.id, nextSlug);
     },
     onSuccess: async () => {

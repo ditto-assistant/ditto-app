@@ -23,7 +23,7 @@ export function siblingConsoleURL(
       }
     ).__CONSOLE_SIMULATOR_URLS__;
     // A missing sibling in this session must not open an unrelated fixed port.
-    if (urls) return urls[target] ? urls[target] + suffix : "#";
+    return urls?.[target] ? urls[target] + suffix : "#";
   }
   const canonical = previewServiceURL(target === "developer" ? "platform" : "admin", host);
   if (canonical) return canonical + suffix;
