@@ -1,3 +1,4 @@
+import { acquisitionForSetup } from "./acquisitionPrivacy"
 import { stageCrew } from "./crewPlan"
 import type { Acquisition } from "@/api/onboarding"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
@@ -24,10 +25,10 @@ function bounded(value: unknown): Acquisition & { referrer?: string } {
     if (typeof item === "string") params.set(key, item)
   }
   const referrer = params.get("referrer") ?? ""
-  return {
+  return acquisitionForSetup({
     ...parseOnboardingAcquisition(params),
     ...(REFERRER.test(referrer) ? { referrer } : {}),
-  }
+  })
 }
 
 export function rememberLanding(uid: string, landing: Record<string, string>) {
