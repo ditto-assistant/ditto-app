@@ -297,3 +297,90 @@ it("refines a diff focus on the loaded page without losing ready state", async (
   expect(screen.getByText("Reopen evidence")).toBeVisible()
   expect(mock.fetch).toHaveBeenCalledTimes(1)
 })
+
+it("shares an outstanding diff across answers until the last reader closes", async () => {
+  mock.fetch.mockReturnValueOnce(new Promise(() => {}))
+  render(() => (
+    <>
+      <PRConversationCard card={card} />
+      <PRConversationCard
+        card={{ ...card, focus: { ...card.focus, line: 21 } }}
+      />
+    </>
+  ))
+  await waitFor(() =>
+    expect(screen.getAllByText(/Loading this revision/)).toHaveLength(2)
+  )
+  expect(mock.fetch).toHaveBeenCalledTimes(1)
+  const signal = mock.fetch.mock.calls[0][1].signal
+  await fireEvent.click(screen.getAllByLabelText("Close evidence")[0])
+  expect(signal.aborted).toBe(false)
+  await fireEvent.click(screen.getByLabelText("Close evidence"))
+  expect(signal.aborted).toBe(true)
+  reply(diff)
+  await fireEvent.click(screen.getAllByText("Reopen evidence")[0])
+  expect(await screen.findByText("+new")).toBeVisible()
+  expect(mock.fetch).toHaveBeenCalledTimes(2)
+})
+it("shares concurrent Reviews, then revalidates after settlement", async () => {
+  const result = {
+    headSha,
+    reviews: null,
+    reviewComments: null,
+    issueComments: null,
+    reviewsIncomplete: false,
+    reviewCommentsIncomplete: false,
+    issueCommentsIncomplete: false,
+  }
+  reply(result)
+  const review: PRCard = { ...card, focus: { view: "comments", headSha } }
+  render(() => (
+    <>
+      <PRConversationCard card={review} />
+      <PRConversationCard card={review} />
+    </>
+  ))
+  await waitFor(() =>
+    expect(screen.getAllByText("Evidence ready")).toHaveLength(2)
+  )
+  expect(mock.fetch).toHaveBeenCalledTimes(1)
+  await fireEvent.click(screen.getAllByLabelText("Close evidence")[0])
+  reply(result)
+  await fireEvent.click(screen.getByText("Reopen evidence"))
+  await waitFor(() =>
+    expect(screen.getAllByText("Evidence ready")).toHaveLength(2)
+  )
+  expect(mock.fetch).toHaveBeenCalledTimes(2)
+})
+it("isolates pending reads by connection, actor and diff page", async () => {
+  mock.fetch.mockImplementation(() => new Promise(() => {}))
+  render(() => (
+    <>
+      <PRPanel
+        source={source}
+        actor={5}
+        connectionId="a"
+        initial={{ view: "diff" }}
+      />
+      <PRPanel
+        source={source}
+        actor={6}
+        connectionId="a"
+        initial={{ view: "diff" }}
+      />
+      <PRPanel
+        source={source}
+        actor={5}
+        connectionId="b"
+        initial={{ view: "diff" }}
+      />
+      <PRPanel
+        source={source}
+        actor={5}
+        connectionId="a"
+        initial={{ view: "diff", offset: 20 }}
+      />
+    </>
+  ))
+  await waitFor(() => expect(mock.fetch).toHaveBeenCalledTimes(4))
+})
