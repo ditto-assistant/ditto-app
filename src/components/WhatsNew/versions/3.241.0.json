@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize your Discord bot",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose a bot command",
+          "description": "Set a custom slash command for your Discord bot in Settings. Ditto keeps the command consistent when you reconnect."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a computer from your phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Switch computers from the chat header",
+          "description": "Use the computer picker on your phone to choose which computer to work with. Computer status is clearer, and opening or closing settings keeps your active computer window in place."
+        }
+      ]
+    }
+  ]
+}

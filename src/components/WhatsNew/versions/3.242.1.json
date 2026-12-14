@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep reply destinations within reach",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep connected reply buttons visible",
+          "description": "Buttons for connected reply destinations now stay visible and steady when the message composer loses focus."
+        }
+      ]
+    }
+  ]
+}

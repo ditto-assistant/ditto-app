@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the keyboard dismissed",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the plus menu without reopening the keyboard",
+          "description": "Tapping the plus menu no longer brings back a keyboard you dismissed, so you can choose an attachment without changing your layout."
+        }
+      ]
+    }
+  ]
+}

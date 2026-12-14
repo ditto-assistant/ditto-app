@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find cloud chats alongside your conversations",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Google Messages chats in the main list",
+          "description": "Cloud conversations from Google Messages now appear in the main sidebar conversation list, together with your other chats."
+        }
+      ]
+    }
+  ]
+}
