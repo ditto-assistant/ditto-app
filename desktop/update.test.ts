@@ -275,12 +275,15 @@ describe("desktop updater wiring", () => {
     const native = autoUpdater as unknown as EventEmitter
     const quitAndInstall = vi.fn()
     let instance!: EventEmitter
+    const captureInstance = (updater: EventEmitter) => {
+      instance = updater
+    }
     let complete!: () => void
     class FakeUpdater extends EventEmitter {
       updateConfigPath = ""
       constructor() {
         super()
-        instance = this
+        captureInstance(this)
       }
       setFeedURL = vi.fn()
       checkForUpdates = vi.fn(async () => ({
@@ -720,6 +723,9 @@ describe("desktop updater wiring", () => {
     })
     const quitAndInstall = vi.fn()
     let instance!: FakeNsisUpdater
+    const captureInstance = (updater: FakeNsisUpdater) => {
+      instance = updater
+    }
     class FakeNsisUpdater extends EventEmitter {
       updateConfigPath = ""
       autoDownload = true
@@ -728,7 +734,7 @@ describe("desktop updater wiring", () => {
       autoInstallOnAppQuit = false
       constructor() {
         super()
-        instance = this
+        captureInstance(this)
       }
       setFeedURL = vi.fn()
       checkForUpdates = vi.fn(async () => ({

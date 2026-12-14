@@ -2667,7 +2667,7 @@ class LocalBrowserDriver {
     return this._snapshotIfSameOrigin(target, authorizedOrigin, {});
   }
 
-  async _handleUploadFiles(args, targetId = "", authorizedOrigin = "", callContext = null) {
+  async _handleUploadFiles(args, targetId = "", authorizedOrigin = "", _callContext = null) {
     const rawPaths = Array.isArray(args.files)
       ? args.files
       : typeof args.file === "string" && args.file.trim()

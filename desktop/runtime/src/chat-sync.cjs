@@ -147,6 +147,7 @@ function isSafeHttpsUrl(rawUrl) {
 
 function sanitizeFailureReason(reason) {
   if (typeof reason !== "string") return "";
+  // oxlint-disable-next-line no-control-regex -- strip ASCII control characters from failure reasons
   const cleaned = reason.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
   return cleaned ? cleaned.slice(0, 280) : "";
 }

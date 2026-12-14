@@ -45,6 +45,7 @@ const SERVICE_CAPABILITIES = Object.freeze({
 })
 
 const ACCOUNT_ID_MAX = 256
+// oxlint-disable-next-line no-control-regex -- reject ASCII control characters in account IDs
 const ACCOUNT_ID_PATTERN = /^[^\s\x00-\x1f/\\:]{1,256}$/
 
 function validateAccountId(value) {

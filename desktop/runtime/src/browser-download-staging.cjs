@@ -16,6 +16,7 @@ const LIVE_STAGED_DIRS = new Set();
 function sanitizeStagedFilename(rawName) {
   const base = path
     .basename(String(rawName || "file"))
+    // oxlint-disable-next-line no-control-regex -- strip ASCII control characters from staged filenames
     .replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "_")
     .trim();
   if (!base || base === "." || base === "..") {
