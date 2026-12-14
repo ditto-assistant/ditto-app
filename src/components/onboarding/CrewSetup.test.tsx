@@ -125,3 +125,15 @@ it("does not invite a duplicate send if the composer rejects after taking it", a
   await waitFor(() => expect(pendingCrew("u1")).toBeNull())
   expect(screen.queryByRole("alert")).toBeNull()
 })
+
+it("keeps a claimed plan when the account guard blocks submission", async () => {
+  stop = onLivePromptRequest(async (_, control) => {
+    control.accept()
+    return { status: "blocked", reason: "The account is still switching." }
+  })
+  render(() => <CrewSetup uid="u1" />)
+  await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
+  expect(await screen.findByRole("alert")).toBeInTheDocument()
+  expect(pendingCrew("u1")?.intent).toBe(intent)
+  expect(screen.getByText("Ask Ditto to set up my team")).toBeEnabled()
+})

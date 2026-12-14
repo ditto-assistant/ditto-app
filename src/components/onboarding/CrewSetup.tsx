@@ -47,7 +47,10 @@ export default function CrewSetup(props: { uid: string }) {
           },
         }
       )
-      taken ||= ["started", "queued", "completed"].includes(receipt.status)
+      // Claiming the composer precedes its account guard. A definitive
+      // refusal means nothing was sent, even after control.accept().
+      if (receipt.status === "blocked") taken = false
+      else taken ||= ["started", "queued", "completed"].includes(receipt.status)
     } catch {
       // Only a request never taken by the composer is safe to retry.
     } finally {
