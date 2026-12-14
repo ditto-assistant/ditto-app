@@ -14,6 +14,9 @@ import {
   type Child,
 } from "../lib/sim";
 
+const offset = Number(process.env.QA_PORT_OFFSET || 0);
+const mockPort = 3478 + offset;
+const mockBase = `http://localhost:${mockPort}`;
 const children: Child[] = [];
 onExit(children);
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -21,14 +24,14 @@ const out = join(root, ".qa", "unified-tools");
 mkdirSync(out, { recursive: true });
 let geometries = 0;
 try {
-  await assertPortsAvailable([3478, 3178, 3278]);
-  children.push(startMock({ port: 3478, quiet: true }));
-  await waitFor("http://localhost:3478/__sim/scenarios");
+  await assertPortsAvailable([mockPort, 3178 + offset, 3278 + offset]);
+  children.push(startMock({ port: mockPort, quiet: true }));
+  await waitFor(mockBase + "/__sim/scenarios");
   for (const [app, port] of [
-    ["admin", 3178],
-    ["platform", 3278],
+    ["admin", 3178 + offset],
+    ["platform", 3278 + offset],
   ] as const) {
-    children.push(startApp({ app, port, apiBase: "http://localhost:3478", quiet: true }));
+    children.push(startApp({ app, port, apiBase: mockBase, quiet: true }));
     await waitFor("http://localhost:" + port);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto("http://localhost:" + port + "/?scenario=org-owner&company=personal");

@@ -315,13 +315,17 @@ function restoreErrorMessage(cause: unknown, slug: string) {
 function ArchivedEndpoints(props: { companyId: string }) {
   const invalidate = useInvalidate();
   const [open, setOpen] = createSignal(false);
+  const auth = useAuth();
   const archived = createQuery(() => ({
-    queryKey: queryKeys.archivedEndpoints(props.companyId),
+    queryKey: [...queryKeys.archivedEndpoints(props.companyId), auth.user()?.userID ?? ""],
     queryFn: () => inferenceAPI.listArchived(props.companyId),
     enabled: open(),
     staleTime: 30_000,
   }));
-  const retained = createRetainedQuery({ query: archived, scope: () => props.companyId });
+  const retained = createRetainedQuery({
+    query: archived,
+    scope: () => JSON.stringify([auth.user()?.userID, props.companyId]),
+  });
   const list = createMemo(() => retained.data()?.endpoints ?? []);
   // Inline, per row: a refusal belongs next to the endpoint it is about.
   const [errors, setErrors] = createSignal<Record<string, string>>({});

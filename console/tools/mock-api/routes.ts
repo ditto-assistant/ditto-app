@@ -3216,7 +3216,8 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       spendPeriod?: string;
     }>(request);
     if (!input.name?.trim()) return problem(400, "name is required");
-    if (input.companyId && !company(input.companyId)) return problem(404, "company not found");
+    if (input.companyId && !canManage(input.companyId))
+      return problem(403, "manager access required");
     const created: Json = {
       id: id("svc-acct"),
       serviceUid: `svc_${uuid().replace(/-/g, "").slice(0, 16)}`,
@@ -3238,7 +3239,11 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
   }
   if ((match = m(/^\/api\/v5\/service-accounts\/([^/]+)\/reattribute$/)) && method === "POST") {
     const account = serviceAccounts.find((a) => a.id === match![1]);
-    if (!account) return problem(404, "service account not found");
+    if (
+      !account ||
+      (account.companyId ? !canManage(String(account.companyId)) : account.ownerUid !== user.userID)
+    )
+      return problem(404, "service account not found");
     const input = await body<{
       endpointId?: string;
       keyId?: string;
@@ -3263,7 +3268,11 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
   }
   if ((match = m(/^\/api\/v5\/service-accounts\/([^/]+)$/))) {
     const account = serviceAccounts.find((a) => a.id === match![1]);
-    if (!account) return problem(404, "service account not found");
+    if (
+      !account ||
+      (account.companyId ? !canManage(String(account.companyId)) : account.ownerUid !== user.userID)
+    )
+      return problem(404, "service account not found");
     if (method === "PATCH") {
       const input = await body<{
         name?: string;

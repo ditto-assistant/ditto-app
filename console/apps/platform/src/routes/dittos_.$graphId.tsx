@@ -51,6 +51,7 @@ function DittoPage() {
     company()
       ? !companyRetained.isReady() && companyRetained.isPending()
       : !personalRetained.isReady() && personalRetained.isPending();
+  const failed = () => (company() ? companyGraphs.isError : personalGraphs.isError);
   const found = () => summaries().some((g) => g.appID === params().graphId);
   const refresh = () =>
     void invalidate(
@@ -69,11 +70,19 @@ function DittoPage() {
           when={found()}
           fallback={
             <EmptyState
-              title="Ditto not found"
-              description="It may have been deleted, moved to an organization, or belong to another workspace."
+              title={failed() ? "Could not load this Ditto" : "Ditto not found"}
+              description={
+                failed()
+                  ? "The workspace could not be loaded. Try again."
+                  : "It may have been deleted, moved to an organization, or belong to another workspace."
+              }
               action={
-                <Pill tone="paper" size="sm" onClick={() => navigate("/dittos")}>
-                  Back to Spaces
+                <Pill
+                  tone="paper"
+                  size="sm"
+                  onClick={() => (failed() ? refresh() : navigate("/dittos"))}
+                >
+                  {failed() ? "Retry" : "Back to Spaces"}
                 </Pill>
               }
             />

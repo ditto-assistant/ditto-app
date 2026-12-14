@@ -229,9 +229,9 @@ export async function resolveRoutes(routes: string[], mockBase: string, scenario
   const res = await fetch(`${mockBase}/api/v5/inference/endpoints`, {
     headers: { "x-sim-scenario": scenario },
   });
-  const data = (await res.json().catch(() => ({}))) as {
-    endpoints?: Array<{ id: string; companyId?: string }>;
-  };
+  if (!res.ok) throw new Error(`Endpoint lookup failed for ${scenario} (HTTP ${res.status})`);
+  const data = (await res.json()) as { endpoints?: Array<{ id: string; companyId?: string }> };
+  if (!Array.isArray(data?.endpoints)) throw new Error(`Invalid endpoint list for ${scenario}`);
   const ids: Record<(typeof placeholders)[number], string | undefined> = {
     __first_endpoint__: data.endpoints?.[0]?.id,
     __first_org_endpoint__: data.endpoints?.find((e) => e.companyId)?.id,

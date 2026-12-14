@@ -102,6 +102,8 @@ export function EndpointAccess(props: {
     mutationFn: () => {
       const person = picked();
       const typed = target().trim();
+      if (!person?.uid && !/^(@[^@\s]+|[^@\s]+@[^@\s]+)$/.test(typed))
+        throw new Error("Choose a person or enter an email or @handle.");
       return inferenceAPI.grantAccess(props.endpoint.id, {
         uid: person?.uid,
         handle: person ? undefined : typed.startsWith("@") ? typed.slice(1) : undefined,

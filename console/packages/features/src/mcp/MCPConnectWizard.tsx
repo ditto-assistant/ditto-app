@@ -215,6 +215,10 @@ export function MCPConnectWizard(props: MCPConnectWizardProps) {
         setStep("review");
         return;
       case "cancelled":
+        if (!created()) {
+          setAuthNote("Sign-in closed before the connection was saved. Try again.");
+          return;
+        }
         setAuthNote(
           "The window closed before we heard back. If you finished signing in, the connection list will show it as connected.",
         );

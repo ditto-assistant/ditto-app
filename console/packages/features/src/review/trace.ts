@@ -323,6 +323,7 @@ export function applyEvent(state: TraceState, event: ReviewTraceEvent): void {
   switch (event.type) {
     case "attempt": {
       // A retry runs the same run again: start the picture over.
+      delete state.stats;
       const next = emptyTrace();
       Object.assign(state, next, {
         source: "events",

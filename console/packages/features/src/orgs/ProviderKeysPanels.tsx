@@ -157,6 +157,7 @@ export function AddProviderKeyDialog(props: {
           onChange={(event) => {
             setProvider(event.currentTarget.value);
             setParams({});
+            setBaseUrl("");
           }}
           options={props.catalog
             .filter((c) => c.category === "llm" || c.kind === "aggregator" || c.registry)

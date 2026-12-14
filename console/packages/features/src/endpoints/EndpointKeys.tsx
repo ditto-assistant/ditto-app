@@ -180,15 +180,7 @@ export function EndpointKeys(props: {
             </Field>
           </Show>
           <Show when={runAsOptions().length > 0 || props.endpoint.serviceAccountId}>
-            <Field
-              label="Runs as"
-              class="narrow"
-              hint={
-                props.endpoint.serviceAccountId
-                  ? `Endpoint default: ${props.endpoint.serviceAccountName || "service account"}`
-                  : "Who the spend is attributed to"
-              }
-            >
+            <Field label="Runs as" class="narrow" hint="Who the spend is attributed to">
               <Select
                 value={runAs()}
                 aria-label="Runs as"
@@ -197,9 +189,7 @@ export function EndpointKeys(props: {
                 options={[
                   {
                     value: "",
-                    label: props.endpoint.serviceAccountId
-                      ? `Endpoint default (${props.endpoint.serviceAccountName || "service account"})`
-                      : "Me",
+                    label: "Me",
                   },
                   ...runAsOptions().map((a) => ({ value: a.id, label: a.name })),
                 ]}

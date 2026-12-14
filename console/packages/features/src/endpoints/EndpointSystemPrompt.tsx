@@ -114,6 +114,7 @@ export function EndpointSystemPrompt(props: {
   };
 
   const forget = () => {
+    touched = true;
     clearTimeout(timer);
     queued = undefined;
     setBase(null);

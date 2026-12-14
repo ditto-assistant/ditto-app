@@ -2489,16 +2489,20 @@ function SettingsForm(props: {
             </Show>
           </fieldset>
 
-          <PentestSettings
-            repositoryId={props.repo.id}
-            companyId={props.companyId}
-            uid={props.uid}
-            canManage={props.canManage}
-            sectionNumber="09"
-            resetSeq={pentestResetSeq()}
-            onAvailable={setPentestVisible}
-            onDirtyChange={setPentestDirty}
-          />
+          <Show keyed when={JSON.stringify([props.uid, props.companyId, props.repo.id])}>
+            {(_scope) => (
+              <PentestSettings
+                repositoryId={props.repo.id}
+                companyId={props.companyId}
+                uid={props.uid}
+                canManage={props.canManage}
+                sectionNumber="09"
+                resetSeq={pentestResetSeq()}
+                onAvailable={setPentestVisible}
+                onDirtyChange={setPentestDirty}
+              />
+            )}
+          </Show>
 
           <Group id="danger" number={pentestVisible() ? "10" : "09"} title="Danger zone" danger>
             <div class="between rv-danger">

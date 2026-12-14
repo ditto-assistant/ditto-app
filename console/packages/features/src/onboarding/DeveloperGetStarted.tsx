@@ -247,7 +247,12 @@ export function DeveloperGetStartedPage(props: {
     send(patch)
       .catch((err) => {
         // A campaign parameter the server rejects must not cost the referrer.
-        if (owner === userID() && patch.acquisition && Object.keys(patch.acquisition).length > 2)
+        if (
+          [400, 422].includes((err as { status?: number })?.status ?? 0) &&
+          owner === userID() &&
+          patch.acquisition &&
+          Object.keys(patch.acquisition).length > 2
+        )
           return send({
             ...patch,
             acquisition: {

@@ -2260,12 +2260,12 @@ export function createBaseState(now: () => number = Date.now) {
       p95TtftMs: 1_900,
       p50TokensPerS: 88.2,
       avgCostMillicentsPer1k: 1_050,
-      promptTokens: 38_400_000,
+      promptTokens: 40_400_000,
       completionTokens: 820_000,
       costMillicents: 41_300,
       cachedTokens: 37_900_000,
       cachedTokensCalls: 405,
-      cachedTokensPromptTokens: 37_980_000,
+      cachedTokensPromptTokens: 40_080_000,
       costCalls: 412,
       // Recorded turns valued at GM's card for the model: reads dominate the
       // tokens, writes dominate the money, and GM's own figure lands above the
