@@ -85,7 +85,7 @@ describe("prompt autocomplete preference", () => {
     return { preference, access }
   }
 
-  it("requires a separate typed completion opt-in per account on this device", () => {
+  it("defaults typed completion on and remembers opt-outs per account", () => {
     let first!: ReturnType<typeof useInlineCompletion>
     let second!: ReturnType<typeof useInlineCompletion>
     render(() => {
@@ -93,18 +93,21 @@ describe("prompt autocomplete preference", () => {
       second = useInlineCompletion()
       return null
     })
+    expect(first.enabled()).toBe(true)
+    first.setEnabled(false)
+    flush()
+    expect(second.enabled()).toBe(false)
+    mocks.uid = "user-b"
+    window.dispatchEvent(new StorageEvent("storage"))
+    flush()
+    expect(second.enabled()).toBe(true)
+    mocks.uid = "user-a"
+    window.dispatchEvent(new StorageEvent("storage"))
+    flush()
     expect(first.enabled()).toBe(false)
     first.setEnabled(true)
     flush()
     expect(second.enabled()).toBe(true)
-    mocks.uid = "user-b"
-    window.dispatchEvent(new StorageEvent("storage"))
-    flush()
-    expect(second.enabled()).toBe(false)
-    mocks.uid = "user-a"
-    first.setEnabled(false)
-    flush()
-    expect(first.enabled()).toBe(false)
   })
 
   it("defaults on only after an authoritative profile exists", () => {

@@ -123,7 +123,7 @@ describe("streamed prompt suggestion ownership", () => {
     expect(h.hook.suggestion()?.complete).toBe(true)
   })
 
-  it("never requests typed text without opt-in and aborts late followups", async () => {
+  it("never requests typed text after opt-out and aborts late followups", async () => {
     const h = setup(undefined, false)
     h.hook.markSent("thread-a", "kg-a")
     await vi.advanceTimersByTimeAsync(150)

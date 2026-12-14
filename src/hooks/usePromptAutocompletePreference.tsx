@@ -111,8 +111,8 @@ export function usePromptAutocomplete() {
   return createMemo(() => feature() && preference.enabled())
 }
 
-// Typed drafts can trigger a paid request after each pause. Require a
-// separate opt-in for this account on this device, shared across composers.
+// Inline suggestions follow the account-wide setting by default. Keep a
+// separate opt-out for this account on this device, shared across composers.
 const inlineKey = "ditto-inline-completion:"
 const [inlineRevision, refreshInline] = createSignal(0)
 export function useInlineCompletion() {
@@ -127,7 +127,9 @@ export function useInlineCompletion() {
     void inlineRevision()
     const uid = user()?.uid
     try {
-      return !!uid && localStorage.getItem(inlineKey + uid) === "on"
+      if (!uid) return false
+      const choice = localStorage.getItem(inlineKey + uid)
+      return choice === null || choice === "on"
     } catch {
       return false
     }
@@ -139,8 +141,7 @@ export function useInlineCompletion() {
       const uid = user()?.uid
       if (!uid) return
       try {
-        if (value) localStorage.setItem(inlineKey + uid, "on")
-        else localStorage.removeItem(inlineKey + uid)
+        localStorage.setItem(inlineKey + uid, value ? "on" : "off")
         refresh()
       } catch {
         toast.error(
