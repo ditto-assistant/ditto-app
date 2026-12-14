@@ -1,4 +1,4 @@
-import { Gauge, LogOut, Megaphone, Palette, ScreenShare } from "lucide-solid"
+import { Gauge, Megaphone, Palette, ScreenShare } from "lucide-solid"
 import { useQuery } from "@tanstack/solid-query"
 import { getUsageForecast } from "@/api/usageForecast"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
@@ -608,7 +608,7 @@ function StudioAccount(props: {
     return name ? [name, amount].join(" · ") : amount
   }
   const surfaces = useSurfaceCoordinator()
-  const { user, signOut, signOutAll, accountSessions } = useAuth()
+  const { user } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
   useRecordActiveAccountProfile()
   // Controlled so a switch can keep the menu open until the new account is
@@ -829,16 +829,6 @@ function StudioAccount(props: {
           </Show>
           <DropdownMenuSeparator />
         </SidebarAccountSwitcher>
-        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
-          <LogOut size={16} aria-hidden="true" />
-          <T>Log out</T>
-        </DropdownMenuItem>
-        <Show when={accountSessions().length > 1}>
-          <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
-            <LogOut size={16} aria-hidden="true" />
-            <T>Sign out of all accounts</T>
-          </DropdownMenuItem>
-        </Show>
       </DropdownMenuContent>
     </DropdownMenu>
   )

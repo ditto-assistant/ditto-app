@@ -533,6 +533,21 @@ describe("Studio sidebar: the agents pane", () => {
     expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
     expect(mocks.openSettings).not.toHaveBeenCalled()
   })
+  it("offers sign out everywhere before the active session reaches the registry", async () => {
+    const active = mocks.accountSessions.shift()!
+    try {
+      render(() => <StudioSidebar />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      expect(screen.getAllByRole("menuitemradio")).toHaveLength(2)
+      expect(
+        screen.getByRole("menuitem", { name: "Sign out of all accounts" })
+      ).toBeVisible()
+    } finally {
+      mocks.accountSessions.unshift(active)
+    }
+  })
   it("opens billing from the credit summary and hides redundant logout for one account", async () => {
     const work = mocks.accountSessions.pop()!
     try {
