@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
@@ -310,4 +311,40 @@ it("keeps native focus getters bound when the composer loses focus", () => {
   })
   field.dispatchEvent(event)
   expect(observed).toEqual([next, field])
+})
+
+it("skips redundant DOM attribute writes per keystroke when optimizePropSync is enabled", () => {
+  const [draft, setDraft] = createSignal("")
+  const [busy, setBusy] = createSignal(false)
+  let field: ComposerTextElement | undefined
+
+  render(() => (
+    <ComposerRichEditor
+      ref={(el) => {
+        field = el
+      }}
+      optimizePropSync={true}
+      aria-label="Message Ditto"
+      aria-busy={busy() ? "true" : undefined}
+      data-has-prompt-suggestion={draft().startsWith("#") ? "false" : "false"}
+      style={{ opacity: 1, cursor: "text" }}
+      mentions={[]}
+    />
+  ))
+
+  expect(field).toBeDefined()
+  const setAttrSpy = vi.spyOn(field!, "setAttribute")
+
+  // Simulate 5 keystrokes that re-evaluate reactive props without changing resolved values.
+  for (const next of ["h", "he", "hel", "hell", "hello"]) {
+    setDraft(next)
+    flush()
+  }
+  expect(setAttrSpy).toHaveBeenCalledTimes(0)
+
+  // Real attribute changes still propagate.
+  setBusy(true)
+  flush()
+  expect(setAttrSpy).toHaveBeenCalledWith("aria-busy", "true")
+  expect(field).toHaveAttribute("aria-busy", "true")
 })
