@@ -8,7 +8,7 @@ export function acquisitionForSetup(
   if (!isAnalyticsSuppressed()) return acquisition
   return Object.fromEntries(
     Object.entries(acquisition).filter(([key]) =>
-      ["template", "intent", "audience", "landing"].includes(key)
+      ["template", "intent"].includes(key)
     )
   )
 }
