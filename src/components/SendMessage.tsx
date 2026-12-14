@@ -10911,6 +10911,10 @@ export default function SendMessage(props: SendMessageProps) {
       },
       true
     )
+    // Focus can move before a modified Space releases its key.
+    textarea.addEventListener("blur", () => {
+      modifiedSpace = false
+    })
     textarea.addEventListener("keyup", () => {
       modifiedSpace = false
     })

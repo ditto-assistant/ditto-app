@@ -2581,7 +2581,10 @@ describe("prompt autocomplete in the real composer", () => {
         true
       )
       expect(fireEvent(textarea, space(" "))).toBe(true)
-      fireEvent.keyUp(textarea, { key: " " })
+      if (source === "beforeinput") {
+        textarea.blur()
+        textarea.focus()
+      } else fireEvent.keyUp(textarea, { key: " " })
       expect(fireEvent(textarea, space("x"))).toBe(true)
       expect(textarea.value).toBe("")
       expect(
