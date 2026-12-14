@@ -1,0 +1,247 @@
+import { createMemo, createSignal, Loading, Show } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { z } from "zod"
+import { ToolApprovalCard } from "@/components/chat-message/ToolApprovalCard"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { dismissAwayDigest } from "@/lib/awayDigest"
+import { msg, useAppLocale } from "@/i18n"
+
+const actionSchema = z.object({
+  kind: z.enum(["approval", "reply", "job"]),
+  id: z.string().min(1),
+  label: z.string().optional(),
+  provider: z.string().optional(),
+  failed: z.boolean().optional(),
+  state: z.enum(["skipped", "opened"]).optional(),
+})
+export const digestSchema = z.object({
+  awaySince: z.string().min(1),
+  actions: z.array(actionSchema).max(61).default([]),
+  dismissed: z.boolean().default(false),
+})
+type Snapshot = z.infer<typeof digestSchema>
+type Choice = "skip" | "restore" | "open" | "dismiss" | "expand"
+
+export default function AwayActions(props: {
+  snapshot: Snapshot
+  pair: string
+  owner: string
+  onCollapse: (value: boolean) => void
+}) {
+  const { t } = useAppLocale()
+  const auth = useAuth()
+  const client = useQueryClient()
+  const surfaces = useSurfaceCoordinator()
+  const [index, setIndex] = createSignal(0)
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal(false)
+  const [local, setLocal] = createSignal<Snapshot>()
+  const data = () => local() ?? props.snapshot
+  const count = () => data().actions.length
+  const current = createMemo(() => data().actions[index()])
+  let lock = false
+  let start: { x: number; y: number } | undefined
+  function move(delta: number) {
+    if (!lock) setIndex((i) => Math.max(0, Math.min(count() - 1, i + delta)))
+  }
+  async function choose(choice: Choice) {
+    const owner = props.owner,
+      pair = props.pair,
+      i = index(),
+      snapshot = data(),
+      item = snapshot.actions[i]
+    if (lock || !owner || owner !== auth.user()?.uid) return
+    lock = true
+    setBusy(true)
+    setError(false)
+    const whole = choice === "dismiss" || choice === "expand"
+    try {
+      const res = await fetchDittoAPI(
+        "/api/v5/home/away-digest",
+        z.object({ state: z.literal("saved") }),
+        {
+          method: "POST",
+          expectedUserID: owner,
+          body: {
+            event: "choice",
+            pairId: pair,
+            awaySince: snapshot.awaySince,
+            choice,
+            index: whole ? undefined : i,
+          },
+        }
+      )
+      if (owner !== auth.user()?.uid || pair !== props.pair) return
+      if (!res.ok) {
+        setError(true)
+        return
+      }
+      const next: Snapshot = { ...snapshot, actions: [...snapshot.actions] }
+      if (whole) {
+        next.dismissed = choice === "dismiss"
+        props.onCollapse(next.dismissed)
+        if (next.dismissed) dismissAwayDigest(pair)
+      } else if (item) {
+        next.actions[i] = {
+          ...item,
+          state:
+            choice === "skip"
+              ? "skipped"
+              : choice === "open"
+                ? "opened"
+                : undefined,
+        }
+      }
+      setLocal(next)
+      void client.invalidateQueries({ queryKey: ["conversations", owner] })
+      if (choice === "open" && item) {
+        if (item.kind === "job")
+          requestAgentTask({ userId: owner, kgID: "", jobId: item.id })
+        if (item.kind === "reply") surfaces.openThread(item.id)
+      }
+    } catch {
+      setError(true)
+    } finally {
+      lock = false
+      setBusy(false)
+    }
+  }
+  const button =
+    "min-h-10 rounded-full px-3 text-sm font-medium hover:bg-muted disabled:opacity-40"
+  return (
+    <section
+      class="mx-auto my-2 w-full max-w-xl rounded-2xl border border-border bg-card p-3 text-card-foreground"
+      aria-label={t(msg("While you were away"))}
+      aria-busy={busy() ? "true" : "false"}
+    >
+      <div class="flex items-center justify-between gap-1">
+        <Show when={!data().dismissed && count() > 0}>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class={button}
+              aria-label={t(msg("Previous action"))}
+              disabled={busy() || index() === 0}
+              onClick={() => move(-1)}
+            >
+              ←
+            </button>
+            <span class="text-sm tabular-nums" aria-live="polite">
+              {index() + 1} / {count()}
+            </span>
+            <button
+              type="button"
+              class={button}
+              aria-label={t(msg("Next action"))}
+              disabled={busy() || index() + 1 >= count()}
+              onClick={() => move(1)}
+            >
+              →
+            </button>
+          </div>
+        </Show>
+        <button
+          type="button"
+          class={button}
+          disabled={busy()}
+          onClick={() => void choose(data().dismissed ? "expand" : "dismiss")}
+        >
+          {data().dismissed ? t(msg("Show summary")) : t(msg("Dismiss"))}
+        </button>
+      </div>
+      <Show when={!data().dismissed && current()} keyed>
+        {(item) => (
+          <div
+            class="min-w-0 touch-pan-y border-t border-border pt-3"
+            onTouchStart={(event) => {
+              const point = event.touches[0]
+              start =
+                point && event.touches.length === 1
+                  ? { x: point.clientX, y: point.clientY }
+                  : undefined
+            }}
+            onTouchEnd={(event) => {
+              const point = event.changedTouches[0],
+                origin = start
+              start = undefined
+              if (!origin || !point) return
+              const dx = point.clientX - origin.x
+              if (
+                Math.abs(dx) > 55 &&
+                Math.abs(dx) > 1.5 * Math.abs(point.clientY - origin.y)
+              )
+                move(dx < 0 ? 1 : -1)
+            }}
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-medium">
+                {item.kind === "approval"
+                  ? t(msg("Approval"))
+                  : item.kind === "reply"
+                    ? item.provider
+                    : item.failed
+                      ? t(msg("Job failed"))
+                      : t(msg("Job completed"))}
+              </span>
+              <button
+                type="button"
+                class={button}
+                disabled={busy()}
+                onClick={() =>
+                  void choose(item.state === "skipped" ? "restore" : "skip")
+                }
+              >
+                {item.state === "skipped" ? t(msg("Restore")) : t(msg("Skip"))}
+              </button>
+            </div>
+            <Show when={item.label}>
+              <p class="mb-2 break-words font-medium">{item.label}</p>
+            </Show>
+            <Show
+              when={item.state !== "skipped"}
+              fallback={
+                <p role="status">{t(msg("Skipped in this summary"))}</p>
+              }
+            >
+              <Show
+                when={item.kind === "approval"}
+                fallback={
+                  <div class="flex items-center gap-3">
+                    <button
+                      type="button"
+                      class="min-h-11 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground"
+                      disabled={busy()}
+                      onClick={() => void choose("open")}
+                    >
+                      {item.kind === "reply"
+                        ? t(msg("Open chat to reply"))
+                        : t(msg("View job"))}
+                    </button>
+                    <Show when={item.state === "opened"}>
+                      <span class="text-sm">{t(msg("Opened"))}</span>
+                    </Show>
+                  </div>
+                }
+              >
+                <Loading fallback={<p>{t(msg("Checking approval…"))}</p>}>
+                  <ToolApprovalCard
+                    proposal={{
+                      kind: "tool_approval_proposal",
+                      spec: { approvalId: item.id, toolName: "" },
+                    }}
+                  />
+                </Loading>
+              </Show>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={error()}>
+        <p role="alert">{t(msg("Couldn’t save your choice. Try again."))}</p>
+      </Show>
+    </section>
+  )
+}

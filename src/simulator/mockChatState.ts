@@ -1937,6 +1937,46 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "main",
     [
+      ...(typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("awayDigest") ===
+        "actions"
+        ? [
+            {
+              ...makeSimulatorMemory(
+                "sim-away-digest-1",
+                "While you were away",
+                "Two jobs needed your approval and a Telegram conversation was waiting for a reply.",
+                new Date().toISOString()
+              ),
+              messageOrigin: "away_digest" as const,
+              metadata: {
+                awayDigest: {
+                  awaySince: new Date(Date.now() - 3600000).toISOString(),
+                  dismissed:
+                    sessionStorage.getItem("sim-away-summary") === "dismiss",
+                  actions: [
+                    { kind: "approval", id: "sim-away-1" },
+                    { kind: "approval", id: "sim-away-2" },
+                    {
+                      kind: "reply",
+                      id: "external:telegram-sim-1",
+                      provider: "Telegram",
+                      label: "Launch crew",
+                    },
+                  ].map((item, i) => ({
+                    ...item,
+                    state:
+                      sessionStorage.getItem("sim-away-" + i) === "skip"
+                        ? "skipped"
+                        : sessionStorage.getItem("sim-away-" + i) === "open"
+                          ? "opened"
+                          : undefined,
+                  })),
+                },
+              },
+            },
+          ]
+        : []),
       // Agent-saved memory (MCP save_memory): the backend stamps agentSaved on
       // the v2 conversations feed — exercises the provenance banner on the
       // user bubble. Items are newest-first, so this renders at the bottom of

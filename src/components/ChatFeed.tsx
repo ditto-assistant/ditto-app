@@ -87,6 +87,7 @@ import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_AGENT_GROUP_CHATS,
+  FLAG_AWAY_DIGEST,
   FLAG_COLLAPSE_CROSS_AGENT_MESSAGES,
   FLAG_DEFER_HIDDEN_CHAT_FEED,
   FLAG_FOLD_THREADS,
@@ -187,6 +188,7 @@ import {
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
+import AwayActions, { digestSchema } from "@/components/continuity/AwayActions"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import {
@@ -3420,6 +3422,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const awayDigest = createMemo(
     () => props.message.messageOrigin === AWAY_DIGEST_ORIGIN
   )
+  const actionsEnabled = awayDigest()
+    ? useFeature(FLAG_AWAY_DIGEST)
+    : () => false
+  const snapshot = createMemo(() => {
+    if (
+      !awayDigest() ||
+      props.kgID ||
+      !props.actorUID ||
+      !actionsEnabled() ||
+      (props.message.authorUID && props.message.authorUID !== props.actorUID)
+    )
+      return
+    return digestSchema.safeParse(props.message.metadata?.awayDigest).data
+  })
+  const [collapsed, setCollapsed] = createSignal<boolean>()
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
       getMemoryText(props.message).prompt,
@@ -3852,7 +3869,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
 
       {/* Assistant message: one instance whether streaming or finished. */}
-      <Show when={showReply()}>
+      <Show
+        when={
+          showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
+        }
+      >
         <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
           <CrossAgentReplyPreview
             agentName={respondingAgent()?.name || assistantDisplayName()}
@@ -3869,6 +3890,16 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             {assistantMessage}
           </CrossAgentReplyPreview>
         </Show>
+      </Show>
+      <Show when={snapshot()}>
+        {(value) => (
+          <AwayActions
+            snapshot={value()}
+            owner={props.actorUID!}
+            pair={props.message.id}
+            onCollapse={(v) => setCollapsed(v)}
+          />
+        )}
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />

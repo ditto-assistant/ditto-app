@@ -3623,6 +3623,37 @@ const handleSimulatorRequest = (
       agentHandoffApprovalRow(approvalId) ?? chatOverflowApprovalRow(approvalId)
     if (row) return { handled: true, status: 200, body: row }
   }
+  if (
+    simulatorAwayDigestMode() === "speak" &&
+    path.startsWith("/api/v5/tool-approvals/sim-away-")
+  ) {
+    const [, id, operation] =
+      path.match(/tool-approvals\/(sim-away-\d+)(?:\/(approve|reject))?/) ?? []
+    if (id) {
+      const key = "sim-away-status-" + id
+      if (method === "POST" && operation)
+        sessionStorage.setItem(
+          key,
+          operation === "approve" ? "applied" : "rejected"
+        )
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id,
+          status: sessionStorage.getItem(key) ?? "pending",
+          toolName: "execute_agent_job",
+          toolTitle: "Run agent job",
+          summary: "Prepare the weekly report",
+          arguments: {
+            task: "Review launch milestones",
+            project: "Example " + id.slice(-1),
+          },
+          expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        },
+      }
+    }
+  }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
       handled: true,
@@ -8566,6 +8597,14 @@ const handleSimulatorRequest = (
   // never reach a real backend from a harness.
   if (path === "/api/v5/home/away-digest" && method === "POST") {
     const event = ((options.body ?? {}) as { event?: string }).event
+    if (event === "choice" && simulatorAwayDigestMode() === "speak") {
+      const { choice, index } = options.body as {
+        choice: string
+        index?: number
+      }
+      sessionStorage.setItem("sim-away-" + (index ?? "summary"), choice)
+      return { handled: true, status: 200, body: { state: "saved" } }
+    }
     if (event === "seen") return { handled: true, status: 204 }
     const mode = simulatorAwayDigestMode()
     if (mode === null)
