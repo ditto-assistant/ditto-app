@@ -1,3 +1,4 @@
+import { stageCrew } from "./crewPlan"
 import type { Acquisition } from "@/api/onboarding"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 
@@ -32,6 +33,8 @@ function bounded(value: unknown): Acquisition & { referrer?: string } {
 export function rememberLanding(uid: string, landing: Record<string, string>) {
   const kept = bounded(landing)
   if (!uid || Object.keys(kept).length === 0) return
+  // The first plan and the first campaign can come from separate visits.
+  stageCrew(uid, kept.intent)
   // A retry or a second visit before consent must not replace the first ad.
   if (readLanding(uid)?.utm_campaign) return
   const note = JSON.stringify({ at: Date.now(), landing: kept })
