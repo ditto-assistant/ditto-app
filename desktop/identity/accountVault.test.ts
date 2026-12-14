@@ -34,8 +34,11 @@ describe("AccountVault", () => {
       const raw = readFileSync(file, "utf8")
       expect(raw).not.toContain("ditto_mcp_")
       expect(raw).not.toContain("uid-")
-      expect(statSync(file).mode & 0o777).toBe(0o600)
-      expect(statSync(join(dir, "accounts", scope)).mode & 0o777).toBe(0o700)
+      // POSIX mode bits are not implemented on Windows.
+      if (process.platform !== "win32") {
+        expect(statSync(file).mode & 0o777).toBe(0o600)
+        expect(statSync(join(dir, "accounts", scope)).mode & 0o777).toBe(0o700)
+      }
     }
   })
 

@@ -176,7 +176,7 @@ async function walk(
     ["phone app menu", '.shell-header button[aria-label="Open app menu"]'],
     ["chat menu", ".mobile-agent-menu-trigger"],
     ["account menu", 'button[aria-label^="Account menu for"]'],
-    ["launcher", 'button[aria-label="Apps, code and tools"]'],
+    ["launcher", 'button[aria-label="Tools"]'],
     ["create", 'button[aria-label="Create"], .create-control'],
   ]
   for (const [name, selector] of menus) {

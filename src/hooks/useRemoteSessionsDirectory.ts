@@ -3,9 +3,9 @@ import { z } from "zod"
 import { useQuery } from "@tanstack/solid-query"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import {
+  type Session,
   SessionMetadataSchema,
   SessionSchema,
-  type Session,
   ThreadKindSchema,
 } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"

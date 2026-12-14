@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
 import {
   Component,
@@ -282,7 +283,7 @@ export const ComposioActionApprovalCard: Component<{
       composioActionCardKey(spec().proposalId)
     )
 
-  const serverQuery = useQuery(() => {
+  const rawServerQuery = useQuery(() => {
     const uid = auth.user()?.uid
     const proposalId = spec().proposalId
     const hState = hydratedCardState(uid, composioActionCardKey(proposalId))
@@ -362,6 +363,9 @@ export const ComposioActionApprovalCard: Component<{
       },
     }
   })
+  const serverQuery = withCachedQueryData(rawServerQuery, () =>
+    composioActionProposalQueryKey(auth.user()?.uid, spec().proposalId)
+  )
   const serverState = () => queryData(serverQuery)
 
   const inFlight = () => {

@@ -152,7 +152,7 @@ describe("ComposioActionApprovalCard decision durability", () => {
 
   it("keeps one approval decided across a remount with the pre-click envelope", async () => {
     const client = newClient()
-    mocks.get.mockResolvedValue({ ok: row("pending") })
+    mocks.get.mockImplementation(never)
     mocks.approve.mockResolvedValue({
       ok: row("approved", {
         result: { updated: 1 },
@@ -186,7 +186,6 @@ describe("ComposioActionApprovalCard decision durability", () => {
     // Remount (the message re-rendered, or the page reloaded and restored the
     // cache) with the envelope as it was before the click and a revalidation
     // that has not answered.
-    mocks.get.mockImplementation(never)
     mount(client, () => <ComposioActionApprovalCard proposal={envelope()} />)
     flush()
     expect(screen.getByText(/approved and completed/i)).toBeTruthy()

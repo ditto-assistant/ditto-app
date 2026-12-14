@@ -6,15 +6,28 @@
  * Hard security invariants:
  * - NEVER reads, extracts, stores, or logs cookies or credentials
  *   (never calls `Storage.getCookies`, `Network.getCookies`, or reads
- *   `document.cookie` or `input[type="password"]`).
+ *   `input[type="password"]`). The one `document.cookie` read is the
+ *   flag-gated Instagram-held scheduling script in
+ *   `instagramNativeSchedule.ts`, which uses only the `csrftoken` value as a
+ *   same-request header inside the page and never returns it.
  * - NEVER automates account creation or login (explicitly refuses signup paths
  *   and fails closed whenever Instagram shows a login form).
  * - Strict HTTPS host allowlist: `instagram.com`, `www.instagram.com`.
  * - Drives only the user's already-signed-in local Chrome profile to create
  *   single-image or carousel (2–10 images) posts with caption.
  */
+import fs from "node:fs"
+
 import type { BrowserRuntime } from "./localBrowser"
 import { normalizeInstagramUsername } from "./instagramLocalState"
+import {
+  buildNativeConfigureExpression,
+  buildNativeUploadExpression,
+  type InstagramNativeConfigureResult,
+  type InstagramNativeUploadedPhoto,
+  sanitizeNativeConfigureResult,
+  sanitizeNativeUploadResult,
+} from "./instagramNativeSchedule"
 
 export const INSTAGRAM_WEB_ORIGIN = "https://www.instagram.com"
 export const INSTAGRAM_HOME_URL = "https://www.instagram.com/"
@@ -90,7 +103,17 @@ export interface InstagramPublishPostInput {
   readonly altTexts?: readonly (string | undefined)[]
   readonly location?: string
   readonly expectedUsername?: string
+  /**
+   * Called before the first Share click is sent. From then on the post may be
+   * live, so the caller must treat a later failure as an uncertain outcome.
+   */
   readonly onBeforeShareClick?: () => void
+  /**
+   * Called only when the Share step failed and every Share evaluate that
+   * returned said it clicked nothing, so the post cannot have been submitted
+   * and the caller may release the dispatch mark.
+   */
+  readonly onShareNotClicked?: () => void
   readonly signal?: AbortSignal
 }
 
@@ -103,12 +126,45 @@ export interface InstagramPublishPostResult {
   readonly publishedAt: string
 }
 
+export interface InstagramNativeScheduleInput {
+  readonly media: readonly {
+    readonly path: string
+    readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
+  }[]
+  readonly caption: string
+  readonly scheduledForMs: number
+  readonly expectedUsername?: string
+  /** Called right before the only step that can create a post. */
+  readonly onBeforeConfigure?: () => void
+  readonly signal?: AbortSignal
+}
+
+/**
+ * - `scheduled`: Instagram holds the post.
+ * - `published_immediately`: Instagram ignored the time and the post is live.
+ * - `not_created`: nothing exists on Instagram; safe to schedule locally.
+ * - `uncertain`: the post may exist; never retry or fall back.
+ */
+export type InstagramNativeScheduleResult =
+  | {
+      readonly outcome: "scheduled" | "published_immediately"
+      readonly mediaId?: string
+      readonly postUrl?: string
+    }
+  | { readonly outcome: "not_created"; readonly reason: string }
+  | { readonly outcome: "uncertain" }
+
 export interface InstagramCdpDriverOptions {
   readonly getRuntime: () => BrowserRuntime
   readonly stepTimeoutMs?: number
   readonly shareTimeoutMs?: number
   readonly pollIntervalMs?: number
   readonly now?: () => number
+}
+
+export function isPendingInstagramNavigationUrl(rawUrl?: string): boolean {
+  const trimmed = (rawUrl ?? "").trim().toLowerCase()
+  return trimmed === "" || trimmed === "about:blank"
 }
 
 export function assertAllowedInstagramWebUrl(rawUrl: string): URL {
@@ -120,9 +176,10 @@ export function assertAllowedInstagramWebUrl(rawUrl: string): URL {
   }
   const host = parsed.hostname.toLowerCase()
   if (parsed.protocol !== "https:" || !ALLOWED_INSTAGRAM_HOSTS.has(host)) {
+    const hostLabel = host || parsed.protocol.replace(/:$/, "") || "(empty)"
     throw new InstagramCdpError(
       "disallowed_host",
-      `Refused non-Instagram host: ${host}`
+      `Refused non-Instagram host: ${hostLabel}`
     )
   }
   const lowerPath = parsed.pathname.toLowerCase()
@@ -186,7 +243,7 @@ function extractPostIdFromUrl(rawUrl?: string): string | undefined {
  * `instagram.com`. NEVER reads `document.cookie`, `localStorage`, or password
  * inputs.
  */
-const PROBE_SESSION_EXPRESSION = `(() => {
+export const PROBE_SESSION_EXPRESSION = `(() => {
   const href = String(window.location.href || "");
   const pathname = String(window.location.pathname || "").toLowerCase();
   const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
@@ -240,6 +297,37 @@ const PROBE_SESSION_EXPRESSION = `(() => {
       break;
     }
   }
+  // Narrow windows replace the sidebar with a bottom tab bar that is not a
+  // nav/header element. Accept a profile link there only on the home page
+  // (DM, profile and post pages can carry sticky links to other people;
+  // publishing navigates home whenever the first probe finds no handle), only
+  // when its avatar alt names the same handle, and only in fixed or sticky
+  // chrome: feed, story and suggestion avatars scroll with the page.
+  if (!username && pathname === "/") {
+    const inFixedChrome = (el) => {
+      for (let node = el; node && node !== document.body; node = node.parentElement) {
+        const position = window.getComputedStyle(node).position;
+        if (position === "fixed" || position === "sticky") return true;
+      }
+      return false;
+    };
+    for (const link of Array.from(document.querySelectorAll('a[href^="/"]'))) {
+      if (link.closest('article, [role="dialog"]')) continue;
+      const hrefAttr = (link.getAttribute("href") || "").trim();
+      const match = /^\\/([A-Za-z0-9._]{1,30})\\/?$/.exec(hrefAttr);
+      if (!match) continue;
+      const candidate = match[1];
+      if (reserved.has(candidate.toLowerCase())) continue;
+      const alt = (link.querySelector("img[alt]")?.getAttribute("alt") || "")
+        .trim()
+        .replace(/\u2019/g, "'");
+      if (alt.toLowerCase() !== (candidate + "'s profile picture").toLowerCase()) continue;
+      if (!inFixedChrome(link)) continue;
+      username = candidate;
+      displayName = candidate;
+      break;
+    }
+  }
   const signedIn = Boolean(username) || hasCreateTrigger;
   return {
     signedIn,
@@ -284,11 +372,12 @@ const OPEN_CREATE_TRIGGER_EXPRESSION = `(() => {
 
 /**
  * If Instagram shows a Create submenu ("Post", "Live video", "Ad"), clicks the
- * "Post" item. Also checks whether the file input dialog is already open.
+ * "Post" item. Prefer a file input inside an open dialog so hidden page-level
+ * inputs outside the modal cannot short-circuit opening the Create Post dialog.
  */
 const ENSURE_POST_MODAL_EXPRESSION = `(() => {
-  const input = document.querySelector('div[role="dialog"] input[type="file"], input[type="file"][accept*="image"]');
-  if (input) return "input_ready";
+  const dialogInput = document.querySelector('div[role="dialog"] input[type="file"]');
+  if (dialogInput) return "input_ready";
   const items = Array.from(
     document.querySelectorAll('[role="menuitem"], [role="button"], button, a, span')
   );
@@ -299,6 +388,9 @@ const ENSURE_POST_MODAL_EXPRESSION = `(() => {
       clickable.click();
       return "clicked_post_submenu";
     }
+  }
+  if (document.querySelector('div[role="dialog"]') && document.querySelector('input[type="file"][accept*="image"]')) {
+    return "input_ready";
   }
   return "waiting";
 })()`
@@ -392,8 +484,11 @@ const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
   const text = (dialog.textContent || "").toLowerCase();
   if (
     text.includes("your post has been shared") ||
+    text.includes("your photo has been shared") ||
+    text.includes("your post was shared") ||
     text.includes("post shared") ||
-    text.includes("your reel has been shared")
+    text.includes("your reel has been shared") ||
+    text.includes("reel shared")
   ) {
     const link = dialog.querySelector('a[href*="/p/"], a[href*="/reel/"]');
     const href = link ? new URL(link.getAttribute("href") || "", window.location.origin).toString() : "";
@@ -401,6 +496,8 @@ const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
   }
   if (
     text.includes("post could not be shared") ||
+    text.includes("couldn't be shared") ||
+    text.includes("can't be posted") ||
     text.includes("something went wrong") ||
     text.includes("try again later")
   ) {
@@ -557,7 +654,12 @@ export class InstagramCdpDriver {
           "Refused to read cookies outside the local Chrome profile."
         )
       }
-      const res = await runtime.sendCdp!(method, { ...params, sessionId })
+      // The session ID is routing metadata on the CDP message envelope
+      // (`cdp-pipe.send(method, params, { sessionId })`), not a command
+      // parameter. Putting it in `params` sends page-domain commands such as
+      // `Runtime.evaluate` / `Page.navigate` to the browser target, where they
+      // fail with "method wasn't found".
+      const res = await runtime.sendCdp!(method, params, { sessionId })
       return res as T
     }
 
@@ -699,6 +801,232 @@ export class InstagramCdpDriver {
     return run
   }
 
+  /**
+   * Confirms the attached Instagram tab is signed in and, when
+   * `expectedUsername` is set, that it is signed in as that account. Shared
+   * by composer publishing and Instagram-held scheduling.
+   */
+  private async verifySignedInAccount(
+    session: CdpSession,
+    input: { readonly expectedUsername?: string; readonly signal?: AbortSignal }
+  ): Promise<Partial<InstagramSessionProbe>> {
+    await session.send("Page.enable").catch(() => undefined)
+    await session.send("DOM.enable").catch(() => undefined)
+
+    // Ensure we are on an allowed instagram.com page and not on signup.
+    // A brand-new tab from Target.createTarget can still sit at about:blank
+    // before the navigation commits; treat blank/empty URLs as not loaded yet
+    // and fall through to loading INSTAGRAM_HOME_URL while refusing every real
+    // non-Instagram host.
+    let probe: Partial<InstagramSessionProbe> | undefined =
+      await evaluateSessionProbeDuringNavigation(session)
+    if (
+      probe?.currentUrl &&
+      !isPendingInstagramNavigationUrl(probe.currentUrl)
+    ) {
+      assertAllowedInstagramWebUrl(probe.currentUrl)
+    }
+    if (!probe?.signedIn) {
+      const nav = await session.send<{ errorText?: string }>("Page.navigate", {
+        url: INSTAGRAM_HOME_URL,
+      })
+      if (nav?.errorText) {
+        throw new InstagramCdpError(
+          "failed",
+          `Could not load Instagram in Ditto Desktop Chrome: ${nav.errorText}`
+        )
+      }
+      const probeDeadline = this.now() + this.stepTimeoutMs
+      while (this.now() < probeDeadline) {
+        throwIfAborted(input.signal)
+        probe = await evaluateSessionProbeDuringNavigation(session)
+        if (
+          probe?.currentUrl &&
+          !isPendingInstagramNavigationUrl(probe.currentUrl)
+        ) {
+          assertAllowedInstagramWebUrl(probe.currentUrl)
+        }
+        if (probe?.signedIn || probe?.onLoginOrChallenge) break
+        await sleepAbortable(this.pollIntervalMs, input.signal)
+      }
+    }
+    if (
+      probe?.currentUrl &&
+      !isPendingInstagramNavigationUrl(probe.currentUrl)
+    ) {
+      assertAllowedInstagramWebUrl(probe.currentUrl)
+    }
+    if (!probe?.signedIn || probe?.onLoginOrChallenge) {
+      throw new InstagramCdpError(
+        "session_expired",
+        "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+      )
+    }
+
+    if (input.expectedUsername !== undefined) {
+      const expected = normalizeInstagramUsername(input.expectedUsername)
+      if (!expected) {
+        throw new InstagramCdpError(
+          "account_mismatch",
+          "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
+        )
+      }
+      let live = normalizeInstagramUsername(
+        typeof probe.username === "string" ? probe.username : ""
+      )
+      if (!live) {
+        const navigation = await session.send<{ errorText?: string }>(
+          "Page.navigate",
+          { url: INSTAGRAM_HOME_URL }
+        )
+        if (navigation?.errorText) {
+          throw new InstagramCdpError(
+            "failed",
+            `Could not load Instagram to confirm the active account: ${navigation.errorText}`
+          )
+        }
+        const usernameDeadline = this.now() + this.stepTimeoutMs
+        while (this.now() < usernameDeadline) {
+          throwIfAborted(input.signal)
+          probe = await evaluateSessionProbeDuringNavigation(session)
+          if (
+            probe?.currentUrl &&
+            !isPendingInstagramNavigationUrl(probe.currentUrl)
+          ) {
+            assertAllowedInstagramWebUrl(probe.currentUrl)
+          }
+          if (probe?.onLoginOrChallenge) {
+            throw new InstagramCdpError(
+              "session_expired",
+              "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+            )
+          }
+          live = normalizeInstagramUsername(
+            typeof probe?.username === "string" ? probe.username : ""
+          )
+          if (live) break
+          await sleepAbortable(this.pollIntervalMs, input.signal)
+        }
+      }
+      if (!live || live !== expected) {
+        throw new InstagramCdpError(
+          "account_mismatch",
+          live
+            ? `Instagram in Ditto Desktop Chrome is signed in as @${live}, not the approved account @${expected}. Switch back to @${expected} or reconnect Instagram first.`
+            : "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
+        )
+      }
+    }
+    return probe ?? {}
+  }
+
+  /**
+   * Asks Instagram itself to hold a post until `scheduledForMs`
+   * (`instagram_native_schedule`). Serialized with `publishPost` on the same
+   * queue. See `instagramNativeSchedule.ts` for the page protocol and the
+   * meaning of each outcome.
+   */
+  scheduleNative(
+    input: InstagramNativeScheduleInput
+  ): Promise<InstagramNativeScheduleResult> {
+    const run = this.publishQueue.then(() => this.scheduleNativeInner(input))
+    this.publishQueue = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async scheduleNativeInner(
+    input: InstagramNativeScheduleInput
+  ): Promise<InstagramNativeScheduleResult> {
+    throwIfAborted(input.signal)
+    if (input.media.length === 0 || input.media.length > 10) {
+      return { outcome: "not_created", reason: "invalid_media" }
+    }
+    const runtime = await this.ensureRuntimeWithCdp(INSTAGRAM_HOME_URL)
+    throwIfAborted(input.signal)
+    const targetId = await this.findOrCreateInstagramTab(
+      runtime,
+      INSTAGRAM_HOME_URL,
+      { navigateIfDifferent: false, activate: false }
+    )
+    const session = await this.attachTarget(runtime, targetId)
+    try {
+      await this.verifySignedInAccount(session, input)
+
+      // 1. Upload each photo. Nothing is published by an upload.
+      const uploads: InstagramNativeUploadedPhoto[] = []
+      for (const item of input.media) {
+        throwIfAborted(input.signal)
+        const bytes = await fs.promises.readFile(item.path)
+        const uploaded = sanitizeNativeUploadResult(
+          await session.evaluate(
+            buildNativeUploadExpression({
+              base64: bytes.toString("base64"),
+              mimeType: item.mimeType,
+              isSidecar: input.media.length > 1,
+            })
+          )
+        )
+        if (!uploaded.ok || !uploaded.uploadId) {
+          if (uploaded.code === "needs_sign_in") {
+            throw new InstagramCdpError(
+              "session_expired",
+              "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
+            )
+          }
+          return { outcome: "not_created", reason: uploaded.code }
+        }
+        uploads.push({
+          uploadId: uploaded.uploadId,
+          width: uploaded.width ?? 0,
+          height: uploaded.height ?? 0,
+        })
+      }
+
+      // 2. Configure with `scheduled_publish_time`. From here the post may
+      // exist on Instagram, so the caller records dispatch first.
+      throwIfAborted(input.signal)
+      input.onBeforeConfigure?.()
+      let configured: InstagramNativeConfigureResult
+      try {
+        configured = sanitizeNativeConfigureResult(
+          await session.evaluate(
+            buildNativeConfigureExpression({
+              caption: input.caption,
+              uploads,
+              scheduledPublishTimeSec: Math.floor(input.scheduledForMs / 1000),
+            })
+          )
+        )
+      } catch {
+        return { outcome: "uncertain" }
+      }
+      switch (configured.code) {
+        case "scheduled":
+        case "published_immediately":
+          return {
+            outcome:
+              configured.code === "scheduled"
+                ? "scheduled"
+                : "published_immediately",
+            ...(configured.mediaId ? { mediaId: configured.mediaId } : {}),
+            ...(configured.postUrl ? { postUrl: configured.postUrl } : {}),
+          }
+        case "schedule_unsupported":
+        case "configure_failed":
+        case "needs_sign_in":
+        case "wrong_host":
+          return { outcome: "not_created", reason: configured.code }
+        default:
+          return { outcome: "uncertain" }
+      }
+    } finally {
+      await session.detach()
+    }
+  }
+
   private async publishPostInner(
     input: InstagramPublishPostInput
   ): Promise<InstagramPublishPostResult> {
@@ -720,90 +1048,7 @@ export class InstagramCdpDriver {
     )
     const session = await this.attachTarget(runtime, targetId)
     try {
-      await session.send("Page.enable").catch(() => undefined)
-      await session.send("DOM.enable").catch(() => undefined)
-
-      // Ensure we are on an allowed instagram.com page and not on signup.
-      let probe = await session.evaluate<Partial<InstagramSessionProbe>>(
-        PROBE_SESSION_EXPRESSION
-      )
-      if (probe?.currentUrl) {
-        assertAllowedInstagramWebUrl(probe.currentUrl)
-      }
-      if (!probe?.signedIn) {
-        const nav = await session.send<{ errorText?: string }>(
-          "Page.navigate",
-          { url: INSTAGRAM_HOME_URL }
-        )
-        if (nav?.errorText) {
-          throw new InstagramCdpError(
-            "failed",
-            `Could not load Instagram in Ditto Desktop Chrome: ${nav.errorText}`
-          )
-        }
-        const probeDeadline = this.now() + this.stepTimeoutMs
-        while (this.now() < probeDeadline) {
-          throwIfAborted(input.signal)
-          probe = await evaluateSessionProbeDuringNavigation(session)
-          if (probe?.signedIn || probe?.onLoginOrChallenge) break
-          await sleepAbortable(this.pollIntervalMs, input.signal)
-        }
-      }
-      if (!probe?.signedIn || probe?.onLoginOrChallenge) {
-        throw new InstagramCdpError(
-          "session_expired",
-          "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
-        )
-      }
-
-      if (input.expectedUsername !== undefined) {
-        const expected = normalizeInstagramUsername(input.expectedUsername)
-        if (!expected) {
-          throw new InstagramCdpError(
-            "account_mismatch",
-            "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
-          )
-        }
-        let live = normalizeInstagramUsername(
-          typeof probe.username === "string" ? probe.username : ""
-        )
-        if (!live) {
-          const navigation = await session.send<{ errorText?: string }>(
-            "Page.navigate",
-            { url: INSTAGRAM_HOME_URL }
-          )
-          if (navigation?.errorText) {
-            throw new InstagramCdpError(
-              "failed",
-              `Could not load Instagram to confirm the active account: ${navigation.errorText}`
-            )
-          }
-          const usernameDeadline = this.now() + this.stepTimeoutMs
-          while (this.now() < usernameDeadline) {
-            throwIfAborted(input.signal)
-            probe = await evaluateSessionProbeDuringNavigation(session)
-            if (probe?.onLoginOrChallenge) {
-              throw new InstagramCdpError(
-                "session_expired",
-                "Your Instagram session in Ditto Desktop Chrome is signed out. Sign in to instagram.com in Ditto Desktop first."
-              )
-            }
-            live = normalizeInstagramUsername(
-              typeof probe?.username === "string" ? probe.username : ""
-            )
-            if (live) break
-            await sleepAbortable(this.pollIntervalMs, input.signal)
-          }
-        }
-        if (!live || live !== expected) {
-          throw new InstagramCdpError(
-            "account_mismatch",
-            live
-              ? `Instagram in Ditto Desktop Chrome is signed in as @${live}, not the approved account @${expected}. Switch back to @${expected} or reconnect Instagram first.`
-              : "Could not confirm the active Instagram account in Ditto Desktop Chrome matches the approved account."
-          )
-        }
-      }
+      const probe = await this.verifySignedInAccount(session, input)
 
       // 1. Open Create -> Post modal
       const createDeadline = this.now() + this.stepTimeoutMs
@@ -851,14 +1096,16 @@ export class InstagramCdpDriver {
           "Could not inspect Instagram's upload dialog DOM."
         )
       }
-      const query = await session.send<{ nodeId?: number }>(
-        "DOM.querySelector",
-        {
+      let query = await session.send<{ nodeId?: number }>("DOM.querySelector", {
+        nodeId: rootNodeId,
+        selector: 'div[role="dialog"] input[type="file"]',
+      })
+      if (typeof query?.nodeId !== "number" || query.nodeId <= 0) {
+        query = await session.send<{ nodeId?: number }>("DOM.querySelector", {
           nodeId: rootNodeId,
-          selector:
-            'div[role="dialog"] input[type="file"], input[type="file"][accept*="image"]',
-        }
-      )
+          selector: 'input[type="file"][accept*="image"]',
+        })
+      }
       const fileNodeId = query?.nodeId
       if (typeof fileNodeId !== "number" || fileNodeId <= 0) {
         throw new InstagramCdpError(
@@ -876,9 +1123,15 @@ export class InstagramCdpDriver {
       await sleepAbortable(this.pollIntervalMs, input.signal)
       await this.waitAndClickDialogButton(session, "Next", input.signal)
 
-      // 4. Focus caption box and insert caption via Input.insertText
+      // 4. Focus caption box and insert caption via Input.insertText.
+      // If Instagram's Crop -> Filters transition took longer than one poll
+      // interval and swallowed the second "Next" click, advance "Next" up to
+      // two extra times while waiting for the caption editor to appear.
       const captionDeadline = this.now() + this.stepTimeoutMs
+      const nextExpr = buildClickDialogButtonExpression("Next")
       let captionFocused = false
+      let captionPolls = 0
+      let extraNextClicks = 0
       while (this.now() < captionDeadline) {
         throwIfAborted(input.signal)
         const focusRes = await session.evaluate<string>(
@@ -887,6 +1140,17 @@ export class InstagramCdpDriver {
         if (focusRes === "focused") {
           captionFocused = true
           break
+        }
+        captionPolls += 1
+        if (
+          focusRes === "not_found" &&
+          captionPolls % 2 === 0 &&
+          extraNextClicks < 2
+        ) {
+          const nextRes = await session.evaluate<string>(nextExpr)
+          if (nextRes === "clicked") {
+            extraNextClicks += 1
+          }
         }
         await sleepAbortable(this.pollIntervalMs, input.signal)
       }
@@ -911,8 +1175,7 @@ export class InstagramCdpDriver {
       }
 
       // 5. Click "Share" and wait for confirmation
-      await this.waitAndClickDialogButton(session, "Share", input.signal)
-      input.onBeforeShareClick?.()
+      await this.clickShareButton(session, input)
 
       const shareDeadline = this.now() + this.shareTimeoutMs
       let capturedPostUrl = ""
@@ -926,7 +1189,7 @@ export class InstagramCdpDriver {
           capturedPostUrl =
             typeof outcome.postUrl === "string" ? outcome.postUrl.trim() : ""
           const username = normalizeInstagramUsername(
-            typeof probe.username === "string" ? probe.username : ""
+            typeof probe?.username === "string" ? probe.username : ""
           )
           const profileUrl = username
             ? `${INSTAGRAM_WEB_ORIGIN}/${username}/`
@@ -972,9 +1235,59 @@ export class InstagramCdpDriver {
     }
   }
 
+  /**
+   * Clicks Share with the dispatch mark taken first. A Share evaluate whose
+   * reply is lost may still have clicked, so the mark is released only when
+   * every evaluate that answered reported a known "nothing clicked" value.
+   */
+  private async clickShareButton(
+    session: CdpSession,
+    input: InstagramPublishPostInput
+  ): Promise<void> {
+    input.onBeforeShareClick?.()
+    let mayHaveClicked = false
+    try {
+      const deadline = this.now() + this.stepTimeoutMs
+      const expr = buildClickDialogButtonExpression("Share")
+      while (this.now() < deadline) {
+        throwIfAborted(input.signal)
+        let outcome: unknown
+        try {
+          outcome = await session.evaluate<string>(expr)
+        } catch (err) {
+          // `evaluate` reports a page-side script exception as code "failed".
+          // `el.click()` never rethrows listener errors, so that exception
+          // happened before the click and nothing was dispatched. Any other
+          // error (lost reply, navigation) may follow a click and stays
+          // ambiguous.
+          if (!(err instanceof InstagramCdpError && err.code === "failed")) {
+            mayHaveClicked = true
+          }
+          throw err
+        }
+        if (outcome === "clicked") return
+        if (
+          outcome !== "no_dialog" &&
+          outcome !== "disabled" &&
+          outcome !== "not_found"
+        ) {
+          mayHaveClicked = true
+        }
+        await sleepAbortable(this.pollIntervalMs, input.signal)
+      }
+      throw new InstagramCdpError(
+        "composer_unavailable",
+        'Could not find or click Instagram\'s "Share" button.'
+      )
+    } catch (err) {
+      if (!mayHaveClicked) input.onShareNotClicked?.()
+      throw err
+    }
+  }
+
   private async waitAndClickDialogButton(
     session: CdpSession,
-    label: "Next" | "Share",
+    label: "Next",
     signal?: AbortSignal
   ): Promise<void> {
     const deadline = this.now() + this.stepTimeoutMs

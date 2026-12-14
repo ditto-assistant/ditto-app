@@ -1244,7 +1244,7 @@ describe("pending connection billing access", () => {
     expect(screen.getByText("Checking plan access…")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
     expect(
-      screen.queryByText(/Chat connections require a paid plan/)
+      screen.queryByText(/This connection is unavailable for this account/)
     ).toBeNull()
     expect(onConnect).not.toHaveBeenCalled()
     setRestricted(false)
@@ -1256,7 +1256,7 @@ describe("pending connection billing access", () => {
     flush()
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
     expect(
-      screen.getByText(/Chat connections require a paid plan/)
+      screen.getByText(/This connection is unavailable for this account/)
     ).toBeVisible()
     expect(onConnect).not.toHaveBeenCalled()
   })
@@ -1303,7 +1303,7 @@ describe("pending connection billing access", () => {
     )
     expect(screen.queryByText("Checking plan access…")).toBeNull()
     expect(
-      screen.queryByText(/Chat connections require a paid plan/)
+      screen.queryByText(/This connection is unavailable for this account/)
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Retry plan access" }))
@@ -1329,7 +1329,7 @@ describe("pending connection billing access", () => {
     ))
     expect(screen.getByText("Checking plan access…")).toBeVisible()
     expect(
-      screen.queryByText(/Chat connections require a paid plan/)
+      screen.queryByText(/This connection is unavailable for this account/)
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
     expect(onConnect).not.toHaveBeenCalled()
@@ -1342,7 +1342,7 @@ describe("pending connection billing access", () => {
     flush()
     expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
     expect(
-      screen.getByText(/Chat connections require a paid plan/)
+      screen.getByText(/This connection is unavailable for this account/)
     ).toBeVisible()
     expect(onConnect).not.toHaveBeenCalled()
   })

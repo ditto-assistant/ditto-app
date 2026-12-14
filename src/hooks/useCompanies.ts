@@ -16,7 +16,6 @@ import {
   CompanyMCPConnectionRequestsListSchema,
   type CompanyMember,
   CompanyMembersListSchema,
-  type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
   createCompany,
   createCompanyInviteLink,
@@ -30,9 +29,9 @@ import {
   removeCompanyMember,
   reviewCompanyMCPConnectionRequest,
   revokeCompanyInvite,
-  updateCompanyInviteLink,
   revokeCompanyInviteLink,
   updateCompany,
+  updateCompanyInviteLink,
   updateCompanyMember,
   updateCompanySlug,
   upgradeHandleToCompany,
@@ -175,19 +174,12 @@ export function useCompanyInvites(companyId: Accessor<string>) {
   })
 }
 
-export function useCompanyMetrics(companyId: Accessor<string>) {
+export function useSpaceMetrics(url: string) {
   return useDittoQuery({
-    queryKey: () => ["companyMetrics", companyId()],
-    url: () =>
-      `/api/v5/companies/${encodeURIComponent(companyId())}/metrics/subscribers`,
+    queryKey: ["spaceSubscriberMetrics", url],
+    url: () => url,
     schema: CompanySubscriberMetricsSchema,
-    enabled: () => companyId().length > 0,
-    fallback: {
-      kgID: "",
-      currentSubscribers: 0,
-      series: [],
-    } as CompanySubscriberMetrics,
-    staleTime: 60 * 1000,
+    staleTime: 0,
   })
 }
 

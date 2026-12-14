@@ -16,6 +16,7 @@ import {
   companyGraphs,
   companyLifecycle,
   dropCompany,
+  findApp,
   findCompany,
   isManager,
   MAIN_KG_ID,
@@ -265,16 +266,42 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/companies/:companyId/lifecycle", ({ params }) =>
     companyLifecycle(params.companyId)
   ),
+  route("GET", "/api/v5/me/metrics/subscribers", () => ({
+    kgID: MAIN_KG_ID,
+    currentSubscribers: 0,
+    activity: [],
+    series: [],
+  })),
+  route("GET", "/api/v5/graphs/:appId/metrics/subscribers", ({ params }) => {
+    const graph = findApp(params.appId)
+    if (!graph || graph.kind !== "graph" || graph.archived)
+      return failure(404, "Space not found")
+    if (graph.companyId) {
+      const { error } = managed(graph.companyId)
+      if (error) return error
+    }
+    const metrics = graph.isMain
+      ? workspace.metrics[graph.companyId]
+      : undefined
+    return {
+      kgID: graph.kgID,
+      currentSubscribers: metrics?.currentSubscribers ?? 0,
+      series: metrics?.series ?? [],
+      activity: metrics?.activity ?? [],
+    }
+  }),
   route(
     "GET",
     "/api/v5/companies/:companyId/metrics/subscribers",
     ({ params }) => {
-      const company = findCompany(params.companyId)
+      const { company, error } = managed(params.companyId)
+      if (error) return error
       const metrics = workspace.metrics[params.companyId]
       return {
         kgID: company?.mainKgID ?? "",
         currentSubscribers: metrics?.currentSubscribers ?? 0,
         series: metrics?.series ?? [],
+        activity: metrics?.activity ?? [],
       }
     }
   ),

@@ -862,10 +862,12 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   const googleDialog = page.locator('[data-slot="dialog-content"]').filter({
     has: page.locator('[role="group"][aria-label="Toggle Gmail"]'),
   })
-  await googleDialog.getByText("maya@omniaura.ai", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
+  await googleDialog
+    .getByText("maya@northstar.example", { exact: true })
+    .waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
   if ((await googleDialog.getAttribute("role")) !== "dialog") {
     throw new Error("Google Workspace Manage surface is missing role=dialog")
   }
@@ -3039,9 +3041,7 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  // Settings is the drawer's footer gear, and holds what used to be Customize
-  // (DITTO-2472), so every tab is one picker choice away. While Settings is
-  // open that gear reads "Exit settings", so an open Settings uses its picker.
+  // Open Settings through the account menu once, then use its section picker.
   const settingsOpen = await page
     .locator('[data-main-surface="settings"], [data-main-surface="account"]')
     .filter({ visible: true })
@@ -3049,7 +3049,8 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   if (!settingsOpen) {
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+    await menu.getByRole("button", { name: /^Account menu for/ }).click()
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
     await menu.waitFor({
       state: "detached",
       timeout: 30_000,
@@ -3245,7 +3246,7 @@ async function runMobileSettingsResponsiveLayout(
     }
   }
 
-  const firstSnapshot = snapshots.companies!
+  const firstSnapshot = snapshots[MOBILE_SETTINGS_LAYOUT_TABS[0]!.id]!
 
   const stability = await stabilitySnapshot(page)
   if (stability.mainContentRemovals > 0) {
@@ -3459,8 +3460,7 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  // Messaging apps left the agent list for the launcher (DITTO-1753):
-  // "Apps, code and tools" -> Telegram drills the pane into Telegram's chats.
+  // The Telegram tile drills the pane into Telegram's chats.
   // On a narrow layout the pane is the App menu drawer, which stays open on
   // an app choice so the drilled-in chat list is right there; only picking
   // the chat closes it.
@@ -3478,11 +3478,9 @@ async function openSimulatorConnectorThread(page: Page) {
     .first()
   if (!(await thread.isVisible().catch(() => false))) {
     await pane()
-      .getByRole("button", { name: /^Apps, code and tools/ })
-      .filter({ visible: true })
+      .locator('button[data-app-key="provider:telegram"]')
       .first()
       .click()
-    await page.getByRole("menuitem", { name: /^Telegram\b/ }).click()
     await thread.waitFor({ state: "visible", timeout: 30_000 })
   }
   await thread.click()

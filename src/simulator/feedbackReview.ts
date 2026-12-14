@@ -60,6 +60,10 @@ import {
   dismissNotificationPeek,
   getNotification,
   getNotificationIds,
+  type Notification,
+  notificationList,
+  notificationPeek,
+  notificationPeekQueue,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -67,10 +71,6 @@ import {
   setNotificationRuntime,
   toggleNotificationsPopover,
   upsertNotification,
-  notificationPeek,
-  notificationPeekQueue,
-  notificationList,
-  type Notification,
 } from "@/components/notifications/notificationList"
 import { toast, type ToastId, toastNotificationId } from "@/lib/toast"
 import {
@@ -792,6 +792,14 @@ export function installSimulatorFeedbackReview(
           id: `review:workflow:${catalogRevision}`,
           kind: "workflow",
           serverKind: "workflow_needs_you",
+          actionable: true,
+          workflowQuestion: {
+            recipeId: "review-workflow",
+            runId,
+            // Review runs are served by feedbackReviewRequests.questionRun
+            // before the simulator's general recipe routes.
+            stepRunId: `${runId}-ask`,
+          },
           title: "Project summary needs your answer",
           body: "Choose how to prepare the summary.",
           href: `/ai/workflows?r=review-workflow&run=${runId}`,

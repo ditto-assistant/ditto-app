@@ -101,6 +101,16 @@ import {
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
 import { ContextKeyPicker } from "./ContextKeyPicker"
+import { DecisionAnswerFields } from "./DecisionAnswerFields"
+import {
+  decisionFieldsOf,
+  decisionGuardKeys,
+  decisionGuardProblem,
+  decisionGuardValues,
+  decisionSchemaProblem,
+  isStarterDecisionSchema,
+  starterDecisionSchema,
+} from "./decisionSchema"
 import type { JSX } from "@solidjs/web"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
@@ -115,6 +125,11 @@ function stepModel(step: StepForm, models: LLMModel[]): LLMModel | undefined {
   if (stepAutoLevelOf(step.model)) return undefined
   return models.find((m) => m.name === step.model)
 }
+
+// callsAModel: an AI step, or a decision (one model call, no tools). Both run
+// on the step's model and cost a model call per run.
+const callsAModel = (kind: NodeKind): boolean =>
+  kind === "agentic" || kind === "decision"
 
 // stepCostLabel projects a step's per-run cost. Script steps are deterministic
 // (no model), so they're free; agentic steps are estimated from the step's model.
@@ -177,6 +192,26 @@ const conditionToSpec = (c: ConditionForm): StepCondition | undefined =>
         otherwise: c.otherwise,
       }
     : undefined
+
+// firstDecisionGuard is a new decision branch's starting condition: its first
+// answer field, true for a yes/no one and the first allowed value for a text
+// one, so the branch is valid as soon as it is added. Null when the decision
+// has no fields yet.
+function firstDecisionGuard(
+  outputKey: string,
+  schema: unknown
+): StepCondition | null {
+  const field = decisionFieldsOf(schema)[0]
+  const key = outputKey.trim()
+  if (!field || !key) return null
+  const guardKey = `${key}.${field.name}`
+  if (field.type === "boolean")
+    return { key: guardKey, op: "truthy", value: "", otherwise: "skip" }
+  const values = decisionGuardValues(key, schema, guardKey)
+  return values.length > 0
+    ? { key: guardKey, op: "equals", value: values[0], otherwise: "skip" }
+    : { key: guardKey, op: "exists", value: "", otherwise: "skip" }
+}
 
 // nodeKey generates a stable client-side node key so edges can reference a step
 // before it has a persisted id. Editing an existing recipe reuses the step id as
@@ -483,14 +518,15 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     maxTurns: s.maxTurns,
     budgetMillicents: s.budgetMillicents,
     kind: s.kind,
-    goal: s.kind === "agentic" ? s.goal : "",
+    goal: callsAModel(s.kind) ? s.goal : "",
     script: s.kind === "script" ? s.script : "",
     model: s.model.trim(),
-    allowedTools: csv(s.allowedTools),
-    autoApproveTools: csv(s.autoApproveTools),
+    // A decision makes one model call with no tools.
+    allowedTools: s.kind === "decision" ? [] : csv(s.allowedTools),
+    autoApproveTools: s.kind === "decision" ? [] : csv(s.autoApproveTools),
     outputKey: s.outputKey.trim(),
     outputSchema:
-      s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
+      callsAModel(s.kind) && s.outputSchema ? s.outputSchema : undefined,
     suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
@@ -611,8 +647,15 @@ interface GraphNodeLike {
   name?: string
   kind: NodeKind
   outputKey?: string
+  // A decision's answer shape, which its branch guards must read.
+  outputSchema?: unknown
   control?: NodeControl | null
 }
+
+// A router or a decision takes at most one of its branches: they are
+// mutually exclusive, never concurrent (backend routesExclusively).
+const routesExclusively = (kind: string): boolean =>
+  kind === "router" || kind === "decision"
 interface GraphEdgeLike {
   from: string
   to: string
@@ -835,7 +878,7 @@ function findConcurrentWriteConflict(
     concurrent.get(y)!.add(x)
   }
   for (const id of ids) {
-    if (kindOf.get(id) === "router") continue // router branches are exclusive
+    if (routesExclusively(kindOf.get(id) ?? "")) continue // exclusive branches
     const outs = forwardOut(id)
     for (let i = 0; i < outs.length; i++)
       for (let j = i + 1; j < outs.length; j++) {
@@ -890,6 +933,16 @@ function validateGraphNode(
         message: t(
           msg(
             "{{name}}: a router can't have a loop-back edge — route with branch edges instead."
+          ),
+          { name }
+        ),
+      }
+    if (node.kind === "decision")
+      return {
+        nodeKey: id,
+        message: t(
+          msg(
+            "{{name}}: a decision can't have a loop-back edge — branch on its answer instead."
           ),
           { name }
         ),
@@ -955,6 +1008,66 @@ function validateGraphNode(
         }
       return null
     }
+    case "decision": {
+      // Routes like a router, on its own answer, and may have no branches at
+      // all (it only records its answer). Mirrors validateDecisionEdges.
+      const key = node.outputKey?.trim() ?? ""
+      if (!key)
+        return {
+          nodeKey: id,
+          message: t(
+            msg(
+              "{{name}}: a decision needs an output key so its branches can read its answer."
+            ),
+            { name }
+          ),
+        }
+      // Its branches read "<outputKey>.<field>", split on dots, so a dot in
+      // the key itself would make every branch read the wrong thing.
+      if (key.includes("."))
+        return {
+          nodeKey: id,
+          message: t(
+            msg(
+              "{{name}}: a decision's output key can't contain a dot (its branches read {{key}}.<field>)."
+            ),
+            { name, key }
+          ),
+        }
+      const schemaProblem = decisionSchemaProblem(node.outputSchema)
+      if (schemaProblem)
+        return {
+          nodeKey: id,
+          message: t(msg("{{name}}: {{problem}}."), {
+            name,
+            problem: schemaProblem,
+          }),
+        }
+      let defaults = 0
+      for (const e of outEdges) {
+        if (!e.guard) {
+          defaults++
+          continue
+        }
+        const problem = decisionGuardProblem(key, node.outputSchema, e.guard)
+        if (problem)
+          return {
+            nodeKey: id,
+            message: t(msg("{{name}}: {{problem}}."), { name, problem }),
+          }
+      }
+      if (defaults > 1)
+        return {
+          nodeKey: id,
+          message: t(
+            msg(
+              "{{name}}: a decision allows at most one branch without a condition (got {{defaults}})."
+            ),
+            { name, defaults }
+          ),
+        }
+      return null
+    }
     case "fanout": {
       const c = node.control
       if (!c || !c.sourceKey?.trim())
@@ -1007,14 +1120,15 @@ function validateGraphNode(
     }
     default: {
       // agentic / script: a guarded forward edge does nothing (only routers
-      // branch on guards) — reject it so a dead "conditional" edge can't ship.
+      // and decisions branch on guards) — reject it so a dead "conditional"
+      // edge can't ship.
       for (const e of outEdges)
         if (edgeKind(e) !== "loop_back" && e.guard)
           return {
             nodeKey: id,
             message: t(
               msg(
-                "{{name}}: a guarded connection only works out of a router — add a router to branch on a condition."
+                "{{name}}: a guarded connection only works out of a router or a decision — add a router to branch on a condition."
               ),
               { name }
             ),
@@ -1033,6 +1147,8 @@ function nodeSummary(s: StepForm): string {
       return s.script.split("\n").find((l) => l.trim()) ?? s.script
     case "router":
       return "Routes to the branches wired below"
+    case "decision":
+      return s.goal
     case "fanout":
       return s.control?.subGoal || "Runs a sub-goal over each item"
     case "subrecipe":
@@ -1384,7 +1500,7 @@ export const RecipeForm: Component<{
     let unknown = false
     let auto = 0
     for (const s of f.steps) {
-      if (s.kind !== "agentic") continue
+      if (!callsAModel(s.kind)) continue
       agentic++
       if (stepAutoLevelOf(s.model)) auto++
       const m = stepModel(s, catalog)
@@ -1471,8 +1587,46 @@ export const RecipeForm: Component<{
   function setStepField<K extends keyof StepForm>(k: K, v: StepForm[K]) {
     const idx = selectedIndex()
     if (idx < 0) return
+    const prevKind = f.steps[idx]?.kind
     set((state) => {
       state.steps[idx][k] = v
+      // A new decision starts with an answer to fill in and a name for it,
+      // so its branches have something to read; leaving decision drops that
+      // answer shape, which would otherwise ride along as an AI step's.
+      if (k === "kind" && v === "decision" && prevKind !== "decision") {
+        const step = state.steps[idx]
+        if (decisionFieldsOf(step.outputSchema).length === 0)
+          step.outputSchema = starterDecisionSchema()
+        if (!step.outputKey.trim()) {
+          // Each decision's answer gets its own name, so branches and later
+          // steps can tell two decisions apart.
+          const taken = new Set(
+            state.steps.map((s) => s.outputKey.trim()).filter(Boolean)
+          )
+          let key = "decision"
+          for (let n = 2; taken.has(key); n++) key = `decision${n}`
+          step.outputKey = key
+        }
+      } else if (k === "kind" && v !== "decision" && prevKind === "decision") {
+        // An AI step keeps an answer shape it was given; the starter one this
+        // editor seeded, left as it was, would only make it answer in fields
+        // nobody asked for.
+        const step = state.steps[idx]
+        if (v !== "agentic" || isStarterDecisionSchema(step.outputSchema))
+          step.outputSchema = null
+        // A router produces no answer, so a branch that read this decision's
+        // answer would never match again. Its condition is cleared; the
+        // router's own checks then ask for the branches to be set again.
+        const answer = step.outputKey.trim()
+        if (v === "router" && answer)
+          for (const e of state.edges)
+            if (
+              e.from === step.key &&
+              (e.guard.key.trim() === answer ||
+                e.guard.key.trim().startsWith(`${answer}.`))
+            )
+              e.guard = blankCondition()
+      }
       if (k === "kind" && v === "fanout") {
         const cur = state.steps[idx].control ?? {}
         state.steps[idx].control = {
@@ -1504,6 +1658,8 @@ export const RecipeForm: Component<{
       const label = s.name.trim() || `Step ${i + 1}`
       if (s.kind === "agentic" && !s.goal.trim())
         return `${label}: a goal is required.`
+      if (s.kind === "decision" && !s.goal.trim())
+        return `${label}: a decision needs the question it answers.`
       if (s.kind === "script" && !s.script.trim())
         return `${label}: a script is required.`
       if (s.inputMapping.trim()) {
@@ -1610,12 +1766,16 @@ export const RecipeForm: Component<{
     allTemplates().filter((t) => t.category === activeCategory())
   )
 
-  // Output keys defined by earlier steps, offered as reference hints downstream.
+  // Output keys defined by earlier steps, offered as reference hints downstream
+  // (with an earlier decision's answer fields, which a "Run only if" can read).
   const priorOutputKeys = (index: number): string[] =>
-    f.steps
-      .slice(0, index)
-      .map((s) => s.outputKey.trim())
-      .filter(Boolean)
+    f.steps.slice(0, index).flatMap((s) => {
+      const key = s.outputKey.trim()
+      if (!key) return []
+      return s.kind === "decision"
+        ? [key, ...decisionGuardKeys(key, s.outputSchema)]
+        : [key]
+    })
 
   // Declared inputs, exposed as `inputs.<name>` context keys.
   const inputKeys = createMemo(() =>
@@ -1631,10 +1791,17 @@ export const RecipeForm: Component<{
     ...priorOutputKeys(index),
   ]
   // The full context surface (inputs + every step's output key), for edge guards
-  // where position order doesn't bound what a branch/loop can read.
+  // where position order doesn't bound what a branch/loop can read. A
+  // decision's answer fields are offered too ("triage.worth_acting").
   const allContextKeys = createMemo(() => [
     ...inputKeys(),
-    ...f.steps.map((s) => s.outputKey.trim()).filter(Boolean),
+    ...f.steps.flatMap((s) => {
+      const key = s.outputKey.trim()
+      if (!key) return []
+      return s.kind === "decision"
+        ? [key, ...decisionGuardKeys(key, s.outputSchema)]
+        : [key]
+    }),
   ])
   // "3. Rank importance" label for a step key (for the edge inspector).
   const stepLabelByKey = (key: string): string => {
@@ -1721,10 +1888,9 @@ export const RecipeForm: Component<{
   // Node/edge display models the canvas renders (presentation-only).
   const nodeVMs = createMemo<CanvasNodeVM[]>(() =>
     f.steps.map((s) => {
-      const cost =
-        s.kind === "agentic"
-          ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
-          : undefined
+      const cost = callsAModel(s.kind)
+        ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
+        : undefined
       return {
         key: s.key,
         kind: s.kind,
@@ -2428,7 +2594,15 @@ export const RecipeForm: Component<{
                   }))}
                 contextKeys={allContextKeys()}
                 onAddBranch={(to) =>
-                  connectEdge(sel.key, to, "branch", null, 0)
+                  connectEdge(
+                    sel.key,
+                    to,
+                    "branch",
+                    sel.kind === "decision"
+                      ? firstDecisionGuard(sel.outputKey, sel.outputSchema)
+                      : null,
+                    0
+                  )
                 }
                 onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
                 onRetargetBranch={(oldTo, newTo) =>
@@ -2629,6 +2803,9 @@ const StepInspector: Component<{
                 <option class={optionClass} value="router">
                   Router (branch on a condition)
                 </option>
+                <option class={optionClass} value="decision">
+                  Decision (ask a model, branch on its answer)
+                </option>
                 <option class={optionClass} value="fanout">
                   Fan out (run a sub-goal over a list, in parallel)
                 </option>
@@ -2640,11 +2817,40 @@ const StepInspector: Component<{
           </Field>
         </Grid>
 
-        <Show when={s().kind === "router"}>
+        <Show when={s().kind === "decision"}>
+          <Field
+            label="Question"
+            hint="One question the model answers from what earlier steps found. It has no tools; gather what it needs in an earlier step."
+          >
+            {(id) => (
+              <Textarea
+                id={id}
+                rows={3}
+                placeholder="e.g. Is this report worth acting on? Say whether, why, and which kind it is."
+                value={s().goal}
+                onInput={(e) => props.onField("goal", e.currentTarget.value)}
+              />
+            )}
+          </Field>
+          <DecisionAnswerFields
+            outputKey={s().outputKey}
+            schema={s().outputSchema}
+            onChange={(schema) => props.onField("outputSchema", schema)}
+            selectClass={selectClass}
+            optionClass={optionClass}
+          />
+        </Show>
+
+        <Show when={s().kind === "router" || s().kind === "decision"}>
           <RouterBranchesEditor
             branches={props.outgoing}
             stepChoices={props.stepChoices}
             contextKeys={props.contextKeys}
+            decision={
+              s().kind === "decision"
+                ? { outputKey: s().outputKey, schema: s().outputSchema }
+                : undefined
+            }
             onAdd={props.onAddBranch}
             onUpdate={props.onUpdateBranch}
             onRetarget={props.onRetargetBranch}
@@ -2726,7 +2932,11 @@ const StepInspector: Component<{
         <Grid>
           <Field
             label="Output key"
-            hint="Name this step's result for later steps."
+            hint={
+              s().kind === "decision"
+                ? "Required: names the answer for its branches and later steps."
+                : "Name this step's result for later steps."
+            }
           >
             {(id) => (
               <Input
@@ -2788,7 +2998,7 @@ const StepInspector: Component<{
         </Show>
 
         <Show
-          when={s().kind === "agentic"}
+          when={callsAModel(s().kind)}
           fallback={
             <p class="text-xs text-muted-foreground">
               Script step — deterministic, runs with no model cost.
@@ -2808,15 +3018,18 @@ const StepInspector: Component<{
           </p>
         </Show>
 
-        <StepTools
-          allowed={s().allowedTools}
-          autoApprove={s().autoApproveTools}
-          catalog={props.catalog}
-          loading={props.toolsLoading}
-          error={props.toolsError}
-          onAllowedChange={(v) => props.onField("allowedTools", v)}
-          onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
-        />
+        {/* A decision makes one model call with no tools. */}
+        <Show when={s().kind !== "decision"}>
+          <StepTools
+            allowed={s().allowedTools}
+            autoApprove={s().autoApproveTools}
+            catalog={props.catalog}
+            loading={props.toolsLoading}
+            error={props.toolsError}
+            onAllowedChange={(v) => props.onField("allowedTools", v)}
+            onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
+          />
+        </Show>
       </div>
     </div>
   )
@@ -3398,11 +3611,31 @@ const RouterBranchesEditor: Component<{
   branches: EdgeForm[]
   stepChoices: { key: string; label: string }[]
   contextKeys: string[]
+  // Set for a decision: its branches read its own answer, so the keys offered
+  // are its fields and a field with fixed values offers those values.
+  decision?: { outputKey: string; schema: unknown }
   onAdd: (to: string) => void
   onUpdate: (to: string, patch: Partial<EdgeForm>) => void
   onRetarget: (oldTo: string, newTo: string) => void
   onRemove: (to: string) => void
 }> = (props) => {
+  const guardKeys = () =>
+    props.decision
+      ? decisionGuardKeys(props.decision.outputKey, props.decision.schema)
+      : props.contextKeys
+  const guardValues = (key: string): string[] =>
+    props.decision
+      ? decisionGuardValues(
+          props.decision.outputKey,
+          props.decision.schema,
+          key
+        )
+      : []
+  // A decision picks a branch; it never loops back.
+  const edgeKindOpts = () =>
+    props.decision
+      ? EDGE_KIND_OPTS.filter((o) => o.value !== "loop_back")
+      : EDGE_KIND_OPTS
   // First target not already wired from this router — so "Add branch" never
   // silently collapses onto an existing edge.
   const nextTarget = () => {
@@ -3414,8 +3647,18 @@ const RouterBranchesEditor: Component<{
       <div class="flex items-baseline justify-between gap-2">
         <span class="text-sm font-medium">Branches</span>
         <span class="text-xs text-muted-foreground">
-          Guarded branches are tried in order; add an unguarded “Next step” as
-          the fallback.
+          <Show
+            when={props.decision}
+            fallback={
+              <>
+                Guarded branches are tried in order; add an unguarded “Next
+                step” as the fallback.
+              </>
+            }
+          >
+            Each branch checks the answer, in order; an unguarded “Next step” is
+            taken when none match. With no usable answer, no branch is taken.
+          </Show>
         </span>
       </div>
       <Show
@@ -3450,7 +3693,7 @@ const RouterBranchesEditor: Component<{
                       })
                     }}
                   >
-                    <For each={EDGE_KIND_OPTS}>
+                    <For each={edgeKindOpts()}>
                       {(o) => (
                         <option class={optionClass} value={o.value}>
                           {o.label}
@@ -3483,9 +3726,13 @@ const RouterBranchesEditor: Component<{
                           <ContextKeyPicker
                             id={id}
                             value={b.guard.key}
-                            keys={props.contextKeys}
+                            keys={guardKeys()}
                             onChange={(v) => setGuard({ key: v })}
-                            placeholder="e.g. inputs.depth"
+                            placeholder={
+                              props.decision
+                                ? `e.g. ${guardKeys()[0] ?? "decision.field"}`
+                                : "e.g. inputs.depth"
+                            }
                           />
                         )}
                       </Field>
@@ -3515,14 +3762,40 @@ const RouterBranchesEditor: Component<{
                     <Show when={!VALUELESS_CONDITION_OPS.has(b.guard.op)}>
                       <Field label="Value">
                         {(id) => (
-                          <Input
-                            id={id}
-                            value={b.guard.value}
-                            onInput={(e) =>
-                              setGuard({ value: e.currentTarget.value })
+                          <Show
+                            when={guardValues(b.guard.key).length > 0}
+                            fallback={
+                              <Input
+                                id={id}
+                                value={b.guard.value}
+                                onInput={(e) =>
+                                  setGuard({ value: e.currentTarget.value })
+                                }
+                                placeholder="e.g. deep"
+                              />
                             }
-                            placeholder="e.g. deep"
-                          />
+                          >
+                            {/* The answer can only be one of these. */}
+                            <select
+                              id={id}
+                              class={selectClass}
+                              value={b.guard.value}
+                              onChange={(e) =>
+                                setGuard({ value: e.currentTarget.value })
+                              }
+                            >
+                              <option class={optionClass} value="">
+                                Choose a value
+                              </option>
+                              <For each={guardValues(b.guard.key)}>
+                                {(v) => (
+                                  <option class={optionClass} value={v}>
+                                    {v}
+                                  </option>
+                                )}
+                              </For>
+                            </select>
+                          </Show>
                         )}
                       </Field>
                     </Show>

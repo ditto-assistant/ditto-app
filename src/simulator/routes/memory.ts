@@ -25,7 +25,15 @@ import {
   simulatorUploadURL,
 } from "../mockUploads"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  simulatorBatchTranscript,
+  simulatorRealtimeToken,
+} from "../simulatorDictation"
 import { setLargeSpaceMemoryFeedback } from "../scenarios/largeSpace"
+import {
+  isPersonalityReadScenario,
+  startPersonalityReadJob,
+} from "../scenarios/personalityRead"
 import {
   editSimulatorSubject,
   findSimulatorMemory,
@@ -370,12 +378,16 @@ export const memoryRoutes: SimulatorRoute[] = [
       ? { ...report, status: "ready" }
       : failure(404, "insight report not found")
   }),
-  route("POST", "/api/v4/users/:userId/personality/assessment", () => ({
-    success: true,
-    message: "Personality assessment started",
-    jobId: "sim-personality-job-1",
-    status: "processing",
-  })),
+  route("POST", "/api/v4/users/:userId/personality/assessment", () =>
+    isPersonalityReadScenario()
+      ? startPersonalityReadJob()
+      : {
+          success: true,
+          message: "Personality assessment started",
+          jobId: "sim-personality-job-1",
+          status: "processing",
+        }
+  ),
 
   // --- Graph subscriptions -----------------------------------------------------
   route("GET", "/api/v4/users/:userId/kg/subscribable", ({ query }) => {
@@ -644,11 +656,19 @@ export const memoryRoutes: SimulatorRoute[] = [
     url: silentAudioURL(),
   })),
   route("POST", "/api/v4/users/:userID/transcribe", () => {
+    const scripted = simulatorBatchTranscript()
+    if (scripted !== null) return { text: scripted }
     const text = dictations[dictationCount % dictations.length]!
     dictationCount += 1
     return { text }
   }),
-  route("POST", "/api/v4/users/:userID/transcribe/realtime-token", () =>
-    failure(503, "realtime dictation unavailable in simulator")
+  // Scripted voice capture (see simulatorDictation.ts); otherwise the
+  // composer falls back to batch transcription.
+  route(
+    "POST",
+    "/api/v4/users/:userID/transcribe/realtime-token",
+    () =>
+      simulatorRealtimeToken() ??
+      failure(503, "realtime dictation unavailable in simulator")
   ),
 ]

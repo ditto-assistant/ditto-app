@@ -11,7 +11,8 @@ Let a user connect their own Instagram account inside **Ditto Desktop's dedicate
 
 1. **Zero credential or cookie custody outside the local Chrome profile**:
    - Instagram cookies (`sessionid`, `csrftoken`, `ds_user_id`, `rur`, `mid`, `ig_did`, etc.) and login credentials **stay exclusively inside Chrome's local `browser-profile`**.
-   - Ditto never calls `Storage.getCookies` or `Network.getCookies` for Instagram, never reads `document.cookie`, never exports or seals Instagram cookies into another file, never sends cookies or passwords over IPC, and never logs or transmits them to Ditto cloud (`backend`, Postgres, or cloud logs).
+   - Ditto never calls `Storage.getCookies` or `Network.getCookies` for Instagram, never exports or seals Instagram cookies into another file, never sends cookies or passwords over IPC, and never logs or transmits them to Ditto cloud (`backend`, Postgres, or cloud logs).
+   - Ditto reads `document.cookie` in exactly one place: the flag-gated Instagram-held scheduling scripts (`desktop/instagramNativeSchedule.ts`, `instagram_native_schedule`). They extract only the `csrftoken` value, because Instagram rejects writes without a matching `X-CSRFToken` header, and send it as that header on the same in-page request. The value never leaves the page: results crossing into Electron are allowlisted to upload/media ids, sizes, a permalink, and a status code. HttpOnly session cookies (`sessionid`, `ds_user_id`, …) are not readable from the page at all.
    - Local metadata stored by Ditto (`<userData>/instagram-local/instagram-state.json`, `0o700`/`0o600`, symlink-refusing atomic writes) contains **only** non-sensitive connection metadata (`@username`, display name, connected timestamp) and user policy (`writeApprovalMode`, `requireUserPresence`), and fails closed if any forbidden credential/cookie key is ever passed.
 2. **Human-only sign-in & no automated account creation**:
    - Clicking **Connect Instagram on this computer** opens `https://www.instagram.com/accounts/login/` inside Ditto Desktop's special Chrome profile so the user signs in themselves (including 2FA, passkey, or SSO).
@@ -33,8 +34,14 @@ Let a user connect their own Instagram account inside **Ditto Desktop's dedicate
   - Works for every Instagram account type (Personal, Creator, and Business) while Ditto Desktop is running.
   - Survives restarts cleanly: future schedules re-arm automatically; schedules overdue past a 15-minute grace window are marked `missed` (never blasted unexpectedly days later) with explicit **Publish now** and **Cancel** controls in Settings → Apps → Instagram.
   - Durable proposal-ID ledger (`instagram-write-ledger.json`) blocks duplicate replay when an outcome is uncertain.
+- **Instagram-held scheduling (`desktop/instagramNativeSchedule.ts`, `instagram_native_schedule`)**:
+  - When the flag is on and the post is at least 20 minutes out, Ditto Desktop first asks Instagram to hold it, so it publishes even while the computer is off. Each photo is converted to JPEG in the page (feed aspect 4:5 to 1.91:1, longest edge 1440) and uploaded with `rupload_igphoto`; uploads publish nothing. A single `media/configure` (or `configure_sidecar`) call with `scheduled_publish_time` is the only step that can create a post.
+  - The record is persisted as `publishing` before the call and the proposal ledger is marked dispatched right before configure, so a crash is recovered as `uncertain`, never as a second attempt.
+  - Outcomes: `scheduled_on_instagram` (Instagram holds it; cancel from the Instagram app, not Ditto) · local fallback to the device scheduler when Instagram created nothing (readable 4xx `status: "fail"`, refused upload, Chrome unavailable) · `uncertain` for anything unconfirmed (5xx, network error, unreadable body), never retried · `published` with a warning if Instagram ignored the time and published immediately.
+  - A signed-out or different Instagram account cancels the schedule and reports it instead of falling back, because the local publish would fail the same way later.
 
 ## 3. Feature Flags
 
 - `instagram_local_auth` (`FLAG_INSTAGRAM_LOCAL_AUTH`): gates Settings → Apps → Instagram and local session management. Ships **OFF** globally with zero overrides.
 - `instagram_write_tools` (`FLAG_INSTAGRAM_WRITE_TOOLS`, depends on `instagram_local_auth`): gates proposal-only chat tools (`instagram_create_post`, `instagram_schedule_post`, `instagram_cancel_scheduled_post`) and the in-chat `InstagramWriteApprovalCard`. Ships **OFF** globally with zero overrides.
+- `instagram_native_schedule` (`FLAG_INSTAGRAM_NATIVE_SCHEDULE`, requires both flags above): Instagram-held scheduling. The Electron main process reads it from the allowlisted `/api/v5/features` response with the other two; the renderer only re-triggers that verification. Ships **OFF**; a missing flag reads as off.

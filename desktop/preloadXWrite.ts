@@ -18,6 +18,7 @@ export type DesktopXReplySettings =
 
 export interface DesktopXWriteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: DesktopXWriteAction
   readonly text?: string
   readonly targetPostId?: string

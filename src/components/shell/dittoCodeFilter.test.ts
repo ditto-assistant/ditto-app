@@ -16,7 +16,7 @@ import {
 describe("Router endpoint agents", () => {
   const parse = (values: Record<string, unknown>) =>
     ChatAgentSchema.parse({ id: "a", ...values })
-  it("recognizes an endpoint by its projected endpoint id, legacy kind, inference: id, or live endpoint connection", () => {
+  it("recognizes an endpoint by its projected endpoint id, legacy kind, or inference: id, never a connection alone", () => {
     expect(
       isRouterEndpointAgent(
         parse({ metadata: { inference: { endpointId: "ep-1", slug: "work" } } })
@@ -53,7 +53,7 @@ describe("Router endpoint agents", () => {
           ],
         })
       )
-    ).toBe(true)
+    ).toBe(false)
     expect(
       isRouterEndpointAgent(
         parse({

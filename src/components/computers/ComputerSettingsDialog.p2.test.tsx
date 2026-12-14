@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { render, fireEvent, waitFor, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Computer } from "@/api/computers"
 import { ComputerSettingsDialog } from "./ComputerSettingsDialog"

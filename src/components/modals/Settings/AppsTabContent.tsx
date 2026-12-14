@@ -151,7 +151,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
   const appPageUrlsEnabled = useFeature(FLAG_APP_PAGE_URLS)
-  const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
+  const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
 
@@ -2133,6 +2133,7 @@ const SlackInstallRow: Component<{
             loading={toolCatalog.isPending}
             error={toolCatalog.isError}
             allByDefault
+            priorityToolkits={["slack"]}
             allowed={csv(allowedTools())}
             autoApprove={csv(autoApproveTools())}
             onAllowedChange={(v) =>

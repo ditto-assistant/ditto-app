@@ -48,7 +48,8 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({
+vi.mock("@/hooks/useFeatures", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useFeatures")>()),
   useCachedFeature: (key: string) => () => Boolean(api.flags[key]),
   useFeature: (key: string) => () => Boolean(api.flags[key]),
 }))

@@ -72,6 +72,13 @@
   + .conversation-context:not(:empty) {
   margin-top: 16px;
 }
+/* Sized here, not with text-xs: the shell's `:where(button) { font: inherit }`
+   comes later at the same specificity and would make these 16px. Matches the
+   panel's other compact buttons (Open, Configure). */
+.chat-thread-mute .chat-thread-mute__action {
+  font-size: 12px;
+  line-height: 1.4;
+}
 .conversation-context section + section {
   margin-top: 24px;
 }
@@ -198,4 +205,74 @@
 .context-memories-label > span {
   color: var(--app-muted);
   font-weight: 400;
+}
+
+.library-switch,
+.library-groups {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.library-switch {
+  border-radius: 14px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--app-ink) 6%, transparent);
+}
+.library-switch button,
+.library-groups button {
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 11px;
+  color: var(--app-muted);
+}
+.library-switch button {
+  flex: 1;
+}
+.library-switch button[aria-pressed="true"] {
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: 0 1px 4px #0002;
+}
+.chat-library button[aria-pressed] span {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  margin-left: 4px;
+}
+.library-groups {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.library-groups button {
+  flex: none;
+  max-width: 85%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 12px;
+  border-radius: 24px;
+}
+.library-groups button:hover {
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent);
+}
+.library-groups button[aria-pressed="true"] {
+  color: var(--app-canvas);
+  background: var(--app-ink);
+}
+.chat-library :is(strong, small) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.context-overview > .conversation-context:not(:empty) {
+  margin: 16px 0;
+}
+.chat-library .context-source small {
+  direction: ltr;
+  text-align: left;
+}
+.chat-library .context-source > span,
+.chat-library .context-file > span {
+  grid-template-columns: minmax(0, 1fr);
 }

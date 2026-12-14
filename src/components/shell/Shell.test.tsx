@@ -77,8 +77,8 @@ import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showChat } from "../files/cardSurfaceState"
 import {
-  toggleNotificationsPopover,
   notificationsPopoverOpen,
+  toggleNotificationsPopover,
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
 import Shell from "./Shell"
@@ -224,6 +224,7 @@ vi.mock("@/components/shell/ActivityIsland", () => ({
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  presentationalSvg: () => "",
   default: (props: {
     "aria-label"?: string
     provider?: string
@@ -652,7 +653,7 @@ describe("Shell desktop sidebar", () => {
       ).toBeNull()
     const pane = document.getElementById("desktop-context-pane")!
     const launcher = within(pane).getByRole("button", {
-      name: /^Apps, code and tools/,
+      name: /^Tools/,
     })
     expect(launcher.closest(".studio-panel-head")).not.toBeNull()
     return launcher
@@ -873,9 +874,7 @@ describe("Shell desktop sidebar", () => {
       expect(
         within(rail).getByRole("button", { name: "New chat" })
       ).toBeVisible()
-      expect(
-        within(rail).getByRole("button", { name: /^Apps, code and tools/ })
-      ).toBeVisible()
+      expect(within(rail).getByRole("button", { name: /^Tools/ })).toBeVisible()
       // Settings shows its sections on the rail, one tablist in the page.
       if (surface === "settings")
         expect(
@@ -978,7 +977,7 @@ describe("Shell desktop sidebar", () => {
     ).toBeNull()
     expect(within(sidebar).queryByRole("button", { name: "Create" })).toBeNull()
     expect(
-      within(sidebar).getByRole("button", { name: "Settings" })
+      within(sidebar).getByRole("button", { name: /Account menu for/ })
     ).toBeVisible()
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     expect(
@@ -1040,13 +1039,15 @@ describe("Shell desktop sidebar", () => {
     )
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     // The account and Settings close the rail, as they close the panel.
-    expect(within(rail).getByRole("button", { name: "Settings" })).toBeVisible()
+    expect(
+      within(rail).getByRole("button", { name: /Account menu for/ })
+    ).toBeVisible()
     const launcher = within(rail).getByRole("button", {
-      name: "Apps, code and tools",
+      name: "Tools",
     })
     expect(launcher).toBeVisible()
     const menu = await openMenu(launcher)
-    for (const name of ["Ditto Code", "Library", "Temporary chat"])
+    for (const name of ["Library", "Temporary chat"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     // Customize is folded into Settings (DITTO-2472).
     expect(
@@ -1079,7 +1080,7 @@ describe("Shell desktop sidebar", () => {
       name: "Collapsed sidebar",
     })
     expect(
-      within(refolded).getByRole("button", { name: "Apps, code and tools" })
+      within(refolded).getByRole("button", { name: "Tools" })
     ).toBeVisible()
     await waitFor(() => expect(toggle).toHaveFocus())
   })
@@ -1792,7 +1793,8 @@ describe("Shell desktop sidebar", () => {
     expect(options()).toEqual({ enabled: true, ignoreInputs: false })
 
     expect(rightSidebarOpen()).toBe(false)
-    ;(thisChatHotkey?.[1] as () => void)()
+    if (!thisChatHotkey) throw new Error("Missing chat hotkey")
+    ;(thisChatHotkey[1] as () => void)()
     flush()
     await waitFor(() => expect(rightSidebarOpen()).toBe(true))
     expect(
@@ -2589,9 +2591,9 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("region", { name: "Settings content" })
     )
-    expect(
-      screen.getByRole("button", { name: "Exit settings" })
-    ).not.toHaveAttribute("aria-current")
+    expect(screen.getByTestId("configuration-exit")).not.toHaveAttribute(
+      "aria-current"
+    )
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     // The Settings sections replace the panel's contents; with no rail, the
     // launcher stays in the panel header and Exit settings in its footer.
@@ -2603,15 +2605,13 @@ describe("Shell desktop sidebar", () => {
     expect(pane).toContainElement(
       screen.getByRole("tablist", { name: "Settings sections" })
     )
-    expect(
-      within(pane).getByRole("button", { name: "Back to Chats" })
-    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Back to Chats" })).toBeVisible()
     expect(expectDesktopLauncher()).toBeVisible()
     expect(
       within(pane).queryByRole("button", { name: "Back to agents" })
     ).toBeNull()
-    expect(pane.querySelector(".studio-panel-foot")).toContainElement(
-      screen.getByRole("button", { name: "Exit settings" })
+    expect(pane.querySelector(".studio-panel-foot")).not.toContainElement(
+      screen.getByTestId("configuration-exit")
     )
     expect(
       screen.getByRole("complementary", { name: "Ditto navigation" })
@@ -2686,9 +2686,10 @@ describe("Shell desktop sidebar", () => {
         name: "Ditto navigation",
       })
       const main = screen.getByRole("main")
-      await fireEvent.click(
-        within(sidebar).getByRole("button", { name: "Settings" })
+      const menu = await openMenu(
+        within(sidebar).getByRole("button", { name: /Account menu for/ })
       )
+      await choose(within(menu).getByRole("menuitem", { name: "Settings" }))
 
       expect(mocks.openSettings).toHaveBeenCalledTimes(1)
       expect(screen.getByRole("main")).toBe(main)
@@ -2739,14 +2740,8 @@ describe("Shell desktop sidebar", () => {
           name: /Account menu for Alan/,
         })
       ).toBeVisible()
-      // Settings is directly reachable in the mobile home header (no Exit settings footer).
-      const settingsButton = within(menu).getByRole("button", {
-        name: "Settings",
-      })
-      expect(settingsButton).toBeVisible()
-      expect(settingsButton.closest(".mobile-home__bar")).not.toBeNull()
       expect(
-        within(menu).queryByRole("button", { name: "Exit settings" })
+        within(menu).queryByRole("button", { name: "Settings" })
       ).toBeNull()
       // No rail on the home either: the launcher in its header carries the
       // destinations.
@@ -2755,7 +2750,7 @@ describe("Shell desktop sidebar", () => {
       ).toBeNull()
       expect(within(menu).queryByRole("link", { name: "Chats" })).toBeNull()
       const launcher = within(menu).getByRole("button", {
-        name: "Apps, code and tools",
+        name: "Tools",
       })
       expect(launcher).toBeVisible()
       expect(launcher.closest(".mobile-home__bar")).not.toBeNull()
@@ -2818,9 +2813,12 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(drawer).queryByRole("button", { name: "Exit settings" })
     ).toBeNull()
-    const settingsBtn = within(header).getByRole("button", { name: "Settings" })
-    expect(settingsBtn).toBeVisible()
-    await fireEvent.click(settingsBtn)
+    const accountMenu = await openMenu(
+      within(header).getByRole("button", { name: /Account menu for/ })
+    )
+    await choose(
+      within(accountMenu).getByRole("menuitem", { name: "Settings" })
+    )
     expect(mocks.openSettings).toHaveBeenCalledOnce()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
@@ -2838,7 +2836,7 @@ describe("Shell desktop sidebar", () => {
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
     expect(within(drawer).queryByRole("link")).toBeNull()
     const menu = await openMenu(
-      within(drawer).getByRole("button", { name: "Apps, code and tools" })
+      within(drawer).getByRole("button", { name: "Tools" })
     )
 
     const expectedDestinations = [["Library", "files-folder-stack"]] as const
@@ -2851,13 +2849,7 @@ describe("Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
-    for (const name of [
-      "Ditto Code",
-      "Friends",
-      "Temporary chat",
-      "Memory",
-      "Archive",
-    ])
+    for (const name of ["Friends", "Temporary chat", "Memory", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     expect(
       within(menu).queryByRole("menuitem", { name: "Customize" })
@@ -2894,7 +2886,7 @@ describe("Shell desktop sidebar", () => {
       within(drawer).getByRole("button", { name: "Back to agents" })
     ).toBeVisible()
     const menu = await openMenu(
-      within(drawer).getByRole("button", { name: "Apps, code and tools" })
+      within(drawer).getByRole("button", { name: "Tools" })
     )
     await choose(within(menu).getByRole("menuitem", { name: "Friends" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("friends")
@@ -3263,9 +3255,7 @@ describe("Shell desktop sidebar", () => {
     expect(
       drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(
-      drawerQueries.getByRole("button", { name: "Apps, code and tools" })
-    ).toBeVisible()
+    expect(drawerQueries.getByRole("button", { name: "Tools" })).toBeVisible()
 
     // No close button on the home: Escape leaves it without picking.
     expect(
@@ -3782,9 +3772,7 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(drawer).queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(
-      within(drawer).getByRole("button", { name: "Apps, code and tools" })
-    ).toBeVisible()
+    expect(within(drawer).getByRole("button", { name: "Tools" })).toBeVisible()
     expect(within(drawer).getByRole("list", { name: "Agents" })).toBeVisible()
     expect(
       within(drawer).queryByRole("region", { name: "Settings sections" })
@@ -3815,9 +3803,7 @@ describe("Shell desktop sidebar", () => {
     ).toBeNull()
     // The drawer keeps the agents, the launcher and a way back, never the
     // Settings sections of the page underneath.
-    expect(
-      drawerQueries.getByRole("button", { name: "Apps, code and tools" })
-    ).toBeVisible()
+    expect(drawerQueries.getByRole("button", { name: "Tools" })).toBeVisible()
     expect(drawerQueries.getByRole("list", { name: "Agents" })).toBeVisible()
     expect(
       drawerQueries.getByRole("button", { name: "Back to agents" })
@@ -3888,7 +3874,7 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
-  it("turns Settings into Exit settings and restores the agents pane when leaving", async () => {
+  it("opens Settings from the account and restores the agents pane when leaving", async () => {
     setIsDesktop(true)
     flush()
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
@@ -3896,34 +3882,31 @@ describe("Shell desktop sidebar", () => {
       name: "Ditto navigation",
     })
 
-    const settings = within(sidebar).getByRole("button", { name: "Settings" })
-    const settingsGraphic = settings.querySelector("svg")!.innerHTML
-    expect(settingsGraphic).not.toBe("")
-    fireEvent.click(settings)
-    flush()
+    const account = within(sidebar).getByRole("button", {
+      name: /Account menu for/,
+    })
+    const accountMenu = await openMenu(account)
+    await choose(
+      within(accountMenu).getByRole("menuitem", { name: "Settings" })
+    )
     expect(mocks.openSettings).toHaveBeenCalledOnce()
-
     setMainSurface("settings")
     flush()
-    const back = within(sidebar).getByRole("button", {
-      name: "Exit settings",
-    })
-    expect(back).not.toHaveAttribute("aria-current")
-    expect(back).toHaveAttribute("title", "Exit settings")
-    expect(settingsGraphic).not.toBe("")
+    const back = screen.getByTestId("configuration-exit")
+    expect(
+      within(sidebar).queryByRole("button", { name: "Exit settings" })
+    ).toBeNull()
     fireEvent.click(back)
     flush()
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     // Until the surface changes, the panel stays on Settings.
     const pane = document.getElementById("desktop-context-pane")!
     expect(pane).toHaveAccessibleName("Settings")
-    expect(back).toHaveClass("is-selected")
     setMainSurface("chat")
     flush()
     expect(pane).toHaveAccessibleName("Agents")
     expect(within(pane).getByRole("list", { name: "Agents" })).toBeVisible()
-    expect(within(sidebar).getByRole("button", { name: "Settings" })).toBe(back)
-    expect(back).not.toHaveClass("is-selected")
+    expect(account).toBeVisible()
     expect(
       within(sidebar).queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
@@ -3958,7 +3941,7 @@ describe("Shell desktop sidebar", () => {
         within(header).getByRole("button", { name: "Back to Chats" })
       ).toBeVisible()
       await fireEvent.click(
-        within(pane).getByRole("button", { name: "Back to Chats" })
+        screen.getByRole("button", { name: "Back to Chats" })
       )
       expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
@@ -4044,7 +4027,7 @@ describe("Shell desktop sidebar", () => {
       name: "App menu",
     })
     const menu = await openMenu(
-      within(drawer).getByRole("button", { name: "Apps, code and tools" })
+      within(drawer).getByRole("button", { name: "Tools" })
     )
     expect(
       within(menu).queryByRole("menuitem", { name: "Customize" })
@@ -4082,7 +4065,7 @@ describe("Shell desktop sidebar", () => {
       // The home keeps its launcher on Settings; with no close button,
       // Escape leaves it and hands focus back to the header opener.
       expect(
-        within(drawer).getByRole("button", { name: "Apps, code and tools" })
+        within(drawer).getByRole("button", { name: "Tools" })
       ).toBeVisible()
       expect(within(drawer).queryByRole("link")).toBeNull()
       await fireEvent.keyDown(window, { key: "Escape" })
@@ -4093,7 +4076,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it("has one desktop Settings directory and preserves the Exit settings footer", () => {
+  it("has one desktop Settings directory and uses the shared header exit", () => {
     mocks.mainSurface = "settings"
     render(() => (
       <Shell
@@ -4115,9 +4098,9 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("region", { name: "Settings content" })
     )
-    expect(
-      within(sidebar).getByRole("button", { name: "Exit settings" })
-    ).not.toHaveAttribute("aria-current")
+    expect(screen.getByTestId("configuration-exit")).not.toHaveAttribute(
+      "aria-current"
+    )
   })
 
   it("owns the desktop Settings detail title and route back to Account", async () => {
@@ -4281,6 +4264,107 @@ describe("Shell desktop sidebar", () => {
       }
     }
   )
+
+  it("moves focus to #main-content and to the chat composer or out-of-usage panel from skip links (DITTO-2823)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    render(() => (
+      <Shell
+        chatFeed={
+          <div>
+            <button type="button">Old history action</button>
+            <div data-testid="chat-composer-textarea" tabindex="0">
+              Message Ditto
+            </div>
+          </div>
+        }
+      />
+    ))
+
+    const skipMain = screen.getByRole("link", { name: "Skip to main content" })
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const main = document.getElementById("main-content")!
+    const composer = screen.getByTestId("chat-composer-textarea")
+
+    expect(main).toHaveAttribute("tabindex", "-1")
+    expect(
+      skipMain.compareDocumentPosition(skipComposer) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    fireEvent.click(skipMain)
+    expect(document.activeElement).toBe(main)
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it("routes Skip to message input to the out-of-usage panel when the composer is replaced (DITTO-2823, DITTO-3913)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    render(() => (
+      <Shell
+        chatFeed={
+          <div data-testid="composer-usage-limit-card" tabindex="-1">
+            <button type="button" aria-label="Dismiss usage options">
+              Dismiss
+            </button>
+          </div>
+        }
+      />
+    ))
+
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const dismiss = screen.getByRole("button", {
+      name: "Dismiss usage options",
+    })
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(dismiss)
+  })
+
+  it("falls back to main content when Skip to message input encounters a readonly or hidden composer (DITTO-2823)", () => {
+    mocks.mainSurface = "chat"
+    setIsDesktop(true)
+    flush()
+    const [hidden, setHidden] = createSignal(false)
+    render(() => (
+      <Shell
+        chatFeed={
+          <div>
+            <div
+              data-testid="chat-composer-textarea"
+              aria-readonly="true"
+              contenteditable="false"
+              style={hidden() ? "display: none" : undefined}
+            >
+              Readonly composer
+            </div>
+          </div>
+        }
+      />
+    ))
+
+    const skipComposer = screen.getByRole("link", {
+      name: "Skip to message input",
+    })
+    const main = document.getElementById("main-content")!
+
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(main)
+
+    setHidden(true)
+    flush()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.click(skipComposer)
+    expect(document.activeElement).toBe(main)
+  })
 })
 
 it.each(["groupme", "GroupMe"])(

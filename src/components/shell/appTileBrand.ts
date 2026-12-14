@@ -42,6 +42,9 @@ const APP_TILE_BRANDS: Readonly<Record<string, AppTileBrand>> = {
   github: { solidBg: "#1b1f23", solidGlyph: "white", solidScale: 0.6 },
   opencode: { solidBg: "#1c1c22", solidGlyph: "white", solidScale: 0.58 },
   antigravity: { solidBg: "#2563eb", solidGlyph: "white", solidScale: 0.6 },
+  // The heyditto CLI container (DITTO-3930): brand-kit ink.
+  ditto: { solidBg: "#121316", solidGlyph: "white", solidScale: 0.6 },
+  "heyditto-cli": { solidBg: "#121316", solidGlyph: "white", solidScale: 0.6 },
 }
 
 export function appTileBrandFor(provider: string | undefined): AppTileBrand {

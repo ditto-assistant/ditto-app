@@ -40,8 +40,8 @@ import {
 import { chromium, type Page, type Request } from "playwright"
 import { readComposerValue } from "./composerLocator"
 import {
-  previewQAPassword,
   parseRoster,
+  previewQAPassword,
   previewTestEmail,
   previewTestUID,
   prScope,

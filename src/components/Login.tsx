@@ -1,3 +1,4 @@
+import { signupCrew } from "@/lib/crewPlan"
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
@@ -92,6 +93,7 @@ import {
   SiMicrosoft,
   SiTwitter,
 } from "@/lib/brand-icons"
+import { listenForChromeEmailLink } from "@/lib/chromeEmailLink"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import {
@@ -151,12 +153,16 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
+import { pricingPlan } from "@/lib/pricingIntent"
 import {
   campaignOfDestination,
   detectBrowserContext,
   directAcquisitionDestination,
   isGoogleDocsNotionDestination,
+  onboardingDestination,
+  parseOnboardingAcquisition,
 } from "@/lib/onboardingIntent"
+import { rememberLanding } from "@/lib/landingNote"
 import type { JSX } from "@solidjs/web"
 import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
 
@@ -439,25 +445,23 @@ const LoginForm = (props: LoginFormProps) => {
   // `next` is accepted as an alias for `redirect` so externally-documented URLs
   // like /login?next=/mcp/newkey work without changes here.
   //
-  // Email-link signup leaves the app and returns to a BARE /login (Firebase's
-  // verification/reset link has no way to carry our ?redirect=). To preserve the
-  // join-a-company intent across that round-trip we also stash the destination in
-  // localStorage (see pendingRedirect): persist it when present on this load, and
-  // fall back to it when the URL has none. OAuth keeps working via the in-memory
-  // snapshot; this only adds recovery for the link-out flows.
+  // Email links already carry the destination. Never recover campaign
+  // credit from a different tab's pending invite or older client.
   const explicitDestination = searchParams.redirect ?? searchParams.next
-  const pendingDestination = getPendingRedirect()
+  const pendingDestination = getPendingRedirect(pendingGoogleRedirect)
   const directAcquisition =
-    !explicitDestination &&
-    !pendingDestination &&
-    location.pathname.startsWith("/signup")
+    !explicitDestination && location.pathname.startsWith("/signup")
       ? directAcquisitionDestination(
           new URLSearchParams(window.location.search)
         )
       : ""
-  if (explicitDestination) setPendingRedirect(explicitDestination)
+  if (
+    explicitDestination &&
+    !campaignOfDestination(explicitDestination).utm_campaign
+  )
+    setPendingRedirect(explicitDestination)
   const postLoginDestination =
-    explicitDestination || pendingDestination || directAcquisition || "/"
+    explicitDestination || directAcquisition || pendingDestination || "/"
   // A brand-new account lands in the app itself: HomeScreen's gate opens the
   // one welcome modal (which also collects the Terms). Deep links (templates,
   // invites, device claims) keep their destination and are asked for the terms
@@ -466,13 +470,28 @@ const LoginForm = (props: LoginFormProps) => {
   // An ad visitor's campaign tags ride inside the destination; analytics
   // counts sign-up views, completions, and auth failures per ad (DITTO-2748),
   // including whether auth ran in X's in-app WebView. Ids only.
+  const crew = signupCrew(postLoginDestination)
+  const reviewPlan = pricingPlan(postLoginDestination)
   const campaign = campaignOfDestination(postLoginDestination)
+  // Firebase session changes are broadcast to idle tabs. Only the tab
+  // completing authentication may route this UID through its campaign.
+  let authenticatedHere: string | undefined
+  const claimCampaign = (user: User, newAccount = false) => {
+    authenticatedHere = user.uid
+    if (!newAccount || (!campaign.utm_campaign && !crew)) return
+    // The account switch can unmount /onboarding before its query settles.
+    // Stage only allowlisted fields. Sending still waits for both consents.
+    const url = new URL(postLoginDestination, window.location.origin)
+    rememberLanding(user.uid, parseOnboardingAcquisition(url.searchParams))
+  }
   const browserContext = detectBrowserContext()
   // /login and /signup share this form, so a switch between them is a new view.
   createEffect(
     () => (location.pathname.startsWith("/signup") ? "signup" : "login"),
     (mode) => {
-      if (campaign.utm_campaign) {
+      // A verification link mounts /login to finish an existing attempt.
+      // The automatic callback is not another visit to the signup form.
+      if (campaign.utm_campaign && !incomingEmailLink) {
         track("campaign_signup_view", {
           ...campaign,
           browser_context: browserContext,
@@ -544,9 +563,20 @@ const LoginForm = (props: LoginFormProps) => {
   })
 
   const sendVerificationEmail = async (targetUser: User) => {
-    await withActionCodeSettingsFallback((settings) =>
-      sendEmailVerification(targetUser, settings)
-    )
+    await withActionCodeSettingsFallback((settings) => {
+      if (!settings || !campaign.utm_campaign)
+        return sendEmailVerification(targetUser, settings)
+      // Carry the template through verification, without sharing campaign
+      // credit via the next bare login on this browser.
+      const params = new URL(postLoginDestination, window.location.origin)
+        .searchParams
+      for (const key of Array.from(params.keys())) {
+        if (key.startsWith("utm_")) params.delete(key)
+      }
+      const url = new URL(settings.url)
+      url.searchParams.set("redirect", onboardingDestination(params))
+      return sendEmailVerification(targetUser, { ...settings, url: url.href })
+    })
     startVerificationResendCooldown()
   }
 
@@ -646,6 +676,10 @@ const LoginForm = (props: LoginFormProps) => {
         // Intent is being honored now — drop the stashed copy so it can't hijack a
         // later unrelated sign-in.
         clearPendingRedirect()
+        if (campaign.utm_campaign && authenticatedHere !== user?.uid) {
+          navigate("/")
+          return
+        }
         navigate(redirect)
       }
     }
@@ -733,6 +767,7 @@ const LoginForm = (props: LoginFormProps) => {
         setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
         return
       }
+      claimCampaign(user)
       await prepareProviderLink(user)
 
       track("login", {
@@ -861,6 +896,8 @@ const LoginForm = (props: LoginFormProps) => {
       return
     }
 
+    authenticatedHere = user.uid
+    if (options?.newAccount) claimCampaign(user, true)
     const userResult = await getUser()
     if (pending && !matchesPendingLink(user, pending)) {
       await prepareProviderLink(user, pending)
@@ -871,6 +908,7 @@ const LoginForm = (props: LoginFormProps) => {
       options?.newAccount ?? (userResult.err !== undefined || !existingProfile)
 
     if (isNewUser) {
+      if (!options?.newAccount) claimCampaign(user, true)
       localStorage.removeItem("hasSeenTOS")
     }
 
@@ -1385,7 +1423,6 @@ const LoginForm = (props: LoginFormProps) => {
       const includeNames =
         via === "signup" ||
         (via === "resend" && emailLinkSentFor() === "signup")
-      if (directAcquisition) setPendingRedirect(directAcquisition)
       await sendEmailSignInLink(auth, trimmed, {
         returnTo:
           postLoginDestination === "/" ? undefined : postLoginDestination,
@@ -1454,8 +1491,7 @@ const LoginForm = (props: LoginFormProps) => {
    * this device keeps its session: the link signs in to a new account slot,
    * as "Add account" would.
    */
-  const finishEmailLink = async (address: string) => {
-    const href = emailLinkHref()
+  const finishEmailLink = async (address: string, href = emailLinkHref()) => {
     if (!href) return
     setIsCompletingEmailLink(true)
     // Set when the link signs in to a new slot, so a failed link can hand the
@@ -1578,6 +1614,18 @@ const LoginForm = (props: LoginFormProps) => {
       }
     })()
   })
+
+  if (import.meta.env.MODE === "chrome-extension") {
+    onCleanup(
+      listenForChromeEmailLink((href) => {
+        const pending = readPendingEmailLink()
+        if (!pending || !isEmailSignInLink(getActiveAuth(), href)) return false
+        setEmailLinkHref(href)
+        void finishEmailLink(pending.email, href)
+        return true
+      })
+    )
+  }
 
   // When another Ditto account is already signed in on this device the user
   // is adding one, so Google must show its account chooser instead of silently
@@ -2222,6 +2270,7 @@ const LoginForm = (props: LoginFormProps) => {
       )
       const user = userCredential.user
 
+      claimCampaign(user, true)
       // Save user data to backend before sending verification email so a
       // rate-limited or failed verification send cannot leave the account
       // without its first and last name.
@@ -2348,6 +2397,10 @@ const LoginForm = (props: LoginFormProps) => {
                 </T>
               ) : templateSignup() ? (
                 <T>Set up your Docs to Notion agent</T>
+              ) : crew && isCreatingAccount() ? (
+                <T>
+                  Your <Var>{crew.team}</Var> plan is ready
+                </T>
               ) : isCreatingAccount() ? (
                 <T>Create account</T>
               ) : (
@@ -2400,6 +2453,17 @@ const LoginForm = (props: LoginFormProps) => {
                 <T>
                   Sign in or create an account, then review the agent and
                   connect the exact accounts it may use.
+                </T>
+              ) : reviewPlan ? (
+                <T>
+                  Continue to review{" "}
+                  <Var>{reviewPlan === "plus" ? "Plus" : "Pro"}</Var>. You can
+                  change plans before paying.
+                </T>
+              ) : crew && isCreatingAccount() ? (
+                <T>
+                  Sign up to review your team in Ditto chat. You decide when to
+                  start.
                 </T>
               ) : isCreatingAccount() ? (
                 <T>Create your account to start building memory with Ditto.</T>

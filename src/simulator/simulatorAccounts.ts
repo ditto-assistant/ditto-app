@@ -81,7 +81,7 @@ export const SIM_PRIMARY_ACCOUNT: SimulatorAccount = {
 export const SIM_GMAIL_ACCOUNT: SimulatorAccount = {
   id: "sim-gmail",
   uid: "sim-user-002",
-  email: "maya.rivera@gmail.com",
+  email: "maya.rivera@example.com",
   displayName: "Maya Rivera",
 }
 
@@ -89,7 +89,7 @@ export const SIM_GMAIL_ACCOUNT: SimulatorAccount = {
 export const SIM_STUDIO_ACCOUNT: SimulatorAccount = {
   id: "sim-studio",
   uid: "sim-user-003",
-  email: "maya@riveradesign.studio",
+  email: "maya@riveradesign.example",
   displayName: "Rivera Design",
 }
 
@@ -97,7 +97,7 @@ export const SIM_STUDIO_ACCOUNT: SimulatorAccount = {
 export const SIM_REMOTE_ACCOUNT: SimulatorAccount = {
   id: "",
   uid: "sim-user-009",
-  email: "maya@oldagency.co",
+  email: "maya@oldagency.example",
   displayName: "Maya at Old Agency",
 }
 

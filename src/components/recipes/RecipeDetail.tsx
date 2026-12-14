@@ -22,6 +22,7 @@ import {
   sortRuns,
 } from "./runPresentation"
 import {
+  decisionOutcome,
   foundNothing,
   type InputParam,
   type Recipe,
@@ -34,6 +35,7 @@ import {
   useRecipe,
   useRecipeRuns,
   useRunRecipeNow,
+  useSetRecipeArchived,
 } from "@/hooks/useRecipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
@@ -54,6 +56,7 @@ import {
   fieldLabel,
   fieldStack,
   helperText,
+  insetBox,
   itemTitle,
   PrimaryAction,
   SecondaryAction,
@@ -81,6 +84,7 @@ import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
+import { RecipeWarnings } from "./RecipeWarnings"
 import {
   RecipeCanvas,
   recipeToCanvasEdges,
@@ -133,6 +137,8 @@ export const RecipeDetail: Component<{
   onBack: () => void
   onSelectRun: (runId: string) => void
   onDeleted: () => void
+  onArchived?: () => void
+  writable?: boolean
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -171,7 +177,10 @@ export const RecipeDetail: Component<{
   const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
+  const setArchived = useSetRecipeArchived()
   const preauthorize = usePreauthorizeRecipeStep()
+  const isWritable = () => props.writable ?? true
+  const isArchived = () => Boolean(recipe().archivedAt)
 
   // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
   // the whole surface while the first fetch is pending.
@@ -301,9 +310,19 @@ export const RecipeDetail: Component<{
           (up to two lines) instead of being cut off beside Run now. */}
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <h3 class={cn(viewTitle, "line-clamp-2 break-words")}>
-              {props.recipe.name}
-            </h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class={cn(viewTitle, "line-clamp-2 break-words")}>
+                {props.recipe.name}
+              </h3>
+              <Show when={isArchived()}>
+                <span
+                  class="shrink-0 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                  data-testid="recipe-archived-badge"
+                >
+                  <T>Archived</T>
+                </span>
+              </Show>
+            </div>
             <Show when={props.recipe.description}>
               <p class="mt-1 text-sm text-muted-foreground">
                 {props.recipe.description}
@@ -318,88 +337,110 @@ export const RecipeDetail: Component<{
             </p>
           </div>
           {/* Run now is the page's one filled button. While its inputs
-              are being asked for, the form's Run is, so this one goes quiet. */}
+              are being asked for, the form's Run is, so this one goes quiet.
+              When archived, Restore replaces Run now. */}
           <ActionRow class="shrink-0">
             <Show
-              when={showInputs()}
+              when={!isArchived()}
               fallback={
-                <Show
-                  when={recipe()?.runsInChat}
-                  fallback={
-                    <PrimaryAction
-                      onClick={() =>
-                        inputParams().length > 0
-                          ? setShowInputs(true)
-                          : startRun()
-                      }
-                      disabled={runNow.isPending}
-                    >
-                      <T>Run now</T>
-                    </PrimaryAction>
-                  }
-                >
-                  {/* A guide runs as a conversation: there is no run to
-                      start here, so the button opens the chat on it. */}
+                <Show when={isWritable()}>
                   <PrimaryAction
-                    onClick={() => startGuide(recipe()?.name ?? "")}
+                    disabled={setArchived.isPending}
+                    onClick={() => {
+                      const id = props.recipe.id
+                      void setArchived
+                        .mutate({ id, archived: false })
+                        .catch(() => undefined)
+                    }}
                   >
-                    <T>Start in a chat</T>
+                    <T>Restore</T>
                   </PrimaryAction>
                 </Show>
               }
             >
-              <SecondaryAction
-                aria-expanded="true"
-                onClick={() => setShowInputs(false)}
-                disabled={runNow.isPending}
-              >
-                <T>Run now</T>
-              </SecondaryAction>
-            </Show>
-            <SecondaryAction
-              // Disabled until the full recipe has loaded — editing a partial
-              // list row (no steps/edges) and saving would wipe the graph.
-              disabled={
-                !detail.isSuccess ||
-                !props.schedules ||
-                // A cached count above one may be stale. With a fresh read
-                // available, Edit tries it and the fresh count decides.
-                (props.schedules.length > 1 && !props.onRefreshSchedules)
-              }
-              onClick={() => void startEdit()}
-            >
-              <T>Edit</T>
-            </SecondaryAction>
-            <Show
-              when={
-                props.schedules &&
-                (props.onRefreshSchedules
-                  ? ambiguousFor() === props.recipe.id
-                  : props.schedules.length > 1)
-              }
-            >
-              <p class={helperText}>
-                <T>
-                  This workflow has multiple schedules. Edit it from the
-                  schedule you want to change.
-                </T>
-              </p>
-            </Show>
-            <Show when={!props.schedules}>
               <Show
-                when={props.schedulesError}
+                when={showInputs()}
                 fallback={
-                  <p class={helperText} role="status">
-                    <T>Loading schedules…</T>
-                  </p>
+                  <Show
+                    when={recipe()?.runsInChat}
+                    fallback={
+                      <PrimaryAction
+                        onClick={() =>
+                          inputParams().length > 0
+                            ? setShowInputs(true)
+                            : startRun()
+                        }
+                        disabled={runNow.isPending}
+                      >
+                        <T>Run now</T>
+                      </PrimaryAction>
+                    }
+                  >
+                    {/* A guide runs as a conversation: there is no run to
+                        start here, so the button opens the chat on it. */}
+                    <PrimaryAction
+                      onClick={() => startGuide(recipe()?.name ?? "")}
+                    >
+                      <T>Start in a chat</T>
+                    </PrimaryAction>
+                  </Show>
                 }
               >
-                <p class={helperText} role="alert">
-                  <T>Couldn't load schedules. Try again.</T>
-                </p>
-                <SecondaryAction onClick={() => props.onRetrySchedules?.()}>
-                  <T>Try again</T>
+                <SecondaryAction
+                  aria-expanded="true"
+                  onClick={() => setShowInputs(false)}
+                  disabled={runNow.isPending}
+                >
+                  <T>Run now</T>
                 </SecondaryAction>
+              </Show>
+              <Show when={isWritable()}>
+                <SecondaryAction
+                  // Disabled until the full recipe has loaded — editing a partial
+                  // list row (no steps/edges) and saving would wipe the graph.
+                  disabled={
+                    !detail.isSuccess ||
+                    !props.schedules ||
+                    // A cached count above one may be stale. With a fresh read
+                    // available, Edit tries it and the fresh count decides.
+                    (props.schedules.length > 1 && !props.onRefreshSchedules)
+                  }
+                  onClick={() => void startEdit()}
+                >
+                  <T>Edit</T>
+                </SecondaryAction>
+                <Show
+                  when={
+                    props.schedules &&
+                    (props.onRefreshSchedules
+                      ? ambiguousFor() === props.recipe.id
+                      : props.schedules.length > 1)
+                  }
+                >
+                  <p class={helperText}>
+                    <T>
+                      This workflow has multiple schedules. Edit it from the
+                      schedule you want to change.
+                    </T>
+                  </p>
+                </Show>
+                <Show when={!props.schedules}>
+                  <Show
+                    when={props.schedulesError}
+                    fallback={
+                      <p class={helperText} role="status">
+                        <T>Loading schedules…</T>
+                      </p>
+                    }
+                  >
+                    <p class={helperText} role="alert">
+                      <T>Couldn't load schedules. Try again.</T>
+                    </p>
+                    <SecondaryAction onClick={() => props.onRetrySchedules?.()}>
+                      <T>Try again</T>
+                    </SecondaryAction>
+                  </Show>
+                </Show>
               </Show>
             </Show>
             <Show when={isGuide()}>
@@ -423,27 +464,70 @@ export const RecipeDetail: Component<{
                 <T>Download SKILL.md</T>
               </SecondaryAction>
             </Show>
-            <DeleteAction
-              title={t(msg("Delete"))}
-              aria-label={t(msg("Delete workflow"))}
-              onClick={() => {
-                const id = props.recipe.id
-                showConfirmationDialog({
-                  title: t(msg("Delete workflow")),
-                  content: t(msg('Delete workflow "{{name}}"?'), {
-                    name: props.recipe.name,
-                  }),
-                  confirmLabel: t(msg("Delete")),
-                  variant: "destructive",
-                  onConfirm: async () => {
-                    await del.mutate(id)
-                    props.onDeleted()
-                  },
-                })
-              }}
-            />
+            <Show when={isWritable() && !isArchived()}>
+              <SecondaryAction
+                disabled={setArchived.isPending}
+                onClick={() => {
+                  const id = props.recipe.id
+                  setShowInputs(false)
+                  void setArchived
+                    .mutate({ id, archived: true })
+                    .then(() => {
+                      props.onArchived?.()
+                    })
+                    .catch(() => undefined)
+                }}
+              >
+                <T>Archive</T>
+              </SecondaryAction>
+            </Show>
+            <Show when={isWritable()}>
+              <DeleteAction
+                title={t(msg("Delete"))}
+                aria-label={t(msg("Delete workflow"))}
+                onClick={() => {
+                  const id = props.recipe.id
+                  showConfirmationDialog({
+                    title: t(msg("Delete workflow")),
+                    content: t(msg('Delete workflow "{{name}}"?'), {
+                      name: props.recipe.name,
+                    }),
+                    confirmLabel: t(msg("Delete")),
+                    variant: "destructive",
+                    onConfirm: async () => {
+                      await del.mutate(id)
+                      props.onDeleted()
+                    },
+                  })
+                }}
+              />
+            </Show>
           </ActionRow>
         </div>
+
+        <Show when={isArchived()}>
+          <div
+            role="status"
+            data-testid="recipe-archived-notice"
+            class={cn(insetBox, "text-sm text-muted-foreground")}
+          >
+            <Show
+              when={isWritable()}
+              fallback={
+                <T>
+                  This workflow is archived. Ditto keeps its run history, and it
+                  cannot run while archived.
+                </T>
+              }
+            >
+              <T>
+                This workflow is archived. Restore it to run it again. Ditto
+                keeps its run history, and linked schedules stay paused until
+                you turn them back on.
+              </T>
+            </Show>
+          </div>
+        </Show>
 
         {/* What is certain to fail, and the one click that fixes it. */}
         <RecipeIssues
@@ -457,6 +541,8 @@ export const RecipeDetail: Component<{
             })
           }
         />
+        {/* What could be steered into acting without asking. */}
+        <RecipeWarnings warnings={recipe().warnings ?? []} />
 
         {/* Single aggregated status view: owner, delivery/wake, schedule, last run & waiting approvals */}
         <Show when={!isGuide()}>
@@ -467,7 +553,7 @@ export const RecipeDetail: Component<{
         </Show>
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
-        <Show when={showInputs()}>
+        <Show when={showInputs() && !isArchived()}>
           <RunInputsForm
             params={inputParams()}
             pending={runNow.isPending}
@@ -582,7 +668,7 @@ export const RecipeDetail: Component<{
                     </Show>
                     <p class={cn("mt-1 line-clamp-2", helperText)}>
                       <Show
-                        when={s.kind === "agentic"}
+                        when={s.kind === "agentic" || s.kind === "decision"}
                         fallback={stepDescription(s, t)}
                       >
                         <GoalText
@@ -630,10 +716,15 @@ export const RecipeDetail: Component<{
                     when={runs.isPending}
                     fallback={
                       <p class={helperText}>
-                        <T>
-                          No runs yet. Click “Run now”, or ask Ditto in chat to
-                          run this workflow.
-                        </T>
+                        <Show
+                          when={!isArchived()}
+                          fallback={<T>No runs yet.</T>}
+                        >
+                          <T>
+                            No runs yet. Click “Run now”, or ask Ditto in chat
+                            to run this workflow.
+                          </T>
+                        </Show>
                       </p>
                     }
                   >
@@ -667,9 +758,36 @@ export const RecipeDetail: Component<{
                     >
                       <div class="min-w-0">
                         <div class="flex items-center gap-2">
+                          {/* A run whose decision step had no usable answer,
+                              or decided nothing needed doing, says which:
+                              neither is "found nothing". */}
+                          <Show when={decisionOutcome(r())}>
+                            {(outcome) => (
+                              <span
+                                class={cn(
+                                  "shrink-0 rounded px-1.5 py-0.5 text-xs",
+                                  outcome() === "unusable"
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-muted text-muted-foreground"
+                                )}
+                                data-run-decision={outcome()}
+                              >
+                                <Show
+                                  when={outcome() === "unusable"}
+                                  fallback={<T>Nothing needed doing</T>}
+                                >
+                                  <T>No usable decision</T>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
                           <Show
-                            when={foundNothing(r())}
-                            fallback={<StatusBadge status={r().status} />}
+                            when={foundNothing(r()) && !decisionOutcome(r())}
+                            fallback={
+                              <Show when={!decisionOutcome(r())}>
+                                <StatusBadge status={r().status} />
+                              </Show>
+                            }
                           >
                             <span
                               class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"

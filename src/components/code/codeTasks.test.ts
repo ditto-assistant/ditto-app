@@ -277,6 +277,20 @@ describe("manual order + pins", () => {
     expect(moveRepoInOrder(visible, "a", -1)).toEqual(["a", "b", "c"])
   })
 
+  it("moves past hidden projects without disturbing their positions", () => {
+    const all = ["a", "empty", "b", NO_REPO_KEY]
+    expect(moveRepoInOrder(all, "b", -1, ["a", "b"])).toEqual([
+      "b",
+      "empty",
+      "a",
+    ])
+    expect(moveRepoInOrder(all, "b", 1, ["a", "b"])).toEqual([
+      "a",
+      "empty",
+      "b",
+    ])
+  })
+
   it("toggles pins but never pins the no-repo bucket", () => {
     expect(togglePinnedRepo([], "a")).toEqual(["a"])
     expect(togglePinnedRepo(["a", "b"], "a")).toEqual(["b"])

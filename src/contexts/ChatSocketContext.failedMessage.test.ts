@@ -105,11 +105,13 @@ describe("surfaceFailedMessageEvent", () => {
       string,
       {
         description?: string
+        retention?: string
         action?: { label: string; onClick: () => void }
         cancel?: { label: string; onClick: () => void }
       },
     ]
     expect(title).toBe("Message not sent")
+    expect(options.retention).toBe("transient")
     expect(options.action?.label).toBe("Add credits")
     expect(options.cancel?.label).toBe("Connect API key")
 

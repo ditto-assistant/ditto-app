@@ -65,9 +65,11 @@ import {
   markAgentDirectoryChatRead,
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
+import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -632,6 +634,7 @@ export function ThreadProvider(props: {
       enabled:
         !!principal?.uid &&
         activeKgID() !== undefined &&
+        !isOptimisticAgentId(selectedSessionId()) &&
         (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
@@ -700,11 +703,15 @@ export function ThreadProvider(props: {
       // here. Only the resolver knows where an id came from, so a selection
       // without an origin (a link, a row, a deep link to another space's
       // chat) and one resolved in this space still say why.
+      // Either way the chat was handled here, so the socket's refusal of its
+      // topic must not add a generic notice of its own.
+      noteUnreadableThreadReported(unreadable.id)
       if (origin?.id === unreadable.id && origin.kgID !== activeKgID()) return
       notifyError(unreadable.error, t, {
         operation: t(msg("Couldn't open that chat")),
         where: "Chat",
         id: `chat-unreadable-${unreadable.id}`,
+        transient: true,
       })
     }
   )
@@ -752,7 +759,19 @@ export function ThreadProvider(props: {
     })
     if (!res.ok) throw new Error("Failed to create thread")
     const data: unknown = await res.json()
-    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    // A brand-new agent is unpinned and has no unread counts yet, so only the
+    // recent lane, authoritative counts, and page 1 of the agent directory need
+    // refreshing (avoiding redundant pinned/unread refetches and multi-page
+    // directory churn).
+    queryClient.invalidateQueries({
+      queryKey: recentSessionsKey(kgID, uid),
+      exact: true,
+    })
+    queryClient.invalidateQueries({
+      queryKey: countsKey(kgID, uid),
+      exact: true,
+    })
+    void refreshAgentDirectoryHeads(queryClient)
     const session = SessionSchema.parse(data)
     if (user()?.uid === uid && activeKgID() === kgID)
       registerThreadMetadata(session)

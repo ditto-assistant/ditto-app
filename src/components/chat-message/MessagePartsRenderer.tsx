@@ -1,15 +1,19 @@
+import { parsePRCard } from "@/api/prPanel"
+import { PRConversationCard } from "@/components/code/PRPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
 import {
   FLAG_CHAT_CARD_OPEN_IN_APP,
-  FLAG_CHAT_LINK_PREVIEWS,
   FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_NATIVE_SCHEDULE,
   FLAG_INSTAGRAM_WRITE_TOOLS,
   FLAG_X_LOCAL_AUTH,
   FLAG_X_WRITE_TOOLS,
 } from "@/api/features"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
@@ -161,6 +165,7 @@ import {
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
+import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { TweetDraftCard } from "./TweetCard"
 import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
@@ -368,6 +373,11 @@ const TOOL_META: Record<
     activeLabel: msg("Preparing a secure API key card..."),
     doneLabel: msg("Showed a secure API key card"),
   },
+  present_login_card: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing a secure login card..."),
+    doneLabel: msg("Showed a secure login card"),
+  },
   discord_list_connections: {
     icon: Hash,
     activeLabel: msg("Checking Discord connection..."),
@@ -554,6 +564,11 @@ const TOOL_META: Record<
     icon: SlidersHorizontal,
     activeLabel: "Preparing the next screen...",
     doneLabel: "Prepared the next screen",
+  },
+  import_skill: {
+    icon: BookOpen,
+    activeLabel: msg("Importing a skill…"),
+    doneLabel: msg("Checked the skill"),
   },
   // Workflow tools. Without these the generic renderer treats a built-in as an
   // MCP tool and shows formatToolName() with a plug icon — which surfaced the
@@ -1094,10 +1109,13 @@ const hasPromotedBrowserSession = (output: unknown) => {
 
 const isNonBrowserGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return (
-    isGenerativeCardOutput(part.toolCallResponse?.output) ||
-    isAskUserQuestionResult(part.toolCallResponse?.output)
-  )
+  const result = part.toolCallResponse
+  const match = matchGenerativeCard(result?.output)
+  // Keep generated lookalikes inside Details even when raw tool output is
+  // visible. Only the backend can identify a saved import.
+  if (match?.kind === "skill_imported")
+    return result?.originToolName === "import_skill"
+  return !!match || isAskUserQuestionResult(result?.output)
 }
 
 export const isGenUIPart = (part: ContentV2): boolean => {
@@ -1153,7 +1171,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   })
 
   const chatCardOpenInAppEnabled = useCachedFeature(FLAG_CHAT_CARD_OPEN_IN_APP)
-  const chatLinkPreviewsEnabled = useFeature(FLAG_CHAT_LINK_PREVIEWS)
   const connectionResults = createMemo<{
     first: number
     parts: Set<string>
@@ -1240,6 +1257,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
   const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
   const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramNativeScheduleEnabled = useFeature(
+    FLAG_INSTAGRAM_NATIVE_SCHEDULE
+  )
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
@@ -1269,12 +1289,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       isBrowserLoginOutput(part.toolCallResponse.output)
     )
   }
+  const prCardOf = (part: ContentV2) =>
+    part.type === "tool_result"
+      ? parsePRCard(part.toolCallResponse?.output)
+      : undefined
   const isGenerativeToolResult = (part: ContentV2, partIndex: number) => {
     const browserPromoted =
       part.type === "tool_result" &&
       !suppressedBlankBrowserIndices().has(partIndex) &&
       hasPromotedBrowserSession(part.toolCallResponse?.output)
     return (
+      !!prCardOf(part) ||
       isNonBrowserGenerativeToolResult(part) ||
       browserPromoted ||
       isBrowserLoginToolResult(part) ||
@@ -1327,10 +1352,49 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
     return null
   })
+  const { user } = useAuth()
+  // The import dispatcher sends a single text part right after its receipt.
+  // Keep the original parts for search and copy, and keep the text whenever
+  // the card isn't the active user's complete result for this space.
+  const isImportFallback = (part: ContentV2, index: number) => {
+    if (!props.compactAssistant || part.type !== "text") return false
+    const previous = props.parts[index - 1]
+    const result = previous?.toolCallResponse
+    if (
+      previous?.type !== "tool_result" ||
+      result?.originToolName !== "import_skill" ||
+      !result.output ||
+      previous.deferred ||
+      previous.truncated ||
+      part.deferred ||
+      part.truncated ||
+      isOversizedToolResult(result.output)
+    )
+      return false
+    const record = parseStructuredRecord(result.output)
+    if (!record || getToolResultError(record, t, result.originToolName))
+      return false
+    const saved = SkillImportSchema.safeParse(record)
+    const uid = user()?.uid
+    return (
+      !!uid &&
+      saved.success &&
+      (saved.data.type === "skill" && saved.data.folderId
+        ? saved.data.owner === uid &&
+          saved.data.kgId ===
+            (props.kgID || props.feed?.address.graph || `user_memories_${uid}`)
+        : !props.kgID &&
+          !props.feed?.address.graph &&
+          activeGraphAlias() === "main" &&
+          saved.data.kgId === `user_memories_${uid}`) &&
+      part.content === skillImportFallback(saved.data)
+    )
+  }
   const nonImageParts = createMemo(() =>
     props.parts.filter(
-      (p) =>
+      (p, index) =>
         p.type !== "image" &&
+        !isImportFallback(p, index) &&
         !(
           p.type === "text" &&
           homeAnswer() !== null &&
@@ -1745,7 +1809,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const cardIndices = primary.flatMap((item) =>
       item.type === "part" &&
       item.part.type === "tool_result" &&
-      !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output)
+      (item.part.toolCallResponse?.originToolName === "import_skill" ||
+        !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output))
         ? [item.index]
         : []
     )
@@ -1849,14 +1914,89 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
     return answer.key
   })
-  const answerItems = createMemo(() => {
+  const answerItems = createMemo<DisplayItem[]>((previous) => {
     if (!props.compactAssistant) return displayItems()
     const items = displayItems().filter(
       (item) =>
         item.type !== "activity" &&
         !(item.type === "part" && item.part.type === "token_usage")
     )
-    // Cards always sit above the bubbled answer.
+    // Keep the verdict ahead of tall PR viewers. Preserve the order of
+    // the remaining parts, particularly real approval controls.
+    const panels = items.filter(
+      (item) => item.type === "part" && prCardOf(item.part)
+    )
+    if (panels.length) {
+      const seen = new Set<string>()
+      // A background status read must never displace an explicitly
+      // requested file, hunk or discussion. Keep error/recovery controls.
+      const cards = panels.map((item) =>
+        item.type === "part" ? prCardOf(item.part) : undefined
+      )
+      const explicit = cards.some(
+        (card) => card?.kind === "personal_pr_panel" && !card.automatic
+      )
+      const fallback =
+        cards.find(
+          (card) =>
+            card?.kind === "personal_pr_panel" &&
+            card.focus.view === "diff" &&
+            card.focus.path
+        ) ??
+        cards.find(
+          (card) =>
+            card?.kind === "personal_pr_panel" && card.focus.view === "diff"
+        ) ??
+        cards.find((card) => card?.kind === "personal_pr_panel")
+      const unique: DisplayItem[] = []
+      panels.forEach((item, index) => {
+        const card = cards[index]
+        if (!card || card.kind !== "personal_pr_panel") {
+          unique.push(item)
+          return
+        }
+        if (card.automatic && (explicit || card !== fallback)) return
+        if (card.automatic && card.defer && props.isMessageStreaming) return
+        // Explicit checks and the matching checks read differ in optional
+        // metadata. Deduplicate by the actual revision and navigation target.
+        const f = card.focus
+        const key = JSON.stringify([
+          card.threadId,
+          card.repository,
+          card.number,
+          card.baseSha,
+          f.headSha,
+          f.view,
+          f.path ?? "",
+          f.line ?? 0,
+          f.side ?? "head",
+          f.offset ?? 0,
+        ])
+        if (seen.has(key)) return
+        seen.add(key)
+        // Streaming and persisted results have different tool ordinals
+        // and payloads. Preserve only the verified navigation instruction
+        // under a semantic key so the mounted read and user focus survive.
+        const panelKey = "pr-panel:" + key
+        const existing = previous?.find((part) => part.key === panelKey)
+        if (existing) unique.push(existing)
+        else if (item.type === "part")
+          unique.push({
+            ...item,
+            key: panelKey,
+            part: {
+              ...item.part,
+              toolCallResponse: {
+                ...item.part.toolCallResponse!,
+                output: JSON.stringify(card),
+              },
+            },
+          })
+      })
+      const moved = new Set(panels)
+      return [...items.filter((item) => !moved.has(item)), ...unique]
+    }
+    // Other cards sit above the bubbled answer.
     const key = answerBubbleKey()
     const at = key ? items.findIndex((item) => item.key === key) : -1
     if (at < 0 || at === items.length - 1) return items
@@ -2055,6 +2195,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const getToolCallLabel = (part: ContentV2) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
+    if (name === "personal_github_submit_review")
+      return t(msg("Prepare GitHub review"))
+    if (name === "show_personal_pr") return t(msg("Show PR evidence"))
     const meta = getToolMeta(name)
     if (
       isViewToolName(name) &&
@@ -2268,7 +2411,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           <MarkdownRenderer
             math
             streaming={props.isMessageStreaming}
-            linkPreviews={chatLinkPreviewsEnabled()}
+            linkPreviews
           >
             {textPartSource(part)}
           </MarkdownRenderer>
@@ -2422,6 +2565,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const statusSubtitle = () => {
           const error = resultError()
           if (error) return summarizeToolError(error)
+          if (status() === "done" && name === "personal_github_submit_review")
+            return t(msg("Draft prepared"))
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
         }
@@ -2478,7 +2623,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   label={t(msg("Running"))}
                 />
               </Show>
-              <Show when={status() === "done"}>
+              <Show
+                when={
+                  status() === "done" &&
+                  name !== "personal_github_submit_review"
+                }
+              >
                 <Check
                   size={14}
                   class="shrink-0 text-green-600 dark:text-green-400"
@@ -2833,6 +2983,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!part.toolCallResponse) return null
         // Generic and error results render inside their tool call row (status
         // + disclosure); a second standalone card would just duplicate it.
+        const prCard = prCardOf(part)
+        if (prCard) return <PRConversationCard card={prCard} />
         if (isAbsorbedToolResult(part, index, inAnswer)) return null
         // In the answer, a result promoted because it carries a live browser
         // is that browser and nothing else. Its envelope (session id, view
@@ -3214,6 +3366,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <InstagramWriteApprovalCard
                   proposal={proposal}
                   toolCallId={part.toolCallResponse?.id}
+                  nativeScheduleEnabled={instagramNativeScheduleEnabled()}
                 />
               </CardOutcomeProvider>
             )
@@ -5011,7 +5164,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
-                        linkPreviews={chatLinkPreviewsEnabled()}
+                        linkPreviews
                         class={
                           item().key === answerBubbleKey()
                             ? "chat-answer-bubble"

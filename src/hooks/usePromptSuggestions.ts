@@ -57,6 +57,7 @@ interface PromptSuggestionOptions {
   accountVersion: Accessor<number>
   agentId: Accessor<string>
   kgId: Accessor<string | undefined>
+  inlineEnabled: Accessor<boolean>
   enabled: Accessor<boolean>
   blocked: Accessor<boolean>
   busy: Accessor<boolean>
@@ -148,6 +149,7 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     () => {
       if (!options.enabled()) return null
       const text = options.text()
+      if (text !== "" && !options.inlineEnabled()) return null
       const mode = text === "" ? "followup" : "autocomplete"
       return {
         user: options.user(),
@@ -243,7 +245,8 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
             (delta) => {
               if (controller?.signal.aborted) return
               state.text += delta
-              setSuggestion({ ...state })
+              // A rejected prediction must never flash in the empty composer.
+              if (mode === "autocomplete") setSuggestion({ ...state })
             }
           )
             .then((complete) => {

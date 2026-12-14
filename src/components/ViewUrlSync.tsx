@@ -19,12 +19,15 @@ import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
   buildViewUrl,
   isAppOrMessagingUrl,
   isDefaultHomeLaunch,
+  isKnownViewPath,
+  type ParsedView,
   parsePathToView,
 } from "@/lib/viewRoutes"
 import {
@@ -50,8 +53,8 @@ import {
 import {
   channels,
   clearLocalSelection,
-  discordAccountFilter,
   DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   initializeLocalChannels,
   localSelection,
   openLocalConversation,
@@ -94,6 +97,34 @@ const simulatorUrlRouting =
   new URLSearchParams(window.location.search).get("simRouting") === "url"
 const simulatorDrivesSurfaces = () =>
   !!import.meta.env.VITE_SIMULATOR && !simulatorUrlRouting
+
+/**
+ * Pages that can be shown before sign-in has been restored: they need nothing
+ * but the path to pick the surface, and their own content waits for the
+ * account. Chats are left out (the default surface already is the chat, and
+ * a thread or messaging link needs the account), as are app-detail and
+ * messaging URLs, whose meaning depends on feature flags.
+ */
+const PRE_AUTH_PAGE_SURFACES: ReadonlySet<ParsedView["surface"]> = new Set([
+  "files",
+  "memories",
+  "settings",
+  "friends",
+  "archived",
+  "temporary",
+  "agent-tasks",
+])
+
+export function preAuthPageView(
+  pathname: string,
+  search: string
+): ParsedView | null {
+  if (!isKnownViewPath(pathname)) return null
+  if (isAppOrMessagingUrl(pathname, search)) return null
+  if (new URLSearchParams(search).has("snapshot")) return null
+  const view = parsePathToView(pathname, search, { appPageUrls: false })
+  return PRE_AUTH_PAGE_SURFACES.has(view.surface) ? view : null
+}
 
 /**
  * Keeps the browser path and the in-app view state in sync so a refresh
@@ -177,6 +208,29 @@ export default function ViewUrlSync() {
   // the path has been hydrated into signals (guards against effect-order races
   // and a deep link being clobbered by the default surface on first paint).
   const [hydrated, setHydrated] = createSignal(false)
+
+  // The shell paints while the saved sign-in is still being restored, and the
+  // surface signals start on chat. Hydration has to wait for that sign-in, so
+  // a cold load of a page link drew Main Ditto for most of a second before
+  // the page arrived (DITTO-3825). Show the linked page from the first frame
+  // instead; hydration still applies the full route once sign-in settles.
+  // Decided once, at mount: a later sign-in restore (account switch, token
+  // refresh) must not replay the link over where the person has gone since.
+  const preAuthView =
+    untrack(auth.isLoading) &&
+    !simulatorDrivesSurfaces() &&
+    !window.__dittoInitialViewHydrated
+      ? preAuthPageView(window.location.pathname, window.location.search)
+      : null
+  if (preAuthView) {
+    createEffect(
+      () => untrack(hydrated),
+      (alreadyHydrated) => {
+        if (!alreadyHydrated) surfaces.applyView(preAuthView)
+      }
+    )
+  }
+
   // Every path this component wrote that the router has not landed yet, oldest
   // first. The router commits a navigation after navigate() returns, so a
   // second chat opened before the first lands has TWO writes in flight. Only
@@ -796,6 +850,10 @@ export default function ViewUrlSync() {
           normalize: replaceNormalization,
           entryState: window.history.state,
           mobileViewport: !mobileNavDisabledForDesktop(),
+          personalPR: isKnownPersonalPRThread(
+            auth.user()?.uid,
+            surfaces.activeThreadId()
+          ),
         })
         reflectionsInFlight.push(desired)
         reflecting = true

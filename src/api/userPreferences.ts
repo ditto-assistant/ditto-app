@@ -80,6 +80,9 @@ export const UserPreferencesUpdateSchema = z
         sort: z.enum(["priority", "updated", "manual"]).optional(),
       })
       .optional(),
+    telegramAgentLabel: z
+      .object({ key: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() })
+      .optional(),
     chatApps: z
       .object({
         order: z.array(z.string()),
@@ -114,6 +117,7 @@ export type UserPreferencesUpdate = {
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   sidebar?: SidebarPreferences
+  telegramAgentLabel?: { key: string; enabled: boolean }
   chatApps?: Required<ChatAppsPreferences>
   reasoningEffort?: ReasoningEffort
   /** IANA timezone name. Omit to leave the stored zone unchanged. */

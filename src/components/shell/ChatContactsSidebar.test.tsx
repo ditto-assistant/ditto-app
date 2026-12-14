@@ -1,3 +1,5 @@
+import { telegramContact } from "@/lib/telegramContact"
+import { ConnectionSchema } from "@/api/connectors"
 import {
   fireEvent,
   screen,
@@ -176,7 +178,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "new-thread" },
   useModal: () => ({
-    createOpenHandler: (id: string) => () => mocks.openModal(id),
+    createOpenHandler:
+      (id: string, tabId?: string, openingContext?: "agent") => () =>
+        openingContext === undefined
+          ? mocks.openModal(id)
+          : mocks.openModal(id, openingContext),
   }),
 }))
 
@@ -287,6 +293,8 @@ vi.mock("@/lib/useDittoQuery", () => ({
       connections: [
         {
           id: "telegram-connection",
+          accountBinding: "binding",
+          capabilities: { canSend: true, sendMode: "user" },
           provider: "telegram",
           displayName: "Telegram",
           status: "active",
@@ -545,6 +553,12 @@ describe("ChatContactsSidebar", () => {
     )
     expect(mocks.scopedAgentId).toBe("research")
     expect(mocks.openThread).not.toHaveBeenCalled()
+    // The agent's own avatar, not the Ditto app mark Main Ditto uses.
+    const mark = screen
+      .getByRole("region", { name: "Research details" })
+      .querySelector(".chat-contact-mark")
+    expect(mark?.querySelector(".agent-avatar")).not.toBeNull()
+    expect(mark?.querySelector("[data-v2-app-mark]")).toBeNull()
   })
 
   it.each([
@@ -2042,7 +2056,7 @@ describe("ChatContactsSidebar", () => {
         title: "Research agent",
       })
       expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(main)
-      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
       expect(mocks.openSettings).not.toHaveBeenCalled()
       expect(mocks.openThread).not.toHaveBeenCalled()
       expect(mocks.onNavigate).toHaveBeenCalledOnce()
@@ -2075,7 +2089,7 @@ describe("ChatContactsSidebar", () => {
     expect(mocks.fetchSession.mock.calls[0][0]).toContain(
       `/sessions/main?kg=${kgID}`
     )
-    expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+    expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
   })
 
   it.each([
@@ -2948,7 +2962,7 @@ describe("ChatContactsSidebar", () => {
       expect(mocks.fetchSession.mock.calls[0]?.[0]).toBe(
         "/api/v3/users/user/sessions/external%3Ainference-work"
       )
-      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread", "agent")
       expect(mocks.openSettings).not.toHaveBeenCalled()
     } finally {
       sessions.splice(sessions.length - added.length, added.length)
@@ -3128,6 +3142,53 @@ describe("ChatContactsSidebar", () => {
     })
     expect(mocks.onNavigate).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["account", "browser"])(
+    "opens the %s-labelled Telegram DM when two contacts share a title",
+    async (source) => {
+      const dm = (peer: string): Session => ({
+        ...sessions[1],
+        id: "dm-" + peer,
+        title: "Helper",
+        metadata: {
+          provider: "telegram",
+          threadId: "user:" + peer,
+          threadKind: "dm",
+        },
+      })
+      mocks.scopedSessions = [dm("456"), dm("123")]
+      const contact = telegramContact("user", dm("123"), [
+        ConnectionSchema.parse({
+          id: "telegram-connection",
+          accountBinding: "binding",
+          provider: "telegram",
+          status: "active",
+          capabilities: { canSend: true, sendMode: "user" },
+        }),
+      ])!
+      const client = new QueryClient()
+      if (source === "account") {
+        client.setQueryData(["user", "user"], {
+          preferences: { telegramAgentLabels: [contact.digest] },
+        })
+      } else {
+        localStorage.setItem(contact.legacyKey, "1")
+      }
+      render(() => <ChatContactsSidebar />, { client })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Telegram details" })
+      )
+      flush()
+      const target = await screen.findByRole("button", {
+        name: /Helper.*AI agent.*123/,
+      })
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      fireEvent.click(target)
+      flush()
+      expect(mocks.openThread).toHaveBeenCalledWith("dm-123")
+      contact.forgetLocal()
+    }
+  )
 
   it("does not show Workflows disclosure on non-agent contacts even when agent_panel_workflows is enabled", async () => {
     render(

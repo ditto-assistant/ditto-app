@@ -167,6 +167,8 @@ export function PromptSuggestionGhost(props: {
 }) {
   const t = useT()
   const current = () => props.suggestion
+  const wholePrompt = () => current()?.mode === "followup"
+  const acceptKey = () => (wholePrompt() ? t(msg("Space")) : "Tab")
   const complete = () => !!props.suggestion?.complete
   let mirror: HTMLDivElement | undefined
   let mirrorContent: HTMLDivElement | undefined
@@ -442,7 +444,7 @@ export function PromptSuggestionGhost(props: {
               wraps exactly where the painted ghost does. */}
           <span class="prompt-suggestion-keys">
             <kbd class="prompt-suggestion-key prompt-suggestion-key--accept">
-              <span class="prompt-suggestion-key-cap">Tab</span>
+              <span class="prompt-suggestion-key-cap">{acceptKey()}</span>
               <span class="prompt-suggestion-key-label">
                 {t(msg("Accept"))}
               </span>
@@ -521,14 +523,16 @@ export function PromptSuggestionGhost(props: {
               data-ready={complete() ? "true" : "false"}
               data-testid="prompt-suggestion-key"
               title={
-                complete() ? `${t(msg("Accept"))} (Tab)` : t(msg("Suggesting…"))
+                complete()
+                  ? `${t(msg("Accept"))} (${acceptKey()})`
+                  : t(msg("Suggesting…"))
               }
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
                 if (complete()) props.onAccept()
               }}
             >
-              <span class="prompt-suggestion-key-cap">Tab</span>
+              <span class="prompt-suggestion-key-cap">{acceptKey()}</span>
               <span class="prompt-suggestion-key-label">
                 {t(msg("Accept"))}
               </span>
@@ -558,6 +562,8 @@ export function PromptSuggestionGhost(props: {
         data-prompt-suggestion-actions=""
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
+        aria-hidden={current() ? undefined : "true"}
+        inert={current() ? undefined : true}
         // Escape is shown as the dismiss shortcut; honour it here too, where
         // the textarea's own key handler does not see it.
         onKeyDown={(event) => {
@@ -601,7 +607,11 @@ export function PromptSuggestionGhost(props: {
           <span class="prompt-suggestion-accept-face">
             <CornerDownLeft aria-hidden="true" class="prompt-suggestion-icon" />
             <span>
-              {complete() ? t(msg("Insert suggestion")) : t(msg("Suggesting…"))}
+              {!complete()
+                ? t(msg("Suggesting…"))
+                : wholePrompt()
+                  ? t(msg("Press space to accept"))
+                  : t(msg("Insert suggestion"))}
             </span>
           </span>
         </button>

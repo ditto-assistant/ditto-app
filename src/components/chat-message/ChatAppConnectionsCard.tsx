@@ -214,7 +214,7 @@ function CardBody(props: {
       case "setup_required":
         return t(msg("Setup required"))
       case "paid_plan":
-        return t(msg("On paid plans"))
+        return t(msg("Unavailable for this account"))
       case "coming_soon":
         return t(msg("Coming soon"))
       case "unknown":
@@ -234,11 +234,10 @@ function CardBody(props: {
       if (connectAttempt?.notFinished) return "not_finished"
     }
     const attempt = uid ? pendingComposioAppReconnect(uid, app.slug) : undefined
-    return current === "connected" && attempt
-      ? attempt.verifying
-        ? "connecting"
-        : "needs_attention"
-      : current
+    if (attempt && (current === "connected" || current === "connecting")) {
+      return attempt.verifying ? "connecting" : "needs_attention"
+    }
+    return current
   }
   const connected = createMemo(() =>
     props.apps.filter((app) => effectiveStatus(app) === "connected")

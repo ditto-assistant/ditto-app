@@ -225,6 +225,8 @@ export interface DittoDesktopUpdateSnapshot {
   failed: "check" | "download" | null
   checkedAt: number | null
   seq: number
+  autoUpdateWhenIdle?: boolean
+  idleRestartBlockedReasons?: string[]
 }
 
 /**
@@ -239,6 +241,8 @@ export interface DittoDesktopUpdatesAPI {
   download(): Promise<unknown>
   /** Quit, install the staged release and reopen. */
   install(): Promise<unknown>
+  /** Opt in or out of idle-only automatic downloads and restarts. */
+  setAutoUpdateWhenIdle?(enabled: boolean): Promise<unknown>
   onState(callback: (state: unknown) => void): () => void
 }
 
@@ -310,6 +314,7 @@ export interface DittoDesktopAPI {
   capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI
+  sessionStart?: DittoDesktopSessionStartAPI
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
@@ -322,6 +327,7 @@ export interface DittoDesktopAPI {
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   plaidLocal?: DittoDesktopPlaidLocalAPI
+  agentTraceBackup?: DittoDesktopAgentTraceBackupAPI
   xLocalAuth?: DittoDesktopXLocalAuthAPI
   xWrite?: DittoDesktopXWriteAPI
   instagramLocalAuth?: DittoDesktopInstagramLocalAuthAPI
@@ -406,6 +412,121 @@ export type DesktopLegacyImportStatus =
       setAside: string[]
       lastFailure?: DesktopLegacyImportFailure
     }
+
+/** Inference routes heyditto can launch a harness on (host protocol v1.2). */
+export type DesktopSessionStartRoute = "router" | "cliproxy" | "native"
+
+/**
+ * How much a started session may do without asking: prompts surface to
+ * Ditto, edits are accepted, or every check is bypassed.
+ */
+export type DesktopSessionStartPermissionMode =
+  | "default"
+  | "acceptEdits"
+  | "bypass"
+
+/** One harness in `heyditto harnesses --json`. */
+export interface DesktopSessionStartHarness {
+  id: string
+  name: string
+  installed: boolean
+  version?: string
+  /** null: heyditto cannot tell. */
+  signedIn: boolean | null
+  /** heyditto can start it headless when Ditto asks. */
+  startable: boolean
+  inference: DesktopSessionStartRoute[]
+  models?: Partial<Record<DesktopSessionStartRoute, string[]>>
+}
+
+/** The machine inventory the bundled heyditto reports (HostInventory v1). */
+export interface DesktopFleetGrant {
+  orgId: string
+  workflowId: string
+  projectPath: string
+}
+
+export interface DesktopSessionStartInventory {
+  fleet?: {
+    orgId: string
+    workflowId: string
+    project: string
+    quotaRemainingPercent: number
+  }
+  version: 1
+  collectedAt: string
+  heyditto: { version: string; source: "cli" | "desktop" }
+  profile: string | null
+  defaultInference: DesktopSessionStartRoute | null
+  router: { available: boolean; endpoint?: string }
+  cliproxy: { state: string; available: boolean; models?: string[] }
+  projects: { name: string; path: string; git: boolean }[]
+  harnesses: DesktopSessionStartHarness[]
+}
+
+/** A session Ditto started on this computer. */
+export interface DesktopSessionStartSession {
+  requestId: string
+  sessionId: string | null
+  harness: string
+  harnessName: string | null
+  project: string
+  model: string | null
+  inference: DesktopSessionStartRoute | null
+  permissionMode: string
+  title: string | null
+  /** started: heyditto launched it, but Desktop can't watch or stop it. */
+  status: "running" | "stopping" | "ended" | "started"
+  startedAt: string
+  endedAt: string | null
+  stoppable: boolean
+}
+
+export interface DesktopSessionStartStatus {
+  fleetGrant?: DesktopFleetGrant | null
+  /** This account turned it on for this computer. */
+  enabled: boolean
+  /** The most permissive mode Ditto may start sessions with here. */
+  permissionMode: DesktopSessionStartPermissionMode
+  machineName: string
+  /** The host connection is online and advertising for this computer. */
+  connected: boolean
+  cliAvailable: boolean
+  cliVersion: string | null
+  inventoryState: "off" | "loading" | "ready" | "outdated" | "unavailable"
+  inventory: DesktopSessionStartInventory | null
+  sessions: DesktopSessionStartSession[]
+}
+
+export type DesktopSessionStartReply<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DittoDesktopSessionStartAPI {
+  setFleetGrant?(
+    uid: string,
+    grant: DesktopFleetGrant | null
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  status(
+    uid: string
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  setEnabled(
+    uid: string,
+    enabled: boolean
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  refresh(
+    uid: string
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  setPermissionMode(
+    uid: string,
+    mode: DesktopSessionStartPermissionMode
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  stop(
+    uid: string,
+    requestId: string
+  ): Promise<DesktopSessionStartReply<{ stopped: boolean }>>
+  onEvent(callback: (event: { type: "changed" }) => void): () => void
+}
 
 export interface DittoDesktopLegacyImportAPI {
   inspect(uid: string): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
@@ -1236,6 +1357,55 @@ export interface DesktopLocalBrowserLauncherStatus {
   targetDir: string | null
 }
 
+export type DesktopBrowserPermissionMode = "allow" | "ask" | "deny"
+
+export interface DesktopBrowserPermissionSet {
+  browsing: DesktopBrowserPermissionMode
+  downloads: DesktopBrowserPermissionMode
+  uploads: DesktopBrowserPermissionMode
+  posting: DesktopBrowserPermissionMode
+}
+
+export interface DesktopBrowserSitePermissionRule extends DesktopBrowserPermissionSet {
+  pattern: string
+}
+
+export interface DesktopBrowserDownloadItem {
+  id: string
+  filename: string
+  path: string
+  url: string
+  origin: string
+  bytes: number
+  createdAt: string
+}
+
+export interface DesktopBrowserHistoryItem {
+  id: string
+  url: string
+  origin: string
+  title: string
+  visitedAt: string
+}
+
+export interface DesktopLocalBrowserSettings {
+  version: number
+  engine: "system-chrome" | "ditto-electron"
+  webLinkOpenDestination: "ditto" | "system"
+  localUrlOpenDestination: "ditto" | "system"
+  showFullUrl: boolean
+  annotationScreenshots: "always" | "on_demand" | "never"
+  downloadLocation: string
+  askWhereToSaveDownloads: boolean
+  historyAccess: "always_ask" | "allow" | "deny"
+  useSiteToolsByDefault: boolean
+  developerFullCdp: boolean
+  defaultPermissions: DesktopBrowserPermissionSet
+  sitePermissions: DesktopBrowserSitePermissionRule[]
+  downloadHistory: DesktopBrowserDownloadItem[]
+  browsingHistory: DesktopBrowserHistoryItem[]
+}
+
 export interface DittoDesktopLocalBrowserAPI {
   setAvailable?(available: boolean): Promise<DesktopLocalBrowserResult<boolean>>
   status(): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserStatus>>
@@ -1291,6 +1461,7 @@ export interface DittoDesktopLocalBrowserAPI {
   dockClose?(): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>
   >
+  dockChatSize?(mini: boolean): Promise<{ ok: boolean }>
   dockSetRect?(
     rect: DesktopLocalBrowserDockRect
   ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserDockStatus>>
@@ -1370,6 +1541,73 @@ export interface DittoDesktopLocalBrowserAPI {
   ): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserCompanionControlResult>
   >
+  getSettings?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  updateSettings?(
+    patch: Partial<DesktopLocalBrowserSettings>
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserSettings>>
+  upsertSitePermission?(
+    rule: DesktopBrowserSitePermissionRule
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserSettings>>
+  removeSitePermission?(
+    pattern: string
+  ): Promise<DesktopLocalBrowserResult<DesktopLocalBrowserSettings>>
+  clearBrowsingHistory?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  clearDownloadHistory?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  clearBrowsingData?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  pickDownloadDirectory?(): Promise<
+    DesktopLocalBrowserResult<DesktopLocalBrowserSettings>
+  >
+  listExtensions?(): Promise<
+    DesktopLocalBrowserResult<
+      Array<{
+        id: string
+        name: string
+        version: string
+        manifestVersion?: number
+        path?: string
+      }>
+    >
+  >
+  loadUnpackedExtension?(): Promise<
+    DesktopLocalBrowserResult<{
+      id: string
+      name: string
+      version: string
+      manifestVersion?: number
+      path?: string
+      permissions?: string[]
+    }>
+  >
+  removeExtension?(
+    extensionId: string
+  ): Promise<DesktopLocalBrowserResult<{ removed: boolean; id: string }>>
+  listStagedDownloads?(): Promise<
+    DesktopLocalBrowserResult<
+      Array<{
+        id: string
+        filename: string
+        filePath: string
+        sizeBytes: number
+        sha256: string
+        contentType: string
+        sourceUrl: string
+        createdAt: string
+      }>
+    >
+  >
+  removeStagedDownload?(
+    stagedId: string
+  ): Promise<DesktopLocalBrowserResult<{ removed: boolean }>>
+  listSiteSkills?(): Promise<DesktopLocalBrowserResult<unknown[]>>
+  listBrowsingIssues?(): Promise<DesktopLocalBrowserResult<unknown[]>>
   onStatus(callback: (status: DesktopLocalBrowserStatus) => void): () => void
   onImportProgress?(
     callback: (progress: DesktopBrowserImportProgress) => void
@@ -1379,6 +1617,9 @@ export interface DittoDesktopLocalBrowserAPI {
   ): () => void
   onDockStatus?(
     callback: (status: DesktopLocalBrowserDockStatus) => void
+  ): () => void
+  onSettings?(
+    callback: (settings: DesktopLocalBrowserSettings) => void
   ): () => void
 }
 
@@ -1519,6 +1760,7 @@ export type DesktopXReplySettings =
 
 export interface DesktopXWriteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: DesktopXWriteAction
   readonly text?: string
   readonly targetPostId?: string
@@ -1657,6 +1899,7 @@ export interface DesktopInstagramMediaFileInput {
 
 export interface DesktopInstagramWriteRequest {
   readonly proposalId?: string
+  readonly idempotencyKey?: string
   readonly action: DesktopInstagramWriteAction
   readonly caption?: string
   readonly location?: string
@@ -1676,6 +1919,10 @@ export interface DesktopInstagramWriteReceipt {
   readonly scheduledPostId?: string
   readonly scheduledFor?: string
   readonly cancelled?: boolean
+  /** Who publishes a scheduled post: Instagram itself, or this computer. */
+  readonly heldBy?: "instagram" | "this_computer"
+  /** Instagram ignored the schedule and published immediately. */
+  readonly publishedNow?: boolean
 }
 
 export type DesktopInstagramProposalOutcome =
@@ -1700,6 +1947,7 @@ export type DesktopInstagramScheduledPostStatus =
   | "uncertain"
   | "cancelled"
   | "missed"
+  | "scheduled_on_instagram"
 
 export interface DesktopInstagramScheduledPost {
   readonly id: string
@@ -1726,6 +1974,22 @@ export interface DesktopInstagramPickedMediaFile {
   readonly fileName: string
   readonly mimeType: "image/jpeg" | "image/png" | "image/webp"
   readonly sizeBytes: number
+  readonly altText?: string
+  readonly artifactId?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaItem {
+  readonly agentId: string
+  readonly artifactId: string
+  readonly kg?: string
+  readonly name?: string
+  readonly altText?: string
+}
+
+export interface DesktopInstagramStageArtifactMediaRequest {
+  readonly apiBaseUrl: string
+  readonly bearerToken: string
+  readonly items: readonly DesktopInstagramStageArtifactMediaItem[]
 }
 
 export interface DittoDesktopInstagramWriteAPI {
@@ -1761,6 +2025,12 @@ export interface DittoDesktopInstagramWriteAPI {
     | { ok: true; files: DesktopInstagramPickedMediaFile[] }
     | { ok: false; code: string; message?: string }
   >
+  stageArtifactMedia?(
+    request: DesktopInstagramStageArtifactMediaRequest
+  ): Promise<
+    | { ok: true; files: DesktopInstagramPickedMediaFile[] }
+    | { ok: false; code: string; message?: string }
+  >
   setFeatureEnabled?(
     input:
       | boolean
@@ -1776,6 +2046,98 @@ export interface DittoDesktopInstagramWriteAPI {
   onScheduleChange?(
     callback: (posts: DesktopInstagramScheduledPost[]) => void
   ): () => void
+}
+
+export interface DittoDesktopAgentTraceBackupResult<T> {
+  readonly ok: boolean
+  readonly value?: T
+  readonly code?:
+    | "flag_disabled"
+    | "unavailable"
+    | "invalid_input"
+    | "untrusted_sender"
+    | "shutting_down"
+    | "failed"
+}
+
+export interface DittoDesktopAgentTraceBackupAPI {
+  status(options: { flagEnabled: boolean }): Promise<
+    DittoDesktopAgentTraceBackupResult<{
+      readonly keychainAvailable: boolean
+      readonly hasVault: boolean
+      readonly adapters: ReadonlyArray<{
+        readonly id: string
+        readonly displayName: string
+      }>
+      readonly indexStats: {
+        readonly totalRecords: number
+        readonly quarantinedRecords: number
+        readonly totalRedactedSecrets: number
+        readonly byAdapter: Readonly<Record<string, number>>
+      } | null
+    }>
+  >
+  discoverAndIndex(options: {
+    flagEnabled: boolean
+    enabledAdapters?: readonly string[]
+  }): Promise<
+    DittoDesktopAgentTraceBackupResult<{
+      readonly discoveredArtifacts: number
+      readonly indexedCount: number
+      readonly quarantinedCount: number
+      readonly totalRedactedSecrets: number
+      readonly countsByCategory: Readonly<Record<string, number>>
+      readonly errors?: ReadonlyArray<{
+        readonly adapterId: string
+        readonly relativeKey: string
+        readonly message: string
+      }>
+    }>
+  >
+  search(options: {
+    flagEnabled: boolean
+    query?: string
+    adapterId?: string
+    limit?: number
+  }): Promise<
+    DittoDesktopAgentTraceBackupResult<
+      ReadonlyArray<{
+        readonly recordId: string
+        readonly adapterId: string
+        readonly sourceRelativeKey: string
+        readonly sessionId: string
+        readonly role: string
+        readonly timestampMs: number
+        readonly projectHint?: string
+        readonly redactedText: string
+        readonly toolNames?: readonly string[]
+        readonly secretFindingCount: number
+        readonly donationQuarantined: boolean
+      }>
+    >
+  >
+  backupNow(options: {
+    flagEnabled: boolean
+    userId: string
+    apiBase: string
+    authToken: string
+    enabledAdapters?: readonly string[]
+    scrubSecretsBeforeBackup?: boolean
+  }): Promise<
+    DittoDesktopAgentTraceBackupResult<{
+      readonly snapshotId: string
+      readonly deviceId: string
+      readonly artifactCount: number
+      readonly totalChunks: number
+      readonly uploadedChunks: number
+      readonly dedupedChunks: number
+      readonly uploadedCiphertextBytes: number
+      readonly logicalBytes: number
+      readonly scrubbedSecrets: boolean
+      readonly secretFindingsCount: number
+    }>
+  >
+  wipeLocal(): Promise<DittoDesktopAgentTraceBackupResult<{ wiped: true }>>
 }
 
 declare global {

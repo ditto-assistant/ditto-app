@@ -364,12 +364,14 @@ describe("Discord bot credentials", () => {
 })
 
 describe("Discord bot type behind the discord flag", () => {
-  it("offers no type picker when the discord flag is off", () => {
+  it("keeps Telegram independent of the Discord flag", () => {
     flags.discord = false
     render(() => <SecretFormDialog open onClose={vi.fn()} />)
     flush()
     expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
-    expect(screen.queryByText("Type")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Telegram bot/ })
+    ).toBeInTheDocument()
     expect(screen.getByLabelText("Name")).toBeInTheDocument()
   })
 })
@@ -831,5 +833,50 @@ describe("trusted secret form entry", () => {
       })
     )
     expect(mutations.patch).not.toHaveBeenCalled()
+  })
+})
+
+describe("Telegram bot credentials", () => {
+  it("masks the token, pins provider policy and clears it on a type change", () => {
+    render(() => <SecretFormDialog open onClose={vi.fn()} />)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Telegram bot/ }))
+    flush()
+    const token = "12345:" + "x".repeat(35)
+    expect(screen.getByLabelText("Bot token")).toHaveAttribute(
+      "type",
+      "password"
+    )
+    expect(screen.queryByLabelText("Allowed destinations")).toBeNull()
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: token },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /API key or token/ }))
+    flush()
+    expect(screen.getByLabelText("Value")).toHaveValue("")
+    fireEvent.click(screen.getByRole("button", { name: /Telegram bot/ }))
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "BOT_ONE" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: token },
+    })
+    flush()
+    const form = screen.getByLabelText("Bot token").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    expect(mutations.put).toHaveBeenCalledExactlyOnceWith({
+      name: "BOT_ONE",
+      scope: "",
+      value: token,
+      description: "",
+      provider: "telegram_bot",
+      passphrase: "synthetic-test-passphrase",
+    })
   })
 })

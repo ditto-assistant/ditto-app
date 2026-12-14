@@ -18,18 +18,25 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { startMCPServerOAuthWithRelay } from "@/lib/mcpOAuthLoopback"
 import { msg, useT } from "@/i18n"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
+const EMPTY_MCP_SERVERS = { servers: [] as MCPServer[] }
+
 export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
     // Keep lazy mention discovery from suspending the app-wide boundary while
     // the query transitions from disabled to fetching.
-    placeholderData: { servers: [] as MCPServer[] },
+    placeholderData: EMPTY_MCP_SERVERS,
     staleTime: 60 * 1000,
     enabled,
+  })
+  return withCachedQueryData(query, () => ["mcpServers", user()?.uid], {
+    placeholderData: () => EMPTY_MCP_SERVERS,
   })
 }
 

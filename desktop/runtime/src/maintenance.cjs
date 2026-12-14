@@ -184,6 +184,7 @@ function runCommand(executable, args, { timeoutMs = 300000 } = {}) {
     let output = "";
     let expired = false;
     const append = (chunk) => {
+      // oxlint-disable-next-line no-control-regex -- strip ANSI escape sequences from command output
       output = (output + chunk.toString().replace(/\x1b\[[0-9;]*m/g, "")).slice(-10000);
     };
     child.stdout.setEncoding("utf8");

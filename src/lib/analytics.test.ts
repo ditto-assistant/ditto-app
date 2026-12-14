@@ -1,27 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-// ============================================================================
-// Tests for analytics.ts
-//
-// analytics.ts resolves its domain and starts the tracker at module load, so
-// each test resets modules and imports it again under the MODE it needs. The
-// npm tracker is mocked: these tests assert what the app HANDS it (URL and
-// props) and the transformRequest it installs, which is what reaches
-// plausible.io.
-// ============================================================================
-
-const tracker = vi.hoisted(() => ({
-  init: vi.fn(),
-  track: vi.fn(),
-  /** When set, the tracker module does not finish loading until it resolves. */
-  gate: null as Promise<void> | null,
-}))
-
-vi.mock("@plausible-analytics/tracker", async () => {
-  if (tracker.gate) await tracker.gate
-  return { init: tracker.init, track: tracker.track }
-})
-
 const ORIGINAL_PUSH_STATE = window.history.pushState
 const ORIGINAL_REPLACE_STATE = window.history.replaceState
 
@@ -33,17 +11,8 @@ async function loadAnalytics(mode: string, path = "/") {
   return analytics
 }
 
-function sent(eventName: string) {
-  return tracker.track.mock.calls
-    .filter(([name]) => name === eventName)
-    .map(([, options]) => options)
-}
-
 beforeEach(() => {
   vi.resetModules()
-  tracker.init.mockReset()
-  tracker.track.mockReset()
-  tracker.gate = null
   window.history.pushState = ORIGINAL_PUSH_STATE
   window.history.replaceState = ORIGINAL_REPLACE_STATE
 })
@@ -53,207 +22,6 @@ afterEach(() => {
   window.history.pushState = ORIGINAL_PUSH_STATE
   window.history.replaceState = ORIGINAL_REPLACE_STATE
   window.history.replaceState(null, "", "/")
-})
-
-describe("tracker setup", () => {
-  it("initializes the production domain in production", async () => {
-    await loadAnalytics("production")
-    expect(tracker.init).toHaveBeenCalledTimes(1)
-    expect(tracker.init.mock.calls[0]![0].domain).toBe("assistant.heyditto.ai")
-  })
-
-  it("initializes the staging domain in staging", async () => {
-    await loadAnalytics("staging")
-    expect(tracker.init.mock.calls[0]![0].domain).toBe(
-      "staging-assistant.heyditto.ai"
-    )
-  })
-
-  // Native apps build with `vite build --mode capacitor` (cap:build*), so
-  // they never load the tracker or send an event.
-  it.each(["development", "test", "simulator", "capacitor"])(
-    "does not load the tracker in %s",
-    async (mode) => {
-      const { track } = await loadAnalytics(mode)
-      track("should_not_fire", { action: "x" })
-      expect(tracker.init).not.toHaveBeenCalled()
-      expect(tracker.track).not.toHaveBeenCalled()
-    }
-  )
-
-  it("uses manual pageviews and sanitizes every request", async () => {
-    const { transformAnalyticsRequest } = await loadAnalytics("production")
-    const config = tracker.init.mock.calls[0]![0]
-    expect(config.autoCapturePageviews).toBe(false)
-    expect(config.bindToWindow).toBe(false)
-    expect(config.transformRequest).toBe(transformAnalyticsRequest)
-    expect(
-      config.transformRequest({
-        n: "engagement",
-        u: "https://assistant.heyditto.ai/kg/claim/tok?code=x",
-        d: "assistant.heyditto.ai",
-      })
-    ).toEqual({
-      n: "engagement",
-      u: "https://assistant.heyditto.ai/kg/claim/:token",
-      d: "assistant.heyditto.ai",
-      r: null,
-    })
-  })
-
-  it("injects no third-party script", async () => {
-    const appendChild = vi.spyOn(document.head, "appendChild")
-    await loadAnalytics("production")
-    const scripts = appendChild.mock.calls.filter(
-      ([node]) => node instanceof HTMLScriptElement
-    )
-    expect(scripts).toEqual([])
-    appendChild.mockRestore()
-  })
-})
-
-describe("pageviews", () => {
-  it("sends the first pageview with the token redacted", async () => {
-    await loadAnalytics(
-      "production",
-      "/companies/join/Zx81kQ0pTokenValue?graph=app_12_uid&utm_source=mail#x"
-    )
-    expect(sent("pageview")).toEqual([
-      {
-        url: `${window.location.origin}/companies/join/:token?utm_source=mail`,
-      },
-    ])
-  })
-
-  it("sends one redacted pageview per path change", async () => {
-    await loadAnalytics("production", "/")
-    window.history.pushState(
-      null,
-      "",
-      "/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60"
-    )
-    window.history.pushState(
-      null,
-      "",
-      "/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60?q=1"
-    )
-    window.history.pushState(null, "", "/settings/apps")
-    expect(sent("pageview").map((o) => o.url)).toEqual([
-      `${window.location.origin}/`,
-      `${window.location.origin}/chat/:id`,
-      `${window.location.origin}/settings/apps`,
-    ])
-  })
-
-  it("counts a redirect that replaces the path, not a query-only replace", async () => {
-    await loadAnalytics("production", "/settings")
-    window.history.replaceState(null, "", "/settings/apps")
-    window.history.replaceState(null, "", "/settings/apps?tab=1")
-    expect(sent("pageview").map((o) => o.url)).toEqual([
-      `${window.location.origin}/settings`,
-      `${window.location.origin}/settings/apps`,
-    ])
-  })
-
-  it("counts back/forward navigation", async () => {
-    await loadAnalytics("production", "/r/peyton-friend")
-    window.history.replaceState(null, "", "/apps/invite/abc")
-    window.dispatchEvent(new PopStateEvent("popstate"))
-    expect(sent("pageview").map((o) => o.url)).toEqual([
-      `${window.location.origin}/r/:code`,
-      `${window.location.origin}/apps/invite/:token`,
-    ])
-  })
-})
-
-describe("track", () => {
-  it("sends allowlisted props with the redacted page URL", async () => {
-    const { track } = await loadAnalytics(
-      "production",
-      "/kg/claim/secretclaimtoken?code=oauthcode"
-    )
-    track("apps", { action: "connect_google", count: 2, enabled: true })
-    expect(sent("apps")).toEqual([
-      {
-        url: `${window.location.origin}/kg/claim/:token`,
-        props: { action: "connect_google", count: "2", enabled: "true" },
-      },
-    ])
-  })
-
-  it("drops keys outside the allowlist and unsafe values", async () => {
-    const { track } = await loadAnalytics("production")
-    track("apps", {
-      action: "disconnect",
-      // Deliberately outside the typed allowlist: what an old call sent.
-      ...({
-        email: "person@example.com",
-        teamId: "T01ABCDEF",
-        topic: "health",
-        stack: "Error: x\n at y",
-      } as object),
-      context: "someone@example.com",
-      provider: "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60",
-    })
-    expect(sent("apps")).toEqual([
-      { url: `${window.location.origin}/`, props: { action: "disconnect" } },
-    ])
-  })
-
-  it("omits props when none survive", async () => {
-    const { track } = await loadAnalytics("production")
-    track("error", { context: "a@b.co" })
-    expect(sent("error")).toEqual([{ url: `${window.location.origin}/` }])
-  })
-
-  it("refuses an event name that is not a label", async () => {
-    const { track } = await loadAnalytics("production")
-    track("3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60")
-    expect(tracker.track).not.toHaveBeenCalledWith(
-      "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60",
-      expect.anything()
-    )
-    track("person@example.com")
-    expect(tracker.track).not.toHaveBeenCalledWith(
-      "person@example.com",
-      expect.anything()
-    )
-  })
-
-  it("queues events fired before the tracker loads", async () => {
-    let release!: () => void
-    tracker.gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    vi.stubEnv("MODE", "production")
-    const { track } = await import("./analytics")
-    track("compose", { action: "attach" })
-    expect(tracker.init).not.toHaveBeenCalled()
-    expect(tracker.track).not.toHaveBeenCalled()
-    release()
-    await vi.dynamicImportSettled()
-    expect(tracker.track.mock.calls.map(([name]) => name)).toEqual([
-      "pageview",
-      "compose",
-    ])
-    expect(sent("compose")).toEqual([
-      { url: `${window.location.origin}/`, props: { action: "attach" } },
-    ])
-  })
-
-  /**
-   * track() is called from inside error-boundary fallbacks, including the
-   * app-root one. A throw from the third-party tracker there would escape the
-   * outermost boundary: a white screen caused by the very telemetry meant to
-   * make white screens visible. A dropped event is always the better trade.
-   */
-  it("never throws when the tracker does", async () => {
-    const { track } = await loadAnalytics("production")
-    tracker.track.mockImplementation(() => {
-      throw new Error("plausible blew up")
-    })
-    expect(() => track("error", { component: "AppRoot" })).not.toThrow()
-  })
 })
 
 describe("sanitizeAnalyticsProps", () => {
@@ -297,8 +65,7 @@ describe("sanitizeAnalyticsProps", () => {
   })
 
   it("keeps small, negative and fractional numbers, drops id-sized ones", async () => {
-    const { sanitizeAnalyticsProps, sanitizeAnalyticsPayload } =
-      await import("./analytics")
+    const { sanitizeAnalyticsProps } = await import("./analytics")
     const first = sanitizeAnalyticsProps({
       count: -1,
       duration: 1 / 3,
@@ -310,15 +77,6 @@ describe("sanitizeAnalyticsProps", () => {
       duration: "0.3333",
       attempt: "99999999",
     })
-    // The transformRequest pass sees those values as strings and keeps them.
-    expect(
-      sanitizeAnalyticsPayload({
-        n: "x",
-        u: "https://assistant.heyditto.ai/",
-        d: "assistant.heyditto.ai",
-        p: first,
-      })?.p
-    ).toEqual(first)
   })
 
   it("keeps campaign tags up to 120 characters, only for utm_ keys", async () => {
@@ -405,40 +163,6 @@ describe("redactAnalyticsUrl", () => {
   })
 })
 
-describe("sanitizeAnalyticsPayload", () => {
-  it("redacts the URL, cuts the referrer to its origin and filters props", async () => {
-    const { sanitizeAnalyticsPayload } = await import("./analytics")
-    expect(
-      sanitizeAnalyticsPayload({
-        n: "engagement",
-        u: "https://assistant.heyditto.ai/companies/join/tok123?x=1",
-        d: "assistant.heyditto.ai",
-        r: "https://mail.example.com/inbox/thread/123?q=me@example.com",
-        p: { action: "view", email: "me@example.com" },
-        v: 36,
-      })
-    ).toEqual({
-      n: "engagement",
-      u: "https://assistant.heyditto.ai/companies/join/:token",
-      d: "assistant.heyditto.ai",
-      r: "https://mail.example.com",
-      p: { action: "view" },
-      v: 36,
-    })
-  })
-
-  it("drops an event whose URL cannot be made safe", async () => {
-    const { sanitizeAnalyticsPayload } = await import("./analytics")
-    expect(
-      sanitizeAnalyticsPayload({
-        n: "pageview",
-        u: "capacitor://localhost/",
-        d: "assistant.heyditto.ai",
-      })
-    ).toBeNull()
-  })
-})
-
 describe("analyticsErrorType", () => {
   it("keeps the class, never the message", async () => {
     const { analyticsErrorType } = await import("./analyticsLabels")
@@ -475,7 +199,7 @@ describe("analyticsSizeBucket", () => {
 // First-party dual-send (DITTO-3472)
 // ============================================================================
 
-describe("first-party dual-send", () => {
+describe("first-party delivery", () => {
   // The first-party sink sends with fetch; a beacon would carry cookies.
   const post = vi.fn((_url: string, _init?: RequestInit) =>
     Promise.resolve(new Response(null, { status: 202 }))
@@ -536,7 +260,140 @@ describe("first-party dual-send", () => {
     setPageUrl("http://localhost:3000/")
   })
 
-  it("sends the same sanitized events to the API endpoint after 5 s", async () => {
+  function sent(name: string) {
+    window.dispatchEvent(new Event("pagehide"))
+    return post.mock.calls.flatMap(([url, init]) => {
+      expect(url).toMatch(
+        /^https:\/\/api\.heyditto\.ai\/api\/v5\/analytics\/events$/
+      )
+      const body = JSON.parse(init!.body as string) as {
+        events: import("./analytics").FirstPartyAnalyticsEvent[]
+      }
+      return body.events
+        .filter((e) => e.name === name)
+        .map(({ url, props }) => ({ url, props }))
+    })
+  }
+  it("uses the appropriate analytics domain", async () => {
+    expect((await loadAnalytics("staging")).ANALYTICS_DOMAIN).toBe(
+      "staging-assistant.heyditto.ai"
+    )
+  })
+  it("injects no third-party script", async () => {
+    const appendChild = vi.spyOn(document.head, "appendChild")
+    await loadAnalytics("production")
+    const scripts = appendChild.mock.calls.filter(
+      ([node]) => node instanceof HTMLScriptElement
+    )
+    expect(scripts).toEqual([])
+    appendChild.mockRestore()
+  })
+  describe("pageviews", () => {
+    it("sends the first pageview with the token redacted", async () => {
+      await loadAnalytics(
+        "production",
+        "/companies/join/Zx81kQ0pTokenValue?graph=app_12_uid&utm_source=mail#x"
+      )
+      expect(sent("pageview")).toEqual([
+        {
+          url: `${window.location.origin}/companies/join/:token?utm_source=mail`,
+        },
+      ])
+    })
+
+    it("sends one redacted pageview per path change", async () => {
+      await loadAnalytics("production", "/")
+      window.history.pushState(
+        null,
+        "",
+        "/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60"
+      )
+      window.history.pushState(
+        null,
+        "",
+        "/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60?q=1"
+      )
+      window.history.pushState(null, "", "/settings/apps")
+      expect(sent("pageview").map((o) => o.url)).toEqual([
+        `${window.location.origin}/`,
+        `${window.location.origin}/chat/:id`,
+        `${window.location.origin}/settings/apps`,
+      ])
+    })
+
+    it("counts a redirect that replaces the path, not a query-only replace", async () => {
+      await loadAnalytics("production", "/settings")
+      window.history.replaceState(null, "", "/settings/apps")
+      window.history.replaceState(null, "", "/settings/apps?tab=1")
+      expect(sent("pageview").map((o) => o.url)).toEqual([
+        `${window.location.origin}/settings`,
+        `${window.location.origin}/settings/apps`,
+      ])
+    })
+
+    it("counts back/forward navigation", async () => {
+      await loadAnalytics("production", "/r/peyton-friend")
+      window.history.replaceState(null, "", "/apps/invite/abc")
+      window.dispatchEvent(new PopStateEvent("popstate"))
+      expect(sent("pageview").map((o) => o.url)).toEqual([
+        `${window.location.origin}/r/:code`,
+        `${window.location.origin}/apps/invite/:token`,
+      ])
+    })
+  })
+
+  describe("track", () => {
+    it("sends allowlisted props with the redacted page URL", async () => {
+      const { track } = await loadAnalytics(
+        "production",
+        "/kg/claim/secretclaimtoken?code=oauthcode"
+      )
+      track("apps", { action: "connect_google", count: 2, enabled: true })
+      expect(sent("apps")).toEqual([
+        {
+          url: `${window.location.origin}/kg/claim/:token`,
+          props: { action: "connect_google", count: "2", enabled: "true" },
+        },
+      ])
+    })
+
+    it("drops keys outside the allowlist and unsafe values", async () => {
+      const { track } = await loadAnalytics("production")
+      track("apps", {
+        action: "disconnect",
+        // Deliberately outside the typed allowlist: what an old call sent.
+        ...({
+          email: "person@example.com",
+          teamId: "T01ABCDEF",
+          topic: "health",
+          stack: "Error: x\n at y",
+        } as object),
+        context: "someone@example.com",
+        provider: "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60",
+      })
+      expect(sent("apps")).toEqual([
+        { url: `${window.location.origin}/`, props: { action: "disconnect" } },
+      ])
+    })
+
+    it("omits props when none survive", async () => {
+      const { track } = await loadAnalytics("production")
+      track("error", { context: "a@b.co" })
+      expect(sent("error")).toEqual([{ url: `${window.location.origin}/` }])
+    })
+
+    it("refuses an event name that is not a label", async () => {
+      const { track } = await loadAnalytics("production")
+      track("3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60")
+      track("person@example.com")
+
+      expect(sent("pageview")).toHaveLength(1)
+      expect(
+        JSON.parse(post.mock.calls[0]![1]!.body as string).events
+      ).toHaveLength(1)
+    })
+  })
+  it("sends sanitized events to the API endpoint after 5 s", async () => {
     const { track } = await loadAnalytics(
       "production",
       "/companies/join/Zx81kQ0pTokenValue?graph=app_12_uid&utm_source=mail"
@@ -570,11 +427,7 @@ describe("first-party dual-send", () => {
         },
       ],
     })
-    // Plausible got the same events.
-    expect(tracker.track.mock.calls.map(([name]) => name)).toEqual([
-      "pageview",
-      "apps",
-    ])
+    expect(post).toHaveBeenCalledTimes(1)
   })
 
   it("sends the referrer origin with the first pageview only", async () => {
@@ -602,7 +455,7 @@ describe("first-party dual-send", () => {
     })
   })
 
-  it("skips automated browsers and plausible_ignore, like the tracker", async () => {
+  it("skips automated browsers and plausible_ignore", async () => {
     setNavigator("webdriver", true)
     const { track } = await loadAnalytics("production")
     track("compose", { action: "attach" })
@@ -628,7 +481,7 @@ describe("first-party dual-send", () => {
     "https://localhost/",
     "http://127.0.0.1:8080/",
     "http://[::1]:3000/",
-  ])("skips a page served from %s, like the tracker", async (url) => {
+  ])("skips a page served from %s", async (url) => {
     setPageUrl(url)
     const { track } = await loadAnalytics("production")
     track("compose", { action: "attach" })
@@ -730,15 +583,12 @@ describe("first-party dual-send", () => {
     vi.advanceTimersByTime(10_000)
     window.dispatchEvent(new Event("pagehide"))
     expect(post).not.toHaveBeenCalled()
-    expect(tracker.init).not.toHaveBeenCalled()
-    expect(tracker.track).not.toHaveBeenCalled()
   })
 
-  it("setAnalyticsOptOut stops both sinks and drops what is queued", async () => {
+  it("setAnalyticsOptOut stops collection and drops what is queued", async () => {
     const { track, setAnalyticsOptOut, isAnalyticsOptedOut } =
       await loadAnalytics("production")
     track("compose", { action: "attach" })
-    tracker.track.mockClear()
     setAnalyticsOptOut(true)
     expect(isAnalyticsOptedOut()).toBe(true)
     expect(window.localStorage.getItem("ditto_analytics_optout")).toBe("1")
@@ -746,65 +596,9 @@ describe("first-party dual-send", () => {
     vi.advanceTimersByTime(10_000)
     window.dispatchEvent(new Event("pagehide"))
     expect(post).not.toHaveBeenCalled()
-    // Only the pageview that silences engagement pings, which
-    // transformRequest refuses below.
-    expect(tracker.track.mock.calls.map(([name]) => name)).toEqual(["pageview"])
-    // The tracker's own pings are refused too.
-    const transform = tracker.init.mock.calls[0]![0].transformRequest
-    expect(
-      transform({ n: "pageview", u: "https://assistant.heyditto.ai/", d: "x" })
-    ).toBeNull()
-    expect(
-      transform({
-        n: "engagement",
-        u: "https://assistant.heyditto.ai/",
-        d: "x",
-      })
-    ).toBeNull()
     setAnalyticsOptOut(false)
     expect(isAnalyticsOptedOut()).toBe(false)
     expect(window.localStorage.getItem("ditto_analytics_optout")).toBeNull()
-  })
-
-  it("opting out stops the real tracker's engagement pings", async () => {
-    // Run the real tracker behind the mock so its engagement pings, which
-    // skip transformRequest, actually reach fetch.
-    const actual = await vi.importActual<
-      typeof import("@plausible-analytics/tracker")
-    >("@plausible-analytics/tracker")
-    // jsdom has no ResizeObserver; the tracker's init needs one.
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-    )
-    tracker.init.mockImplementation(actual.init)
-    tracker.track.mockImplementation(actual.track)
-    const setVisibility = (state: DocumentVisibilityState) => {
-      Object.defineProperty(document, "visibilityState", {
-        value: state,
-        configurable: true,
-      })
-      document.dispatchEvent(new Event("visibilitychange"))
-    }
-    const plausibleNames = () =>
-      post.mock.calls
-        .filter(([url]) => String(url).includes("plausible.io"))
-        .map(([, init]) => JSON.parse(init!.body as string).n as string)
-    try {
-      const { setAnalyticsOptOut } = await loadAnalytics("production")
-      expect(plausibleNames()).toEqual(["pageview"])
-      setAnalyticsOptOut(true)
-      post.mockClear()
-      setVisibility("hidden")
-      window.dispatchEvent(new Event("pagehide"))
-      expect(plausibleNames()).toEqual([])
-    } finally {
-      setVisibility("visible")
-    }
   })
 
   it("survives storage that throws", async () => {
@@ -826,11 +620,9 @@ describe("first-party dual-send", () => {
     expect(() => setAnalyticsOptOut(true)).not.toThrow()
     // Storage could not save it, but the opt-out holds for this page load.
     expect(isAnalyticsOptedOut()).toBe(true)
-    const before = tracker.track.mock.calls.length
     expect(() => track("compose", { action: "attach" })).not.toThrow()
     vi.advanceTimersByTime(5_000)
     window.dispatchEvent(new Event("pagehide"))
-    expect(tracker.track.mock.calls.length).toBe(before)
     expect(post).not.toHaveBeenCalled()
     expect(getItem).toHaveBeenCalled()
     expect(setItem).toHaveBeenCalled()

@@ -118,7 +118,7 @@ export async function navigateMobilePrimary(
   // in the launcher beside Search.
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
+  await menu.getByRole("button", { name: /^Tools/ }).click()
   await page
     .getByRole("menuitem", {
       name: destination === "Temporary" ? "Temporary chat" : destination,

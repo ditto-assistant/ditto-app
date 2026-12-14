@@ -1137,6 +1137,20 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
  * shared thread; one naming a different author is dropped here, and the chip
  * itself only renders on turns the viewer wrote.
  */
+export function queueRowsMatch(
+  a: ChatSocketEvent,
+  b: ChatSocketEvent
+): boolean {
+  const aIDs = [a.id, a.messageID, a.clientMessageID].filter(
+    (id): id is string => typeof id === "string" && id.length > 0
+  )
+  if (aIDs.length === 0) return false
+  const bIDs = [b.id, b.messageID, b.clientMessageID].filter(
+    (id): id is string => typeof id === "string" && id.length > 0
+  )
+  return aIDs.some((id) => bIDs.includes(id))
+}
+
 export function workflowSuggestionFromChatEvent(
   event: ChatSocketEvent,
   selfUid: string

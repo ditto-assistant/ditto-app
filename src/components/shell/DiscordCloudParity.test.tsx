@@ -432,10 +432,11 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     fireEvent.click(pills[0] as HTMLButtonElement)
     expect(mocks.threadReact).toHaveBeenCalledWith(
       "msg-1",
-      "discord:party:123456789012345678"
+      "discord:party:123456789012345678",
+      "toggle"
     )
     fireEvent.click(pills[1] as HTMLButtonElement)
-    expect(mocks.threadReact).toHaveBeenCalledWith("msg-1", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("msg-1", "👍", "toggle")
   })
 
   it("auto-refreshes expired Discord CDN attachment URLs via the cloud Desktop relay", async () => {

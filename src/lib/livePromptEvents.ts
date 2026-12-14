@@ -51,6 +51,8 @@ export function requestLivePrompt(
   options: {
     /** Aborts when Live Mode ends; withdraws a message not yet taken. */
     signal?: AbortSignal
+    /** A taken prompt can no longer safely be offered for automatic retry. */
+    onTaken?: () => void
     claimTimeoutMs?: number
   } = {}
 ): Promise<ComposeSubmitReceipt> {
@@ -83,7 +85,9 @@ export function requestLivePrompt(
       control: {
         signal: cancel.signal,
         accept: () => {
+          if (accepted) return
           accepted = true
+          options.onTaken?.()
         },
       },
     }

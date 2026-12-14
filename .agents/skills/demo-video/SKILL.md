@@ -5,7 +5,7 @@ description: Produce and package a narrated Ditto product demo from the simulato
 
 # Demo video
 
-One pipeline, many videos. Six worked examples under `examples/` each made one
+One pipeline, many videos. The worked examples under `examples/` each made one
 video end to end (see [Worked examples](#worked-examples)). Copy the closest one
 for each new video.
 
@@ -145,6 +145,31 @@ bunx vite preview --mode simulator --host 127.0.0.1 --port 3011 --strictPort --o
 - Capture is 1600×900 CSS px. Headless screencast ignores device scale, so
   don't raise it. Compose for that size.
 
+### Ditto Desktop instead of a browser tab
+
+When the story is the desktop app, record the real Electron shell on the
+simulator build. `launchDesktop(simURL)` in `packages/video-engine/src/desktop.ts`
+starts the built shell (`bunx electron-vite build --config electron.vite.config.ts`
+once) with smoke hooks on, which lets it load a loopback renderer URL, attaches
+Playwright over CDP and returns the app's page with the drawn cursor. `Scene`
+records it like any page, at the window's device scale (2x on a Retina Mac).
+Run such a recorder with Node through tsx (`bunx tsx record.ts <work>`);
+Playwright's CDP attach to Electron hangs under Bun. For a portrait cut, record a second pass in a narrow window with
+`Emulation.setDeviceMetricsOverride` (see `examples/oaxaca-trip/record.ts`)
+rather than over-cropping the wide one.
+
+### Voice capture
+
+The composer's dictation (mic button, waveform, live transcript, "Send
+dictated message") runs in the simulator once a script is set:
+`__dittoSimulator.setDictationScript({ text, words, audioURL })`
+(`src/simulator/simulatorDictation.ts`). `audioURL` plays into the microphone,
+so the waveform follows the real voice; `words` (ms from the mic opening)
+time the live transcript, and `dictationWordsFromAlignment` builds them from
+an ElevenLabs `*.align.json`. Voice the line with `tts`, pad it with a short
+lead-in, and pass both. A scripted speaker also appears as a microphone, so
+the button shows on machines without one.
+
 ## Worked examples
 
 Each directory has `record.ts`, `video.json` and any local `site/` renders. Its
@@ -170,6 +195,20 @@ Before re-recording one, pick its voice and score (see [Voice](#voice) and
 - `memory-graph`: browse memories as a topic graph, open a source, delete an
   outdated memory and see the answer change (`?demo` persona,
   `src/simulator/demoMemoryPersona.ts`).
+- `connect-google-workspace`: a new account that skipped setup connects
+  Google Workspace from Settings, Connectors (every service starts ticked; one
+  is unticked), consents once per service in a local Google render, then asks
+  Ditto about the week (`?scenario=empty`, production onboarding flags, the
+  `__dittoSimulator.connectComposioApps` control and the prompt-keyed reply in
+  `src/simulator/streams/googleWorkspaceDemo.ts`). It has `tts`, `music` and
+  `sfx` blocks; its score is `music/crisp-setup.strudel`.
+- `oaxaca-trip`: one spoken sentence in Ditto Desktop becomes a travel page
+  from a memory and the latest email, sent to a friend's Google Messages
+  through the page-link and send approval cards, then the friend's phone
+  (`?scenario=oaxaca-trip`, `src/simulator/scenarios/oaxacaTrip.ts`). Desktop
+  through `launchDesktop`, scripted dictation, an iOS Simulator phone take of
+  a local Google Messages render (`serve.ts`, `site/`), and a hand edit
+  (`edit.py`) for X and YouTube.
 - `workflows-as-code`: a workflow in a repo as TOML and TypeScript, checked
   with tsc and applied with the CLI, then run and updated in the app. App-window
   frames; the recorder applies it with `__dittoSimulator.applyWorkflow`

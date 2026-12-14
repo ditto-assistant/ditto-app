@@ -340,7 +340,7 @@ jobs:
 
       - name: Upload simulator scroll evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: simulator-scroll-${{ github.run_id }}
           path: artifacts/
@@ -401,7 +401,7 @@ jobs:
 
       - name: Upload simulator stability evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: simulator-stability-${{ matrix.simulator_mode }}-${{ github.run_id }}
           path: artifacts/
@@ -447,7 +447,7 @@ jobs:
 
       - name: Upload iOS keyboard evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: simulator-ios-keyboard-${{ github.run_id }}
           path: artifacts/
@@ -475,7 +475,7 @@ jobs:
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
       - run: bun scripts/tests/ui-stability-mutations.ts
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ui-stability-mutations-${{ github.run_id }}
           path: artifacts/ui-stability-mutations/

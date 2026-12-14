@@ -390,7 +390,7 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
     label: "Settings",
     description: "App settings, starting with the profile page.",
     aliases: ["preferences", "options"],
-    target: view("/settings/general"),
+    target: view("/settings/account"),
   },
   {
     // Customize was folded into Settings (DITTO-2472); the key stays for

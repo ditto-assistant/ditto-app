@@ -96,6 +96,51 @@ function sameConversation(
   return true
 }
 
+interface ConversationIndex {
+  byScopedKey: Map<string, LocalConversation>
+  byUnscopedId: Map<string, LocalConversation>
+}
+
+function indexConversations(rows: LocalConversation[]): ConversationIndex {
+  const byScopedKey = new Map<string, LocalConversation>()
+  const byUnscopedId = new Map<string, LocalConversation>()
+  for (const row of rows) {
+    if (row.accountId) {
+      const key = `${row.accountId}\0${row.id}`
+      if (!byScopedKey.has(key)) byScopedKey.set(key, row)
+    } else if (!byUnscopedId.has(row.id)) {
+      byUnscopedId.set(row.id, row)
+    }
+  }
+  return { byScopedKey, byUnscopedId }
+}
+
+function lookupIndexedConversation(
+  index: ConversationIndex,
+  conversationId: string,
+  accountId?: string
+): LocalConversation | undefined {
+  if (accountId) {
+    return (
+      index.byScopedKey.get(`${accountId}\0${conversationId}`) ??
+      index.byUnscopedId.get(conversationId)
+    )
+  }
+  return index.byUnscopedId.get(conversationId)
+}
+
+function conversationFieldsUnchanged(
+  existing: LocalConversation,
+  incoming: LocalConversation
+): boolean {
+  if (existing === incoming) return true
+  const keys = Object.keys(incoming) as (keyof LocalConversation)[]
+  for (const key of keys) {
+    if (existing[key] !== incoming[key]) return false
+  }
+  return true
+}
+
 export function resolveConversationAccountId(
   service: LocalService,
   conversation?: LocalConversation
@@ -216,13 +261,15 @@ export async function refreshChannel(
       let nextRows: LocalConversation[] = rows
       setChannels((currentChannels) => {
         const latestRows = currentChannels[service]?.rows ?? []
+        const latestIndex =
+          latestRows.length > 0 ? indexConversations(latestRows) : null
         const preserveLiveState = (
           row: LocalConversation
         ): LocalConversation => {
           let merged = row
-          const liveRow = latestRows.find((existing) =>
-            sameConversation(existing, row.id, row.accountId)
-          )
+          const liveRow = latestIndex
+            ? lookupIndexedConversation(latestIndex, row.id, row.accountId)
+            : undefined
           if (liveRow) {
             const liveHasNewerMsg = isNewerSnowflake(
               liveRow.lastMessageId,
@@ -447,6 +494,9 @@ export function upsertLocalConversation(
     const idx = rows.findIndex((r) =>
       sameConversation(r, conversation.id, conversation.accountId)
     )
+    if (idx >= 0 && conversationFieldsUnchanged(rows[idx], conversation)) {
+      return current
+    }
     const nextRows =
       idx >= 0
         ? rows.map((r, i) => (i === idx ? { ...r, ...conversation } : r))
@@ -507,32 +557,35 @@ export function openLocalConversation(
   conversation: LocalConversation
 ): void {
   setPendingAddAccountRequest(null)
-  upsertLocalConversation(service, conversation)
-  setLocalSelection({ service, conversation })
   const accountId = resolveConversationAccountId(service, conversation)
-  if (
-    (service === "discord" || service === "googlemessages") &&
-    conversation.id
-  ) {
-    touchLocalChatForSync(
-      service,
-      conversation.id,
-      accountId || conversation.accountId || undefined
-    )
-  }
-  if (
+  const shouldMarkRead = Boolean(
     service === "discord" &&
     conversation.hasUnread &&
     conversation.lastMessageId &&
-    accountId &&
-    bridge()?.channelAck
+    accountId
+  )
+  const shouldAckDiscord = shouldMarkRead && Boolean(bridge()?.channelAck)
+  const targetConversation: LocalConversation = shouldMarkRead
+    ? {
+        ...conversation,
+        hasUnread: false,
+        mentionCount: 0,
+        lastReadMessageId: conversation.lastMessageId,
+      }
+    : conversation
+  upsertLocalConversation(service, targetConversation)
+  setLocalSelection({ service, conversation: targetConversation })
+  if (
+    (service === "discord" || service === "googlemessages") &&
+    targetConversation.id
   ) {
-    markLocalConversationRead(
+    touchLocalChatForSync(
       service,
-      conversation.id,
-      conversation.lastMessageId,
-      conversation.accountId
+      targetConversation.id,
+      accountId || targetConversation.accountId || undefined
     )
+  }
+  if (shouldAckDiscord && conversation.lastMessageId) {
     void bridge()
       .channelAck?.(
         service,
@@ -681,45 +734,71 @@ export function initializeLocalChannels() {
 }
 // Module-lifetime derivations, owned by their own root rather than whichever
 // component first imports this module.
+const sessionCacheByService = new Map<
+  LocalService,
+  WeakMap<LocalConversation, Session>
+>()
+
+function cachedLocalSession(
+  service: LocalService,
+  row: LocalConversation
+): Session {
+  let cache = sessionCacheByService.get(service)
+  if (!cache) {
+    cache = new WeakMap<LocalConversation, Session>()
+    sessionCacheByService.set(service, cache)
+  }
+  const existing = cache.get(row)
+  if (existing) return existing
+  const created: Session = {
+    id: localSessionID(service, row.id, row.accountId),
+    type: "external",
+    title: [row.title || "Untitled chat", row.guildName]
+      .filter(Boolean)
+      .join(" · "),
+    status: "active",
+    pinned: false,
+    createdAt: row.latestMessageAt || "",
+    updatedAt: row.latestMessageAt || "",
+    metadata: {
+      provider: service,
+      connector: localServiceName(service),
+      source: "desktop-local",
+      threadId: row.id,
+      threadKind: row.kind,
+      chat: row.title,
+      contactHandle: row.handle,
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+    },
+  }
+  cache.set(row, created)
+  return created
+}
+
 export const localSessions = createRoot(() =>
   createMemo<Session[]>(() =>
     localServices.flatMap((service) =>
-      (channels()[service]?.rows ?? []).map((row) => ({
-        id: localSessionID(service, row.id, row.accountId),
-        type: "external" as const,
-        title: [row.title || "Untitled chat", row.guildName]
-          .filter(Boolean)
-          .join(" · "),
-        status: "active",
-        pinned: false,
-        createdAt: row.latestMessageAt || "",
-        updatedAt: row.latestMessageAt || "",
-        metadata: {
-          provider: service,
-          connector: localServiceName(service),
-          source: "desktop-local",
-          threadId: row.id,
-          threadKind: row.kind,
-          chat: row.title,
-          contactHandle: row.handle,
-          ...(row.accountId ? { accountId: row.accountId } : {}),
-        },
-      }))
+      (channels()[service]?.rows ?? []).map((row) =>
+        cachedLocalSession(service, row)
+      )
     )
+  )
+)
+const localSessionsById = createRoot(() =>
+  createMemo(
+    () => new Map(localSessions().map((session) => [session.id, session]))
   )
 )
 export const localHeaderSession = createRoot(() =>
   createMemo(() => {
     const selected = localSelection()
     return selected?.conversation
-      ? (localSessions().find(
-          (session) =>
-            session.id ===
-            localSessionID(
-              selected.service,
-              selected.conversation!.id,
-              selected.conversation!.accountId
-            )
+      ? (localSessionsById().get(
+          localSessionID(
+            selected.service,
+            selected.conversation.id,
+            selected.conversation.accountId
+          )
         ) ?? null)
       : null
   })

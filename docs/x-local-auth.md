@@ -85,6 +85,17 @@ Sibling threads implementing X write actions, X media uploads, and Tweet cards c
   5. Attaches `Cookie: auth_token=...; ct0=...`, `x-csrf-token: <ct0>`, `x-twitter-auth-type: OAuth2Session`, `x-twitter-active-user: yes`, and the combined disconnect/quit `AbortSignal`.
 - `getSessionPolicy()`: returns `{ requireUserPresence, writeApprovalMode }` so sibling approval gates know whether to present an approval card (`always_ask`, default) or permit unattended agent posting (`allow_autonomous`).
 
+### Chat sees the connected account (`x_local_connected_accounts`)
+
+Behind `FLAG_X_LOCAL_CONNECTED_ACCOUNTS` (OFF by default, requires `x_local_auth`):
+
+- `src/desktop/XLocalChatAccountsController.tsx` (mounted in `FullApp` when the Desktop bridge exposes `xLocalAuth`) reads `xLocalAuthClient.status()` when the flag or signed-in account changes and when the window regains focus. `XLocalAuthPanel` also publishes every fresh status (connect, disconnect, policy change) through `noteXLocalStatusForChat`.
+- `src/desktop/xLocalChatAccounts.ts` holds the result for that Ditto account only: `{app: "x", id, username, name}` per connected account (`xLocalConnectedAccountHints` in `src/lib/xLocalAuth.ts`). Profile image, policy and storage backend are not included, and no cookie ever reaches the renderer.
+- The composer's @ Apps list shows one **X** entry (mention id `x-local`, never `x`/`twitter`, which are cloud toolkit slugs) naming every connected account.
+- `promptLLMV2` sends `localConnectedAccounts` and the WebSocket/queued path sets the same key in message metadata (replacing any stale copy), so the backend's `list_connected_accounts` lists `device:x:<id>` accounts. See `backend/docs/x-local-auth.md`.
+- Disconnecting in Settings → Connectors → X clears it at once; rename, disconnect and reconnect of a device account are refused in chat. Posting, replying and DMs stay approval-gated; Touch ID and the autonomous-action setting are unchanged.
+- Desktop keeps one x.com session today (`status.account`). The hint list and the backend accept several accounts, and `xLocalConnectedAccountHints` reads a future `status.accounts` array.
+
 ---
 
 ## 5. Feature Flag

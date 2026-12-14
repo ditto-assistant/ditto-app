@@ -1,7 +1,7 @@
 import {
+  isLocalSessionID,
   bridge as localBridge,
   channels as localChannels,
-  isLocalSessionID,
   localConnection,
   localSelection,
   resolveConversationAccountId,
@@ -124,6 +124,8 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
+import { useTelegramLabels } from "@/hooks/useTelegramLabels"
+import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -175,6 +177,7 @@ import {
   parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
+import type { ConnectorReactionMode } from "@/lib/connectorReactionReconciliation"
 import {
   type ConnectorPlatform,
   normalizePlatformMarkup,
@@ -1348,6 +1351,22 @@ function groupConnectorAttachments(
   return groups
 }
 
+/**
+ * Discord lets a person hold several reactions on a message, and a reaction
+ * request toggles one of them (backend `reactDesktopDiscordMessage`), so a
+ * pill sends its key both ways. Everywhere else a person holds one reaction:
+ * a key replaces it and "" clears it.
+ */
+const connectorReactionMode = (
+  platform: ConnectorPlatform | undefined,
+  messageId: string
+): ConnectorReactionMode =>
+  platform === "discord" ||
+  (isLocalSessionID(messageId) &&
+    messageId.startsWith(localSessionID("discord", "")))
+    ? "toggle"
+    : "replace"
+
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
@@ -1454,12 +1473,10 @@ const ReactionPills: Component<{
                 const messageId = props.message.messageId ?? ""
                 if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isDiscord =
-                    props.platform === "discord" ||
-                    (isLocalSessionID(messageId) &&
-                      messageId.startsWith(localSessionID("discord", "")))
                   props.onReact(
-                    reaction.byMe && !isDiscord
+                    reaction.byMe &&
+                      connectorReactionMode(props.platform, messageId) ===
+                        "replace"
                       ? ""
                       : connectorReactionIdentity(reaction)
                   )
@@ -2268,6 +2285,7 @@ const MessageActions: Component<{
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
+  labelledPeer?: string
   platform: ConnectorPlatform
   compact: boolean
   parent: ConnectorMessage | undefined
@@ -2284,7 +2302,15 @@ const PlatformMessageRow: Component<{
     connectorMessageAttachments(item().message).some(
       (attachment) => attachment.type === "emoji"
     )
-  const senderName = () => item().message.senderName || item().message.senderId
+  const senderName = () => {
+    const message = item().message
+    const name = message.senderName || message.senderId
+    return !message.isFromSelf &&
+      props.labelledPeer &&
+      message.senderId === props.labelledPeer
+      ? name + " · AI agent"
+      : name
+  }
   const authorName = () =>
     item().message.isFromSelf ? t(msg("You")) : senderName()
   const showAuthor = () =>
@@ -4382,6 +4408,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       void requestDesktopDiscordHistory("")
     }
   )
+  const labels = useTelegramLabels()
+  const telegramDM = createMemo(() => {
+    if (
+      local() ||
+      props.session.metadata?.provider !== "telegram" ||
+      connections.isPending
+    )
+      return
+    return telegramContact(
+      user()?.uid,
+      props.session,
+      untrackedQueryData(connections) ?? []
+    )
+  })
   const composer = createMemo(() =>
     connectorComposerState({
       provider: props.session.metadata?.provider?.toLowerCase(),
@@ -5563,7 +5603,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       props.session.metadata?.connectorThreadKind ||
       props.session.metadata?.threadKind,
     onReply: beginReply,
-    onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onReact: (message, emoji) =>
+      thread.react(
+        message.messageId,
+        emoji,
+        connectorReactionMode(platform(), message.messageId)
+      ),
     onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
@@ -5639,13 +5684,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [replyClock, setReplyClock] = createSignal(Date.now())
   // The participant list says which senders are bots. It loads for the
   // mention picker, and also right after the user writes, so the thread can
-  // tell that it is waiting on a bot (FB-116).
+  // tell that it is waiting on a bot (FB-116). Personal Telegram DMs
+  // use their mirrored roster for the bot badge regardless of the AI label.
   const userJustWrote = createMemo(
     () => replyWaitDeadline(thread.messages()) > replyClock()
   )
   const participants = useConnectorParticipants(
     () => (local() ? null : props.session.id),
-    () => mentionsRequested() || userJustWrote()
+    () => mentionsRequested() || userJustWrote() || !!telegramDM()
   )
   const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
     ConnectorParticipant[]
@@ -6523,6 +6569,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         </div>
                       </Show>
                       <PlatformMessageRow
+                        labelledPeer={
+                          labels.has(telegramDM())
+                            ? telegramDM()?.peer
+                            : undefined
+                        }
                         item={item()}
                         platform={platform()}
                         compact={compactConversation()}
@@ -6662,6 +6713,56 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }}
         >
           <div class="connector-composer-meta">
+            <Show when={telegramDM()}>
+              {(contact) => (
+                <div class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  <span class="break-all">
+                    {t(msg("Sending as {{account}}"), {
+                      account: contact().account,
+                    })}{" "}
+                    · {contact().peer}
+                  </span>
+                  <Show when={botIds().has(contact().peer)}>
+                    <span>{t(msg("Telegram bot"))}</span>
+                  </Show>
+                  <button
+                    type="button"
+                    class="min-h-9 rounded-full px-2 font-medium text-foreground hover:bg-muted"
+                    aria-pressed={labels.has(contact()) ? "true" : "false"}
+                    disabled={labels.pending() || !labels.ready()}
+                    title={t(
+                      msg(
+                        "This label syncs across your devices and grants no permissions."
+                      )
+                    )}
+                    onClick={() => {
+                      void labels
+                        .save(contact(), !labels.has(contact()))
+                        .catch(() =>
+                          toast.error(
+                            t(msg("Couldn’t save the AI agent label"))
+                          )
+                        )
+                    }}
+                  >
+                    {labels.has(contact())
+                      ? t(msg("Remove AI agent label"))
+                      : contact().localOnly()
+                        ? t(msg("Save AI agent label to account"))
+                        : t(msg("Label as AI agent"))}
+                  </button>
+                  <Show when={!labels.has(contact()) && contact().localOnly()}>
+                    <button
+                      type="button"
+                      class="min-h-9 underline"
+                      onClick={() => contact().forgetLocal()}
+                    >
+                      {t(msg("Discard local label"))}
+                    </button>
+                  </Show>
+                </div>
+              )}
+            </Show>
             <Show when={groupMeFeedback()}>
               <p
                 id={groupMeFeedbackID}

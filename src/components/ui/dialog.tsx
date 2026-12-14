@@ -18,12 +18,17 @@ import {
   omit,
   onCleanup,
   Show,
+  untrack,
   useContext,
 } from "solid-js"
 
 import { T } from "@/i18n"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
-import { lockAppRootForModal } from "@/lib/modal-accessibility"
+import {
+  getModalReturnFocusDefault,
+  lockAppRootForModal,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
 import { EnclosingDialogContext } from "@/lib/overlayMount"
 import {
   acquireTopDrawerDialog,
@@ -40,7 +45,27 @@ const DIALOG_MODAL_Z_INDEX = 50
 export const DrawerDialogContext = createContext<{
   requestedOpen: Accessor<boolean>
   active: Accessor<boolean>
+  isUnmounted?: () => boolean
+  returnFocusTo?: () => HTMLElement | null
 } | null>(null)
+
+function captureDialogOpener(): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  const active = document.activeElement
+  const menuTriggerId = active
+    ?.closest("[role=menu]")
+    ?.getAttribute("aria-labelledby")
+  const opener =
+    (menuTriggerId && document.getElementById(menuTriggerId)) || active
+  if (
+    opener instanceof HTMLElement &&
+    opener !== document.body &&
+    opener !== document.documentElement
+  ) {
+    return opener
+  }
+  return null
+}
 
 function Dialog(
   props: ComponentProps<typeof DialogRoot> & { drawerPriority?: boolean }
@@ -66,6 +91,18 @@ function Dialog(
   const requestedOpen = () => !scopeCanceled() && callerRequestedOpen()
   const slot = createTopDrawerDialogSlot()
   const [hasPresented, setHasPresented] = createSignal(false)
+  let unmounted = false
+  let capturedOpener: HTMLElement | null = untrack(requestedOpen)
+    ? captureDialogOpener()
+    : null
+  createEffect(requestedOpen, (open, previous) => {
+    if (open && previous === false) {
+      capturedOpener = captureDialogOpener()
+    }
+  })
+  onCleanup(() => {
+    unmounted = true
+  })
   createEffect(
     () => (requestedOpen() ? slot.isActive() : undefined),
     (active) => {
@@ -110,7 +147,14 @@ function Dialog(
         local.onOpenChange?.(open)
       }}
     >
-      <DrawerDialogContext value={{ requestedOpen, active: slot.isActive }}>
+      <DrawerDialogContext
+        value={{
+          requestedOpen,
+          active: slot.isActive,
+          isUnmounted: () => unmounted,
+          returnFocusTo: () => capturedOpener,
+        }}
+      >
         {local.children}
       </DrawerDialogContext>
     </DialogRoot>
@@ -163,6 +207,7 @@ function DialogContent(
 ) {
   const context = useDialogContext()
   const drawer = useContext(DrawerDialogContext)
+  let contentElement: HTMLElement | undefined
   const local = props
   const rest = omit(
     props,
@@ -204,13 +249,32 @@ function DialogContent(
         hidden={!context.isOpen()}
         inert={!context.isOpen()}
         onCloseAutoFocus={(event) => {
-          if (drawer?.requestedOpen() && !drawer.active()) {
+          if (
+            drawer &&
+            !drawer.isUnmounted?.() &&
+            drawer.requestedOpen() &&
+            !drawer.active()
+          ) {
             event.preventDefault()
             return
           }
           local.onCloseAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          const trigger = context.triggerRef()
+          const opener = drawer?.returnFocusTo?.() ?? null
+          const target =
+            (trigger?.isConnected ? trigger : null) ??
+            (opener?.isConnected ? opener : null) ??
+            getModalReturnFocusDefault()
+          if (!target) return
+          event.preventDefault()
+          restoreFocusAfterModalClose(target, {
+            explicit: false,
+            closingRoot: contentElement ?? null,
+          })
         }}
         ref={(element) => {
+          contentElement = element
           if (typeof local.ref === "function") {
             local.ref(element)
           }
@@ -220,8 +284,12 @@ function DialogContent(
         data-modal-root="true"
         data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
         aria-modal={context.modal() ? "true" : "false"}
+        // One column that never grows past the drawer: with the implicit
+        // `auto` track, a grid item's min-content (an unwrapped code line,
+        // a wide table) sized the track, so the whole body widened and the
+        // dialog scrolled sideways. Long content scrolls in its own box.
         class={cn(
-          "top-drawer-dialog z-50 grid w-full gap-4 p-6 sm:max-w-lg",
+          "top-drawer-dialog z-50 grid w-full grid-cols-[minmax(0,1fr)] gap-4 p-6 sm:max-w-lg",
           local.class
         )}
         {...rest}

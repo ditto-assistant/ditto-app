@@ -1,3 +1,4 @@
+import { mockPersonalPR } from "./mockPersonalPR"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -545,6 +546,12 @@ async function answerSimulatorRequest(
   }
 
   if (sessionsMatch) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
     if (method === "GET" && !sessionsMatch[1]) {
       return simulatorRawResponse(listSimulatorSessions())
     }
@@ -701,6 +708,8 @@ async function answerSimulatorRequest(
     return simulatorRawResponse(simulatorDiscordStatus())
   }
 
+  const pr = mockPersonalPR(parsedURL, method)
+  if (pr) return pr
   // GitHub, connected with an app installation. github.ts reaches the network
   // through this same helper, so Settings → Apps renders its connected branch
   // (login, repo picker, tool preferences) in the simulator instead of a

@@ -34,6 +34,10 @@ import {
   readAgentsHomeSnapshot,
   writeAgentsHomeDirectorySnapshot,
 } from "@/lib/agentsHomeSnapshot"
+import {
+  isOptimisticAgentCreationPending,
+  isOptimisticAgentId,
+} from "@/lib/optimisticAgentCreation"
 
 /**
  * Agents per directory page. The first page stays small: it is what the pane
@@ -107,16 +111,72 @@ export function mergeAgentDirectoryHead(
   head: ChatSidebarList
 ): InfiniteData<ChatSidebarList> {
   const [first, ...rest] = old.pages
-  if (!first || rest.length === 0)
-    return { pages: [head], pageParams: old.pageParams.slice(0, 1) }
+  const pendingOptimistic =
+    first?.agents.filter(
+      (agent) =>
+        isOptimisticAgentId(agent.id) &&
+        isOptimisticAgentCreationPending(agent.id)
+    ) ?? []
+  const withPendingOptimistic = (
+    agents: ChatSidebarList["agents"]
+  ): { agents: ChatSidebarList["agents"]; added: number } => {
+    if (pendingOptimistic.length === 0) return { agents, added: 0 }
+    const existing = new Set(agents.map((agent) => agent.id))
+    const missing = pendingOptimistic.filter((agent) => !existing.has(agent.id))
+    if (missing.length === 0) return { agents, added: 0 }
+    let insertAt = 0
+    while (
+      insertAt < agents.length &&
+      (agents[insertAt]!.kind === "main" || agents[insertAt]!.pinned)
+    ) {
+      insertAt += 1
+    }
+    return {
+      agents: [
+        ...agents.slice(0, insertAt),
+        ...missing,
+        ...agents.slice(insertAt),
+      ],
+      added: missing.length,
+    }
+  }
+  if (!first || rest.length === 0) {
+    const pending = withPendingOptimistic(head.agents)
+    return {
+      pages: [
+        {
+          ...head,
+          agents: pending.agents,
+          ...(typeof head.agentsTotal === "number" && pending.added > 0
+            ? { agentsTotal: head.agentsTotal + pending.added }
+            : {}),
+        },
+      ],
+      pageParams: old.pageParams.slice(0, 1),
+    }
+  }
   const fresh = new Set(head.agents.map((agent) => agent.id))
   const notFresh = (agent: { id: string }) => !fresh.has(agent.id)
+  const pending = withPendingOptimistic(head.agents)
   return {
     pageParams: old.pageParams,
     pages: [
       {
         ...head,
-        agents: [...head.agents, ...first.agents.filter(notFresh)],
+        agents: [
+          ...pending.agents,
+          ...first.agents.filter(
+            (agent) =>
+              notFresh(agent) &&
+              !(
+                isOptimisticAgentId(agent.id) &&
+                isOptimisticAgentCreationPending(agent.id)
+              )
+          ),
+        ],
+        ...(typeof head.agentsTotal === "number" && pending.added > 0
+          ? { agentsTotal: head.agentsTotal + pending.added }
+          : {}),
         agentNextCursor: first.agentNextCursor,
       },
       ...rest.map((page) => ({

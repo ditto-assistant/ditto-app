@@ -73,7 +73,7 @@ describe("Library subject navigation", () => {
   })
 
   it.each(["pending-subject", "subject-1"])(
-    "keeps ingesting subject %s on the Library surface",
+    "opens ingesting subject %s from the Library surface",
     async (pendingId) => {
       requestFiles()
       flush()
@@ -93,7 +93,7 @@ describe("Library subject navigation", () => {
         })
       )
       flush()
-      expect(mainSurface()).toBe("files")
+      expect(mainSurface()).toBe("memories")
       flush()
       expect(activeSubjectData()?.id).toBe(pendingId)
       ingestion.pending = false
@@ -223,12 +223,39 @@ it.each([true, false])(
 // Subjects still waiting on backend refinement can carry thousands of
 // characters of raw " | "-joined notes (DITTO-3724). The detail clamps them
 // behind Show more, and a newly selected subject starts clamped again.
+it("shows the first note while a subject still has pending context", () => {
+  browserHost.desktop = true
+  setActiveSubject({
+    id: "pending",
+    name: "Omar",
+    description:
+      "Person who made an unidentifiable confirmation in French | Omar: Person involved in a brief conversational check-in",
+  })
+  flush()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Show when={activeSubjectData()}>
+        <SubjectBrowser onBack={() => setActiveSubject(null)} />
+      </Show>
+    </QueryClientProvider>
+  ))
+  const body = screen.getByTestId("subject-description")
+  expect(body).toHaveTextContent(
+    "Person who made an unidentifiable confirmation in French"
+  )
+  expect(body.textContent).not.toContain(" | ")
+  expect(body.textContent).not.toContain("Omar:")
+})
+
 it("clamps a long subject description behind Show more", async () => {
   browserHost.desktop = true
   const raw = Array.from(
     { length: 40 },
     (_, i) => `Ditto app: web app checked for sign-in status ${i}`
-  ).join(" | ")
+  ).join(". ")
   setActiveSubject({ id: "long-a", name: "Long subject", description: raw })
   flush()
   const client = new QueryClient({

@@ -6,8 +6,8 @@ import { NotificationPreferencesSchema } from "@/api/notifications"
 import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
 import {
-  NOTIFICATION_KINDS,
   normalizeNotificationPreferences,
+  NOTIFICATION_KINDS,
   resolveNotificationPreference,
 } from "@/hooks/useNotificationInbox"
 
@@ -133,7 +133,7 @@ it("renders every active notification kind once, omits App updates, and writes o
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(18)
+  expect(NOTIFICATION_KINDS).toHaveLength(19)
   expect(
     NOTIFICATION_KINDS.some((entry) => (entry.kind as string) === "app_updates")
   ).toBe(false)

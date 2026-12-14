@@ -90,9 +90,9 @@ import {
   CONNECTOR_MESSAGES_RECOVERY_POLL_MS,
   connectorMessagesRecoveryInterval,
   optimisticConnectorReactions,
+  useConnectorAutoSync,
   useConnectorMessages,
   useConnectorParticipants,
-  useConnectorAutoSync,
   useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
 import {

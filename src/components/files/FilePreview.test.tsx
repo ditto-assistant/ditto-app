@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
@@ -24,6 +24,8 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
 import FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./FilePreview"
+import { rememberFilePreviewReturnFocusOrigin } from "./filePreviewFocusReturn"
+import type { FilePreviewTarget } from "./FilesDirectory"
 
 const artifact = {
   id: "artifact-1",
@@ -3181,6 +3183,57 @@ describe("FilePreview", () => {
     expect(readFileDraft(scope)?.content).toBe("Recoverable work")
   })
 
+  it("opens, copies and revokes an unlisted link without publishing the file", async () => {
+    const url = "https://share.example.test/s/approved-copy"
+    mocks.share.data = {
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      shareId: "approved-copy",
+      published: true,
+      visibility: "unlisted",
+      publicUrl: url,
+    }
+    const clipboard = await import("@/lib/clipboard")
+    const copy = vi
+      .spyOn(clipboard, "copyTextToClipboard")
+      .mockResolvedValue(true)
+    try {
+      renderPreview()
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      const unlisted = screen.getByRole("button", { name: /^Unlisted/ })
+      expect(unlisted).toHaveTextContent(
+        "Anyone with the link can view the approved copy"
+      )
+      expect(unlisted).toBeDisabled()
+      const options = within(unlisted.parentElement!)
+      expect(options.getByRole("button", { pressed: true })).toBe(unlisted)
+      expect(
+        screen.getByText("Choose Private to turn off the link.")
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: /^Public/ })).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      )
+      expect(
+        screen.getByText("List this file on your public profile")
+      ).toBeVisible()
+      expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
+        "href",
+        url
+      )
+      await fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
+      expect(copy).toHaveBeenCalledWith(url)
+      await fireEvent.click(screen.getByRole("button", { name: /^Private/ }))
+      expect(mocks.unpublishShare).toHaveBeenCalledWith({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+      })
+      expect(mocks.publishShare).not.toHaveBeenCalled()
+    } finally {
+      copy.mockRestore()
+    }
+  })
+
   it("opens Share in a compact anchored popover without a full-column sheet or backdrop", async () => {
     renderPreview()
     const shareButton = screen.getByRole("button", { name: "Share" })
@@ -3931,5 +3984,412 @@ describe("FilePreview", () => {
 
     const pdfEl = await screen.findByTestId("pdf-preview-mock")
     expect(pdfEl.getAttribute("data-url")).toBe(signedPdfURL)
+  })
+
+  it.each(["escape", "close-button"] as const)(
+    "closes a focused Library PDF preview via %s and restores focus to the triggering file row (DITTO-3835)",
+    async (method) => {
+      const pdfArtifact = {
+        ...artifact,
+        id: "pdf-focus-1",
+        title: "qa1621.pdf",
+        path: "qa1621.pdf",
+        originalFilename: "qa1621.pdf",
+        artifactType: "attachment",
+        fileType: "pdf",
+        contentType: "application/pdf",
+        fileURL: "https://example.com/qa1621.pdf",
+        downloadURL: "https://example.com/qa1621.pdf",
+        editable: false,
+        content: "",
+      } as AgentArtifact
+
+      mocks.readAccessor.mockImplementation(() => ({
+        data: { artifact: pdfArtifact, content: "" },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }))
+
+      const [previewOpen, setPreviewOpen] = createSignal(false)
+      const layoutKey = `ditto:${JSON.stringify([pdfArtifact.agentId, pdfArtifact.id])}`
+      render(() => (
+        <section class="files-surface">
+          <ul>
+            <li data-layout-key={layoutKey}>
+              <button
+                type="button"
+                class="library-row-main"
+                onClick={() => setPreviewOpen(true)}
+              >
+                Open qa1621.pdf
+              </button>
+            </li>
+          </ul>
+          <Show when={previewOpen()}>
+            <FilePreview
+              focusDocument
+              target={{
+                artifactId: pdfArtifact.id,
+                agentId: pdfArtifact.agentId,
+                artifact: pdfArtifact,
+              }}
+              onBack={() => setPreviewOpen(false)}
+              backLabel="Close file preview"
+            />
+          </Show>
+        </section>
+      ))
+
+      const trigger = screen.getByRole("button", { name: "Open qa1621.pdf" })
+      Object.defineProperty(trigger, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({
+          width: 240,
+          height: 44,
+          top: 10,
+          left: 10,
+          right: 250,
+          bottom: 54,
+          x: 10,
+          y: 10,
+          toJSON: () => ({}),
+        }),
+      })
+      trigger.focus()
+      expect(trigger).toHaveFocus()
+
+      fireEvent.click(trigger)
+      flush()
+      await screen.findByTestId("pdf-preview-mock")
+
+      if (method === "escape") {
+        fireEvent.keyDown(window, { key: "Escape" })
+      } else {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Close file preview" })
+        )
+      }
+      flush()
+      await Promise.resolve()
+
+      expect(screen.queryByTestId("pdf-preview-mock")).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+    }
+  )
+
+  it("falls back to the serialized fileIdentity layout-key row when focus was not on a row on open (DITTO-3835)", async () => {
+    const pdfArtifact = {
+      ...artifact,
+      id: "pdf-focus-2",
+      title: "direct-route.pdf",
+      path: "direct-route.pdf",
+      originalFilename: "direct-route.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      fileURL: "https://example.com/direct-route.pdf",
+      downloadURL: "https://example.com/direct-route.pdf",
+      editable: false,
+      content: "",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: pdfArtifact, content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    const [previewOpen, setPreviewOpen] = createSignal(true)
+    const layoutKey = `ditto:${JSON.stringify([pdfArtifact.agentId, pdfArtifact.id])}`
+    render(() => (
+      <section class="files-surface">
+        <button type="button">Filter files</button>
+        <ul>
+          <li data-layout-key={layoutKey}>
+            <button type="button" class="library-row-main">
+              Open direct-route.pdf
+            </button>
+          </li>
+        </ul>
+        <Show when={previewOpen()}>
+          <FilePreview
+            focusDocument
+            target={{
+              artifactId: pdfArtifact.id,
+              agentId: pdfArtifact.agentId,
+              artifact: pdfArtifact,
+            }}
+            onBack={() => setPreviewOpen(false)}
+            backLabel="Close file preview"
+          />
+        </Show>
+      </section>
+    ))
+
+    const filterBtn = screen.getByRole("button", { name: "Filter files" })
+    const rowBtn = screen.getByRole("button", { name: "Open direct-route.pdf" })
+    for (const el of [filterBtn, rowBtn]) {
+      Object.defineProperty(el, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({
+          width: 240,
+          height: 44,
+          top: 10,
+          left: 10,
+          right: 250,
+          bottom: 54,
+          x: 10,
+          y: 10,
+          toJSON: () => ({}),
+        }),
+      })
+    }
+
+    await screen.findByTestId("pdf-preview-mock")
+    fireEvent.keyDown(window, { key: "Escape" })
+    flush()
+    await Promise.resolve()
+
+    expect(screen.queryByTestId("pdf-preview-mock")).toBeNull()
+    expect(document.activeElement).toBe(rowBtn)
+  })
+
+  it.each([
+    { kind: "pdf", method: "escape" },
+    { kind: "pdf", method: "close-button" },
+    { kind: "markdown", method: "escape" },
+    { kind: "markdown", method: "close-button" },
+  ] as const)(
+    "restores focus to the triggering Library row when closing a $kind preview via $method from a narrowed <Show> target with wide-screen hidden workspace (DITTO-3835)",
+    async ({ kind, method }) => {
+      const targetArtifact: AgentArtifact =
+        kind === "pdf"
+          ? ({
+              ...artifact,
+              id: "pdf-narrowed-1",
+              agentId: "main",
+              title: "qa1621.pdf",
+              path: "qa1621.pdf",
+              originalFilename: "qa1621.pdf",
+              artifactType: "attachment",
+              fileType: "pdf",
+              contentType: "application/pdf",
+              fileURL: "https://example.com/qa1621.pdf",
+              downloadURL: "https://example.com/qa1621.pdf",
+              editable: false,
+              content: "",
+            } as AgentArtifact)
+          : ({
+              ...artifact,
+              id: "md-narrowed-1",
+              agentId: "main",
+              title: "note1220.md",
+              path: "note1220.md",
+              originalFilename: "note1220.md",
+              artifactType: "document",
+              fileType: "md",
+              contentType: "text/markdown",
+              editable: true,
+              content: "# Note 1220\n\nBody copy.",
+            } as AgentArtifact)
+
+      mocks.readAccessor.mockImplementation(() => ({
+        data: {
+          artifact: targetArtifact,
+          content: targetArtifact.content ?? "",
+          revision: 1,
+        },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }))
+
+      const [previewTarget, setPreviewTarget] =
+        createSignal<FilePreviewTarget | null>(null)
+      const [previewMounted, setPreviewMounted] = createSignal(false)
+      const layoutKey = `ditto:${JSON.stringify([targetArtifact.agentId, targetArtifact.id])}`
+      const openPreview = () => {
+        rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
+        setPreviewTarget({
+          artifactId: targetArtifact.id,
+          agentId: targetArtifact.agentId,
+          artifact: targetArtifact,
+        })
+      }
+      const closePreview = () => {
+        setPreviewMounted(false)
+        setPreviewTarget(null)
+      }
+
+      render(() => (
+        <section class="files-surface">
+          <div
+            class="files-workspace"
+            style={{ display: previewTarget() ? "none" : "flex" }}
+          >
+            <ul>
+              <li data-layout-key={layoutKey}>
+                <button
+                  type="button"
+                  class="library-row-main"
+                  onClick={openPreview}
+                >
+                  Open {targetArtifact.title}
+                </button>
+              </li>
+            </ul>
+          </div>
+          <Show when={previewMounted() && previewTarget()}>
+            {(target) => (
+              <aside class="files-document-pane" aria-label="Selected file">
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={closePreview}
+                  backLabel="Close file preview"
+                  backText="Suggested"
+                />
+              </aside>
+            )}
+          </Show>
+        </section>
+      ))
+
+      const trigger = screen.getByRole("button", {
+        name: `Open ${targetArtifact.title}`,
+      })
+      trigger.focus()
+      expect(trigger).toHaveFocus()
+
+      // Simulate wide-screen CSS hiding `.files-workspace` (`display: none`)
+      // and a lazy-loaded FilePreview chunk mounting after Chrome already
+      // dropped focus to `document.body`.
+      fireEvent.click(trigger)
+      flush()
+      trigger.blur()
+      expect(document.activeElement).toBe(document.body)
+
+      setPreviewMounted(true)
+      flush()
+      if (kind === "pdf") {
+        await screen.findByTestId("pdf-preview-mock")
+      } else {
+        await screen.findByRole("button", { name: "Close file preview" })
+      }
+
+      if (method === "escape") {
+        fireEvent.keyDown(window, { key: "Escape" })
+      } else {
+        const closeBtn = screen.getByRole("button", {
+          name: "Close file preview",
+        })
+        closeBtn.focus()
+        fireEvent.click(closeBtn)
+      }
+      flush()
+      await Promise.resolve()
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "Close file preview" })
+        ).toBeNull()
+        expect(document.activeElement).toBe(trigger)
+      })
+    }
+  )
+
+  it("does not steal focus when closing a preview via an external navigation button (DITTO-3835)", async () => {
+    const mdArtifact = {
+      ...artifact,
+      id: "md-external-1",
+      agentId: "main",
+      title: "note1220.md",
+      path: "note1220.md",
+      originalFilename: "note1220.md",
+      artifactType: "document",
+      fileType: "md",
+      contentType: "text/markdown",
+      editable: true,
+      content: "# Note 1220",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: mdArtifact, content: mdArtifact.content, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    const [previewTarget, setPreviewTarget] =
+      createSignal<FilePreviewTarget | null>(null)
+    const layoutKey = `ditto:${JSON.stringify([mdArtifact.agentId, mdArtifact.id])}`
+
+    render(() => (
+      <div>
+        <nav>
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewTarget(null)
+            }}
+          >
+            Go to Chat
+          </button>
+        </nav>
+        <section class="files-surface">
+          <ul>
+            <li data-layout-key={layoutKey}>
+              <button
+                type="button"
+                class="library-row-main"
+                onClick={() => {
+                  rememberFilePreviewReturnFocusOrigin({
+                    requireFilesSurface: true,
+                  })
+                  setPreviewTarget({
+                    artifactId: mdArtifact.id,
+                    agentId: mdArtifact.agentId,
+                    artifact: mdArtifact,
+                  })
+                }}
+              >
+                Open note1220.md
+              </button>
+            </li>
+          </ul>
+          <Show when={previewTarget()}>
+            {(target) => (
+              <aside class="files-document-pane" aria-label="Selected file">
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={() => setPreviewTarget(null)}
+                  backLabel="Close file preview"
+                />
+              </aside>
+            )}
+          </Show>
+        </section>
+      </div>
+    ))
+
+    const rowBtn = screen.getByRole("button", { name: "Open note1220.md" })
+    const navBtn = screen.getByRole("button", { name: "Go to Chat" })
+    rowBtn.focus()
+    fireEvent.click(rowBtn)
+    flush()
+    await screen.findByRole("button", { name: "Close file preview" })
+
+    navBtn.focus()
+    fireEvent.click(navBtn)
+    flush()
+    await Promise.resolve()
+
+    expect(
+      screen.queryByRole("button", { name: "Close file preview" })
+    ).toBeNull()
+    expect(document.activeElement).toBe(navBtn)
   })
 })

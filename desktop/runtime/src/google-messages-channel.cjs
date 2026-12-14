@@ -339,6 +339,7 @@ class GoogleMessagesChannel {
     this.now = now
 
     this.pendingLogin = null
+    this.pairingFailure = ""
     this.sessionInvalidated = null
     this.pollTimer = null
     this.bgSyncTimer = null
@@ -563,6 +564,7 @@ class GoogleMessagesChannel {
       const detail =
         "Your Google Messages session expired or was unpaired. Reconnect Google Messages to resume syncing. Other connected chat apps are unaffected."
       const wasInvalidated = Boolean(this.sessionInvalidated)
+      this.pairingFailure = ""
       this.sessionInvalidated = {
         reason: "session_expired",
         detail,
@@ -622,7 +624,7 @@ class GoogleMessagesChannel {
     }
   }
 
-  ensureBackgroundSyncScheduled() {
+  ensureBackgroundSyncScheduled(savedSession) {
     if (
       this.closed ||
       this.bgSyncTimer ||
@@ -632,7 +634,8 @@ class GoogleMessagesChannel {
     ) {
       return
     }
-    const saved = this.readSavedSession()
+    const saved =
+      savedSession !== undefined ? savedSession : this.readSavedSession()
     if (!saved) return
     const rateLimitDelay = Math.max(0, this.rateLimitedUntil - this.now())
     const delay = Math.max(
@@ -721,7 +724,7 @@ class GoogleMessagesChannel {
               },
             }
           : {}),
-        detail: this.sessionInvalidated.detail,
+        detail: this.pairingFailure || this.sessionInvalidated.detail,
       }
     }
 
@@ -752,7 +755,10 @@ class GoogleMessagesChannel {
     const saved =
       inspection && inspection.state === "valid"
         ? inspection.record
-        : this.readSavedSession() || null
+        : inspection &&
+            (inspection.state === "absent" || inspection.state === "empty")
+          ? null
+          : this.readSavedSession() || null
     if (saved) {
       const rateLimited = this.rateLimitedUntil > this.now()
       return {
@@ -791,7 +797,7 @@ class GoogleMessagesChannel {
       connected: false,
       configured: true,
       loginPending: false,
-      detail:
+      detail: this.pairingFailure ||
         "Connect your Google Messages account locally. Your Google cookies and session stay on this computer.",
     }
   }
@@ -921,9 +927,10 @@ class GoogleMessagesChannel {
     } catch (error) {
       if (generation === this.loginGeneration) {
         this.pendingLogin = null
+        this.pairingFailure = error?.code === "pairing_failed" ? error.message : ""
         this.onEvent({
           event: "login.failed",
-          data: { message: error instanceof Error ? error.message : String(error) },
+          data: { message: this.pairingFailure || "Google Messages sign-in failed." },
         })
       }
       throw error
@@ -987,9 +994,10 @@ class GoogleMessagesChannel {
     }
     if (this.now() >= this.pendingLogin.expiresAt) {
       this.pendingLogin = null
+      this.pairingFailure = "Pairing expired. Sign in again."
       this.onEvent({
         event: "login.failed",
-        data: { message: "Pairing expired; start again." },
+        data: { message: this.pairingFailure },
       })
       return
     }
@@ -1034,7 +1042,8 @@ class GoogleMessagesChannel {
           ? error.httpStatus
           : 0
       const isTerminal =
-        httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429
+        error?.code === "pairing_failed" ||
+        (httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429)
       const nextErrors = (this.pendingLogin.consecutivePollErrors || 0) + 1
       if (!isTerminal && nextErrors <= 10 && this.now() < this.pendingLogin.expiresAt) {
         this.pendingLogin.consecutivePollErrors = nextErrors
@@ -1042,14 +1051,12 @@ class GoogleMessagesChannel {
         return
       }
       this.pendingLogin = null
+      this.pairingFailure = error?.code === "pairing_failed"
+        ? error.message
+        : "Couldn’t confirm pairing. Check Google Messages on your phone before signing in again."
       this.onEvent({
         event: "login.failed",
-        data: {
-          message:
-            error instanceof Error
-              ? error.message
-              : "Pairing was rejected or expired; start again.",
-        },
+        data: { message: this.pairingFailure },
       })
     }
   }
@@ -1097,6 +1104,7 @@ class GoogleMessagesChannel {
   }
 
   abortPendingLogin() {
+    this.pairingFailure = ""
     ++this.loginGeneration
     clearTimeout(this.pollTimer)
     this.pollTimer = null
@@ -1135,9 +1143,10 @@ class GoogleMessagesChannel {
     return { connected: false }
   }
 
-  async syncNow({ force = false, mode = "" } = {}) {
+  async syncNow({ force = false, mode = "", savedSession } = {}) {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.readSavedSession()
+    const saved =
+      savedSession !== undefined ? savedSession : this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1405,10 +1414,16 @@ class GoogleMessagesChannel {
 
   async fetchThreadMessages(
     conversationId,
-    { cursor = "", limit = DEFAULT_THREAD_PAGE_LIMIT, force = false } = {},
+    {
+      cursor = "",
+      limit = DEFAULT_THREAD_PAGE_LIMIT,
+      force = false,
+      savedSession,
+    } = {},
   ) {
     if (this.closed) throw new Error("Local chats are closing.")
-    const saved = this.readSavedSession()
+    const saved =
+      savedSession !== undefined ? savedSession : this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
@@ -1752,25 +1767,30 @@ class GoogleMessagesChannel {
         "This local account changed or is not connected. Refresh before continuing.",
       )
     }
-    this.ensureBackgroundSyncScheduled()
+    this.ensureBackgroundSyncScheduled(saved)
     const existingCount = this.db
       .prepare("SELECT COUNT(*) AS count FROM conversations")
       .get().count
     if (existingCount > 0) {
       // Serve locally synced conversations immediately and refresh in the background
       // so opening Ditto Desktop never blocks on sidecar startup or network sync.
-      void this.syncNow({ force: false, mode: "live" }).catch(() => {})
+      void this.syncNow({
+        force: false,
+        mode: "live",
+        savedSession: saved,
+      }).catch(() => {})
     } else {
       await this.syncNow({
         force: true,
         mode: "catalog",
+        savedSession: saved,
       })
-    }
-    const current = this.readSavedSession()
-    if (!current || current.accountId !== saved.accountId) {
-      throw new Error(
-        "This local account changed or is not connected. Refresh before continuing.",
-      )
+      const current = this.readSavedSession()
+      if (!current || current.accountId !== saved.accountId) {
+        throw new Error(
+          "This local account changed or is not connected. Refresh before continuing.",
+        )
+      }
     }
     const rows = this.db
       .prepare(
@@ -1798,8 +1818,9 @@ class GoogleMessagesChannel {
         "This local account changed or is not connected. Refresh before continuing.",
       )
     }
-    this.ensureBackgroundSyncScheduled()
+    this.ensureBackgroundSyncScheduled(saved)
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)))
+    let awaitedSync = false
     if (!beforeId) {
       const existingCount = this.db
         .prepare("SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?")
@@ -1810,11 +1831,14 @@ class GoogleMessagesChannel {
         void this.fetchThreadMessages(conversationId, {
           limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
           force: false,
+          savedSession: saved,
         }).catch(() => {})
       } else {
+        awaitedSync = true
         const fetchResult = await this.fetchThreadMessages(conversationId, {
           limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
           force: true,
+          savedSession: saved,
         })
         if (fetchResult?.rateLimited) {
           const err = new Error(
@@ -1826,11 +1850,13 @@ class GoogleMessagesChannel {
         }
       }
     }
-    const current = this.readSavedSession()
-    if (!current || current.accountId !== saved.accountId) {
-      throw new Error(
-        "This local account changed or is not connected. Refresh before continuing.",
-      )
+    if (awaitedSync) {
+      const current = this.readSavedSession()
+      if (!current || current.accountId !== saved.accountId) {
+        throw new Error(
+          "This local account changed or is not connected. Refresh before continuing.",
+        )
+      }
     }
 
     const queryOlder = (anchor) =>
@@ -2333,14 +2359,24 @@ class GoogleMessagesChannel {
    * before SendClaims records an intent, so guaranteed pre-send failures remain
    * retryable with the same actionId.
    */
-  async ensureReadyForSend() {
+  async ensureReadyForSend(expectedAccountId) {
     if (this.closed) throw new Error("Local chats are closing.")
     const saved = this.readSavedSession()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
+    const generation = this.sessionGeneration
     if (typeof this.sidecar?.ensureRunning === "function") {
       await this.sidecar.ensureRunning()
+    }
+    if (
+      this.closed ||
+      this.sessionInvalidated ||
+      generation !== this.sessionGeneration ||
+      (expectedAccountId && saved.accountId !== expectedAccountId) ||
+      this.readSavedSession()?.accountId !== saved.accountId
+    ) {
+      throw new Error("This local account changed or is not connected. Refresh before continuing.")
     }
   }
 
@@ -2429,17 +2465,32 @@ class GoogleMessagesChannel {
         "Local chats connection changed; the send result was discarded.",
       )
     }
-    const normalized = normalizeBridgeMessage(response?.message, conversationId)
-    if (!normalized) {
+    // The bridge returns a self-authored echo after the phone accepts the
+    // send. Unlike sync rows, receipts cannot inherit the requested thread
+    // or author. Never promote queued work to a confirmed SendClaims row.
+    const receipt = response?.message
+    const statuses = [response, receipt]
+    if (statuses.some((row) => row?.queued === true || row?.status === "queued")) {
+      throw new Error("Google Messages queued the message. Delivery is uncertain. Check the chat before retrying.")
+    }
+    const normalized = normalizeBridgeMessage(receipt)
+    if (
+      !normalized ||
+      typeof receipt.messageId !== "string" ||
+      !receipt.messageId.trim() ||
+      receipt.threadId !== conversationId ||
+      !normalized.author.isSelf ||
+      normalized.content !== text ||
+      statuses.some((row) =>
+        row.sent === false || row.error ||
+        (row.status != null && !["sent", "success", "confirmed"].includes(row.status))
+      )
+    ) {
       throw new Error(
         "Delivery is uncertain. Check the latest messages before retrying.",
       )
     }
-    normalized.author = {
-      ...normalized.author,
-      displayName: "You",
-      isSelf: true,
-    }
+    normalized.author.displayName = "You"
     // Preserve sent attachment bytes locally when the bridge echo lacks media keys
     // so newly sent files (including 2-10 MiB uploads) remain immediately viewable.
     if (encodedAttachments.length > 0) {

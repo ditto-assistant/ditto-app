@@ -408,7 +408,10 @@ describe("GammaPaymentKey", () => {
     expect(readdirSync(root)).toEqual(["gamma-payment-hotkey.json"])
     expect(readdirSync(root)).not.toContain(LOCAL_WALLET_FILE)
     const file = join(root, "gamma-payment-hotkey.json")
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    // POSIX mode bits are not implemented on Windows.
+    if (process.platform !== "win32") {
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+    }
     const stored = JSON.parse(readFileSync(file, "utf8"))
     expect(stored).toMatchObject({
       role: "gamma-payment",

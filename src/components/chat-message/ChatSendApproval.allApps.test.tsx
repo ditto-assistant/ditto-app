@@ -320,14 +320,14 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
           expect(container.textContent).not.toContain(hiddenId)
         }
 
-        // Tap-only: card is tagged tap-only and never offers Always allow while pending.
+        // Tap-only: card is tagged tap-only and never offers Always approve while pending.
         const card = container.querySelector(
           `[data-tool-approval="approval-chat-1"]`
         )
         expect(card).toHaveAttribute("data-tool-approval-kind", app.provider)
         expect(card).toHaveAttribute("data-tap-only", "true")
         expect(
-          screen.queryByRole("button", { name: /always allow/i })
+          screen.queryByRole("button", { name: /always (?:approve|allow)/i })
         ).not.toBeInTheDocument()
 
         // Full message text is in an editable textarea.

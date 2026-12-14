@@ -193,7 +193,7 @@ check(
 )
 check(
   workflow.concurrency?.group ===
-    "${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}",
+    "${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || inputs.verify_only && 'desktop-verify' || 'desktop-release' }}",
   "isolated signed update QA must not share the production release queue"
 )
 check(

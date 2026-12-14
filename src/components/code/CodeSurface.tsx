@@ -2,6 +2,7 @@ import "./Code.css"
 import {
   createEffect,
   createSignal,
+  Loading,
   onCleanup,
   onSettled,
   Show,
@@ -394,7 +395,9 @@ export function CodeSurface(props: {
     >
       <Show when={inlinePanel() && isDesktop()}>
         <aside class="code-surface-panel" aria-label={t(msg("Code tasks"))}>
-          <CodeSidebarPanel />
+          <Loading fallback={null}>
+            <CodeSidebarPanel />
+          </Loading>
         </aside>
       </Show>
       <div class="code-surface-main native-bottom-reachability-scroll">
@@ -416,15 +419,22 @@ export function CodeSurface(props: {
                 </p>
               </header>
               <CodeStartStatus />
-              <CodeGateCard gate={gate} />
-              <CodeAttentionStrip />
-              <CodeConnectedHostsStrip />
+              {/* A slow task or remote-session query must not hide the PR inbox. */}
+              <Loading fallback={null}>
+                <CodeGateCard gate={gate} />
+                <CodeAttentionStrip />
+              </Loading>
               <Show when={personalPRInboxEnabled()}>
                 <PersonalPullRequests />
               </Show>
+              <Loading fallback={null}>
+                <CodeConnectedHostsStrip />
+              </Loading>
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
-                  <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                  <Loading fallback={null}>
+                    <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                  </Loading>
                 </div>
               </Show>
             </div>

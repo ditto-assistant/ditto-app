@@ -47,11 +47,9 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
-import {
-  desktopMusicLease,
-  withDesktopMusicMetadata,
-} from "@/desktop/desktopMusicTools"
+import { withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
 import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
+import { withXLocalChatAccountsMetadata } from "@/desktop/xLocalChatAccounts"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -581,9 +579,12 @@ function musicCommand(
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined
-  const current = withDesktopObsidianMetadata(
-    withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
-    getAPIBaseURL(),
+  const current = withXLocalChatAccountsMetadata(
+    withDesktopObsidianMetadata(
+      withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
+      getAPIBaseURL(),
+      userID
+    ),
     userID
   )
   return {
@@ -1680,13 +1681,16 @@ export function createChatSocketClient(
         clientMessageID: input.clientMessageID,
         content: input.content,
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
-        metadata: withDesktopObsidianMetadata(
-          withDesktopMusicMetadata(
-            input.metadata,
+        metadata: withXLocalChatAccountsMetadata(
+          withDesktopObsidianMetadata(
+            withDesktopMusicMetadata(
+              input.metadata,
+              getAPIBaseURL(),
+              options.userID
+            ),
             getAPIBaseURL(),
             options.userID
           ),
-          getAPIBaseURL(),
           options.userID
         ),
       })
@@ -1965,21 +1969,29 @@ export function enqueueChatMessageREST(
   kgID: string,
   ownerUid?: string
 ) {
-  const send = (resolvedOwner?: string) =>
-    fetchDittoAPIOrThrow(
+  const send = async (resolvedOwner?: string) => {
+    // Desktop X accounts belong to the signed-in sender (not ownerUid, which
+    // on a shared agent is the agent's owner). Scope them to that uid so a
+    // publication left over from an account switch is never sent; with no
+    // signed-in uid, send none.
+    const token = await getToken()
+    const senderUid = token.ok?.userID
+    const metadata = withDesktopObsidianMetadata(
+      withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+      getAPIBaseURL()
+    )
+    return fetchDittoAPIOrThrow(
       () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
       ChatSocketEventSchema,
       {
         method: "POST",
         body: {
           ...input,
-          metadata: withDesktopObsidianMetadata(
-            withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
-            getAPIBaseURL()
-          ),
+          metadata: withXLocalChatAccountsMetadata(metadata, senderUid),
         },
       }
     )
+  }
   if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
     return send(ownerUid)
   }

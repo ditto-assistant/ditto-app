@@ -3,8 +3,8 @@ import {
   createHash,
   createPrivateKey,
   createPublicKey,
-  generateKeyPairSync,
   sign as cryptoSign,
+  generateKeyPairSync,
 } from "node:crypto"
 import { existsSync } from "node:fs"
 import type { AccountVault } from "./accountVault"

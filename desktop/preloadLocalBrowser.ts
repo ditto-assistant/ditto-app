@@ -8,6 +8,7 @@ const EVENT_CHANNEL = "desktop:local-browser-event"
 const IMPORT_PROGRESS_CHANNEL = "desktop:local-browser-import-progress"
 const COMPANION_EVENT_CHANNEL = "desktop:local-browser-companion-event"
 const DOCK_EVENT_CHANNEL = "desktop:local-browser-dock-event"
+const SETTINGS_EVENT_CHANNEL = "desktop:local-browser-settings-event"
 
 const invoke = (operation: string, ...args: unknown[]) =>
   ipcRenderer.invoke(CHANNEL, operation, ...args)
@@ -43,6 +44,7 @@ export const localBrowserPreload = Object.freeze({
   dockUndock: (options?: { persistPreference?: boolean }) =>
     invoke("dock-undock", options ?? {}),
   dockClose: () => invoke("dock-close"),
+  dockChatSize: (mini: boolean) => invoke("dock-chat-size", Boolean(mini)),
   dockSetRect: (rect: Record<string, unknown>) => invoke("dock-set-rect", rect),
   dockSetInputFocus: (suppressed: boolean) =>
     invoke("dock-set-input-focus", Boolean(suppressed)),
@@ -74,6 +76,26 @@ export const localBrowserPreload = Object.freeze({
     invoke("companion-take-over", reason ?? ""),
   companionHandBack: (note?: string) =>
     invoke("companion-hand-back", note ?? ""),
+  listSiteSkills: () => invoke("site-skills-list"),
+  listBrowsingIssues: () => invoke("browsing-issues"),
+  getSettings: () => invoke("settings-get"),
+  updateSettings: (patch: Record<string, unknown>) =>
+    invoke("settings-update", patch),
+  upsertSitePermission: (rule: Record<string, unknown>) =>
+    invoke("settings-upsert-site", rule),
+  removeSitePermission: (pattern: string) =>
+    invoke("settings-remove-site", pattern),
+  clearBrowsingHistory: () => invoke("settings-clear-history"),
+  clearDownloadHistory: () => invoke("settings-clear-downloads"),
+  clearBrowsingData: () => invoke("settings-clear-browsing-data"),
+  pickDownloadDirectory: () => invoke("settings-pick-download-dir"),
+  listExtensions: () => invoke("extensions-list"),
+  loadUnpackedExtension: () => invoke("extensions-load-unpacked"),
+  removeExtension: (extensionId: string) =>
+    invoke("extensions-remove", extensionId),
+  listStagedDownloads: () => invoke("download-staging-list"),
+  removeStagedDownload: (stagedId: string) =>
+    invoke("download-staging-remove", stagedId),
   onStatus(callback: (status: unknown) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {
       callback(value)
@@ -101,5 +123,12 @@ export const localBrowserPreload = Object.freeze({
     }
     ipcRenderer.on(DOCK_EVENT_CHANNEL, listener)
     return () => ipcRenderer.removeListener(DOCK_EVENT_CHANNEL, listener)
+  },
+  onSettings(callback: (settings: unknown) => void): () => void {
+    const listener = (_event: IpcRendererEvent, value: unknown) => {
+      callback(value)
+    }
+    ipcRenderer.on(SETTINGS_EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(SETTINGS_EVENT_CHANNEL, listener)
   },
 })

@@ -3011,7 +3011,7 @@
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/settings/general",
+      "deepLink": "/settings/account",
       "exampleQueries": [
         "how do I change my name",
         "update my email",
@@ -3060,6 +3060,9 @@
       "keywords": [
         "spaces & sharing",
         "groups",
+        "subscribers",
+        "space analytics",
+        "adoption",
         "memory settings",
         "sharing",
         "personal space",

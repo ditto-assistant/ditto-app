@@ -1,6 +1,6 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
-import { FLAG_APP_PAGE_URLS, type FeaturesResponse } from "@/api/features"
+import { type FeaturesResponse, FLAG_APP_PAGE_URLS } from "@/api/features"
 import {
   FEATURES_QUERY_KEY,
   featuresQueryKey,

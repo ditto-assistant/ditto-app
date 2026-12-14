@@ -842,6 +842,7 @@ class ChannelRelay {
         }
       }
       case "send_message": {
+        const lease = this.leaseID
         const channelId =
           typeof params.channelId === "string" ? params.channelId.trim() : ""
         if (!channelId) throw new Error("channelId is required.")
@@ -889,6 +890,16 @@ class ChannelRelay {
             target.accountId,
             undefined,
             {
+              // Bind a queued send to the requesting relay even if the
+              // computer changes grants or reconnects before dispatch.
+              ...(service === "googlemessages" ? {
+                beforeSend: () => {
+                  if (this.leaseID !== lease) throw new Error("Local chat cloud relay disconnected.")
+                  this.assertServiceAllowed(service)
+                  if (Number.isFinite(deadlineSec) && this.now() >= deadlineSec * 1000)
+                    throw new Error(`Timed out before sending to ${label}.`)
+                },
+              } : {}),
               ...(guildId ? { guildId } : {}),
               ...(replyToId ? { replyToId } : {}),
               ...(attachments.length > 0 ? { attachments } : {}),

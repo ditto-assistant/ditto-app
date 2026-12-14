@@ -1,8 +1,6 @@
 /**
- * First-party analytics transport (DITTO-3472, dual-send phase).
- *
- * `@/lib/analytics` hands every event it gives Plausible to this queue as
- * well, already sanitized (`sanitizeFirstPartyEvent`). The queue batches them
+ * First-party analytics transport.
+ * The queue batches sanitized events
  * to `POST {API base}/api/v5/analytics/events` as
  * `{ w, events: [{ name, url, referrer?, props? }] }`, where `w` is the
  * viewport width when those events happened:

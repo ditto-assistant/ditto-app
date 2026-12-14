@@ -2231,6 +2231,7 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     // Case 2: Runtime HTTP 401 / unpaired sync error -> emits connection.status with reconnectRequired for Google Messages only.
     flagEnabled = true;
     vaultCorrupted = false;
+    channels.googleMessages.pairingFailure = "Old pairing failure";
     syncUnauthorized = true;
     await assert.rejects(
       () => channels.googleMessages.syncNow({ force: true }),
@@ -2240,6 +2241,7 @@ test("truly invalid Google Messages session shows reconnectRequired for Google M
     assert.equal(gmExpired.connected, false);
     assert.equal(gmExpired.reconnectRequired, true);
     assert.equal(gmExpired.reconnectReason, "session_expired");
+    assert.match(gmExpired.detail, /session expired or was unpaired/);
     assert.equal(vaultCleared, false);
     assert.ok(
       events.some(
@@ -2354,6 +2356,158 @@ test("Discord restore failure persists reconnectRequired across subsequent settl
     assert.equal(telegram.reconnectRequired, undefined);
   } finally {
     await channels.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Google pairing keeps a terminal phone error through status refresh without polling a consumed flow", async () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "gm-pairing-error-"));
+  const events = [];
+  const hint = "The emoji didn't match. Sign in again and tap the matching emoji.";
+  const channel = new GoogleMessagesChannel({
+    stateDir, vault: createInMemoryVault(), pollIntervalMs: 60_000,
+    onEvent: (e) => events.push(e),
+    signIn: async () => ({ ok: true, cookies: {} }),
+    sidecar: {
+      ensureRunning: async () => {},
+      stop: async () => {},
+      request: async (_, {credentials}) => {
+        if (credentials.poll) {
+          throw Object.assign(new Error(hint), { code: "pairing_failed", httpStatus: 502 });
+        }
+        return { challenge: { kind: "emoji", prompt: "🌵", state: { flowID: "test" } } };
+      },
+    },
+  });
+  try {
+    await channel.startLogin();
+    await channel.pollPairingOnce(channel.loginGeneration, "test", "google");
+    const result = await channel.status();
+    assert.equal(result.loginPending, false);
+    assert.equal(result.detail, hint);
+    assert.equal(events.at(-1).event, "login.failed");
+    assert.equal((await channel.startLogin()).pairingEmoji, "🌵");
+    assert.notEqual((await channel.cancelLogin()).detail, hint);
+  } finally {
+    await channel.close();
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel warm open bounds synchronous vault reads across status, conversations, and messages", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "gm-warm-vault-budget-"));
+  let vaultReads = 0;
+  const record = {
+    accountId: "gm-acct-warm",
+    displayName: "Pixel 9",
+    session: "session-warm",
+    ownerAccountHash: "owner-hash-1",
+  };
+  const vault = {
+    available: () => true,
+    inspect: () => {
+      vaultReads += 1;
+      return { state: "valid", version: 2, record: { ...record } };
+    },
+    read: () => {
+      vaultReads += 1;
+      return { ...record };
+    },
+    save: () => {},
+    clear: () => {},
+  };
+  const gm = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    isSessionPersistenceEnabled: () => true,
+    getOwnerAccountHash: () => "owner-hash-1",
+    backgroundSyncIntervalMs: 60_000,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async () => {
+        await new Promise((r) => setTimeout(r, 50));
+        return { threads: [], messages: [], nextCursor: "c1" };
+      },
+      stop: async () => {},
+    },
+  });
+  gm.db
+    .prepare(
+      "INSERT INTO conversations(id, title, kind, latest_message_at, archived) VALUES(?, ?, ?, ?, 0)",
+    )
+    .run("c-1", "Sam", "direct", "2026-12-13T10:00:00.000Z");
+  gm.db
+    .prepare(
+      "INSERT INTO messages(id, conversation_id, content, timestamp, sender_id, sender_name, is_from_self, attachments_json, client_action_id, reply_to_id) VALUES(?, ?, ?, ?, ?, ?, 0, ?, NULL, ?)",
+    )
+    .run("m-1", "c-1", "Hello", "2026-12-13T10:00:00.000Z", "u-1", "Sam", "[]", "");
+  gm.lastSyncAt = Date.now();
+
+  const runtime = new ChannelRuntime({
+    home,
+    binaryDir: home,
+    googleMessages: gm,
+    localSlack: false,
+  });
+  try {
+    vaultReads = 0;
+    const st = await runtime.call("status", "googlemessages");
+    assert.equal(st.connected, true);
+    const convs = await runtime.call("conversations", "googlemessages");
+    assert.equal(convs.length, 1);
+    const msgs = await runtime.call("messages", "googlemessages", "c-1", 50, "");
+    assert.equal(msgs.length, 1);
+    // Previously 9 synchronous vault reads; with GM-4 + DS-3 warm open performs exactly 3
+    // (1 in status, 1 in conversations, 1 in messages).
+    assert.equal(
+      vaultReads,
+      3,
+      `expected 3 synchronous vault reads on warm open, got ${vaultReads}`,
+    );
+  } finally {
+    await runtime.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel status inspects vault only once when persistence vault is absent", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "gm-absent-vault-"));
+  let inspectCalls = 0;
+  let readCalls = 0;
+  const vault = {
+    available: () => true,
+    inspect: () => {
+      inspectCalls += 1;
+      return { state: "absent" };
+    },
+    read: () => {
+      readCalls += 1;
+      return null;
+    },
+    save: () => {},
+    clear: () => {},
+  };
+  const gm = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    isSessionPersistenceEnabled: () => true,
+    getOwnerAccountHash: () => "owner-hash-1",
+    backgroundSyncIntervalMs: 0,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => {},
+      request: async () => ({}),
+      stop: async () => {},
+    },
+  });
+  try {
+    const status = await gm.status();
+    assert.equal(status.connected, false);
+    assert.equal(inspectCalls, 1, "absent vault must only be inspected once");
+    assert.equal(readCalls, 0, "absent vault must not fall back to vault.read()");
+  } finally {
+    await gm.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

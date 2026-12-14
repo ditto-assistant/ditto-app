@@ -1755,7 +1755,7 @@ export default function DesktopLocalShell() {
           </div>
         </header>
 
-        <main id="main-content" class="main-content">
+        <main id="main-content" class="main-content" tabindex="-1">
           <div class="shell-main-layer">
             <Show
               when={!activeSlackChannel()}

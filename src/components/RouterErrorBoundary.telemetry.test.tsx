@@ -101,6 +101,28 @@ describe("RouterErrorBoundary telemetry", () => {
     })
   })
 
+  it("offers a same-page build repair after automatic recovery already ran", async () => {
+    mocks.isOutdatedChunkError.mockReturnValue(true)
+    sessionStorage.setItem("ditto:chunkAutoReloadAt", String(Date.now()))
+    const reset = vi.fn()
+    vi.stubGlobal("__dittoResetCachedBuild", reset)
+    try {
+      render(() => (
+        <RouterErrorBoundary>
+          <Boom />
+        </RouterErrorBoundary>
+      ))
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Reload Ditto" })
+      )
+      expect(reset).toHaveBeenCalledOnce()
+      expect(mocks.recoverFromBrokenBuild).not.toHaveBeenCalled()
+      expect(mocks.applyUpdate).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("reports how the user escapes the dead end", async () => {
     render(() => (
       <RouterErrorBoundary>

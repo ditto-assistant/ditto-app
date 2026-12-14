@@ -26,7 +26,6 @@ import {
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { toast } from "@/lib/toast"
 import StudioSidebar from "./StudioSidebar"
-import { setSidebarDrill, sidebarDrill } from "./agentPane"
 vi.mock("./BotSidebar", () => ({
   default: () => (
     <nav aria-label="Bots">
@@ -421,7 +420,7 @@ describe("Studio sidebar: the agents pane", () => {
     expect(mocks.search).toHaveBeenCalledOnce()
     expect(
       within(head as HTMLElement).getByRole("button", {
-        name: "Apps, code and tools",
+        name: "Tools",
       })
     ).toBeVisible()
 
@@ -471,6 +470,7 @@ describe("Studio sidebar: the agents pane", () => {
       for (const name of [
         "Add another account",
         "Settings",
+        "Plans and billing",
         "Send feedback",
         "Log out",
         "Sign out of all accounts",
@@ -511,88 +511,16 @@ describe("Studio sidebar: the agents pane", () => {
     expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
     expect(onNavigate).toHaveBeenCalledOnce()
   })
-  it("launches apps, coding clients and tools from the header, none of them listed as agents", async () => {
-    mocks.agents = [
-      {
-        id: "claude",
-        kind: "mcp",
-        name: "Claude Code",
-        mainThreadId: "",
-        kgId: "",
-        status: "active",
-        pinned: false,
-        threadCount: 2,
-        lastActivityAt: null,
-        metadata: { mcpHarness: { id: "claude-code" } },
-        connections: [],
-      } as ChatAgent,
-    ]
-    mocks.counts = () => ({
-      total: 1,
-      pinnedTotal: 0,
-      unreadTotal: 3,
-      unreadMessages: 3,
-      agentsTotal: 1,
-      providers: [{ provider: "slack", total: 4, unread: 3 } as never],
-    })
+  it("keeps navigation tools separate from Chat, Code and the account", async () => {
     render(() => <StudioSidebar />)
-    const launcher = screen.getByRole("button", {
-      name: "Apps, code and tools, 3 unread",
-    })
-    await openMenu(launcher)
+    await openMenu(screen.getByRole("button", { name: "Tools" }))
     const menu = await screen.findByRole("menu")
-    for (const name of [
-      /^Slack/,
-      "Connect apps",
-      "Ditto Code",
-      "Claude Code",
-      "Library",
-      "Temporary chat",
-      "Memory",
-      "Archive",
-      "Settings",
-    ])
+    for (const name of ["Library", "Temporary chat", "Memory", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
-    // Customize's pages are Settings tabs; the launcher has no entry for it.
-    expect(
-      within(menu).queryByRole("menuitem", { name: "Customize" })
-    ).toBeNull()
-    await choose(within(menu).getByRole("menuitem", { name: "Connect apps" }))
-    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
-    await openMenu(launcher)
-    await choose(await screen.findByRole("menuitem", { name: "Library" }))
+    for (const name of ["Ditto Code", "Settings", "Customize", "Connect apps"])
+      expect(within(menu).queryByRole("menuitem", { name })).toBeNull()
+    await choose(within(menu).getByRole("menuitem", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
-  })
-  // DITTO-2192: saves from clients Ditto cannot name live in one "Other
-  // apps" container beside the coding clients; an inbox made earlier keeps
-  // its "MCP Inbox" title but is labelled the same way.
-  it("files unrecognized MCP clients under Other apps in the launcher", async () => {
-    mocks.agents = [
-      {
-        id: "inbox",
-        kind: "chat",
-        name: "MCP Inbox",
-        mainThreadId: "inbox",
-        kgId: "",
-        status: "active",
-        pinned: false,
-        threadCount: 2,
-        lastActivityAt: null,
-        metadata: { mcpAutoCreated: true, mcpInbox: true },
-        connections: [],
-      } as ChatAgent,
-    ]
-    render(() => <StudioSidebar />)
-    await openMenu(
-      screen.getByRole("button", { name: /^Apps, code and tools/ })
-    )
-    const menu = await screen.findByRole("menu")
-    expect(
-      within(menu).getByRole("menuitem", { name: "Other apps" })
-    ).toBeVisible()
-    expect(
-      within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
-    ).toBeNull()
   })
   it("heads the agents with the space, but keeps the Friends title on Friends", () => {
     render(() => <StudioSidebar />)
@@ -697,66 +625,15 @@ describe("Studio sidebar: the agents pane", () => {
     )
     expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Customize/ })).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Back to Chats" }))
-    flush()
-    expect(mocks.returnFromSettings).toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: "Back to Chats" })).toBeNull()
   })
-  it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
-    render(() => <StudioSidebar />)
-    const settings = screen.getByRole("button", { name: "Settings" })
-    expect(settings).toHaveAttribute("title", "Settings")
-    await fireEvent.click(settings)
-    flush()
-    expect(mocks.openSettings).toHaveBeenCalledOnce()
-    expect(mocks.returnFromSettings).not.toHaveBeenCalled()
-
-    cleanup()
-    mocks.surface = "settings"
-    render(() => <StudioSidebar />)
-    const back = screen.getByRole("button", { name: "Exit settings" })
-    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
-    await fireEvent.click(back)
-    flush()
-    expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
-    expect(mocks.openSettings).toHaveBeenCalledOnce()
-  })
-  it("turns the Settings gear into a back arrow in place while Settings is open", () => {
-    const [surface, setSurface] = createSignal("chat")
-    mocks.readSurface = surface
-    render(() => <StudioSidebar />)
-    const icon = () =>
-      document.querySelector(
-        ".studio-pane-account .studio-footer-settings-icon svg"
-      )
-    expect(icon()).toHaveAttribute("data-v2-utility-icon", "sliders")
-    expect(icon()).toHaveAttribute("data-v2-icon-source", "hugeicons")
-    setSurface("settings")
-    flush()
-    expect(
-      screen.getByRole("button", { name: "Exit settings" })
-    ).toContainElement(icon() as HTMLElement)
-    expect(icon()).toHaveAttribute("data-v2-provided-icon", "back-return-arrow")
-    setSurface("chat")
-    flush()
-    expect(icon()).toHaveAttribute("data-v2-icon-source", "hugeicons")
-  })
-  it("names the rail's Settings sections and its back arrow with tooltips", async () => {
+  it("keeps rail section tooltips and delegates Back to the header", async () => {
     mocks.surface = "settings"
     render(() => <StudioSidebar collapsed rail />)
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
-    const back = within(rail).getByRole("button", { name: "Exit settings" })
-    expect(back.querySelector("svg")).toHaveAttribute(
-      "data-v2-provided-icon",
-      "back-return-arrow"
-    )
-    expect(back).not.toHaveAttribute("title")
-    await fireEvent.pointerEnter(back, { pointerType: "mouse" })
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Exit settings"
-    )
-    await fireEvent.pointerLeave(back, { pointerType: "mouse" })
-    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
-
+    expect(
+      within(rail).queryByRole("button", { name: "Exit settings" })
+    ).toBeNull()
     const account = within(rail).getByRole("tab", { name: "Account" })
     expect(account).not.toHaveAttribute("title")
     await fireEvent.pointerEnter(account, { pointerType: "mouse" })
@@ -813,7 +690,7 @@ describe("Studio sidebar: the agents pane", () => {
     flush()
     expect(mocks.openSettings).toHaveBeenCalledWith("preferences")
     expect(navigate).toHaveBeenCalledOnce()
-    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Exit settings" })).toBeNull()
     expect(
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
     ).toBeVisible()
@@ -905,7 +782,7 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     ).toBeVisible()
   })
-  it("gives the phone home the same agents, launcher and Settings trigger, with search docked and no New chat", async () => {
+  it("gives the phone home the same agents, tools and account menu, with search docked and no New chat", async () => {
     mocks.surface = "settings"
     const onNavigate = vi.fn()
     render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
@@ -917,20 +794,14 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       screen.getByRole("button", { name: "Search agents and chats" })
     ).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Apps, code and tools" })
-    ).toBeVisible()
-    const settingsBtn = screen.getByRole("button", { name: "Settings" })
-    expect(settingsBtn).toBeVisible()
-    expect(settingsBtn.closest(".mobile-home__bar")).not.toBeNull()
-    await fireEvent.click(settingsBtn)
+    expect(screen.getByRole("button", { name: "Tools" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
+    await openMenu(screen.getByRole("button", { name: /Account menu for/ }))
+    await choose(await screen.findByRole("menuitem", { name: "Settings" }))
     flush()
     expect(mocks.openSettings).toHaveBeenCalledOnce()
     expect(onNavigate).toHaveBeenCalledOnce()
     expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
-    await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
-    await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
-    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
     // Settings itself leaves from its own header, never an Exit settings button on home.
     expect(screen.queryByRole("button", { name: "Exit settings" })).toBeNull()
     expect(
@@ -942,39 +813,6 @@ describe("Studio sidebar: the agents pane", () => {
     )
     flush()
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
-  })
-  it("keeps the phone drawer open when the launcher drills into an app, and closes it for a full-view tool", async () => {
-    mocks.counts = () => ({
-      total: 1,
-      pinnedTotal: 0,
-      unreadTotal: 0,
-      unreadMessages: 0,
-      agentsTotal: 1,
-      providers: [{ provider: "telegram", total: 4, unread: 0 } as never],
-    })
-    const onNavigate = vi.fn()
-    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
-    try {
-      await openMenu(
-        screen.getByRole("button", { name: "Apps, code and tools" })
-      )
-      let menu = await screen.findByRole("menu")
-      await choose(within(menu).getByRole("menuitem", { name: /^Telegram/ }))
-      // The drawer is the pane: the app's chats show in it, so it stays open.
-      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
-      expect(onNavigate).not.toHaveBeenCalled()
-
-      await openMenu(
-        screen.getByRole("button", { name: "Apps, code and tools" })
-      )
-      menu = await screen.findByRole("menu")
-      await choose(within(menu).getByRole("menuitem", { name: "Library" }))
-      expect(mocks.openPrimary).toHaveBeenCalledWith("files")
-      expect(onNavigate).toHaveBeenCalledTimes(1)
-    } finally {
-      setSidebarDrill(null)
-      flush()
-    }
   })
   it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
     mocks.surface = "temporary"
@@ -1129,9 +967,7 @@ describe("mobile pane omits deprecated Home row", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
-      await openMenu(
-        screen.getByRole("button", { name: "Apps, code and tools" })
-      )
+      await openMenu(screen.getByRole("button", { name: "Tools" }))
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
       unmountMobile()
 

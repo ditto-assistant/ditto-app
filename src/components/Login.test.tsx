@@ -1,3 +1,4 @@
+import { clearCrew, pendingCrew } from "@/lib/crewPlan"
 import { flush } from "solid-js"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -12,6 +13,8 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { getPendingRedirect, setPendingRedirect } from "@/lib/pendingRedirect"
+import { readLanding } from "@/lib/landingNote"
 import Login from "@/components/Login"
 import { userQueryKey } from "@/hooks/useUser"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
@@ -25,7 +28,13 @@ const authStyles = readFileSync(
   "utf8"
 )
 
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+  isAnalyticsSuppressed: () => false,
+}))
+
 const mocks = vi.hoisted(() => ({
+  track: vi.fn(),
   pathname: "/login",
   previewID: "" as string | undefined,
   searchParams: {} as Record<string, string>,
@@ -1257,6 +1266,146 @@ describe("Login", () => {
         expect.objectContaining({ handleCodeInApp: true })
       )
       expect(mocks.signInWithEmailAndPassword).not.toHaveBeenCalled()
+    })
+
+    const paid =
+      "/onboarding?landing=home&utm_campaign=paid&utm_content=run01--worlds"
+
+    it.each([false, true])(
+      "counts form entry but not the email callback (callback=%s)",
+      (callback) => {
+        mocks.searchParams = { redirect: paid }
+        if (callback) openLink()
+        else mocks.pathname = "/signup"
+        mocks.track.mockClear()
+        render(() => <Login />)
+        flush()
+        expect(
+          mocks.track.mock.calls.filter(
+            ([name]) => name === "campaign_signup_view"
+          )
+        ).toHaveLength(callback ? 0 : 1)
+      }
+    )
+
+    it("stages campaign context for a Google signup inferred from the profile lookup", async () => {
+      mocks.searchParams = { redirect: paid }
+      mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
+      mocks.signInWithPopup.mockImplementation(() => {
+        mocks.authUser = {
+          uid: "google-new",
+          email: "google@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return Promise.resolve({ user: mocks.authUser })
+      })
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      flush()
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith(paid))
+      expect(readLanding("google-new")).toMatchObject({ utm_campaign: "paid" })
+    })
+
+    it("returns the template through password verification without sharing ad credit", async () => {
+      mocks.native = true
+      mocks.pathname = "/signup"
+      mocks.searchParams = { redirect: paid + "&template=google-docs-notion" }
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fillInput("First Name", "New")
+      fillInput("Last Name", "User")
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fillInput("Confirm password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+      flush()
+      await waitFor(() =>
+        expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+      )
+      expect(
+        new URL(
+          mocks.sendEmailVerification.mock.calls[0][1].url
+        ).searchParams.get("redirect")
+      ).toBe("/onboarding?template=google-docs-notion&landing=home")
+      expect(readLanding("new-user-1")).toMatchObject({ utm_campaign: "paid" })
+    })
+
+    it("only recovers a Google campaign in the initiating redirect tab", () => {
+      setPendingRedirect(paid)
+      expect(getPendingRedirect()).toBe("")
+      expect(getPendingRedirect(true)).toBe(paid)
+      sessionStorage.clear()
+      expect(getPendingRedirect(true)).toBe("")
+      setPendingRedirect("/companies/join/example")
+      expect(getPendingRedirect()).toBe("/companies/join/example")
+    })
+
+    it("does not replay a passive tab's ad when Firebase restores another session", async () => {
+      setPendingRedirect("/settings")
+      mocks.searchParams = { redirect: paid }
+      mocks.authUser = {
+        uid: "other",
+        email: "other@example.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.navigate).not.toHaveBeenCalledWith(paid)
+      expect(readLanding("other")).toBeNull()
+      expect(getPendingRedirect()).toBe("")
+    })
+
+    it("does not borrow another tab's paid redirect for an untagged link", async () => {
+      localStorage.setItem(
+        "ditto.pendingRedirect",
+        JSON.stringify({ path: paid, at: Date.now() })
+      )
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(readLanding("link-user")).toBeNull()
+    })
+
+    it.each([paid, "/onboarding?landing=home"])(
+      "carries a Crew plan through email signup to the verified owner %s",
+      async (destination) => {
+        mocks.searchParams = {
+          redirect: destination + "&intent=crew-v3-support-notes",
+        }
+        mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+        rememberSentLink("new@example.com")
+        signInFromLink("new@example.com")
+        openLink()
+        render(() => <Login />)
+        await waitFor(() =>
+          expect(pendingCrew("link-user")?.team).toBe("Support + Product")
+        )
+        expect(pendingCrew("other")).toBeNull()
+        clearCrew("link-user")
+      }
+    )
+    it("binds the emailed campaign to the verified account before onboarding mounts", async () => {
+      mocks.searchParams = { redirect: paid }
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith(paid))
+      expect(readLanding("link-user")).toMatchObject({
+        utm_campaign: "paid",
+        utm_content: "run01--worlds",
+      })
+      expect(localStorage.getItem("ditto.pendingRedirect")).toBeNull()
     })
 
     it("signs in from an opened link, scrubs the code and creates the profile with the names typed at sign-up", async () => {

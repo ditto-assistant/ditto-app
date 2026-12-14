@@ -32,16 +32,20 @@ import {
   FileInstagramScheduleStore,
   INSTAGRAM_MAX_SCHEDULED_ENTRIES,
   INSTAGRAM_SCHEDULE_FILE,
+  type InstagramScheduleStore,
   MemoryInstagramScheduleStore,
 } from "./instagramScheduleStore"
 import {
+  assertAllowedInstagramArtifactDownloadUrl,
   FileInstagramWriteProposalLedger,
   INSTAGRAM_WRITE_CHANNEL,
   type InstagramPublisherLike,
   InstagramWriteService,
   isAllowedDittoFeatureApiOrigin,
+  MemoryInstagramWriteProposalLedger,
   registerInstagramWriteService,
 } from "./instagramWriteService"
+import { InstagramCdpError } from "./instagramCdpDriver"
 import { ipcMain } from "electron"
 
 // Minimal valid JPEG & PNG headers for magic-byte validation tests.
@@ -764,7 +768,7 @@ describe("InstagramWriteService", () => {
     const backing = new MemoryInstagramScheduleStore()
     let failUpsertForId: string | null = null
     let failOnStatus: string | null = null
-    const flakyStore: typeof backing = {
+    const flakyStore: InstagramScheduleStore = {
       list: () => backing.list(),
       get: (id) => backing.get(id),
       upsert: (rec) => {
@@ -1018,5 +1022,646 @@ describe("InstagramWriteService", () => {
     expect(allowed).toEqual({ ok: true, enabled: true })
     expect(registered.isFeatureEnabled()).toBe(true)
     registered.shutdown()
+  })
+
+  it("stages Ditto artifact images from allowlisted hosts, refuses arbitrary external hosts, and enforces 2/10/11 carousel bounds", async () => {
+    const dir = makeTempDir()
+    const testAgentId = "1797022063782"
+    const testArtifactId = "831db2f5-d8a6-4d5f-bd20-71e269b59868"
+    const allowedUrl = `https://api.heyditto.ai/api/v5/agents/${testAgentId}/artifacts/${testArtifactId}/content`
+
+    // Host validator allows Ditto artifact content URLs and refuses arbitrary external hosts.
+    expect(assertAllowedInstagramArtifactDownloadUrl(allowedUrl).hostname).toBe(
+      "api.heyditto.ai"
+    )
+    expect(
+      assertAllowedInstagramArtifactDownloadUrl(
+        `https://pr-5301-api.heyditto.ai/api/v5/agents/${testAgentId}/artifacts/${testArtifactId}/content`
+      ).hostname
+    ).toBe("pr-5301-api.heyditto.ai")
+
+    for (const badUrl of [
+      "https://evil.example/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://api.heyditto.ai.evil.com/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://cdn.example.com/photo.png",
+      "http://api.heyditto.ai/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://api.heyditto.ai:8443/api/v5/agents/1797022063782/artifacts/831db2f5-d8a6-4d5f-bd20-71e269b59868/content",
+      "https://api.heyditto.ai/api/v5/features",
+      "about:blank",
+    ]) {
+      expect(() => assertAllowedInstagramArtifactDownloadUrl(badUrl)).toThrow()
+    }
+
+    const requestedUrls: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input))
+      return new Response(new Uint8Array(SAMPLE_PNG), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      })
+    }) as unknown as typeof fetch
+
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        input.onBeforeShareClick?.()
+        return {
+          postId: "C9art1",
+          postUrl: "https://www.instagram.com/p/C9art1/",
+          mediaCount: input.mediaPaths.length,
+          isCarousel: input.mediaPaths.length >= 2,
+          publishedAt: "2026-12-11T16:10:00.000Z",
+        }
+      }),
+    }
+
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+      fetchFn: fetchMock,
+    })
+
+    // Arbitrary external apiBaseUrl is refused before any fetch runs.
+    await expect(
+      service.stageArtifactMedia({
+        apiBaseUrl: "https://evil.example",
+        bearerToken: "tok",
+        items: [{ agentId: testAgentId, artifactId: testArtifactId }],
+      })
+    ).rejects.toMatchObject({ code: "disallowed_host" })
+    expect(requestedUrls).toHaveLength(0)
+
+    // Artifact image from allowlisted Ditto API host stages cleanly and publishes.
+    const stagedOne = await service.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [
+        {
+          agentId: testAgentId,
+          artifactId: testArtifactId,
+          name: "whats-new-in-ditto.png",
+          altText: "What's new in Ditto",
+        },
+      ],
+    })
+    expect(stagedOne).toHaveLength(1)
+    expect(stagedOne[0].mimeType).toBe("image/png")
+    expect(stagedOne[0].artifactId).toBe(testArtifactId)
+    expect(requestedUrls[0]).toBe(allowedUrl)
+
+    const receiptOne = await service.execute({
+      proposalId: "prop-art-single",
+      action: "create_post",
+      caption: "What's new in Ditto",
+      mediaFiles: [
+        { filePath: stagedOne[0].filePath, altText: stagedOne[0].altText },
+      ],
+    })
+    expect(receiptOne.mediaCount).toBe(1)
+    expect(receiptOne.isCarousel).toBe(false)
+
+    // 2-image carousel accepted.
+    const twoItems = Array.from({ length: 2 }, (_, i) => ({
+      agentId: testAgentId,
+      artifactId: `art-slide-${i + 1}`,
+      name: `slide-${i + 1}.png`,
+    }))
+    const stagedTwo = await service.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: twoItems,
+    })
+    const receiptTwo = await service.execute({
+      proposalId: "prop-art-car-2",
+      action: "create_post",
+      caption: "2-slide carousel",
+      mediaFiles: stagedTwo.map((f) => ({ filePath: f.filePath })),
+    })
+    expect(receiptTwo.isCarousel).toBe(true)
+    expect(receiptTwo.mediaCount).toBe(2)
+
+    // 10-image carousel accepted.
+    const tenItems = Array.from({ length: 10 }, (_, i) => ({
+      agentId: testAgentId,
+      artifactId: `art-ten-${i + 1}`,
+      name: `ten-${i + 1}.png`,
+    }))
+    const stagedTen = await service.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: tenItems,
+    })
+    const receiptTen = await service.execute({
+      proposalId: "prop-art-car-10",
+      action: "create_post",
+      caption: "10-slide carousel",
+      mediaFiles: stagedTen.map((f) => ({ filePath: f.filePath })),
+    })
+    expect(receiptTen.isCarousel).toBe(true)
+    expect(receiptTen.mediaCount).toBe(10)
+
+    // 11-image carousel refused at both staging and execute.
+    const elevenItems = Array.from({ length: 11 }, (_, i) => ({
+      agentId: testAgentId,
+      artifactId: `art-eleven-${i + 1}`,
+    }))
+    await expect(
+      service.stageArtifactMedia({
+        apiBaseUrl: "https://api.heyditto.ai",
+        bearerToken: "tok",
+        items: elevenItems,
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+
+    await expect(
+      service.execute({
+        proposalId: "prop-art-car-11",
+        action: "create_post",
+        caption: "11-slide carousel",
+        mediaFiles: [...stagedTen, stagedOne[0]].map((f) => ({
+          filePath: f.filePath,
+        })),
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+  })
+
+  it("keeps pre-Share create_post failures retryable instead of locking into outcome_uncertain, and marks post-Share timeouts uncertain", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.png")
+    writeFileSync(img, SAMPLE_PNG)
+
+    let attempt = 0
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        attempt += 1
+        if (attempt === 1) {
+          // Fails before Share is ever clicked (e.g. composer did not open).
+          throw new InstagramCdpError(
+            "composer_unavailable",
+            "Could not open Instagram's Create post dialog in Ditto Desktop Chrome."
+          )
+        }
+        if (attempt === 2) {
+          // Retry succeeds cleanly.
+          input.onBeforeShareClick?.()
+          return {
+            postId: "C9retry1",
+            postUrl: "https://www.instagram.com/p/C9retry1/",
+            mediaCount: 1,
+            isCarousel: false,
+            publishedAt: "2026-12-11T16:15:00.000Z",
+          }
+        }
+        // Third call (new proposal): Share IS clicked, then confirmation times out.
+        input.onBeforeShareClick?.()
+        throw new InstagramCdpError(
+          "share_timeout",
+          "Instagram did not confirm sharing before timing out."
+        )
+      }),
+    }
+
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+    })
+
+    // 1. Pre-Share failure returns clear error and leaves ledger pending (NOT uncertain).
+    await expect(
+      service.execute({
+        proposalId: "prop-pre-share-1",
+        action: "create_post",
+        caption: "First try",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "composer_unavailable" })
+    expect(service.getProposalStatus("prop-pre-share-1").outcome).toBe(
+      "pending"
+    )
+
+    // 2. Retrying the same proposal succeeds because Share was never clicked.
+    const retryReceipt = await service.execute({
+      proposalId: "prop-pre-share-1",
+      action: "create_post",
+      caption: "First try",
+      mediaFiles: [{ filePath: img }],
+    })
+    expect(retryReceipt.postId).toBe("C9retry1")
+    expect(service.getProposalStatus("prop-pre-share-1").outcome).toBe(
+      "confirmed"
+    )
+
+    // 3. Post-Share timeout DOES mark the ledger uncertain and blocks replay.
+    await expect(
+      service.execute({
+        proposalId: "prop-post-share-1",
+        action: "create_post",
+        caption: "Timed out after Share",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(service.getProposalStatus("prop-post-share-1").outcome).toBe(
+      "uncertain"
+    )
+    await expect(
+      service.execute({
+        proposalId: "prop-post-share-1",
+        action: "create_post",
+        caption: "Timed out after Share",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+  })
+  it("keeps a create_post uncertain when Share may have been clicked, and retryable only when the driver proves it was not", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.png")
+    writeFileSync(img, SAMPLE_PNG)
+
+    let mode: "lost_reply" | "never_clicked" | "later_error" = "lost_reply"
+    const publisher: InstagramPublisherLike = {
+      publishPost: vi.fn(async (input) => {
+        input.onBeforeShareClick?.()
+        if (mode === "never_clicked") {
+          input.onShareNotClicked?.()
+          throw new InstagramCdpError(
+            "composer_unavailable",
+            'Could not find or click Instagram\'s "Share" button.'
+          )
+        }
+        if (mode === "later_error") {
+          // An explicit-rejection code after the click must not reopen retry.
+          throw new InstagramCdpError(
+            "session_expired",
+            "Instagram signed out while sharing."
+          )
+        }
+        // The click may have run; the CDP reply was lost.
+        throw new Error("Target closed while awaiting Runtime.evaluate")
+      }),
+    }
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher,
+      confirmWriteAction: vi.fn(async () => true),
+      allowedMediaRoots: [dir],
+    })
+    const run = (proposalId: string) =>
+      service.execute({
+        proposalId,
+        action: "create_post",
+        caption: `Share ${proposalId}`,
+        mediaFiles: [{ filePath: img }],
+      })
+
+    await expect(run("prop-share-lost")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(service.getProposalStatus("prop-share-lost").outcome).toBe(
+      "uncertain"
+    )
+    await expect(run("prop-share-lost")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(publisher.publishPost).toHaveBeenCalledTimes(1)
+
+    mode = "later_error"
+    await expect(run("prop-share-later")).rejects.toMatchObject({
+      code: "outcome_uncertain",
+    })
+    expect(service.getProposalStatus("prop-share-later").outcome).toBe(
+      "uncertain"
+    )
+
+    mode = "never_clicked"
+    await expect(run("prop-share-missing")).rejects.toMatchObject({
+      code: "composer_unavailable",
+    })
+    expect(service.getProposalStatus("prop-share-missing").outcome).toBe(
+      "pending"
+    )
+  })
+
+  it("suppresses a second card with the same idempotencyKey while executing, after timeout/unknown, and after confirmed publish", async () => {
+    const dir = makeTempDir()
+    const img = join(dir, "slide.jpg")
+    writeFileSync(img, SAMPLE_JPEG)
+
+    let releaseFirst!: () => void
+    let firstStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+
+    const publishPost = vi.fn(async () => {
+      firstStarted()
+      await gate
+      return {
+        postId: "C9idem1",
+        postUrl: "https://www.instagram.com/p/C9idem1/",
+        profileUrl: "https://www.instagram.com/studio.ditto/",
+        mediaCount: 1,
+        isCarousel: false,
+        publishedAt: "2026-12-11T21:48:00.000Z",
+      }
+    })
+
+    const ledgerPath = join(dir, "ig-idem-ledger.json")
+    const service = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new FileInstagramWriteProposalLedger(ledgerPath),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-11T21:48:00.000Z"),
+    })
+
+    const key = "ig:aaaa1111bbbb2222cccc3333dddd4444"
+    const firstPromise = service.execute({
+      proposalId: "ig-card-first",
+      idempotencyKey: key,
+      action: "create_post",
+      caption: "What is new in Ditto",
+      mediaFiles: [{ filePath: img }],
+    })
+    await started
+
+    // Second card with different proposalId but same idempotencyKey is rejected while first executes.
+    await expect(
+      service.execute({
+        proposalId: "ig-card-second",
+        idempotencyKey: key,
+        action: "create_post",
+        caption: "What is new in Ditto",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "duplicate_in_flight" })
+    expect(publishPost).toHaveBeenCalledTimes(1)
+
+    releaseFirst()
+    const receipt = await firstPromise
+    expect(receipt.postUrl).toBe("https://www.instagram.com/p/C9idem1/")
+
+    // After first confirms, a second card with same idempotencyKey is rejected (even across reload).
+    const reloaded = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new FileInstagramWriteProposalLedger(ledgerPath),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-11T21:49:00.000Z"),
+    })
+    await expect(
+      reloaded.execute({
+        proposalId: "ig-card-third",
+        idempotencyKey: key,
+        action: "create_post",
+        caption: "What is new in Ditto",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "already_executed" })
+    expect(publishPost).toHaveBeenCalledTimes(1)
+    expect(reloaded.getProposalStatus("ig-card-third")).toMatchObject({
+      executed: true,
+      outcome: "confirmed",
+      receipt: { postUrl: "https://www.instagram.com/p/C9idem1/" },
+    })
+
+    // Unknown outcome on timeout blocks both same-card and second-card retries with no second publish.
+    const timeoutPublish = vi.fn(
+      async (input: { onBeforeShareClick?: () => void }) => {
+        input.onBeforeShareClick?.()
+        throw new InstagramCdpError(
+          "share_timeout",
+          "Instagram did not confirm sharing before timing out. Check Instagram before retrying."
+        )
+      }
+    )
+    const timeoutKey = "ig:99998888777766665555444433332222"
+    const timeoutSvc = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost: timeoutPublish },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new MemoryInstagramWriteProposalLedger(),
+      allowedMediaRoots: [dir],
+      now: () => Date.parse("2026-12-11T21:50:00.000Z"),
+    })
+    await expect(
+      timeoutSvc.execute({
+        proposalId: "ig-timeout-1",
+        idempotencyKey: timeoutKey,
+        action: "create_post",
+        caption: "Timeout post",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(timeoutPublish).toHaveBeenCalledTimes(1)
+
+    await expect(
+      timeoutSvc.execute({
+        proposalId: "ig-timeout-2",
+        idempotencyKey: timeoutKey,
+        action: "create_post",
+        caption: "Timeout post",
+        mediaFiles: [{ filePath: img }],
+      })
+    ).rejects.toMatchObject({ code: "outcome_uncertain" })
+    expect(timeoutPublish).toHaveBeenCalledTimes(1)
+  })
+
+  it("derives fallback idempotency key from staged media content digest, allows deliberate repost after confirmation, and never evicts uncertain ledger entries", async () => {
+    const dir = makeTempDir()
+    const pngA = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64"
+    )
+    const pngB = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+
+    const firstStarted = Promise.withResolvers<void>()
+    const firstGate = Promise.withResolvers<void>()
+    let publishCalls = 0
+    const publishPost = vi.fn(
+      async (input: { onBeforeShareClick?: () => void }) => {
+        const callIndex = ++publishCalls
+        input.onBeforeShareClick?.()
+        if (callIndex === 1) {
+          firstStarted.resolve()
+          await firstGate.promise
+        }
+        return {
+          postId: `C9staged${callIndex}`,
+          postUrl: `https://www.instagram.com/p/C9staged${callIndex}/`,
+          mediaCount: 1,
+          isCarousel: false,
+          publishedAt: "2026-12-13T16:00:00.000Z",
+        }
+      }
+    )
+
+    const fetchFn = vi.fn(async (url: string) => {
+      const body = url.includes("art-b") ? pngB : pngA
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      })
+    }) as unknown as typeof fetch
+
+    const svc = new InstagramWriteService({
+      authManager: makeAuthManager(dir),
+      publisher: { publishPost },
+      confirmWriteAction: vi.fn(async () => true),
+      ledger: new MemoryInstagramWriteProposalLedger(),
+      allowedMediaRoots: [dir],
+      stagedArtifactsDir: join(dir, "staged"),
+      fetchFn,
+      now: () => Date.parse("2026-12-13T16:00:00.000Z"),
+    })
+
+    const staged1 = await svc.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [{ agentId: "main", artifactId: "art-a", name: "slide.png" }],
+    })
+    const staged2 = await svc.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [{ agentId: "main", artifactId: "art-a", name: "slide.png" }],
+    })
+    const stagedDistinct = await svc.stageArtifactMedia({
+      apiBaseUrl: "https://api.heyditto.ai",
+      bearerToken: "tok",
+      items: [{ agentId: "main", artifactId: "art-b", name: "slide.png" }],
+    })
+    // Different UUID staging directories for identical bytes.
+    expect(staged1[0]!.filePath).not.toBe(staged2[0]!.filePath)
+
+    // Without an explicit idempotencyKey, a second card with the same staged
+    // artifact bytes is blocked while the first is in-flight.
+    const firstPromise = svc.execute({
+      proposalId: "ig-staged-1",
+      action: "create_post",
+      caption: "Staged carousel",
+      mediaFiles: [{ filePath: staged1[0]!.filePath }],
+    })
+    await firstStarted.promise
+
+    await expect(
+      svc.execute({
+        proposalId: "ig-staged-2",
+        action: "create_post",
+        caption: "Staged carousel",
+        mediaFiles: [{ filePath: staged2[0]!.filePath }],
+      })
+    ).rejects.toMatchObject({ code: "duplicate_in_flight" })
+
+    // Distinct image bytes remain distinct and are NOT blocked.
+    const distinctRes = await svc.execute({
+      proposalId: "ig-staged-distinct",
+      action: "create_post",
+      caption: "Staged carousel",
+      mediaFiles: [{ filePath: stagedDistinct[0]!.filePath }],
+    })
+    expect(distinctRes.postId).toBe("C9staged2")
+
+    firstGate.resolve()
+    const firstRes = await firstPromise
+    expect(firstRes.postId).toBe("C9staged1")
+
+    // After confirmation, a deliberate second proposal with identical content
+    // and NO explicit idempotencyKey is allowed to execute.
+    const secondIntentRes = await svc.execute({
+      proposalId: "ig-staged-deliberate-2",
+      action: "create_post",
+      caption: "Staged carousel",
+      mediaFiles: [{ filePath: staged2[0]!.filePath }],
+    })
+    expect(secondIntentRes.postId).toBe("C9staged3")
+
+    // Both Memory and File ledgers never evict unresolved uncertain entries.
+    const memLedger = new MemoryInstagramWriteProposalLedger()
+    const uncertainKey = "ig:deadbeefdeadbeefdeadbeefdeadbeef"
+    const evictionPath = join(dir, "evict-ledger.json")
+    const evictionEntries = Array.from(
+      { length: 510 },
+      (_, i) =>
+        ({
+          proposalId: `ig-confirmed-${i}`,
+          idempotencyKey: `ig:${i.toString(16).padStart(32, "0")}`,
+          outcome: "confirmed",
+          executedAt: "2026-12-13T16:01:00.000Z",
+          receipt: { action: "create_post", postId: `p${i}` },
+        }) as const
+    )
+    // Seed the file at capacity, then exercise the real eviction path.
+    const evictionSeed = [
+      {
+        proposalId: "ig-uncertain-sticky",
+        idempotencyKey: uncertainKey,
+        outcome: "uncertain",
+        executedAt: "2026-12-13T16:00:00.000Z",
+        receipt: { action: "create_post" },
+      } as const,
+      ...evictionEntries.slice(0, 499),
+    ]
+    for (const entry of evictionSeed) memLedger.record(entry)
+    writeFileSync(evictionPath, JSON.stringify(evictionSeed))
+    const fileLedger = new FileInstagramWriteProposalLedger(evictionPath)
+    for (const ledger of [memLedger, fileLedger]) {
+      expect(ledger.get(evictionSeed[499]!.proposalId)).toBeDefined()
+      for (const entry of evictionEntries.slice(499)) ledger.record(entry)
+      expect(ledger.get(evictionEntries[0]!.proposalId)).toBeFalsy()
+      expect(ledger.findByIdempotencyKey(uncertainKey)).toMatchObject({
+        proposalId: "ig-uncertain-sticky",
+        outcome: "uncertain",
+      })
+    }
+
+    // Recording a confirmed entry when the ledger is full of uncertain entries retains the new entry.
+    const fullUncertainMem = new MemoryInstagramWriteProposalLedger()
+    const uncertainPath = join(dir, "full-uncertain-ig-ledger.json")
+    const uncertainEntries = Array.from(
+      { length: 500 },
+      (_, i) =>
+        ({
+          proposalId: `ig-uncertain-fill-${i}`,
+          idempotencyKey: `ig:${(10000 + i).toString(16).padStart(32, "0")}`,
+          outcome: "uncertain",
+          executedAt: "2026-12-13T16:00:00.000Z",
+          receipt: { action: "create_post" },
+        }) as const
+    )
+    // Seed the file at capacity, then exercise the real eviction path.
+    for (const entry of uncertainEntries) fullUncertainMem.record(entry)
+    writeFileSync(uncertainPath, JSON.stringify(uncertainEntries))
+    const fullUncertainFile = new FileInstagramWriteProposalLedger(
+      uncertainPath
+    )
+    for (const ledger of [fullUncertainMem, fullUncertainFile]) {
+      expect(ledger.get(uncertainEntries[499]!.proposalId)).toBeDefined()
+      const confirmedKey = "ig:cafebabecafebabecafebabecafebabe"
+      ledger.record({
+        proposalId: "ig-confirmed-after-full-uncertain",
+        idempotencyKey: confirmedKey,
+        outcome: "confirmed",
+        executedAt: "2026-12-13T16:02:00.000Z",
+        receipt: { action: "create_post", postId: "C9kept1" },
+      })
+      expect(ledger.get("ig-confirmed-after-full-uncertain")).toMatchObject({
+        outcome: "confirmed",
+        receipt: { postId: "C9kept1" },
+      })
+      expect(ledger.findByIdempotencyKey(confirmedKey)).toMatchObject({
+        proposalId: "ig-confirmed-after-full-uncertain",
+        outcome: "confirmed",
+      })
+    }
   })
 })

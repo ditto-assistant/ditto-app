@@ -13,9 +13,9 @@ import {
 import { beforeAll, describe, expect, it, vi } from "vitest"
 
 import {
-  type BtauthSigner,
   btauthHeaders,
   btauthPayload,
+  type BtauthSigner,
   freshNonce,
   isSs58Address,
   requestTarget,

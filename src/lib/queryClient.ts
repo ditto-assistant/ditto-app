@@ -241,6 +241,9 @@ export const persister = createAsyncStoragePersister({
  * paint the app on boot; they refetch when their screen opens.
  */
 const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
+  // Keep owner-only account labels and grant handles out of IndexedDB.
+  "oauth-consent-context",
+  "oauthGrants",
   "recipe-run",
   // Names of hidden/locked subjects (Settings -> Security).
   "subject-privacy",
@@ -248,10 +251,15 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "automation-tools",
   // Large settings/catalog/memories/files caches not needed for first-paint
   // main chat boot; keeping them out of IndexedDB makes startup cache restore
-  // fast and avoids multi-megabyte JSON.parse pauses before queries start.
+  // fast, avoids multi-megabyte JSON.parse pauses before queries start, and
+  // prevents a scrolled multi-page Composio catalog from triggering a 30+ page
+  // sequential refetch storm on reload (DITTO-3844).
+  "composio-apps",
   "openRouterModels",
   "modelsV5",
   "agent-artifacts",
+  // The approval preview contains the complete unpublished HTML source.
+  "page-link-preview",
   "memory-search",
   "memory-graph",
   "memory-facts",

@@ -16,6 +16,7 @@ import {
 } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  location: vi.fn(() => window.location),
   plans: vi.fn(),
   handoff: vi.fn(),
   resources: vi.fn(),
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   native: false,
   members: [] as Array<{ userUid: string; name: string; status: string }>,
 }))
+vi.mock("@solidjs/router", () => ({ useLocation: mocks.location }))
 vi.mock("@/simulator/demoHandoff", () => ({ showDemoHandoff: mocks.handoff }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "me" }) }),
@@ -411,8 +413,13 @@ describe("resource plans and voluntary migrations", () => {
     expect(plus).toHaveAccessibleName("Choose Plus")
     expect(pro).toHaveAccessibleName("Choose Pro")
     expect(payg).toHaveTextContent("$0/ month")
-    expect(payg).toHaveTextContent("Start free · 5B starter pack ($5)")
-    expect(plus).toHaveTextContent("$19/ month10B credits / month")
+    expect(payg).toHaveTextContent("Start free · Optional 5B starter pack ($5)")
+    expect(payg).toHaveTextContent(
+      "Slack, Telegram and one review at a time are included for free"
+    )
+    expect(plus).toHaveTextContent(
+      "$19/ month10B credits / month ($10 of usage)"
+    )
     expect(pro).toHaveTextContent("$97/ month60B credits / month")
     expect(pro).toHaveTextContent(
       "4 seats included (+10B/mo per extra seat at $25/mo)"
@@ -825,6 +832,43 @@ describe("resource plans and voluntary migrations", () => {
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
     expect(plus).toHaveTextContent("0 credits / month")
     expect(plus).not.toHaveTextContent("1B credits / month")
+  })
+  it.each([
+    ["plus", "Plus"],
+    ["pro", "Pro"],
+  ])("opens %s pricing review without starting payment", async (slug, name) => {
+    const previous = window.location.href
+    try {
+      // The destination route is available before history finishes updating.
+      window.history.replaceState({}, "", "/onboarding")
+      mocks.location.mockReturnValueOnce({
+        ...window.location,
+        pathname: "/settings/usage",
+        search: `?plan=${slug}`,
+      })
+      mocks.plans.mockResolvedValue({
+        ...plansFixture(),
+        hostedSubscriptions: true,
+      })
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+      )
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({
+          planKey: "free",
+          purchaseType: "free",
+          status: "active",
+        })
+      )
+      renderCard()
+      await screen.findByRole("heading", { name: `Review ${name}` })
+      expect(
+        screen.getByRole("radio", { name: `Choose ${name}` })
+      ).toHaveAttribute("aria-checked", "true")
+      expect(mocks.hostedCheckout).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, "", previous)
+    }
   })
   it.each(["legacy", "new"])(
     "opens hosted %s Pro confirmation on the first press without setup or an app quote",

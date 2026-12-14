@@ -58,7 +58,7 @@ const SIM_PEOPLE = [
   {
     uid: "sim-external-guest",
     username: "jordan",
-    email: "jordan@fieldwork.studio",
+    email: "jordan@fieldwork.example",
     name: "Jordan Lee",
   },
 ]

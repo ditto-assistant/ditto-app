@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   buildFirefoxFallbackUserAgent,
+  createGoogleMessagesLoginSelector,
   selectGoogleMessagesCookies,
   stripEmbeddedBrowserTokens,
 } from "./googleMessagesCookies"
@@ -30,7 +31,9 @@ describe("selectGoogleMessagesCookies", () => {
 
   it("keeps only Google auth cookies once messages.google.com sets OSID", () => {
     const selection = selectGoogleMessagesCookies([
+      { name: "SAPISID", domain: "messages.google.com", value: "host-only" },
       ...signedIn,
+      { name: "__Secure-3PSID", domain: ".google.com", value: "extra" },
       { name: "OSID", domain: "messages.google.com", value: "osid" },
       { name: "__Secure-OtherApp", domain: ".google.com", value: "unrelated" },
       { name: "__Host-OtherApp", domain: ".google.com", value: "unrelated-2" },
@@ -45,11 +48,10 @@ describe("selectGoogleMessagesCookies", () => {
       SAPISID: "sapisid",
       OSID: "osid",
       "__Secure-1PSIDTS": "ts",
-      NID: "nid",
     })
   })
 
-  it("prefers messages.google.com cookies over broader google.com duplicates", () => {
+  it("uses the account cookies scoped to Google, even with Messages host duplicates", () => {
     const selection = selectGoogleMessagesCookies([
       ...signedIn,
       { name: "OSID", domain: "messages.google.com", value: "osid" },
@@ -60,7 +62,7 @@ describe("selectGoogleMessagesCookies", () => {
       },
     ])
     expect(selection.ready).toBe(true)
-    expect(selection.cookies["__Secure-1PSIDTS"]).toBe("msg-ts")
+    expect(selection.cookies["__Secure-1PSIDTS"]).toBe("ts")
   })
 
   it("never lets another site's cookie stand in for a Google one", () => {
@@ -71,6 +73,44 @@ describe("selectGoogleMessagesCookies", () => {
     ])
     expect(selection.cookies).toEqual({})
     expect(selection.missing).toHaveLength(6)
+  })
+
+  it("ignores fields scoped to other Google hosts even when they arrive first", () => {
+    const other = [
+      { name: "SID", domain: "google.com", value: "host-only" },
+      { name: "SID", domain: "accounts.google.com", value: "accounts-only" },
+      {
+        name: "OSID",
+        domain: "other.messages.google.com",
+        value: "not-messages",
+      },
+    ]
+    expect(selectGoogleMessagesCookies(other).cookies).toEqual({})
+    const selection = selectGoogleMessagesCookies([...other, ...signedIn])
+    expect(selection.ready).toBe(false)
+    expect(selection.cookies.SID).toBe("sid")
+  })
+
+  it("waits briefly for a late timestamp, but never requires it or shares readiness", () => {
+    let time = 10
+    const select = createGoogleMessagesLoginSelector(() => time)
+    const all = [
+      ...signedIn,
+      { name: "OSID", domain: "messages.google.com", value: "osid" },
+    ]
+    const partial = all.filter((field) => field.name !== "__Secure-1PSIDTS")
+    expect(select(partial).ready).toBe(false)
+    time += 750
+    expect(select(partial).ready).toBe(false)
+    expect(select(all).ready).toBe(true)
+    expect(select(partial).ready).toBe(false)
+    time += 1500
+    expect(select(partial).ready).toBe(true)
+    expect(createGoogleMessagesLoginSelector(() => time)(partial).ready).toBe(
+      false
+    )
+    expect(select([]).ready).toBe(false)
+    expect(select(partial).ready).toBe(false)
   })
 
   it("drops values that could not travel safely in a Cookie header", () => {

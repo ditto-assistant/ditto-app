@@ -36,7 +36,12 @@ import {
   type ComputerRelayHandle,
   registerComputerRelay,
 } from "./computerRelay"
+import { bindBrowserChat, CHAT_FRAME, chatOptions } from "./browserChat"
 import { type LocalBrowserHandle, registerLocalBrowser } from "./localBrowser"
+import {
+  registerSessionStart,
+  type SessionStartHostConstructor,
+} from "./sessionStart"
 import {
   extractDittoBrowserLaunchUrlFromArgv,
   parseDittoBrowserLaunchUrl,
@@ -68,6 +73,7 @@ import {
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
+import { registerAgentTraceBackup } from "./agentTraces/service"
 import { registerXLocalAuth } from "./xLocalAuth"
 import { registerXWriteService } from "./xWriteService"
 import { registerInstagramLocalAuth } from "./instagramLocalAuth"
@@ -112,6 +118,11 @@ import {
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
+import {
+  type ActivityLeaseHandle,
+  LocalActivityRegistry,
+  SCHEDULED_SOCIAL_WRITE_MARGIN_MS,
+} from "./localActivityRegistry"
 import {
   expectOAuthLoopbackState,
   startOAuthLoopback,
@@ -314,6 +325,8 @@ let channelRuntime:
         ...args: unknown[]
       ): Promise<unknown>
       onAccessChanged?: () => void
+      getActiveWorkReasons?: () => string[]
+      hasActiveWork?: () => boolean
       close(): Promise<void>
     }
   | undefined
@@ -343,6 +356,25 @@ function getChannelRuntime() {
       binaryDir = fixture
     }
     const localChannelsHome = getLocalChannelsDir()
+    const { assertNativeChatIsolation } = nativeRequire(
+      app.isPackaged
+        ? join(
+            app.getAppPath(),
+            "desktop/runtime/src/native-chat-isolation.cjs"
+          )
+        : resolve(
+            desktopMainDir,
+            "../../desktop/runtime/src/native-chat-isolation.cjs"
+          )
+    ) as {
+      assertNativeChatIsolation: (opts: Record<string, unknown>) => unknown
+    }
+    assertNativeChatIsolation({
+      channel: "local_channels",
+      browserProfileDir: localBrowserHandle.getRuntime().getProfileDir(),
+      userDataDir: app.getPath("userData"),
+      channelDataDir: localChannelsHome,
+    })
     const googleMessagesSidecar = new GoogleMessagesSidecarManager({
       userDataDir: app.getPath("userData"),
       isPackaged: app.isPackaged,
@@ -630,17 +662,20 @@ ipcMain.handle(
         case "choose-workspace": {
           // The disposable smoke profile cannot drive a native folder dialog.
           const smokeFolder = process.env.DITTO_DESKTOP_SMOKE_WORKSPACE
-          if (areSmokeHooksEnabled() && smokeFolder)
-            return { ok: true, value: runtime.selectWorkspace(smokeFolder) }
+          if (areSmokeHooksEnabled() && smokeFolder) {
+            const value = runtime.selectWorkspace(smokeFolder)
+            sessionStart.settingsChanged()
+            return { ok: true, value }
+          }
           const selection = await dialog.showOpenDialog({
             properties: ["openDirectory"],
           })
           if (selection.canceled || !selection.filePaths[0])
             return { ok: true, value: runtime.status() }
-          return {
-            ok: true,
-            value: runtime.selectWorkspace(selection.filePaths[0]),
-          }
+          const value = runtime.selectWorkspace(selection.filePaths[0])
+          // Ditto-started sessions use the chosen project; re-advertise it.
+          sessionStart.settingsChanged()
+          return { ok: true, value }
         }
         case "run":
           if (typeof args[0] !== "string" || typeof args[1] !== "string") break
@@ -657,6 +692,34 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+// "Let Ditto start coding sessions on this computer": the per-account opt-in,
+// the host connection's session starts through the bundled Ditto CLI, and the
+// Settings list (sessionStart.ts, docs/desktop-session-start.md).
+const sessionStart = registerSessionStart({
+  trustedSender,
+  isQuitting: () => quitting,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+  userDataDir: () => app.getPath("userData"),
+  activeUid: () => activeDesktopUid,
+  projects: () => {
+    const workspace = getLocalRuntime().currentWorkspace()
+    return workspace ? [workspace] : []
+  },
+  loadHost: () =>
+    (
+      nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/src/session-start.cjs")
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/src/session-start.cjs"
+            )
+      ) as { SessionStartHost: SessionStartHostConstructor }
+    ).SessionStartHost,
+})
+app.on("browser-window-focus", () => sessionStart.noteFocus())
 
 const legacyImport = installLegacyImport({
   load: () =>
@@ -900,6 +963,8 @@ registerComputerPermissions({
 })
 
 let computerRelayHandle: ComputerRelayHandle | undefined
+const localActivityRegistry = new LocalActivityRegistry()
+let activeBrowserLease: ActivityLeaseHandle | null = null
 let computerKillSwitchHandle:
   | {
       triggerLocalStop: (reason?: string) => Promise<unknown>
@@ -928,6 +993,23 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
     computerKillSwitchHandle
       ? computerKillSwitchHandle.triggerLocalStop(reason)
       : Promise.resolve(),
+  onActivity: (activity) => {
+    if (typeof activity.driving !== "boolean") return
+    if (activity.driving) {
+      if (!activeBrowserLease) {
+        activeBrowserLease = localActivityRegistry.acquireLease(
+          "browser",
+          "local-browser-turn",
+          activity.taskLabel
+            ? `Browser task: ${activity.taskLabel}`
+            : "Built-in browser task in progress"
+        )
+      }
+    } else if (activeBrowserLease) {
+      activeBrowserLease.release()
+      activeBrowserLease = null
+    }
+  },
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -953,6 +1035,10 @@ const computerKillSwitch = registerComputerKillSwitch({
         t.unref?.()
       }),
     ])
+    if (activeBrowserLease) {
+      activeBrowserLease.release()
+      activeBrowserLease = null
+    }
     if (sharedComputerService) {
       await sharedComputerService.stop()
     }
@@ -1104,6 +1190,23 @@ async function clearPlaidLocalForSignOut(): Promise<void> {
   }
 }
 
+const agentTraceBackupHandle = registerAgentTraceBackup({
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+})
+
+async function clearAgentTraceBackupForSignOut(): Promise<void> {
+  try {
+    await agentTraceBackupHandle.clearForSignOut()
+  } catch (error) {
+    logDesktopError(
+      "Failed to clear agent trace backup handle on sign-out",
+      error
+    )
+  }
+}
+
 const xLocalAuthManager = registerXLocalAuth({
   trustedSender,
   isQuitting: () => quitting,
@@ -1169,6 +1272,63 @@ const instagramWriteService = registerInstagramWriteService({
 })
 instagramWriteServiceRef = instagramWriteService
 
+localActivityRegistry.registerProbe("instagram-scheduled-writes", (now) => {
+  const posts = instagramWriteService.listScheduledPosts()
+  const imminent = posts.filter((post) => {
+    if (post.status === "publishing") {
+      return true
+    }
+    if (post.status !== "scheduled") return false
+    const dueMs = Date.parse(post.scheduledFor)
+    return (
+      Number.isFinite(dueMs) && dueMs - now <= SCHEDULED_SOCIAL_WRITE_MARGIN_MS
+    )
+  })
+  return imminent.map((post) => ({
+    kind: "social_write" as const,
+    id: `instagram:${post.id}`,
+    label:
+      post.status === "publishing"
+        ? "Instagram post publish in progress"
+        : "Scheduled Instagram post due within 10 minutes",
+    since: now,
+  }))
+})
+
+localActivityRegistry.registerProbe("local-channels-runtime", (now) => {
+  if (!channelRuntime) return []
+  if (typeof channelRuntime.getActiveWorkReasons === "function") {
+    const labels = channelRuntime.getActiveWorkReasons()
+    return labels.map((label, idx) => ({
+      kind: "local_channels" as const,
+      id: `channel-work-${idx}`,
+      label: String(label),
+      since: now,
+    }))
+  }
+  if (typeof channelRuntime.hasActiveWork === "function") {
+    return channelRuntime.hasActiveWork()
+      ? [
+          {
+            kind: "local_channels" as const,
+            id: "local-channels-active",
+            label: "Native chat bridge activity in progress",
+            since: now,
+          },
+        ]
+      : []
+  }
+  // Fail closed if a loaded channel runtime does not expose activity status.
+  return [
+    {
+      kind: "local_channels" as const,
+      id: "local-channels-unknown",
+      label: "Unable to verify native chat runtime idle state",
+      since: now,
+    },
+  ]
+})
+
 async function clearInstagramLocalForSignOut(): Promise<void> {
   try {
     instagramWriteService.clearForSignOut()
@@ -1188,6 +1348,8 @@ desktopIdentityHandle = registerDesktopIdentity({
   log: logDesktopError,
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
+  sessionStartHost: () => sessionStart.host(),
+  stopAccountSessions: () => sessionStart.stopAll(),
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppOrigin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
@@ -1197,6 +1359,8 @@ desktopIdentityHandle = registerDesktopIdentity({
     ),
   onAccountActivated: (uid) => {
     activeDesktopUid = uid || null
+    // The next account's own opt-in decides whether this computer advertises.
+    sessionStart.settingsChanged()
     // The new active account's grants now decide what it may use.
     notifyConnectorAccessChanged()
     const persistence = getDesktopSessionPersistence()
@@ -1210,6 +1374,7 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountSignedOut: () => {
     activeDesktopUid = null
+    sessionStart.settingsChanged()
     notifyConnectorAccessChanged()
     try {
       getDesktopSessionPersistence().clearActiveAccount()
@@ -1270,6 +1435,7 @@ desktopIdentityHandle = registerDesktopIdentity({
       )
     } finally {
       await clearPlaidLocalForSignOut()
+      await clearAgentTraceBackupForSignOut()
       await clearXLocalAuthForSignOut()
       await clearInstagramLocalForSignOut()
     }
@@ -1288,9 +1454,16 @@ app.on("before-quit", (event) => {
   } catch (error) {
     logDesktopError("Failed to shut down Plaid local service", error)
   }
+  try {
+    agentTraceBackupHandle.shutdown()
+  } catch (error) {
+    logDesktopError("Failed to shut down agent trace backup service", error)
+  }
   xLocalAuthManager.shutdown()
   instagramWriteService.shutdown()
   instagramLocalAuthManager.shutdown()
+  // Sessions Ditto started here stop with Desktop, like Remote Control.
+  sessionStart.shutdown()
   if (
     (!localRuntime &&
       !channelRuntime &&
@@ -1554,7 +1727,21 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  contents.setWindowOpenHandler(({ url, disposition, frameName }) => {
+    if (frameName === CHAT_FRAME) {
+      const parent = BrowserWindow.fromWebContents(contents)
+      if (
+        url !== "about:blank" ||
+        !parent ||
+        !openerIsDesktopApp(contents) ||
+        !localBrowserHandle.chatHost()
+      )
+        return { action: "deny" }
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: chatOptions(),
+      }
+    }
     if (xSignInWebContents.has(contents)) {
       if (!isXSignInPopupURL(url)) {
         return { action: "deny" as const }
@@ -1580,6 +1767,15 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("did-create-window", (window, details) => {
+    if (details.frameName === CHAT_FRAME) {
+      const parent = BrowserWindow.fromWebContents(contents)
+      const host = localBrowserHandle.chatHost()
+      if (!parent || !host) return window.destroy()
+      window.webContents.on("will-navigate", (event) => event.preventDefault())
+      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+      bindBrowserChat(parent, window, host)
+      return
+    }
     if (xSignInWebContents.has(contents)) {
       xSignInWebContents.add(window.webContents)
       return
@@ -1908,6 +2104,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
       }
     }
     await clearPlaidLocalForSignOut()
+    await clearAgentTraceBackupForSignOut()
     await clearXLocalAuthForSignOut()
     await clearInstagramLocalForSignOut()
   }
@@ -2163,9 +2360,9 @@ ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
 // The renderer's update button. Builds without the updater (development,
 // staging, unsigned) answer null and the button stays hidden.
 let desktopUpdater: DesktopUpdaterHandle | undefined
-ipcMain.handle("desktop:update", (event, method: unknown) => {
+ipcMain.handle("desktop:update", (event, method: unknown, arg?: unknown) => {
   if (!trustedSender(event)) return null
-  return desktopUpdater?.handle(method, event.sender) ?? null
+  return desktopUpdater?.handle(method, event.sender, arg) ?? null
 })
 
 // Handle `ditto://open-browser` handoffs from Ditto Browser.app (DITTO-3617).
@@ -2276,6 +2473,14 @@ if (hasSingleInstanceLock) {
         __DITTO_DESKTOP_SIGNED_RELEASE__,
       appOrigin: desktopAppOrigin,
       logError: logDesktopError,
+      activityRegistry: localActivityRegistry,
+      getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
+      onRestoreAfterIdleAbort: () => {
+        if (BrowserWindow.getAllWindows().length === 0) {
+          createMainWindow()
+        }
+      },
+      userDataDir: app.getPath("userData"),
     })
     desktopUpdater = updater
     createAppMenu(updater?.check)

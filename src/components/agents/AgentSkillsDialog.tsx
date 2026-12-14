@@ -16,6 +16,7 @@ import {
   importAgentSkill,
   saveAgentSkills,
 } from "@/api/agentSkills"
+import { SpaceSkills } from "./SpaceSkills"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -35,7 +36,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 /** Mounted only after opening an agent's Skills menu; no per-row requests. */
 export function AgentSkillsDialog(props: {
   agentId: string
-  agentName: string
+  agentName?: string
   onClose: () => void
 }) {
   const auth = useAuth()
@@ -248,13 +249,13 @@ export function AgentSkillsDialog(props: {
       >
         <DialogHeader>
           <DialogTitle>
-            <T>Skills</T> · {props.agentName}
+            <T>Skills</T>
+            <Show when={props.agentName}> · {props.agentName}</Show>
           </DialogTitle>
           <DialogDescription>
             <T>
-              Reusable instructions for this Ditto. It loads the full skill when
-              needed and uses its connected apps. Type / in chat to choose a
-              saved skill, or ask: “Save this as a skill.”
+              Type / in chat to use a skill. Space skills follow this space.
+              Agent skills stay with this agent.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -273,6 +274,18 @@ export function AgentSkillsDialog(props: {
         </Show>
         <Show when={draft.view}>
           <fieldset disabled={busy()} class="space-y-4">
+            <Show when={sameScope() && principal}>
+              <SpaceSkills
+                folders={query.isSuccess ? (query.data.folders ?? []) : []}
+                kg={initialGraph}
+                principal={requirePrincipal}
+                sameScope={sameScope}
+                refresh={() => query.refetch({ throwOnError: true })}
+              />
+            </Show>
+            <h3 class="font-semibold">
+              <T>Agent skills</T>
+            </h3>
             <div class="flex flex-wrap gap-2" aria-label="Saved skills">
               <For each={draft.view?.skills}>
                 {(skill, index) => (

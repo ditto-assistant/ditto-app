@@ -4,7 +4,11 @@ import {
   openLocalSession,
 } from "@/desktop/local-chat-state"
 import { clearActiveGroupChat } from "@/lib/groupChatState"
-import { activeCodeRouterThreadId, activeCodeThreadId } from "@/lib/codeThreads"
+import {
+  activeCodeRouterThreadId,
+  activeCodeThreadId,
+  activePersonalPRThreadId,
+} from "@/lib/codeThreads"
 import { type Accessor, createSignal } from "solid-js"
 import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
 import {
@@ -191,7 +195,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       showChat()
       setActiveThreadId(null)
       startNewAgentThread(
-        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
+        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true },
+        agent && !agent.main && !agent.continueMain
+          ? { fresh: true }
+          : undefined
       )
       requestNewChat()
     }
@@ -367,12 +374,14 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (destination !== "temporary") leaveCardSurface()
     switch (destination) {
       case "chats":
-        // A Ditto Code task or Ditto Router thread belongs to Code: leaving it
-        // for Chats opens Main Ditto rather than staying on the Code thread.
+        // A Ditto Code task, Ditto Router, or personal PR thread belongs to
+        // Code: leaving it for Chats opens Main Ditto rather than staying on
+        // the Code thread.
         if (
           activeThreadId() &&
           activeThreadId() !== activeCodeThreadId() &&
-          activeThreadId() !== activeCodeRouterThreadId()
+          activeThreadId() !== activeCodeRouterThreadId() &&
+          activeThreadId() !== activePersonalPRThreadId()
         ) {
           requestMainAgent()
         } else openMainAgent()

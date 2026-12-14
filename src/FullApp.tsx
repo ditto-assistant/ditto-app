@@ -1,4 +1,8 @@
-import { createRouter, type RouteSectionProps } from "@solidjs/router"
+import {
+  createRouter,
+  hashHistory,
+  type RouteSectionProps,
+} from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
@@ -35,7 +39,6 @@ import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { useAuth } from "@/hooks/useAuth"
-import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { isDesktopApp } from "@/lib/platform"
 import ConsentGate, {
   LinkedAPIConsentGate,
@@ -87,6 +90,9 @@ const DesktopMusicController = lazy(
 )
 const DesktopObsidianController = lazy(
   () => import("@/desktop/DesktopObsidianController")
+)
+const XLocalChatAccountsController = lazy(
+  () => import("@/desktop/XLocalChatAccountsController")
 )
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
@@ -304,6 +310,9 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 }
 
 const FullAppRouter = createRouter({
+  ...(import.meta.env.MODE === "chrome-extension"
+    ? { history: hashHistory() }
+    : {}),
   routes: [
     {
       path: "/",
@@ -817,6 +826,11 @@ const FullApp = () => {
                                   <DesktopComputerController />
                                 </Loading>
                               </Show>
+                              <Show when={window.dittoDesktop?.xLocalAuth}>
+                                <Loading fallback={null}>
+                                  <XLocalChatAccountsController />
+                                </Loading>
+                              </Show>
                               <Show
                                 when={window.dittoDesktop?.egressTunnel?.link}
                               >
@@ -918,6 +932,13 @@ const FullApp = () => {
 export default FullApp
 
 function MainAppEntry() {
+  // Start the lazy Code chunk while auth and region checks settle on a
+  // direct visit. The surface still mounts only inside AuthenticatedRoute.
+  if (typeof window !== "undefined" && window.location.pathname === "/code") {
+    void import("@/components/code/CodeSurface").catch(() => {
+      // The lazy route owns the load error and retry UI.
+    })
+  }
   const { user, isLoading } = useAuth()
   const desktopHydrating = () => isDesktopApp() && isLoading()
   const desktopLocalFirst = () => isDesktopApp() && !isLoading() && !user()

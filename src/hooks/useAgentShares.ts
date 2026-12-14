@@ -24,6 +24,7 @@ import { FLAG_SHARED_AGENTS } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const SHARED_AGENTS_QUERY_KEY = "sharedAgentsWithMe"
@@ -125,6 +126,7 @@ export function useAgentParticipants(
   ownerUid: Accessor<string>,
   enabled?: Accessor<boolean>
 ) {
+  const { user } = useAuth()
   const sharedFlag = useFeature(FLAG_SHARED_AGENTS)
   const queryEnabled = createMemo(() => {
     const id = agentId()
@@ -133,7 +135,7 @@ export function useAgentParticipants(
     return enabled ? enabled() : true
   })
 
-  const query = useDittoQuery({
+  const rawQuery = useDittoQuery({
     queryKey: () => [AGENT_PARTICIPANTS_QUERY_KEY, agentId(), ownerUid()],
     url: () => agentParticipantsUrl(agentId(), ownerUid() || undefined),
     schema: AgentParticipantsResponseSchema,
@@ -141,6 +143,16 @@ export function useAgentParticipants(
     staleTime: 30_000,
     retry: false,
   })
+  // ChatFeed mounts this above the Settings/chat Switch via useSenderTagResolver
+  // and reads participants() inside `<Loading fallback={<ConversationSkeleton />}>`.
+  // Serve `.data` synchronously from the QueryClient cache so a window-focus
+  // refetch (for example returning from Settings > Apps) never suspends the feed.
+  const query = withCachedQueryData(rawQuery, () => [
+    AGENT_PARTICIPANTS_QUERY_KEY,
+    agentId(),
+    ownerUid(),
+    user()?.uid,
+  ])
 
   const participants = createMemo<AgentParticipant[]>(() => {
     if (!queryEnabled()) return []

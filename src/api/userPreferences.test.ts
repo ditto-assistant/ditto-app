@@ -382,3 +382,31 @@ describe("brand-kit appearance round trip", () => {
     }
   }
 })
+
+it("accepts single contact edits and reads the account's saved digests", () => {
+  const key = "a".repeat(64)
+  const patch = { telegramAgentLabel: { key, enabled: false } }
+  expect(UserPreferencesUpdateSchema.parse(patch)).toEqual(patch)
+  expect(
+    UserPreferencesUpdateSchema.safeParse({
+      telegramAgentLabel: { key: "user:123", enabled: true },
+    }).success
+  ).toBe(false)
+  const response = makeUserResponse()
+  expect(
+    UserSchema.parse({
+      ...response,
+      preferences: { ...response.preferences, telegramAgentLabels: [key] },
+    }).preferences.telegramAgentLabels
+  ).toEqual([key])
+})
+
+it("isolates malformed label data from the rest of the profile", () => {
+  const response = makeUserResponse()
+  expect(
+    UserSchema.parse({
+      ...response,
+      preferences: { ...response.preferences, telegramAgentLabels: "user:123" },
+    }).preferences.telegramAgentLabels
+  ).toBeNull()
+})

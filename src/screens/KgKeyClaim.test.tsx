@@ -77,7 +77,9 @@ const preview = (over: Partial<Preview>): Preview => ({
 const [previewState, setPreviewState] = createSignal<Preview | null>(null)
 Object.defineProperty(mocks, "preview", {
   get: previewState,
-  set: (v: Preview | null) => setPreviewState(() => v),
+  set: (v: Preview | null) => {
+    setPreviewState(() => v)
+  },
 })
 
 describe("KgKeyClaim (DITTO-2014)", () => {

@@ -117,6 +117,10 @@ export const FLAG_AGENT_GROUP_CHATS = "agent_group_chats"
 // with me" sidebar section and owner share management. Ships off globally
 // (omniaura.ai override); fails closed.
 export const FLAG_SHARED_AGENTS = "shared_agents"
+// Per-agent unique email addresses (<agent>@<handle>.agents.heyditto.ai) backed
+// by AWS SES with Plus (1) and Pro (10) limits (DITTO-3137). Ships off globally
+// with no overrides until the SES/SNS infrastructure exists; fails closed.
+export const FLAG_AGENT_EMAIL = "agent_email"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection
@@ -187,11 +191,6 @@ export const FLAG_COMPOSER_SCROLL_FOLLOW = "composer_scroll_follow"
 export const FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD =
   "composer_finished_stream_draft_guard"
 
-// Chat link preview cards: renders pasted and agent-written HTTP(S) links as
-// compact Open Graph preview cards in chat messages. Ships OFF globally; fails
-// closed while unresolved.
-export const FLAG_CHAT_LINK_PREVIEWS = "chat_link_previews"
-
 // Google Search Console connector recovery flow: opens Desktop OAuth in the
 // system browser so OS passkey prompts work, and cancels/resets unfinished
 // pending attempts when closing the connector panel. Ships OFF globally;
@@ -214,6 +213,11 @@ export const FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH = "desktop_system_browser_oauth"
 export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
   "desktop_preserve_sessions_on_update"
 
+// Ditto Desktop local coding-agent trace discovery, encrypted local indexing,
+// and zero-knowledge chunked cloud backup (DITTO-3929). Ships OFF globally;
+// fails closed while unresolved.
+export const FLAG_DESKTOP_AGENT_TRACE_BACKUP = "desktop_agent_trace_backup"
+
 // Machine-level chat connectors: Discord, Google Messages and Telegram
 // sessions on Ditto Desktop belong to the computer, and Ditto accounts use
 // them through per-account grants that can be revoked at once. Switching the
@@ -221,6 +225,12 @@ export const FLAG_DESKTOP_PRESERVE_SESSIONS_ON_UPDATE =
 // Ships OFF globally; fails closed while unresolved.
 export const FLAG_DESKTOP_MACHINE_CHAT_CONNECTORS =
   "desktop_machine_chat_connectors"
+
+// Desktop custom frontends and forks: allows loading a sandboxed user or
+// community frontend fork inside Ditto Desktop on an isolated origin and
+// session partition with a token-isolated HeyDitto API proxy. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_DESKTOP_CUSTOM_FRONTENDS = "desktop_custom_frontends"
 
 // Device-only local x.com browser-session connection: session cookies are
 // sealed strictly in the device OS keychain (never transmitted to or stored in
@@ -242,6 +252,13 @@ export const FLAG_TWEET_CARD = "tweet_card"
 // Requires x_local_auth. Ships OFF globally; fails closed while unresolved.
 export const FLAG_X_WRITE_TOOLS = "x_write_tools"
 
+// Chat sees X accounts connected in Ditto Desktop's device-only x.com session:
+// the composer's @ Apps list offers X, and each chat turn reports the
+// account's public metadata (id, @handle, name) so list_connected_accounts
+// lists it. Cookies never leave the device. Requires x_local_auth. Ships OFF
+// globally; fails closed while unresolved.
+export const FLAG_X_LOCAL_CONNECTED_ACCOUNTS = "x_local_connected_accounts"
+
 // Device-only local instagram.com browser session inside Ditto Desktop's
 // dedicated Chrome profile (DITTO-3681). Credentials and cookies stay strictly
 // inside the local Chrome profile and never touch Ditto cloud. Ships OFF
@@ -253,6 +270,13 @@ export const FLAG_INSTAGRAM_LOCAL_AUTH = "instagram_local_auth"
 // Chrome session. Requires instagram_local_auth. Ships OFF globally; fails
 // closed while unresolved.
 export const FLAG_INSTAGRAM_WRITE_TOOLS = "instagram_write_tools"
+
+// Instagram-held scheduling (DITTO-3681): Ditto Desktop asks Instagram to hold
+// a scheduled post so it publishes while the computer is off, and falls back
+// to the on-device scheduler when Instagram cannot. Requires
+// instagram_write_tools. Verified again in the Electron main process. Ships
+// OFF globally; fails closed while unresolved.
+export const FLAG_INSTAGRAM_NATIVE_SCHEDULE = "instagram_native_schedule"
 
 // Android rendering stability fixes: recoverable image/file previews with
 // broken-thumbnail fallback, width/orientation-safe Android keyboard viewport
@@ -295,6 +319,11 @@ export const FLAG_AGENT_DIRECT_MESSAGING = "agent_direct_messaging"
 // Ships OFF globally; fails closed while unresolved.
 export const FLAG_SPACE_CHAT_APP_READ_GATE = "space_chat_app_read_gate"
 
+// Per-chat-app sending permissions (DITTO-3802, DITTO-3839): Settings shows each
+// app's level and its audit trail, and can request a change, which is always an
+// approval card the person approves. Ships OFF globally.
+export const FLAG_CHANNEL_PRIVILEGE_LEVELS = "channel_privilege_levels"
+
 // Unified Sites and Artifacts publishing: Artifacts can attach Ditto and custom
 // domains under app_domains, Ditto Code jobs can stage and publish multi-file
 // sites behind approval cards, and job results report live vs staged vs pending
@@ -317,6 +346,23 @@ export const FLAG_COMPOSER_SINGLE_SEND_GUARD = "composer_single_send_guard"
 // download fallback, and on-demand owner-scoped storage URL refresh
 // (backend#1886). Ships OFF globally; fails closed while unresolved.
 export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
+
+// Upload dictation audio in chunks while recording, so the backend already
+// holds the recording when the person stops (backend dictation sessions, 24 h
+// retention). Ships OFF globally; the device-local copy does not need it.
+export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
+
+// Focus the chat composer input after switching to a different agent in the
+// sidebar, once the new agent thread view mounts. Ships OFF globally; fails
+// closed while unresolved.
+export const FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH =
+  "composer_focus_on_agent_switch"
+
+// Defer hidden ChatFeed work (message list projection, attention-card scanning,
+// and chat queue REST polling) while a non-chat top-level surface (such as Code,
+// Files, Memories, or Settings) is active. Ships OFF globally; fails closed
+// while unresolved.
+export const FLAG_DEFER_HIDDEN_CHAT_FEED = "defer_hidden_chat_feed"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

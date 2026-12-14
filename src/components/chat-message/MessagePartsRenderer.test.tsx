@@ -145,6 +145,7 @@ vi.mock("@/api/composio", async (importOriginal) => {
 })
 
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({ isSuccess: true, data: { automations: [] } }),
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
@@ -156,6 +157,18 @@ vi.mock("@/hooks/useAutomations", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
+  useRecipesList: () => ({
+    isSuccess: true,
+    data: { recipes: [{ id: "r1", name: "Weekly report" }] },
+  }),
+  useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
@@ -728,6 +741,174 @@ describe("MessagePartsRenderer activity grouping", () => {
         )
       ).toBe(trusted)
       expect(container.querySelector(".gen-ui-minimized")).toBeNull()
+    }
+  )
+
+  const savedImport = {
+    kind: "skill_imported",
+    status: "created",
+    type: "skill",
+    name: "weekly-report",
+    source: "SKILL.md",
+    kgId: "user_memories_user-1",
+    agentId: "main",
+    revision: 1,
+    invocation: "/weekly-report",
+    limitations: ["No scripts were installed.", "Text only."],
+  }
+  const importResult = (
+    patch: Record<string, unknown> = {},
+    originToolName = "import_skill"
+  ): ContentV2 => ({
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "import-1",
+      originToolName,
+      output: JSON.stringify({ ...savedImport, ...patch }),
+    },
+  })
+  const skillFallback =
+    "Skill saved. Type `/weekly-report` followed by your input to try it here.\n\nNo scripts were installed. Text only."
+
+  it.each([
+    ["skill", importResult(), skillFallback, "Copy command", "/weekly-report"],
+    [
+      "workflow",
+      importResult({
+        type: "workflow",
+        name: "Weekly report",
+        recipeId: "r1",
+        invocation: "Run my Weekly report workflow",
+        limitations: [],
+      }),
+      "Workflow saved. To start it here, say “Run my Weekly report workflow”.",
+      "Run now",
+      "Run my Weekly report workflow",
+    ],
+  ] as const)(
+    "draws the %s import once while streaming and after reload",
+    (_, result, content, action, invocation) => {
+      const [parts, setParts] = createSignal<ContentV2[]>([result])
+      const [streaming, setStreaming] = createSignal(true)
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={parts()}
+          isMessageStreaming={streaming()}
+          keyPrefix="import-answer"
+          compactAssistant
+          hideToolDetails
+          answerBubble
+        />
+      ))
+      const button = screen.getByRole("button", { name: action })
+      button.focus()
+      setParts([result, { type: "text", content }])
+      flush()
+      expect(container.querySelector(".chat-answer-bubble")).toBeNull()
+      expect(button).toHaveFocus()
+      setStreaming(false)
+      setParts(parts().map((part) => ContentV2Schema.parse(part)))
+      flush()
+      expect(container.querySelector(".chat-answer-bubble")).toBeNull()
+      expect(container).toHaveTextContent(invocation)
+      expect(screen.getByRole("button", { name: action })).toBe(button)
+    }
+  )
+
+  it.each([
+    ["text alone", undefined, skillFallback, ""],
+    ["missing revision", importResult({ revision: 0 }), skillFallback, ""],
+    [
+      "another owner",
+      importResult({ kgId: "user_memories_other" }),
+      skillFallback,
+      "",
+    ],
+    ["failed tool", importResult({ error: "failed" }), skillFallback, ""],
+    ["another graph", importResult(), skillFallback, "app_shared"],
+    ["untrusted tool", importResult({}, "run_code"), skillFallback, ""],
+    ["different limits", importResult({ limitations: [] }), skillFallback, ""],
+    ["extra prose", importResult(), skillFallback + " Keep this note.", ""],
+  ] as const)("keeps the import text for %s", (_, result, content, kgID) => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[...(result ? [result] : []), { type: "text", content }]}
+        keyPrefix="import-text"
+        kgID={kgID}
+        compactAssistant
+        hideToolDetails
+        answerBubble
+      />
+    ))
+    expect(container.querySelector(".chat-answer-bubble")).toHaveTextContent(
+      "followed by your input"
+    )
+  })
+
+  it.each([
+    ["direct", "import_skill", "import-1", true],
+    ["Code Mode", "import_skill", "code:run-import:1", true],
+    ["generated payload", "run_code", "run-import", false],
+    ["another tool", "read_file", "read-file", false],
+  ] as const)(
+    "renders a saved skill only with server provenance (%s)",
+    (_, origin, id, trusted) => {
+      const receipt = {
+        ...savedImport,
+        originToolName: "import_skill",
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: id.startsWith("code:") ? "run-import" : id,
+            name: id.startsWith("code:") ? "run_code" : origin,
+            args: "{}",
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id,
+            originToolName: origin,
+            output: JSON.stringify(receipt),
+          },
+        },
+      ]
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={parts.map((part) => ContentV2Schema.parse(part))}
+          keyPrefix="skill-import"
+          compactAssistant
+          hideToolDetails
+        />
+      ))
+      const cards = container.querySelectorAll(
+        '[data-generative-card-kind="skill_imported"]'
+      )
+      expect(cards).toHaveLength(trusted ? 1 : 0)
+      if (!trusted) {
+        const details = render(() => (
+          <MessagePartsRenderer
+            parts={[...parts, { type: "text", content: "Finished." }]}
+            keyPrefix="unverified-skill"
+            compactAssistant
+          />
+        ))
+        expect(details.container).toHaveTextContent("Finished.")
+        expect(details.container).not.toHaveTextContent(
+          /Output|Tool result|Read File/i
+        )
+        return
+      }
+      expect(cards[0].closest('[data-chat-card="activity"]')).toBeNull()
+      expect(cards[0]).toHaveTextContent("Skill saved")
+      expect(cards[0]).toHaveTextContent("SKILL.md")
+      expect(cards[0]).toHaveTextContent("/weekly-report")
+      expect(cards[0]).toHaveTextContent("No scripts were installed.")
     }
   )
 
@@ -1536,6 +1717,165 @@ describe("MessagePartsRenderer activity grouping", () => {
       screen.getByRole("button", { name: testCase.buttonName })
     ).toBeInTheDocument()
     expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])(
+    "shows one primary viewer when background CI and diff arrive, explicit=%s",
+    (explicit) => {
+      const parts: ContentV2[] = []
+      for (const [id, view] of [
+        "checks",
+        "diff",
+        ...(explicit ? ["comments"] : []),
+      ].entries()) {
+        const name =
+          view === "comments" ? "show_personal_pr" : "get_personal_pr_" + view
+        parts.push(
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { name, id: String(id), args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: String(id),
+              output: JSON.stringify({
+                kind: "personal_pr_panel",
+                threadId: "different",
+                repository: "acme/demo",
+                number: 2,
+                baseSha: "a".repeat(40),
+                automatic: view !== "comments",
+                focus: { view, headSha: "b".repeat(40) },
+              }),
+            },
+          }
+        )
+      }
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="background"
+          genUIEnabled
+          compactAssistant
+        />
+      ))
+      expect(screen.getAllByText(/original PR conversation/)).toHaveLength(1)
+    }
+  )
+  it("keeps an equivalent viewer mounted across the stream to history transition", () => {
+    const result = (id: string, defer = false): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "personal_pr_panel",
+          threadId: "different",
+          repository: "acme/demo",
+          number: 2,
+          baseSha: "a".repeat(40),
+          automatic: true,
+          defer,
+          focus: { view: "diff", headSha: "b".repeat(40) },
+          diff: { volatile: id },
+        }),
+      },
+    })
+    const [parts, setParts] = createSignal<ContentV2[]>([result("stream")])
+    const [stream, setStream] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="stable-pr"
+        genUIEnabled
+        compactAssistant
+        isMessageStreaming={stream()}
+      />
+    ))
+    const node = screen.getByText(/original PR conversation/)
+    setParts([{ type: "text", content: "Verdict" }, result("saved")])
+    setStream(false)
+    flush()
+    expect(screen.getByText(/original PR conversation/)).toBe(node)
+    setParts([result("later", true)])
+    setStream(true)
+    flush()
+    expect(screen.queryByText(/original PR conversation/)).toBeNull()
+    setStream(false)
+    flush()
+    expect(screen.getByText(/original PR conversation/)).toBeVisible()
+  })
+  it("coalesces an explicit checks read and show call on one revision", () => {
+    const parts: ContentV2[] = []
+    for (const [id, name] of [
+      "get_personal_pr_checks",
+      "show_personal_pr",
+    ].entries()) {
+      parts.push(
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { name, id: String(id), args: "{}" },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: String(id),
+            output: JSON.stringify({
+              kind: "personal_pr_panel",
+              threadId: "different",
+              repository: "acme/demo",
+              number: 2,
+              baseSha: "a".repeat(40),
+              automatic: id === 0 ? false : undefined,
+              focus: { view: "checks", headSha: "b".repeat(40) },
+            }),
+          },
+        }
+      )
+    }
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="one-checks"
+        genUIEnabled
+        compactAssistant
+      />
+    ))
+    expect(screen.getAllByText(/original PR conversation/)).toHaveLength(1)
+  })
+  it("promotes PR panels above collapsed tool activity and checks the thread", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { name: "show_personal_pr", id: "panel", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "panel",
+          output: JSON.stringify({
+            kind: "personal_pr_panel",
+            threadId: "different",
+            repository: "acme/demo",
+            number: 2,
+            baseSha: "a".repeat(40),
+            focus: { view: "diff", headSha: "b".repeat(40) },
+          }),
+        },
+      },
+    ]
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="pr-panel" genUIEnabled />
+    ))
+    expect(screen.getByText(/original PR conversation/)).toBeVisible()
+    expect(screen.queryByText(/personal_pr_panel/)).toBeNull()
   })
 
   it.each([

@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bot,
   Check,
   ChevronDown,
   Keyboard,
@@ -28,7 +29,10 @@ import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useFeature } from "@/hooks/useFeatures"
-import { usePromptAutocompletePreference } from "@/hooks/usePromptAutocompletePreference"
+import {
+  useInlineCompletion,
+  usePromptAutocompletePreference,
+} from "@/hooks/usePromptAutocompletePreference"
 import { useRemoteControlDeliveryPreference } from "@/hooks/useRemoteControlDeliveryPreference"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
@@ -56,6 +60,10 @@ import {
   setInterfaceMotionEnabled,
 } from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
+import {
+  pixelCompanionEnabled,
+  setPixelCompanionEnabled,
+} from "@/lib/pixelCompanionPreference"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 
@@ -722,6 +730,7 @@ const PreferencesTabContent: Component<{
   const enterKey = useEnterKeyBehavior()
   const promptAutocompleteAvailable = useFeature(FLAG_PROMPT_AUTOCOMPLETE)
   const promptAutocomplete = usePromptAutocompletePreference()
+  const inlineCompletion = useInlineCompletion()
   const remoteControlDelivery = useRemoteControlDeliveryPreference()
   const reducedMotion = useReducedMotion()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
@@ -911,6 +920,29 @@ const PreferencesTabContent: Component<{
               ariaLabel={t(msg("Corner radius"))}
             />
           </SettingsSection>
+          <SettingsSection
+            title={t(msg("Show Pixel"))}
+            description={t(
+              msg(
+                "Show Ditto's animated companion above the message box. Saved on this device."
+              )
+            )}
+            icon={Bot}
+          >
+            <button
+              type="button"
+              role="switch"
+              class="studio-motion-switch"
+              data-testid="pixel-companion-setting"
+              aria-label={t(msg("Show Pixel"))}
+              aria-checked={pixelCompanionEnabled() ? "true" : "false"}
+              onClick={() =>
+                setPixelCompanionEnabled(!pixelCompanionEnabled(), "settings")
+              }
+            >
+              <span />
+            </button>
+          </SettingsSection>
         </SettingsGroup>
 
         <SettingsGroup title={t(msg("Ditto behavior"))}>
@@ -919,7 +951,7 @@ const PreferencesTabContent: Component<{
               title={t(msg("Prompt autocomplete"))}
               description={t(
                 msg(
-                  "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account."
+                  "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
                 )
               )}
               icon={Keyboard}
@@ -938,6 +970,26 @@ const PreferencesTabContent: Component<{
                 }}
               />
             </SettingsSection>
+            <Show when={promptAutocomplete.enabled()}>
+              <SettingsSection
+                title={t(msg("Complete text as I type"))}
+                description={t(
+                  msg("Uses additional credits. Saved on this device.")
+                )}
+                icon={Keyboard}
+              >
+                <Switch
+                  aria-label={t(msg("Complete text as I type"))}
+                  checked={inlineCompletion.enabled()}
+                  disabled={
+                    !promptAutocomplete.ready() ||
+                    promptAutocomplete.isPending()
+                  }
+                  class="min-h-11 min-w-11 justify-center"
+                  onChange={inlineCompletion.setEnabled}
+                />
+              </SettingsSection>
+            </Show>
           </Show>
           <SettingsSection
             title={t(msg("Enter key behavior"))}

@@ -14,6 +14,7 @@ import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
 import { plaidLocalPreload } from "./preloadPlaidLocal"
+import { agentTraceBackupPreload } from "./preloadAgentTraceBackup"
 import { xLocalAuthPreload } from "./preloadXLocalAuth"
 import { xWritePreload } from "./preloadXWrite"
 import { instagramLocalAuthPreload } from "./preloadInstagramLocalAuth"
@@ -302,6 +303,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   securityKeyBridge: securityKeyBridgePreload,
   plaidLocal: plaidLocalPreload,
+  agentTraceBackup: agentTraceBackupPreload,
   oauth: {
     authorize: (options: {
       authorizationUrl: string
@@ -381,6 +383,39 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:local-event", listener)
     },
   },
+  // "Let Ditto start coding sessions on this computer". Channel names repeat
+  // sessionStart.ts: preload must not import main code.
+  sessionStart: {
+    setFleetGrant: (uid: string, grant: unknown) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-fleet-grant",
+        uid,
+        grant
+      ),
+    status: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "status", uid),
+    setEnabled: (uid: string, enabled: boolean) =>
+      ipcRenderer.invoke("desktop:session-start", "set-enabled", uid, enabled),
+    refresh: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "refresh", uid),
+    setPermissionMode: (uid: string, mode: string) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "set-permission-mode",
+        uid,
+        mode
+      ),
+    stop: (uid: string, requestId: string) =>
+      ipcRenderer.invoke("desktop:session-start", "stop", uid, requestId),
+    onEvent(callback: (event: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:session-start-event", listener)
+      return () =>
+        ipcRenderer.removeListener("desktop:session-start-event", listener)
+    },
+  },
   legacyImport: {
     inspect: (uid: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "inspect", uid),
@@ -396,6 +431,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     check: () => ipcRenderer.invoke("desktop:update", "check"),
     download: () => ipcRenderer.invoke("desktop:update", "download"),
     install: () => ipcRenderer.invoke("desktop:update", "install"),
+    setAutoUpdateWhenIdle: (enabled: boolean) =>
+      ipcRenderer.invoke(
+        "desktop:update",
+        "set-auto-update-when-idle",
+        Boolean(enabled)
+      ),
     onState(callback: (state: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)

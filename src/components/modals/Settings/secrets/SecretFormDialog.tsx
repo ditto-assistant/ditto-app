@@ -155,6 +155,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [passphrase, setPassphrase] = createSignal("")
   const [provider, setProvider] = createSignal<SecretKind>("")
   const [ordinaryFallback, setOrdinaryFallback] = createSignal(false)
+  const isBot = () => provider() !== ""
+  const isTelegram = () => provider() === "telegram_bot"
   const isDiscord = () => provider() === "discord"
   // Discord bot tokens ship with the Discord bot, behind its flag. Without
   // it there is one type, so the picker is not shown at all.
@@ -188,7 +190,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setValue("")
       setPassphrase("")
       setOrdinaryFallback(false)
-      setProvider(s?.provider === "discord" ? "discord" : "")
+      setProvider(
+        s?.provider === "discord" || s?.provider === "telegram_bot"
+          ? s.provider
+          : ""
+      )
       setProblem(null)
     }
   )
@@ -274,7 +280,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
    */
   const saveHandlers = () => {
     const started = session
-    const operation = isDiscord()
+    const operation = isBot()
       ? t(msg("Couldn't save the bot token"))
       : isEdit()
         ? t(msg("Couldn't update the secret"))
@@ -350,9 +356,22 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (!isEdit()) {
       if (!value()) {
         showProblem(
-          isDiscord()
+          isBot()
             ? t(msg("Paste your bot token"))
             : t(msg("Paste the secret value"))
+        )
+        return false
+      }
+      if (
+        isTelegram() &&
+        !/^[1-9][0-9]{3,18}:[a-zA-Z0-9_-]{30,64}$/.test(value().trim())
+      ) {
+        showProblem(
+          t(
+            msg(
+              "Copy the complete bot token from @BotFather, including the number before the colon."
+            )
+          )
         )
         return false
       }
@@ -401,7 +420,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       )
       return
     }
-    if (isDiscord()) {
+    if (isBot()) {
       // The server checks the token with Discord and pins its policy, so only
       // the identity fields are sent.
       void putSecret
@@ -409,9 +428,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           ...auth,
           name: name().trim(),
           scope: scope().trim(),
-          value: normalizeDiscordBotToken(value()),
+          value: isTelegram()
+            ? value().trim()
+            : normalizeDiscordBotToken(value()),
           description: description().trim(),
-          provider: "discord",
+          provider: isTelegram() ? "telegram_bot" : "discord",
         })
         .then(save.saved)
         .catch(save.failed)
@@ -455,7 +476,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </Show>
               }
             >
-              <Show when={isDiscord()} fallback={<T>Replace secret value</T>}>
+              <Show when={isBot()} fallback={<T>Replace secret value</T>}>
                 <T>Rotate bot token</T>
               </Show>
             </Show>
@@ -531,16 +552,17 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <T>Use an ordinary secret</T>
             </Button>
           </Show>
-          <Show when={!isEdit() && !rotating() && discordEnabled()}>
+          <Show when={!isEdit() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Type</T>
               </legend>
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setOrdinaryFallback(true)
+                    setValue("")
                     setProvider("")
                   }}
                   aria-pressed={provider() === "" ? "true" : "false"}
@@ -556,26 +578,55 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                     <T>API key or token</T>
                   </span>
                 </button>
+                <Show when={discordEnabled()}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrdinaryFallback(false)
+                      setValue("")
+                      setProvider("discord")
+                    }}
+                    aria-pressed={isDiscord() ? "true" : "false"}
+                    class={cn(
+                      "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                      isDiscord()
+                        ? "border-primary bg-primary/5"
+                        : "hover:bg-accent"
+                    )}
+                  >
+                    <ConnectorLogo provider="discord" size={16} decorative />
+                    <span class="font-medium">
+                      <T>Discord bot</T>
+                    </span>
+                  </button>
+                </Show>
                 <button
                   type="button"
-                  onClick={() => {
-                    setOrdinaryFallback(false)
-                    setProvider("discord")
-                  }}
-                  aria-pressed={isDiscord() ? "true" : "false"}
                   class={cn(
-                    "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                    isDiscord()
-                      ? "border-primary bg-primary/5"
-                      : "hover:bg-accent"
+                    "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm font-medium",
+                    isTelegram() && "border-primary bg-primary/5"
                   )}
+                  aria-pressed={isTelegram() ? "true" : "false"}
+                  onClick={() => {
+                    setValue("")
+                    setOrdinaryFallback(true)
+                    setProvider("telegram_bot")
+                  }}
                 >
-                  <ConnectorLogo provider="discord" size={16} decorative />
-                  <span class="font-medium">
-                    <T>Discord bot</T>
-                  </span>
+                  <ConnectorLogo provider="telegram" size={16} decorative />
+                  <T>Telegram bot</T>
                 </button>
               </div>
+              <Show when={isTelegram()}>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Open @BotFather in Telegram and send /newbot. Keep group
+                    privacy enabled. Paste the token only here. Ditto checks it
+                    with Telegram and saves it for this bot. Then open Manage
+                    bot in Secrets to connect an agent.
+                  </T>
+                </p>
+              </Show>
               <Show when={isDiscord()}>
                 <p class="text-xs text-muted-foreground">
                   <T>
@@ -595,9 +646,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               </label>
               <Input
                 id="secret-name"
-                placeholder={
-                  isDiscord() ? "SUBNET_BOT" : "BLOCKMACHINE_API_KEY"
-                }
+                placeholder={isBot() ? "SUBNET_BOT" : "BLOCKMACHINE_API_KEY"}
                 value={name()}
                 onInput={(e) => {
                   const input = e.currentTarget
@@ -646,7 +695,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </div>
           </div>
 
-          <Show when={!isEdit() && isDiscord()}>
+          <Show when={!isEdit() && isBot()}>
             <div class="space-y-1.5">
               <label for="secret-bot-token" class="text-sm font-medium">
                 <T>Bot token</T>
@@ -666,7 +715,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </div>
           </Show>
 
-          <Show when={!isEdit() && !isDiscord()}>
+          <Show when={!isEdit() && !isBot()}>
             <div class="space-y-1.5">
               <label for="secret-value" class="text-sm font-medium">
                 <T>Value</T>
@@ -699,7 +748,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             />
           </div>
 
-          <Show when={!isEdit() && !isDiscord() && !rotating()}>
+          <Show when={!isEdit() && !isBot() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Who can open it</T>
@@ -729,7 +778,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </fieldset>
           </Show>
 
-          <Show when={!isDiscord() && !rotating()}>
+          <Show when={!isBot() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>When Ditto may use it</T>
@@ -855,7 +904,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                     actionLabel={
                       isEdit()
                         ? t(msg("Sign with TAO wallet to save changes"))
-                        : isDiscord()
+                        : isBot()
                           ? t(msg("Sign with TAO wallet to check and save"))
                           : t(msg("Sign with TAO wallet to save secret"))
                     }
@@ -942,7 +991,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                     <Show
                       when={isEdit()}
                       fallback={
-                        <Show when={isDiscord()} fallback={<T>Save secret</T>}>
+                        <Show when={isBot()} fallback={<T>Save secret</T>}>
                           <T>Check and save</T>
                         </Show>
                       }
@@ -951,8 +1000,13 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                     </Show>
                   }
                 >
-                  <Show when={isDiscord()} fallback={<T>Saving…</T>}>
-                    <T>Checking with Discord…</T>
+                  <Show when={isBot()} fallback={<T>Saving…</T>}>
+                    <Show
+                      when={isTelegram()}
+                      fallback={<T>Checking with Discord…</T>}
+                    >
+                      <T>Checking with Telegram…</T>
+                    </Show>
                   </Show>
                 </Show>
               </Button>

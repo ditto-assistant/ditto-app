@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -211,6 +211,51 @@ describe("DockedLocalBrowser", () => {
     render(() => <DockedLocalBrowser />)
     flush()
     expect(screen.queryByTestId("docked-local-browser")).toBeNull()
+  })
+
+  it("expands and restores the same dock without reopening its tabs", async () => {
+    mocks.localComputersEnabled = true
+    const api = installLocalBrowserMock()
+    openDockedBrowser("https://example.com")
+    const [expanded, setExpanded] = createSignal(false)
+    const [native, setNative] = createSignal(false)
+    const [mini, setMini] = createSignal(false)
+    render(() => (
+      <DockedLocalBrowser
+        expanded={expanded()}
+        nativeChat={native()}
+        compactChat={mini()}
+        onExpand={setExpanded}
+      />
+    ))
+    await waitFor(() => expect(api.dockOpen).toHaveBeenCalledOnce())
+    const pane = screen.getByTestId("docked-local-browser")
+    const width = pane.style.width
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand browser" })
+    )
+    expect(pane.style.width).toBe("100%")
+    setMini(true)
+    flush()
+    expect(pane.style.paddingBottom).toBe("60px")
+    setNative(true)
+    flush()
+    expect(document.getElementById("main-content")).toBe(pane)
+    expect(pane.style.paddingBottom).toBe("")
+    setMini(false)
+    flush()
+    expect(pane.style.paddingBottom).toBe("")
+    setNative(false)
+    setMini(true)
+    flush()
+    expect(pane.id).toBe("")
+    expect(pane.style.paddingBottom).toBe("60px")
+    expect(screen.queryByTestId("docked-browser-resizer")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Exit full view" })
+    )
+    expect(pane.style.width).toBe(width)
+    expect(api.dockOpen).toHaveBeenCalledOnce()
   })
 
   it("renders tab strip and toolbar wired to CDP when local_computers is ON", async () => {

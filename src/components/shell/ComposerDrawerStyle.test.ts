@@ -261,7 +261,11 @@ it("measures the idle private caption above the input without expanding the focu
   expect(feedStyles).toContain(
     "max(var(--connector-composer-space, 86px), 188px)"
   )
-  expect(feedStyles).not.toContain("calc(124px +")
+  const dock = feedStyles.match(
+    /\.connector-composer-dock,[^{]+\{([^}]*)\}/
+  )?.[1]
+  expect(dock).toContain("min-height: max(var(--connector-composer-space")
+  expect(dock).not.toContain("calc(124px +")
   expect(label).not.toMatch(/(?:^|;)\s*bottom\s*:/)
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"

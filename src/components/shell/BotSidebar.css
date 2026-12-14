@@ -164,8 +164,15 @@
 }
 
 .bot-heading:hover .bot-section-remove,
-.bot-section-remove:focus-visible {
+.bot-section-remove:focus-visible,
+.bot-section-remove[data-confirming="true"] {
   opacity: 1;
+}
+
+.bot-section-remove[data-confirming="true"],
+.bot-section-remove[data-confirming="true"]:hover {
+  background: var(--destructive, var(--app-danger, #e5484d));
+  color: var(--destructive-foreground, var(--app-danger-ink, #ffffff));
 }
 
 @media (hover: none) {
@@ -208,6 +215,10 @@
 .bot-row {
   display: flex;
   flex-direction: column;
+  /* Skip style recalc, layout, and paint for offscreen agent rows (e.g. when
+     opening a modal toggles inert on #root across a heavy agent list). */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 56px;
 }
 
 .bot-row__line,
@@ -1258,8 +1269,8 @@
 .bot-threads__back {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: 32px;
+  gap: 6px;
+  min-height: 44px;
   padding: 0 10px 0 6px;
   border-radius: 999px;
   color: var(--app-muted);

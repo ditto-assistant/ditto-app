@@ -42,6 +42,8 @@ export type InstagramScheduledPostStatus =
   | "uncertain"
   | "cancelled"
   | "missed"
+  /** Instagram holds the post (`instagram_native_schedule`); Ditto is done. */
+  | "scheduled_on_instagram"
 
 export interface InstagramStagedMediaItem {
   readonly path: string
@@ -103,6 +105,7 @@ const VALID_STATUSES = new Set<string>([
   "uncertain",
   "cancelled",
   "missed",
+  "scheduled_on_instagram",
 ])
 
 const EXT_TO_MIME: Record<string, "image/jpeg" | "image/png" | "image/webp"> = {
@@ -327,17 +330,41 @@ const TERMINAL_SCHEDULE_STATUSES = new Set<InstagramScheduledPostStatus>([
   "missed",
 ])
 
+/**
+ * A `scheduled_on_instagram` post is still held by Instagram until its time
+ * passes. Ditto's record is the only local trace of it, so it is never
+ * evicted while held. An unparseable time cannot be held and is history.
+ */
+function isHeldByInstagram(
+  r: InstagramScheduledPostRecord,
+  nowMs: number
+): boolean {
+  if (r.status !== "scheduled_on_instagram") return false
+  const dueMs = Date.parse(r.scheduledFor)
+  return Number.isFinite(dueMs) && dueMs > nowMs
+}
+
+/**
+ * Evicts one record to stay under the cap. Returns false when every candidate
+ * is a post Instagram still holds; the store then stays over the cap rather
+ * than losing that record.
+ */
 function evictOneScheduleRecord(
   recordsMap: Map<string, InstagramScheduledPostRecord>,
   protectId?: string
-): void {
+): boolean {
   const all = Array.from(recordsMap.values())
-  if (all.length === 0) return
-  const candidates =
+  if (all.length === 0) return false
+  const nowMs = Date.now()
+  const candidates = (
     protectId && all.length > 1 ? all.filter((r) => r.id !== protectId) : all
+  ).filter((r) => !isHeldByInstagram(r, nowMs))
+  if (candidates.length === 0) return false
   const nonUncertain = candidates.filter((r) => r.status !== "uncertain")
-  const terminal = nonUncertain.find((r) =>
-    TERMINAL_SCHEDULE_STATUSES.has(r.status)
+  const terminal = nonUncertain.find(
+    (r) =>
+      TERMINAL_SCHEDULE_STATUSES.has(r.status) ||
+      r.status === "scheduled_on_instagram"
   )
   const pool = nonUncertain.length > 0 ? nonUncertain : candidates
   const evict =
@@ -346,6 +373,7 @@ function evictOneScheduleRecord(
       Date.parse(r.scheduledFor) > Date.parse(latest.scheduledFor) ? r : latest
     )
   recordsMap.delete(evict.id)
+  return true
 }
 
 export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
@@ -367,7 +395,7 @@ export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
     }
     this.items.set(record.id, record)
     while (this.items.size > INSTAGRAM_MAX_SCHEDULED_ENTRIES) {
-      evictOneScheduleRecord(this.items, record.id)
+      if (!evictOneScheduleRecord(this.items, record.id)) break
     }
   }
 
@@ -388,7 +416,7 @@ export class MemoryInstagramScheduleStore implements InstagramScheduleStore {
     }))
   }
 
-  cleanupStagedMedia(): void {
+  cleanupStagedMedia(_scheduleId: string): void {
     // No-op for memory store.
   }
 
@@ -544,7 +572,7 @@ export class FileInstagramScheduleStore implements InstagramScheduleStore {
     const previousSnapshot = new Map(this.cache)
     this.cache.set(record.id, record)
     while (this.cache.size > INSTAGRAM_MAX_SCHEDULED_ENTRIES) {
-      evictOneScheduleRecord(this.cache, record.id)
+      if (!evictOneScheduleRecord(this.cache, record.id)) break
     }
     try {
       this.flush()

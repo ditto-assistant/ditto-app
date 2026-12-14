@@ -426,7 +426,7 @@ export async function runNarrowChatLayout(
       // items are the narrow navigation targets now.
       await menu.getByRole("list", { name: "Agents", exact: true }).waitFor()
       const launcher = menu.getByRole("button", {
-        name: /^Apps, code and tools/,
+        name: /^Tools/,
       })
       assert(
         (await launcher.count()) === 1 &&

@@ -12,6 +12,7 @@ import {
   getRecipeByKey,
   listPendingRecipeActions,
   listRecipes,
+  pendingQuestion,
   type PendingRecipeAction,
   preauthorizeRecipeStep,
   type Recipe,
@@ -24,6 +25,7 @@ import {
   rejectRecipeAction,
   runRecipeNow,
   setChatCardStatus,
+  setRecipeArchived,
   updateRecipe,
   type WorkflowAuthoringDecisionRequest,
   WorkflowRunsResponseSchema,
@@ -41,6 +43,7 @@ import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
 import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -70,7 +73,12 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * request back for a caller that only needs the list some of the time (the
  * composer's picker, while it is open); the cache entry is the same either way.
  */
-export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
+export function useRecipesList(
+  opts: {
+    enabled?: () => boolean
+    includeArchived?: () => boolean
+  } = {}
+) {
   const activeGraph = useActiveGraphState()
   const { user } = useAuth()
   return useQuery(() => {
@@ -78,9 +86,17 @@ export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
     const userId = user()?.uid
     const kgID = graph.kgID
     const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    const includeArchived = opts.includeArchived?.() ?? false
     return {
-      queryKey: ["recipes", scopeKey, userId],
-      queryFn: async () => unwrap(await listRecipes(userId as string, kgID)),
+      queryKey: includeArchived
+        ? ["recipes", scopeKey, userId, "archived"]
+        : ["recipes", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(
+          await (includeArchived
+            ? listRecipes(userId as string, kgID, { includeArchived: true })
+            : listRecipes(userId as string, kgID))
+        ),
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       staleTime: 15_000,
       refetchInterval: (q) =>
@@ -211,15 +227,22 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
   // this run ending.
   let watchedRunId: string | undefined
   let wasRunning = false
+  let previousWait: string | undefined
   createEffect(
     () => ({
       current: runId(),
       success: query.isSuccess,
       updatedAt: query.dataUpdatedAt,
       status: queryData(query)?.status,
+      waiting: pendingQuestion(queryData(query))?.stepRun.id,
     }),
-    ({ current, success, status }) => {
+    ({ current, success, status, waiting }) => {
       if (!success) return
+      if (watchedRunId === current && previousWait !== waiting)
+        void queryClient.invalidateQueries({
+          queryKey: ["notifications", "inbox"],
+        })
+      previousWait = waiting
       const running = !!status && RUNNING_RUN_STATUSES.has(status)
       if (watchedRunId !== current) {
         watchedRunId = current
@@ -338,6 +361,7 @@ export function useDecideWorkflowAuthoring() {
     }
     queryClient.setQueryData(queryKey, decision)
     if (decision.status === "applied") {
+      if (decision.recipeId) clearRecipeDeleted(uid, decision.recipeId)
       void queryClient.invalidateQueries({ queryKey: ["recipes"] })
       void queryClient.invalidateQueries({ queryKey: ["automations"] })
       if (decision.recipeId)
@@ -374,28 +398,33 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
       if (!spec.source?.sessionId && !graph.ready) {
         throw new Error(t(msg("This space is still loading. Try again.")))
       }
-      return unwrap(
+      const uid = user()!.uid
+      const created = unwrap(
         await createRecipe(
-          user()!.uid,
+          uid,
           spec,
           graph.kgID ? { kgId: graph.kgID } : undefined
         )
       )
+      clearRecipeDeleted(uid, created.id)
+      return created
     },
     onSuccess: (r, spec) => {
+      const uid = user()?.uid
+      if (uid && (!r.userId || r.userId === uid)) {
+        // Seed the single-recipe cache with the authoritative saved record so
+        // mounted cards never wait on or misread a stale list refetch.
+        queryClient.setQueryData(["recipe", r.id, uid], r)
+      } else {
+        queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
+      }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      if (spec.idempotencyKey) {
+      if (spec.idempotencyKey && uid) {
         // Replace a cached pre-create null for this proposal. Without this, the
         // same card open on another surface keeps its Apply button until the
         // by-key query happens to refetch.
-        queryClient.setQueryData(
-          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
-          r
-        )
+        queryClient.setQueryData(["recipe-by-key", spec.idempotencyKey, uid], r)
       }
-      // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
-      // match it, so the detail view keeps stale steps/edges without this.
-      queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create" })
       if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
@@ -475,8 +504,17 @@ export function useDeleteRecipe() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
-    mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
-    onSuccess: () => {
+    mutationFn: async (id) => {
+      const uid = user()!.uid
+      const res = unwrap(await deleteRecipe(uid, id))
+      // Record the authoritative deletion outside useMutation's post-yield
+      // transition so mounted WorkflowCards flip to deleted immediately even
+      // while the invalidated ["recipes"] refetch is still in flight.
+      markRecipeDeleted(uid, id)
+      return res
+    },
+    onSuccess: (_res, id) => {
+      queryClient.removeQueries({ queryKey: ["recipe", id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
@@ -487,6 +525,53 @@ export function useDeleteRecipe() {
       notifyError(e, t, {
         operation: t(msg("Couldn't delete the workflow")),
         where: "Workflows › delete",
+      }),
+  }))
+}
+
+export function useSetRecipeArchived() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, { id: string; archived: boolean }>(() => ({
+    mutationFn: async ({ id, archived }) =>
+      unwrap(await setRecipeArchived(user()!.uid, id, archived)),
+    onSuccess: (updated, vars) => {
+      const uid = user()?.uid
+      if (uid && (!updated.userId || updated.userId === uid)) {
+        queryClient.setQueryData<Recipe>(["recipe", vars.id, uid], (prev) =>
+          prev
+            ? {
+                ...prev,
+                ...updated,
+                steps: updated.steps.length > 0 ? updated.steps : prev.steps,
+                edges: updated.edges.length > 0 ? updated.edges : prev.edges,
+              }
+            : updated
+        )
+      }
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({
+        queryKey: ["workflow-status", vars.id],
+      })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
+      track("recipes", { action: vars.archived ? "archive" : "restore" })
+      toast.success(
+        vars.archived
+          ? t(msg("Workflow archived"))
+          : t(msg("Workflow restored"))
+      )
+    },
+    onError: (e, vars) =>
+      notifyError(e, t, {
+        operation: vars.archived
+          ? t(msg("Couldn't archive the workflow"))
+          : t(msg("Couldn't restore the workflow")),
+        where: vars.archived ? "Workflows › archive" : "Workflows › restore",
       }),
   }))
 }
@@ -518,7 +603,15 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
           savedCardToolCallId,
         })
       ),
-    onSuccess: (_r, vars) => {
+    onSuccess: (run, vars) => {
+      if (
+        run.userId &&
+        vars.savedCardToolCallId?.startsWith("workflow-authoring:")
+      )
+        void queryClient.invalidateQueries({
+          queryKey: ["chat-card-status", run.userId, vars.savedCardToolCallId],
+          exact: true,
+        })
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status", vars.id] })
@@ -542,10 +635,15 @@ export function useAnswerRecipeRun() {
   return useMutation<
     RecipeRun,
     Error,
-    { runId: string; recipeId: string; answers: Record<string, unknown> }
+    {
+      runId: string
+      recipeId: string
+      stepRunId: string
+      answers: Record<string, unknown>
+    }
   >(() => ({
-    mutationFn: async ({ runId, answers }) =>
-      unwrap(await answerRecipeRun(user()!.uid, runId, answers)),
+    mutationFn: async ({ runId, stepRunId, answers }) =>
+      unwrap(await answerRecipeRun(user()!.uid, runId, stepRunId, answers)),
     onSuccess: () => {
       track("recipes", { action: "answer_question" })
     },
@@ -558,6 +656,7 @@ export function useAnswerRecipeRun() {
     // Refetch after an error too: a refused answer usually means the run
     // moved on (answered in another tab, or cancelled).
     onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["notifications", "inbox"] })
       queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
       queryClient.invalidateQueries({
         queryKey: ["recipe-runs", vars.recipeId],
@@ -665,6 +764,7 @@ export function useResolveRecipeAction() {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      queryClient.invalidateQueries({ queryKey: ["notifications", "inbox"] })
       // Drop it from the approvals inbox badge as well as the run view.
       queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
     },

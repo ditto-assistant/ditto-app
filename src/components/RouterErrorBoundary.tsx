@@ -9,7 +9,6 @@ import { track } from "@/lib/analytics"
 import { analyticsErrorType } from "@/lib/analyticsLabels"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
-  applyUpdate,
   handleLazyLoadError,
   isOutdatedChunkError,
   recoverFromBrokenBuild,
@@ -235,13 +234,9 @@ function AppCrashScreen(props: {
 
   const handleReload = () => {
     track("error", { component, action: "retry" })
-    // A soft reset() just re-runs the same failed import. For a stale-chunk
-    // error pull the new version; otherwise hard-reload the SAME URL (which
-    // preserves query params like an in-progress OAuth flow).
-    if (outdated) {
-      applyUpdate()
-      return
-    }
+    // A repeated chunk failure already exhausted the ordinary update path.
+    // Repair the cached shell on explicit retry, preserving the signup URL.
+    if (outdated) return reloadLatestBuild()
     window.location.reload()
   }
 
@@ -301,12 +296,22 @@ function AppCrashScreen(props: {
           {/* Error Title */}
           <div class="space-y-2">
             <h1 class="text-3xl font-bold text-foreground">
-              <T>Something Went Wrong</T>
+              <Show when={outdated} fallback={<T>Something Went Wrong</T>}>
+                <T>Ditto couldn’t finish updating</T>
+              </Show>
             </h1>
             <p class="text-lg text-muted-foreground max-w-md">
-              <T>
-                We encountered a navigation error. Let's get you back on track.
-              </T>
+              <Show
+                when={outdated}
+                fallback={
+                  <T>
+                    We encountered a navigation error. Let's get you back on
+                    track.
+                  </T>
+                }
+              >
+                <T>Reload to get the latest version. Ditto kept your drafts.</T>
+              </Show>
             </p>
           </div>
 
@@ -343,8 +348,11 @@ function AppCrashScreen(props: {
           <div class="flex flex-col sm:flex-row gap-3 w-full max-w-md">
             <Button
               onClick={handleGoHome}
+              variant={outdated ? "outline" : "default"}
               class={cn(
-                "flex-1 gap-2 bg-primary/90 hover:bg-primary text-primary-foreground",
+                "flex-1 gap-2",
+                !outdated &&
+                  "bg-primary/90 hover:bg-primary text-primary-foreground",
                 "transition-all duration-200 hover:shadow-[0_0_15px_rgba(29,78,216,0.3)]",
                 "active:scale-[0.98] cursor-pointer"
               )}
@@ -355,14 +363,17 @@ function AppCrashScreen(props: {
 
             <Button
               onClick={handleReload}
-              variant="outline"
+              variant={outdated ? "default" : "outline"}
               class={cn(
-                "flex-1 gap-2 border-border/60 hover:bg-muted/60",
+                "flex-1 gap-2",
+                outdated ? "order-first" : "border-border/60 hover:bg-muted/60",
                 "transition-all duration-200 active:scale-[0.98] cursor-pointer"
               )}
             >
               <AlertTriangle class="h-4 w-4" />
-              <T>Retry</T>
+              <Show when={outdated} fallback={<T>Retry</T>}>
+                <T>Reload Ditto</T>
+              </Show>
             </Button>
           </div>
 

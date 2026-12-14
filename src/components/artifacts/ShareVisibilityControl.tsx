@@ -70,6 +70,7 @@ const modeLabel = (props: ShareVisibilityControlProps) => {
   if (!props.published) return msg("Publish")
   if (props.visibility === "friends") return msg("Friends")
   if (props.visibility === "shared") return msg("Specific")
+  if (props.visibility === "unlisted") return msg("Unlisted")
   return msg("Public")
 }
 
@@ -78,6 +79,9 @@ function ModeIcon(props: ShareVisibilityControlProps) {
     cn("h-4 w-4", props.published ? "text-emerald-500" : "text-primary")
   return (
     <Switch fallback={<Globe class={iconClass()} />}>
+      <Match when={props.published && props.visibility === "unlisted"}>
+        <Link2 class={iconClass()} />
+      </Match>
       <Match when={props.published && props.visibility === "friends"}>
         <Users class={iconClass()} />
       </Match>
@@ -292,6 +296,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   const activeShareId = () => dialogShareId() || props.shareId
   const isDittoShare = () =>
     props.ownerType === "ditto" && !!props.canonicalHandle
+  // An approved copy has no editable Space identity. The handle API
+  // republishes the live file and cannot preserve unlisted access.
+  const canEditIdentity = () =>
+    isDittoShare() &&
+    props.canManagePublicHandle &&
+    props.visibility !== "unlisted"
 
   const openIdentityDialog = (visibility: ShareVisibility) => {
     setIdentityVisibility(visibility)
@@ -321,6 +331,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   }
 
   const confirmIdentity = async () => {
+    if (props.visibility === "unlisted") return
     setIdentitySaving(true)
     setIdentityError("")
     try {
@@ -367,7 +378,11 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             class={triggerClass()}
             disabled={!props.canPublish || props.busy}
             onClick={() => props.onCopyLink(props.publicUrl)}
-            aria-label={t(msg("Copy public link"))}
+            aria-label={
+              props.visibility === "unlisted"
+                ? t(msg("Copy unlisted link"))
+                : t(msg("Copy share link"))
+            }
           >
             {triggerContent()}
           </Button>
@@ -393,7 +408,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => void publishAs("public")}>
               <Globe class="h-4 w-4" />
-              <T>Public</T>
+              <Show
+                when={props.visibility === "unlisted"}
+                fallback={<T>Public</T>}
+              >
+                <T>Publish on my profile</T>
+              </Show>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void publishAs("friends")}>
               <Users class="h-4 w-4" />
@@ -405,7 +425,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             </DropdownMenuItem>
             <Show when={props.published}>
               <DropdownMenuSeparator />
-              <Show when={isDittoShare() && props.canManagePublicHandle}>
+              <Show when={canEditIdentity()}>
                 <DropdownMenuItem
                   onSelect={() =>
                     openIdentityDialog(
@@ -430,7 +450,10 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       </Show>
-      <Dialog open={identityDialogOpen()} onOpenChange={setIdentityDialogOpen}>
+      <Dialog
+        open={identityDialogOpen() && props.visibility !== "unlisted"}
+        onOpenChange={setIdentityDialogOpen}
+      >
         <DialogContent class="w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>

@@ -111,8 +111,7 @@ export interface SidebarAppMeta {
  * Backend-driven first-party sidebar app metadata (`agent.metadata.sidebarApp`).
  * When `placement === "apps"`, the shell lists the container directly in the
  * sidebar's Apps section alongside Telegram/Slack/Discord with drill-in
- * threads rather than tucking it into the launcher menu. The generic
- * `mcpInbox` ("Other apps") bucket is never promoted to the sidebar Apps list.
+ * threads. The generic MCP inbox is listed separately as Other apps.
  */
 export function sidebarAppMeta(agent: ChatAgent): SidebarAppMeta | undefined {
   const raw = agent.metadata.sidebarApp
@@ -143,6 +142,17 @@ export function sidebarAppMeta(agent: ChatAgent): SidebarAppMeta | undefined {
 export function sidebarAppDisplayName(agent: ChatAgent): string {
   const meta = sidebarAppMeta(agent)
   return meta?.displayName || agent.name || meta?.slug || ""
+}
+
+export function sidebarAppLogoKey(agent: ChatAgent): string {
+  const meta = sidebarAppMeta(agent)
+  const key = agent.metadata.logoKey
+  return (
+    meta?.logoKey ||
+    meta?.slug ||
+    (typeof key === "string" && key.trim()) ||
+    "app"
+  )
 }
 
 export function isFirstPartySidebarApp(agent: ChatAgent): boolean {
@@ -377,7 +387,7 @@ export function useAgentPaneDirectory() {
   const others = createMemo(() =>
     agents().filter((agent) => agent.kind !== "main")
   )
-  // Backend-driven first-party AI apps (Claude, ChatGPT/Codex, Grok, Cursor…):
+  // AI apps and coding clients (including Other apps) share one directory,
   // surfaced alongside Telegram/Slack/Discord in the Apps list, never hidden
   // in the launcher grid. Combines the page-1 `firstPartyApps` lane with any
   // loaded directory agents carrying `metadata.sidebarApp.placement === "apps"`.
@@ -389,17 +399,12 @@ export function useAgentPaneDirectory() {
       if (seen.has(agent.id)) continue
       if (isDittoCodeAgent(agent, codeAgents()) || isRouterEndpointAgent(agent))
         continue
-      if (!isFirstPartySidebarApp(agent)) continue
+      if (!isFirstPartySidebarApp(agent) && !isCodingClient(agent)) continue
       seen.add(agent.id)
       merged.push(agent)
     }
     return merged
   })
-  const clients = createMemo(() =>
-    listed().filter(
-      (agent) => isCodingClient(agent) && !isFirstPartySidebarApp(agent)
-    )
-  )
   const apps = createMemo(() => {
     const rows = (threads.sidebarCounts?.()?.providers ?? [])
       .map((row) => ({
@@ -429,7 +434,6 @@ export function useAgentPaneDirectory() {
     primary,
     others,
     aiApps,
-    clients,
     routers,
     apps,
     unreadApps,

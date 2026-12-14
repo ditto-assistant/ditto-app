@@ -113,8 +113,22 @@ export interface SimCredits {
 }
 
 export interface SimMetrics {
+  activity?: Array<{
+    date: string
+    joined: number
+    departed: number
+    reached: number
+    agents: number
+    searches: number
+    fetches: number
+  }>
   currentSubscribers: number
-  series: Array<{ date: string; new: number; cumulative: number }>
+  series: Array<{
+    date: string
+    new: number
+    agents?: number
+    cumulative: number
+  }>
 }
 
 export interface SimAppMetadata {
@@ -403,9 +417,29 @@ const seedInviteLinks = (): Record<string, SimInviteLink[]> => ({
 const seedMetrics = (): Record<string, SimMetrics> => ({
   "sim-company": {
     currentSubscribers: 7,
+    activity: [
+      {
+        date: "2026-04-03",
+        joined: 1,
+        departed: 1,
+        reached: 5,
+        agents: 2,
+        searches: 11,
+        fetches: 4,
+      },
+      {
+        date: "2026-04-02",
+        joined: 5,
+        departed: 0,
+        reached: 3,
+        agents: 1,
+        searches: 7,
+        fetches: 2,
+      },
+    ],
     series: [
-      { date: "2026-04-01", new: 2, cumulative: 2 },
-      { date: "2026-04-02", new: 5, cumulative: 7 },
+      { date: "2026-04-01", new: 2, agents: 1, cumulative: 2 },
+      { date: "2026-04-02", new: 5, agents: 2, cumulative: 7 },
     ],
   },
 })

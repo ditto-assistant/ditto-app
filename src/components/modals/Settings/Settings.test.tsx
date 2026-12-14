@@ -460,6 +460,11 @@ describe("SettingsSurfaceContent", () => {
       await press(trigger)
       return within(await screen.findByRole("menu"))
     }
+    await press(
+      (await open()).getByRole("menuitemradio", { name: "Spaces & sharing" })
+    )
+    expect(activeTab()).toBe("groups")
+    expect(screen.getByText("Groups settings content")).toBeInTheDocument()
     // Connectors is a Settings page (DITTO-2472) and opens on Apps.
     await press(
       (await open()).getByRole("menuitemradio", { name: "Connectors" })

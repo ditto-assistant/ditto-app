@@ -11,8 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
   type BrowserSession,
-  type DesktopBrowserSnapshot,
   createBrowserSession,
+  type DesktopBrowserSnapshot,
   executeBrowserAction,
   getBrowserSnapshot,
   listBrowserTabs,
@@ -58,6 +58,18 @@ vi.mock("@/hooks/useFeatures", () => ({
     if (flag === "local_computers") return flagState.localComputers
     return false
   },
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "thread-1" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+vi.mock("@/hooks/useComputers", () => ({
+  useComputers: () => ({
+    query: { isSuccess: false },
+    computers: () => [],
+  }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => true,

@@ -1,3 +1,4 @@
+import { simulatorGenUIForPrompt } from "@/simulator/streams/promptFixtures"
 import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
@@ -19,6 +20,11 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => "Trusted local billing controls",
+}))
+vi.mock("./LoginSecretCard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./LoginSecretCard")>()),
+  LoginSecretCard: (props: { card: { service: string; host: string } }) =>
+    `Login card for ${props.card.service} on ${props.card.host}`,
 }))
 vi.mock("./ProviderKeyCard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./ProviderKeyCard")>()),
@@ -152,7 +158,7 @@ describe("GenerativeCardRuntime", () => {
     [
       "failed",
       "Workflow request failed",
-      "Ditto could not prepare this workflow. Check the follow-up in this chat for details.",
+      "Ditto could not prepare this workflow. Nothing was saved or changed. Check the follow-up in this chat or try again.",
     ],
     [
       "outcome_unknown",
@@ -228,6 +234,7 @@ describe("GenerativeCardRuntime", () => {
       "ui_action",
       "discord_bot_setup",
       "provider_key_card",
+      "login_secret_card",
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",
@@ -237,6 +244,7 @@ describe("GenerativeCardRuntime", () => {
       "workflow_authoring_proposal",
       "recipe_proposal",
       "feedback_proposal",
+      "skill_imported",
       "workflow_template_list",
       "recipe_run_proposal",
       "workflow_guide",
@@ -266,6 +274,42 @@ describe("GenerativeCardRuntime", () => {
       renderGenerativeCard(value, { originToolName: "ui_action" })
     ).toBeNull()
     expect(renderGenerativeCard(value, {})).toBeNull()
+  })
+
+  it("draws the login card only for its own tool's valid result", () => {
+    const value = {
+      kind: "login_secret_card",
+      service: "Paramount+",
+      host: "paramountplus.com",
+      totp: true,
+      binding: "b1",
+    }
+    expect(
+      renderGenerativeCard(value, { originToolName: "ui_action" })
+    ).toBeNull()
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    render(() =>
+      renderGenerativeCard(value, { originToolName: "present_login_card" })
+    )
+    expect(
+      screen.getByText("Login card for Paramount+ on paramountplus.com")
+    ).toBeTruthy()
+    // Untrusted metadata is re-checked: an unbound card, markup in the name
+    // or a host that is not a plain website is not drawn.
+    for (const bad of [
+      { ...value, binding: "" },
+      { ...value, service: "<img src=x onerror=alert(1)>" },
+      { ...value, service: "x".repeat(61) },
+      { ...value, host: "https://paramountplus.com" },
+      { ...value, host: "user:pw@paramountplus.com" },
+      { ...value, host: "paramount" },
+      { ...value, host: "PARAMOUNTPLUS.COM" },
+      { ...value, site: "google.com" },
+    ]) {
+      expect(
+        renderGenerativeCard(bad, { originToolName: "present_login_card" })
+      ).toBeNull()
+    }
   })
 
   it("draws the provider key card only for its own tool's result", () => {
@@ -470,6 +514,26 @@ describe("GenerativeCardRuntime", () => {
 
   // A compact card lives fully interactive inside the bubble — the user sees
   // the card (and later, their answer) in the transcript itself.
+  it("keeps a multi-question form inline without opening the drawer", () => {
+    const form = simulatorGenUIForPrompt("gen ui form")
+    expect(genUICardSize(form)).toBe("inline")
+    expect(genUICardSize(form, "deck")).toBe("huge")
+    const inputs = form?.inputs as unknown[]
+    expect(
+      genUICardSize({ ...longGenUICard(), inputs: inputs.slice(0, 1) })
+    ).toBe("long")
+    render(() =>
+      renderGenerativeCard(form, {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    expect(
+      document.querySelectorAll(".gen-ui-inline .gen-ui-field")
+    ).toHaveLength(1)
+    expect(screen.getByText("Step 1 of 8")).toBeInTheDocument()
+  })
+
   it("renders a compact card fully inside the chat bubble", () => {
     const match = matchGenerativeCard(genUICard("inline"))
     expect(canOwnAttentionDeckSlot(match!)).toBe(true)

@@ -1,7 +1,7 @@
 import { FLAG_AGENT_PANEL_WORKFLOWS, FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
-import { localServices, localServiceName } from "@/desktop/local-chat-state"
+import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
 import {
   createEffect,
@@ -43,11 +43,13 @@ import {
 } from "@/api/connectors"
 import { TelegramAvatar } from "./TelegramAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
-import { ConnectionListSchema } from "@/api/connectors"
+import { type Connection, ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { isMCPSession, type Session, SessionSchema } from "@/api/sessions"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
+import AgentAvatar from "@/components/shell/AgentAvatar"
+import type { ChatAgent } from "@/api/chatAgents"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -56,6 +58,8 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ThreadTitle } from "./ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThinkingLabel } from "@/hooks/useThinkingAgentName"
+import { useTelegramLabels } from "@/hooks/useTelegramLabels"
+import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
@@ -304,6 +308,14 @@ export default function ChatContactsSidebar(props: {
         sessions()
       ).agents
   )
+  const agentsById = createMemo(
+    () => new Map(displayAgents().map((agent) => [agent.id, agent]))
+  )
+  /** The agent a Ditto agent contact IS, so its mark is that agent's avatar. */
+  const agentFor = (contact: ChatContact): ChatAgent | undefined =>
+    contact.kind === "agent"
+      ? agentsById().get(contact.agentId || contact.resourceAgentId || "")
+      : undefined
   const modelContacts = createMemo(() => {
     const original = buildChatContacts(
       displaySessions(),
@@ -808,7 +820,9 @@ export default function ChatContactsSidebar(props: {
       }
       registerThreadMetadata(session)
       setEditingSession(agentName ? { ...session, title: agentName } : session)
-      modal.createOpenHandler(ModalId.newThread)()
+      // "agent" gives the editor the agent wording (Edit agent, Agent name)
+      // used by New agent and the sidebar's Edit agent.
+      modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
       props.onNavigate?.()
     } catch {
       if (isCurrent()) {
@@ -925,6 +939,7 @@ export default function ChatContactsSidebar(props: {
       >
         <ContactMark
           contact={profileProps.contact}
+          agent={agentFor(profileProps.contact)}
           large={!props.embeddedDetails}
           compact={props.embeddedDetails}
         />
@@ -1002,7 +1017,7 @@ export default function ChatContactsSidebar(props: {
           <For each={linkedContacts(profileProps.contact)}>
             {(agent) => (
               <button type="button" onClick={() => openContact(agent)}>
-                <ContactMark contact={agent} />
+                <ContactMark contact={agent} agent={agentFor(agent)} />
                 <span>{agent.name}</span>
                 <BrandIcon name="forward" />
               </button>
@@ -1066,6 +1081,7 @@ export default function ChatContactsSidebar(props: {
           }
         >
           <ScopedChatsPanel
+            connections={connections()}
             contact={resourceProps.contact}
             onNewScopedChat={startScopedChat}
             prominentEmptyState={props.detailsPresentation === "surface"}
@@ -1433,7 +1449,10 @@ export default function ChatContactsSidebar(props: {
                                   }
                                 }}
                               >
-                                <ContactMark contact={contact} />
+                                <ContactMark
+                                  contact={contact}
+                                  agent={agentFor(contact)}
+                                />
                                 <span class="chat-contact-row__copy">
                                   <strong>{contact.name}</strong>
                                   <Show
@@ -1553,6 +1572,7 @@ export default function ChatContactsSidebar(props: {
                                         }
                                       >
                                         <ScopedChatsPanel
+                                          connections={connections()}
                                           compact
                                           contact={contact}
                                           search={
@@ -1809,6 +1829,7 @@ function contactConnectionLabels(contact: ChatContact): string[] {
 }
 
 function ScopedChatsPanel(props: {
+  connections: readonly Connection[]
   onNewScopedChat?: (contact: ChatContact) => void
   prominentEmptyState?: boolean
   /** Mount only for expanded groups; share the same bounded cache as details. */
@@ -1821,6 +1842,8 @@ function ScopedChatsPanel(props: {
   onOpen: (id: string | null) => void
 }) {
   const { registerThreadMetadata } = useThreads()
+  const { user } = useAuth()
+  const labels = useTelegramLabels()
   const [localSearch, setLocalSearch] = createSignal("")
   const [archivedOpen, setArchivedOpen] = createSignal(false)
   createEffect(
@@ -1875,12 +1898,31 @@ function ScopedChatsPanel(props: {
     return rows.map(toScopedConversation)
   })
 
-  const chatConversations = createMemo(() =>
-    conversations().filter(
+  const chatConversations = createMemo(() => {
+    const rows = conversations().filter(
       (conversation) =>
         !conversation.session || !isMCPSession(conversation.session)
     )
-  )
+    if (props.contact.provider !== "telegram") return rows
+    const labelled: ChatContactConversation[] = []
+    const other: ChatContactConversation[] = []
+    for (const row of rows) {
+      const contact =
+        row.session &&
+        telegramContact(user()?.uid, row.session, props.connections)
+      if (!contact) {
+        other.push(row)
+        continue
+      }
+      const identity = contact.account + " · " + contact.peer
+      if (labels.has(contact)) {
+        labelled.push({ ...row, detail: "AI agent · " + identity })
+      } else {
+        other.push({ ...row, detail: identity })
+      }
+    }
+    return [...labelled, ...other]
+  })
   const mcpConversations = createMemo(() =>
     conversations().filter(
       (conversation) =>
@@ -2573,6 +2615,11 @@ export function ConnectorChatImage(props: {
 
 function ContactMark(props: {
   contact: ChatContact
+  /**
+   * The Ditto agent this contact is. When known, its mark is the agent's own
+   * avatar (the face the header and agent list show), not the app mark.
+   */
+  agent?: ChatAgent
   large?: boolean
   compact?: boolean
 }) {
@@ -2592,6 +2639,14 @@ function ContactMark(props: {
             decorative
             size={props.large ? 32 : props.compact ? 28 : 22}
           />
+        </Match>
+        <Match when={props.contact.kind === "agent" && props.agent}>
+          {(agent) => (
+            <AgentAvatar
+              agent={agent()}
+              size={props.large ? 36 : props.compact ? 32 : 24}
+            />
+          )}
         </Match>
         <Match
           when={

@@ -42,10 +42,10 @@ const CONFIG = {
   // reloads anyway. A requested update has no per-worker deadline: its
   // ACTIVATION_TIMEOUT_MS covers the whole attempt (see activateWorker).
   RECOVERY_ACTIVATION_MS: 10_000,
-  // Minimum time the page must have been hidden before a return to visible
+  // Minimum idle or hidden time before a safe page
   // may silently apply a waiting service worker. Keeps quick tab switches,
   // demos, and OAuth popups undisturbed.
-  AUTO_APPLY_MIN_HIDDEN_MS: 2 * 60 * 1000,
+  AUTO_APPLY_MIN_IDLE_MS: 2 * 60 * 1000,
   // Bounded wait for a silent resume activation; if the waiting worker does
   // not take over promptly, abort cleanly and stay on the current build.
   AUTO_APPLY_ACTIVATION_MS: 5_000,
@@ -107,6 +107,53 @@ const hasFocusedEditableElement = (): boolean => {
   const contentEditable = active.getAttribute("contenteditable")
   if (contentEditable === "" || contentEditable === "true") return true
   return active.getAttribute("role") === "textbox"
+}
+
+const safeToRefresh = () =>
+  !hasUnflushedDrafts() &&
+  !hasAutoUpdateBlocker() &&
+  !hasOpenDialogInDOM() &&
+  !hasFocusedEditableElement() &&
+  !hasPendingInput()
+
+// Keep background activation out of sign-in callbacks, checkout, editors and
+// forms with unsaved input, even when the last field has lost focus.
+const idleSurface = () => {
+  const url = new URL(window.location.href)
+  if (!/^\/(?:chat|login|signup)?$/.test(url.pathname) || url.hash) return false
+  if ([...url.searchParams.keys()].some((key) => key !== "redirect"))
+    return false
+  return true
+}
+
+// Setting .value for a preference or default does not fire input/change.
+// Keep edits protected after blur without retaining removed form elements.
+const editedControls = new WeakSet<EventTarget>()
+const hasPendingInput = () => {
+  return Array.from(
+    document.querySelectorAll("input, textarea, select, [contenteditable]")
+  ).some((el) => {
+    if (!editedControls.has(el)) return false
+    if (el instanceof HTMLInputElement)
+      return (
+        el.type !== "hidden" &&
+        (el.value !== el.defaultValue || el.checked !== el.defaultChecked)
+      )
+    if (el instanceof HTMLTextAreaElement) return el.value !== el.defaultValue
+    if (el instanceof HTMLSelectElement) {
+      const options = Array.from(el.options)
+      if (el.multiple)
+        return options.some((item) => item.defaultSelected !== item.selected)
+      const selected = options.filter((item) => item.defaultSelected).at(-1)
+      const initial =
+        selected ??
+        (el.size <= 1
+          ? options.find((item) => !item.matches(":disabled"))
+          : undefined)
+      return el.selectedIndex !== (initial?.index ?? -1)
+    }
+    return !!el.textContent
+  })
 }
 
 const recoveryActivations = (): number => {
@@ -579,6 +626,8 @@ export const initUpdateService = () => {
     installImageRetry()
     let workerRegistration: ServiceWorkerRegistration | undefined
     // Register service worker with update detection
+    let lastActivity = Date.now()
+    let canFinishAutoUpdate = () => false
     const updateSW = registerSW({
       onNeedReload() {
         // The activation attempt below owns reloads. The plugin otherwise
@@ -632,22 +681,19 @@ export const initUpdateService = () => {
         // install.
         //
         // When the page returns after being hidden for at least
-        // AUTO_APPLY_MIN_HIDDEN_MS and a newer worker is already waiting,
+        // AUTO_APPLY_MIN_IDLE_MS and a newer worker is already waiting,
         // silently activate it if no user work would be interrupted.
         let lastVisibilityCheck = Date.now()
         let hiddenAt: number | null =
           document.visibilityState === "hidden" ? Date.now() : null
 
-        const tryAutoApplyOnResume = (hiddenDurationMs: number): boolean => {
+        const tryAutoApply = (elapsed: number): boolean => {
           if (!appBooted) return false
           if (state.status !== "update-ready" || !state.needsRefresh)
             return false
           if (applying() || applyError() || autoApplying) return false
-          if (hiddenDurationMs < CONFIG.AUTO_APPLY_MIN_HIDDEN_MS) return false
-          if (hasUnflushedDrafts()) return false
-          if (hasAutoUpdateBlocker()) return false
-          if (hasOpenDialogInDOM()) return false
-          if (hasFocusedEditableElement()) return false
+          if (elapsed < CONFIG.AUTO_APPLY_MIN_IDLE_MS) return false
+          if (!safeToRefresh() || !idleSurface()) return false
           if (isAutoApplyCooledDown()) return false
           const hasReadyWorker =
             Boolean(registration.waiting) ||
@@ -657,14 +703,24 @@ export const initUpdateService = () => {
           if (!hasReadyWorker) return false
           if (!activateWaitingWorker) return false
 
+          const startedAt = lastActivity
+          const startURL = window.location.href
+          canFinishAutoUpdate = () =>
+            lastActivity === startedAt &&
+            document.visibilityState === "visible" &&
+            window.location.href === startURL &&
+            safeToRefresh() &&
+            idleSurface()
           autoApplying = true
           const autoAttempt = ++activationAttempt
-          noteAutoApplyAttempt()
-          logger.info("Silently applying waiting update on safe resume")
+          logger.info("Silently applying update after inactivity")
           void Promise.resolve(activateWaitingWorker("auto"))
             .catch((error) => {
               logger.warn("Silent resume update did not complete", error)
-              if (autoAttempt === activationAttempt) resumeAbandonedFetches()
+              if (autoAttempt === activationAttempt) {
+                noteAutoApplyAttempt()
+                resumeAbandonedFetches()
+              }
             })
             .finally(() => {
               autoApplying = false
@@ -681,7 +737,8 @@ export const initUpdateService = () => {
           const now = Date.now()
           const hiddenDuration = hiddenAt !== null ? now - hiddenAt : 0
           hiddenAt = null
-          if (tryAutoApplyOnResume(hiddenDuration)) return
+          lastActivity = now
+          if (tryAutoApply(hiddenDuration)) return
           if (now - lastVisibilityCheck < CONFIG.VISIBILITY_CHECK_INTERVAL_MS)
             return
           lastVisibilityCheck = now
@@ -689,11 +746,37 @@ export const initUpdateService = () => {
           checkForUpdatesWithRetry(registration)
         }
 
+        const recordActivity = (event: Event) => {
+          if (
+            (event.type === "input" || event.type === "change") &&
+            event.target
+          )
+            editedControls.add(event.target)
+          lastActivity = Date.now()
+        }
+        const activityEvents = [
+          "pointerdown",
+          "keydown",
+          "input",
+          "change",
+          "scroll",
+          "focusin",
+        ]
+        for (const event of activityEvents)
+          document.addEventListener(event, recordActivity, true)
+        const idleCheck = setInterval(() => {
+          if (document.visibilityState === "visible" && navigator.onLine)
+            tryAutoApply(Date.now() - lastActivity)
+        }, CONFIG.VISIBILITY_CHECK_INTERVAL_MS)
+
         document.addEventListener("visibilitychange", handleVisibilityChange)
 
         // Cleanup on unload
         window.addEventListener("beforeunload", () => {
           clearInterval(periodicCheckInterval)
+          clearInterval(idleCheck)
+          for (const event of activityEvents)
+            document.removeEventListener(event, recordActivity, true)
           document.removeEventListener(
             "visibilitychange",
             handleVisibilityChange
@@ -713,12 +796,17 @@ export const initUpdateService = () => {
     // the ONLY thing that activates a waiting worker, so every call site is a
     // deliberate decision: the user pressed Update, a chunk error proved the
     // running build is already broken, the boot watchdog fired, or the page
-    // silently applied an already-waiting worker on safe resume.
+    // silently applied a waiting worker after safe inactivity or resume.
     activateWaitingWorker = async (reason: ActivationReason = "consent") => {
       logger.info("Applying update", reason)
       const attempt = activationAttempt
       const reloadIfCurrent = () => {
-        if (attempt === activationAttempt) window.location.reload()
+        if (attempt !== activationAttempt) return
+        if (reason === "auto") {
+          if (!canFinishAutoUpdate()) return
+          noteAutoApplyAttempt()
+        }
+        window.location.reload()
       }
       const registration = workerRegistration
       if (reason === "auto") {
@@ -880,9 +968,10 @@ export const CHUNK_ERROR_PATTERNS = [
 // Side-effect free, so error boundaries can branch on it during render.
 export const isOutdatedChunkError = (error: unknown): boolean => {
   const err = error as { message?: string; name?: string }
+  const message = typeof error === "string" ? error : err?.message
   return (
-    (!!err?.message &&
-      CHUNK_ERROR_PATTERNS.some((pattern) => err.message?.includes(pattern))) ||
+    (typeof message === "string" &&
+      CHUNK_ERROR_PATTERNS.some((pattern) => message.includes(pattern))) ||
     err?.name === "ChunkLoadError"
   )
 }

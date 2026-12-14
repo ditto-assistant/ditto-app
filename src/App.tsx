@@ -14,7 +14,7 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
+import "@/lib/analytics" // Initialize first-party analytics
 import {
   applyPlatformClasses,
   getPlatformInfo,
@@ -226,7 +226,7 @@ function App() {
               <ConfirmationDialogProvider>
                 <ContextMenuProvider>
                   <AppErrorBoundary>
-                    <Loading fallback={<PageLoader />}>
+                    <Loading fallback={<PageLoader boot />}>
                       {isStudioPrototypeEntry && StudioPrototype ? (
                         <StudioPrototype />
                       ) : isOnboardingEntry ? (

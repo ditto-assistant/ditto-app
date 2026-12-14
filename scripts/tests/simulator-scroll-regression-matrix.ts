@@ -2321,9 +2321,7 @@ function buildScenarios(): ScenarioDef[] {
       )
       try {
         const launcher = page
-          .locator(
-            'button[aria-label*="Launcher" i], button[aria-label*="Apps" i], [data-testid="launcher-trigger"]'
-          )
+          .locator("button.launcher__trigger:visible")
           .first()
         if (await launcher.isVisible().catch(() => false)) {
           await launcher.click()

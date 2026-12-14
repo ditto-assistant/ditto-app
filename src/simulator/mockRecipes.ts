@@ -1,4 +1,8 @@
-import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
+import {
+  OUTCOME_DECISION_NO_ACTION,
+  RecipeSchema,
+  type RecipeWriteSpec,
+} from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
 import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
@@ -17,6 +21,12 @@ import {
   wqReviewRecipe,
 } from "./scenarios/workflowQuestions"
 import { simulatorScenario } from "./simulatorScenario"
+import {
+  DECISION_RECIPE_ID,
+  decisionRecipe,
+  decisionRecipeWarnings,
+  isWorkflowDecisionScenario,
+} from "./scenarios/workflowDecision"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
 const SEEDED_USERS_KEY = `${STORAGE_KEY}-seeded-users`
@@ -131,11 +141,16 @@ function writeRecipe(
     )
     return index >= 0 ? steps[index].id : key
   }
-  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds.
-  const { source, ...fields } = spec
+  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds,
+  // and resolves `ownerAgentId` into the durable `owner` object.
+  const { source, ownerAgentId, ...fields } = spec
+  const resolvedOwner = ownerAgentId?.trim()
+    ? { agentId: ownerAgentId.trim(), agentUserId: userId }
+    : fields.owner
   const recipe = RecipeSchema.parse({
     ...existing,
     ...fields,
+    ...(resolvedOwner ? { owner: resolvedOwner } : {}),
     ...(source && !existing
       ? { sourceSessionId: source.sessionId, sourcePairIds: source.pairIds }
       : {}),
@@ -447,6 +462,25 @@ function seedRecipes(userId: string) {
       writeRecipe(userId, WQ_REVIEW_RECIPE_ID, wqReviewRecipe, timestamp)
       writeRecipe(userId, WQ_PLAN_RECIPE_ID, wqPlanRecipe, timestamp)
     }
+    // workflow-decision: a workflow with a decision step whose last run
+    // decided nothing needed doing (see scenarios/workflowDecision.ts).
+    if (isWorkflowDecisionScenario()) {
+      const saved = writeRecipe(
+        userId,
+        DECISION_RECIPE_ID,
+        decisionRecipe,
+        timestamp
+      )
+      recipes.set(saved.id, {
+        ...saved,
+        lastRunAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+        lastRunStatus: "completed",
+        lastRunOutcome: "empty",
+        lastRunOutcomeReason: OUTCOME_DECISION_NO_ACTION,
+        warnings: decisionRecipeWarnings,
+      })
+      persist()
+    }
   }
 }
 
@@ -530,10 +564,10 @@ export function handleMockRecipes(
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined
   const queryIndex = path.indexOf("?")
-  const rawKg =
-    queryIndex >= 0
-      ? (new URLSearchParams(path.slice(queryIndex + 1)).get("kg") ?? "")
-      : ""
+  const searchParams =
+    queryIndex >= 0 ? new URLSearchParams(path.slice(queryIndex + 1)) : null
+  const rawKg = searchParams?.get("kg") ?? ""
+  const includeArchived = searchParams?.get("include_archived") === "true"
   const kg = normalizeRecipeKg(userId, rawKg)
   const method = options.method ?? "GET"
   seedRecipes(userId)
@@ -543,7 +577,10 @@ export function handleMockRecipes(
       status: 200,
       body: {
         recipes: [...recipes.values()].filter(
-          (recipe) => recipe.userId === userId && (recipe.kgId ?? "") === kg
+          (recipe) =>
+            recipe.userId === userId &&
+            (recipe.kgId ?? "") === kg &&
+            (includeArchived || !recipe.archivedAt)
         ),
       },
     }

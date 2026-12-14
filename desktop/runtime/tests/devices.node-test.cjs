@@ -624,3 +624,93 @@ test("enrolled DesktopDevices signs auth.challenge, sends host.presence, and sto
   assert.equal(desktop.status().presence, "revoked");
   assert.equal(desktop.hostId, null);
 });
+
+test("the host connection advertises, answers and detaches Ditto-started coding sessions", async (t) => {
+  const server = new WebSocket.WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(server, "listening");
+  t.after(() => server.close());
+  const hostId = randomUUID();
+  const inventory = { version: 1, harnesses: [], projects: [] };
+  const attached = [];
+  let detached = 0;
+  const starts = [];
+  const sessionStart = {
+    capabilities: () => ({ sessionStart: true, inventory }),
+    attach(attachment, advertised) {
+      attached.push({ attachment, advertised });
+      return () => detached++;
+    },
+    start(frame) {
+      starts.push(frame);
+      return Promise.resolve({
+        type: "session.start.result",
+        requestId: frame.requestId,
+        ok: true,
+        sessionId: "session-1",
+      });
+    },
+  };
+  const desktop = new DesktopDevices({
+    apiBase: `http://127.0.0.1:${server.address().port}`,
+    getKey: () => "host-key",
+    version: "test",
+    maintenance: { status: () => ({}), update: () => ({}) },
+    sessionStart,
+  });
+  let peer;
+  const hello = new Promise((resolve) =>
+    server.once("connection", (socket) => {
+      peer = socket;
+      socket.once("message", (bytes) => resolve(JSON.parse(bytes.toString())));
+    }),
+  );
+  const read = async (action) => {
+    const next = once(peer, "message");
+    action();
+    return JSON.parse((await next)[0].toString());
+  };
+  try {
+    desktop.start();
+    const first = await hello;
+    assert.equal(first.capabilities.sessionStart, true);
+    assert.deepEqual(first.capabilities.inventory, inventory);
+    assert.equal(first.capabilities.teleport, true);
+    // welcome has no reply; synchronize on a ping instead.
+    peer.send(JSON.stringify({ type: "welcome", hostId, heartbeatSeconds: 30 }));
+    let response = await read(() => peer.send(JSON.stringify({ type: "ping" })));
+    assert.equal(response.type, "pong");
+    assert.equal(attached.length, 1);
+    assert.equal(attached[0].advertised.sessionStart, true);
+    assert.equal(attached[0].attachment.getKey(), "host-key");
+    assert.equal(attached[0].attachment.getHostId(), hostId);
+
+    const requestId = randomUUID();
+    response = await read(() =>
+      peer.send(
+        JSON.stringify({ type: "session.start", requestId, harness: "claude-code", project: "app" }),
+      ),
+    );
+    assert.deepEqual(response, {
+      type: "session.start.result",
+      requestId,
+      ok: true,
+      sessionId: "session-1",
+    });
+    assert.equal(starts.length, 1);
+
+    response = await read(() => attached[0].attachment.sendInventory({ ...inventory, profile: "x" }));
+    assert.deepEqual(response, { type: "host.inventory", inventory: { ...inventory, profile: "x" } });
+    response = await read(() => attached[0].attachment.sendCapabilities());
+    assert.equal(response.type, "host.capabilities");
+    assert.equal(response.capabilities.sessionStart, true);
+
+    // A frame without a valid request id never reaches the session host.
+    peer.send(JSON.stringify({ type: "session.start", requestId: "nope" }));
+    response = await read(() => peer.send(JSON.stringify({ type: "ping" })));
+    assert.equal(response.type, "pong");
+    assert.equal(starts.length, 1);
+  } finally {
+    desktop.stop();
+  }
+  assert.equal(detached, 1);
+});

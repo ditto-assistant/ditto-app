@@ -19,12 +19,16 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { getChatCardStatus, setChatCardStatus } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import * as authHooks from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import { getAPIBaseURL } from "@/lib/apiBase"
+import { getErrorStatus } from "@/types/errors"
 import { type InstagramLocalStatus } from "@/lib/instagramLocalAuth"
 import {
   defaultDesktopInstagramWriteAdapter,
@@ -37,6 +41,7 @@ import {
   type InstagramWriteExecutionReceipt,
   type InstagramWriteProposal,
   isSafeInstagramWebUrl,
+  resolveInstagramAttachmentArtifactRef,
 } from "@/lib/instagramWriteClient"
 import { useCardOutcome } from "./cardOutcome"
 import {
@@ -120,50 +125,125 @@ function initialStateForProposalStatus(status: string): CardState {
   }
 }
 
-function useOptionalUserId(): () => string | undefined {
+function useOptionalAuthAccess(): {
+  readonly getUserId: () => string | undefined
+  readonly getAuthToken: () => Promise<string | undefined>
+} {
   try {
     const auth = authHooks.useAuth()
-    return () => auth?.user()?.uid
+    return {
+      getUserId: () => auth?.user()?.uid,
+      getAuthToken: async () => {
+        const currentUser = auth?.user()
+        if (currentUser && typeof currentUser.getIdToken === "function") {
+          return currentUser.getIdToken()
+        }
+        return undefined
+      },
+    }
   } catch {
-    return () => undefined
+    return {
+      getUserId: () => undefined,
+      getAuthToken: async () => undefined,
+    }
   }
 }
 
-export interface InstagramWriteCardPersistence {
-  loadStatus?: (
-    toolCallId: string
-  ) => Promise<"pending" | "applied" | "dismissed">
-  saveStatus?: (
-    toolCallId: string,
-    decision: {
-      status: "applied" | "dismissed"
+export interface InstagramWriteCardPersistDecision {
+  status: "pending" | "applying" | "applied" | "failed" | "dismissed"
+  outcome?:
+    | "posted"
+    | "scheduled"
+    | "cancelled"
+    | "failed"
+    | "unknown"
+    | "executing"
+  postId?: string
+  postUrl?: string
+  profileUrl?: string
+  scheduledPostId?: string
+  scheduledFor?: string
+  error?: string
+  errorCode?: string
+  proposalId?: string
+  idempotencyKey?: string
+  action?: string
+  toolName?: string
+  releaseApplying?: boolean
+  claimToken?: string
+}
+
+export interface InstagramWriteCardPersistResult {
+  conflict?: boolean
+  claimError?: boolean
+  status?: string
+  outcome?: string
+  conflictCardId?: string
+  claimToken?: string
+  postId?: string
+  postUrl?: string
+  profileUrl?: string
+  scheduledPostId?: string
+}
+
+const STALE_APPLYING_RECOVERY_MS = 10 * 60_000
+const DEFAULT_POLL_INTERVAL_MS = 3_000
+
+export type InstagramWriteCardLoadedStatus =
+  | "pending"
+  | "applying"
+  | "applied"
+  | "failed"
+  | "unknown"
+  | "dismissed"
+  | {
+      status: string
+      outcome?: string
       postId?: string
+      postUrl?: string
+      profileUrl?: string
       scheduledPostId?: string
     }
-  ) => Promise<void>
+
+export interface InstagramWriteCardPersistence {
+  loadStatus?: (toolCallId: string) => Promise<InstagramWriteCardLoadedStatus>
+  saveStatus?: (
+    toolCallId: string,
+    decision: InstagramWriteCardPersistDecision
+  ) => Promise<void | InstagramWriteCardPersistResult>
 }
 
 /**
  * Approval-gated card for device-local Instagram posts (single image or
- * carousel 2–10 images, with caption) and scheduled publishing through Ditto
+ * carousel 2-10 images, with caption) and scheduled publishing through Ditto
  * Desktop's dedicated local Chrome session (DITTO-3681).
  */
 export const InstagramWriteApprovalCard: Component<{
   proposal: InstagramWriteProposal
   toolCallId?: string
+  /** `instagram_native_schedule`; only changes the schedule explainer copy. */
+  nativeScheduleEnabled?: boolean
   executeOptions?: ExecuteInstagramWriteOptions
   persistence?: InstagramWriteCardPersistence
   initialMediaSlides?: readonly InstagramSelectedMediaSlide[]
+  getAuthToken?: () => Promise<string | undefined>
+  apiBaseUrl?: string
+  staleApplyingRecoveryMs?: number
+  pollIntervalMs?: number
 }> = (props) => {
   const t = useT()
-  const reportOutcome = useCardOutcome()
-  const getUserId = useOptionalUserId()
+  const reportOutcome = useCardOutcome({ repeatable: true })
+  const optionalAuth = useOptionalAuthAccess()
+  const getUserId = optionalAuth.getUserId
+  const resolveAuthToken = () =>
+    props.getAuthToken ? props.getAuthToken() : optionalAuth.getAuthToken()
 
   const spec = () => props.proposal.spec
   const resolvedToolCallId = () =>
     (props.toolCallId ?? spec().toolCallId ?? "").trim()
   const isCancel = () => spec().action === "cancel_scheduled_post"
   const isSchedule = () => spec().action === "schedule_post"
+  const nativeScheduleEnabled = () => props.nativeScheduleEnabled === true
   const adapter = () =>
     props.executeOptions?.adapter ?? defaultDesktopInstagramWriteAdapter()
 
@@ -178,9 +258,22 @@ export const InstagramWriteApprovalCard: Component<{
     InstagramSelectedMediaSlide[]
   >([...(props.initialMediaSlides ?? [])])
   const [pickingMedia, setPickingMedia] = createSignal(false)
+  const [stagingArtifacts, setStagingArtifacts] = createSignal(false)
+  const [stagedProposalId, setStagedProposalId] = createSignal<string | null>(
+    null
+  )
   const [cardState, setCardState] = createSignal<CardState>(
     initialStateForProposalStatus(props.proposal.status)
   )
+  const [pendingServerSync, setPendingServerSync] = createSignal<{
+    proposalId: string
+    decision: InstagramWriteCardPersistDecision
+    outcomeDecision?: "approved" | "failed" | "unknown"
+    outcomeTitle: string
+  } | null>(null)
+  let localExecuting = false
+  let applyingObservedSinceMs: number | null = null
+  let reconcilingSync = false
   const [errorMsg, setErrorMsg] = createSignal("")
   const [receipt, setReceipt] =
     createSignal<InstagramWriteExecutionReceipt | null>(null)
@@ -201,6 +294,8 @@ export const InstagramWriteApprovalCard: Component<{
         setScheduledForIso(spec().scheduledFor ?? "")
         setScheduleDraft(toDatetimeLocalValue(spec().scheduledFor))
         setMediaSlides([...(props.initialMediaSlides ?? [])])
+        setStagedProposalId(null)
+        setStagingArtifacts(false)
         setCardState(initialStateForProposalStatus(props.proposal.status))
         setSettledProposalId(null)
         setErrorMsg("")
@@ -209,6 +304,96 @@ export const InstagramWriteApprovalCard: Component<{
     }
   )
 
+  const stageProposedArtifacts = async (
+    currentProposalId: string,
+    activeAdapter: ReturnType<typeof adapter>,
+    supported: boolean
+  ) => {
+    if (
+      !supported ||
+      isCancel() ||
+      !activeAdapter.stageArtifactMedia ||
+      (props.initialMediaSlides?.length ?? 0) > 0 ||
+      mediaSlides().length > 0 ||
+      stagedProposalId() === currentProposalId ||
+      stagingArtifacts()
+    ) {
+      return
+    }
+    const rawAttachments = spec().mediaAttachments ?? []
+    const artifactItems = rawAttachments
+      .map((att) => {
+        const ref = resolveInstagramAttachmentArtifactRef(att)
+        if (!ref) return null
+        return {
+          agentId: ref.agentId,
+          artifactId: ref.artifactId,
+          ...(ref.kg ? { kg: ref.kg } : {}),
+          ...(att.name ? { name: att.name } : {}),
+          ...(att.altText ? { altText: att.altText } : {}),
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .slice(0, INSTAGRAM_MAX_CAROUSEL_ITEMS)
+
+    if (artifactItems.length === 0) {
+      return
+    }
+
+    setStagingArtifacts(true)
+    setErrorMsg("")
+    try {
+      const bearerToken = await resolveAuthToken()
+      if (spec().proposalId !== currentProposalId) return
+      if (!bearerToken) {
+        setErrorMsg(
+          t(msg("Sign in to Ditto to load attached images automatically."))
+        )
+        return
+      }
+      const res = await activeAdapter.stageArtifactMedia({
+        apiBaseUrl: props.apiBaseUrl ?? getAPIBaseURL(),
+        bearerToken,
+        items: artifactItems,
+      })
+      if (spec().proposalId !== currentProposalId) return
+      // Record the attempt whether or not it worked, so a failure is not
+      // retried (and up to 10 images re-downloaded) on every window focus.
+      setStagedProposalId(currentProposalId)
+      if (!res.ok) {
+        setErrorMsg(
+          res.message ||
+            t(msg("Could not load attached Ditto images automatically."))
+        )
+        return
+      }
+      if (res.files.length > 0) {
+        setMediaSlides(
+          res.files.slice(0, INSTAGRAM_MAX_CAROUSEL_ITEMS).map((f) => ({
+            filePath: f.filePath,
+            fileName: f.fileName,
+            mimeType: f.mimeType,
+            sizeBytes: f.sizeBytes,
+            ...(f.altText ? { altText: f.altText } : {}),
+          }))
+        )
+      }
+    } catch (err) {
+      // Technical detail stays in the console; the card shows fixed copy.
+      console.warn("[InstagramWriteApprovalCard] artifact staging failed", err)
+      if (spec().proposalId === currentProposalId) {
+        setStagedProposalId(currentProposalId)
+        setErrorMsg(
+          t(msg("Could not load attached Ditto images automatically."))
+        )
+      }
+    } finally {
+      if (spec().proposalId === currentProposalId) {
+        setStagingArtifacts(false)
+      }
+    }
+  }
+
   const refreshStatusAndSettlement = async () => {
     setNowMs(getCurrentTimeMs())
     const activeAdapter = adapter()
@@ -216,10 +401,12 @@ export const InstagramWriteApprovalCard: Component<{
     const currentToolCallId = resolvedToolCallId()
 
     try {
+      let desktopSupported = false
       try {
         const next = await activeAdapter.getStatus()
         if (spec().proposalId === currentProposalId) {
           setStatus(next)
+          desktopSupported = next.supported
         }
       } catch {
         if (spec().proposalId === currentProposalId) {
@@ -231,24 +418,73 @@ export const InstagramWriteApprovalCard: Component<{
         }
       }
 
+      let ledgerOutcome: string | undefined
       try {
         if (activeAdapter.getProposalStatus) {
           const ledgerRes =
             await activeAdapter.getProposalStatus(currentProposalId)
           if (ledgerRes.ok && spec().proposalId === currentProposalId) {
+            ledgerOutcome = ledgerRes.status.outcome
             if (
               ledgerRes.status.outcome === "confirmed" ||
               (ledgerRes.status.outcome === undefined &&
                 ledgerRes.status.executed)
             ) {
+              const wasPollingApplying = applyingObservedSinceMs !== null
+              applyingObservedSinceMs = null
               if (ledgerRes.status.receipt) {
                 setReceipt(ledgerRes.status.receipt)
               }
               setCardState("completed")
+              if (wasPollingApplying) {
+                const r = ledgerRes.status.receipt
+                void persistSettledAndReport(
+                  {
+                    status: "applied",
+                    outcome: r
+                      ? outcomeForReceipt(r)
+                      : isCancel()
+                        ? "cancelled"
+                        : isSchedule()
+                          ? "scheduled"
+                          : "posted",
+                    ...(r?.postId ? { postId: r.postId } : {}),
+                    ...(r?.postUrl ? { postUrl: r.postUrl } : {}),
+                    ...(r?.profileUrl ? { profileUrl: r.profileUrl } : {}),
+                    ...(r?.scheduledPostId
+                      ? { scheduledPostId: r.scheduledPostId }
+                      : {}),
+                    ...currentBaseMeta(),
+                  },
+                  "approved",
+                  safeOutcomeTitle()
+                )
+              }
+              return
+            }
+            if (ledgerRes.status.outcome === "in_flight") {
+              setCardState("submitting")
               return
             }
             if (ledgerRes.status.outcome === "uncertain") {
+              const wasPollingApplying = applyingObservedSinceMs !== null
+              applyingObservedSinceMs = null
               setCardState("uncertain")
+              if (wasPollingApplying) {
+                void persistSettledAndReport(
+                  {
+                    status: "failed",
+                    outcome: "unknown",
+                    error: t(
+                      msg("Outcome unknown. Check Instagram before retrying.")
+                    ),
+                    errorCode: "outcome_uncertain",
+                    ...currentBaseMeta(),
+                  },
+                  "unknown",
+                  safeOutcomeTitle()
+                )
+              }
               return
             }
           }
@@ -257,37 +493,209 @@ export const InstagramWriteApprovalCard: Component<{
         // Fall through to backend status check.
       }
 
-      if (currentToolCallId && cardState() === "pending") {
+      if (
+        currentToolCallId &&
+        (cardState() === "pending" || cardState() === "submitting")
+      ) {
         try {
-          let persistedStatus: "pending" | "applied" | "dismissed" = "pending"
+          let loaded: InstagramWriteCardLoadedStatus | null = null
           if (props.persistence?.loadStatus) {
-            persistedStatus =
-              await props.persistence.loadStatus(currentToolCallId)
+            loaded = await props.persistence.loadStatus(currentToolCallId)
           } else {
             const uid = getUserId()
             if (uid) {
               const res = await getChatCardStatus(uid, currentToolCallId)
               if (res.ok) {
-                if (res.ok.status === "applied") persistedStatus = "applied"
-                else if (
-                  res.ok.status === "dismissed" ||
-                  res.ok.status === "superseded"
-                ) {
-                  persistedStatus = "dismissed"
+                loaded = {
+                  status: res.ok.status,
+                  outcome: res.ok.outcome,
+                  postId: res.ok.postId,
+                  postUrl: res.ok.postUrl,
+                  profileUrl: res.ok.profileUrl,
+                  scheduledPostId: res.ok.scheduledPostId,
                 }
               }
             }
           }
-          if (spec().proposalId === currentProposalId) {
-            if (persistedStatus === "applied") {
+          if (loaded !== null && spec().proposalId === currentProposalId) {
+            const loadedObj =
+              typeof loaded === "string" ? { status: loaded } : loaded
+            if (loadedObj.status === "applied") {
+              applyingObservedSinceMs = null
+              if (
+                loadedObj.postId ||
+                loadedObj.postUrl ||
+                loadedObj.profileUrl ||
+                loadedObj.scheduledPostId
+              ) {
+                setReceipt({
+                  action: spec().action,
+                  ...(loadedObj.postId ? { postId: loadedObj.postId } : {}),
+                  ...(loadedObj.postUrl ? { postUrl: loadedObj.postUrl } : {}),
+                  ...(loadedObj.profileUrl
+                    ? { profileUrl: loadedObj.profileUrl }
+                    : {}),
+                  ...(loadedObj.scheduledPostId
+                    ? { scheduledPostId: loadedObj.scheduledPostId }
+                    : {}),
+                })
+              }
               setCardState("completed")
-            } else if (persistedStatus === "dismissed") {
+            } else if (
+              loadedObj.status === "unknown" ||
+              (loadedObj.status === "failed" && loadedObj.outcome === "unknown")
+            ) {
+              applyingObservedSinceMs = null
+              setCardState("uncertain")
+            } else if (loadedObj.status === "applying") {
+              setCardState("submitting")
+              if (!localExecuting) {
+                const now = getCurrentTimeMs()
+                if (applyingObservedSinceMs === null) {
+                  applyingObservedSinceMs = now
+                }
+                const staleMs =
+                  props.staleApplyingRecoveryMs ?? STALE_APPLYING_RECOVERY_MS
+                if (now - applyingObservedSinceMs >= staleMs) {
+                  let recheckSucceeded = false
+                  let recheckOutcome: string | undefined
+                  let recheckReceipt: InstagramWriteExecutionReceipt | undefined
+                  if (activeAdapter.getProposalStatus) {
+                    const recheck = await activeAdapter
+                      .getProposalStatus(currentProposalId)
+                      .catch(() => null)
+                    if (recheck?.ok) {
+                      recheckSucceeded = true
+                      recheckOutcome = recheck.status.outcome
+                      recheckReceipt = recheck.status.receipt
+                    }
+                  }
+                  if (spec().proposalId === currentProposalId) {
+                    if (!recheckSucceeded) {
+                      applyingObservedSinceMs = now
+                    } else if (recheckOutcome === "confirmed") {
+                      applyingObservedSinceMs = null
+                      if (recheckReceipt) setReceipt(recheckReceipt)
+                      setCardState("completed")
+                      await persistSettledAndReport(
+                        {
+                          status: "applied",
+                          outcome: recheckReceipt
+                            ? outcomeForReceipt(recheckReceipt)
+                            : isCancel()
+                              ? "cancelled"
+                              : isSchedule()
+                                ? "scheduled"
+                                : "posted",
+                          ...(recheckReceipt?.postId
+                            ? { postId: recheckReceipt.postId }
+                            : {}),
+                          ...(recheckReceipt?.postUrl
+                            ? { postUrl: recheckReceipt.postUrl }
+                            : {}),
+                          ...(recheckReceipt?.profileUrl
+                            ? { profileUrl: recheckReceipt.profileUrl }
+                            : {}),
+                          ...(recheckReceipt?.scheduledPostId
+                            ? {
+                                scheduledPostId: recheckReceipt.scheduledPostId,
+                              }
+                            : {}),
+                          ...currentBaseMeta(),
+                        },
+                        "approved",
+                        safeOutcomeTitle()
+                      )
+                    } else if (recheckOutcome === "uncertain") {
+                      applyingObservedSinceMs = null
+                      setCardState("uncertain")
+                      await persistSettledAndReport(
+                        {
+                          status: "failed",
+                          outcome: "unknown",
+                          error: t(
+                            msg(
+                              "Outcome unknown. Check Instagram before retrying."
+                            )
+                          ),
+                          errorCode: "outcome_uncertain",
+                          ...currentBaseMeta(),
+                        },
+                        "unknown",
+                        safeOutcomeTitle()
+                      )
+                    } else if (recheckOutcome === "in_flight") {
+                      applyingObservedSinceMs = now
+                    } else {
+                      const rel = await persistCardDecision({
+                        status: "pending",
+                        releaseApplying: true,
+                        ...currentBaseMeta(),
+                      })
+                      if (spec().proposalId === currentProposalId) {
+                        if (!rel.claimError) {
+                          if (rel.status === "applied") {
+                            applyingObservedSinceMs = null
+                            setCardState("completed")
+                          } else if (
+                            rel.status === "unknown" ||
+                            rel.outcome === "unknown"
+                          ) {
+                            applyingObservedSinceMs = null
+                            setCardState("uncertain")
+                          } else if (
+                            rel.status === "dismissed" ||
+                            rel.status === "superseded"
+                          ) {
+                            applyingObservedSinceMs = null
+                            setCardState("dismissed")
+                          } else if (rel.status === "applying") {
+                            applyingObservedSinceMs = now
+                          } else {
+                            applyingObservedSinceMs = null
+                            setCardState("pending")
+                          }
+                        } else {
+                          applyingObservedSinceMs = now
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            } else if (
+              loadedObj.status === "dismissed" ||
+              loadedObj.status === "superseded"
+            ) {
+              applyingObservedSinceMs = null
               setCardState("dismissed")
+            } else if (
+              cardState() === "submitting" &&
+              ledgerOutcome !== "in_flight" &&
+              (loadedObj.status === "pending" ||
+                (loadedObj.status === "failed" &&
+                  loadedObj.outcome !== "unknown"))
+            ) {
+              applyingObservedSinceMs = null
+              setCardState("pending")
+            } else {
+              applyingObservedSinceMs = null
             }
           }
         } catch {
           // Best-effort; Desktop ledger still guards execution.
         }
+      }
+
+      if (
+        spec().proposalId === currentProposalId &&
+        cardState() === "pending"
+      ) {
+        await stageProposedArtifacts(
+          currentProposalId,
+          activeAdapter,
+          desktopSupported
+        )
       }
     } finally {
       if (spec().proposalId === currentProposalId) {
@@ -303,6 +711,7 @@ export const InstagramWriteApprovalCard: Component<{
       void refreshStatusAndSettlement()
       const onFocus = () => {
         if (active) {
+          void flushPendingServerSync()
           void refreshStatusAndSettlement()
         }
       }
@@ -323,30 +732,177 @@ export const InstagramWriteApprovalCard: Component<{
     }
   )
 
-  const persistCardDecision = async (decision: {
-    status: "applied" | "dismissed"
-    postId?: string
-    scheduledPostId?: string
-  }) => {
+  createEffect(
+    () => [cardState(), spec().proposalId] as const,
+    ([state]) => {
+      if (state !== "submitting" || typeof window === "undefined") return
+      const timer = window.setInterval(() => {
+        void refreshStatusAndSettlement()
+      }, props.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS)
+      return () => window.clearInterval(timer)
+    }
+  )
+
+  createEffect(
+    () => [pendingServerSync(), spec().proposalId] as const,
+    ([pending, id]) => {
+      if (
+        !pending ||
+        pending.proposalId !== id ||
+        typeof window === "undefined"
+      )
+        return
+      let attempts = 0
+      let timer: number | undefined
+      let cancelled = false
+      const scheduleRetry = () => {
+        if (cancelled || attempts >= 8) return
+        const delay = Math.min(
+          60_000,
+          (props.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS) * 2 ** attempts
+        )
+        timer = window.setTimeout(() => {
+          attempts += 1
+          void flushPendingServerSync().finally(() => {
+            if (!cancelled && pendingServerSync() === pending) {
+              scheduleRetry()
+            }
+          })
+        }, delay)
+      }
+      scheduleRetry()
+      return () => {
+        cancelled = true
+        if (timer !== undefined) window.clearTimeout(timer)
+      }
+    }
+  )
+
+  const currentBaseMeta = () => ({
+    proposalId: spec().proposalId,
+    ...(spec().idempotencyKey ? { idempotencyKey: spec().idempotencyKey } : {}),
+    action: spec().action,
+    toolName: spec().toolName,
+  })
+
+  const outcomeForReceipt = (
+    r: InstagramWriteExecutionReceipt
+  ): "posted" | "scheduled" | "cancelled" => {
+    if (isCancel()) return "cancelled"
+    if (isSchedule() && !r.publishedNow) return "scheduled"
+    return "posted"
+  }
+
+  const persistCardDecision = async (
+    decision: InstagramWriteCardPersistDecision
+  ): Promise<InstagramWriteCardPersistResult> => {
     const currentToolCallId = resolvedToolCallId()
-    if (!currentToolCallId) return
+    if (!currentToolCallId) return {}
     try {
       if (props.persistence?.saveStatus) {
-        await props.persistence.saveStatus(currentToolCallId, decision)
-        return
+        const res = await props.persistence.saveStatus(
+          currentToolCallId,
+          decision
+        )
+        return res ?? {}
       }
       const uid = getUserId()
-      if (!uid) return
-      await setChatCardStatus(uid, currentToolCallId, {
+      if (!uid) return {}
+      const res = await setChatCardStatus(uid, currentToolCallId, {
         status: decision.status,
         kind: "instagram_write_proposal",
+        ...(decision.outcome ? { outcome: decision.outcome } : {}),
         ...(decision.postId ? { postId: decision.postId } : {}),
+        ...(decision.postUrl ? { postUrl: decision.postUrl } : {}),
+        ...(decision.profileUrl ? { profileUrl: decision.profileUrl } : {}),
         ...(decision.scheduledPostId
           ? { scheduledPostId: decision.scheduledPostId }
           : {}),
+        ...(decision.scheduledFor
+          ? { scheduledFor: decision.scheduledFor }
+          : {}),
+        ...(decision.error ? { error: decision.error } : {}),
+        ...(decision.errorCode ? { errorCode: decision.errorCode } : {}),
+        ...(decision.proposalId ? { proposalId: decision.proposalId } : {}),
+        ...(decision.idempotencyKey
+          ? { idempotencyKey: decision.idempotencyKey }
+          : {}),
+        ...(decision.action ? { action: decision.action } : {}),
+        ...(decision.toolName ? { toolName: decision.toolName } : {}),
+        ...(decision.releaseApplying ? { releaseApplying: true } : {}),
+        ...(decision.claimToken ? { claimToken: decision.claimToken } : {}),
       })
+      if (res.err) {
+        if (getErrorStatus(res.err) === 409) {
+          const current = await getChatCardStatus(uid, currentToolCallId).catch(
+            () => null
+          )
+          if (current?.ok) {
+            return {
+              conflict: true,
+              status: current.ok.status,
+              outcome: current.ok.outcome,
+              conflictCardId: current.ok.conflictCardId,
+              postId: current.ok.postId,
+              postUrl: current.ok.postUrl,
+              profileUrl: current.ok.profileUrl,
+              scheduledPostId: current.ok.scheduledPostId,
+            }
+          }
+          return { conflict: true }
+        }
+        return { claimError: true }
+      }
+      return {
+        status: res.ok.status,
+        outcome: res.ok.outcome,
+        conflictCardId: res.ok.conflictCardId,
+        claimToken: res.ok.claimToken,
+        postId: res.ok.postId,
+        postUrl: res.ok.postUrl,
+        profileUrl: res.ok.profileUrl,
+        scheduledPostId: res.ok.scheduledPostId,
+      }
     } catch {
-      // Best-effort; Desktop ledger already recorded executed proposals locally.
+      // Best-effort; Desktop ledger already guards executed proposals locally.
+      return { claimError: true }
+    }
+  }
+
+  const persistSettledAndReport = async (
+    decision: InstagramWriteCardPersistDecision,
+    outcomeDecision: "approved" | "failed" | "unknown",
+    outcomeTitle: string
+  ): Promise<void> => {
+    const res = await persistCardDecision(decision)
+    if (res.claimError) {
+      setPendingServerSync({
+        proposalId: spec().proposalId,
+        decision,
+        outcomeDecision,
+        outcomeTitle,
+      })
+      return
+    }
+    setPendingServerSync(null)
+    reportOutcome(outcomeDecision, outcomeTitle)
+  }
+
+  const flushPendingServerSync = async (): Promise<void> => {
+    const pending = pendingServerSync()
+    if (!pending || pending.proposalId !== spec().proposalId || reconcilingSync)
+      return
+    reconcilingSync = true
+    try {
+      const res = await persistCardDecision(pending.decision)
+      if (!res.claimError && pendingServerSync() === pending) {
+        setPendingServerSync(null)
+        if (pending.outcomeDecision) {
+          reportOutcome(pending.outcomeDecision, pending.outcomeTitle)
+        }
+      }
+    } finally {
+      reconcilingSync = false
     }
   }
 
@@ -383,6 +939,7 @@ export const InstagramWriteApprovalCard: Component<{
       cardState() !== "uncertain" &&
       cardState() !== "dismissed" &&
       isConnected() &&
+      !stagingArtifacts() &&
       hasReadyMedia() &&
       hasValidSchedule() &&
       !isOverLimit()
@@ -439,62 +996,352 @@ export const InstagramWriteApprovalCard: Component<{
 
   const onApprove = async () => {
     if (!canApprove()) return
+    localExecuting = true
     setCardState("submitting")
     setErrorMsg("")
+    const baseMeta = currentBaseMeta()
     try {
-      const result = await executeInstagramWriteAction(
-        props.proposal,
-        {
-          approvedByUserClick: true,
-          editedCaption: spec().editable ? draftCaption() : undefined,
-          editedScheduledFor: isSchedule() ? scheduledForIso() : undefined,
-          editedTimezone: spec().timezone,
-          mediaSlides: mediaSlides(),
-        },
-        props.executeOptions
-      )
-      setReceipt(result)
-      setCardState("completed")
-      void persistCardDecision({
-        status: "applied",
-        ...(result.postId ? { postId: result.postId } : {}),
-        ...(result.scheduledPostId
-          ? { scheduledPostId: result.scheduledPostId }
-          : {}),
+      const claim = await persistCardDecision({
+        status: "applying",
+        outcome: "executing",
+        ...baseMeta,
       })
-      reportOutcome("approved", safeOutcomeTitle())
-    } catch (err) {
-      const code =
-        err && typeof err === "object" && "code" in err
-          ? String((err as { code?: unknown }).code)
-          : ""
-      if (code === "outcome_uncertain") {
-        setCardState("uncertain")
+      if (claim.claimError) {
+        setCardState("error")
+        setErrorMsg(
+          t(
+            msg(
+              "Could not reserve this approval on the server. Try again in a moment."
+            )
+          )
+        )
         return
       }
-      if (code === "already_executed") {
+      if (claim.conflict || (claim.status && claim.status !== "applying")) {
+        if (claim.status === "applied") {
+          if (
+            claim.postId ||
+            claim.postUrl ||
+            claim.profileUrl ||
+            claim.scheduledPostId
+          ) {
+            setReceipt({
+              action: spec().action,
+              ...(claim.postId ? { postId: claim.postId } : {}),
+              ...(claim.postUrl ? { postUrl: claim.postUrl } : {}),
+              ...(claim.profileUrl ? { profileUrl: claim.profileUrl } : {}),
+              ...(claim.scheduledPostId
+                ? { scheduledPostId: claim.scheduledPostId }
+                : {}),
+            })
+          }
+          setCardState("completed")
+          return
+        }
+        if (claim.status === "unknown" || claim.outcome === "unknown") {
+          setCardState("uncertain")
+          return
+        }
+        if (claim.status === "dismissed" || claim.status === "superseded") {
+          setCardState("dismissed")
+          return
+        }
+        if (
+          !claim.conflictCardId &&
+          (claim.status === "pending" ||
+            (claim.status === "failed" && claim.outcome !== "unknown"))
+        ) {
+          setCardState("pending")
+          return
+        }
+        setCardState("error")
+        setErrorMsg(
+          t(msg("An approval for this Instagram post is already executing."))
+        )
+        return
+      }
+      const releaseMeta = claim.claimToken
+        ? { ...baseMeta, claimToken: claim.claimToken }
+        : baseMeta
+      try {
+        const result = await executeInstagramWriteAction(
+          props.proposal,
+          {
+            approvedByUserClick: true,
+            editedCaption: spec().editable ? draftCaption() : undefined,
+            editedScheduledFor: isSchedule() ? scheduledForIso() : undefined,
+            editedTimezone: spec().timezone,
+            mediaSlides: mediaSlides(),
+          },
+          props.executeOptions
+        )
+        setReceipt(result)
         setCardState("completed")
-        return
+        await persistSettledAndReport(
+          {
+            status: "applied",
+            outcome: outcomeForReceipt(result),
+            ...(result.postId ? { postId: result.postId } : {}),
+            ...(result.postUrl ? { postUrl: result.postUrl } : {}),
+            ...(result.profileUrl ? { profileUrl: result.profileUrl } : {}),
+            ...(result.scheduledPostId
+              ? { scheduledPostId: result.scheduledPostId }
+              : {}),
+            ...(result.scheduledFor
+              ? { scheduledFor: result.scheduledFor }
+              : {}),
+            ...baseMeta,
+          },
+          "approved",
+          safeOutcomeTitle()
+        )
+      } catch (err) {
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : ""
+        const exactMessage =
+          err instanceof Error
+            ? err.message
+            : t(msg("Failed to complete Instagram action"))
+
+        if (code === "duplicate_in_flight") {
+          await persistCardDecision({
+            status: "pending",
+            releaseApplying: true,
+            ...releaseMeta,
+          })
+          setCardState("error")
+          setErrorMsg(exactMessage)
+          return
+        }
+
+        const activeAdapter = adapter()
+        let ledgerOutcome: string | undefined
+        let ledgerReceipt: InstagramWriteExecutionReceipt | undefined
+        if (
+          code !== "approval_required" &&
+          code !== "user_presence_denied" &&
+          activeAdapter.getProposalStatus
+        ) {
+          const check = await activeAdapter
+            .getProposalStatus(spec().proposalId)
+            .catch(() => null)
+          if (check?.ok) {
+            ledgerOutcome = check.status.outcome
+            ledgerReceipt = check.status.receipt
+          }
+        }
+
+        if (code === "outcome_uncertain" || ledgerOutcome === "uncertain") {
+          setCardState("uncertain")
+          await persistSettledAndReport(
+            {
+              status: "failed",
+              outcome: "unknown",
+              error: exactMessage,
+              errorCode: "outcome_uncertain",
+              ...baseMeta,
+            },
+            "unknown",
+            safeOutcomeTitle()
+          )
+          return
+        }
+        if (ledgerOutcome === "confirmed" && code !== "already_executed") {
+          if (ledgerReceipt) setReceipt(ledgerReceipt)
+          setCardState("completed")
+          await persistSettledAndReport(
+            {
+              status: "applied",
+              outcome: ledgerReceipt
+                ? outcomeForReceipt(ledgerReceipt)
+                : isCancel()
+                  ? "cancelled"
+                  : isSchedule()
+                    ? "scheduled"
+                    : "posted",
+              ...(ledgerReceipt?.postId
+                ? { postId: ledgerReceipt.postId }
+                : {}),
+              ...(ledgerReceipt?.postUrl
+                ? { postUrl: ledgerReceipt.postUrl }
+                : {}),
+              ...(ledgerReceipt?.profileUrl
+                ? { profileUrl: ledgerReceipt.profileUrl }
+                : {}),
+              ...(ledgerReceipt?.scheduledPostId
+                ? { scheduledPostId: ledgerReceipt.scheduledPostId }
+                : {}),
+              ...baseMeta,
+            },
+            "approved",
+            safeOutcomeTitle()
+          )
+          return
+        }
+        if (code === "already_executed") {
+          if (ledgerOutcome === "in_flight") {
+            await persistCardDecision({
+              status: "pending",
+              releaseApplying: true,
+              ...releaseMeta,
+            })
+            setCardState("error")
+            setErrorMsg(exactMessage)
+            return
+          }
+          if (
+            isCancel() &&
+            (exactMessage === "This Instagram post was already published." ||
+              exactMessage ===
+                "Instagram is holding this post. Cancel it from your scheduled content in the Instagram app." ||
+              exactMessage ===
+                "This scheduled Instagram post is currently publishing; wait for it to finish before cancelling.")
+          ) {
+            setCardState("error")
+            setErrorMsg(exactMessage)
+            await persistSettledAndReport(
+              {
+                status: "failed",
+                outcome: "failed",
+                error: exactMessage,
+                errorCode: code || "already_executed",
+                ...baseMeta,
+              },
+              "failed",
+              safeOutcomeTitle()
+            )
+            return
+          }
+          if (
+            isCancel() &&
+            exactMessage === "Scheduled post is already cancelled."
+          ) {
+            setReceipt({ action: "cancel_scheduled_post", cancelled: true })
+            setCardState("completed")
+            await persistSettledAndReport(
+              {
+                status: "applied",
+                outcome: "cancelled",
+                ...baseMeta,
+              },
+              "approved",
+              safeOutcomeTitle()
+            )
+            return
+          }
+          if (ledgerOutcome === "confirmed" || ledgerReceipt) {
+            if (ledgerReceipt) setReceipt(ledgerReceipt)
+            setCardState("completed")
+            await persistSettledAndReport(
+              {
+                status: "applied",
+                outcome: ledgerReceipt
+                  ? outcomeForReceipt(ledgerReceipt)
+                  : isCancel()
+                    ? "cancelled"
+                    : isSchedule()
+                      ? "scheduled"
+                      : "posted",
+                ...(ledgerReceipt?.postId
+                  ? { postId: ledgerReceipt.postId }
+                  : {}),
+                ...(ledgerReceipt?.postUrl
+                  ? { postUrl: ledgerReceipt.postUrl }
+                  : {}),
+                ...(ledgerReceipt?.profileUrl
+                  ? { profileUrl: ledgerReceipt.profileUrl }
+                  : {}),
+                ...(ledgerReceipt?.scheduledPostId
+                  ? { scheduledPostId: ledgerReceipt.scheduledPostId }
+                  : {}),
+                ...baseMeta,
+              },
+              "approved",
+              safeOutcomeTitle()
+            )
+            return
+          }
+          setCardState("uncertain")
+          await persistSettledAndReport(
+            {
+              status: "failed",
+              outcome: "unknown",
+              error: exactMessage,
+              errorCode: "outcome_uncertain",
+              ...baseMeta,
+            },
+            "unknown",
+            safeOutcomeTitle()
+          )
+          return
+        }
+        if (code === "approval_required" || code === "user_presence_denied") {
+          await persistCardDecision({
+            status: "pending",
+            releaseApplying: true,
+            ...releaseMeta,
+          })
+          setCardState("error")
+          setErrorMsg(exactMessage)
+          return
+        }
+        if (
+          code === "not_connected" ||
+          code === "session_expired" ||
+          code === "stopped"
+        ) {
+          void refreshStatusAndSettlement()
+        }
+        setCardState("error")
+        setErrorMsg(exactMessage)
+        await persistSettledAndReport(
+          {
+            status: "failed",
+            outcome: "failed",
+            error: exactMessage,
+            errorCode: code || "failed",
+            ...baseMeta,
+          },
+          "failed",
+          safeOutcomeTitle()
+        )
       }
-      if (
-        code === "not_connected" ||
-        code === "session_expired" ||
-        code === "stopped"
-      ) {
-        void refreshStatusAndSettlement()
-      }
-      setCardState("error")
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to complete Instagram action"))
-      )
+    } finally {
+      localExecuting = false
     }
   }
 
-  const onDismiss = () => {
+  const onDismiss = async () => {
+    const res = await persistCardDecision({
+      status: "dismissed",
+      outcome: "cancelled",
+      proposalId: spec().proposalId,
+      ...(spec().idempotencyKey
+        ? { idempotencyKey: spec().idempotencyKey }
+        : {}),
+      action: spec().action,
+      toolName: spec().toolName,
+    })
+    if (res.claimError) {
+      setCardState("error")
+      setErrorMsg(
+        t(msg("Could not record the dismissal. Try again in a moment."))
+      )
+      return
+    }
+    if (
+      res.conflict ||
+      res.status === "applied" ||
+      res.status === "applying" ||
+      res.status === "unknown" ||
+      res.outcome === "unknown"
+    ) {
+      await refreshStatusAndSettlement()
+      return
+    }
     setCardState("dismissed")
-    void persistCardDecision({ status: "dismissed" })
     reportOutcome("dismissed", safeOutcomeTitle())
   }
 
@@ -573,7 +1420,27 @@ export const InstagramWriteApprovalCard: Component<{
               </Show>
             }
           >
-            <T>Scheduled on Ditto Desktop for local Instagram publishing</T>
+            <Switch
+              fallback={
+                <T>Scheduled on Ditto Desktop for local Instagram publishing</T>
+              }
+            >
+              <Match when={receipt()?.publishedNow === true}>
+                <span data-testid="instagram-write-published-now">
+                  <T>
+                    Instagram published this right away instead of scheduling it
+                  </T>
+                </span>
+              </Match>
+              <Match when={receipt()?.heldBy === "instagram"}>
+                <span data-testid="instagram-write-held-by-instagram">
+                  <T>
+                    Scheduled on Instagram. It publishes even if this computer
+                    is off.
+                  </T>
+                </span>
+              </Match>
+            </Switch>
           </Show>
         </Show>
       }
@@ -716,8 +1583,19 @@ export const InstagramWriteApprovalCard: Component<{
                   </Button>
                 </div>
 
+                <Show when={stagingArtifacts()}>
+                  <p
+                    class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                    data-testid="instagram-staging-media-hint"
+                  >
+                    <Loader2 size={12} class="animate-spin" />
+                    <T>Preparing attached Ditto images...</T>
+                  </p>
+                </Show>
+
                 <Show
                   when={
+                    !stagingArtifacts() &&
                     (spec().mediaAttachments?.length ?? 0) > 0 &&
                     mediaSlides().length === 0
                   }
@@ -838,10 +1716,22 @@ export const InstagramWriteApprovalCard: Component<{
                     </p>
                   </Show>
                   <p class="text-[11px] text-muted-foreground">
-                    <T>
-                      Scheduled posts stay on this computer only — Ditto Desktop
-                      must remain running and signed in at publish time.
-                    </T>
+                    <Show
+                      when={nativeScheduleEnabled()}
+                      fallback={
+                        <T>
+                          Scheduled posts stay on this computer only. Ditto
+                          Desktop must remain running and signed in at publish
+                          time.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Ditto asks Instagram to hold the post. If your account
+                        can't schedule, it stays on this computer, and Ditto
+                        Desktop must be running at publish time.
+                      </T>
+                    </Show>
                   </p>
                 </div>
               </Show>
@@ -924,7 +1814,7 @@ export const InstagramWriteApprovalCard: Component<{
                 variant="outline"
                 size="sm"
                 disabled={cardState() === "submitting"}
-                onClick={onDismiss}
+                onClick={() => void onDismiss()}
                 data-testid="instagram-write-cancel-btn"
               >
                 <T>Cancel</T>

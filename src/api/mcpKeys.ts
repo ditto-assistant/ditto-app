@@ -105,6 +105,9 @@ export const DeviceCodeContextSchema = z.object({
     .object({ address: z.string(), name: z.string() })
     .optional(),
   current_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
+  client_unverified: z.boolean().optional(),
+  network_mismatch: z.boolean().optional(),
+  requested_ip: z.string().optional(),
 })
 
 export type DeviceCodeContext = z.infer<typeof DeviceCodeContextSchema>

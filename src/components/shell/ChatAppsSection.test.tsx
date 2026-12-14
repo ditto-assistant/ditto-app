@@ -788,4 +788,28 @@ describe("ChatAppsSection", () => {
     )
     expect(reducedMotionBlock).toContain("animation: none")
   })
+
+  it("preloads local-chats chunk on pointerenter/focus of Discord or Google Messages tiles without touching credentials", () => {
+    const prevDesktop = window.dittoDesktop
+    const channelStatusSpy = vi.fn()
+    window.dittoDesktop = {
+      channels: {
+        channelStatus: channelStatusSpy,
+      },
+    } as unknown as typeof window.dittoDesktop
+    try {
+      render(() => (
+        <ContextMenuProvider>
+          <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+        </ContextMenuProvider>
+      ))
+      const discordBtn = screen.getByRole("button", { name: /Discord/ })
+      fireEvent.pointerEnter(discordBtn)
+      fireEvent.focus(discordBtn)
+      // Preloading the JS chunk must never trigger channelStatus or credential restore.
+      expect(channelStatusSpy).not.toHaveBeenCalled()
+    } finally {
+      window.dittoDesktop = prevDesktop
+    }
+  })
 })

@@ -351,10 +351,12 @@ interface DescribableStep {
 
 /**
  * One plain line for a goal or script step, or "" for control steps (their
- * callers already describe routing in words).
+ * callers already describe routing in words). A decision step is described by
+ * the question it asks.
  */
 export function stepDescription(s: DescribableStep, t: TranslateFn): string {
-  if (s.kind === "agentic") return goalDescription(s.goal ?? "")
+  if (s.kind === "agentic" || s.kind === "decision")
+    return goalDescription(s.goal ?? "")
   if (s.kind === "script") return scriptDescription(s.script ?? "", t)
   return ""
 }

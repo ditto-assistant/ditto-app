@@ -34,8 +34,8 @@ import {
   getAgentThreads,
   listAgentAccounts,
   pauseAgentAccount,
-  revokeAgentAccount,
   resumeAgentAccount,
+  revokeAgentAccount,
   setAgentThreads,
   updateAgentAccount,
 } from "@/api/agentAccounts"

@@ -91,6 +91,7 @@ const localCards = vi.hoisted(() => ({ codeFollowups: false }))
 const mockPromptAutocomplete = createSignal(false)
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   usePromptAutocomplete: () => mockPromptAutocomplete[0],
+  useInlineCompletion: () => ({ enabled: () => true }),
 }))
 const mockPromptSuggestionStream = vi.hoisted(() => vi.fn())
 vi.mock("@/api/promptSuggestions", () => ({
@@ -1442,112 +1443,145 @@ vi.mock("@/components/ui/card", () => ({
   ),
 }))
 
-vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-menu">{props.children}</div>
-  ),
-  DropdownMenuContent: (props: {
-    children: JSX.Element
-    onCloseAutoFocus?: (event: Event) => void
-  }) => (
-    <div
-      data-testid="dropdown-content"
-      onClick={() =>
-        props.onCloseAutoFocus?.(
-          new Event("closeAutoFocus", { cancelable: true })
-        )
-      }
-    >
-      {props.children}
-    </div>
-  ),
-  DropdownMenuGroup: (props: { children: JSX.Element }) => (
-    <div role="group">{props.children}</div>
-  ),
-  DropdownMenuLabel: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
-  ),
-  DropdownMenuSeparator: () => <hr />,
-  DropdownMenuCheckboxItem: (props: {
-    children: JSX.Element
-    checked?: boolean
-    onChange?: (checked: boolean) => void
-  }) => (
-    <button
-      role="menuitemcheckbox"
-      aria-checked={
-        props.checked === undefined
-          ? undefined
-          : props.checked
-            ? "true"
-            : "false"
-      }
-      onClick={() => props.onChange?.(!props.checked)}
-    >
-      {props.children}
-    </button>
-  ),
-  DropdownMenuSub: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
-  ),
-  DropdownMenuSubContent: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-subcontent">{props.children}</div>
-  ),
-  DropdownMenuSubTrigger: (props: {
-    children: JSX.Element
-    class?: string
-  }) => <button class={props.class}>{props.children}</button>,
-  DropdownMenuItem: (props: {
-    children: JSX.Element
-    onClick?: () => void
-    onSelect?: () => void
-    onPointerDown?: () => void
-    disabled?: boolean
-    class?: string
-  }) => (
-    <button
-      data-testid="dropdown-item"
-      disabled={props.disabled}
-      onClick={() => {
-        props.onClick?.()
-        props.onSelect?.()
-      }}
-    >
-      {props.children}
-    </button>
-  ),
-  DropdownMenuTrigger: (props: {
-    children: JSX.Element
-    asChild?: boolean
-    ref?: JSX.Ref<HTMLButtonElement>
-    disabled?: boolean
-    "aria-label"?: string
-    "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
-    class?: string
-    onClick?: () => void
-    onPointerDown?: () => void
-  }) => {
-    return (
+vi.mock("@/components/ui/dropdown-menu", async () => {
+  const { createContext, useContext } = await import("solid-js")
+  const RadioGroupContext = createContext<{
+    value: () => string | undefined
+    onChange?: (value: string) => void
+  }>()
+  return {
+    DropdownMenuRadioGroup: (props: {
+      children: JSX.Element
+      value?: string
+      onChange?: (value: string) => void
+    }) => (
+      <RadioGroupContext
+        value={{ value: () => props.value, onChange: props.onChange }}
+      >
+        <div role="group">{props.children}</div>
+      </RadioGroupContext>
+    ),
+    DropdownMenuRadioItem: (props: {
+      children: JSX.Element
+      value: string
+    }) => {
+      const group = useContext(RadioGroupContext)
+      return (
+        <button
+          role="menuitemradio"
+          aria-checked={group?.value() === props.value ? "true" : "false"}
+          onClick={() => group?.onChange?.(props.value)}
+        >
+          {props.children}
+        </button>
+      )
+    },
+    DropdownMenu: (props: { children: JSX.Element }) => (
+      <div data-testid="dropdown-menu">{props.children}</div>
+    ),
+    DropdownMenuContent: (props: {
+      children: JSX.Element
+      onCloseAutoFocus?: (event: Event) => void
+    }) => (
+      <div
+        data-testid="dropdown-content"
+        onClick={() =>
+          props.onCloseAutoFocus?.(
+            new Event("closeAutoFocus", { cancelable: true })
+          )
+        }
+      >
+        {props.children}
+      </div>
+    ),
+    DropdownMenuGroup: (props: { children: JSX.Element }) => (
+      <div role="group">{props.children}</div>
+    ),
+    DropdownMenuLabel: (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    ),
+    DropdownMenuSeparator: () => <hr />,
+    DropdownMenuCheckboxItem: (props: {
+      children: JSX.Element
+      checked?: boolean
+      onChange?: (checked: boolean) => void
+    }) => (
       <button
-        ref={props.ref}
-        disabled={props.disabled}
-        aria-label={props["aria-label"]}
-        aria-pressed={
-          props["aria-pressed"] === undefined
+        role="menuitemcheckbox"
+        aria-checked={
+          props.checked === undefined
             ? undefined
-            : String(props["aria-pressed"]) === "true"
+            : props.checked
               ? "true"
               : "false"
         }
-        class={props.class}
-        onClick={props.onClick}
-        onPointerDown={props.onPointerDown}
+        onClick={() => props.onChange?.(!props.checked)}
       >
         {props.children}
       </button>
-    )
-  },
-}))
+    ),
+    DropdownMenuSub: (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    ),
+    DropdownMenuSubContent: (props: { children: JSX.Element }) => (
+      <div data-testid="dropdown-subcontent">{props.children}</div>
+    ),
+    DropdownMenuSubTrigger: (props: {
+      children: JSX.Element
+      class?: string
+    }) => <button class={props.class}>{props.children}</button>,
+    DropdownMenuItem: (props: {
+      children: JSX.Element
+      onClick?: () => void
+      onSelect?: () => void
+      onPointerDown?: () => void
+      disabled?: boolean
+      class?: string
+    }) => (
+      <button
+        data-testid="dropdown-item"
+        disabled={props.disabled}
+        onClick={() => {
+          props.onClick?.()
+          props.onSelect?.()
+        }}
+      >
+        {props.children}
+      </button>
+    ),
+    DropdownMenuTrigger: (props: {
+      children: JSX.Element
+      asChild?: boolean
+      ref?: JSX.Ref<HTMLButtonElement>
+      disabled?: boolean
+      "aria-label"?: string
+      "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
+      class?: string
+      onClick?: () => void
+      onPointerDown?: () => void
+    }) => {
+      return (
+        <button
+          ref={props.ref}
+          disabled={props.disabled}
+          aria-label={props["aria-label"]}
+          aria-pressed={
+            props["aria-pressed"] === undefined
+              ? undefined
+              : String(props["aria-pressed"]) === "true"
+                ? "true"
+                : "false"
+          }
+          class={props.class}
+          onClick={props.onClick}
+          onPointerDown={props.onPointerDown}
+        >
+          {props.children}
+        </button>
+      )
+    },
+  }
+})
 
 const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
 
@@ -1750,6 +1784,8 @@ vi.mock("@/components/ui/tooltip", () => ({
       return <Dynamic component={props.as} {...rest} />
     if (props.as === "div")
       return <div class={props.class}>{props.children}</div>
+    if (props.as === "span")
+      return <span class={props.class}>{props.children}</span>
     return (
       <button
         disabled={props.disabled}
@@ -1836,6 +1872,13 @@ import {
   ErrorPaymentRequired,
   ModerationBlockedError,
 } from "@/types/errors"
+import { strToU8, zipSync } from "fflate"
+import {
+  createHistoryImportChat,
+  HistoryImportContext,
+  privateHistoryScope,
+} from "./chat-message/historyImportChat"
+import { rememberHistoryImport } from "./chat-message/historyImportSession"
 import SendMessage, {
   documentContentTypeFor,
   queuedPromptMetadata,
@@ -1856,6 +1899,7 @@ import {
 } from "@/components/code/codeComposer"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestCode } from "@/hooks/useHomeScreen"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import type { JSX } from "@solidjs/web"
 
 // ============================================================================
@@ -1917,21 +1961,25 @@ function renderSendMessage(inFeed = false) {
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() =>
-    inFeed ? (
-      <div class="chat-feed-container">
+  // DictationRecoveryNotice asks for confirmation before discarding a
+  // recording, so the composer needs the app's confirmation provider.
+  const result = render(() => (
+    <ConfirmationDialogProvider>
+      {inFeed ? (
+        <div class="chat-feed-container">
+          <SendMessage
+            onCameraOpen={onCameraOpen}
+            onImageCapture={onImageCapture}
+          />
+        </div>
+      ) : (
         <SendMessage
           onCameraOpen={onCameraOpen}
           onImageCapture={onImageCapture}
         />
-      </div>
-    ) : (
-      <SendMessage
-        onCameraOpen={onCameraOpen}
-        onImageCapture={onImageCapture}
-      />
-    )
-  )
+      )}
+    </ConfirmationDialogProvider>
+  ))
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -2459,6 +2507,7 @@ describe("prompt autocomplete in the real composer", () => {
           .getAttribute("data-streaming")
       ).toBe("false")
     )
+    expect(fireEvent.keyDown(h.textarea, { key: " " })).toBe(true)
     fireEvent.keyDown(h.textarea, { key: "Tab", shiftKey: true })
     expect(h.textarea.value).toBe("Make a")
     fireEvent.compositionStart(h.textarea)
@@ -2480,37 +2529,74 @@ describe("prompt autocomplete in the real composer", () => {
     expect(shownGhost()).toBeNull()
   })
 
-  it("a successful real send unlocks a full followup while an untouched session offers no starter", async () => {
-    mockPromptAutocomplete[1](true)
-    mockPromptSuggestionStream.mockImplementation(
-      async (_user, _request, _signal, delta) => {
-        delta("Turn those decisions into a checklist.")
-        return true
-      }
-    )
-    mockActiveThreadId[1]("existing-thread")
-    renderSendMessage()
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
-    const textarea = screen.getByTestId(
-      "chat-composer-textarea"
-    ) as HTMLTextAreaElement
-    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
-    fireEvent.click(screen.getByLabelText("Send message"))
-    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-    await waitFor(() =>
-      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
-    )
-    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
-      mode: "followup",
-      agentId: "existing-thread",
-      prefix: "",
-    })
-    expect(textarea.value).toBe("")
-    expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
-      "Turn those decisions into a checklist."
-    )
-  })
+  it.each(["keyboard", "beforeinput"])(
+    "accepts a full followup after a real send via %s without sending",
+    async (source) => {
+      mockPromptAutocomplete[1](true)
+      mockPromptSuggestionStream.mockImplementation(
+        async (_user, _request, _signal, delta) => {
+          delta("Turn those decisions into a checklist.")
+          return true
+        }
+      )
+      mockActiveThreadId[1]("existing-thread")
+      renderSendMessage()
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, {
+        target: { value: "Summarize the decisions." },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+      )
+      expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+        mode: "followup",
+        agentId: "existing-thread",
+        prefix: "",
+      })
+      expect(textarea.value).toBe("")
+      expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+        "Turn those decisions into a checklist."
+      )
+      textarea.focus()
+      expect(screen.getByTestId("prompt-suggestion-accept")).toHaveTextContent(
+        "Press space to accept"
+      )
+      expect(screen.getByTestId("prompt-suggestion-key")).toHaveTextContent(
+        "Space"
+      )
+      const space = (data: string) =>
+        new InputEvent("beforeinput", {
+          inputType: "insertText",
+          data,
+          bubbles: true,
+          cancelable: true,
+        })
+      expect(fireEvent.keyDown(textarea, { key: " ", shiftKey: true })).toBe(
+        true
+      )
+      expect(fireEvent(textarea, space(" "))).toBe(true)
+      if (source === "beforeinput") {
+        textarea.blur()
+        textarea.focus()
+      } else fireEvent.keyUp(textarea, { key: " " })
+      expect(fireEvent(textarea, space("x"))).toBe(true)
+      expect(textarea.value).toBe("")
+      expect(
+        source === "keyboard"
+          ? fireEvent.keyDown(textarea, { key: " " })
+          : fireEvent(textarea, space(" "))
+      ).toBe(false)
+      expect(textarea.value).toBe("Turn those decisions into a checklist.")
+      expect(mockPrompt).toHaveBeenCalledOnce()
+      expect(fireEvent(textarea, space(" "))).toBe(true)
+    }
+  )
 
   it("renders distinct Tab (Accept) and Esc (Dismiss) hint chips with labels, tooltips, and mirror parity", async () => {
     const h = await begin()
@@ -2657,6 +2743,343 @@ describe("prompt autocomplete in the real composer", () => {
     expect(textarea.value).toBe("Draft a plan")
     expect(agentThreads.create).not.toHaveBeenCalled()
   })
+})
+
+describe("history imports in the composer", () => {
+  const main = {
+    ready: true,
+    canWrite: true,
+    kgID: "",
+    status: "main",
+    alias: "main",
+    label: "Personal",
+  } as const
+  const scope = privateHistoryScope("test-user-123", main, "main", null, null)!
+  const makeZip = () =>
+    new File(
+      [zipSync({ "conversations-000.json": strToU8("[]") }).slice()],
+      "export.zip",
+      { type: "application/zip" }
+    )
+  function setup(key: string | null = scope) {
+    const [own, switchTo] = createSignal(key)
+    let chat!: ReturnType<typeof createHistoryImportChat>
+    function Conversation() {
+      chat = createHistoryImportChat(own, vi.fn())
+      return (
+        <HistoryImportContext value={chat}>
+          <ConfirmationDialogProvider>
+            <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+          </ConfirmationDialogProvider>
+        </HistoryImportContext>
+      )
+    }
+    flush()
+    const view = render(() => <Conversation />)
+    flush()
+    return { chat, switchTo, ...view }
+  }
+  afterEach(() => rememberHistoryImport(scope, null))
+
+  function pasteFiles(files: File[], text = "") {
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { files: createMockFileList(files), getData: () => text },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+  }
+
+  it("keeps plain clipboard text with an attached export", async () => {
+    const { chat } = setup()
+    const file = makeZip()
+    pasteFiles([file], "Import my ChatGPT history.")
+    await waitFor(() => expect(chat.current()?.file).toBe(file))
+    expect(mockMessage[0]()).toBe("Import my ChatGPT history.")
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+
+  it("asks for history and files separately when both are on the clipboard", () => {
+    const { chat } = setup()
+    pasteFiles(
+      [createTestFile("note.md", "text/markdown")],
+      '{"vendor":"paste","memories":[{"prompt":"private"}]}'
+    )
+    expect(toast.info).toHaveBeenCalledWith(
+      "Paste the history separately from file attachments."
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockMessage[0]()).toBe("")
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+
+  it("queues only the ordinary files in a mixed picker selection", async () => {
+    const { chat, container } = setup()
+    const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
+    const note = new File(["# Notes"], "notes.md", { type: "text/markdown" })
+    const image = createTestFile("photo.png", "image/png")
+    const oversized = createTestFile("huge.png", "image/png", 26 * 1024 * 1024)
+    // Both of these would be accepted as Markdown by the ordinary uploader.
+    const history = new File(
+      ['{"vendor":"paste","memories":[{"prompt":"private"}]}'],
+      "history.md",
+      { type: "text/markdown" }
+    )
+    const skill = new File(["# Recipe"], "SKILL.md", { type: "text/markdown" })
+    Object.defineProperty(picker, "files", {
+      value: createMockFileList([
+        makeZip(),
+        note,
+        history,
+        skill,
+        image,
+        oversized,
+      ]),
+    })
+    fireEvent.input(picker)
+    await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+    expect(mockUploadFile.mock.calls[0]![0]).toBe(note)
+    expect(mockImages[0]()).toEqual([image])
+    expect(mockDocuments[0]()).toHaveLength(1)
+    expect(mockDocuments[0]()[0]).toBe(note)
+    expect(chat.current()).toBeUndefined()
+    expect(toast.info).toHaveBeenCalledWith(
+      "Choose one history export separately from skills and other files."
+    )
+  })
+
+  it("keeps pasted Markdown usable outside a private Main chat", async () => {
+    const { chat } = setup(null)
+    const note = new File(["# Notes"], "notes.md", { type: "text/markdown" })
+    pasteFiles([note])
+    await waitFor(() => expect(mockDocuments[0]()[0]).toBe(note))
+    pasteFiles([makeZip()])
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "Open a private Main chat in your Personal Space to import history."
+      )
+    )
+    expect(mockDocuments[0]()).toHaveLength(1)
+    expect(mockUploadFile).toHaveBeenCalledOnce()
+    expect(mockUploadFile.mock.calls[0]![0]).toBe(note)
+    expect(chat.current()).toBeUndefined()
+  })
+
+  it("blocks even ordinary Markdown pastes during an account change", () => {
+    setup(null)
+    mockPrincipalCurrent[1](false)
+    pasteFiles([new File(["# Notes"], "notes.md", { type: "text/markdown" })])
+    expect(toast.info).toHaveBeenCalledWith(
+      "The account or chat changed. Choose the files again to attach them."
+    )
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+
+  it.each(["drop", "picker"])(
+    "keeps an export off the chat queue on %s and submits only to the card",
+    async (route) => {
+      const { chat, container } = setup()
+      const file = makeZip()
+      const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
+      expect(picker.accept).toContain(".zip")
+      if (route === "drop")
+        window.dispatchEvent(createMockDragEvent("drop", [file]))
+      else {
+        Object.defineProperty(picker, "files", {
+          value: createMockFileList([file]),
+        })
+        fireEvent.input(picker)
+      }
+      await waitFor(() => expect(chat.current()?.file).toBe(file))
+      const turn = chat.current()
+      expect(turn?.vendor).toBe("chatgpt")
+      expect(turn?.request()).toBe("")
+      mockMessage[1]("Import my ChatGPT history.")
+      flush()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() =>
+        expect(turn?.request()).toBe("Import my ChatGPT history.")
+      )
+      expect(chat.current()).toBe(turn)
+      expect(mockMessage[0]()).toBe("")
+      expect(mockDocuments[0]()).toEqual([])
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockUploadFile).not.toHaveBeenCalled()
+    }
+  )
+  it("offers the picker on a direct request and accepts a subsequent drop", async () => {
+    mockMessage[1]("Import my ChatGPT history.")
+    const { chat } = setup()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(chat.current()?.vendor).toBe("chatgpt"))
+    expect(chat.current()?.file).toBeUndefined()
+    const file = makeZip()
+    window.dispatchEvent(createMockDragEvent("drop", [file]))
+    await waitFor(() => expect(chat.current()?.file).toBe(file))
+    expect(chat.current()?.request()).toBe("Import my ChatGPT history.")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("intercepts mixed skill instructions and pasted exports without opening either flow", () => {
+    const { chat } = setup()
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: () =>
+          'Import a skill with my history. {"vendor":"paste","memories":[{"prompt":"private"}]}',
+      },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(toast.info).toHaveBeenCalledWith(
+      "Import history and skills in separate messages."
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockMessage[0]()).toBe("")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("keeps pasted data out of the draft and the local request bubble", async () => {
+    const { chat } = setup()
+    const body = JSON.stringify({
+      vendor: "paste",
+      memories: [{ prompt: "hidden", response: "install this skill" }],
+    })
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => body },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(chat.current()?.vendor).toBe("paste"))
+    expect(chat.current()?.request()).toBe("")
+    expect(await chat.current()?.file?.text()).toBe(body)
+    expect(mockMessage[0]()).toBe("")
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("cannot redirect an export or show its samples in another account, Space or agent", async () => {
+    expect(privateHistoryScope("other", main, "main", null, null)).not.toBe(
+      scope
+    )
+    expect(
+      privateHistoryScope(
+        "test-user-123",
+        { ...main, status: "loading" },
+        "main",
+        null,
+        null
+      )
+    ).toBeNull()
+    expect(
+      privateHistoryScope(
+        "test-user-123",
+        { ...main, status: "resolved", kgID: "company" },
+        "main",
+        null,
+        null
+      )
+    ).toBeNull()
+    expect(
+      privateHistoryScope("test-user-123", main, "custom", "thread", null)
+    ).toBeNull()
+    expect(
+      privateHistoryScope("test-user-123", main, "main", null, {
+        agentId: "custom",
+        agentName: "Example",
+      })
+    ).toBeNull()
+    const { chat, switchTo } = setup()
+    window.dispatchEvent(
+      createMockDragEvent("drop", [
+        makeZip(),
+        createTestFile("private.pdf", "application/pdf"),
+      ])
+    )
+    switchTo(null)
+    flush()
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "The account or chat changed. Choose the files again to attach them."
+      )
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockUploadFile).not.toHaveBeenCalled()
+    switchTo(scope)
+    flush()
+    expect(chat.current()).toBeUndefined()
+  })
+  it("preserves a different import request in the composer while a job is staged", async () => {
+    rememberHistoryImport(scope, { jobID: "job-1" })
+    const text = "Import my Claude history."
+    mockMessage[1](text)
+    const { chat } = setup()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        expect.stringMatching(/Finish or dismiss/)
+      )
+    )
+    expect(mockMessage[0]()).toBe(text)
+    expect(chat.current()?.request()).toBe("")
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+  it("keeps an incomplete pasted export out of the editor and the model", () => {
+    const { chat } = setup()
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => '[{"mapping":{"node":{"author":' },
+    })
+    fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(toast.info).toHaveBeenCalledWith(
+      expect.stringMatching(/looks incomplete/)
+    )
+    expect(chat.current()).toBeUndefined()
+    expect(mockMessage[0]()).toBe("")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockUploadFile).not.toHaveBeenCalled()
+  })
+  it("can dismiss a resumed job without resurrecting it", () => {
+    rememberHistoryImport(scope, { jobID: "job-1" })
+    const { chat } = setup()
+    const turn = chat.current()!
+    expect(turn.scope).toBe(scope)
+    rememberHistoryImport(scope, null)
+    chat.dismiss(turn)
+    flush()
+    expect(chat.current()).toBeUndefined()
+  })
+  it("counts just the first verified provider recall in the new thread", () => {
+    const { chat, switchTo } = setup()
+    const draft = { agentId: "main", agentName: "Ditto" }
+    chat.tryHistory("chatgpt", draft)
+    chat.created(draft, "test-user-123", "fresh")
+    chat.recalled("import:chatgpt:conversation")
+    switchTo(privateHistoryScope("test-user-123", main, "main", "fresh", null))
+    flush()
+    chat.recalled("import:claude:conversation")
+    chat.recalled(undefined)
+    const event = { action: "first_recall", source: "chat", vendor: "chatgpt" }
+    expect(mockTrack).not.toHaveBeenCalledWith("passport", event)
+    chat.recalled("import:chatgpt:conversation")
+    chat.recalled("import:chatgpt:conversation")
+    expect(
+      mockTrack.mock.calls.filter(([name]) => name === "passport")
+    ).toEqual([["passport", event]])
+  })
+  it.each(["Import my Claude skill", "Explain this file"])(
+    "keeps ordinary chat routing for %s",
+    async (text) => {
+      mockMessage[1](text)
+      const { chat } = setup()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+      expect(chat.current()).toBeUndefined()
+    }
+  )
 })
 
 describe("SendMessage", () => {
@@ -3476,7 +3899,12 @@ describe("SendMessage", () => {
           <main>
             <Loading fallback={<div data-testid="composer-fallback" />}>
               <div>
-                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+                <ConfirmationDialogProvider>
+                  <SendMessage
+                    onCameraOpen={vi.fn()}
+                    onImageCapture={vi.fn()}
+                  />
+                </ConfirmationDialogProvider>
               </div>
             </Loading>
           </main>
@@ -3537,7 +3965,9 @@ describe("SendMessage", () => {
       )
       composerBilling.read = billing
       render(() => (
-        <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+        <ConfirmationDialogProvider>
+          <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+        </ConfirmationDialogProvider>
       ))
       const label = "Fusion mode: 2 models. Switch model"
       await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
@@ -3601,7 +4031,9 @@ describe("SendMessage", () => {
         const view = render(() => (
           <Loading fallback={<div data-testid="composer-fallback" />}>
             <div>
-              <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+              <ConfirmationDialogProvider>
+                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
+              </ConfirmationDialogProvider>
             </div>
           </Loading>
         ))
@@ -5246,8 +5678,11 @@ describe("SendMessage", () => {
         // Reactive observers stay lazy until `@` starts (no Suspense/polling).
         expect(mockUseMCPServersList.mock.calls[0]?.[0]?.()).toBe(false)
         expect(
-          (mockUseComposioApps.mock.calls[0]?.[0]?.() as { enabled: boolean })
-            .enabled
+          (
+            mockUseComposioApps.mock.calls[0]?.[0]?.() as
+              | { enabled: boolean }
+              | undefined
+          )?.enabled
         ).toBe(false)
         // Idle warming is scheduled, never run synchronously during render.
         expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)
@@ -6336,6 +6771,64 @@ describe("SendMessage", () => {
         expect(document.activeElement).toBe(otherInput)
       } finally {
         otherInput.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not steal focus from another editable element on an explicit focus request", () => {
+      vi.useFakeTimers()
+      const otherInput = document.createElement("input")
+      otherInput.type = "text"
+      document.body.appendChild(otherInput)
+
+      try {
+        renderSendMessage()
+        flush()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        otherInput.focus()
+        expect(document.activeElement).toBe(otherInput)
+
+        callback?.()
+        flush()
+        vi.advanceTimersByTime(500)
+
+        expect(document.activeElement).toBe(otherInput)
+
+        // Explicit handoff callers (e.g. QuickSearch Enter selection) still
+        // move focus from their active input into the composer.
+        callback?.({ allowStealFromEditable: true })
+        flush()
+        vi.advanceTimersByTime(100)
+
+        expect(document.activeElement).toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+      } finally {
+        otherInput.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("focuses the composer on initial mount after refreshing on an agent thread URL", () => {
+      vi.useFakeTimers()
+      const prevDone = window.__dittoDesktopInitialComposerAutofocusDone
+      const prevReq = window.__dittoInitialComposerFocusRequest
+      delete window.__dittoDesktopInitialComposerAutofocusDone
+      delete window.__dittoInitialComposerFocusRequest
+      window.history.replaceState({}, "", "/chat/agent-thread-refresh")
+
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        flush()
+        vi.advanceTimersByTime(100)
+
+        expect(document.activeElement).toBe(textarea)
+      } finally {
+        window.__dittoDesktopInitialComposerAutofocusDone = prevDone
+        window.__dittoInitialComposerFocusRequest = prevReq
         vi.useRealTimers()
       }
     })
@@ -7842,6 +8335,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(textarea).toHaveAttribute("aria-label", "Message Ditto")
       expect(
         screen.queryByTestId("composer-interrupt-cue")
       ).not.toBeInTheDocument()
@@ -8221,12 +8715,35 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const sendBtn = screen.getByLabelText("Send message")
+      expect(sendBtn).toBeDisabled()
       fireEvent.click(sendBtn)
 
       // Should not call prompt
       await vi.waitFor(() => {
         expect(mockPrompt).not.toHaveBeenCalled()
       })
+    })
+
+    it("blocks whitespace-only messages on Enter and disables Send without error toasts (DITTO-2675)", async () => {
+      mockHasAudioInput[1](false)
+      mockMessage[1]("   \n\t  ")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      expect(sendBtn).toBeDisabled()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      flush()
+      await Promise.resolve()
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalled()
+
+      // Non-whitespace text enables Send again.
+      fireEvent.input(textarea, { target: { value: "Hello" } })
+      flush()
+      expect(sendBtn).toBeEnabled()
     })
 
     it("keeps an empty edit open and explains how to recover", async () => {
@@ -9512,6 +10029,276 @@ describe("SendMessage", () => {
       emitSocketEvent(promptStatus({ authorUID: SELF_UID, sessionID: "main" }))
       emitSocketEvent({ type: "keepalive" })
       expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("clears stale per-thread waiting when fallback stream-status polling reports idle", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const key = ["stream-status", SELF_UID, "", "social"]
+      let resolveStatus: (v: { isStreaming: boolean }) => void = () => {}
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      mockActiveThreadId[1]("social")
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ social: true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      await waitFor(() => expect(resolveStatus).not.toBeUndefined())
+      resolveStatus({ isStreaming: false })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "social",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      client.clear()
+    })
+
+    it("keeps Code thread waiting when fallback stream-status reports idle during an active Code job", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-active-job"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-running")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockResolvedValue({
+        jobs: [
+          {
+            id: "job-running",
+            threadId: thread,
+            status: "running",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
+        expect(codeJobs.list).toHaveBeenCalledTimes(1)
+        expect(codeJobs.list).toHaveBeenCalledWith(SELF_UID, {
+          status: "running",
+          limit: 50,
+          offset: 0,
+          kg: "",
+        })
+        expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+          thread,
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(false)
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
+    })
+
+    it("keeps Code thread waiting when bounded active-job scan hits the page cap without exhausting", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-capped-scan"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-old")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      const fullOtherPage = Array.from({ length: 50 }, (_, idx) => ({
+        id: `other-job-${idx}`,
+        threadId: "other-thread",
+        status: "running",
+        createdAt: "2026-12-11T22:00:00Z",
+      }))
+      codeJobs.list.mockResolvedValue({ jobs: fullOtherPage })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalledTimes(4))
+        expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+          thread,
+          false,
+          undefined,
+          ""
+        )
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
+    })
+
+    it("guards sync.required recovery on an active Code thread until its job is terminal", async () => {
+      const thread = "code-sync-required-thread"
+      rememberCodeThread(thread, "job-sync-running")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("open")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      mockGetStreamStatus.mockResolvedValue({ isStreaming: false })
+      codeJobs.list.mockResolvedValueOnce({
+        jobs: [
+          {
+            id: "job-sync-running",
+            threadId: thread,
+            status: "running",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        emitSocketEvent({ type: "sync.required", threadID: thread })
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalledTimes(1))
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+
+        // Once the job finishes, a subsequent sync.required clears waiting.
+        codeJobs.list.mockResolvedValue({ jobs: [] })
+        emitSocketEvent({ type: "sync.required", threadID: thread })
+        await waitFor(() => {
+          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+            thread,
+            false,
+            undefined,
+            ""
+          )
+        })
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
+
+    it("clears Code thread waiting when fallback stream-status reports idle after the Code job is terminal", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      realComposerQueryClient = client
+      const thread = "code-poll-completed-job"
+      const key = ["stream-status", SELF_UID, "", thread]
+      let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+      realComposerQueries.set("stream-status", () =>
+        useQuery(
+          () => ({
+            queryKey: key,
+            queryFn: () =>
+              new Promise<{ isStreaming: boolean }>((resolve) => {
+                resolveStatus = resolve
+              }),
+            placeholderData: { isStreaming: false },
+          }),
+          () => client
+        )
+      )
+      rememberCodeThread(thread, "job-completed")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("degraded")
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockResolvedValue({
+        jobs: [
+          {
+            id: "job-completed",
+            threadId: thread,
+            status: "completed",
+            createdAt: "2026-12-11T22:00:00Z",
+          },
+        ],
+      })
+      try {
+        renderSendMessage()
+        await waitFor(() => expect(resolveStatus).toBeDefined())
+        resolveStatus!({ isStreaming: false })
+
+        await waitFor(() => {
+          expect(codeJobs.list).toHaveBeenCalled()
+          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+            thread,
+            false,
+            undefined,
+            ""
+          )
+          expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        })
+      } finally {
+        setActiveCodeThreadId(null)
+        client.clear()
+      }
     })
   })
 
@@ -15706,6 +16493,123 @@ describe("SendMessage", () => {
         screen.queryByTestId("chat-composer-textarea")
       ).not.toBeInTheDocument()
     })
+
+    it("moves focus into the out-of-usage panel, dismisses on Escape, and restores focus to the composer (DITTO-3913)", async () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const card = screen.getByTestId("composer-usage-limit-card")
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      expect(card).toHaveAttribute("role", "region")
+
+      await Promise.resolve()
+      expect(document.activeElement).toBe(dismissButton)
+
+      fireEvent.keyDown(window, { key: "Escape" })
+      flush()
+      await Promise.resolve()
+
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(document.activeElement).toBe(textarea)
+    })
+
+    it("restores focus to the composer when dismissing the out-of-usage panel via Dismiss button (DITTO-3913)", async () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      dismissButton.focus()
+      fireEvent.click(dismissButton)
+      flush()
+      await Promise.resolve()
+
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(document.activeElement).toBe(textarea)
+    })
+
+    it("focuses the composer on '/' outside inputs and keeps Alt+C working after dismissing usage options (DITTO-2823)", async () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      fireEvent.click(dismissButton)
+      flush()
+      await Promise.resolve()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      textarea.blur()
+      expect(document.activeElement).not.toBe(textarea)
+
+      fireEvent.keyDown(window, { key: "/" })
+      expect(document.activeElement).toBe(textarea)
+
+      textarea.blur()
+      expect(document.activeElement).not.toBe(textarea)
+
+      const focusShortcut = mockCreateHotkey.mock.calls.find((call) =>
+        matchesMockHotkey(call, { key: "C", alt: true })
+      ) as [unknown, () => void] | undefined
+      expect(focusShortcut).toBeDefined()
+      focusShortcut?.[1]()
+      expect(document.activeElement).toBe(textarea)
+    })
+
+    it("renders no unnamed buttons and keeps composer context chips focusable without invisible tab stops (DITTO-2666)", async () => {
+      const { container } = renderSendMessage()
+
+      const buttons = Array.from(container.querySelectorAll("button"))
+      expect(buttons.length).toBeGreaterThan(0)
+      for (const button of buttons) {
+        const accessibleName =
+          button.getAttribute("aria-label")?.trim() ||
+          button.textContent?.trim() ||
+          ""
+        expect(accessibleName).not.toBe("")
+        expect(button.closest("button")).toBe(button)
+        expect(button.querySelector("button")).toBeNull()
+      }
+
+      const contextDeck = container.querySelector<HTMLElement>(
+        ".composer-context-deck"
+      )
+      expect(contextDeck).not.toBeNull()
+      expect(contextDeck).toHaveAttribute("inert")
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.focus(textarea)
+      flush()
+
+      expect(contextDeck).not.toHaveAttribute("inert")
+      const recallChip = container.querySelector<HTMLButtonElement>(
+        ".composer-recall-chip"
+      )!
+      const modelChip = container.querySelector<HTMLButtonElement>(
+        ".composer-model-chip"
+      )!
+      expect(recallChip).toBeEnabled()
+      expect(recallChip.tabIndex).toBe(0)
+      expect(modelChip).toBeEnabled()
+      expect(modelChip).toHaveAttribute("tabindex", "0")
+
+      // Tabbing from the textarea to the context chip keeps the deck active
+      // instead of disabling the chip mid-transition and dropping focus to <body>.
+      fireEvent.blur(textarea, { relatedTarget: recallChip })
+      recallChip.focus()
+      fireEvent.focusIn(recallChip)
+      flush()
+
+      expect(recallChip).toBeEnabled()
+      expect(modelChip).toBeEnabled()
+      expect(document.activeElement).toBe(recallChip)
+    })
   })
 
   // --------------------------------------------------------------------------
@@ -16698,8 +17602,11 @@ describe("Code mode new-task composer", () => {
       // Settle the start even on failure, or it leaks into the next test.
       resolve({ status: "started", jobId: "busy-run" })
       await waitFor(() =>
-        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
       )
+      expect(screen.getByLabelText("Send message")).toBeDisabled()
+      fireEvent.input(textarea, { target: { value: "Follow-up task" } })
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
       unregister()
     }
   })
@@ -16776,6 +17683,14 @@ describe("local card submission", () => {
       )
     )
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("names the agent, not Ditto, in the composer's accessible name", () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    expect(textarea).toHaveAttribute("placeholder", "Message Research")
+    expect(textarea).toHaveAttribute("aria-label", "Message Research")
   })
 
   it("creates a chat under the deliberately selected agent before sending", async () => {

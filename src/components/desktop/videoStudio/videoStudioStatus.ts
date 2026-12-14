@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type Accessor } from "solid-js"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { msg } from "@/i18n"
 import type {

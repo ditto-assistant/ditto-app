@@ -45,10 +45,13 @@ async function download(name: string, path: string) {
   await file.saveAs(resolve(output, path))
   return readFile(resolve(output, path), "utf8")
 }
+// The composer is named for the bot it talks to ("Message Ditto" in Main
+// chats, "Message Research agent" in that agent's threads).
+function composer() {
+  return page.getByRole("textbox", { name: /^Message \S/ })
+}
 async function palette(query: string) {
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .fill(query)
+  await composer().fill(query)
   await page
     .getByRole("listbox", { name: "Skills and workflows", exact: true })
     .waitFor()
@@ -131,13 +134,9 @@ try {
   await page.getByRole("option", { name: /^\/release-review/ }).waitFor()
   await page.waitForTimeout(1200) // Keep recorded QA checkpoints readable.
   await page.screenshot({ path: resolve(output, "slash_skill_picker.png") })
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .press("Enter")
+  await composer().press("Enter")
   check(
-    (await readComposerValue(
-      page.getByRole("textbox", { name: "Message Ditto", exact: true })
-    )) === "/release-review ",
+    (await readComposerValue(composer())) === "/release-review ",
     "Enter selects the skill without sending the chat"
   )
   await palette("/hidden")
@@ -148,16 +147,12 @@ try {
     (await page.getByRole("option").count()) === 0,
     "Disabled skills are excluded"
   )
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .fill("")
+  await composer().fill("")
   await button("Image Gallery QA").click()
   await palette("/release")
   await page.getByRole("option", { name: /^\/release-review/ }).waitFor()
   check(true, "A child chat discovers its owning Main agent's skill")
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .fill("")
+  await composer().fill("")
   await button("Expand Research agent threads").click()
   await page
     .getByRole("region", { name: "Research agent threads", exact: true })
@@ -172,9 +167,7 @@ try {
     (await page.getByRole("option").count()) === 0,
     "Another agent does not inherit Main's skill"
   )
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .fill("")
+  await composer().fill("")
   // Workflows is a Settings page; Customize is gone (DITTO-2472).
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("workflows")
@@ -255,21 +248,15 @@ try {
   await palette("/trip")
   await page.getByRole("option", { name: /^\/trip-packing-coach/ }).waitFor()
   check(true, "Imported guide is available through slash invocation")
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .fill("")
+  await composer().fill("")
   await page.setViewportSize({ width: 390, height: 844 })
   await palette("/trip")
   await page.getByRole("option", { name: /^\/trip-packing-coach/ }).waitFor()
   await page.waitForTimeout(1200) // Keep recorded QA checkpoints readable.
   await page.screenshot({ path: resolve(output, "narrow_skill_picker.png") })
-  await page
-    .getByRole("textbox", { name: "Message Ditto", exact: true })
-    .press("Enter")
+  await composer().press("Enter")
   check(
-    (await readComposerValue(
-      page.getByRole("textbox", { name: "Message Ditto", exact: true })
-    )) === "/trip-packing-coach ",
+    (await readComposerValue(composer())) === "/trip-packing-coach ",
     "Narrow layout selects a skill without sending"
   )
   check(errors.length === 0, `No browser runtime errors: ${errors.join("; ")}`)

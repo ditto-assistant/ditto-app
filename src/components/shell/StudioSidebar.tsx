@@ -11,11 +11,6 @@ import {
   Loading,
   Show,
 } from "solid-js"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
@@ -34,13 +29,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  mainSurface,
-  settingsReturnSurface,
-  settingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
-import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
@@ -54,6 +44,7 @@ import { msg, T, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
+import BackToAgents from "./BackToAgents"
 import BotSidebar from "./BotSidebar"
 import MobileHomeSearch from "./MobileHomeSearch"
 import { sidebarDrill } from "./agentPane"
@@ -78,10 +69,8 @@ const CodeSidebarPanel = lazy(() =>
 )
 
 /**
- * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code
- * and the other tools are in the launcher beside Search; apps and
- * coding clients too, so they are never mistaken for agents. The account
- * sits at the bottom of the pane.
+ * Chat owns Apps and Agents. Code owns Router history. The account menu
+ * keeps Settings reachable on desktop, mobile and the folded rail.
  */
 export default function StudioSidebar(props: {
   collapsed?: boolean
@@ -121,7 +110,7 @@ export default function StudioSidebar(props: {
   return (
     <div class="studio-sidebar is-mobile is-mobile-home">
       {/* Phones have no drawer: this is the home screen (option A inbox).
-          The space you are in heads it, with the launcher, Settings and your
+          The space you are in heads it, with Tools and your
           account beside it; search sits at the bottom, within thumb reach. */}
       <header class="mobile-home__bar">
         <Show
@@ -147,17 +136,6 @@ export default function StudioSidebar(props: {
             onNavigate={props.onNavigate}
             placement="bottom-end"
           />
-          <Show when={chrome.shows("settings")}>
-            <button
-              type="button"
-              class="studio-icon-button mobile-home__settings"
-              aria-label={t(msg("Settings"))}
-              title={t(msg("Settings"))}
-              onClick={() => navigate(() => surfaces.openSettings())}
-            >
-              <BrandIcon name="sliders" />
-            </button>
-          </Show>
           <Loading
             fallback={
               <div class="studio-account-placeholder" aria-hidden="true" />
@@ -278,10 +256,6 @@ function StudioDesktopSidebar(props: {
   const codeActive = () => destination() === "code"
   const agentsActive = () =>
     !settingsActive() && !codeActive() && !studioActive() && !filesActive()
-  const configurationExitLabel = () =>
-    t(msg("Back to {{surface}}"), {
-      surface: t(settingsReturnLabel(settingsReturnSurface())),
-    })
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
@@ -320,7 +294,7 @@ function StudioDesktopSidebar(props: {
               space you are in, and that title is where you change it. */}
           <Show
             when={
-              agentsActive() &&
+              (agentsActive() || codeActive()) &&
               destination() !== "friends" &&
               chrome.shows("workspace")
             }
@@ -352,18 +326,6 @@ function StudioDesktopSidebar(props: {
             onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
             onSelectCode={() => navigate(() => surfaces.openPrimary("code"))}
           />
-        </Show>
-        {/* Settings leaves for the chat (or page) it was opened from, and is
-          named for it (ditto-app#2962). */}
-        <Show when={settingsActive()}>
-          <button
-            type="button"
-            class="studio-nav-search"
-            onClick={() => navigate(surfaces.returnFromSettings)}
-          >
-            <BrandIcon name="back" />
-            <span>{configurationExitLabel()}</span>
-          </button>
         </Show>
         <Show
           when={
@@ -458,12 +420,6 @@ function StudioDesktopSidebar(props: {
               <StudioAccount onNavigate={props.onNavigate} />
             </Loading>
             <DesktopUpdateButton />
-            <Show when={chrome.shows("settings")}>
-              <SettingsButton
-                active={settingsActive()}
-                onNavigate={props.onNavigate}
-              />
-            </Show>
           </div>
         </footer>
       </section>
@@ -479,24 +435,15 @@ function StudioDesktopSidebar(props: {
             ) : undefined
           }
           account={
-            <Loading
-              fallback={
-                <div class="studio-account-placeholder" aria-hidden="true" />
-              }
-            >
-              <StudioAccount collapsed onNavigate={props.onNavigate} />
-            </Loading>
-          }
-          settings={
             <>
+              <Loading
+                fallback={
+                  <div class="studio-account-placeholder" aria-hidden="true" />
+                }
+              >
+                <StudioAccount collapsed onNavigate={props.onNavigate} />
+              </Loading>
               <DesktopUpdateButton rail />
-              <Show when={chrome.shows("settings")}>
-                <SettingsButton
-                  active={settingsActive()}
-                  rail
-                  onNavigate={props.onNavigate}
-                />
-              </Show>
             </>
           }
           settingsNav={() => (
@@ -546,67 +493,6 @@ function WorkspaceModeTabs(props: {
         </span>
       </button>
     </div>
-  )
-}
-
-function BackToAgents(props: { onNavigate?: () => void }) {
-  const surfaces = useSurfaceCoordinator()
-  return (
-    <button
-      type="button"
-      class="studio-return-chats"
-      onClick={() => {
-        // Like the old Chats destination: back to the chat that was open,
-        // or the chat home when none was.
-        surfaces.openPrimary("chats")
-        props.onNavigate?.()
-      }}
-    >
-      <BrandIcon name="back" size={16} />
-      <T>Back to agents</T>
-    </button>
-  )
-}
-
-/**
- * Settings, which turns into Back while Settings is open. On the rail it is
- * named by a tooltip to its right, like the rail's other buttons.
- */
-function SettingsButton(props: {
-  active: boolean
-  rail?: boolean
-  onNavigate?: () => void
-}) {
-  const t = useT()
-  const surfaces = useSurfaceCoordinator()
-  const label = () =>
-    props.active ? t(msg("Exit settings")) : t(msg("Settings"))
-  return (
-    <Tooltip
-      placement="right"
-      gutter={10}
-      open={props.rail ? undefined : false}
-    >
-      <TooltipTrigger
-        type="button"
-        class={[
-          "studio-icon-button studio-footer-settings-icon",
-          { "is-selected": props.active },
-        ]}
-        aria-label={label()}
-        title={props.rail ? undefined : label()}
-        onClick={() => {
-          if (props.active) surfaces.returnFromSettings()
-          else surfaces.openSettings()
-          props.onNavigate?.()
-        }}
-      >
-        <BrandIcon name={props.active ? "back" : "sliders"} />
-      </TooltipTrigger>
-      <Show when={props.rail}>
-        <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
-      </Show>
-    </Tooltip>
   )
 }
 
@@ -791,6 +677,12 @@ function StudioAccount(props: {
           >
             <BrandIcon name="sliders" size={16} aria-hidden="true" />
             <T>Settings</T>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => go(() => surfaces.openSettings("usage"))}
+          >
+            <BrandIcon name="sliders" size={16} aria-hidden="true" />
+            <T>Plans and billing</T>
           </DropdownMenuItem>
         </Show>
         <DropdownMenuItem

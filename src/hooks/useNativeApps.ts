@@ -22,22 +22,34 @@ import {
   requireSafeAuthorizationURL,
   UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
+
+const EMPTY_NATIVE_APPS: Awaited<ReturnType<typeof listNativeApps>> = {
+  apps: [],
+}
 
 /** Same-origin channel a finished sign-in window uses to wake its tab. */
 export const NATIVE_APP_CALLBACK_CHANNEL = "ditto-native-app-callback"
 
 export function useNativeApps(enabled: Accessor<boolean> = () => true) {
   const { user } = useAuth()
-  return useQuery(() => ({
-    queryKey: [NATIVE_APPS_QUERY_KEY, user()?.uid],
+  const queryKey = () => [NATIVE_APPS_QUERY_KEY, user()?.uid] as const
+  const query = useQuery(() => ({
+    queryKey: queryKey(),
     queryFn: listNativeApps,
     enabled: !!user()?.uid && enabled(),
-    placeholderData: { apps: [] },
+    placeholderData: EMPTY_NATIVE_APPS,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
   }))
+  return withCachedQueryData<
+    Awaited<ReturnType<typeof listNativeApps>>,
+    typeof query
+  >(query, queryKey, {
+    placeholderData: () => EMPTY_NATIVE_APPS,
+  })
 }
 
 export function useRefreshNativeApps() {

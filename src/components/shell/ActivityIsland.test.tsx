@@ -14,9 +14,9 @@ const ActivityIsland = () => (
   </>
 )
 import {
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   upsertNotification,
-  notificationsPopoverOpen,
 } from "../notifications/notificationList"
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +32,7 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({

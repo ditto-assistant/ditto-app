@@ -1,3 +1,4 @@
+import { extractPastedJSON } from "@/lib/extractPastedJSON"
 import { toUserFacingError } from "@/lib/errors"
 import { isTerminalPollError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
@@ -36,6 +37,7 @@ import {
   commitPassportImport,
   getPassportJob,
   listPassportVendors,
+  MAX_PASSPORT_UPLOAD_BYTES,
   PassportJob,
   PassportSample,
   PassportVendor,
@@ -92,12 +94,6 @@ const DesktopBrowserImport = lazy(
 )
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
-// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
-// oversized upload is rejected before the multipart round-trip — and, for the
-// folder/zip path, before zipFilesToFile reads every file into memory (which
-// could OOM the tab on a multi-GB vault).
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
-
 // Pre-made prompt users can send to any other LLM to have it export its
 // memory of them in the exact JSON shape the "paste" vendor expects, so they
 // don't have to write one from scratch.
@@ -112,28 +108,6 @@ Rules:
 - Only include things you actually know. Do not invent or guess. If you have no saved memory of me, return {"vendor":"paste","memories":[]}.
 - The JSON must be valid: double quotes only, escape any quotes or newlines inside values, and no trailing commas.
 - If your interface forces some formatting, put the JSON in a single \`\`\`json code block and nothing else.`
-
-/**
- * LLMs routinely wrap their reply in a ```json fence or add a sentence of
- * preamble despite being told not to. Pull the JSON object out of whatever the
- * user pasted so an export from any platform still uploads cleanly, instead of
- * failing on a stray code fence or "Here's your export:" line.
- */
-function extractPastedJSON(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ""
-  // Prefer the contents of a fenced code block if one is present.
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  const body = (fenced ? fenced[1] : trimmed).trim()
-  // Otherwise fall back to the outermost { ... } span, dropping any prose
-  // before or after it.
-  const start = body.indexOf("{")
-  const end = body.lastIndexOf("}")
-  if (start !== -1 && end > start) {
-    return body.slice(start, end + 1)
-  }
-  return body
-}
 
 export default function ImportTabContent() {
   const t = useT()
@@ -414,7 +388,7 @@ export default function ImportTabContent() {
       file = new File([text], "paste.json", { type: "application/json" })
     }
     if (!file) return
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
         t(
           msg(
@@ -422,7 +396,7 @@ export default function ImportTabContent() {
           ),
           {
             size: formatBytes(file.size),
-            limit: formatBytes(MAX_UPLOAD_BYTES),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
           }
         )
       )
@@ -986,7 +960,7 @@ function FileDropzone(props: {
     // Guard before zipFilesToFile reads every note into memory: a vault whose
     // raw notes already exceed the upload cap can only OOM the tab and then 413.
     const totalBytes = notes.reduce((sum, f) => sum + f.size, 0)
-    if (totalBytes > MAX_UPLOAD_BYTES) {
+    if (totalBytes > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
         t(
           msg(
@@ -994,7 +968,7 @@ function FileDropzone(props: {
           ),
           {
             size: formatBytes(totalBytes),
-            limit: formatBytes(MAX_UPLOAD_BYTES),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
           }
         )
       )

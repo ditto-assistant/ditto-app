@@ -43,6 +43,7 @@ import {
 } from "node:fs/promises"
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
+import { deviceLookupFailure, pairingHints } from "./googleMessagesPairing"
 
 export function parseRetryAfterHeaderSeconds(
   value: string | null,
@@ -81,32 +82,32 @@ export interface GoogleMessagesSidecarManifest {
 /**
  * Pinned release manifest for `ditto-assistant/google-messages-bridge`.
  *
- * The SHA-256 digests below were verified against the public `v0.3.1` release,
+ * The SHA-256 digests below were verified against the public `v0.3.2` release,
  * which includes Developer ID-signed and notarized macOS binaries.
  */
 export const GOOGLE_MESSAGES_BRIDGE_MANIFEST: GoogleMessagesSidecarManifest = {
-  version: "v0.3.1",
+  version: "v0.3.2",
   repo: "ditto-assistant/google-messages-bridge",
   assets: {
     "darwin-arm64": {
       filename: "google-messages-bridge-darwin-arm64",
       sha256:
-        "b3abc5855583fda30100dc0a1442e8c38228239574b28f17184a743d2a443205",
+        "e13ba4167f80b728d19c1def8493ed3ec88d88ed583217315ee9840a88f60098",
     },
     "darwin-x64": {
       filename: "google-messages-bridge-darwin-x64",
       sha256:
-        "5cbc2756f67d0a0f38b359c745631b2e749bfb740d44394e88fbf7f058c94dd4",
+        "de38d96b5898119c86f7fe972aa92387580364e71df89545f04150eca23820c8",
     },
     "linux-x64": {
       filename: "google-messages-bridge-linux-x64",
       sha256:
-        "adddcd0e9f7196661a77544788001b3c8c0ebdb3ab924e235b47c95499caa0df",
+        "c40c4173131d6afef884cf75cc3a6ac47af68a9a7d4d85b85722192cd4e21a19",
     },
     "win32-x64": {
       filename: "google-messages-bridge-win-x64.exe",
       sha256:
-        "08de853c5d4f6b128b7e9f046ea40105a8e630ca11551845ee7b4f59c4019f45",
+        "6bdb9a54127684c618e22d1748b55258273a03ca05a094f3de6fdbf7145ca4fa",
     },
   },
 }
@@ -120,6 +121,7 @@ export type GoogleMessagesSidecarErrorCode =
   | "download_failed"
   | "start_failed"
   | "request_failed"
+  | "pairing_failed"
 
 export class GoogleMessagesSidecarError extends Error {
   constructor(
@@ -854,8 +856,67 @@ export class GoogleMessagesSidecarManager {
         spawnErrored = true
         this.logError("Google Messages bridge process error", error)
       })
-      // Never log bridge stderr verbatim.
+      // The protocol writes private errors to stdout. Keep only a fixed
+      // stage label so a failed start can be diagnosed without credentials.
       child.stderr?.resume()
+      let partial = ""
+      child.stdout?.on("data", (chunk: Buffer) => {
+        const lines = (partial + chunk.toString("utf8")).split("\n")
+        partial = (lines.pop() ?? "").slice(-65_536)
+        for (const line of lines) {
+          if (!line.includes("failed to start Google Messages pairing"))
+            continue
+          try {
+            const event = JSON.parse(line)
+            if (
+              event?.service !== "google-messages-bridge" ||
+              event.message !== "failed to start Google Messages pairing" ||
+              typeof event.error !== "string"
+            )
+              continue
+            if (
+              event.error === "Google Messages requires additional verification"
+            ) {
+              this.logError(
+                "Google Messages pairing failed during device lookup (403, verification required, code 49)"
+              )
+            } else if (event.error === "Google Messages denied device lookup") {
+              this.logError(
+                "Google Messages pairing failed during device lookup (forbidden 403)"
+              )
+            } else if (
+              event.error.startsWith("fetch Messages configuration:")
+            ) {
+              this.logError(
+                "Google Messages pairing failed during configuration"
+              )
+            } else if (
+              event.error.startsWith("start Google-account pairing:")
+            ) {
+              const cause = event.error.slice(
+                "start Google-account pairing: ".length
+              )
+              if (cause.startsWith("failed to prepare gaia pairing:")) {
+                this.logError(
+                  `Google Messages pairing failed during device lookup (${deviceLookupFailure(cause)})`
+                )
+              } else if (cause.startsWith("client init timed out")) {
+                this.logError(
+                  "Google Messages phone did not respond before timeout"
+                )
+              } else if (cause.startsWith("error processing server init:")) {
+                this.logError(
+                  "Google Messages pairing failed during challenge validation"
+                )
+              } else {
+                this.logError("Google Messages account pairing failed")
+              }
+            }
+          } catch {
+            // Non-JSON output and partial lines are never logged.
+          }
+        }
+      })
 
       const clearIfCurrent = () => {
         if (this.pendingChild === child) {
@@ -1122,9 +1183,14 @@ export class GoogleMessagesSidecarManager {
           parsed && typeof parsed.error === "string" && parsed.error.trim()
             ? parsed.error.trim().slice(0, 280)
             : `Local Google Messages bridge returned HTTP ${response.status}.`
+        const hint =
+          endpointPath === "/v1/connect" ? pairingHints.get(message) : undefined
         const err = new GoogleMessagesSidecarError(
-          "request_failed",
-          message
+          hint ? "pairing_failed" : "request_failed",
+          hint ??
+            (endpointPath === "/v1/connect"
+              ? "Google Messages pairing request failed."
+              : message)
         ) as GoogleMessagesSidecarError & {
           httpStatus?: number
           retryAfterSeconds?: number

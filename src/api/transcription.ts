@@ -1,13 +1,34 @@
 import { z } from "zod"
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
 import type { Result } from "@/types/common"
 
-const TranscriptionResponseSchema = z.object({
+export const TranscriptionResponseSchema = z.object({
   text: z.string(),
+  // Set only when the backend's voice_transcription_fallback flag is on.
+  // Advisory only; an unknown value must never reject a good transcript.
+  provider: z.string().optional().catch(undefined),
+  fallbackReason: z.string().optional().catch(undefined),
+  // The text looks implausibly short for the recording: keep the audio and
+  // let the person decide instead of auto-sending it.
+  lowConfidence: z.boolean().optional().catch(undefined),
 })
 
-type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
+function isTranscriptionEmptyBody(errorText: string): boolean {
+  try {
+    const body: unknown = JSON.parse(errorText)
+    return (
+      typeof body === "object" &&
+      body !== null &&
+      (body as { code?: unknown }).code === "transcription_empty"
+    )
+  } catch {
+    return false
+  }
+}
+
+export type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
 
 const RealtimeTranscriptionTokenSchema = z.object({
   token: z.string().min(1),
@@ -107,6 +128,9 @@ export async function transcribeAudio(
 
     if (!response.ok) {
       const errorText = await response.text()
+      if (response.status === 422 && isTranscriptionEmptyBody(errorText)) {
+        return { err: new TranscriptionEmptyError() }
+      }
       return {
         err: new Error(getTranscriptionErrorMessage(response, errorText)),
       }
@@ -121,6 +145,11 @@ export async function transcribeAudio(
     const parsed = TranscriptionResponseSchema.safeParse(data)
     if (!parsed.success) {
       return { err: new Error("Invalid transcription response") }
+    }
+    // An empty 200 used to insert nothing and close the recorder, dropping
+    // the recording without a word. Treat it as a failure that keeps audio.
+    if (parsed.data.text.trim() === "") {
+      return { err: new TranscriptionEmptyError() }
     }
     return { ok: parsed.data }
   } catch (error) {

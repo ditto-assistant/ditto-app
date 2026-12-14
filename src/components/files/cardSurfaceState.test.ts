@@ -3,25 +3,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.unmock("@/lib/toast")
 import { toast } from "@/lib/toast"
 import {
-  resetNotificationsForTest,
-  setNotificationScope,
+  notificationList,
   notificationPeek,
   notificationPeekQueue,
-  notificationList,
+  resetNotificationsForTest,
+  setNotificationScope,
 } from "../notifications/notificationList"
 import {
   addCardReceipt,
+  cardAttentionCount,
+  cardReturnTarget,
+  cardSurfaceView,
   selectCard,
+  selectedCardID,
   setCardAttentionCount,
   setCardReceiptScope,
   setCardSurfaceScope,
   showCards,
   showChat,
   toggleCardSurface,
-  cardAttentionCount,
-  cardReturnTarget,
-  cardSurfaceView,
-  selectedCardID,
 } from "./cardSurfaceState"
 
 beforeEach(() => {
