@@ -613,6 +613,81 @@ tester.run(
   }
 )
 
+tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
+  valid: [
+    // Keyed <For> binds each row and its value to the same lifetime.
+    `function Feed(props) {
+      const timeline = createMemo(() => buildTimeline(props.messages))
+      return <For each={timeline()} keyed={(row) => row.key}>{(row) => <Row entry={row()} />}</For>
+    }`,
+    // Optional enrichment lookup on an independent ID list (not a .map() key
+    // projection and not non-null asserted).
+    `function FolderList(props) {
+      return (
+        <For each={props.group.threadIds}>
+          {(threadId) => <span>{sessionById().get(threadId)?.title || "Chat"}</span>}
+        </For>
+      )
+    }`,
+    // Static lookup map (not a reactive accessor).
+    `function Badges(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()}>{(id) => <span>{STATIC_LABELS.get(id)}</span>}</For>
+    }`,
+    // Shadowed parameter inside a nested callback does not reference the <For> key.
+    `function List(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()}>{(id) => <Row onLookup={(id) => byId().get(id)} />}</For>
+    }`,
+  ],
+  invalid: [
+    // Regression fixture: ChatFeed.tsx pre-PR #5403 (DITTO-2275).
+    {
+      code: `function ServerMessages(props) {
+        const timeline = createMemo(() => buildChatTimeline(props.messages))
+        const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+        const timelineByKey = createMemo(() => new Map(timeline().map((entry) => [entry.key, entry])))
+        return (
+          <For each={timelineKeys()}>
+            {(entryKey) => {
+              const entry = () => timelineByKey().get(entryKey)
+              return <Show when={entry()}>{(e) => <Row entry={e()} />}</Show>
+            }}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // Non-null asserted Map lookup inside unkeyed <For>.
+    {
+      filename: "JobsList.tsx",
+      code: `function JobsList(props: { jobIds: string[] }) {
+        return (
+          <For each={props.jobIds}>
+            {(jobId) => <JobCard job={jobsById().get(jobId)!} />}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // Inline .map() key projection with Map lookup.
+    {
+      code: `function Items(props) {
+        const itemsByKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={props.items.map((item) => item.id)}>
+            {(key) => {
+              const item = () => itemsByKey().get(key)
+              return <ItemRow item={item()} />
+            }}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

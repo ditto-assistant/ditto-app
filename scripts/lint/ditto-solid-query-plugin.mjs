@@ -861,13 +861,203 @@ function hasJsxAttribute(element, attrName) {
   return !(value?.type === "Literal" && value.value === false)
 }
 
-function keyedShowRenderFunction(element) {
+function renderFunctionChild(element) {
   for (const child of element.children ?? []) {
     if (child.type !== "JSXExpressionContainer") continue
     const expression = unwrapExpression(child.expression)
     if (FUNCTION_TYPES.has(expression?.type)) return expression
   }
   return null
+}
+
+function hasAttributeNamed(element, attrName) {
+  return (element?.openingElement?.attributes ?? []).some(
+    (candidate) =>
+      candidate.type === "JSXAttribute" && candidate.name?.name === attrName
+  )
+}
+
+function patternBindsName(pattern, name) {
+  if (!pattern || typeof pattern !== "object") return false
+  if (pattern.type === "Identifier" || pattern.type === "BindingIdentifier") {
+    return pattern.name === name
+  }
+  if (pattern.type === "AssignmentPattern") {
+    return patternBindsName(pattern.left, name)
+  }
+  if (pattern.type === "RestElement") {
+    return patternBindsName(pattern.argument, name)
+  }
+  if (pattern.type === "ArrayPattern") {
+    return (pattern.elements ?? []).some((el) => patternBindsName(el, name))
+  }
+  if (pattern.type === "ObjectPattern") {
+    return (pattern.properties ?? []).some((prop) =>
+      prop.type === "RestElement"
+        ? patternBindsName(prop.argument, name)
+        : patternBindsName(prop.value, name)
+    )
+  }
+  return false
+}
+
+function isMapCallExpression(node) {
+  node = unwrapExpression(node)
+  if (!node || node.type !== "CallExpression") return false
+  const callee = unwrapExpression(node.callee)
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    nodeName(callee.property) === "map"
+  )
+}
+
+function returnsKeyProjection(fnNode) {
+  return directReturnExpressions(fnNode).some((expr) =>
+    isMapCallExpression(expr)
+  )
+}
+
+function isKeyListInitializer(node) {
+  node = unwrapExpression(node)
+  if (!node) return false
+  if (isMapCallExpression(node)) return true
+  if (FUNCTION_TYPES.has(node.type)) return returnsKeyProjection(node)
+  if (node.type === "CallExpression") {
+    const name = calleeName(node.callee)
+    if (name === "createMemo") {
+      const arg = unwrapExpression(node.arguments?.[0])
+      if (FUNCTION_TYPES.has(arg?.type)) return returnsKeyProjection(arg)
+    }
+  }
+  return false
+}
+
+function isKeyListEachExpression(eachExpr, keyListNames) {
+  eachExpr = unwrapExpression(eachExpr)
+  if (!eachExpr) return false
+  if (isMapCallExpression(eachExpr)) return true
+  if (
+    eachExpr.type === "CallExpression" &&
+    (eachExpr.arguments?.length ?? 0) === 0
+  ) {
+    const name = calleeName(eachExpr.callee)
+    if (name && keyListNames.has(name)) return true
+  }
+  return false
+}
+
+const noForKeyMapLookupRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow iterating a separate key list in <For> and looking up rows in a reactive Map; use <For each={items()} keyed={...}> so row and value share one lifetime.",
+    },
+    messages: {
+      forKeyMapLookup:
+        'Do not iterate a separate key list in <For> and look up rows via "{{mapName}}().get({{param}})". When a row leaves, the Map drops it ahead of row disposal and causes undefined reads or "Stale read from <Show>." (PR #5403). Pass items directly to <For each={items()} keyed={(item) => item.id}> so Solid binds each row and its value to the same lifetime.',
+    },
+  },
+  create(context) {
+    const keyListNames = new Set()
+
+    return {
+      VariableDeclarator(node) {
+        const name = nodeName(node.id)
+        if (!name || !node.init) return
+        if (isKeyListInitializer(node.init)) {
+          keyListNames.add(name)
+        }
+      },
+
+      JSXElement(node) {
+        if (
+          jsxElementName(node) !== "For" ||
+          hasAttributeNamed(node, "keyed")
+        ) {
+          return
+        }
+        const child = renderFunctionChild(node)
+        const firstParam = child?.params?.[0]
+        if (
+          !firstParam ||
+          (firstParam.type !== "Identifier" &&
+            firstParam.type !== "BindingIdentifier")
+        ) {
+          return
+        }
+        const paramName = firstParam.name
+        if (!paramName) return
+
+        const eachExpr = jsxAttributeExpression(node, "each")
+        const iteratesKeyProjection = isKeyListEachExpression(
+          eachExpr,
+          keyListNames
+        )
+
+        const stack = [{ node: child.body, parent: child }]
+        const seen = new Set()
+        while (stack.length > 0) {
+          const { node: current, parent } = stack.pop()
+          if (!current || typeof current !== "object" || seen.has(current)) {
+            continue
+          }
+          seen.add(current)
+          if (Array.isArray(current)) {
+            for (const item of current) stack.push({ node: item, parent })
+            continue
+          }
+          if (typeof current.type !== "string") continue
+          if (
+            current !== child &&
+            FUNCTION_TYPES.has(current.type) &&
+            (current.params ?? []).some((p) => patternBindsName(p, paramName))
+          ) {
+            continue
+          }
+          if (
+            current.type === "CallExpression" &&
+            current.arguments?.length === 1
+          ) {
+            const callee = unwrapExpression(current.callee)
+            if (
+              callee?.type === "MemberExpression" &&
+              !callee.computed &&
+              nodeName(callee.property) === "get"
+            ) {
+              const arg = unwrapExpression(current.arguments[0])
+              const mapExpr = unwrapExpression(callee.object)
+              const isNonNullLookup = parent?.type === "TSNonNullExpression"
+              if (
+                (arg?.type === "Identifier" ||
+                  arg?.type === "IdentifierReference") &&
+                arg.name === paramName &&
+                mapExpr?.type === "CallExpression" &&
+                (mapExpr.arguments?.length ?? 0) === 0 &&
+                (iteratesKeyProjection || isNonNullLookup)
+              ) {
+                const mapName = calleeName(mapExpr.callee) || "map"
+                context.report({
+                  node: current,
+                  messageId: "forKeyMapLookup",
+                  data: { mapName, param: paramName },
+                })
+                return
+              }
+            }
+          }
+          for (const key of Object.keys(current)) {
+            if (key === "parent") continue
+            const value = current[key]
+            if (value && typeof value === "object") {
+              stack.push({ node: value, parent: current })
+            }
+          }
+        }
+      },
+    }
+  },
 }
 
 const noUnstableKeyedShowRule = {
@@ -906,7 +1096,7 @@ const noUnstableKeyedShowRule = {
         ) {
           return
         }
-        const child = keyedShowRenderFunction(node)
+        const child = renderFunctionChild(node)
         if (child && child.params.length === 0) {
           context.report({ node: child, messageId: "zeroArityChild" })
         }
@@ -1167,6 +1357,8 @@ export const rules = {
   "no-unstable-keyed-show": noUnstableKeyedShowRule,
 
   "no-unsnapshotted-query-signal": noUnsnapshottedQuerySignalRule,
+
+  "no-for-key-map-lookup": noForKeyMapLookupRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

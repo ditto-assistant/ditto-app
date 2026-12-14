@@ -515,14 +515,6 @@ function CombinedListView(props: {
     props.onSearch("")
     props.onStatusFilter("all")
   }
-  const workflowIds = createMemo(() => filteredWorkflows().map((w) => w.id))
-  const workflowsById = createMemo(
-    () => new Map(workflows().map((w) => [w.id, w]))
-  )
-  const jobIds = createMemo(() => filteredJobs().map((j) => j.id))
-  const jobsById = createMemo(
-    () => new Map(props.standaloneJobs.map((j) => [j.id, j]))
-  )
   const bothEmpty = () =>
     workflows().length === 0 && props.standaloneJobs.length === 0
   const listPending = () =>
@@ -666,20 +658,18 @@ function CombinedListView(props: {
         fallback={
           <>
             {/* Workflows section */}
-            <Show when={workflowIds().length > 0}>
+            <Show when={filteredWorkflows().length > 0}>
               <h2 class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <Layers class="h-3 w-3" />
                 <T>Multi-step tasks</T>
               </h2>
-              <For each={workflowIds()}>
-                {(workflowId) => (
+              <For each={filteredWorkflows()} keyed={(workflow) => workflow.id}>
+                {(workflow) => (
                   <AgentWorkflowCard
-                    workflow={workflowsById().get(workflowId)!}
-                    canMutate={props.canMutateWorkflow(
-                      workflowsById().get(workflowId)!
-                    )}
-                    selected={props.selectedWorkflowId === workflowId}
-                    onClick={() => props.onSelectWorkflow(workflowId)}
+                    workflow={workflow()}
+                    canMutate={props.canMutateWorkflow(workflow())}
+                    selected={props.selectedWorkflowId === workflow().id}
+                    onClick={() => props.onSelectWorkflow(workflow().id)}
                     onCancel={props.onCancelWorkflow}
                   />
                 )}
@@ -687,18 +677,18 @@ function CombinedListView(props: {
             </Show>
 
             {/* Standalone jobs section */}
-            <Show when={jobIds().length > 0}>
+            <Show when={filteredJobs().length > 0}>
               <h2 class="mt-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <Terminal class="h-3 w-3" />
                 <T>Tasks</T>
               </h2>
-              <For each={jobIds()}>
-                {(jobId) => (
+              <For each={filteredJobs()} keyed={(job) => job.id}>
+                {(job) => (
                   <AgentJobCard
-                    job={jobsById().get(jobId)!}
-                    canMutate={props.canMutateJob(jobsById().get(jobId)!)}
-                    selected={props.selectedJobId === jobId}
-                    onClick={() => props.onSelectJob(jobId)}
+                    job={job()}
+                    canMutate={props.canMutateJob(job())}
+                    selected={props.selectedJobId === job().id}
+                    onClick={() => props.onSelectJob(job().id)}
                     onDelete={props.onDeleteJob}
                     onCancel={props.onCancelJob}
                   />
@@ -734,8 +724,8 @@ function CombinedListView(props: {
         <Match
           when={
             filtersActive() &&
-            workflowIds().length === 0 &&
-            jobIds().length === 0
+            filteredWorkflows().length === 0 &&
+            filteredJobs().length === 0
           }
         >
           <div class="flex flex-col items-center gap-3 px-4 py-10 text-center">
