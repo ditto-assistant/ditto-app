@@ -1808,6 +1808,87 @@ describe("MessagePartsRenderer activity grouping", () => {
     flush()
     expect(screen.getByText(/original PR conversation/)).toBeVisible()
   })
+  it("keeps Reviews mounted when a large streamed result becomes a saved locator", () => {
+    const review = (id: string, comments?: string): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "personal_pr_panel",
+          threadId: "different",
+          repository: "acme/demo",
+          number: 2,
+          baseSha: "a".repeat(40),
+          focus: { view: "comments", headSha: "b".repeat(40) },
+          comments,
+        }),
+      },
+    })
+    const [streaming, finish] = createSignal(true)
+    const streamed = review("stream", "review".repeat(6000))
+    const saved = review("saved")
+    render(() => (
+      <MessagePartsRenderer
+        parts={
+          streaming()
+            ? [streamed]
+            : [{ type: "text", content: "Verdict" }, saved]
+        }
+        keyPrefix="reviews-pr"
+        genUIEnabled
+        compactAssistant
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const node = screen.getByText(/original PR conversation/)
+    finish(false)
+    flush()
+    expect(screen.getByText(/original PR conversation/)).toBe(node)
+    expect(screen.getByText("Verdict")).toBeVisible()
+  })
+  it("preserves one diff viewer when the agent focuses a hunk on the same page", () => {
+    const panel = (id: string, line?: number, offset = 0): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "personal_pr_panel",
+          threadId: "different",
+          repository: "acme/demo",
+          number: 2,
+          baseSha: "a".repeat(40),
+          automatic: !line,
+          focus: {
+            view: "diff",
+            headSha: "b".repeat(40),
+            offset,
+            ...(line ? { path: "src/foo.ts", line } : {}),
+          },
+        }),
+      },
+    })
+    const [parts, setParts] = createSignal([panel("auto")])
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="focus-pr"
+        genUIEnabled
+        compactAssistant
+      />
+    ))
+    const first = screen.getByText(/original PR conversation/)
+    setParts([panel("auto"), panel("explicit", 22)])
+    flush()
+    expect(screen.getByText(/original PR conversation/)).toBe(first)
+    setParts([panel("saved", 22), panel("second", 38)])
+    flush()
+    expect(screen.getAllByText(/original PR conversation/)).toHaveLength(2)
+    setParts([panel("next", 22, 10)])
+    flush()
+    expect(screen.getByText(/original PR conversation/)).not.toBe(first)
+  })
   it("coalesces an explicit checks read and show call on one revision", () => {
     const parts: ContentV2[] = []
     for (const [id, name] of [
