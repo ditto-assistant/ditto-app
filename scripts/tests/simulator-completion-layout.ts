@@ -196,7 +196,6 @@ async function measureCompletion(page: Page): Promise<CompletionMeasurement> {
 async function openPromptAutocompleteChat(page: Page): Promise<void> {
   await page.addInitScript(
     ({ dismissed }) => {
-      localStorage.setItem("ditto-inline-completion:sim-user-001", "on")
       localStorage.setItem(
         "ditto-appearance",
         JSON.stringify({ theme: "dark" })

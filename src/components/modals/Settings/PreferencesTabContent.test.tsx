@@ -117,7 +117,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   useInlineCompletion: () => ({
-    enabled: () => false,
+    enabled: () => true,
     setEnabled: mocks.setInline,
   }),
   usePromptAutocompletePreference: () => ({
@@ -205,9 +205,9 @@ describe("PreferencesTabContent", () => {
     const inline = screen.getByRole("switch", {
       name: "Complete text as I type",
     })
-    expect(inline).toHaveAttribute("aria-checked", "false")
+    expect(inline).toHaveAttribute("aria-checked", "true")
     fireEvent.click(inline)
-    expect(mocks.setInline).toHaveBeenCalledWith(true)
+    expect(mocks.setInline).toHaveBeenCalledWith(false)
     fireEvent.click(toggle)
     await waitFor(() =>
       expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)
