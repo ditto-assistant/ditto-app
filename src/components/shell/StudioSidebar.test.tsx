@@ -285,6 +285,7 @@ vi.mock("./ProfileMenu", () => ({
   useProfileIdentity: () => ({
     name: () => "Rowan Ellis",
     detail: () => "@rowan",
+    balance: () => 2_500_000_000,
     initials: () => "RE",
     avatarURL: () => undefined,
   }),
@@ -458,9 +459,11 @@ describe("Studio sidebar: the agents pane", () => {
     async (mobile) => {
       const onNavigate = vi.fn()
       render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
-      await openMenu(
-        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
-      )
+      const account = screen.getByRole("button", {
+        name: "Account menu for Rowan Ellis",
+      })
+      if (!mobile) expect(account).toHaveTextContent("2.5B credits")
+      await openMenu(account)
       const current = await screen.findByRole("menuitemradio", {
         name: "Rowan Ellis, current account",
       })
@@ -470,7 +473,7 @@ describe("Studio sidebar: the agents pane", () => {
       for (const name of [
         "Add another account",
         "Settings",
-        "Plans and billing",
+        "Plans and billing 2.5B credits",
         "Send feedback",
         "Log out",
         "Sign out of all accounts",

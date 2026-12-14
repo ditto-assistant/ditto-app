@@ -41,6 +41,7 @@ import {
   desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
 import { msg, T, useT } from "@/i18n"
+import { formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -576,6 +577,13 @@ function StudioAccount(props: {
   const chrome = useShellChrome()
   const t = useT()
   const identity = useProfileIdentity()
+  const credits = () => {
+    const balance = identity.balance()
+    return chrome.shows("settings") && balance != null
+      ? formatCredits(balance, t)
+      : undefined
+  }
+  const subtitle = () => credits() ?? identity.detail()
   const surfaces = useSurfaceCoordinator()
   const appearance = useAppearance()
   const { signOut, signOutAll } = useAuth()
@@ -618,6 +626,9 @@ function StudioAccount(props: {
         aria-label={t(msg("Account menu for {{name}}"), {
           name: identity.name(),
         })}
+        aria-description={
+          props.compact || props.collapsed ? undefined : credits()
+        }
         title={identity.name()}
       >
         <span class="studio-avatar" aria-hidden="true">
@@ -634,8 +645,8 @@ function StudioAccount(props: {
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
-          <Show when={identity.detail()}>
-            <small>{identity.detail()}</small>
+          <Show when={subtitle()}>
+            <small>{subtitle()}</small>
           </Show>
         </span>
         <BrandIcon name="down" />
@@ -682,7 +693,12 @@ function StudioAccount(props: {
             onSelect={() => go(() => surfaces.openSettings("usage"))}
           >
             <BrandIcon name="sliders" size={16} aria-hidden="true" />
-            <T>Plans and billing</T>
+            <span class="studio-account-copy">
+              <T>Plans and billing</T>
+              <Show when={credits()}>
+                <small>{credits()}</small>
+              </Show>
+            </span>
           </DropdownMenuItem>
         </Show>
         <DropdownMenuItem

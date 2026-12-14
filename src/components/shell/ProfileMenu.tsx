@@ -112,5 +112,15 @@ export function useProfileIdentity() {
     )
   })
 
-  return { avatarURL, detail, initials, name }
+  // Never show a remembered or placeholder balance during an account switch.
+  const balance = createMemo(() =>
+    user()?.uid &&
+    !auth.isLoading?.() &&
+    profile.isSuccess &&
+    !profile.isPlaceholderData
+      ? profile.data?.balance
+      : undefined
+  )
+
+  return { avatarURL, balance, detail, initials, name }
 }
