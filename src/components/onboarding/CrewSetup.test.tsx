@@ -137,3 +137,17 @@ it("keeps a claimed plan when the account guard blocks submission", async () => 
   expect(pendingCrew("u1")?.intent).toBe(intent)
   expect(screen.getByText("Ask Ditto to set up my team")).toBeEnabled()
 })
+
+it("keeps the Crew plan without saving campaign data under GPC", () => {
+  vi.stubGlobal("navigator", { globalPrivacyControl: true })
+  try {
+    forgetLanding("u1")
+    rememberLanding("u1", { intent, utm_campaign: "dec26_crew" })
+    expect(readLanding("u1")).toEqual({ intent })
+    expect(localStorage.getItem("ditto.landingNote.v1.u1")).not.toContain(
+      "dec26_crew"
+    )
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

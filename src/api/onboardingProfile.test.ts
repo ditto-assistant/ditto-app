@@ -30,3 +30,35 @@ it("leaves ordinary profile updates on the normal transport", async () => {
     { method: "PATCH", body: { dismissed: true }, expectedUserID: "other" }
   )
 })
+
+it.each(["globalPrivacyControl", "doNotTrack", "opt-out"])(
+  "drops campaign data at send time for %s while preserving setup",
+  async (signal) => {
+    const acquisition = {
+      intent: "brief",
+      utm_campaign: "dec26_crew",
+      utm_content: "xad-16k-s2",
+      referrer: "example.org",
+    }
+    try {
+      if (signal === "opt-out") {
+        window.localStorage.setItem("ditto_analytics_optout", "1")
+      } else {
+        vi.stubGlobal("navigator", {
+          [signal]: signal === "doNotTrack" ? "1" : true,
+        })
+      }
+      await patchOnboardingProfile({ acquisition }, "new-user")
+      expect(fetchDittoAPIOrThrow).toHaveBeenLastCalledWith(
+        ONBOARDING_PROFILE_PATH,
+        expect.anything(),
+        expect.objectContaining({
+          body: { acquisition: { intent: "brief" } },
+        })
+      )
+    } finally {
+      vi.unstubAllGlobals()
+      window.localStorage.removeItem("ditto_analytics_optout")
+    }
+  }
+)

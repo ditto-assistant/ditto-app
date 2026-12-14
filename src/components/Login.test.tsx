@@ -28,7 +28,10 @@ const authStyles = readFileSync(
   "utf8"
 )
 
-vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+  isAnalyticsSuppressed: () => false,
+}))
 
 const mocks = vi.hoisted(() => ({
   track: vi.fn(),
