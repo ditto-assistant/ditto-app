@@ -44,6 +44,7 @@
     "ditto-solid-query/no-static-accessor-query-key": "error",
     "ditto-solid-query/no-unstable-keyed-show": "error",
     "ditto-solid-query/no-unsnapshotted-query-signal": "error",
+    "ditto-solid-query/no-for-key-map-lookup": "error",
     "sort-imports": [
       "error",
       {
