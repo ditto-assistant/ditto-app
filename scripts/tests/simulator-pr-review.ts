@@ -25,7 +25,7 @@ try {
       page.getByRole("button", { name, exact: true })
     page.setDefaultTimeout(10000)
     await page.goto(
-      new URL("/code?simGitHub=ready&simRouting=url", origin).href
+      new URL("/code?simGitHub=ready&simRouting=url&simWire=1", origin).href
     )
     await rows.first().waitFor()
     // Exercise the normal inbox with its task composer still mounted.
@@ -94,6 +94,48 @@ try {
     console.log(
       JSON.stringify({ width, times, medianMs: (sorted[4]! + sorted[5]!) / 2 })
     )
+    // Age cached data as if the review took a minute. Back must expose
+    // the original inbox before unrelated slow revalidations finish.
+    const row = rows.filter({ hasText: "Clear the active reminder" })
+    await row.click()
+    await page.locator(".pr-code").first().waitFor()
+    await page.clock.setFixedTime(new Date(Date.now() + 60_000))
+    const firstRequest = await page.evaluate(() => {
+      const sim = window as unknown as {
+        __dittoSimulator: { latency(ms: number): void }
+        __dittoSimRequests: { seq: number }[]
+      }
+      sim.__dittoSimulator.latency(4000)
+      return sim.__dittoSimRequests.at(-1)!.seq
+    })
+    const start = performance.now()
+    await button("Back to Code").click()
+    await page
+      .getByRole("searchbox", { name: "Filter pull requests" })
+      .waitFor()
+    await row.waitFor()
+    const elapsed = Math.round(performance.now() - start)
+    const pending = await page.evaluate((seq) => {
+      const sim = window as unknown as {
+        __dittoSimRequests: { seq: number; end?: number; path: string }[]
+      }
+      return sim.__dittoSimRequests
+        .filter((r) => r.seq > seq && !r.end)
+        .map((r) => r.path.split("?")[0])
+    }, firstRequest)
+    for (const path of ["/projects", "/agent/jobs", "/sessions/active"]) {
+      assert.ok(
+        pending.some((p) => p?.endsWith(path)),
+        "Expected pending " +
+          path +
+          " on return at " +
+          width +
+          "px after " +
+          elapsed +
+          "ms"
+      )
+    }
+    console.log(JSON.stringify({ width, staleReturnMs: elapsed }))
     assert.deepEqual(renderFailures, [])
     await page.close()
   }

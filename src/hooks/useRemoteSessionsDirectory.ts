@@ -14,6 +14,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { queryData } from "@/lib/queryData"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { isTerminalPollError } from "@/types/errors"
 
 export const RemoteSessionRowSchema = z.object({
@@ -66,17 +67,19 @@ export function useRemoteSessionsDirectory() {
   const kg = useActiveGraphKgID()
   const { user, accountScopedStateVersion } = useAuth()
 
+  const directoryKey = () =>
+    [
+      "remoteSessionDirectory",
+      kg(),
+      user()?.uid,
+      accountScopedStateVersion(),
+    ] as const
   const query = useQuery(() => {
     const principal = user()
     const requestKg = kg()
     const accountVersion = accountScopedStateVersion()
     return {
-      queryKey: [
-        "remoteSessionDirectory",
-        requestKg,
-        principal?.uid,
-        accountVersion,
-      ],
+      queryKey: directoryKey(),
       queryFn: async ({ signal }) => {
         if (!principal) throw new Error("Not authenticated")
         // Bind publication to the same principal/scope as this query's fetch,
@@ -108,11 +111,14 @@ export function useRemoteSessionsDirectory() {
     }
   })
 
+  const cached = withCachedQueryData(query, directoryKey)
   const scopedData = createMemo(() => {
     const uid = user()?.uid
     const kgID = kg()
     const accountVersion = accountScopedStateVersion()
-    const data = queryData(query)
+    // A background presence poll must not hold a transition back to Code.
+    // Keep validating the committed response against the active scope.
+    const data = queryData(cached)
     if (
       !data ||
       !uid ||

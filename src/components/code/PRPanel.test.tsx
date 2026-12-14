@@ -264,3 +264,36 @@ it("omits a provider link cut off mid-tag without losing the preceding row", () 
     )
   ).toBe("Updated · ReportLab")
 })
+
+it("refines a diff focus on the loaded page without losing ready state", async () => {
+  reply({
+    ...diff,
+    totalFiles: 2,
+    files: [
+      {
+        ...diff.files[0],
+        filename: "first.ts",
+        patch: "@@ -1 +1 @@\n-first\n+updated",
+      },
+      ...diff.files,
+    ],
+  })
+  const [current, setCurrent] = createSignal<PRCard>({
+    ...card,
+    automatic: true,
+    focus: { view: "diff", headSha, offset: 0 },
+  })
+  render(() => <PRConversationCard card={current()} />)
+  await screen.findByText("+updated")
+  const status = screen.getByText("Evidence ready")
+  setCurrent(card)
+  flush()
+  expect(mock.fetch).toHaveBeenCalledTimes(1)
+  expect(screen.getByText("Evidence ready")).toBe(status)
+  expect((await screen.findByText("+new")).closest("[data-focus]")).toBeTruthy()
+  await fireEvent.click(screen.getByLabelText("Close evidence"))
+  setCurrent({ ...card, focus: { ...card.focus, line: 21 } })
+  flush()
+  expect(screen.getByText("Reopen evidence")).toBeVisible()
+  expect(mock.fetch).toHaveBeenCalledTimes(1)
+})

@@ -1,4 +1,4 @@
-import { parsePRCard } from "@/api/prPanel"
+import { parsePRCard, type PRCard } from "@/api/prPanel"
 import { PRConversationCard } from "@/components/code/PRPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
@@ -74,6 +74,7 @@ import {
   Loading,
   onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { z } from "zod"
 import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
@@ -1076,6 +1077,8 @@ type DisplayItem =
       index: number
     }
 
+type AnswerItem = DisplayItem | { type: "panel"; key: string; card: PRCard }
+
 const ACTIVITY_PART_TYPES = new Set([
   "seed_memories",
   "reasoning",
@@ -1914,7 +1917,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
     return answer.key
   })
-  const answerItems = createMemo<DisplayItem[]>((previous) => {
+  const answerItems = createMemo<AnswerItem[]>(() => {
     if (!props.compactAssistant) return displayItems()
     const items = displayItems().filter(
       (item) =>
@@ -1948,7 +1951,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             card?.kind === "personal_pr_panel" && card.focus.view === "diff"
         ) ??
         cards.find((card) => card?.kind === "personal_pr_panel")
-      const unique: DisplayItem[] = []
+      const unique: AnswerItem[] = []
+      const diffPages = new Set<string>()
       panels.forEach((item, index) => {
         const card = cards[index]
         if (!card || card.kind !== "personal_pr_panel") {
@@ -1960,38 +1964,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Explicit checks and the matching checks read differ in optional
         // metadata. Deduplicate by the actual revision and navigation target.
         const f = card.focus
-        const key = JSON.stringify([
+        const page = JSON.stringify([
           card.threadId,
           card.repository,
           card.number,
           card.baseSha,
           f.headSha,
           f.view,
+          f.offset ?? 0,
+        ])
+        const focus = JSON.stringify([
+          page,
           f.path ?? "",
           f.line ?? 0,
           f.side ?? "head",
-          f.offset ?? 0,
         ])
-        if (seen.has(key)) return
-        seen.add(key)
-        // Streaming and persisted results have different tool ordinals
-        // and payloads. Preserve only the verified navigation instruction
-        // under a semantic key so the mounted read and user focus survive.
-        const panelKey = "pr-panel:" + key
-        const existing = previous?.find((part) => part.key === panelKey)
-        if (existing) unique.push(existing)
-        else if (item.type === "part")
-          unique.push({
-            ...item,
-            key: panelKey,
-            part: {
-              ...item.part,
-              toolCallResponse: {
-                ...item.part.toolCallResponse!,
-                output: JSON.stringify(card),
-              },
-            },
-          })
+        if (seen.has(focus)) return
+        seen.add(focus)
+        // Keep the first viewer on a diff page mounted as a streamed read
+        // becomes a focused show call or a saved locator. Additional hunks
+        // still get independent viewers. Discard the model's raw payload.
+        let key = "pr-panel:" + focus
+        if (f.view === "diff") {
+          if (!diffPages.has(page)) key = "pr-diff:" + page
+          diffPages.add(page)
+        }
+        unique.push({ type: "panel", key, card })
       })
       const moved = new Set(panels)
       return [...items.filter((item) => !moved.has(item)), ...unique]
@@ -5119,6 +5117,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 const value = item()
                 return value.type === "activity" ? value : undefined
               }
+              // Read refinements through the keyed row accessor instead of
+              // rebuilding the component each time its part is replaced.
+              const panel = () => {
+                const value = item()
+                return value.type === "panel" ? value.card : undefined
+              }
+              if (untrack(panel)) return <PRConversationCard card={panel()!} />
               const standalonePart = () => {
                 const value = item()
                 return value.type === "part" ? (

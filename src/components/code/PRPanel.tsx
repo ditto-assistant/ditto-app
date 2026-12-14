@@ -7,7 +7,7 @@ import {
   MessagesSquare,
   X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import {
   ChangedRevision,
   type PRCard,
@@ -44,7 +44,6 @@ export function PRConversationCard(props: { card: PRCard | PRIssue }) {
       }
     >
       <Show
-        keyed
         when={props.card.kind === "personal_pr_panel" ? props.card : undefined}
         fallback={
           <Show
@@ -59,7 +58,7 @@ export function PRConversationCard(props: { card: PRCard | PRIssue }) {
           </Show>
         }
       >
-        {(item) => <PRCardBody card={item} />}
+        {(item) => <PRCardBody card={item()} />}
       </Show>
     </Show>
   )
@@ -133,21 +132,42 @@ function UnreadFile(props: { item: PRIssue }) {
 }
 function PRCardBody(props: { card: PRCard }) {
   const live = usePersonalPRConversation(() => props.card.threadId)
-  const source = createMemo(() => {
-    const pr = live.detail()?.pullRequest,
-      c = props.card
-    if (
-      !pr ||
-      pr.headSha !== c.focus.headSha ||
-      pr.baseSha !== c.baseSha ||
-      pr.repository !== c.repository ||
-      pr.number !== c.number
-    )
-      return
-    // Only the immutable locator belongs in the viewer. Live metadata
-    // updates must not rebuild a panel at the same verified revision.
-    return c
-  })
+  const source = createMemo(
+    () => {
+      const pr = live.detail()?.pullRequest,
+        c = props.card
+      if (
+        !pr ||
+        pr.headSha !== c.focus.headSha ||
+        pr.baseSha !== c.baseSha ||
+        pr.repository !== c.repository ||
+        pr.number !== c.number
+      )
+        return
+      // A refined focus is local navigation. Only a change to the verified
+      // source should dispose the entire viewer (including a user's close).
+      return {
+        threadId: c.threadId,
+        number: c.number,
+        repository: c.repository,
+        headSha: c.focus.headSha,
+        baseSha: c.baseSha,
+      }
+    },
+    {
+      equals: (a, b) =>
+        a === b ||
+        !!(
+          a &&
+          b &&
+          a.threadId === b.threadId &&
+          a.repository === b.repository &&
+          a.number === b.number &&
+          a.headSha === b.headSha &&
+          a.baseSha === b.baseSha
+        ),
+    }
+  )
   return (
     <Show
       keyed
@@ -168,14 +188,8 @@ function PRCardBody(props: { card: PRCard }) {
     >
       {(s) => (
         <PRPanel
-          source={{
-            threadId: s.threadId,
-            number: s.number,
-            repository: s.repository,
-            headSha: s.focus.headSha,
-            baseSha: s.baseSha,
-          }}
-          initial={s.focus}
+          source={s}
+          initial={props.card.focus}
           actor={live.connection()?.githubUserId}
           connectionId={live.connection()?.id}
         />
@@ -265,7 +279,10 @@ export function PRPanel(props: {
   const [targets, setTargets] = createSignal<PRTarget[]>(
     props.initial ? [props.initial] : []
   )
-  const target = () => targets().at(-1)
+  // Follow agent refinements only at the root. Do not reopen a closed
+  // card or navigate away from a file the reader selected themselves.
+  const target = () =>
+    targets().length === 1 && props.initial ? props.initial : targets().at(-1)
   const open = (view: PRView) => setTargets([{ view }])
   const push = (value: PRTarget) => setTargets((list) => [...list, value])
   const { user, accountScopedStateVersion } = useAuth()
@@ -290,7 +307,9 @@ export function PRPanel(props: {
       props.connectionId,
       props.actor,
       source,
-      focus,
+      // readPRPanel fetches the whole diff page. Path, side and line are
+      // local presentation, while a source read depends on all three.
+      focus.view === "diff" ? [focus.view, focus.offset ?? 0] : focus,
     ]
     return { key, uid, source, focus, id: JSON.stringify(key) }
   })
@@ -517,20 +536,24 @@ export function PRPanel(props: {
                     const [expanded, setExpanded] = createSignal(
                       selected() || (!target()?.path && i() === 0)
                     )
+                    let element: HTMLDetailsElement | undefined
+                    createEffect(selected, (active) => {
+                      if (!active) return
+                      setExpanded(true)
+                      const frame = requestAnimationFrame(() => {
+                        const parent = element?.parentElement
+                        if (parent && element?.isConnected)
+                          parent.scrollTop = element.offsetTop
+                      })
+                      return () => cancelAnimationFrame(frame)
+                    })
                     return (
                       <details
                         open={expanded()}
                         onToggle={(event) =>
                           setExpanded(event.currentTarget.open)
                         }
-                        ref={(el) => {
-                          if (selected())
-                            requestAnimationFrame(() => {
-                              const parent = el.parentElement
-                              if (parent && el.isConnected)
-                                parent.scrollTop = el.offsetTop
-                            })
-                        }}
+                        ref={element}
                       >
                         <summary>
                           {file.filename}{" "}

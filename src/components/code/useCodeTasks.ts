@@ -1,9 +1,13 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
-import type { AgentJob } from "@/api/agentJobs"
+import type { AgentJob, AgentJobListResponse } from "@/api/agentJobs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAgentJobDetail, useAgentJobsList } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  untrackedQueryData,
+  useQueryCacheRevision,
+} from "@/lib/untrackedQueryData"
 import { isCodeTask } from "./codeTasks"
 
 const EMPTY: readonly AgentJob[] = []
@@ -21,24 +25,32 @@ export interface CodeTaskList {
 /**
  * The code tasks list, safe to read from the rail's context panel and from
  * the page. The panel lives under the sidebar's boundary and the page under
- * its surface boundary; neither may be registered with the jobs resource, so
- * `.data` is read untracked and the last answer for the same scope is kept
- * through a reset or re-key rather than blanking the list.
+ * its surface boundary. A pending refetch of stale jobs can hold the entire
+ * route even under untrack. Subscribe to this scope's cache entry instead.
  */
 export function useCodeTaskList(): CodeTaskList {
   const { user } = useAuth()
   const graph = useActiveGraphState()
   const query = useAgentJobsList()
+  const client = useQueryClient()
+  const key = () =>
+    [
+      "agent-jobs",
+      "all",
+      graph().ready ? graph().kgID : undefined,
+      user()?.uid,
+    ] as const
+  const revision = useQueryCacheRevision(key)
   const scopeKey = () => `${user()?.uid ?? ""}\u0000${graph().kgID}`
   let latched: { key: string; jobs: readonly AgentJob[] } | null = null
   const jobs = createMemo<readonly AgentJob[]>(() => {
-    const key = scopeKey()
-    if (query.status !== "success") {
-      return latched?.key === key ? latched.jobs : EMPTY
-    }
-    const data = untrackedQueryData(query)
-    const next = (data?.jobs ?? EMPTY).filter(isCodeTask)
-    latched = { key, jobs: next }
+    void revision()
+    if (!user()?.uid || !graph().ready) return EMPTY
+    const scope = scopeKey()
+    const data = client.getQueryData<AgentJobListResponse>(key())
+    if (!data) return latched?.key === scope ? latched.jobs : EMPTY
+    const next = (data.jobs ?? EMPTY).filter(isCodeTask)
+    latched = { key: scope, jobs: next }
     return next
   })
   return {
