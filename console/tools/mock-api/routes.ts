@@ -1509,9 +1509,13 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
 
   const mayDecideApproval = (approval: Record<string, Json>) => {
     const companyId = String(approval.companyId ?? "");
-    if (!companyId || canManage(companyId)) return true;
+    if (companyId && canManage(companyId)) return true;
     const endpoint = endpoints.find((e) => e.id === String(approval.endpointId ?? ""));
-    return !!endpoint && endpoint.companyId === companyId && endpoint.createdByUid === user.userID;
+    return (
+      !!endpoint &&
+      (endpoint.companyId ?? "") === companyId &&
+      endpoint.createdByUid === user.userID
+    );
   };
   // History: every call, settled or not, newest first. Reading it needs deciding
   // authority, like the real endpoint — a member does not see results.
@@ -1604,7 +1608,9 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
       // Deciding is the company's managers' (or the endpoint owner's), as in
       // the server's canSeeEndpointApprovals: an endpoint-level manage grant
       // is not standing to release a held call.
-      if (endpoint?.companyId) canDecide = mayDecideForEndpoint(endpoint);
+      if (!endpoint || (!endpoint.companyId && endpoint.createdByUid !== user.userID))
+        return problem(404, "endpoint not found");
+      canDecide = mayDecideForEndpoint(endpoint);
     } else {
       // The default queue is what the caller can DECIDE: their own rows plus
       // the organizations they manage. Matches

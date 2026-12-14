@@ -180,7 +180,7 @@ export async function waitFor(url: string, tries = 100) {
   for (let i = 0; i < tries; i += 1) {
     try {
       const res = await fetch(url);
-      if (res.ok || res.status === 404) return;
+      if (res.ok) return;
     } catch {
       // not up yet
     }

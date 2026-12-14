@@ -5,10 +5,12 @@ import {
   startMock,
   waitFor,
   stopAll,
+  onExit,
   assertPortsAvailable,
   type Child,
 } from "../lib/sim";
 const children: Child[] = [];
+onExit(children);
 const apiBase = "http://localhost:3468";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 

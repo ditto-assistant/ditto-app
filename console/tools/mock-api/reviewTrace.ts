@@ -102,7 +102,7 @@ export function simulatedTrace(run: ReviewRun, result: ReviewResult, window: num
       const id = `L${lens}:${file.path}`;
       at(window * 0.1 + 0.01, { type: "agent.planned", agent: id, lens, paths: [file.path] });
       const slot = slots.indexOf(Math.min(...slots));
-      const start = slots[slot]! + random() * 0.8;
+      const start = Math.min(review.end, slots[slot]! + random() * 0.8);
       const length = (review.end - review.start) * (0.18 + random() * 0.3);
       const end = Math.min(review.end, start + length);
       slots[slot] = end;

@@ -74,8 +74,20 @@ export function createConsoleSimulator() {
   const handle = sim.handle.bind(sim);
   // Compatibility aliases for existing QA scripts. Explicit run IDs always win.
   sim.handle = async (request, options) => {
-    if (request.method === "OPTIONS") return handle(request, options);
     const url = new URL(request.url);
+    const origin = request.headers.get("origin");
+    if (origin) {
+      const local = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);
+      const caller = URL.canParse(origin) ? new URL(origin) : null;
+      if (
+        !caller ||
+        caller.origin !== origin ||
+        !["https:", "http:"].includes(caller.protocol) ||
+        (caller.hostname !== url.hostname && !(local(caller.hostname) && local(url.hostname)))
+      )
+        return new Response(null, { status: 403 });
+    }
+    if (request.method === "OPTIONS") return handle(request, options);
     // Keep the original streaming request body intact across the Node/Bun
     // adapter. Re-wrapping a live Request can stall its body on Bun.
     const headers = request.headers;

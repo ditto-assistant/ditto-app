@@ -37,6 +37,7 @@ function AppPage() {
       (!workspace.companyId() || (appsRetained.isReady() && !inContext())),
     queryFn: async (): Promise<{ company: Company; app: AppResponse } | null> => {
       const candidates = companies().filter((c) => c.kind === "personal" || isManager(c.role));
+      let failed = false;
       const results = await Promise.all(
         candidates.map(async (company) => {
           try {
@@ -44,11 +45,14 @@ function AppPage() {
             const app = list.find((a) => a.appID === params().appId);
             return app ? { company, app } : null;
           } catch {
+            failed = true;
             return null;
           }
         }),
       );
-      return results.find((r) => r !== null) ?? null;
+      const found = results.find((r) => r !== null);
+      if (!found && failed) throw new Error("Could not check every organization.");
+      return found ?? null;
     },
   }));
   const lookupRetained = createRetainedQuery({
@@ -65,6 +69,7 @@ function AppPage() {
     }
   });
   const app = createMemo(() => inContext() ?? lookupRetained.data()?.app ?? null);
+  const failed = () => apps.isError || lookup.isError;
   const pending = () =>
     (workspace.companyId() !== "" && !appsRetained.isReady() && appsRetained.isPending()) ||
     (lookup.isEnabled && !lookupRetained.isReady() && lookupRetained.isPending());
@@ -75,9 +80,17 @@ function AppPage() {
           when={app()}
           fallback={
             <ErrorState
-              title="App not found"
-              message="It may have been deleted, or it belongs to an organization you cannot manage."
-              onRetry={() => navigate("/apps")}
+              title={failed() ? "Could not load app" : "App not found"}
+              message={
+                failed()
+                  ? "Could not check every organization. Try again."
+                  : "It may have been deleted, or it belongs to an organization you cannot manage."
+              }
+              onRetry={() => {
+                if (!failed()) return navigate("/apps");
+                if (apps.isError) void apps.refetch();
+                if (lookup.isError) void lookup.refetch();
+              }}
             />
           }
         >

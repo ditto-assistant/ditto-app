@@ -74,6 +74,7 @@ jobs:
             ${{ runner.temp }}/console-qa
             console/.qa/tool-picker
             console/.qa/tool-picker-ux
+            console/.qa/model-picker
 
   world-invariants:
     runs-on: ubuntu-latest

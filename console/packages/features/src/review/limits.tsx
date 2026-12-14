@@ -239,7 +239,7 @@ export function SpendAgainstLimit(props: {
     // this repository's reviews only, by UTC month. Named apart so two
     // different figures never read as one.
     const scope = "all traffic on the endpoint, not only reviews";
-    return limitUsd === null
+    return limitUsd === null || limitUsd <= 0
       ? `Endpoint${ep?.name ? ` ${ep.name}` : ""}: ${reviewUsd(spentUsd)} billed${period} (${scope}), no limit set.`
       : `Endpoint${ep?.name ? ` ${ep.name}` : ""}: ${reviewUsd(spentUsd)} of its ${formatUsd(limitUsd)} limit billed${period} (${scope}).`;
   };

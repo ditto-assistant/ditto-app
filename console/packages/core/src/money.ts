@@ -188,5 +188,8 @@ export function parseUsdInputToCredits(value: string): number | null {
   if (trimmed === "") return null;
   const usd = Number(trimmed);
   if (!Number.isFinite(usd) || usd <= 0) return null;
-  return usdToCredits(usd);
+  const credits = usdToCredits(usd);
+  if (!Number.isSafeInteger(credits) || credits <= 0)
+    throw new RangeError("Enter a representable credit amount.");
+  return credits;
 }

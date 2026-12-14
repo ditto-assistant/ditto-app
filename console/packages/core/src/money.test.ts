@@ -121,5 +121,6 @@ describe("credits ↔ USD", () => {
     expect(parseUsdInputToCredits("")).toBeNull();
     expect(parseUsdInputToCredits("0")).toBeNull();
     expect(parseUsdInputToCredits("abc")).toBeNull();
+    expect(() => parseUsdInputToCredits("0.0000000001")).toThrow(RangeError);
   });
 });

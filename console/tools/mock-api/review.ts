@@ -1856,6 +1856,8 @@ export function reviewFixtures(options: {
   };
   for (const key of ["trigger", "prTitle", "prAuthor", "summary", "autofix", "startedAt"] as const)
     delete (bare as Partial<ReviewRun>)[key];
+  delete (bare as Partial<ReviewRun>).chargedCredits;
+  delete (bare as Partial<ReviewRun>).creditsPerDollar;
   runs.push(bare);
 
   const billing = repositories.find((r) => r.id === "rv-repo-billing");

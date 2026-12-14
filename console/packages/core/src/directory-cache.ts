@@ -51,6 +51,7 @@ function openDatabase(): Promise<IDBDatabase | null> {
     } catch {
       return resolve(null);
     }
+    let blocked = false;
     request.onupgradeneeded = () => {
       const db = request.result;
       // A version bump rebuilds the store: snapshots are a cache, never truth.
@@ -59,6 +60,10 @@ function openDatabase(): Promise<IDBDatabase | null> {
     };
     request.onsuccess = () => {
       const db = request.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
       // Another tab upgraded the schema: drop our handle so the next call reopens.
       db.onversionchange = () => {
         db.close();
@@ -67,9 +72,16 @@ function openDatabase(): Promise<IDBDatabase | null> {
       resolve(db);
     };
     request.onerror = () => resolve(null);
-    request.onblocked = () => resolve(null);
+    request.onblocked = () => {
+      blocked = true;
+      resolve(null);
+    };
   });
-  return dbPromise;
+  const attempt = dbPromise;
+  void attempt.then((db) => {
+    if (!db && dbPromise === attempt) dbPromise = null;
+  });
+  return attempt;
 }
 
 function run<T>(

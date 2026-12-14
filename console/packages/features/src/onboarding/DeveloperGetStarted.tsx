@@ -90,10 +90,12 @@ function useOnboardingProfileQuery(enabled: () => boolean = () => true) {
 }
 
 function usePersonalEndpointsQuery(enabled: () => boolean = () => true) {
+  const auth = useAuth();
+  const uid = () => auth.user()?.userID ?? "";
   return createQuery(() => ({
-    queryKey: queryKeys.endpoints(""),
+    queryKey: [...queryKeys.endpoints(""), uid()],
     queryFn: () => inferenceAPI.list(""),
-    enabled: enabled(),
+    enabled: !!uid() && enabled(),
     staleTime: 30_000,
   }));
 }

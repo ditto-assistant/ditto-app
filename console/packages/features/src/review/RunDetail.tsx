@@ -1328,6 +1328,10 @@ function RunView(props: {
           await retry();
         } catch (cause) {
           if (isNetworkError(cause)) {
+            if (repost)
+              throw new Error(
+                "The post could not be confirmed. Check the pull request on GitHub before posting again.",
+              );
             // No answer: read the run again before saying anything about it.
             const now = await reviewAPI.run(before.companyId, before.id).catch(() => null);
             if (!now)

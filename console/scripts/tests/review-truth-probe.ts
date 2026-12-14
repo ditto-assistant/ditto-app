@@ -505,6 +505,7 @@ try {
           (r[col("repository")] ?? "").endsWith(row.repo.split(" #")[0] ?? "\u0000"),
       );
       const current = csvRow.find((r) => String(r[col("attempt")]).startsWith(String(run.attempt)));
+      check(Boolean(current), `${tagged}: the spend CSV includes the current attempt`);
       if (current)
         check(
           current[col("status")]!.toLowerCase() === row.status.toLowerCase(),

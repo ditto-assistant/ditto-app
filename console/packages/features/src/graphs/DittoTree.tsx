@@ -428,7 +428,7 @@ export function CreateDittoDialog(props: {
     return at ? `${at}/${path}` : path;
   };
   const submit = async () => {
-    if (name().trim().length < 2 || busy()) return;
+    if (props.blocked || name().trim().length < 2 || busy()) return;
     setBusy(true);
     setError("");
     try {
