@@ -309,14 +309,6 @@ const SubjectList: Component<{
     isIngesting() ? ingestingSubjects() : topSubjects.subjects()
   )
 
-  // Keyed by durable subject id so a refetch reconciles rows in place.
-  const surfaceSubjectKeys = createMemo(() =>
-    baseSubjects().map((subject) => subject.id)
-  )
-  const surfaceSubjectsByKey = createMemo(
-    () => new Map(baseSubjects().map((subject) => [subject.id, subject]))
-  )
-
   // In "all" mode the initial top-subjects fetch gates the loader; in
   // "ingesting" mode the (fast) status poll does. Use isPending (not
   // isLoading) so an idle-pending query under PersistQueryClientProvider
@@ -411,10 +403,9 @@ const SubjectList: Component<{
             >
               {/* Keyed by durable subject id so a refetch reconciles rows in
                   place instead of remounting them (#2623). */}
-              <For each={surfaceSubjectKeys()}>
-                {(subjectId) => {
-                  const subject = () => surfaceSubjectsByKey().get(subjectId)!
-                  const isSelected = () => selected()?.id === subjectId
+              <For each={baseSubjects()} keyed={(subject) => subject.id}>
+                {(subject) => {
+                  const isSelected = () => selected()?.id === subject().id
                   const detail = () => {
                     const count = subject().pairCount
                     const countLabel =
@@ -694,16 +685,8 @@ const SubjectDetail: Component<{
     if (memoriesQuery.isPending) return []
     return queryData(memoriesQuery)?.files ?? []
   })
-  const memoryKeys = createMemo(() => memories().map((memory) => memory.pairId))
-  const memoriesByKey = createMemo(
-    () => new Map(memories().map((memory) => [memory.pairId, memory]))
-  )
   const fileKey = (file: SubjectFilePreview) =>
     `${file.agentId || "main"}:${file.artifactId}`
-  const fileKeys = createMemo(() => files().map(fileKey))
-  const filesByKey = createMemo(
-    () => new Map(files().map((file) => [fileKey(file), file]))
-  )
 
   return (
     <div class="memory-detail px-6 py-5">
@@ -982,9 +965,8 @@ const SubjectDetail: Component<{
           }
         >
           <ul class="space-y-2" role="list">
-            <For each={memoryKeys()}>
-              {(pairId) => {
-                const memory = () => memoriesByKey().get(pairId)!
+            <For each={memories()} keyed={(memory) => memory.pairId}>
+              {(memory) => {
                 return (
                   <li>
                     <button
@@ -1041,9 +1023,8 @@ const SubjectDetail: Component<{
           Files ({files().length})
         </div>
         <ul class="space-y-2" role="list">
-          <For each={fileKeys()}>
-            {(key) => {
-              const file = () => filesByKey().get(key)!
+          <For each={files()} keyed={fileKey}>
+            {(file) => {
               return (
                 <li>
                   <button

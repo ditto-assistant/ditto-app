@@ -11112,25 +11112,18 @@ export const SavedItemFlatList: Component<{
 }> = (props) => {
   const itemKey = (item: SavedItem) =>
     `${normalizeArtifactAgentId(item.artifact.agentId)}:${item.id}`
-  const itemKeys = createMemo(() => props.items.map(itemKey))
-  const itemsByKey = createMemo(
-    () => new Map(props.items.map((item) => [itemKey(item), item]))
-  )
 
   return (
     <div class="space-y-1">
-      <For each={itemKeys()}>
-        {(key) => {
-          const item = () => itemsByKey().get(key)!
-          return (
-            <SavedItemListItem
-              item={item()}
-              selected={props.selectedId === item().id}
-              onSelect={() => props.onSelect(item())}
-              showAgentBadge={props.showAgentBadge}
-            />
-          )
-        }}
+      <For each={props.items} keyed={itemKey}>
+        {(item) => (
+          <SavedItemListItem
+            item={item()}
+            selected={props.selectedId === item().id}
+            onSelect={() => props.onSelect(item())}
+            showAgentBadge={props.showAgentBadge}
+          />
+        )}
       </For>
     </div>
   )
@@ -11170,10 +11163,6 @@ export const ArtifactTreeList: Component<{
     node.type === "folder"
       ? `folder:${node.id}`
       : `file:${normalizeArtifactAgentId(node.item.artifact.agentId)}:${node.id}`
-  const nodeKeys = createMemo(() => props.nodes.map(nodeKey))
-  const nodesByKey = createMemo(
-    () => new Map(props.nodes.map((node) => [nodeKey(node), node]))
-  )
   const folderAgentIdsFor = (
     folder: Extract<ArtifactTreeNode, { type: "folder" }>
   ) => {
@@ -11201,15 +11190,14 @@ export const ArtifactTreeList: Component<{
 
   return (
     <div class="space-y-1">
-      <For each={nodeKeys()}>
-        {(key) => {
-          const node = () => nodesByKey().get(key)
+      <For each={props.nodes} keyed={nodeKey}>
+        {(node) => {
           const file = () =>
             node() as Extract<ArtifactTreeNode, { type: "file" }>
           return (
             <Show
               when={
-                node()?.type === "folder"
+                node().type === "folder"
                   ? (node() as Extract<ArtifactTreeNode, { type: "folder" }>)
                   : undefined
               }

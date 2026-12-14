@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/useAuth"
+import { pendingCrew } from "@/lib/crewPlan"
 import { createMemo, For, lazy, Loading, Show } from "solid-js"
 import {
   markWelcomeOnScreen,
@@ -15,6 +17,8 @@ import type { JSX } from "@solidjs/web"
 const ConversationalWelcome = lazy(
   () => import("@/components/onboarding/ConversationalWelcome")
 )
+
+const CrewSetup = lazy(() => import("@/components/onboarding/CrewSetup"))
 
 const MAIN_CHAT_STARTERS = [
   msg("Remember something for me"),
@@ -49,10 +53,22 @@ export function EmptyThread() {
       threads.sidebarAgents?.() ?? []
     )
   )
-  const welcomeConversation = () =>
-    onboardingPhase() !== null &&
+  const { user } = useAuth()
+  const personalChat = () =>
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId))
+
+  const welcomeConversation = () => onboardingPhase() !== null && personalChat()
+  const crewOwner = () => {
+    const uid = user()?.uid
+    const phase = onboardingPhase()
+    return uid &&
+      (phase === null || phase === "agreed") &&
+      personalChat() &&
+      pendingCrew(uid)
+      ? uid
+      : undefined
+  }
 
   const pickStarter = (promptText: string) => {
     compose.setMessage(promptText)
@@ -70,6 +86,13 @@ export function EmptyThread() {
         </section>
       }
     >
+      <Show keyed when={crewOwner()}>
+        {(owner) => (
+          <Loading fallback={null}>
+            <CrewSetup uid={owner} />
+          </Loading>
+        )}
+      </Show>
       <Show
         when={welcomeConversation()}
         fallback={

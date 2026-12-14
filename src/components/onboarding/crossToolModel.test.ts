@@ -21,6 +21,17 @@ const state = (patch: Record<string, unknown>): CrossTool =>
 describe("cross-tool setup model", () => {
   afterEach(() => localStorage.clear())
 
+  it("keeps only setup intent when the visitor opts out between visits", () => {
+    const ad = { landing: "home", audience: "team", utm_campaign: "sample" }
+    rememberCrossToolIntent("uid-f", "tell-once", ad)
+    expect(readCrossToolLanding("uid-f")?.utm_campaign).toBe("sample")
+    localStorage.setItem("ditto_analytics_optout", "1")
+    expect(readCrossToolLanding("uid-f")).toEqual({ intent: "tell-once" })
+    rememberCrossToolIntent("uid-f", "tell-once", ad)
+    localStorage.removeItem("ditto_analytics_optout")
+    expect(readCrossToolLanding("uid-f")).toEqual({ intent: "tell-once" })
+  })
+
   it("leads with the step each ad promised", () => {
     expect(crossToolStepIDs("one-memory")).toEqual([
       "ct-tools",

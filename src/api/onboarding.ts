@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { ComposioConnectionSchema } from "@/api/composio"
+import { acquisitionForSetup } from "@/lib/acquisitionPrivacy"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const AcquisitionSchema = z
@@ -82,7 +83,10 @@ export const createJourney = (input: {
   fetchDittoAPIOrThrow("/api/v5/onboarding/journeys", OnboardingJourneySchema, {
     method: "POST",
     headers: { "Idempotency-Key": input.idempotencyKey },
-    body: { templateId: "google-docs-notion", acquisition: input.acquisition },
+    body: {
+      templateId: "google-docs-notion",
+      acquisition: acquisitionForSetup(input.acquisition),
+    },
   })
 
 export const patchJourney = (input: {

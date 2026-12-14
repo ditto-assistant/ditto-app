@@ -38,6 +38,7 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   automationsPending: undefined as Deferred<unknown> | undefined,
+  automationsOverride: undefined as { automations: unknown[] } | undefined,
   recipesPending: undefined as Deferred<unknown> | undefined,
   actionsPending: undefined as Deferred<unknown> | undefined,
   toolsPending: undefined as Deferred<unknown> | undefined,
@@ -46,6 +47,7 @@ const state = vi.hoisted(() => ({
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
   setParams: vi.fn(),
   runAutomation: vi.fn(),
+  setRecipeArchived: vi.fn(),
   recommendations: [] as unknown[],
   draftRecommendation: vi.fn(),
   answerRecommendation: vi.fn(),
@@ -220,7 +222,9 @@ vi.mock("@/api/automations", async (importOriginal) => {
     listAutomations: (_userId: string, kg?: string) =>
       (
         state.automationsPending?.promise ??
-        Promise.resolve(kg ? { automations: [] } : automations)
+        Promise.resolve(
+          kg ? { automations: [] } : (state.automationsOverride ?? automations)
+        )
       ).then((ok) => ({ ok })),
   }
 })
@@ -228,8 +232,16 @@ vi.mock("@/api/recipes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/recipes")>()
   return {
     ...actual,
-    listRecipes: (userId: string, kg?: string) => {
-      const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+    listRecipes: (
+      userId: string,
+      kg?: string,
+      opts?: { includeArchived?: boolean }
+    ) => {
+      const qs = new URLSearchParams()
+      if (kg && kg !== "main") qs.set("kg", kg)
+      if (opts?.includeArchived) qs.set("include_archived", "true")
+      const query = qs.toString()
+      const suffix = query ? `?${query}` : ""
       return state
         .fetch(`/api/v2/users/${encodeURIComponent(userId)}/recipes${suffix}`)
         .then(
@@ -268,6 +280,10 @@ vi.mock("@/hooks/useRecipes", async (importOriginal) => {
     ...actual,
     useDeleteRecipe: mutation,
     useRunRecipeNow: mutation,
+    useSetRecipeArchived: () => ({
+      mutate: state.setRecipeArchived,
+      isPending: false,
+    }),
   }
 })
 vi.mock("@/components/ui/button", () => ({
@@ -442,6 +458,7 @@ beforeEach(() => {
   activeGraphMock.set({ alias: "main", kgID: "", ready: true })
   state.recommendations = []
   state.events = []
+  state.setRecipeArchived.mockReset().mockResolvedValue(recipe)
   state.draftRecommendation.mockReset()
   state.answerRecommendation.mockReset().mockResolvedValue({ ok: undefined })
   state.openThread.mockReset()
@@ -451,6 +468,7 @@ beforeEach(() => {
   flush()
   window.localStorage.clear()
   state.automationsPending = undefined
+  state.automationsOverride = undefined
   state.recipesPending = undefined
   state.actionsPending = undefined
   state.toolsPending = undefined
@@ -1646,5 +1664,163 @@ describe("workflow space isolation", () => {
     expect(
       screen.queryByRole("button", { name: /Daily project brief/ })
     ).toBeNull()
+  })
+})
+
+describe("archived workflows toggle", () => {
+  it("hides archived workflows by default and reveals them when Show archived is toggled", async () => {
+    const activeRecipe = {
+      ...recipe,
+      id: "recipe-active",
+      name: "Active digest",
+    }
+    const archivedRecipe = {
+      ...recipe,
+      id: "recipe-archived",
+      name: "Retired digest",
+      enabled: false,
+      archivedAt: "2026-12-10T10:00:00Z",
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [activeRecipe] })
+      if (url === "/api/v2/users/workflow-user/recipes?include_archived=true")
+        return Promise.resolve({ recipes: [activeRecipe, archivedRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Active digest/ })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: /Retired digest/ })).toBeNull()
+
+    const toggle = screen.getByRole("checkbox", { name: "Show archived" })
+    fireEvent.click(toggle)
+    flush()
+
+    const archivedOpen = await screen.findByRole("button", {
+      name: /Retired digest/,
+    })
+    expect(archivedOpen).toBeVisible()
+    const archivedRow = archivedOpen.closest(
+      ".workflow-directory-row"
+    ) as HTMLElement
+    expect(
+      within(archivedRow).getByTestId("workflow-archived-chip")
+    ).toHaveTextContent("Archived")
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Run now" })
+    ).toBeNull()
+
+    const restoreBtn = within(archivedRow).getByRole("button", {
+      name: "Restore workflow",
+    })
+    fireEvent.click(restoreBtn)
+    expect(state.setRecipeArchived).toHaveBeenCalledWith({
+      id: "recipe-archived",
+      archived: false,
+    })
+
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Retired digest/ })
+      ).toBeNull()
+    )
+  })
+
+  it("hides scheduled workflows whose linked recipe is archived until Show archived is toggled", async () => {
+    const scheduledArchivedRecipe = {
+      ...recipe,
+      id: "recipe-scheduled-archived",
+      name: "Scheduled retired brief",
+      enabled: false,
+      archivedAt: "2026-12-10T10:00:00Z",
+    }
+    const scheduledArchivedAutomation = {
+      ...automation,
+      id: "automation-archived-recipe",
+      name: "Scheduled retired brief",
+      enabled: false,
+      executionMode: "recipe" as const,
+      recipeId: scheduledArchivedRecipe.id,
+    }
+    state.automationsOverride = {
+      automations: [automation, scheduledArchivedAutomation],
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [] })
+      if (url === "/api/v2/users/workflow-user/recipes?include_archived=true")
+        return Promise.resolve({ recipes: [scheduledArchivedRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Daily project brief/ })
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+      ).toBeNull()
+    )
+
+    const toggle = screen.getByRole("checkbox", { name: "Show archived" })
+    fireEvent.click(toggle)
+    flush()
+
+    const archivedOpen = await screen.findByRole("button", {
+      name: /Scheduled retired brief/,
+    })
+    expect(archivedOpen).toBeVisible()
+    const archivedRow = archivedOpen.closest(
+      ".workflow-directory-row"
+    ) as HTMLElement
+    expect(
+      within(archivedRow).getByTestId("workflow-archived-chip")
+    ).toHaveTextContent("Archived")
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Run now" })
+    ).toBeNull()
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Resume workflow" })
+    ).toBeNull()
+
+    fireEvent.click(
+      within(archivedRow).getByRole("button", { name: "Restore workflow" })
+    )
+    expect(state.setRecipeArchived).toHaveBeenCalledWith({
+      id: "recipe-scheduled-archived",
+      archived: false,
+    })
+
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+      ).toBeNull()
+    )
   })
 })

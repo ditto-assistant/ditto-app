@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   promptAutocompleteReady: true,
   promptAutocompletePending: false,
   setPromptAutocomplete: vi.fn(),
+  setInline: vi.fn(),
   remoteControlMode: "queue" as "queue" | "steer",
   remoteControlReady: true,
   setRemoteControlMode: vi.fn(),
@@ -115,6 +116,10 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  useInlineCompletion: () => ({
+    enabled: () => false,
+    setEnabled: mocks.setInline,
+  }),
   usePromptAutocompletePreference: () => ({
     enabled: () => mocks.promptAutocompleteEnabled,
     ready: () => mocks.promptAutocompleteReady,
@@ -197,6 +202,12 @@ describe("PreferencesTabContent", () => {
     const toggle = screen.getByRole("switch", { name: "Prompt autocomplete" })
     expect(toggle).toHaveAttribute("aria-checked", "true")
     expect(screen.getByText(/Suggestions use credits/)).toBeInTheDocument()
+    const inline = screen.getByRole("switch", {
+      name: "Complete text as I type",
+    })
+    expect(inline).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(inline)
+    expect(mocks.setInline).toHaveBeenCalledWith(true)
     fireEvent.click(toggle)
     await waitFor(() =>
       expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)

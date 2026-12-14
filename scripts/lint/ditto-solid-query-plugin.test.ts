@@ -613,6 +613,123 @@ tester.run(
   }
 )
 
+tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
+  valid: [
+    // Keyed <For> binds each row and its value to the same lifetime.
+    `function Feed(props) {
+      const timeline = createMemo(() => buildTimeline(props.messages))
+      return <For each={timeline()} keyed={(row) => row.key}>{(row) => <Row entry={row()} />}</For>
+    }`,
+    // Optional enrichment lookup on an independent ID list (not a .map() key
+    // projection and not non-null asserted).
+    `function FolderList(props) {
+      return (
+        <For each={props.group.threadIds}>
+          {(threadId) => <span>{sessionById().get(threadId)?.title || "Chat"}</span>}
+        </For>
+      )
+    }`,
+    // Independent ID list (not a .map() key projection), even with a non-null assertion
+    // against an unrelated stable lookup map.
+    {
+      filename: "MemberList.tsx",
+      code: `function MemberList(props: { ids: string[] }) {
+        return (
+          <For each={props.ids}>
+            {(id) => <MemberCard member={members().get(id)!} />}
+          </For>
+        )
+      }`,
+    },
+    // Key-list bindings are lexically scoped: another component reusing the same name
+    // for a non-projection accessor must not be flagged.
+    `function ComponentA(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()} keyed={(id) => id}>{(id) => <span>{id()}</span>}</For>
+    }
+    function ComponentB(props) {
+      const ids = () => props.rawIds
+      return <For each={ids()}>{(id) => <span>{byId().get(id)?.label}</span>}</For>
+    }`,
+    // Reassigned let bindings are no longer guaranteed to hold a key projection.
+    `function Reassigned(props) {
+      let ids = createMemo(() => props.items.map((item) => item.id))
+      ids = () => props.fallbackIds
+      return <For each={ids()}>{(id) => <span>{byId().get(id)?.label}</span>}</For>
+    }`,
+    // Static lookup map (not a reactive accessor).
+    `function Badges(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()}>{(id) => <span>{STATIC_LABELS.get(id)}</span>}</For>
+    }`,
+    // Shadowed parameter inside a nested callback does not reference the <For> key.
+    `function List(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()}>{(id) => <Row onLookup={(id) => byId().get(id)} />}</For>
+    }`,
+  ],
+  invalid: [
+    // Regression fixture: ChatFeed.tsx pre-PR #5403 (DITTO-2275).
+    {
+      code: `function ServerMessages(props) {
+        const timeline = createMemo(() => buildChatTimeline(props.messages))
+        const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+        const timelineByKey = createMemo(() => new Map(timeline().map((entry) => [entry.key, entry])))
+        return (
+          <For each={timelineKeys()}>
+            {(entryKey) => {
+              const entry = () => timelineByKey().get(entryKey)
+              return <Show when={entry()}>{(e) => <Row entry={e()} />}</Show>
+            }}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // keyed={false} is still unkeyed (index-based); Solid 2 passes an accessor param.
+    {
+      code: `function UnkeyedAccessor(props) {
+        const keys = createMemo(() => props.items.map((item) => item.id))
+        const byKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={keys()} keyed={false}>
+            {(key) => <ItemRow item={byKey().get(key())} />}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // keyed={false} with bare key identifier lookup.
+    {
+      code: `function UnkeyedBare(props) {
+        const keys = createMemo(() => props.items.map((item) => item.id))
+        const byKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={keys()} keyed={false}>
+            {(key) => <ItemRow item={byKey().get(key)} />}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // Inline .map() key projection with Map lookup.
+    {
+      code: `function Items(props) {
+        const itemsByKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={props.items.map((item) => item.id)}>
+            {(key) => {
+              const item = () => itemsByKey().get(key)
+              return <ItemRow item={item()} />
+            }}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

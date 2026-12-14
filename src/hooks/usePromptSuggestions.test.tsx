@@ -9,7 +9,7 @@ import { usePromptSuggestions } from "./usePromptSuggestions"
 vi.mock("@/api/promptSuggestions", () => ({ streamPromptSuggestion: vi.fn() }))
 
 let userSequence = 0
-function setup(initialUser?: User) {
+function setup(initialUser?: User, inlineEnabled = true) {
   const [user, setUser] = createSignal<User | null>(
     initialUser ??
       ({
@@ -47,6 +47,7 @@ function setup(initialUser?: User) {
       agentId: agent,
       kgId: () => "kg-a",
       enabled,
+      inlineEnabled: () => inlineEnabled,
       blocked,
       busy,
       focused,
@@ -115,13 +116,26 @@ describe("streamed prompt suggestion ownership", () => {
     })
     h.calls[0].delta("Can you turn that into a checklist?")
     flush()
-    expect(h.hook.suggestion()?.text).toBe(
-      "Can you turn that into a checklist?"
-    )
+    expect(h.hook.suggestion()).toBeNull()
     h.calls[0].finish(true)
     await Promise.resolve()
     flush()
     expect(h.hook.suggestion()?.complete).toBe(true)
+  })
+
+  it("never requests typed text without opt-in and aborts late followups", async () => {
+    const h = setup(undefined, false)
+    h.hook.markSent("thread-a", "kg-a")
+    await vi.advanceTimersByTimeAsync(150)
+    h.type("Draft my own message")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(h.calls[0].signal.aborted).toBe(true)
+    h.calls[0].delta("Too late")
+    h.calls[0].finish(true)
+    await Promise.resolve()
+    flush()
+    expect(h.request).toHaveBeenCalledOnce()
+    expect(h.hook.suggestion()).toBeNull()
   })
 
   it("cancels a pending debounce and an active stream when disposed", async () => {

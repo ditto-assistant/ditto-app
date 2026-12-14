@@ -9,7 +9,7 @@ function probe(body: string): {
   displayName: string
 } {
   document.body.innerHTML = body
-  // Indirect eval runs the page expression in global scope, as CDP does.
+  // oxlint-disable-next-line no-eval -- indirect eval runs the CDP page expression in global scope
   return (0, eval)(PROBE_SESSION_EXPRESSION) as {
     signedIn: boolean
     username: string

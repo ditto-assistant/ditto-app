@@ -70,6 +70,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useWorkflowStatus: () => ({ isSuccess: false, data: undefined }),
   useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useSetRecipeArchived: () => ({ isPending: false, mutate: vi.fn() }),
   usePreauthorizeRecipeStep: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/workflows/startGuide", () => ({
