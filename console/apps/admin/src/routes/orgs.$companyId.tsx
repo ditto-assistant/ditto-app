@@ -16,9 +16,7 @@ export function useOrg() {
     queryKey: queryKeys.company(params().companyId),
     queryFn: () => companyAPI.get(params().companyId),
     enabled:
-      companies.isReady() &&
-      companies.error() !== undefined &&
-      !companies().some((c) => c.id === params().companyId),
+      companies.error() !== undefined && !companies().some((c) => c.id === params().companyId),
   }));
   const retainedDetail = createRetainedQuery({
     query: detail,
@@ -33,7 +31,8 @@ export function useOrg() {
   return {
     company,
     companyId: () => params().companyId,
-    isPending: () => !companies.isReady() || (detail.isPending && detail.isEnabled),
+    isPending: () =>
+      (!companies.isReady() && companies.isPending()) || (detail.isPending && detail.isEnabled),
     error: () =>
       companies.error() && !company() ? companies.error() : detail.isError ? detail.error : null,
     canManage: () => {

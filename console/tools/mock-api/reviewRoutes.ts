@@ -1023,10 +1023,10 @@ export async function handleReview(
     return rest;
   };
   /** As the backend serves a run: `attempts` is a count; the detail lists them apart. */
-  const wire = (run: ReviewRun): ReviewRun => ({
+  const wire = (run: ReviewRun, stored: ReviewRun): ReviewRun => ({
     ...run,
     result: plainResult(run.result) ?? {},
-    attempts: Array.isArray(run.attempts) ? tallyOf(run).replaced : (run.attempts ?? 0),
+    attempts: Array.isArray(run.attempts) ? tallyOf(stored).replaced : (run.attempts ?? 0),
   });
   const attemptsOf = (run: ReviewRun) =>
     (Array.isArray(run.attempts) ? run.attempts : []).map((a) => {
@@ -1131,7 +1131,7 @@ export async function handleReview(
         .slice(0, 100)
         // Backend main: `settings` is on the run detail only, never the list.
         .map((run) => {
-          const { settings: _settings, ...listed } = wire(view(run));
+          const { settings: _settings, ...listed } = wire(view(run), run);
           // #3084: the list's summary counts dismissed findings (0 included).
           if (features.findingFeedback && listed.summary)
             listed.summary = {
@@ -1316,7 +1316,7 @@ export async function handleReview(
           };
     // Backend main's detail `run` has no result (review.go runViewOptions):
     // the result is the top-level field only.
-    const { result: _inRun, ...detailRun } = wire(run) as ReviewRun;
+    const { result: _inRun, ...detailRun } = wire(run, found) as ReviewRun;
     // A backend without run snapshots (before #3080) sends no `settings`.
     const noSnapshot = <T extends { settings?: unknown }>(entry: T): T => {
       if (features.runSettings) return entry;

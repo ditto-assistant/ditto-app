@@ -1,6 +1,6 @@
 import { Apple, ArrowUpRight, Github, ShieldCheck } from "lucide-solid";
 import { For, Show } from "solid-js";
-import { serviceURL } from "@heyditto/console-core";
+import { serviceURL, getDittoAppURL } from "@heyditto/console-core";
 import type { SessionAccount } from "@heyditto/console-core";
 import { Avatar } from "./primitives";
 import { AppearanceMenu } from "./appearance";
@@ -74,7 +74,7 @@ export function ConsoleTopbar(props: { product: "Admin" | "Developer" }) {
       </a>
       <div class="topbar-center" />
       <div class="topbar-right">
-        <a class="pill hide-mobile" href="https://app.heyditto.ai">
+        <a class="pill hide-mobile" href={getDittoAppURL()}>
           Open Ditto <ArrowUpRight aria-hidden="true" />
         </a>
         <AppearanceMenu />

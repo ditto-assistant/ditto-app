@@ -34,23 +34,31 @@ export function setViewportWidth(width: number) {
 
 if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
   window.matchMedia = ((query: string) => {
-    const entry = { query, notify: () => {} };
+    const handlers = new Set<() => void>();
+    const entry = {
+      query,
+      notify: () => {
+        for (const handler of [...handlers]) handler();
+      },
+    };
+    const add = (handler: () => void) => {
+      handlers.add(handler);
+      listeners.add(entry);
+    };
+    const remove = (handler: () => void) => {
+      handlers.delete(handler);
+      if (!handlers.size) listeners.delete(entry);
+    };
     const list = {
       get matches() {
         return matches(query);
       },
       media: query,
       onchange: null,
-      addEventListener: (_type: string, handler: () => void) => {
-        entry.notify = handler;
-        listeners.add(entry);
-      },
-      removeEventListener: () => listeners.delete(entry),
-      addListener: (handler: () => void) => {
-        entry.notify = handler;
-        listeners.add(entry);
-      },
-      removeListener: () => listeners.delete(entry),
+      addEventListener: (_type: string, handler: () => void) => add(handler),
+      removeEventListener: (_type: string, handler: () => void) => remove(handler),
+      addListener: add,
+      removeListener: remove,
       dispatchEvent: () => false,
     };
     return list as unknown as MediaQueryList;

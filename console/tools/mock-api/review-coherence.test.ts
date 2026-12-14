@@ -147,13 +147,12 @@ describe("review charges follow the Router's key cap", () => {
       const limit = budget.get(run.repositoryId);
       if (limit === undefined || !run.creditsPerDollar) continue;
       const attempts = Array.isArray(run.attempts) ? run.attempts : [];
-      const earlier = attempts.reduce((sum, a) => sum + (a.chargedCredits ?? 0), 0);
       for (const a of attempts)
         expect(
           (a.chargedCredits ?? 0) / run.creditsPerDollar,
           `${run.id} attempt ${a.attempt}`,
         ).toBeLessThanOrEqual(limit + 1e-9);
-      const current = ((run.chargedCredits ?? 0) - earlier) / run.creditsPerDollar;
+      const current = run.result?.costUsd ?? 0;
       expect(current, `${run.id} current attempt`).toBeLessThanOrEqual(limit + 1e-9);
       checked += 1;
     }

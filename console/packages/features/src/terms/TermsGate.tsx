@@ -110,9 +110,9 @@ export function TermsGate(props: { product: Product; enabled: boolean; children:
     retry: 1,
   }));
 
-  const decision = createMemo<{ uid: string; value: Decision }>((previous) => {
+  const decision = createMemo<{ uid: string | null; value: Decision }>((previous) => {
     const uid = userID();
-    if (!props.enabled) return { uid, value: "accepted" };
+    if (!props.enabled) return { uid: null, value: "accepted" };
     if (previous?.uid === uid && previous.value === "accepted") return previous;
     const tos = terms.data;
     const accepted = status.data;

@@ -1,4 +1,4 @@
-import { fetchDitto } from "@heyditto/console-core";
+import { fetchDitto, getDittoAppURL } from "@heyditto/console-core";
 import type {
   Company,
   CompanyDomain,
@@ -374,7 +374,7 @@ function normalizeInviteLink(l: Partial<CompanyInviteLink>): CompanyInviteLink {
  * link a manager copies always targets the app that matches the selected
  * backend, not the console origin.
  */
-export function joinLinkOrigin(appURL = "https://app.heyditto.ai") {
+export function joinLinkOrigin(appURL = getDittoAppURL()) {
   return appURL;
 }
 

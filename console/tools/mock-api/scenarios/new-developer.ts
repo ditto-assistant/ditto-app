@@ -32,6 +32,7 @@ export const newDeveloper: Scenario = {
       delete state.modelsSeen[endpoint.id];
       delete state.savings[endpoint.id];
     }
+    state.personalKeys.splice(0);
     state.mcpKeys.splice(0);
     state.agentAccounts.splice(0);
     state.reviewGithubConnected = false;

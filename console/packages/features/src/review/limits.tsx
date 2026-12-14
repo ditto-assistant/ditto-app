@@ -227,13 +227,19 @@ export function SpendAgainstLimit(props: {
           ? creditsToUsd(ep.spendLimitTokens!)
           : null;
     if (spentUsd === null) return "";
-    const noun: Record<string, string> = { monthly: "month", weekly: "week", daily: "day" };
+    const noun: Record<string, string> = {
+      monthly: "month",
+      weekly: "week",
+      daily: "day",
+      yearly: "year",
+    };
     // Dated, so a month-to-date figure never reads against "last 7 days".
-    const period = ep?.spendPeriod
-      ? ep.spendPeriod === "monthly"
-        ? ` this calendar month (${monthToDate()})`
-        : ` this ${noun[ep.spendPeriod] ?? ep.spendPeriod}`
-      : "";
+    const period =
+      ep?.spendPeriod && ep.spendPeriod !== "never"
+        ? ep.spendPeriod === "monthly"
+          ? ` this calendar month (${monthToDate()})`
+          : ` this ${noun[ep.spendPeriod] ?? ep.spendPeriod}`
+        : "";
     // Endpoint spend is everything billed to the endpoint in its limit's
     // period (reviews and any other traffic on it); the repository line is
     // this repository's reviews only, by UTC month. Named apart so two

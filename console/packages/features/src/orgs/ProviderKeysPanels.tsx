@@ -332,7 +332,14 @@ export function OrgProviderKeysPanel(props: {
         Org-owned endpoints route through these keys, never through a member's personal ones.
         Members see the provider and the last four characters; owners and admins manage them.
       </p>
-      <Show when={retainedVault.isReady()} fallback={<LoadingRows rows={2} />}>
+      <Show
+        when={retainedVault.isReady()}
+        fallback={
+          <Show when={vault.isError} fallback={<LoadingRows rows={2} />}>
+            <p role="alert">Could not load provider keys.</p>
+          </Show>
+        }
+      >
         <Show
           when={keys().length > 0}
           fallback={

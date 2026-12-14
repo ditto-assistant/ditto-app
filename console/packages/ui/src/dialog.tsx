@@ -285,7 +285,7 @@ export function ConfirmHost() {
   };
   const run = async () => {
     const current = pending();
-    if (!current || !ready()) return;
+    if (busy() || !current || !ready()) return;
     setBusy(true);
     setError("");
     try {

@@ -27,14 +27,14 @@ function AppPage() {
     queryKey: [
       "apps",
       "locate",
+      auth.user()?.userID,
       params().appId,
       companies()
         .map((c) => c.id)
         .join(","),
     ],
     enabled:
-      companies().length > 0 &&
-      (!workspace.companyId() || (appsRetained.isReady() && !inContext())),
+      companies().length > 0 && !inContext() && (!workspace.companyId() || appsRetained.isReady()),
     queryFn: async (): Promise<{ company: Company; app: AppResponse } | null> => {
       const candidates = companies().filter((c) => c.kind === "personal" || isManager(c.role));
       let failed = false;
@@ -64,7 +64,12 @@ function AppPage() {
   });
   createEffect(() => {
     const found = lookupRetained.data();
-    if (found && workspace.companyId() !== found.company.id) {
+    if (
+      !inContext() &&
+      found &&
+      !(found.company.kind === "personal" && !workspace.companyId()) &&
+      workspace.companyId() !== found.company.id
+    ) {
       workspace.select({ kind: "company", companyId: found.company.id });
     }
   });

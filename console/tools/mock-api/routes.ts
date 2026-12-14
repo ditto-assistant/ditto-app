@@ -1773,6 +1773,8 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
     const rest = match[2] ?? "";
     const app = apps.find((a) => a.appID === appID);
     if (!app) return problem(404, "app not found");
+    if (method !== "GET" && !canManage(app.ownerCompanyId))
+      return problem(403, "this action requires the owner or admin role");
     if (rest === "" && method === "PATCH") {
       const input = await body<Json>(request);
       const touchesAccess =
@@ -1780,8 +1782,6 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
         input.clientType !== undefined ||
         input.trusted !== undefined;
       if (touchesAccess) {
-        if (!canManage(app.ownerCompanyId))
-          return problem(403, "this action requires the owner or admin role");
         if (
           input.visibility !== undefined &&
           !["internal", "shared", "public"].includes(String(input.visibility))

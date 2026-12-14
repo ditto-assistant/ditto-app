@@ -35,7 +35,8 @@ function push(message: string, tone: Toast["tone"], action?: ToastAction, ms?: n
   // flush) is one event to the reader: keep a single toast.
   if (!action && toasts().some((toast) => toast.message === message && toast.tone === tone)) return;
   const item: Toast = { id: nextId++, message, tone, action, ms };
-  setToasts((list) => [...list, item].slice(-4));
+  if (toasts().length >= 4) dismiss(toasts()[0]!.id);
+  setToasts((list) => [...list, item]);
   schedule(item);
 }
 
