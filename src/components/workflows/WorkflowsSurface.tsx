@@ -45,6 +45,7 @@ import {
   useRecipe,
   useRecipesList,
   useRunRecipeNow,
+  useSetRecipeArchived,
 } from "@/hooks/useRecipes"
 import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
@@ -140,6 +141,7 @@ const WorkflowsSurface: Component = () => {
   // the active workspace's list (see useMainAutomationsList).
   const mainAutomationsQ = useMainAutomationsList()
   const activeGraph = useActiveGraphState()
+  const [showArchived, setShowArchived] = createSignal(false)
   const recipesQ = useRecipesList()
   // Parked runs are the reason this surface exists in its current form: a
   // scheduled workflow can suspend for approval at any time, with nobody
@@ -182,7 +184,36 @@ const WorkflowsSurface: Component = () => {
   ) => retainedQueryData(spaceScopeKey, query)
   const automationsData = retainedSpace(automationsQ)
   const mainAutomationsData = retained(mainAutomationsQ)
-  const recipesData = retainedSpace(recipesQ)
+  const activeRecipesData = retainedSpace(recipesQ)
+  // A scheduled workflow's linked recipe may be archived while its paused
+  // automation row is still returned by useAutomationsList. Fetch the
+  // archived-inclusive recipe list whenever "Show archived" is toggled on OR
+  // an automation references a recipe missing from the active list, so
+  // buildWorkflowRows can attach the archived recipe before visibility filtering.
+  const hasUnmatchedRecipeAutomation = createMemo(() => {
+    const automations = automationsData()?.automations ?? []
+    const activeRecipes = activeRecipesData()?.recipes
+    if (!activeRecipes) return false
+    const activeIds = new Set(activeRecipes.map((r) => r.id))
+    return automations.some(
+      (a) =>
+        a.executionMode === "recipe" &&
+        Boolean(a.recipeId) &&
+        !activeIds.has(a.recipeId)
+    )
+  })
+  const needsArchivedRecipes = () =>
+    showArchived() || hasUnmatchedRecipeAutomation()
+  const archivedRecipesQ = useRecipesList({
+    includeArchived: () => true,
+    enabled: needsArchivedRecipes,
+  })
+  const archivedRecipesData = retainedSpace(archivedRecipesQ)
+  const recipesData = createMemo(() =>
+    needsArchivedRecipes()
+      ? (archivedRecipesData() ?? activeRecipesData())
+      : activeRecipesData()
+  )
   const approvalsData = retainedSpace(approvalsInbox.query)
   const toolsData = retained(tools)
 
@@ -194,6 +225,7 @@ const WorkflowsSurface: Component = () => {
   const isWritable = useSelectedKgWritable()
   const runRecipe = useRunRecipeNow()
   const delRecipe = useDeleteRecipe()
+  const setRecipeArchived = useSetRecipeArchived()
 
   // Per-user automation cap (live automations only). Shown so the limit is
   // visible before create starts failing.
@@ -254,13 +286,20 @@ const WorkflowsSurface: Component = () => {
     return row
   }
 
-  // Merged, deduplicated rows. A scheduled recipe collapses into its automation
-  // row, and the retained inputs keep this computation out of reset suspense.
-  const joinedRows = createMemo(() =>
+  // Merged, deduplicated rows joined with archived recipes when needed so a
+  // scheduled automation pointing at an archived recipe always resolves its
+  // archived state. Hide both archived standalone workflows and automations
+  // backed by an archived recipe when "Show archived" is off.
+  const allJoinedRows = createMemo(() =>
     buildWorkflowRows(
       automationsData()?.automations ?? [],
       recipesData()?.recipes ?? []
     )
+  )
+  const joinedRows = createMemo(() =>
+    showArchived()
+      ? allJoinedRows()
+      : allJoinedRows().filter((row) => !row.recipe?.archivedAt)
   )
   const rows = createMemo<WorkflowRow[]>(() => {
     const nextScope = spaceScopeKey()
@@ -1088,6 +1127,7 @@ const WorkflowsSurface: Component = () => {
                               onBack={() => openRecipe(null)}
                               onSelectRun={openRun}
                               onDeleted={() => openRecipe(null)}
+                              writable={isWritable()}
                             />
                           </Show>
                         </Show>
@@ -1130,11 +1170,23 @@ const WorkflowsSurface: Component = () => {
                               </p>
                             </Show>
                           </div>
-                          <Show when={!isEmpty()}>
-                            <PrimaryAction class="shrink-0" onClick={openNew}>
-                              <T>New workflow</T>
-                            </PrimaryAction>
-                          </Show>
+                          <div class="flex shrink-0 flex-wrap items-center gap-3">
+                            <label class="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:min-h-8">
+                              <input
+                                type="checkbox"
+                                checked={showArchived()}
+                                onChange={(e) =>
+                                  setShowArchived(e.currentTarget.checked)
+                                }
+                              />
+                              <T>Show archived</T>
+                            </label>
+                            <Show when={!isEmpty()}>
+                              <PrimaryAction class="shrink-0" onClick={openNew}>
+                                <T>New workflow</T>
+                              </PrimaryAction>
+                            </Show>
+                          </div>
                         </div>
 
                         <Show when={(approvalsData()?.actions.length ?? 0) > 0}>
@@ -1244,6 +1296,8 @@ const WorkflowsSurface: Component = () => {
                                 onClick={() => {
                                   automationsQ.refetch()
                                   recipesQ.refetch()
+                                  if (needsArchivedRecipes())
+                                    archivedRecipesQ.refetch()
                                 }}
                               >
                                 <T>Retry</T>
@@ -1307,6 +1361,12 @@ const WorkflowsSurface: Component = () => {
                                             }
                                             onCollectInputs={openRecipe}
                                             onRun={startRecipeRun}
+                                            writable={isWritable()}
+                                            onRestore={(id) => {
+                                              void setRecipeArchived
+                                                .mutate({ id, archived: false })
+                                                .catch(() => undefined)
+                                            }}
                                             onDelete={(id) =>
                                               delRecipe.mutate(id)
                                             }
@@ -1364,6 +1424,15 @@ const WorkflowsSurface: Component = () => {
                                           onToggle={(id, enabled) =>
                                             setEnabled.mutate({ id, enabled })
                                           }
+                                          writable={isWritable()}
+                                          onRestore={(recipeId) => {
+                                            void setRecipeArchived
+                                              .mutate({
+                                                id: recipeId,
+                                                archived: false,
+                                              })
+                                              .catch(() => undefined)
+                                          }}
                                           onDelete={(id) =>
                                             delAutomation.mutate(id)
                                           }
@@ -1505,6 +1574,15 @@ const DraftChip: Component = () => (
   </span>
 )
 
+const ArchivedChip: Component = () => (
+  <span
+    class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+    data-testid="workflow-archived-chip"
+  >
+    <T>Archived</T>
+  </span>
+)
+
 /**
  * NeedsApprovalChip marks a workflow whose run is blocked on the user. It is
  * deliberately the loudest thing on the row: a parked run makes no progress
@@ -1585,6 +1663,7 @@ const LastRunLine: Component<{
 const AutomationRow: Component<{
   automation: Automation
   recipe?: Recipe
+  writable: boolean
   scheduleLabel: (a: Automation) => string
   usage: (a: Automation) => string
   onOpen: () => void
@@ -1592,10 +1671,12 @@ const AutomationRow: Component<{
   onConfigure: () => void
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
+  onRestore: (recipeId: string) => void
   onDelete: (id: string) => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const isArchived = () => Boolean(props.recipe?.archivedAt)
   const completedByLimit = () => isCompletedByLimit(a())
   const hasFinalRun = () =>
     Boolean((a().finalRecipeRunId && a().recipeId) || a().finalRunId)
@@ -1622,6 +1703,9 @@ const AutomationRow: Component<{
             <Show when={a().status === "draft"}>
               <DraftChip />
             </Show>
+            <Show when={isArchived()}>
+              <ArchivedChip />
+            </Show>
             <Show when={completedByLimit()}>
               <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                 <T>Completed</T>
@@ -1644,6 +1728,7 @@ const AutomationRow: Component<{
             <Show
               when={
                 a().status !== "draft" &&
+                !isArchived() &&
                 !completedByLimit() &&
                 !a().enabled &&
                 !attentionFor(a())
@@ -1704,46 +1789,63 @@ const AutomationRow: Component<{
       </div>
       <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
         <Show
-          when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
+          when={!isArchived()}
+          fallback={
+            <Show when={props.writable && props.recipe}>
+              {(archivedRecipe) => (
+                <SecondaryAction
+                  title={t(msg("Restore workflow"))}
+                  aria-label={t(msg("Restore workflow"))}
+                  onClick={() => props.onRestore(archivedRecipe().id)}
+                >
+                  <T>Restore</T>
+                </SecondaryAction>
+              )}
+            </Show>
+          }
         >
-          <SecondaryAction
-            title={t(msg("View final run"))}
-            aria-label={t(msg("View final run"))}
-            onClick={() => props.onOpenFinalRun?.()}
+          <Show
+            when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
           >
-            <T>Final run</T>
-          </SecondaryAction>
-        </Show>
-        <Show when={a().status !== "draft"}>
-          <SecondaryAction
-            title={t(msg("Run now"))}
-            aria-label={t(msg("Run now"))}
-            onClick={() => props.onRun(a().id)}
-          >
-            <T>Run now</T>
-          </SecondaryAction>
-          {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
-          <Show when={a().triggerType !== "once" && !completedByLimit()}>
             <SecondaryAction
-              title={
-                a().enabled
-                  ? t(msg("Pause workflow"))
-                  : t(msg("Resume workflow"))
-              }
-              aria-label={
-                a().enabled
-                  ? t(msg("Pause workflow"))
-                  : t(msg("Resume workflow"))
-              }
-              onClick={() => props.onToggle(a().id, !a().enabled)}
+              title={t(msg("View final run"))}
+              aria-label={t(msg("View final run"))}
+              onClick={() => props.onOpenFinalRun?.()}
             >
-              <Show when={a().enabled} fallback={<T>Resume</T>}>
-                <T>Pause</T>
-              </Show>
+              <T>Final run</T>
             </SecondaryAction>
           </Show>
+          <Show when={a().status !== "draft"}>
+            <SecondaryAction
+              title={t(msg("Run now"))}
+              aria-label={t(msg("Run now"))}
+              onClick={() => props.onRun(a().id)}
+            >
+              <T>Run now</T>
+            </SecondaryAction>
+            {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
+            <Show when={a().triggerType !== "once" && !completedByLimit()}>
+              <SecondaryAction
+                title={
+                  a().enabled
+                    ? t(msg("Pause workflow"))
+                    : t(msg("Resume workflow"))
+                }
+                aria-label={
+                  a().enabled
+                    ? t(msg("Pause workflow"))
+                    : t(msg("Resume workflow"))
+                }
+                onClick={() => props.onToggle(a().id, !a().enabled)}
+              >
+                <Show when={a().enabled} fallback={<T>Resume</T>}>
+                  <T>Pause</T>
+                </Show>
+              </SecondaryAction>
+            </Show>
+          </Show>
+          <ConfigureButton onClick={props.onConfigure} />
         </Show>
-        <ConfigureButton onClick={props.onConfigure} />
         <DeleteAction
           title={t(msg("Delete"))}
           aria-label={
@@ -1773,14 +1875,17 @@ const AutomationRow: Component<{
 
 const RecipeRow: Component<{
   recipe: Recipe
+  writable: boolean
   onOpen: () => void
   onConfigure: () => void
   onCollectInputs: (id: string) => void
   onRun: (id: string) => void
+  onRestore: (id: string) => void
   onDelete: (id: string) => void
 }> = (props) => {
   const t = useT()
   const r = () => props.recipe
+  const isArchived = () => Boolean(r().archivedAt)
   const { showConfirmationDialog } = useConfirmationDialog()
   // A standalone recipe rendered NO status at all, so one parked on approval
   // looked identical to an idle one.
@@ -1804,6 +1909,9 @@ const RecipeRow: Component<{
             <Show when={r().status === "draft"}>
               <DraftChip />
             </Show>
+            <Show when={isArchived()}>
+              <ArchivedChip />
+            </Show>
             <StructureChip steps={r().steps.length} />
             <Show when={needsApproval(recipeRunState())}>
               <NeedsApprovalChip count={recipeRunState().pendingActions} />
@@ -1816,7 +1924,9 @@ const RecipeRow: Component<{
             </p>
           </Show>
           <p class="mt-0.5 text-xs text-muted-foreground">
-            {r().status === "draft" ? (
+            {isArchived() ? (
+              <T>Archived</T>
+            ) : r().status === "draft" ? (
               <T>Continue editing</T>
             ) : (
               <>
@@ -1830,21 +1940,36 @@ const RecipeRow: Component<{
         </Show>
       </div>
       <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
-        <Show when={r().status !== "draft"}>
-          <SecondaryAction
-            title={t(msg("Run now"))}
-            aria-label={t(msg("Run now"))}
-            onClick={() =>
-              dispatchRecipeRun(r(), {
-                run: props.onRun,
-                collectInputs: props.onCollectInputs,
-              })
-            }
-          >
-            <T>Run now</T>
-          </SecondaryAction>
+        <Show
+          when={!isArchived()}
+          fallback={
+            <Show when={props.writable}>
+              <SecondaryAction
+                title={t(msg("Restore workflow"))}
+                aria-label={t(msg("Restore workflow"))}
+                onClick={() => props.onRestore(r().id)}
+              >
+                <T>Restore</T>
+              </SecondaryAction>
+            </Show>
+          }
+        >
+          <Show when={r().status !== "draft"}>
+            <SecondaryAction
+              title={t(msg("Run now"))}
+              aria-label={t(msg("Run now"))}
+              onClick={() =>
+                dispatchRecipeRun(r(), {
+                  run: props.onRun,
+                  collectInputs: props.onCollectInputs,
+                })
+              }
+            >
+              <T>Run now</T>
+            </SecondaryAction>
+          </Show>
+          <ConfigureButton onClick={props.onConfigure} />
         </Show>
-        <ConfigureButton onClick={props.onConfigure} />
         <DeleteAction
           title={t(msg("Delete"))}
           aria-label={
