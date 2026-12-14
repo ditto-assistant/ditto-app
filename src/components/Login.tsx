@@ -478,7 +478,7 @@ const LoginForm = (props: LoginFormProps) => {
   let authenticatedHere: string | undefined
   const claimCampaign = (user: User, newAccount = false) => {
     authenticatedHere = user.uid
-    if (!campaign.utm_campaign || !newAccount) return
+    if (!newAccount || (!campaign.utm_campaign && !crew)) return
     // The account switch can unmount /onboarding before its query settles.
     // Stage only allowlisted fields. Sending still waits for both consents.
     const url = new URL(postLoginDestination, window.location.origin)

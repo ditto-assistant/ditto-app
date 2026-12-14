@@ -8,6 +8,9 @@ import { requestLivePrompt } from "@/lib/livePromptEvents"
 import { Button } from "@/components/ui/button"
 import { useChatHeldForConsent } from "./conversationalOnboardingState"
 
+// An accepted composer request can outlive a remount. The composer settles
+// these as started even if the UI leaves before the final receipt arrives.
+const [inFlight, setInFlight] = createSignal(new Set<string>())
 // The named agents are a plan until the user requests setup in personal Main.
 // Reuse the suggested-reply path so composer safeguards and drafts survive.
 export default function CrewSetup(props: { uid: string }) {
@@ -22,16 +25,16 @@ export default function CrewSetup(props: { uid: string }) {
     !held() &&
     !ai.isLoading() &&
     ai.hasAccepted()
-  const [busy, setBusy] = createSignal(false)
+  const busy = () => inFlight().has(props.uid)
   const [failed, setFailed] = createSignal(false)
   let sending: AbortController | undefined
   onCleanup(() => sending?.abort())
   async function send() {
     const selection = plan()
-    if (!ready() || !selection || sending) return
+    if (!ready() || !selection || sending || busy()) return
     const uid = props.uid
     sending = new AbortController()
-    setBusy(true)
+    setInFlight((current) => new Set(current).add(uid))
     setFailed(false)
     try {
       const receipt = await requestLivePrompt(
@@ -46,7 +49,11 @@ export default function CrewSetup(props: { uid: string }) {
       /* Keep the selection available for retry. */
     } finally {
       sending = undefined
-      setBusy(false)
+      setInFlight((current) => {
+        const next = new Set(current)
+        next.delete(uid)
+        return next
+      })
     }
     setFailed(true)
   }

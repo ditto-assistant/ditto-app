@@ -29,6 +29,7 @@ beforeEach(() => {
   forgetLanding("u1")
 })
 afterEach(() => {
+  forgetLanding("u1")
   stop?.()
   clearCrew("u1")
 })
@@ -76,4 +77,33 @@ it("retains a failed attempt and allows dismissal", async () => {
   expect(pendingCrew("u1")?.source).toBe("Slack messages")
   await fireEvent.click(screen.getByText("Not now"))
   expect(pendingCrew("u1")).toBeNull()
+})
+
+it("keeps the first campaign plan on a second arrival", () => {
+  rememberLanding("u1", { utm_campaign: "first", intent })
+  rememberLanding("u1", {
+    utm_campaign: "another",
+    intent: "crew-v3-billing-email",
+  })
+  expect(pendingCrew("u1")?.intent).toBe(intent)
+})
+it("locks an accepted request across a remount until the receipt", async () => {
+  let finish!: () => void
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  stop = onLivePromptRequest(async (_, control) => {
+    control.accept()
+    await wait
+    return { status: "started" }
+  })
+  const first = render(() => <CrewSetup uid="u1" />)
+  await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
+  first.unmount()
+  render(() => <CrewSetup uid="u1" />)
+  expect(
+    screen.getByRole("button", { name: "Ask Ditto to set up my team" })
+  ).toBeDisabled()
+  finish()
+  await waitFor(() => expect(pendingCrew("u1")).toBeNull())
 })
