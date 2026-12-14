@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep background updates quiet",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce repeated checks when updates cannot succeed",
+          "description": "Ditto now pauses background checks for finished tasks, inactive connections, and hidden browser tabs. This reduces repeat checks while keeping status updates available when you return or reconnect."
+        }
+      ]
+    }
+  ]
+}
