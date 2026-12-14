@@ -38,6 +38,7 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   automationsPending: undefined as Deferred<unknown> | undefined,
+  automationsOverride: undefined as { automations: unknown[] } | undefined,
   recipesPending: undefined as Deferred<unknown> | undefined,
   actionsPending: undefined as Deferred<unknown> | undefined,
   toolsPending: undefined as Deferred<unknown> | undefined,
@@ -221,7 +222,9 @@ vi.mock("@/api/automations", async (importOriginal) => {
     listAutomations: (_userId: string, kg?: string) =>
       (
         state.automationsPending?.promise ??
-        Promise.resolve(kg ? { automations: [] } : automations)
+        Promise.resolve(
+          kg ? { automations: [] } : (state.automationsOverride ?? automations)
+        )
       ).then((ok) => ({ ok })),
   }
 })
@@ -465,6 +468,7 @@ beforeEach(() => {
   flush()
   window.localStorage.clear()
   state.automationsPending = undefined
+  state.automationsOverride = undefined
   state.recipesPending = undefined
   state.actionsPending = undefined
   state.toolsPending = undefined
@@ -1732,6 +1736,90 @@ describe("archived workflows toggle", () => {
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: /Retired digest/ })
+      ).toBeNull()
+    )
+  })
+
+  it("hides scheduled workflows whose linked recipe is archived until Show archived is toggled", async () => {
+    const scheduledArchivedRecipe = {
+      ...recipe,
+      id: "recipe-scheduled-archived",
+      name: "Scheduled retired brief",
+      enabled: false,
+      archivedAt: "2026-12-10T10:00:00Z",
+    }
+    const scheduledArchivedAutomation = {
+      ...automation,
+      id: "automation-archived-recipe",
+      name: "Scheduled retired brief",
+      enabled: false,
+      executionMode: "recipe" as const,
+      recipeId: scheduledArchivedRecipe.id,
+    }
+    state.automationsOverride = {
+      automations: [automation, scheduledArchivedAutomation],
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [] })
+      if (url === "/api/v2/users/workflow-user/recipes?include_archived=true")
+        return Promise.resolve({ recipes: [scheduledArchivedRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Daily project brief/ })
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+      ).toBeNull()
+    )
+
+    const toggle = screen.getByRole("checkbox", { name: "Show archived" })
+    fireEvent.click(toggle)
+    flush()
+
+    const archivedOpen = await screen.findByRole("button", {
+      name: /Scheduled retired brief/,
+    })
+    expect(archivedOpen).toBeVisible()
+    const archivedRow = archivedOpen.closest(
+      ".workflow-directory-row"
+    ) as HTMLElement
+    expect(
+      within(archivedRow).getByTestId("workflow-archived-chip")
+    ).toHaveTextContent("Archived")
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Run now" })
+    ).toBeNull()
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Resume workflow" })
+    ).toBeNull()
+
+    fireEvent.click(
+      within(archivedRow).getByRole("button", { name: "Restore workflow" })
+    )
+    expect(state.setRecipeArchived).toHaveBeenCalledWith({
+      id: "recipe-scheduled-archived",
+      archived: false,
+    })
+
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Scheduled retired brief/ })
       ).toBeNull()
     )
   })

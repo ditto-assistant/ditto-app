@@ -1470,7 +1470,8 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
 
   route("POST", `${USER}/recipes/:id/archive`, ({ params, body }) => {
     const recipe = findSimulatorRecipe(params.id)
-    if (!recipe) return failure(404, "This workflow no longer exists.")
+    if (!recipe || recipe.userId !== params.userId)
+      return failure(404, "This workflow no longer exists.")
     const archived = body.archived !== false
     const now = nowISO()
     const { archivedAt: _prevArchivedAt, ...rest } = recipe

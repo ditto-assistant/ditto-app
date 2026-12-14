@@ -63,6 +63,18 @@ describe("simulator workflow persistence", () => {
     const initial = await fetchDittoAPI(path, RecipeListResponseSchema)
     const id = initial.ok!.recipes[0].id
 
+    const otherUserAttempt = await fetchDittoAPI(
+      `/api/v2/users/other-user/recipes/${id}/archive`,
+      RecipeSchema,
+      { method: "POST", body: { archived: true } }
+    )
+    expect(otherUserAttempt.err).toBeTruthy()
+    const stillActive = await fetchDittoAPI(path, RecipeListResponseSchema)
+    expect(
+      stillActive.ok?.recipes.find((r) => r.id === id)?.archivedAt
+    ).toBeUndefined()
+    expect(stillActive.ok?.recipes.find((r) => r.id === id)?.enabled).toBe(true)
+
     const archived = await fetchDittoAPI(
       `${path}/${id}/archive`,
       RecipeSchema,
