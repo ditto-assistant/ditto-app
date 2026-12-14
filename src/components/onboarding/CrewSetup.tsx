@@ -33,21 +33,25 @@ export default function CrewSetup(props: { uid: string }) {
     const selection = plan()
     if (!ready() || !selection || sending || busy()) return
     const uid = props.uid
+    let taken = false
     sending = new AbortController()
     setInFlight((current) => new Set(current).add(uid))
     setFailed(false)
     try {
       const receipt = await requestLivePrompt(
         { source: "suggestion", text: selection.request },
-        { signal: sending.signal }
+        {
+          signal: sending.signal,
+          onTaken: () => {
+            taken = true
+          },
+        }
       )
-      if (["started", "queued", "completed"].includes(receipt.status)) {
-        if (pendingCrew(uid)?.intent === selection.intent) clearCrew(uid)
-        return
-      }
+      taken ||= ["started", "queued", "completed"].includes(receipt.status)
     } catch {
-      /* Keep the selection available for retry. */
+      // Only a request never taken by the composer is safe to retry.
     } finally {
+      if (taken && pendingCrew(uid)?.intent === selection.intent) clearCrew(uid)
       sending = undefined
       setInFlight((current) => {
         const next = new Set(current)
@@ -55,7 +59,7 @@ export default function CrewSetup(props: { uid: string }) {
         return next
       })
     }
-    setFailed(true)
+    if (!taken) setFailed(true)
   }
   return (
     <Show when={ready() && plan()}>

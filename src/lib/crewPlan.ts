@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 
 // Match landing-astro CrewQuiz. Never render or submit arbitrary link text.
 const teams = [
@@ -53,7 +53,8 @@ const [revision, refresh] = createSignal(0)
 const memory = new Map<string, string>()
 const key = (uid: string) => "ditto.crew.v3." + uid
 export function stageCrew(uid: string, intent?: string) {
-  if (!uid || !intent || !crewPlan(intent)) return
+  if (!uid || !intent || !crewPlan(intent) || untrack(() => pendingCrew(uid)))
+    return
   const raw = JSON.stringify({ intent, at: Date.now() })
   memory.set(uid, raw)
   try {

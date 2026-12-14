@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { clearCrew, crewPlan, pendingCrew, signupCrew } from "@/lib/crewPlan"
-import { forgetLanding, rememberLanding } from "@/lib/landingNote"
+import { forgetLanding, readLanding, rememberLanding } from "@/lib/landingNote"
 import { onLivePromptRequest } from "@/lib/livePromptEvents"
 import CrewSetup from "./CrewSetup"
 
@@ -106,4 +106,22 @@ it("locks an accepted request across a remount until the receipt", async () => {
   ).toBeDisabled()
   finish()
   await waitFor(() => expect(pendingCrew("u1")).toBeNull())
+})
+
+it("stages a first plan even if the first campaign was unrelated", () => {
+  clearCrew("u1")
+  rememberLanding("u1", { utm_campaign: "earlier" })
+  rememberLanding("u1", { utm_campaign: "later", intent })
+  expect(readLanding("u1")?.utm_campaign).toBe("earlier")
+  expect(pendingCrew("u1")?.intent).toBe(intent)
+})
+it("does not invite a duplicate send if the composer rejects after taking it", async () => {
+  stop = onLivePromptRequest(async (_, control) => {
+    control.accept()
+    throw new Error("uncertain receipt")
+  })
+  render(() => <CrewSetup uid="u1" />)
+  await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
+  await waitFor(() => expect(pendingCrew("u1")).toBeNull())
+  expect(screen.queryByRole("alert")).toBeNull()
 })
