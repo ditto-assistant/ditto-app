@@ -1,0 +1,79 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { clearCrew, crewPlan, pendingCrew, signupCrew } from "@/lib/crewPlan"
+import { forgetLanding, rememberLanding } from "@/lib/landingNote"
+import { onLivePromptRequest } from "@/lib/livePromptEvents"
+import CrewSetup from "./CrewSetup"
+
+const state = vi.hoisted(() => ({ uid: "u1", held: false, ai: true, kg: "" }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: state.uid }) }),
+}))
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    isLoading: () => false,
+    hasAccepted: () => state.ai,
+  }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => state.kg,
+}))
+vi.mock("./conversationalOnboardingState", () => ({
+  useChatHeldForConsent: () => () => state.held,
+}))
+const intent = "crew-v3-sales-slack"
+let stop: (() => void) | undefined
+beforeEach(() => {
+  Object.assign(state, { uid: "u1", held: false, ai: true, kg: "" })
+  rememberLanding("u1", { intent, utm_campaign: "dec26_crew" })
+  forgetLanding("u1")
+})
+afterEach(() => {
+  stop?.()
+  clearCrew("u1")
+})
+it("only accepts the nine named presets", () => {
+  for (const team of ["sales", "billing", "support"])
+    for (const app of ["slack", "email", "notes"]) {
+      const id = "crew-v3-" + team + "-" + app
+      expect(signupCrew("/onboarding?intent=" + id)?.intent).toBe(id)
+    }
+  expect(crewPlan("crew-v3-sales-slack-send")).toBeNull()
+  expect(
+    signupCrew("/onboarding?intent=" + intent + "&intent=other")
+  ).toBeNull()
+  expect(signupCrew("/settings?intent=" + intent)).toBeNull()
+})
+it.each([{ uid: "other" }, { held: true }, { ai: false }, { kg: "company" }])(
+  "hides setup outside the consented owner %o",
+  (value) => {
+    Object.assign(state, value)
+    render(() => <CrewSetup uid="u1" />)
+    expect(screen.queryByTestId("crew-setup")).toBeNull()
+  }
+)
+it("keeps the team on attribution cleanup and sends only the approved suggestion once", async () => {
+  const handler = vi.fn(async () => ({ status: "queued" as const }))
+  stop = onLivePromptRequest(handler)
+  render(() => <CrewSetup uid="u1" />)
+  expect(screen.getByText("Research + Sales")).toBeInTheDocument()
+  expect(handler).not.toHaveBeenCalled()
+  await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
+  await waitFor(() => expect(pendingCrew("u1")).toBeNull())
+  expect(handler).toHaveBeenCalledOnce()
+  expect(handler).toHaveBeenCalledWith(
+    expect.objectContaining({
+      text: crewPlan(intent)?.request,
+      source: "suggestion",
+    }),
+    expect.anything()
+  )
+})
+it("retains a failed attempt and allows dismissal", async () => {
+  render(() => <CrewSetup uid="u1" />)
+  await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
+  expect(await screen.findByRole("alert")).toBeInTheDocument()
+  expect(pendingCrew("u1")?.source).toBe("Slack messages")
+  await fireEvent.click(screen.getByText("Not now"))
+  expect(pendingCrew("u1")).toBeNull()
+})

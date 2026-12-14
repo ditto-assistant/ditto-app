@@ -1,3 +1,4 @@
+import { clearCrew, pendingCrew } from "@/lib/crewPlan"
 import { flush } from "solid-js"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -1371,6 +1372,19 @@ describe("Login", () => {
       expect(readLanding("link-user")).toBeNull()
     })
 
+    it("carries the Crew plan through email signup to the verified owner", async () => {
+      mocks.searchParams = { redirect: paid + "&intent=crew-v3-support-notes" }
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+      render(() => <Login />)
+      await waitFor(() =>
+        expect(pendingCrew("link-user")?.team).toBe("Support + Product")
+      )
+      expect(pendingCrew("other")).toBeNull()
+      clearCrew("link-user")
+    })
     it("binds the emailed campaign to the verified account before onboarding mounts", async () => {
       mocks.searchParams = { redirect: paid }
       mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })

@@ -1,3 +1,4 @@
+import { signupCrew } from "@/lib/crewPlan"
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
@@ -469,6 +470,7 @@ const LoginForm = (props: LoginFormProps) => {
   // An ad visitor's campaign tags ride inside the destination; analytics
   // counts sign-up views, completions, and auth failures per ad (DITTO-2748),
   // including whether auth ran in X's in-app WebView. Ids only.
+  const crew = signupCrew(postLoginDestination)
   const reviewPlan = pricingPlan(postLoginDestination)
   const campaign = campaignOfDestination(postLoginDestination)
   // Firebase session changes are broadcast to idle tabs. Only the tab
@@ -2395,6 +2397,10 @@ const LoginForm = (props: LoginFormProps) => {
                 </T>
               ) : templateSignup() ? (
                 <T>Set up your Docs to Notion agent</T>
+              ) : crew && isCreatingAccount() ? (
+                <T>
+                  Your <Var>{crew.team}</Var> plan is ready
+                </T>
               ) : isCreatingAccount() ? (
                 <T>Create account</T>
               ) : (
@@ -2453,6 +2459,11 @@ const LoginForm = (props: LoginFormProps) => {
                   Continue to review{" "}
                   <Var>{reviewPlan === "plus" ? "Plus" : "Pro"}</Var>. You can
                   change plans before paying.
+                </T>
+              ) : crew && isCreatingAccount() ? (
+                <T>
+                  Sign up to review your team in Ditto chat. You decide when to
+                  start.
                 </T>
               ) : isCreatingAccount() ? (
                 <T>Create your account to start building memory with Ditto.</T>

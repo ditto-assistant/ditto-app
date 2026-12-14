@@ -1,0 +1,85 @@
+import { createSignal, onCleanup, Show } from "solid-js"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { useAuth } from "@/hooks/useAuth"
+import { T } from "@/i18n"
+import { clearCrew, pendingCrew } from "@/lib/crewPlan"
+import { requestLivePrompt } from "@/lib/livePromptEvents"
+import { Button } from "@/components/ui/button"
+import { useChatHeldForConsent } from "./conversationalOnboardingState"
+
+// The named agents are a plan until the user requests setup in personal Main.
+// Reuse the suggested-reply path so composer safeguards and drafts survive.
+export default function CrewSetup(props: { uid: string }) {
+  const auth = useAuth()
+  const graph = useActiveGraphKgID()
+  const held = useChatHeldForConsent()
+  const ai = useAIDataConsent()
+  const plan = () => pendingCrew(props.uid)
+  const ready = () =>
+    auth.user()?.uid === props.uid &&
+    graph() === "" &&
+    !held() &&
+    !ai.isLoading() &&
+    ai.hasAccepted()
+  const [busy, setBusy] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
+  let sending: AbortController | undefined
+  onCleanup(() => sending?.abort())
+  async function send() {
+    const selection = plan()
+    if (!ready() || !selection || sending) return
+    const uid = props.uid
+    sending = new AbortController()
+    setBusy(true)
+    setFailed(false)
+    try {
+      const receipt = await requestLivePrompt(
+        { source: "suggestion", text: selection.request },
+        { signal: sending.signal }
+      )
+      if (["started", "queued", "completed"].includes(receipt.status)) {
+        if (pendingCrew(uid)?.intent === selection.intent) clearCrew(uid)
+        return
+      }
+    } catch {
+      /* Keep the selection available for retry. */
+    } finally {
+      sending = undefined
+      setBusy(false)
+    }
+    setFailed(true)
+  }
+  return (
+    <Show when={ready() && plan()}>
+      <div
+        class="mx-auto my-3 w-full max-w-md rounded-2xl border border-border bg-card p-4 text-left text-foreground"
+        data-testid="crew-setup"
+      >
+        <p class="text-sm text-muted-foreground">
+          <T>Your team plan is ready</T>
+        </p>
+        <h2 class="mt-1 text-lg font-semibold">{plan()?.team}</h2>
+        <p class="my-3 text-sm">{plan()?.request}</p>
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" disabled={busy()} onClick={() => void send()}>
+            <T>Ask Ditto to set up my team</T>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => clearCrew(props.uid)}
+          >
+            <T>Not now</T>
+          </Button>
+        </div>
+        <Show when={failed()}>
+          <p role="alert">
+            <T>Check your chat. If the request is missing, try again.</T>
+          </p>
+        </Show>
+      </div>
+    </Show>
+  )
+}
