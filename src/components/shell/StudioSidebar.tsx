@@ -589,12 +589,8 @@ function StudioAccount(props: {
   const { locale } = useAppLocale()
   const billing = useResourceBilling()
   const plan = () => {
-    if (
-      !credits() ||
-      !billing.query.isSuccess ||
-      billing.query.isPlaceholderData
-    )
-      return undefined
+    if (!credits() || billing.query.isPlaceholderData) return undefined
+    // queryData also keeps a successful, UID-scoped result on refetch error.
     const current = queryData(billing.query)
     return current?.status === "active" && current.payerScope === "personal"
       ? current

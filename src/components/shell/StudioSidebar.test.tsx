@@ -107,6 +107,7 @@ const mocks = vi.hoisted(() => ({
   switchAccount: vi.fn(async () => {}),
   signOut: vi.fn(async () => {}),
   signOutAll: vi.fn(async () => {}),
+  billingRefetchError: false,
   accountSessions: [
     {
       id: "rowan-session",
@@ -195,7 +196,12 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     query: {
-      isSuccess: true,
+      get isSuccess() {
+        return !mocks.billingRefetchError
+      },
+      get isRefetchError() {
+        return mocks.billingRefetchError
+      },
       data: {
         payerScope: "personal",
         status: "active",
@@ -532,6 +538,17 @@ describe("Studio sidebar: the agents pane", () => {
     await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
     expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
     expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it("keeps the scoped plan when a background refresh fails", () => {
+    mocks.billingRefetchError = true
+    try {
+      render(() => <StudioSidebar />)
+      expect(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      ).toHaveTextContent("Pro · 2.5B credits")
+    } finally {
+      mocks.billingRefetchError = false
+    }
   })
   it("offers sign out everywhere before the active session reaches the registry", async () => {
     const active = mocks.accountSessions.shift()!
