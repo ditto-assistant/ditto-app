@@ -268,6 +268,48 @@ function LineList(props: {
   )
 }
 
+// Several saved answers can open the same page in a single render. Share
+// only the pending network read, keyed by the full verified request identity.
+// Each viewer still owns its navigation, loading state and cancellation.
+type PendingPanel = {
+  controller: AbortController
+  result: ReturnType<typeof readPRPanel>
+  readers: number
+}
+const pendingPanels = new Map<string, PendingPanel>()
+
+async function readSharedPanel(
+  req: { id: string; uid: string; source: PRSource; focus: PRTarget },
+  signal: AbortSignal
+) {
+  let pending = pendingPanels.get(req.id)
+  if (!pending) {
+    const controller = new AbortController()
+    pending = {
+      controller,
+      readers: 0,
+      result: readPRPanel(req.uid, req.source, req.focus, controller.signal),
+    }
+    pendingPanels.set(req.id, pending)
+  }
+  const entry = pending
+  entry.readers++
+  const leave = () => {
+    if (--entry.readers === 0 && pendingPanels.get(req.id) === entry) {
+      pendingPanels.delete(req.id)
+      entry.controller.abort()
+    }
+  }
+  signal.addEventListener("abort", leave, { once: true })
+  try {
+    return await entry.result
+  } finally {
+    signal.removeEventListener("abort", leave)
+    // An aborted request may settle after a fresh read for the same key.
+    if (pendingPanels.get(req.id) === entry) pendingPanels.delete(req.id)
+  }
+}
+
 export function PRPanel(props: {
   source: PRSource
   actor?: number
@@ -313,11 +355,7 @@ export function PRPanel(props: {
     ]
     return { key, uid, source, focus, id: JSON.stringify(key) }
   })
-  const read = createLazyRead(
-    request,
-    (req) => req.id,
-    (req, signal) => readPRPanel(req.uid, req.source, req.focus, signal)
-  )
+  const read = createLazyRead(request, (req) => req.id, readSharedPanel)
   const current = createMemo(() =>
     request() && read.valueId() === request()?.id ? read.value() : undefined
   )
