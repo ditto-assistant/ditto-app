@@ -18,7 +18,15 @@
   },
   "categories": {},
   "rules": {
-    "no-unused-vars": "warn",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "ignoreRestSiblings": true
+      }
+    ],
     "react/jsx-no-target-blank": "error",
     "react/jsx-no-comment-textnodes": "error",
     "react/jsx-no-duplicate-props": "error",
@@ -37,7 +45,7 @@
     "ditto-solid-query/no-unstable-keyed-show": "error",
     "ditto-solid-query/no-unsnapshotted-query-signal": "error",
     "sort-imports": [
-      "warn",
+      "error",
       {
         "ignoreCase": true,
         "allowSeparatedGroups": true,
@@ -127,7 +135,14 @@
         "react/purity": "off",
         "react/static-components": "off",
         "react/globals": "off",
-        "react/refs": "off"
+        "react/refs": "off",
+        "react/jsx-key": "off"
+      }
+    },
+    {
+      "files": ["src/**/*.tsx"],
+      "rules": {
+        "no-unassigned-vars": "off"
       }
     },
     {

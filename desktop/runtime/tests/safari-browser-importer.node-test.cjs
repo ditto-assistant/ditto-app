@@ -71,6 +71,7 @@ function encodeBinaryPlist(root) {
     } else if (Buffer.isBuffer(value)) {
       objects[idx] = Buffer.concat([encodeLengthHeader(0x40, value.length), value]);
     } else if (typeof value === "string") {
+      // oxlint-disable-next-line no-control-regex -- check full 7-bit ASCII range for bplist encoding
       const isAscii = /^[\x00-\x7f]*$/.test(value);
       if (isAscii) {
         const payload = Buffer.from(value, "latin1");

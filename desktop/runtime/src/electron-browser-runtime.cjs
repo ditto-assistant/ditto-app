@@ -141,6 +141,7 @@ function isAllowedBrowserUrl(raw) {
 }
 
 function sanitizeDownloadFilename(rawName) {
+  // oxlint-disable-next-line no-control-regex -- strip ASCII control characters from downloaded filenames
   const base = path.basename(String(rawName || "download")).replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "_").trim();
   if (!base || base === "." || base === "..") {
     return `download-${Date.now()}`;
