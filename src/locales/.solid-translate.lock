@@ -38290,10 +38290,6 @@
       "hash": "3adfe65bf19538e1",
       "source": "Subscription Plans"
     },
-    "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account.": {
-      "hash": "faa2cdcf767af920",
-      "source": "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account."
-    },
     "Suggested apps open the matching connection panel": {
       "hash": "2a22b649818e2104",
       "source": "Suggested apps open the matching connection panel"
@@ -61173,6 +61169,22 @@
     "Couldn't publish the app": {
       "hash": "da480ffa3bff0382",
       "source": "Couldn't publish the app"
+    },
+    "Complete text as I type": {
+      "hash": "6e07bce420f62786",
+      "source": "Complete text as I type"
+    },
+    "Press space to accept": {
+      "hash": "22496a47de0e4721",
+      "source": "Press space to accept"
+    },
+    "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account.": {
+      "hash": "802f20e835092454",
+      "source": "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
+    },
+    "Uses additional credits. Saved on this device.": {
+      "hash": "dba3c5eff346a627",
+      "source": "Uses additional credits. Saved on this device."
     }
   }
 }

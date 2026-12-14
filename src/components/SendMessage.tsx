@@ -407,7 +407,10 @@ import {
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
-import { usePromptAutocomplete } from "@/hooks/usePromptAutocompletePreference"
+import {
+  useInlineCompletion,
+  usePromptAutocomplete,
+} from "@/hooks/usePromptAutocompletePreference"
 import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
 import {
   PROMPT_SUGGESTION_ACTIONS_SELECTOR,
@@ -9217,7 +9220,11 @@ export default function SendMessage(props: SendMessageProps) {
     resetFileInput("image-upload")
   }
 
+  let modifiedSpace = false
   const handleKeyDown = (e: KeyboardEvent) => {
+    modifiedSpace =
+      e.key === " " &&
+      (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat)
     if (isLiveDictating()) {
       if (e.key === "Enter") e.preventDefault()
       return
@@ -9225,7 +9232,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (e.isComposing || promptComposing()) return
     if (
       !mentionActive() &&
-      e.key === "Tab" &&
+      !e.defaultPrevented &&
+      (e.key === "Tab" ||
+        (e.key === " " && !modifiedSpace && canAcceptWholePrompt())) &&
       !e.shiftKey &&
       !e.ctrlKey &&
       !e.metaKey &&
@@ -10075,6 +10084,7 @@ export default function SendMessage(props: SendMessageProps) {
     agentId: () => pendingAgentThread()?.agentId ?? activeAgentId(),
     kgId: activeKgID,
     enabled: promptAutocompleteEnabled,
+    inlineEnabled: useInlineCompletion().enabled,
     blocked: () =>
       !aiDataConsentAccepted() ||
       !!composerWriteBlockedReason() ||
@@ -10139,7 +10149,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (!hasFinePointer()) return { ghost: "", card: true }
       // Em spaces and the labeled key hints stand in for the inline chips' width.
       return {
-        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab ${t(msg("Accept"))}\u2003Esc ${t(msg("Dismiss"))}`,
+        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003${suggestion.mode === "followup" ? t(msg("Space")) : "Tab"} ${t(msg("Accept"))}\u2003Esc ${t(msg("Dismiss"))}`,
         card: false,
       }
     },
@@ -10175,6 +10185,15 @@ export default function SendMessage(props: SendMessageProps) {
         setPromptSuggestionCardLatch(false)
     }
   )
+  const canAcceptWholePrompt = () =>
+    promptSuggestions.suggestion()?.mode === "followup" &&
+    textAreaRef?.value === "" &&
+    composerText() === "" &&
+    !accountTransitionMasked() &&
+    !mentionActive() &&
+    !isLiveDictating() &&
+    !promptComposing()
+
   const acceptPromptSuggestion = () => {
     const accepted = promptSuggestions.accept()
     if (accepted === null) return false
@@ -10870,6 +10889,35 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const attachTextarea = (textarea: ComposerTextElement) => {
+    // Software keyboards often send only beforeinput (or keyCode 229).
+    // Leave composition, paste and non-cancelable edits to the editor.
+    textarea.addEventListener(
+      "beforeinput",
+      (event) => {
+        if (
+          event.inputType === "insertText" &&
+          event.data === " " &&
+          event.cancelable &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !modifiedSpace &&
+          textarea === textAreaRef &&
+          canAcceptWholePrompt() &&
+          acceptPromptSuggestion()
+        ) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+        }
+      },
+      true
+    )
+    // Focus can move before a modified Space releases its key.
+    textarea.addEventListener("blur", () => {
+      modifiedSpace = false
+    })
+    textarea.addEventListener("keyup", () => {
+      modifiedSpace = false
+    })
     // Capture before the rich editor, the long-paste Markdown converter and
     // draft persistence can see the export (including embedded commands).
     textarea.addEventListener(
