@@ -1,11 +1,17 @@
 import { Check, Loader2, UserPlus } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  Show,
+} from "solid-js"
 import { endedSessionMessage } from "@/components/AccountIdentity"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuItemIndicator,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu"
@@ -161,6 +167,7 @@ function AccountRowAvatar(props: { row: SidebarAccountRow }) {
  */
 export function SidebarAccountSwitcher(props: {
   active: { name: string; detail: string; avatarURL: string | undefined }
+  children?: JSX.Element
   onClose: () => void
   onNavigate?: () => void
 }) {
@@ -273,9 +280,6 @@ export function SidebarAccountSwitcher(props: {
 
   return (
     <DropdownMenuGroup class="studio-account-switcher">
-      <DropdownMenuLabel class="studio-account-switcher-label">
-        <T>Accounts</T>
-      </DropdownMenuLabel>
       <DropdownMenuRadioGroup
         value={activeAccountID()}
         onChange={(accountID: unknown) => {
@@ -329,6 +333,7 @@ export function SidebarAccountSwitcher(props: {
           )}
         </For>
       </DropdownMenuRadioGroup>
+      {props.children}
       <DropdownMenuItem
         closeOnSelect={false}
         disabled={pending()}

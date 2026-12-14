@@ -192,6 +192,20 @@ vi.mock("@/hooks/useAuth", () => ({
     signOutAll: mocks.signOutAll,
   }),
 }))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: {
+      isSuccess: true,
+      data: {
+        payerScope: "personal",
+        status: "active",
+        planName: "Pro",
+        periodEnd: "2099-01-01",
+        flexibleAllowance: { remaining: 100 },
+      },
+    },
+  }),
+}))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ isPending: true, isError: false, data: undefined }),
 }))
@@ -215,6 +229,20 @@ vi.mock("@/hooks/useFeatures", () => ({
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
   useQueryClient: () => ({ getQueryData: mocks.cachedFeatures }),
+  useQuery: (options: () => { enabled: boolean }) => ({
+    get isSuccess() {
+      return options().enabled
+    },
+    data: {
+      status: "estimate_ready",
+      plan_fit: {
+        plan: "Pro",
+        reset_at: "2099-01-01",
+        included_remaining_usd: 10,
+        verdict: "fits",
+      },
+    },
+  }),
 }))
 vi.mock("@/lib/apiBase", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/apiBase")>()),
@@ -473,7 +501,8 @@ describe("Studio sidebar: the agents pane", () => {
       for (const name of [
         "Add another account",
         "Settings",
-        "Plans and billing 2.5B credits",
+        /Pro.*2.5B credits.*Plan credits should last until reset/,
+        "Appearance",
         "Send feedback",
         "Log out",
         "Sign out of all accounts",
@@ -503,6 +532,22 @@ describe("Studio sidebar: the agents pane", () => {
     await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
     expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
     expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it("opens billing from the credit summary and hides redundant logout for one account", async () => {
+    const work = mocks.accountSessions.pop()!
+    try {
+      render(() => <StudioSidebar />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      expect(screen.queryByText("Sign out of all accounts")).toBeNull()
+      await choose(
+        await screen.findByRole("menuitem", { name: /2.5B credits/ })
+      )
+      expect(mocks.openSettings).toHaveBeenCalledWith("usage")
+    } finally {
+      mocks.accountSessions.push(work)
+    }
   })
   it("offers Send feedback from the phone drawer's account menu and closes the drawer", async () => {
     const onNavigate = vi.fn()

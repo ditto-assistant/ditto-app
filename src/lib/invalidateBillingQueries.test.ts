@@ -6,6 +6,7 @@ it("invalidates the affected actor's billing while preserving unrelated and othe
   const affected = [
     ["billingResources", "me", "org"],
     ["user", "me"],
+    ["billingUsageForecast", "me"],
     ["balance", "me"],
     ["resourceSubscription", "me", "personal"],
     ["orgSpendControls", "org", "me"],
@@ -15,6 +16,7 @@ it("invalidates the affected actor's billing while preserving unrelated and othe
     ["conversations", "me"],
     ["billingResources", "other", "personal"],
     ["user", "other"],
+    ["billingUsageForecast", "other"],
     ["balance", "other"],
     ["orgSpendControls", "org", "other"],
     ["companyCredits", "org", "other"],

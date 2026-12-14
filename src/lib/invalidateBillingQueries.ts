@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/solid-query"
 
 const ACCOUNT_BILLING_KEYS = new Set([
   "billingResources",
+  "billingUsageForecast",
   "resourceSubscription",
   "paygBilling",
   "autoTopUp",
