@@ -694,7 +694,7 @@ function StudioAccount(props: {
           >
             <BrandIcon name="sliders" size={16} aria-hidden="true" />
             <span class="studio-account-copy">
-              <T>Plans and billing</T>
+              <T>Plans and billing</T>{" "}
               <Show when={credits()}>
                 <small>{credits()}</small>
               </Show>
