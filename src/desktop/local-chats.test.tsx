@@ -1303,6 +1303,50 @@ describe("Local Discord organized directory UI", () => {
     })
   })
 
+  it("keeps Google verification in a private window without retrying the bridge or opening an external tab", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const desktop = window.dittoDesktop!
+    const original = desktop.googleMessages
+    const openPrivateWindow = vi.fn().mockResolvedValue({ ok: true })
+    desktop.googleMessages = {
+      signIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      openPrivateWindow,
+    }
+    try {
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      const open = window.dittoDesktop!.openExternal
+      vi.mocked(open).mockClear()
+      const privateWindow = { name: "Open private Messages window" }
+      await fireEvent.click(await surface.findByRole("button", privateWindow))
+      expect(channelLogin).not.toHaveBeenCalled()
+      channelLogin.mockRejectedValueOnce(
+        new Error(
+          "Google requires an extra security check before it can show your phone."
+        )
+      )
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Sign in with Google" })
+      )
+      expect(
+        await surface.findByText(/Native chat sync remains disconnected/)
+      ).toBeTruthy()
+      expect(openPrivateWindow).toHaveBeenCalledTimes(1)
+      await fireEvent.click(surface.getByRole("button", privateWindow))
+      expect(openPrivateWindow).toHaveBeenCalledTimes(2)
+      expect(channelLogin).toHaveBeenCalledTimes(1)
+      expect(open).not.toHaveBeenCalled()
+    } finally {
+      desktop.googleMessages = original
+    }
+  })
+
   it("offers separate web access after pairing fails and only opens it on request", async () => {
     channelStatus.mockResolvedValue({ connected: false, configured: true })
     channelConversations.mockResolvedValue([])

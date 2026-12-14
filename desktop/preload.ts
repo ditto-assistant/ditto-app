@@ -297,6 +297,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
+    openPrivateWindow: () =>
+      ipcRenderer.invoke("desktop:google-messages-window"),
     signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),
     cancelSignIn: () =>
       ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),

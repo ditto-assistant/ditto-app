@@ -60,6 +60,7 @@ import {
   signInToGoogleMessages,
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
+import { GoogleMessagesWindow } from "./googleMessagesWindow"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import {
   DesktopSessionPersistence,
@@ -282,6 +283,18 @@ function machineChatConnectorsEnabled(): boolean {
 
 /** The Ditto account the renderer last declared active; null when none. */
 let activeDesktopUid: string | null = null
+const messagesWindow = new GoogleMessagesWindow()
+let messagesOwner: string | null = null
+
+function endMessagesSession() {
+  messagesOwner = null
+  void messagesWindow.clear().catch(() => {
+    logDesktopError(
+      "Failed to clear private Messages session",
+      new Error("cleanup failed")
+    )
+  })
+}
 
 function migrateDesktopSessionsForAccount(uid: string): void {
   try {
@@ -1358,6 +1371,8 @@ desktopIdentityHandle = registerDesktopIdentity({
       incomingUid
     ),
   onAccountActivated: (uid) => {
+    if (messagesOwner !== uid) endMessagesSession()
+    messagesOwner = uid || null
     activeDesktopUid = uid || null
     // The next account's own opt-in decides whether this computer advertises.
     sessionStart.settingsChanged()
@@ -1373,6 +1388,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     migrateDesktopSessionsForAccount(uid)
   },
   onAccountSignedOut: () => {
+    endMessagesSession()
     activeDesktopUid = null
     sessionStart.settingsChanged()
     notifyConnectorAccessChanged()
@@ -1383,6 +1399,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     }
   },
   onAccountForgotten: async (uid) => {
+    if (messagesOwner === uid) endMessagesSession()
     // Signing an account out of this computer removes its access, not the
     // computer's connector sessions. Stored grants are revoked even while
     // machine mode is off, so turning it back on cannot revive them.
@@ -1414,6 +1431,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     return { enabled: next.enabled }
   },
   onAccountSwitch: async () => {
+    endMessagesSession()
     try {
       // Machine mode keeps chat connectors signed in; the next account's
       // grants decide what it may use (applied on activation).
@@ -1813,7 +1831,9 @@ function installNavigationGuards(contents: WebContents): void {
       return
     }
 
-    logDesktopError("Blocked navigation URL", navigationURL)
+    if (!googleMessagesSignInWebContents.has(contents)) {
+      logDesktopError("Blocked navigation URL", navigationURL)
+    }
   })
 
   contents.on("will-attach-webview", (event) => {
@@ -2074,6 +2094,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     return { error: "Unauthorized desktop auth session cleanup", ok: false }
   }
 
+  endMessagesSession()
   let authSessionCleared = false
   try {
     await clearDesktopAuthProviderSessionData()
@@ -2297,6 +2318,24 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   if (!trustedSender(event)) return { ok: false }
   pendingBrowserSignIn?.cancel()
   return { ok: true }
+})
+
+ipcMain.handle("desktop:google-messages-window", async (event) => {
+  if (
+    quitting ||
+    !trustedSender(event) ||
+    !messagesOwner ||
+    messagesOwner !== activeDesktopUid
+  )
+    return { ok: false }
+  try {
+    const ok = await messagesWindow.open(messagesOwner, (contents) => {
+      googleMessagesSignInWebContents.add(contents)
+    })
+    return { ok }
+  } catch {
+    return { ok: false }
+  }
 })
 
 // Google Messages Account pairing: opens an isolated in-memory sign-in window
