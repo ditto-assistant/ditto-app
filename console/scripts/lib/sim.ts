@@ -227,7 +227,9 @@ export async function resolveRoutes(routes: string[], mockBase: string, scenario
   const placeholders = ["__first_endpoint__", "__first_org_endpoint__"] as const;
   if (!routes.some((r) => placeholders.some((p) => r.includes(p)))) return routes;
   const res = await fetch(`${mockBase}/api/v5/inference/endpoints`, {
-    headers: { "x-sim-scenario": scenario },
+    // error-api uses the org-owner world but fails all data reads. Only route
+    // discovery needs the healthy fixture. Browser requests still exercise 503s.
+    headers: { "x-sim-scenario": scenario === "error-api" ? "org-owner" : scenario },
   });
   if (!res.ok) throw new Error(`Endpoint lookup failed for ${scenario} (HTTP ${res.status})`);
   const data = (await res.json()) as { endpoints?: Array<{ id: string; companyId?: string }> };
