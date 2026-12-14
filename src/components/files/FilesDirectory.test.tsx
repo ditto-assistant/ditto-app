@@ -141,6 +141,15 @@ vi.mock("@/hooks/useLibraryItems", () => ({
   }),
 }))
 
+// The Library Folders tab reads the graph list for its Memories card.
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  useWorkspaceDirectory: () => ({
+    workspaces: () => [],
+    isPending: () => false,
+  }),
+  workspaceLabel: () => "Personal Space",
+}))
+
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
 }))
@@ -1085,6 +1094,47 @@ describe("FilesDirectory", () => {
     expect(
       screen.getByRole("button", { name: "Open QA1620 Grape Label" })
     ).toBe(cardButton)
+  })
+
+  it("narrows the Library Folders tab by the search box and shows an empty state with no match (DITTO-3980)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("folders")
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Audio folder" })
+    ).toBeInTheDocument()
+
+    directory.setQuery("aud")
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Open Audio folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Docs folder" })
+    ).not.toBeInTheDocument()
+
+    directory.setQuery("zzqqxx")
+    flush()
+    expect(screen.queryByRole("group", { name: "File folders" })).toBeNull()
+    expect(screen.getByText("No matching folders")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    flush()
+    expect(directory.query()).toBe("")
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toBeInTheDocument()
   })
 
   it("opens a task's Projects directory instead of retaining an old file preview", async () => {

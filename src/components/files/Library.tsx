@@ -567,47 +567,71 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
         : []),
     ]
   )
+  // The search box stays in the toolbar on every tab, so the Folders tab
+  // narrows its cards by the same query instead of ignoring it.
+  const visibleFolders = createMemo(() => {
+    const term = directory.query().trim().toLocaleLowerCase()
+    if (!term) return folders()
+    return folders().filter((folder) =>
+      [t(folder.label), t(folder.detail)].some((text) =>
+        text.toLocaleLowerCase().includes(term)
+      )
+    )
+  })
   return (
-    <div
-      class="library-folders"
-      role="group"
-      aria-label={t(msg("File folders"))}
-    >
-      <For each={folders()}>
-        {(folder) => (
-          <button
-            type="button"
-            class={`library-folder is-${folder.id}`}
-            aria-label={t(msg("Open {{folder}} folder"), {
-              folder: t(folder.label),
-            })}
-            onClick={folder.open}
-          >
-            <span class="library-folder-art" aria-hidden="true">
-              <Show
-                when={folder.logo}
-                fallback={<BrandIcon name={folder.icon} />}
-              >
-                <DriveLogo size={34} aria-hidden="true" />
-              </Show>
-            </span>
-            <span class="library-folder-copy">
-              <strong>{t(folder.label)}</strong>
-              <small>{t(folder.detail)}</small>
-            </span>
+    <Show
+      when={visibleFolders().length > 0}
+      fallback={
+        <div class="library-empty" role="status">
+          <h2>{t(msg("No matching folders"))}</h2>
+          <p>{t(msg("Try another name or clear your search."))}</p>
+          <button type="button" onClick={() => directory.setQuery("")}>
+            {t(msg("Clear search"))}
           </button>
-        )}
-      </For>
-      <Show when={workspaces.workspaces()[0]}>
-        {(graph) => (
-          <p class="sr-only">
-            {t(msg("Personal Space: {{name}}"), {
-              name: workspaceLabel(graph()),
-            })}
-          </p>
-        )}
-      </Show>
-    </div>
+        </div>
+      }
+    >
+      <div
+        class="library-folders"
+        role="group"
+        aria-label={t(msg("File folders"))}
+      >
+        <For each={visibleFolders()}>
+          {(folder) => (
+            <button
+              type="button"
+              class={`library-folder is-${folder.id}`}
+              aria-label={t(msg("Open {{folder}} folder"), {
+                folder: t(folder.label),
+              })}
+              onClick={folder.open}
+            >
+              <span class="library-folder-art" aria-hidden="true">
+                <Show
+                  when={folder.logo}
+                  fallback={<BrandIcon name={folder.icon} />}
+                >
+                  <DriveLogo size={34} aria-hidden="true" />
+                </Show>
+              </span>
+              <span class="library-folder-copy">
+                <strong>{t(folder.label)}</strong>
+                <small>{t(folder.detail)}</small>
+              </span>
+            </button>
+          )}
+        </For>
+        <Show when={workspaces.workspaces()[0]}>
+          {(graph) => (
+            <p class="sr-only">
+              {t(msg("Personal Space: {{name}}"), {
+                name: workspaceLabel(graph()),
+              })}
+            </p>
+          )}
+        </Show>
+      </div>
+    </Show>
   )
 }
 
