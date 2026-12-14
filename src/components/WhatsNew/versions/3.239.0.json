@@ -1,12 +1,12 @@
 {
   "sections": [
     {
-      "title": "Choose which chat apps to connect",
+      "title": "Choose which chat apps can connect",
       "features": [
         {
           "type": "new",
-          "title": "Select chat apps when granting access",
-          "description": "When a connector requests chat access, choose which available chat apps it can use. You can review connected chat apps in Settings and control access to chat tools for MCP keys."
+          "title": "Control chat app access",
+          "description": "When connecting an app, choose which of your available chat apps it can access. You can review connected chat app access in Settings and update which chat tools are available to each connection or key."
         }
       ]
     }

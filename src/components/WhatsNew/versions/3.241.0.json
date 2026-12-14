@@ -4,9 +4,9 @@
       "title": "Customize your Discord bot",
       "features": [
         {
-          "type": "improved",
-          "title": "Choose a bot command",
-          "description": "Set a custom slash command for your Discord bot in Settings. Ditto keeps the command consistent when you reconnect."
+          "type": "new",
+          "title": "Choose a custom bot command",
+          "description": "Set the slash command people use to talk to your Discord bot in Apps settings."
         }
       ]
     }
