@@ -1,5 +1,6 @@
+import { createPRHandoff } from "../code/prHandoff"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush } from "solid-js"
+import { flush, Show } from "solid-js"
 import { ContentV2Schema } from "@/api/memories"
 import {
   cleanup,
@@ -1808,6 +1809,85 @@ describe("MessagePartsRenderer activity grouping", () => {
     flush()
     expect(screen.getByText(/original PR conversation/)).toBeVisible()
   })
+  it.each(["diff", "comments"])(
+    "keeps the %s panel through an empty remote row before the saved pair",
+    (view) => {
+      const panel = (id: string): ContentV2 => ({
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id,
+          output: JSON.stringify({
+            kind: "personal_pr_panel",
+            threadId: "different",
+            repository: "acme/demo",
+            number: 2,
+            baseSha: "a".repeat(40),
+            focus: { view, headSha: "b".repeat(40) },
+            body: "private payload",
+          }),
+        },
+      })
+      const [live, setLive] = createSignal<ContentV2[] | undefined>([
+        panel("stream"),
+      ])
+      const [row, setRow] = createSignal<{ id: string; output: ContentV2[] }>({
+        id: "remote-1",
+        output: [],
+      })
+      const [actor, setActor] = createSignal("a")
+      const handoff = createPRHandoff(
+        {
+          get message() {
+            return row()
+          },
+          get actorUID() {
+            return actor()
+          },
+          sessionId: "different",
+        },
+        live,
+        () => row().output,
+        () => "different"
+      )
+      const parts = () => live() ?? handoff()?.panels ?? row().output
+      render(() => (
+        <Show when={!!handoff() || !!live() || row().output.length > 0}>
+          <MessagePartsRenderer
+            parts={parts()}
+            keyPrefix="remote-pr"
+            genUIEnabled
+            compactAssistant
+            isMessageStreaming={!!live()}
+          />
+        </Show>
+      ))
+      const node = screen.getByText(/original PR conversation/)
+      setLive(undefined)
+      flush()
+      expect(screen.queryByText(/original PR conversation/)).toBe(node)
+      expect(JSON.stringify(parts())).not.toContain("private payload")
+      setRow({
+        id: "saved",
+        output: [{ type: "text", content: "Verdict" }, panel("saved")],
+      })
+      flush()
+      expect(screen.getByText(/original PR conversation/)).toBe(node)
+      setRow({ id: "saved", output: [] })
+      flush()
+      expect(screen.queryByText(/original PR conversation/)).toBeNull()
+      setRow({ id: "remote-2", output: [] })
+      setLive([panel("second")])
+      flush()
+      setLive(undefined)
+      flush()
+      expect(handoff()).toBeDefined()
+      setActor("b")
+      flush()
+      expect(handoff()).toBeUndefined()
+      expect(screen.queryByText(/original PR conversation/)).toBeNull()
+    }
+  )
   it("keeps Reviews mounted when a large streamed result becomes a saved locator", () => {
     const review = (id: string, comments?: string): ContentV2 => ({
       type: "tool_result",

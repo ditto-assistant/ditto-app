@@ -1,3 +1,4 @@
+import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
@@ -128,6 +129,7 @@ import { CodeTaskBar } from "@/components/code/CodeTaskBar"
 import { PersonalPRBar } from "@/components/code/PersonalPRBar"
 import { PersonalPREmptyState } from "@/components/code/PersonalPREmptyState"
 import {
+  activePersonalPRThreadId,
   codeThreadJobId,
   isCodeThreadMetadata,
   isKnownPersonalPRThread,
@@ -3564,16 +3566,23 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         : props.message.output
     )
 
+  const live = () => (isPending() ? props.streamingAssistant : null)
+  const handoff = createPRHandoff(
+    props,
+    () => live()?.output,
+    finalizedOutputParts,
+    activePersonalPRThreadId
+  )
   // The reply is one ChatMessage from the first frame to the saved pair: the
   // phase (streaming or finished) is a prop, not a different component, so
   // finishing a reply updates it in place instead of swapping it out.
   const showReply = () =>
+    !!handoff() ||
     isPending() ||
     (props.message.output?.length ?? 0) > 0 ||
     (props.message.seedMemories?.length ?? 0) > 0 ||
     (props.message.feed?.seedMemoryCount ?? 0) > 0 ||
     (props.message.feed?.outputStats.total ?? 0) > 0
-  const live = () => (isPending() ? props.streamingAssistant : null)
   const respondingAgent = () =>
     live()?.respondingAgent ?? props.message.respondingAgent ?? null
   const mentionChain = () =>
@@ -3672,7 +3681,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
   const assistantMessage = () => (
     <ChatMessage
-      outputParts={live()?.output ?? finalizedOutputParts()}
+      outputParts={
+        live()?.output ?? handoff()?.panels ?? finalizedOutputParts()
+      }
       streamingArgs={live()?.streamingArgs}
       pendingModerationText={live()?.pendingModerationText}
       timestamp={props.message.timestamp}
