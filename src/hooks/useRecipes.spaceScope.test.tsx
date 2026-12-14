@@ -155,4 +155,35 @@ describe("recipe hooks space scoping", () => {
       kgId: "app_work_recipe-user",
     })
   })
+
+  it("uses a distinct cache key when includeArchived is enabled", async () => {
+    mocks.listRecipes.mockResolvedValue({ ok: { recipes: [] } })
+
+    const client = new QueryClient()
+    renderHook(
+      () => {
+        useRecipesList()
+        useRecipesList({ includeArchived: () => true })
+      },
+      { wrapper: wrap(client) }
+    )
+
+    await vi.waitFor(() => {
+      expect(mocks.listRecipes).toHaveBeenCalledWith("recipe-user", "")
+      expect(mocks.listRecipes).toHaveBeenCalledWith("recipe-user", "", {
+        includeArchived: true,
+      })
+    })
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.queryKey)
+    ).toEqual(
+      expect.arrayContaining([
+        ["recipes", "", "recipe-user"],
+        ["recipes", "", "recipe-user", "archived"],
+      ])
+    )
+  })
 })

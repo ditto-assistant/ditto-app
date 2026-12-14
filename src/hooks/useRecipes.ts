@@ -25,6 +25,7 @@ import {
   rejectRecipeAction,
   runRecipeNow,
   setChatCardStatus,
+  setRecipeArchived,
   updateRecipe,
   type WorkflowAuthoringDecisionRequest,
   WorkflowRunsResponseSchema,
@@ -72,7 +73,12 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * request back for a caller that only needs the list some of the time (the
  * composer's picker, while it is open); the cache entry is the same either way.
  */
-export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
+export function useRecipesList(
+  opts: {
+    enabled?: () => boolean
+    includeArchived?: () => boolean
+  } = {}
+) {
   const activeGraph = useActiveGraphState()
   const { user } = useAuth()
   return useQuery(() => {
@@ -80,9 +86,17 @@ export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
     const userId = user()?.uid
     const kgID = graph.kgID
     const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    const includeArchived = opts.includeArchived?.() ?? false
     return {
-      queryKey: ["recipes", scopeKey, userId],
-      queryFn: async () => unwrap(await listRecipes(userId as string, kgID)),
+      queryKey: includeArchived
+        ? ["recipes", scopeKey, userId, "archived"]
+        : ["recipes", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(
+          await (includeArchived
+            ? listRecipes(userId as string, kgID, { includeArchived: true })
+            : listRecipes(userId as string, kgID))
+        ),
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       staleTime: 15_000,
       refetchInterval: (q) =>
@@ -511,6 +525,53 @@ export function useDeleteRecipe() {
       notifyError(e, t, {
         operation: t(msg("Couldn't delete the workflow")),
         where: "Workflows › delete",
+      }),
+  }))
+}
+
+export function useSetRecipeArchived() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, { id: string; archived: boolean }>(() => ({
+    mutationFn: async ({ id, archived }) =>
+      unwrap(await setRecipeArchived(user()!.uid, id, archived)),
+    onSuccess: (updated, vars) => {
+      const uid = user()?.uid
+      if (uid && (!updated.userId || updated.userId === uid)) {
+        queryClient.setQueryData<Recipe>(["recipe", vars.id, uid], (prev) =>
+          prev
+            ? {
+                ...prev,
+                ...updated,
+                steps: updated.steps.length > 0 ? updated.steps : prev.steps,
+                edges: updated.edges.length > 0 ? updated.edges : prev.edges,
+              }
+            : updated
+        )
+      }
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({
+        queryKey: ["workflow-status", vars.id],
+      })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
+      track("recipes", { action: vars.archived ? "archive" : "restore" })
+      toast.success(
+        vars.archived
+          ? t(msg("Workflow archived"))
+          : t(msg("Workflow restored"))
+      )
+    },
+    onError: (e, vars) =>
+      notifyError(e, t, {
+        operation: vars.archived
+          ? t(msg("Couldn't archive the workflow"))
+          : t(msg("Couldn't restore the workflow")),
+        where: vars.archived ? "Workflows › archive" : "Workflows › restore",
       }),
   }))
 }

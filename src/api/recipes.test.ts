@@ -6,11 +6,13 @@ import {
   decisionOutcome,
   FAILURE_OUTPUT_FORMAT,
   listPendingRecipeActions,
+  listRecipes,
   PendingRecipeActionsResponseSchema,
   RecipeRunSchema,
   RecipeSchema,
   RecipeThreadSynthesisSchema,
   runRecipeNow,
+  setRecipeArchived,
   synthesizeRecipeFromThread,
   WorkflowAuthoringDecisionSchema,
 } from "./recipes"
@@ -608,5 +610,77 @@ describe("decision steps and outcomes", () => {
       ],
     })
     expect(spec.steps[0].kind).toBe("decision")
+  })
+})
+
+describe("workflow archiving", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  const baseRecipe = {
+    id: "r1",
+    userId: "u1",
+    name: "Weekly digest",
+    enabled: true,
+    createdAt: "2026-12-10T00:00:00Z",
+    updatedAt: "2026-12-10T00:00:00Z",
+  }
+
+  it("parses archivedAt when present and omits it when active", () => {
+    const active = RecipeSchema.parse(baseRecipe)
+    expect(active.archivedAt).toBeUndefined()
+
+    const archived = RecipeSchema.parse({
+      ...baseRecipe,
+      enabled: false,
+      archivedAt: "2026-12-14T12:00:00Z",
+    })
+    expect(archived.archivedAt).toBe("2026-12-14T12:00:00Z")
+  })
+
+  it("passes include_archived=true to listRecipes only when requested", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { recipes: [] } })
+
+    await listRecipes("u1")
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe("/api/v2/users/u1/recipes")
+
+    await listRecipes("u1", "", { includeArchived: true })
+    expect(mockFetchDittoAPI.mock.calls[1][0]).toBe(
+      "/api/v2/users/u1/recipes?include_archived=true"
+    )
+
+    await listRecipes("u1", "app_company_u1", { includeArchived: true })
+    expect(mockFetchDittoAPI.mock.calls[2][0]).toBe(
+      "/api/v2/users/u1/recipes?kg=app_company_u1&include_archived=true"
+    )
+  })
+
+  it("posts archive and restore requests to /recipes/:id/archive", async () => {
+    const archivedResponse = RecipeSchema.parse({
+      ...baseRecipe,
+      enabled: false,
+      archivedAt: "2026-12-14T12:00:00Z",
+    })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: archivedResponse })
+
+    const archived = await setRecipeArchived("user 1", "recipe/1", true)
+    expect(archived.ok?.archivedAt).toBe("2026-12-14T12:00:00Z")
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "/api/v2/users/user%201/recipes/recipe%2F1/archive"
+    )
+    expect(mockFetchDittoAPI.mock.calls[0][1]).toBe(RecipeSchema)
+    expect(mockFetchDittoAPI.mock.calls[0][2]).toEqual({
+      method: "POST",
+      body: { archived: true },
+    })
+
+    const restoredResponse = RecipeSchema.parse(baseRecipe)
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: restoredResponse })
+
+    const restored = await setRecipeArchived("user 1", "recipe/1", false)
+    expect(restored.ok?.archivedAt).toBeUndefined()
+    expect(mockFetchDittoAPI.mock.calls[1][2]).toEqual({
+      method: "POST",
+      body: { archived: false },
+    })
   })
 })

@@ -57,4 +57,45 @@ describe("simulator workflow persistence", () => {
     })
     expect(promoted.ok?.status).toBe("active")
   })
+
+  it("hides archived recipes by default and restores them via /archive", async () => {
+    const path = "/api/v2/users/sim-recipe-archive-test/recipes"
+    const initial = await fetchDittoAPI(path, RecipeListResponseSchema)
+    const id = initial.ok!.recipes[0].id
+
+    const archived = await fetchDittoAPI(
+      `${path}/${id}/archive`,
+      RecipeSchema,
+      {
+        method: "POST",
+        body: { archived: true },
+      }
+    )
+    expect(archived.ok?.archivedAt).toBeTruthy()
+    expect(archived.ok?.enabled).toBe(false)
+
+    const activeOnly = await fetchDittoAPI(path, RecipeListResponseSchema)
+    expect(activeOnly.ok?.recipes.some((r) => r.id === id)).toBe(false)
+
+    const withArchived = await fetchDittoAPI(
+      `${path}?include_archived=true`,
+      RecipeListResponseSchema
+    )
+    expect(
+      withArchived.ok?.recipes.find((r) => r.id === id)?.archivedAt
+    ).toBeTruthy()
+
+    const restored = await fetchDittoAPI(
+      `${path}/${id}/archive`,
+      RecipeSchema,
+      {
+        method: "POST",
+        body: { archived: false },
+      }
+    )
+    expect(restored.ok?.archivedAt).toBeUndefined()
+
+    const afterRestore = await fetchDittoAPI(path, RecipeListResponseSchema)
+    expect(afterRestore.ok?.recipes.some((r) => r.id === id)).toBe(true)
+  })
 })

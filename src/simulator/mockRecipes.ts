@@ -564,10 +564,10 @@ export function handleMockRecipes(
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined
   const queryIndex = path.indexOf("?")
-  const rawKg =
-    queryIndex >= 0
-      ? (new URLSearchParams(path.slice(queryIndex + 1)).get("kg") ?? "")
-      : ""
+  const searchParams =
+    queryIndex >= 0 ? new URLSearchParams(path.slice(queryIndex + 1)) : null
+  const rawKg = searchParams?.get("kg") ?? ""
+  const includeArchived = searchParams?.get("include_archived") === "true"
   const kg = normalizeRecipeKg(userId, rawKg)
   const method = options.method ?? "GET"
   seedRecipes(userId)
@@ -577,7 +577,10 @@ export function handleMockRecipes(
       status: 200,
       body: {
         recipes: [...recipes.values()].filter(
-          (recipe) => recipe.userId === userId && (recipe.kgId ?? "") === kg
+          (recipe) =>
+            recipe.userId === userId &&
+            (recipe.kgId ?? "") === kg &&
+            (includeArchived || !recipe.archivedAt)
         ),
       },
     }

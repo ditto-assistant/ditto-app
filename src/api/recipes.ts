@@ -446,6 +446,8 @@ export const RecipeSchema = z.object({
   runsInChat: z.boolean().optional().catch(undefined),
   // 'active' for a live recipe, 'draft' for autosaved in-progress work.
   status: z.enum(["draft", "active"]).default("active"),
+  // ISO-8601 RFC3339 timestamp when archived; omitted when active.
+  archivedAt: z.string().nullish(),
   createdAt: z.string(),
   updatedAt: z.string(),
   // Steps are attached only on the detail view; the list endpoint omits the key
@@ -808,9 +810,14 @@ const base = (userId: string) => `${userBase(userId)}/recipes`
 
 export function listRecipes(
   userId: string,
-  kg?: string
+  kg?: string,
+  opts: { includeArchived?: boolean } = {}
 ): Promise<Result<z.infer<typeof RecipeListResponseSchema>>> {
-  const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+  const qs = new URLSearchParams()
+  if (kg && kg !== "main") qs.set("kg", kg)
+  if (opts.includeArchived) qs.set("include_archived", "true")
+  const query = qs.toString()
+  const suffix = query ? `?${query}` : ""
   return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeListResponseSchema)
 }
 
@@ -1033,6 +1040,18 @@ export function deleteRecipe(
     `${base(userId)}/${encodeURIComponent(id)}`,
     z.object({ deleted: z.boolean() }),
     { method: "DELETE" }
+  )
+}
+
+export function setRecipeArchived(
+  userId: string,
+  id: string,
+  archived = true
+): Promise<Result<Recipe>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/archive`,
+    RecipeSchema,
+    { method: "POST", body: { archived } }
   )
 }
 
