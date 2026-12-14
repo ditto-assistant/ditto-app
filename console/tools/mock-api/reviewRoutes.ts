@@ -328,9 +328,8 @@ export function pollOpenPulls(state: MockState, now: number) {
 /**
  * Runs started from the console (manual review, retry) move through queued →
  * running → a result on the scenario clock, so a tester who starts one sees
- * it finish instead of waiting forever. Fixture runs that are queued or
- * running on purpose are not in `reviewProgress` and never move, unless
- * someone cancels them.
+ * it finish instead of waiting forever. The poll also enqueues queued fixture runs. Running fixtures without
+ * a progress entry stay at their seeded stage until cancelled.
  */
 /** Seconds until a pending post (202) is confirmed on GitHub, in the simulator. */
 export const SIM_POST_CONFIRM_SECONDS = 8;

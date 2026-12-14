@@ -102,8 +102,10 @@ export function contextCompactionLabel(level: ContextCompaction | string) {
       return "Light · digest very large old tool results";
     case "aggressive":
       return "Aggressive · digest small old tool results too";
-    default:
+    case "balanced":
       return "Balanced · recommended";
+    default:
+      return level || "Unknown";
   }
 }
 

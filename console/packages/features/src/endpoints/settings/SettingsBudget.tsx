@@ -335,7 +335,7 @@ export function SettingsBudget(props: { context: SettingsPanelContext }) {
                   label="Select all"
                   hint="Keys added later are included too."
                   checked={allKeys()}
-                  disabled={disabled()}
+                  disabled={disabled() || (allKeys() && !balance())}
                   onChange={toggleAll}
                 />
               </Show>

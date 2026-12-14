@@ -102,7 +102,9 @@ export function Tabs<T extends string>(props: {
     const target = props.options[next];
     if (!target) return;
     props.onChange(target.value);
-    buttons.get(target.value)?.focus();
+    if (asSheet() && event.currentTarget instanceof HTMLElement)
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    else buttons.get(target.value)?.focus();
   };
 
   return (
@@ -141,13 +143,14 @@ export function Tabs<T extends string>(props: {
             title={props.label}
             presentation="mobile-navigation"
           >
-            <nav class="subnav-sheet" role="tablist" aria-label={props.label}>
+            <nav class="subnav-sheet" role="tablist" aria-label={props.label} onKeyDown={onKeyDown}>
               <For each={values()}>
                 {(value) => (
                   <button
                     type="button"
                     role="tab"
                     id={tabId(value)}
+                    tabindex={props.value === value ? 0 : -1}
                     aria-selected={props.value === value}
                     aria-controls={props.panelId}
                     onClick={() => {

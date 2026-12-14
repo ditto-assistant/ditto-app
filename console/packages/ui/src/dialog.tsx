@@ -119,7 +119,9 @@ export function Dialog(props: {
           event.preventDefault();
           props.onClose();
         }}
-        onClose={() => props.onClose()}
+        onClose={() => {
+          if (props.open && !ref()?.open) props.onClose();
+        }}
         onClick={(event) => {
           if (event.target === ref() && settled(event)) props.onClose();
         }}

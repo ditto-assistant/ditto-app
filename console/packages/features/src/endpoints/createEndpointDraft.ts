@@ -12,6 +12,7 @@ function sameDraftValue(value: unknown, previous: unknown) {
 export type EndpointDraft<T extends Record<string, unknown>> = {
   /** Tracked read of one field's current draft value. */
   value: <K extends keyof T>(key: K) => T[K];
+  original: <K extends keyof T>(key: K) => T[K];
   set: <K extends keyof T>(key: K, next: T[K]) => void;
   /** One field as a `[read, write]` pair, shaped like the `createSignal` it replaces. */
   bind: <K extends keyof T>(key: K) => readonly [() => T[K], (next: T[K]) => void];
@@ -58,6 +59,7 @@ export function createEndpointDraft<T extends Record<string, unknown>>(
     const [read, write] = createSignal<unknown>(first[key]);
     cells.set(key, [read, write as Setter<unknown>]);
   }
+  const original = { ...first };
   const [seed, setSeed] = createSignal<T>(first);
   const [seedIdentity, setSeedIdentity] = createSignal(identity());
 
@@ -75,6 +77,7 @@ export function createEndpointDraft<T extends Record<string, unknown>>(
         if (!changedEndpoint && sameDraftValue(current, previous)) return;
         for (const key of keys) {
           if (changedEndpoint || sameDraftValue(read(key), previous[key])) write(key, current[key]);
+          if (sameDraftValue(read(key), current[key])) original[key] = current[key];
         }
         setSeed(() => current);
         setSeedIdentity(currentIdentity);
@@ -84,6 +87,7 @@ export function createEndpointDraft<T extends Record<string, unknown>>(
   );
 
   return {
+    original: <K extends keyof T>(key: K) => original[key],
     value: <K extends keyof T>(key: K) => read(key) as T[K],
     set: <K extends keyof T>(key: K, next: T[K]) => write(key, next),
     bind: <K extends keyof T>(key: K) =>
@@ -92,7 +96,10 @@ export function createEndpointDraft<T extends Record<string, unknown>>(
     dirty: () => keys.some((key) => !sameDraftValue(read(key), seed()[key])),
     reset: () => {
       const current = fields();
-      for (const key of keys) write(key, current[key]);
+      for (const key of keys) {
+        write(key, current[key]);
+        original[key] = current[key];
+      }
       setSeed(() => current);
       setSeedIdentity(identity());
     },

@@ -31,8 +31,8 @@ export function KeyedFor<T, K>(props: {
         // A departing row can still read its item while it is disposed.
         let last = byKey().get(key) as T;
         const item = () => {
-          const current = byKey().get(key);
-          if (current !== undefined) last = current;
+          const entries = byKey();
+          if (entries.has(key)) last = entries.get(key) as T;
           return last;
         };
         return props.children(item, index);

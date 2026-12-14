@@ -218,6 +218,10 @@ export function EndpointSettings(props: {
    * editor writes, in the other direction.
    */
   const providerOptionsPatch = async (endpoint: InferenceEndpoint) => {
+    const original = JSON.parse(draft.original("providerOptions") || "{}") as Record<
+      string,
+      unknown
+    >;
     let own: Record<string, unknown>;
     try {
       const text = draft.value("providerOptions").trim();
@@ -253,7 +257,7 @@ export function EndpointSettings(props: {
     const concurrent = Object.fromEntries(
       Object.entries(current.providerOptions ?? {}).filter(
         ([key]) =>
-          !Object.hasOwn(endpoint.providerOptions ?? {}, key) &&
+          !Object.hasOwn(original, key) &&
           ![PRIVATE_ROUTING_OPTION, "ditto_failover", "ditto_reasoning_ceiling"].includes(key),
       ),
     );

@@ -1140,7 +1140,10 @@ export async function handleConsoleRequest(request: Request, state: MockState): 
     if (rest === "mcp-connection-requests" && method === "GET")
       return json({ requests: mcpRequests[companyId] ?? [] });
     if ((match = rest.match(/^mcp-connection-requests\/([^/]+)$/)) && method === "PATCH") {
+      if (!canManage(companyId)) return forbid();
       const input = await body<{ status: string }>(request);
+      if (input.status !== "approved" && input.status !== "denied")
+        return problem(400, "invalid decision");
       const list = mcpRequests[companyId] ?? [];
       const req = list.find((r) => r.id === match![1]);
       if (!req) return problem(404, "request not found");

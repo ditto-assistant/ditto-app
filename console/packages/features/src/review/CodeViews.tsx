@@ -19,7 +19,12 @@ export function ScrollArea(props: { label: string; children: JSX.Element }) {
     if (typeof ResizeObserver === "undefined" || !el) return;
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    onCleanup(() => observer.disconnect());
+    const changes = new MutationObserver(measure);
+    changes.observe(el, { subtree: true, childList: true, characterData: true });
+    onCleanup(() => {
+      observer.disconnect();
+      changes.disconnect();
+    });
   });
   return (
     <div

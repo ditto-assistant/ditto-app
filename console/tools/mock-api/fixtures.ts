@@ -465,7 +465,7 @@ export function createBaseState(now: () => number = Date.now) {
         denyPath: "/api/v2/users/uid-pat/composio/actions/prop-delete-377/deny",
       },
       createdAt: daysAgo(0.03),
-      executedAt: daysAgo(0.01),
+      executedAt: "",
       expiresAt: "",
     },
     {

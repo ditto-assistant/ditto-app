@@ -182,36 +182,48 @@ export function PromptStudio(props: {
    * to the request itself; it does not close it, which needs an If-Match on the
    * endpoint (ditto-assistant/backend#2652).
    */
+  let writingOptions = false;
+  const writeOptions = async <T,>(write: () => Promise<T>) => {
+    if (writingOptions)
+      throw new Error("Another prompt setting is saving. Try again when it finishes.");
+    writingOptions = true;
+    try {
+      return await write();
+    } finally {
+      writingOptions = false;
+    }
+  };
   const writePolicy = async (
     forHarness: PromptHarness,
     prompt: string | null,
     nextMode: PromptMode,
-  ) => {
-    const fresh = await inferenceAPI.list(props.endpoint.companyId ?? undefined);
-    const current = fresh.endpoints.find((e) => e.id === props.endpoint.id);
-    // Falling back to the cached endpoint would quietly restore the lost-update
-    // this refetch exists to narrow, and write a bag read minutes ago. An
-    // endpoint that has vanished from its own scope — moved to another
-    // organization, or access narrowed — is a reason to stop, not to guess.
-    if (!current)
-      throw new Error(
-        "This endpoint is no longer visible in its workspace, so its current settings could not be read. Reload before saving.",
+  ) =>
+    writeOptions(async () => {
+      const fresh = await inferenceAPI.list(props.endpoint.companyId ?? undefined);
+      const current = fresh.endpoints.find((e) => e.id === props.endpoint.id);
+      // Falling back to the cached endpoint would quietly restore the lost-update
+      // this refetch exists to narrow, and write a bag read minutes ago. An
+      // endpoint that has vanished from its own scope — moved to another
+      // organization, or access narrowed — is a reason to stop, not to guess.
+      if (!current)
+        throw new Error(
+          "This endpoint is no longer visible in its workspace, so its current settings could not be read. Reload before saving.",
+        );
+      return inferenceAPI.update(
+        props.endpoint.id,
+        {
+          providerOptions: writePromptPolicy(current.providerOptions, {
+            ...readPromptPolicy(current.providerOptions, forHarness),
+            harness: forHarness,
+            prompt,
+            mode: nextMode,
+          }),
+        },
+        // Without this the audit log records a person editing in the console as
+        // `source: "api"`, which is exactly the distinction it exists to draw.
+        { surface: "console" },
       );
-    return inferenceAPI.update(
-      props.endpoint.id,
-      {
-        providerOptions: writePromptPolicy(current.providerOptions, {
-          ...readPromptPolicy(current.providerOptions, forHarness),
-          harness: forHarness,
-          prompt,
-          mode: nextMode,
-        }),
-      },
-      // Without this the audit log records a person editing in the console as
-      // `source: "api"`, which is exactly the distinction it exists to draw.
-      { surface: "console" },
-    );
-  };
+    });
 
   /**
    * Clears the draft for the harness the write STARTED on.
@@ -274,25 +286,26 @@ export function PromptStudio(props: {
   const [overrideDraft, setOverrideDraft] = createSignal<SpeculativeOverride>(storedOverride());
   createEffect(() => setOverrideDraft(storedOverride()));
   const setSpeculative = createMutation(() => ({
-    mutationFn: async (job: { harness: PromptHarness; override: SpeculativeOverride }) => {
-      const fresh = await inferenceAPI.list(props.endpoint.companyId ?? undefined);
-      const current = fresh.endpoints.find((e) => e.id === props.endpoint.id);
-      if (!current)
-        throw new Error(
-          "This endpoint is no longer visible in its workspace. Reload before saving.",
+    mutationFn: async (job: { harness: PromptHarness; override: SpeculativeOverride }) =>
+      writeOptions(async () => {
+        const fresh = await inferenceAPI.list(props.endpoint.companyId ?? undefined);
+        const current = fresh.endpoints.find((e) => e.id === props.endpoint.id);
+        if (!current)
+          throw new Error(
+            "This endpoint is no longer visible in its workspace. Reload before saving.",
+          );
+        return inferenceAPI.update(
+          props.endpoint.id,
+          {
+            providerOptions: writeSpeculativeOverride(
+              current.providerOptions,
+              job.harness,
+              job.override,
+            ),
+          },
+          { surface: "console" },
         );
-      return inferenceAPI.update(
-        props.endpoint.id,
-        {
-          providerOptions: writeSpeculativeOverride(
-            current.providerOptions,
-            job.harness,
-            job.override,
-          ),
-        },
-        { surface: "console" },
-      );
-    },
+      }),
     onSuccess: (_result, job) => {
       toast.success(
         job.override === "inherit"
@@ -396,7 +409,13 @@ export function PromptStudio(props: {
           value={overrideDraft()}
           // Codex's idle compaction is not wired yet, so an override there
           // would silently no-op; don't let one be stored.
-          disabled={!props.canManage || harness() === "codex"}
+          disabled={
+            !props.canManage ||
+            harness() === "codex" ||
+            save.isPending ||
+            reset.isPending ||
+            setSpeculative.isPending
+          }
           options={[
             { value: "inherit", label: "Inherit the endpoint setting" },
             { value: "off", label: speculativeCompactionLabel("off") },
@@ -444,7 +463,7 @@ export function PromptStudio(props: {
         */}
         <Show when={!baselines.isPending} fallback={<LoadingRows rows={4} />}>
           <Show
-            when={!baselines.isError}
+            when={!baselines.isError || stored().prompt !== null}
             fallback={
               <Notice tone="coral" title="Could not load the stock prompts">
                 <p>
@@ -496,7 +515,7 @@ export function PromptStudio(props: {
                   <Pill
                     tone="dark"
                     busy={save.isPending}
-                    disabled={!dirty()}
+                    disabled={!dirty() || setSpeculative.isPending || reset.isPending}
                     title={dirty() ? undefined : "Nothing to save — this matches the stored prompt"}
                     onClick={() => save.mutate(pending())}
                   >
@@ -504,7 +523,7 @@ export function PromptStudio(props: {
                   </Pill>
                   <Pill
                     busy={reset.isPending}
-                    disabled={tracksBaseline()}
+                    disabled={tracksBaseline() || setSpeculative.isPending || save.isPending}
                     onClick={() =>
                       confirm({
                         title: `Reset ${harness()} to the stock prompt?`,

@@ -159,7 +159,9 @@ export function OverLimitNotice(props: {
               ? state().reached
                 ? "This repository's monthly review budget has no room for another review"
                 : "This repository's monthly review budget is nearly used"
-              : `${state().endpointName} is over its spend limit`}
+              : state().spentUsd < state().limitUsd
+                ? `${state().endpointName} has too little room for another review`
+                : `${state().endpointName} is over its spend limit`}
           </strong>{" "}
           {state().scope === "repository"
             ? `(${money(state().spentUsd)} of ${money(state().limitUsd)} spent${state().boundUsd ? `; one review may cost up to ${money(state().boundUsd!)}` : ""}${state().reached && state().spentUsd + (state().boundUsd ?? 0) <= state().limitUsd ? "; reviews in progress hold the rest" : ""}). ${props.subject ?? "A review"} ${state().reached ? "will be skipped" : "may be skipped if other reviews are in flight"} before any model is called.`
