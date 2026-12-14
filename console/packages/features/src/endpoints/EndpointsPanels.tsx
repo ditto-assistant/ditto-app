@@ -133,8 +133,9 @@ export function EndpointStatusChip(props: { endpoint: InferenceEndpoint }) {
 }
 
 export function useEndpoints(companyId: () => string) {
+  const auth = useAuth();
   return createQuery(() => ({
-    queryKey: queryKeys.endpoints(companyId()),
+    queryKey: [...queryKeys.endpoints(companyId()), auth.user()?.userID ?? ""],
     queryFn: () => inferenceAPI.list(companyId()),
     staleTime: 30_000,
   }));
@@ -234,12 +235,12 @@ export function EndpointsList(props: {
           }
         >
           <div class="rows">
-            <For each={list()}>
+            <KeyedFor each={list()} by={(row) => row.id}>
               {(endpoint) => (
                 <button
                   type="button"
                   class="row"
-                  onClick={() => props.onOpen(endpoint)}
+                  onClick={() => props.onOpen(endpoint())}
                   style={{
                     width: "100%",
                     "text-align": "left",
@@ -253,27 +254,27 @@ export function EndpointsList(props: {
                   </span>
                   <span class="lead">
                     <strong class="cluster">
-                      {endpoint.name || endpoint.slug}
-                      <code class="tiny muted">model = "{endpoint.slug}"</code>
+                      {endpoint().name || endpoint().slug}
+                      <code class="tiny muted">model = "{endpoint().slug}"</code>
                     </strong>
                     <small class="wrap">
-                      {endpoint.model} · memory{" "}
-                      {endpoint.recallEnabled ? `${endpoint.memoryDepth} deep` : "off"} ·{" "}
-                      {endpoint.tools.length} tools · {spendLabel(endpoint)}
+                      {endpoint().model} · memory{" "}
+                      {endpoint().recallEnabled ? `${endpoint().memoryDepth} deep` : "off"} ·{" "}
+                      {endpoint().tools.length} tools · {spendLabel(endpoint())}
                     </small>
                   </span>
                   <span class="trail cluster">
-                    <Show when={endpoint.companyId}>
+                    <Show when={endpoint().companyId}>
                       <Chip tone="ink">
-                        {props.companies?.find((company) => company.id === endpoint.companyId)
+                        {props.companies?.find((company) => company.id === endpoint().companyId)
                           ?.name ?? "Organization"}
                       </Chip>
                     </Show>
-                    <EndpointStatusChip endpoint={endpoint} />
+                    <EndpointStatusChip endpoint={endpoint()} />
                   </span>
                 </button>
               )}
-            </For>
+            </KeyedFor>
           </div>
         </Show>
       </Show>

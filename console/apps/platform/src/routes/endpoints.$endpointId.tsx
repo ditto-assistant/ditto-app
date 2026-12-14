@@ -71,7 +71,7 @@ function EndpointPage() {
   });
   // The endpoint may live in a different context than the switcher; fall back to the caller's full list.
   const mine = createQuery(() => ({
-    queryKey: queryKeys.endpoints(""),
+    queryKey: [...queryKeys.endpoints(""), auth.user()?.userID ?? ""],
     queryFn: () => inferenceAPI.list(""),
     enabled:
       scopedRetained.isReady() &&

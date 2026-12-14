@@ -19,7 +19,7 @@ import {
 } from "@heyditto/console-ui";
 import { ShieldCheck } from "lucide-solid";
 import { useInvalidate } from "../hooks";
-import { createRetainedQuery, useQuery } from "@heyditto/console-core";
+import { createRetainedQuery, useQuery, useAuth } from "@heyditto/console-core";
 import { ApprovalDetails, DeadlineChip } from "./ApprovalHistory";
 import { AwaitingConfirmation } from "./AwaitingConfirmation";
 import {
@@ -54,8 +54,9 @@ export function ApprovalsPanel(props: { companyId: string; companyName: string }
     refetchInterval: 30_000,
   }));
 
+  const auth = useAuth();
   const endpoints = useQuery(() => ({
-    queryKey: queryKeys.endpoints(props.companyId),
+    queryKey: [...queryKeys.endpoints(props.companyId), auth.user()?.userID ?? ""],
     queryFn: () => inferenceAPI.list(props.companyId),
     staleTime: 30_000,
   }));
