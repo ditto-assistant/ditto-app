@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
+import { validatePrTitle } from "./commit-parser.mjs"
 import {
   isTranslationFile,
   translationProblem,
@@ -18,7 +19,7 @@ export const REVIEW_BOT_GRAPHQL_LOGIN = "ditto-code"
 export const MAX_REVIEW_REQUESTS_PER_HEAD = 2
 const PREVIEW_BUILD_CHECK = "Firebase Preview / build_and_preview"
 export const REQUIRED_CHECKS = new Map([
-  ["validate", 15368],
+  ["fast-gate", 15368],
   ["Ditto Review", 3889634],
   ["Firebase Preview / route", 15368],
   ["Firebase Preview / changes", 15368],
@@ -94,6 +95,9 @@ export function eligible(pr) {
     pr.head?.repo?.id === pr.base.repo.id &&
     SHA.test(pr.head.sha) &&
     Boolean(branchVersion(pr.head.ref)) &&
+    // pull_request_target can fail before creating a validate check. Run
+    // the same trusted validator here, including on the final live PR read.
+    validatePrTitle(pr.title).valid &&
     pr.title.startsWith(
       `chore(release): v${branchVersion(pr.head.ref)} release notes`
     )

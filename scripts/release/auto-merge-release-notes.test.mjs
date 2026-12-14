@@ -275,6 +275,22 @@ test("notes-only backfill works without downgrading a newer package", () => {
   assert.equal(assess(s).action, "merge")
 })
 
+test("generated releases validate the live title even without a PR Title run", () => {
+  const s = fixture()
+  s.checks = s.checks.filter((check) => check.name !== "validate")
+  assert.equal(assess(s).action, "merge")
+  s.pr.title += "\ninvalid second line"
+  assert.equal(eligible(s.pr), false)
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("a title result cannot substitute for the active GitHub Actions fast gate", () => {
+  const s = fixture()
+  s.checks = s.checks.filter((check) => check.name !== "fast-gate")
+  s.checks.push({ ...s.checks[0], name: "validate" })
+  assert.equal(assess(s).reason, "waiting for successful fast-gate")
+})
+
 test("every named CI job is required; absent checks never mean green", () => {
   for (const [name] of REQUIRED_CHECKS) {
     const s = fixture()

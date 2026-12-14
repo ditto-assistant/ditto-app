@@ -103,7 +103,10 @@ incomplete catalogs are ineligible.
 It never checks out PR code. Other PRs and edits to existing notes require the
 normal manual workflow.
 
-The controller requires a successful title check, GitHub Actions preview
+The controller runs the shared PR title validator from trusted main on each
+eligibility check, including immediately before merge. This avoids waiting for
+a missing `validate` job when GitHub blocks `pull_request_target` at startup.
+The controller requires a successful GitHub Actions `fast-gate`, preview
 route/change/build checks, a published preview and Ditto Review on the current
 head.
 It verifies the check Apps as well as their names, requires the trusted
