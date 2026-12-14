@@ -44,7 +44,7 @@ import {
   desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
 import { msg, T, useAppLocale, useT } from "@/i18n"
-import { formatCredits } from "@/lib/billingFormat"
+import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -589,11 +589,18 @@ function StudioAccount(props: {
   const { locale } = useAppLocale()
   const billing = useResourceBilling()
   const plan = () => {
+    if (
+      !credits() ||
+      !billing.query.isSuccess ||
+      billing.query.isPlaceholderData
+    )
+      return undefined
     const current = queryData(billing.query)
     return current?.status === "active" && current.payerScope === "personal"
       ? current
       : undefined
   }
+  const allowance = () => plan()?.flexibleAllowance
   const subtitle = () => {
     const amount = credits()
     if (!amount) return identity.detail()
@@ -736,8 +743,23 @@ function StudioAccount(props: {
               <span class="studio-account-copy">
                 <span class="flex flex-wrap items-center justify-between gap-x-2">
                   <span>{plan()?.planName || t(msg("Balance"))}</span>{" "}
-                  <span class="text-muted-foreground">{credits()}</span>
+                  <span class="text-muted-foreground">
+                    {allowance()
+                      ? t(msg("{{amount}} top-up"), {
+                          amount: formatCreditAmount(identity.balance()),
+                        })
+                      : credits()}
+                  </span>
                 </span>
+                <Show when={allowance()}>
+                  {(included) => (
+                    <small class="studio-plan-forecast">
+                      {t(msg("{{amount}} plan credits remaining"), {
+                        amount: formatCreditAmount(included().remaining),
+                      })}
+                    </small>
+                  )}
+                </Show>
                 <Show when={outlook()}>
                   <small class="studio-plan-forecast">{outlook()}</small>
                 </Show>

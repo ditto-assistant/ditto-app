@@ -501,7 +501,7 @@ describe("Studio sidebar: the agents pane", () => {
       for (const name of [
         "Add another account",
         "Settings",
-        /Pro.*2.5B credits.*Plan credits should last until reset/,
+        /Pro.*2.5B top-up.*100 plan credits remaining.*Plan credits should last until reset/,
         "Appearance",
         "Send feedback",
         "Log out",
@@ -541,9 +541,7 @@ describe("Studio sidebar: the agents pane", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByText("Sign out of all accounts")).toBeNull()
-      await choose(
-        await screen.findByRole("menuitem", { name: /2.5B credits/ })
-      )
+      await choose(await screen.findByRole("menuitem", { name: /2.5B top-up/ }))
       expect(mocks.openSettings).toHaveBeenCalledWith("usage")
     } finally {
       mocks.accountSessions.push(work)

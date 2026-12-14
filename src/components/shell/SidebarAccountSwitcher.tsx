@@ -1,12 +1,6 @@
 import { Check, Loader2, UserPlus } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { endedSessionMessage } from "@/components/AccountIdentity"
 import {
   DropdownMenuGroup,
