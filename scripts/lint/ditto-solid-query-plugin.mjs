@@ -870,35 +870,47 @@ function renderFunctionChild(element) {
   return null
 }
 
-function hasAttributeNamed(element, attrName) {
-  return (element?.openingElement?.attributes ?? []).some(
+function hasFalseJsxAttribute(element, attrName) {
+  const attribute = (element?.openingElement?.attributes ?? []).find(
     (candidate) =>
       candidate.type === "JSXAttribute" && candidate.name?.name === attrName
   )
+  if (!attribute?.value || attribute.value.type !== "JSXExpressionContainer") {
+    return false
+  }
+  const value = unwrapExpression(attribute.value.expression)
+  return value?.type === "Literal" && value.value === false
+}
+
+function collectPatternNames(pattern, names = []) {
+  if (!pattern || typeof pattern !== "object") return names
+  if (pattern.type === "Identifier" || pattern.type === "BindingIdentifier") {
+    names.push(pattern.name)
+    return names
+  }
+  if (pattern.type === "AssignmentPattern") {
+    return collectPatternNames(pattern.left, names)
+  }
+  if (pattern.type === "RestElement") {
+    return collectPatternNames(pattern.argument, names)
+  }
+  if (pattern.type === "ArrayPattern") {
+    for (const el of pattern.elements ?? []) collectPatternNames(el, names)
+    return names
+  }
+  if (pattern.type === "ObjectPattern") {
+    for (const prop of pattern.properties ?? []) {
+      collectPatternNames(
+        prop.type === "RestElement" ? prop.argument : prop.value,
+        names
+      )
+    }
+  }
+  return names
 }
 
 function patternBindsName(pattern, name) {
-  if (!pattern || typeof pattern !== "object") return false
-  if (pattern.type === "Identifier" || pattern.type === "BindingIdentifier") {
-    return pattern.name === name
-  }
-  if (pattern.type === "AssignmentPattern") {
-    return patternBindsName(pattern.left, name)
-  }
-  if (pattern.type === "RestElement") {
-    return patternBindsName(pattern.argument, name)
-  }
-  if (pattern.type === "ArrayPattern") {
-    return (pattern.elements ?? []).some((el) => patternBindsName(el, name))
-  }
-  if (pattern.type === "ObjectPattern") {
-    return (pattern.properties ?? []).some((prop) =>
-      prop.type === "RestElement"
-        ? patternBindsName(prop.argument, name)
-        : patternBindsName(prop.value, name)
-    )
-  }
-  return false
+  return collectPatternNames(pattern).includes(name)
 }
 
 function isMapCallExpression(node) {
@@ -933,16 +945,26 @@ function isKeyListInitializer(node) {
   return false
 }
 
-function isKeyListEachExpression(eachExpr, keyListNames) {
-  eachExpr = unwrapExpression(eachExpr)
-  if (!eachExpr) return false
-  if (isMapCallExpression(eachExpr)) return true
+function matchesForParam(arg, paramName, allowAccessorCall) {
+  arg = unwrapExpression(arg)
+  if (!arg) return false
   if (
-    eachExpr.type === "CallExpression" &&
-    (eachExpr.arguments?.length ?? 0) === 0
+    (arg.type === "Identifier" || arg.type === "IdentifierReference") &&
+    arg.name === paramName
   ) {
-    const name = calleeName(eachExpr.callee)
-    if (name && keyListNames.has(name)) return true
+    return true
+  }
+  if (
+    allowAccessorCall &&
+    arg.type === "CallExpression" &&
+    (arg.arguments?.length ?? 0) === 0
+  ) {
+    const callee = unwrapExpression(arg.callee)
+    return (
+      (callee?.type === "Identifier" ||
+        callee?.type === "IdentifierReference") &&
+      callee.name === paramName
+    )
   }
   return false
 }
@@ -960,98 +982,210 @@ const noForKeyMapLookupRule = {
     },
   },
   create(context) {
-    const keyListNames = new Set()
+    const bindingsByScope = new WeakMap()
+    const pendingAssignments = []
+    const pendingForElements = []
+
+    function getScopeMap(scope) {
+      let map = bindingsByScope.get(scope)
+      if (!map) {
+        map = new Map()
+        bindingsByScope.set(scope, map)
+      }
+      return map
+    }
+
+    function declarationScope(ancestors, blockScoped) {
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        const ancestor = ancestors[i]
+        if (
+          ancestor.type === "Program" ||
+          FUNCTION_TYPES.has(ancestor.type) ||
+          (blockScoped && ancestor.type === "BlockStatement")
+        ) {
+          return ancestor
+        }
+      }
+      return null
+    }
+
+    function resolveBinding(ancestors, name) {
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        const local = bindingsByScope.get(ancestors[i])
+        if (local?.has(name)) return local.get(name)
+      }
+      return null
+    }
+
+    function recordFunctionParams(fnNode) {
+      const local = getScopeMap(fnNode)
+      for (const param of fnNode.params ?? []) {
+        for (const name of collectPatternNames(param)) {
+          local.set(name, { isKeyList: false, reassigned: false })
+        }
+      }
+    }
+
+    function isKeyListEach(eachExpr, ancestors) {
+      eachExpr = unwrapExpression(eachExpr)
+      if (!eachExpr) return false
+      if (isMapCallExpression(eachExpr)) return true
+      if (
+        eachExpr.type === "CallExpression" &&
+        (eachExpr.arguments?.length ?? 0) === 0
+      ) {
+        const callee = unwrapExpression(eachExpr.callee)
+        if (
+          callee?.type === "Identifier" ||
+          callee?.type === "IdentifierReference"
+        ) {
+          const binding = resolveBinding(ancestors, callee.name)
+          return Boolean(binding?.isKeyList && !binding.reassigned)
+        }
+      }
+      return false
+    }
 
     return {
-      VariableDeclarator(node) {
+      FunctionDeclaration(node) {
         const name = nodeName(node.id)
-        if (!name || !node.init) return
-        if (isKeyListInitializer(node.init)) {
-          keyListNames.add(name)
+        if (name) {
+          const scope = declarationScope(
+            context.sourceCode.getAncestors(node),
+            true
+          )
+          if (scope) {
+            getScopeMap(scope).set(name, {
+              isKeyList: false,
+              reassigned: false,
+            })
+          }
+        }
+        recordFunctionParams(node)
+      },
+      FunctionExpression: recordFunctionParams,
+      ArrowFunctionExpression: recordFunctionParams,
+
+      VariableDeclarator(node) {
+        const ancestors = context.sourceCode.getAncestors(node)
+        const decl = ancestors[ancestors.length - 1]
+        const blockScoped = decl?.kind !== "var"
+        const scope = declarationScope(ancestors, blockScoped)
+        if (!scope) return
+        const local = getScopeMap(scope)
+        const simpleName = nodeName(node.id)
+        if (simpleName) {
+          local.set(simpleName, {
+            isKeyList: isKeyListInitializer(node.init),
+            reassigned: false,
+          })
+          return
+        }
+        for (const name of collectPatternNames(node.id)) {
+          local.set(name, { isKeyList: false, reassigned: false })
         }
       },
 
+      AssignmentExpression(node) {
+        const left = unwrapExpression(node.left)
+        if (
+          left?.type !== "Identifier" &&
+          left?.type !== "IdentifierReference"
+        ) {
+          return
+        }
+        pendingAssignments.push({
+          name: left.name,
+          ancestors: context.sourceCode.getAncestors(node),
+        })
+      },
+
       JSXElement(node) {
-        if (
-          jsxElementName(node) !== "For" ||
-          hasAttributeNamed(node, "keyed")
-        ) {
+        if (jsxElementName(node) !== "For" || hasJsxAttribute(node, "keyed")) {
           return
         }
-        const child = renderFunctionChild(node)
-        const firstParam = child?.params?.[0]
-        if (
-          !firstParam ||
-          (firstParam.type !== "Identifier" &&
-            firstParam.type !== "BindingIdentifier")
-        ) {
-          return
+        pendingForElements.push({
+          node,
+          ancestors: context.sourceCode.getAncestors(node),
+        })
+      },
+
+      "Program:exit"() {
+        for (const { name, ancestors } of pendingAssignments) {
+          const binding = resolveBinding(ancestors, name)
+          if (binding) binding.reassigned = true
         }
-        const paramName = firstParam.name
-        if (!paramName) return
-
-        const eachExpr = jsxAttributeExpression(node, "each")
-        const iteratesKeyProjection = isKeyListEachExpression(
-          eachExpr,
-          keyListNames
-        )
-
-        const stack = [{ node: child.body, parent: child }]
-        const seen = new Set()
-        while (stack.length > 0) {
-          const { node: current, parent } = stack.pop()
-          if (!current || typeof current !== "object" || seen.has(current)) {
-            continue
-          }
-          seen.add(current)
-          if (Array.isArray(current)) {
-            for (const item of current) stack.push({ node: item, parent })
-            continue
-          }
-          if (typeof current.type !== "string") continue
+        for (const { node, ancestors } of pendingForElements) {
+          const child = renderFunctionChild(node)
+          const firstParam = child?.params?.[0]
           if (
-            current !== child &&
-            FUNCTION_TYPES.has(current.type) &&
-            (current.params ?? []).some((p) => patternBindsName(p, paramName))
+            !firstParam ||
+            (firstParam.type !== "Identifier" &&
+              firstParam.type !== "BindingIdentifier")
           ) {
             continue
           }
-          if (
-            current.type === "CallExpression" &&
-            current.arguments?.length === 1
-          ) {
-            const callee = unwrapExpression(current.callee)
+          const paramName = firstParam.name
+          if (!paramName) continue
+
+          const eachExpr = jsxAttributeExpression(node, "each")
+          if (!isKeyListEach(eachExpr, ancestors)) continue
+
+          const allowAccessorCall = hasFalseJsxAttribute(node, "keyed")
+          const stack = [child.body]
+          const seen = new Set()
+          while (stack.length > 0) {
+            const current = stack.pop()
+            if (!current || typeof current !== "object" || seen.has(current)) {
+              continue
+            }
+            seen.add(current)
+            if (Array.isArray(current)) {
+              for (const item of current) stack.push(item)
+              continue
+            }
+            if (typeof current.type !== "string") continue
             if (
-              callee?.type === "MemberExpression" &&
-              !callee.computed &&
-              nodeName(callee.property) === "get"
+              current !== child &&
+              FUNCTION_TYPES.has(current.type) &&
+              (current.params ?? []).some((p) => patternBindsName(p, paramName))
             ) {
-              const arg = unwrapExpression(current.arguments[0])
-              const mapExpr = unwrapExpression(callee.object)
-              const isNonNullLookup = parent?.type === "TSNonNullExpression"
+              continue
+            }
+            if (
+              current.type === "CallExpression" &&
+              current.arguments?.length === 1
+            ) {
+              const callee = unwrapExpression(current.callee)
               if (
-                (arg?.type === "Identifier" ||
-                  arg?.type === "IdentifierReference") &&
-                arg.name === paramName &&
-                mapExpr?.type === "CallExpression" &&
-                (mapExpr.arguments?.length ?? 0) === 0 &&
-                (iteratesKeyProjection || isNonNullLookup)
+                callee?.type === "MemberExpression" &&
+                !callee.computed &&
+                nodeName(callee.property) === "get"
               ) {
-                const mapName = calleeName(mapExpr.callee) || "map"
-                context.report({
-                  node: current,
-                  messageId: "forKeyMapLookup",
-                  data: { mapName, param: paramName },
-                })
-                return
+                const mapExpr = unwrapExpression(callee.object)
+                if (
+                  matchesForParam(
+                    current.arguments[0],
+                    paramName,
+                    allowAccessorCall
+                  ) &&
+                  mapExpr?.type === "CallExpression" &&
+                  (mapExpr.arguments?.length ?? 0) === 0
+                ) {
+                  const mapName = calleeName(mapExpr.callee) || "map"
+                  context.report({
+                    node: current,
+                    messageId: "forKeyMapLookup",
+                    data: { mapName, param: paramName },
+                  })
+                  break
+                }
               }
             }
-          }
-          for (const key of Object.keys(current)) {
-            if (key === "parent") continue
-            const value = current[key]
-            if (value && typeof value === "object") {
-              stack.push({ node: value, parent: current })
+            for (const key of Object.keys(current)) {
+              if (key === "parent") continue
+              const value = current[key]
+              if (value && typeof value === "object") stack.push(value)
             }
           }
         }

@@ -629,6 +629,34 @@ tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
         </For>
       )
     }`,
+    // Independent ID list (not a .map() key projection), even with a non-null assertion
+    // against an unrelated stable lookup map.
+    {
+      filename: "MemberList.tsx",
+      code: `function MemberList(props: { ids: string[] }) {
+        return (
+          <For each={props.ids}>
+            {(id) => <MemberCard member={members().get(id)!} />}
+          </For>
+        )
+      }`,
+    },
+    // Key-list bindings are lexically scoped: another component reusing the same name
+    // for a non-projection accessor must not be flagged.
+    `function ComponentA(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()} keyed={(id) => id}>{(id) => <span>{id()}</span>}</For>
+    }
+    function ComponentB(props) {
+      const ids = () => props.rawIds
+      return <For each={ids()}>{(id) => <span>{byId().get(id)?.label}</span>}</For>
+    }`,
+    // Reassigned let bindings are no longer guaranteed to hold a key projection.
+    `function Reassigned(props) {
+      let ids = createMemo(() => props.items.map((item) => item.id))
+      ids = () => props.fallbackIds
+      return <For each={ids()}>{(id) => <span>{byId().get(id)?.label}</span>}</For>
+    }`,
     // Static lookup map (not a reactive accessor).
     `function Badges(props) {
       const ids = createMemo(() => props.items.map((item) => item.id))
@@ -658,13 +686,27 @@ tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
       }`,
       errors: [{ messageId: "forKeyMapLookup" }],
     },
-    // Non-null asserted Map lookup inside unkeyed <For>.
+    // keyed={false} is still unkeyed (index-based); Solid 2 passes an accessor param.
     {
-      filename: "JobsList.tsx",
-      code: `function JobsList(props: { jobIds: string[] }) {
+      code: `function UnkeyedAccessor(props) {
+        const keys = createMemo(() => props.items.map((item) => item.id))
+        const byKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
         return (
-          <For each={props.jobIds}>
-            {(jobId) => <JobCard job={jobsById().get(jobId)!} />}
+          <For each={keys()} keyed={false}>
+            {(key) => <ItemRow item={byKey().get(key())} />}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // keyed={false} with bare key identifier lookup.
+    {
+      code: `function UnkeyedBare(props) {
+        const keys = createMemo(() => props.items.map((item) => item.id))
+        const byKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={keys()} keyed={false}>
+            {(key) => <ItemRow item={byKey().get(key)} />}
           </For>
         )
       }`,
