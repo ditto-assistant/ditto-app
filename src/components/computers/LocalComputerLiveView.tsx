@@ -562,16 +562,12 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             clearStartupTimer()
             ws = null
             if (ev.code === 4412) {
+              // A preceding status can identify a more specific missing permission.
+              if (streamState() !== "permissions_needed") {
+                setPermissionCode("screen_recording_missing")
+              }
+              setStatusMessage("")
               setStreamState("permissions_needed")
-              setPermissionCode("")
-              setStatusMessage(
-                ev.reason ||
-                  t(
-                    msg(
-                      "Screen Recording permission is turned off on this Mac."
-                    )
-                  )
-              )
             } else if (
               streamState() !== "permissions_needed" &&
               streamState() !== "offline" &&

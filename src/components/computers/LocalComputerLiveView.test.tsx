@@ -310,6 +310,24 @@ describe("LocalComputerLiveView", () => {
     expect(screen.queryByText("You have control")).toBeNull()
   })
 
+  it("uses the helper name when a 4412 close carries legacy guidance", async () => {
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.close(4412, "Re-enable Ditto in System Settings")
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice.textContent).not.toContain("Re-enable Ditto in")
+  })
+
   it("shows Accessibility permissions_needed heading and fallback copy on live.status accessibility_missing", async () => {
     render(() => (
       <LocalComputerLiveView
@@ -332,6 +350,12 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toHaveTextContent("Accessibility permission needed")
     expect(notice).toHaveTextContent(
       "Enable Accessibility for Ditto Computer Use"
+    )
+    ws.close(4412, "Re-enable Ditto in System Settings")
+    await waitFor(() =>
+      expect(notice).toHaveTextContent(
+        "Enable Accessibility for Ditto Computer Use"
+      )
     )
     expect(notice.textContent).not.toContain("Screen Recording")
   })
