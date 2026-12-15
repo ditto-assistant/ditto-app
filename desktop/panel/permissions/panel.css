@@ -1,0 +1,108 @@
+/* brand-kit marketing/website.json, Tide website profile */
+@font-face {
+  font-family: Ditto;
+  src: url(DittoDisplay31-Regular.woff2);
+  font-weight: 400;
+}
+@font-face {
+  font-family: Ditto;
+  src: url(DittoDisplay31-Medium.woff2);
+  font-weight: 600;
+}
+@font-face {
+  font-family: Ditto;
+  src: url(DittoDisplay31-Bold.woff2);
+  font-weight: 800;
+}
+:root {
+  --ditto-canvas: #001128;
+  --ditto-ink: #e5eff0;
+  --ditto-muted: #b9cbd7;
+  --ditto-rule: #36546a;
+  --ditto-action: #3bdbf2;
+  --ditto-action-ink: var(--ditto-canvas);
+  font:
+    400 14px/20px Ditto,
+    system-ui;
+  font-synthesis: none;
+  user-select: none;
+}
+body {
+  margin: 0;
+  padding: 16px 18px 12px;
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+  border: 1px solid var(--ditto-rule);
+  border-radius: 22px;
+}
+header,
+footer,
+#helper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header {
+  app-region: drag;
+}
+h1 {
+  margin: 0;
+  font: 800 21px/28px Ditto;
+  letter-spacing: -0.025em;
+}
+button {
+  app-region: no-drag;
+  background: none;
+  color: inherit;
+  border: none;
+  padding: 0;
+  font: 600 13px/28px Ditto;
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 2px solid var(--ditto-ink);
+  outline-offset: 2px;
+}
+#close {
+  font: 22px/28px system-ui;
+  width: 28px;
+}
+p {
+  color: var(--ditto-muted);
+  margin: 6px 0 14px;
+}
+#helper {
+  width: 100%;
+  background: var(--ditto-action);
+  color: var(--ditto-action-ink);
+  border-radius: 14px;
+  padding: 8px 14px 8px 8px;
+  cursor: grab;
+  font-size: 16px;
+  gap: 8px;
+}
+#helper:active {
+  cursor: grabbing;
+}
+img {
+  width: 42px;
+  height: 42px;
+}
+img,
+svg {
+  pointer-events: none;
+}
+svg {
+  margin-left: auto;
+}
+footer {
+  margin-top: 10px;
+}
+#finder,
+#close {
+  color: var(--ditto-muted);
+}
+footer button:hover,
+#close:hover {
+  color: var(--ditto-action);
+}

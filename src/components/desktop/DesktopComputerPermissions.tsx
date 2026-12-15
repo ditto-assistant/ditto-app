@@ -324,7 +324,7 @@ export default function DesktopComputerPermissions(
             title={t(msg("Accessibility"))}
             description={t(
               msg(
-                "Lets Ditto Computer Use read app controls and send clicks or keystrokes when you ask Ditto to act on this Mac."
+                "Lets Ditto read controls, click and type when you ask it to."
               )
             )}
             action={
@@ -339,6 +339,7 @@ export default function DesktopComputerPermissions(
                   size="sm"
                   variant={status()?.accessibility ? "ghost" : "outline"}
                   disabled={Boolean(busy())}
+                  aria-label={t(msg("Open Accessibility settings"))}
                   data-testid="open-settings-accessibility"
                   onClick={() => void openPane("accessibility")}
                 >
@@ -351,9 +352,7 @@ export default function DesktopComputerPermissions(
           <SettingsRow
             title={t(msg("Screen Recording"))}
             description={t(
-              msg(
-                "Lets Ditto Computer Use capture screenshots of the apps you ask it to use."
-              )
+              msg("Lets Ditto take screenshots of the apps you ask it to use.")
             )}
             action={
               <div class="flex items-center gap-2">
@@ -367,6 +366,7 @@ export default function DesktopComputerPermissions(
                   size="sm"
                   variant={status()?.screenRecording ? "ghost" : "outline"}
                   disabled={Boolean(busy())}
+                  aria-label={t(msg("Open Screen Recording settings"))}
                   data-testid="open-settings-screen-recording"
                   onClick={() => void openPane("screenRecording")}
                 >
@@ -386,11 +386,19 @@ export default function DesktopComputerPermissions(
           <Show
             when={allGranted()}
             fallback={
-              <T>
-                Enable Ditto Computer Use in each macOS Privacy & Security list.
-                Accessibility updates live; after granting Screen Recording,
-                restart the helper below (Ditto Desktop stays open).
-              </T>
+              <>
+                <T>
+                  Open Settings and turn on Ditto Computer Use. If it’s missing,
+                  drag it from the floating panel into the list.
+                </T>
+                <Show when={!status()?.screenRecording}>
+                  {" "}
+                  <T>
+                    After allowing Screen Recording, restart the helper below.
+                    Ditto stays open.
+                  </T>
+                </Show>
+              </>
             }
           >
             <T>
@@ -431,7 +439,10 @@ export default function DesktopComputerPermissions(
           </Button>
         </div>
 
-        <div class="space-y-1 text-xs text-muted-foreground">
+        <details class="space-y-1 text-xs text-muted-foreground">
+          <summary class="cursor-pointer">
+            <T>About macOS permissions</T>
+          </summary>
           <p data-testid="macos-reprompt-note">
             <T>
               macOS 15+ periodically re-confirms Screen Recording access (about
@@ -447,7 +458,7 @@ export default function DesktopComputerPermissions(
               updates.
             </T>
           </p>
-        </div>
+        </details>
 
         <Show when={actionProblem()}>
           <p

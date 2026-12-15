@@ -1,0 +1,50 @@
+<!doctype html>
+<html
+  lang="en"
+  data-ditto-theme="tide"
+  data-ditto-mode="dark"
+  data-ditto-profile="website"
+>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'"
+    />
+    <link rel="stylesheet" href="panel.css" />
+    <title>Ditto Computer Use</title>
+  </head>
+  <body>
+    <header>
+      <h1></h1>
+      <button id="close" aria-label="Close" title="Close (Esc)">×</button>
+    </header>
+    <p>Drag the app into the list in System Settings, then turn it on.</p>
+    <button
+      id="helper"
+      draggable="true"
+      aria-label="Drag Ditto Computer Use, or press Enter to reveal it in Finder"
+    >
+      <img src="icon.png" alt="" draggable="false" />
+      Ditto Computer Use
+      <svg
+        width="16"
+        height="24"
+        viewBox="0 0 16 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <circle cx="4" cy="5" r="2" />
+        <circle cx="12" cy="5" r="2" />
+        <circle cx="4" cy="12" r="2" />
+        <circle cx="12" cy="12" r="2" />
+        <circle cx="4" cy="19" r="2" />
+        <circle cx="12" cy="19" r="2" />
+      </svg>
+    </button>
+    <footer>
+      <button id="finder">Show in Finder</button
+      ><button id="done">Back to Ditto</button>
+    </footer>
+  </body>
+</html>

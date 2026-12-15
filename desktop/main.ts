@@ -1,3 +1,4 @@
+import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
   BrowserWindow,
@@ -962,6 +963,14 @@ registerComputerLive({
 })
 
 registerComputerPermissions({
+  showPanel: (sender, pane, helperPath) =>
+    showComputerPermissionPanel(
+      sender,
+      pane,
+      helperPath,
+      join(desktopMainDir, "permissions"),
+      logDesktopError
+    ),
   getComputerService: getSharedComputerService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
