@@ -326,6 +326,8 @@ class ChannelRuntime {
     discordDeps = undefined,
     googleMessages = undefined,
     googleMessagesDeps = undefined,
+    linkedin = undefined,
+    linkedinDeps = undefined,
     localSlack = undefined,
     slackDataDirs = undefined,
     slackDownloadDirs = undefined,
@@ -387,7 +389,9 @@ class ChannelRuntime {
         emit({ service: event.service, event: event.event })
       if (
         event &&
-        (event.service === "discord" || event.service === "googlemessages") &&
+        (event.service === "discord" ||
+          event.service === "googlemessages" ||
+          event.service === "linkedin") &&
         [
           "login.completed",
           "connection.ready",
@@ -403,6 +407,8 @@ class ChannelRuntime {
       discordDeps,
       googleMessages,
       googleMessagesDeps,
+      linkedin,
+      linkedinDeps,
       localSlack,
       slackDataDirs,
       slackDownloadDirs,

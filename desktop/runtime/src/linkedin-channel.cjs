@@ -157,11 +157,21 @@ class LinkedInChannel {
   }
 
   writeAccountMetadata(account) {
+    const accountId = String(
+      account.accountId ||
+        deriveLinkedInAccountId(account.handle || account.displayName),
+    )
+    const previous = this.readAccountMetadata()
     const clean = {
-      accountId: String(account.accountId || deriveLinkedInAccountId(account.handle || account.displayName)),
-      displayName: String(account.displayName || account.handle || "LinkedIn").slice(0, 256),
+      accountId,
+      displayName: String(
+        account.displayName || account.handle || "LinkedIn",
+      ).slice(0, 256),
       handle: String(account.handle || "").slice(0, 128),
-      connectedAt: new Date(this.now()).toISOString(),
+      connectedAt:
+        previous?.accountId === accountId && previous.connectedAt
+          ? previous.connectedAt
+          : new Date(this.now()).toISOString(),
     }
     writePrivateJsonAtomic(this.stateFile, clean)
     return {
@@ -182,9 +192,11 @@ class LinkedInChannel {
   writeLedger(entries) {
     const keys = Object.keys(entries)
     if (keys.length > MAX_LEDGER_ENTRIES) {
+      const overflow = keys.length - MAX_LEDGER_ENTRIES
       keys
+        .filter((k) => entries[k]?.status === "succeeded")
         .sort((a, b) => (entries[a]?.updatedAt || 0) - (entries[b]?.updatedAt || 0))
-        .slice(0, keys.length - MAX_LEDGER_ENTRIES)
+        .slice(0, overflow)
         .forEach((k) => delete entries[k])
     }
     writePrivateJsonAtomic(this.ledgerFile, { v: 1, entries })

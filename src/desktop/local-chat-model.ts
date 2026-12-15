@@ -13,6 +13,7 @@ export const localServices: LocalService[] =
         "discord",
         "telegram",
         "googlemessages",
+        "linkedin",
         ...(/Mac/i.test(navigator.userAgent)
           ? (["imessage", "slack"] as const)
           : []),

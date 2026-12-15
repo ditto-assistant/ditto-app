@@ -172,5 +172,68 @@ test("LocalChannels routes linkedin operations to LinkedInChannel", async () => 
   })
   assert.equal(sent.nonce, opId)
   assert.equal(sent.author.isSelf, true)
+
+  // Attachment-bearing LinkedIn sends must fail closed rather than silently dropping files.
+  await assert.rejects(
+    () =>
+      channels.send("linkedin", "li-thread-1", "With file", "", "44444444-4444-4444-8444-444444444444", {
+        accountId: "li-peyton-1",
+        attachments: [{ name: "a.png", bytes: Buffer.from("x") }],
+      }),
+    /do not support attachments/i,
+  )
   await channels.close()
+})
+
+test("LinkedInChannel preserves connectedAt across status polls and never prunes uncertain ledger fences", async () => {
+  const dir = makeTempDir()
+  let clock = Date.parse("2026-12-14T10:00:00.000Z")
+  let currentAccount = { signedIn: true, accountId: "li-a", displayName: "Alice", handle: "alice" }
+  const driver = makeFakeDriver({
+    async probeSession() {
+      return currentAccount
+    },
+  })
+  const channel = new LinkedInChannel({
+    stateDir: dir,
+    driver,
+    now: () => clock,
+  })
+
+  const s1 = await channel.status()
+  assert.equal(s1.accounts[0].connectedAt, "2026-12-14T10:00:00.000Z")
+
+  // Advance clock and poll again for the same account -> connectedAt must stay unchanged.
+  clock += 60_000
+  const s2 = await channel.status()
+  assert.equal(s2.accounts[0].connectedAt, "2026-12-14T10:00:00.000Z")
+
+  // Different account gets a fresh connectedAt timestamp.
+  currentAccount = { signedIn: true, accountId: "li-b", displayName: "Bob", handle: "bob" }
+  const s3 = await channel.status()
+  assert.equal(s3.accounts[0].connectedAt, "2026-12-14T10:01:00.000Z")
+
+  // Ledger pruning past 500 entries must evict succeeded entries only and keep uncertain fences.
+  const entries = {
+    "00000000-0000-4000-8000-000000000001": {
+      status: "uncertain",
+      accountId: "li-b",
+      channelId: "t1",
+      payloadHash: "abc",
+      updatedAt: 1,
+    },
+  }
+  for (let i = 0; i < 510; i++) {
+    entries[`10000000-0000-4000-8000-${String(i).padStart(12, "0")}`] = {
+      status: "succeeded",
+      accountId: "li-b",
+      channelId: "t1",
+      payloadHash: "def",
+      updatedAt: 100 + i,
+    }
+  }
+  channel.writeLedger(entries)
+  const kept = channel.readLedger()
+  assert.equal(kept["00000000-0000-4000-8000-000000000001"]?.status, "uncertain")
+  assert.equal(Object.keys(kept).length, 500)
 })

@@ -1182,6 +1182,12 @@ class LocalChannels {
       if (!this.linkedin) {
         throw new Error("Local LinkedIn DM bridge is not configured in this build.");
       }
+      if (
+        (Array.isArray(options?.attachments) && options.attachments.length > 0) ||
+        (Array.isArray(options?.attachmentPaths) && options.attachmentPaths.length > 0)
+      ) {
+        throw new Error("LinkedIn DMs do not support attachments yet.");
+      }
       if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
         throw new Error("A local send needs a stable intent identity.");
       return this.linkedin.send(conversationId, text, actionId, {

@@ -18,6 +18,7 @@ export const MACHINE_CONNECTOR_SERVICES: readonly MachineConnectorService[] = [
   "discord",
   "googlemessages",
   "telegram",
+  "linkedin",
 ]
 
 export function isMachineConnectorService(
