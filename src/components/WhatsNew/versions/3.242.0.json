@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Arrange your Apps list",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Drag app tiles into your preferred order",
+          "description": "Reorder the Apps tiles on desktop or mobile by dragging them. Ditto remembers your chosen order for next time."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow Live mode updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See progress and replies as they arrive",
+          "description": "Live mode now surfaces progress from the main task along with reply updates, making it easier to follow what Ditto is doing."
+        }
+      ]
+    }
+  ]
+}

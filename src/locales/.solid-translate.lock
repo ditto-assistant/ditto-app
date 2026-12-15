@@ -70489,6 +70489,190 @@
     "Your updates, questions and approvals will appear here.": {
       "hash": "1182bd8ef793051c",
       "source": "Your updates, questions and approvals will appear here."
+    },
+    "A clearer dictation recording experience": {
+      "source": "A clearer dictation recording experience",
+      "hash": "b1711cff91901578"
+    },
+    "A scrolling waveform shows audio as you dictate, with controls to stop recording or send your message right away. When you stop, Ditto finishes preparing the transcript before sending.": {
+      "source": "A scrolling waveform shows audio as you dictate, with controls to stop recording or send your message right away. When you stop, Ditto finishes preparing the transcript before sending.",
+      "hash": "332f73507cfee7d4"
+    },
+    "App names are now consistently hidden in the Apps section, keeping the sidebar focused on its compact app tiles.": {
+      "source": "App names are now consistently hidden in the Apps section, keeping the sidebar focused on its compact app tiles.",
+      "hash": "8f919d76aa0c857a"
+    },
+    "Approval cards now stay dismissed or expired instead of returning to a pending state when an older update arrives.": {
+      "source": "Approval cards now stay dismissed or expired instead of returning to a pending state when an older update arrives.",
+      "hash": "ef2c7b978d7565d3"
+    },
+    "Arrange your Apps list": {
+      "source": "Arrange your Apps list",
+      "hash": "9852055f1dfc8f50"
+    },
+    "Buttons for connected reply destinations now stay visible and steady when the message composer loses focus.": {
+      "source": "Buttons for connected reply destinations now stay visible and steady when the message composer loses focus.",
+      "hash": "fafaf7be48495e23"
+    },
+    "Choose a computer from your phone": {
+      "source": "Choose a computer from your phone",
+      "hash": "552e2c65e36f2667"
+    },
+    "Clearer approval card updates": {
+      "source": "Clearer approval card updates",
+      "hash": "abc9b97e7c5a9c3f"
+    },
+    "Create automation triggers for events and incoming webhooks from the workflow interface, and manage them alongside your other automation settings.": {
+      "source": "Create automation triggers for events and incoming webhooks from the workflow interface, and manage them alongside your other automation settings.",
+      "hash": "38741e27d8c74abe"
+    },
+    "Customize your Discord bot": {
+      "source": "Customize your Discord bot",
+      "hash": "492986bf20d4a450"
+    },
+    "Dictate as you speak": {
+      "source": "Dictate as you speak",
+      "hash": "ed8e0009a18d8b3f"
+    },
+    "Dictation now streams partial text into the composer while you speak, so you can follow your transcript before you finish recording.": {
+      "source": "Dictation now streams partial text into the composer while you speak, so you can follow your transcript before you finish recording.",
+      "hash": "91b176da114bfdc0"
+    },
+    "Ditto Desktop now guides you through the macOS permissions needed for Computer Use. Review and update those permissions in Local Computer settings.": {
+      "source": "Ditto Desktop now guides you through the macOS permissions needed for Computer Use. Review and update those permissions in Local Computer settings.",
+      "hash": "069d12d1beb7cb96"
+    },
+    "Drag app tiles into your preferred order": {
+      "source": "Drag app tiles into your preferred order",
+      "hash": "4f7df5c2a65efc75"
+    },
+    "Enroll and manage devices individually": {
+      "source": "Enroll and manage devices individually",
+      "hash": "9a6c8dd972e85df7"
+    },
+    "Follow Live mode updates": {
+      "source": "Follow Live mode updates",
+      "hash": "b039efbdcd7dad3a"
+    },
+    "Keep connected reply buttons visible": {
+      "source": "Keep connected reply buttons visible",
+      "hash": "7edaafeb1df072c1"
+    },
+    "Keep dismissed and expired approvals settled": {
+      "source": "Keep dismissed and expired approvals settled",
+      "hash": "2beb630c543c88f3"
+    },
+    "Keep reply destinations within reach": {
+      "source": "Keep reply destinations within reach",
+      "hash": "a70279011673d673"
+    },
+    "Keep the Apps list compact": {
+      "source": "Keep the Apps list compact",
+      "hash": "e1b87610d7e270d7"
+    },
+    "Keep the keyboard dismissed": {
+      "source": "Keep the keyboard dismissed",
+      "hash": "87744131ab1050d3"
+    },
+    "Live mode now surfaces progress from the main task along with reply updates, making it easier to follow what Ditto is doing.": {
+      "source": "Live mode now surfaces progress from the main task along with reply updates, making it easier to follow what Ditto is doing.",
+      "hash": "03e551c4d9908a94"
+    },
+    "Local Computers settings now shows your enrolled devices and their connection status. You can revoke an individual device's access without affecting your other computers.": {
+      "source": "Local Computers settings now shows your enrolled devices and their connection status. You can revoke an individual device's access without affecting your other computers.",
+      "hash": "d6cb61d924887910"
+    },
+    "Manage permissions for your computer": {
+      "source": "Manage permissions for your computer",
+      "hash": "596f496e1b68aac9"
+    },
+    "Manage your connected computers": {
+      "source": "Manage your connected computers",
+      "hash": "cb3554c779bc55c0"
+    },
+    "No matching folders": {
+      "source": "No matching folders",
+      "hash": "dcbb554e995b4391"
+    },
+    "Open the plus menu without reopening the keyboard": {
+      "source": "Open the plus menu without reopening the keyboard",
+      "hash": "1913bb4bec1f5415"
+    },
+    "Reorder the Apps tiles on desktop or mobile by dragging them. Ditto remembers your chosen order for next time.": {
+      "source": "Reorder the Apps tiles on desktop or mobile by dragging them. Ditto remembers your chosen order for next time.",
+      "hash": "14e526185cbdf665"
+    },
+    "See app tiles without labels": {
+      "source": "See app tiles without labels",
+      "hash": "983fd09b693ff526"
+    },
+    "See progress and replies as they arrive": {
+      "source": "See progress and replies as they arrive",
+      "hash": "a403f29ce4d3f5d7"
+    },
+    "See your words appear in real time": {
+      "source": "See your words appear in real time",
+      "hash": "a78d434cc3d2a9a8"
+    },
+    "Set up Computer Use on Mac": {
+      "source": "Set up Computer Use on Mac",
+      "hash": "73408508f01bcb78"
+    },
+    "Set up event and webhook triggers": {
+      "source": "Set up event and webhook triggers",
+      "hash": "e3e22155eb1b6952"
+    },
+    "Switch computers from the chat header": {
+      "source": "Switch computers from the chat header",
+      "hash": "d0f2ec49e7bbfc24"
+    },
+    "Tapping the plus menu no longer brings back a keyboard you dismissed, so you can choose an attachment without changing your layout.": {
+      "source": "Tapping the plus menu no longer brings back a keyboard you dismissed, so you can choose an attachment without changing your layout.",
+      "hash": "e9067d089ecc97be"
+    },
+    "Trigger workflows from events": {
+      "source": "Trigger workflows from events",
+      "hash": "23fc96dfe3127d78"
+    },
+    "Use the computer picker on your phone to choose which computer to work with. Computer status is clearer, and opening or closing settings keeps your active computer window in place.": {
+      "source": "Use the computer picker on your phone to choose which computer to work with. Computer status is clearer, and opening or closing settings keeps your active computer window in place.",
+      "hash": "caa443538c5f018e"
+    },
+    "Watch the waveform and choose when to send": {
+      "source": "Watch the waveform and choose when to send",
+      "hash": "c955d1c0cc5d0a9d"
+    },
+    "Choose a custom bot command": {
+      "hash": "ec3dbc1b723fdb28",
+      "source": "Choose a custom bot command"
+    },
+    "Choose which chat apps can connect": {
+      "hash": "6a8fcd8791fe6dab",
+      "source": "Choose which chat apps can connect"
+    },
+    "Control chat app access": {
+      "hash": "5a12a90f1f2473be",
+      "source": "Control chat app access"
+    },
+    "Find your Google Messages chats": {
+      "hash": "41cf2183c0c3ba2e",
+      "source": "Find your Google Messages chats"
+    },
+    "Google Messages cloud chats now appear alongside your other conversations in the sidebar, making them easier to find and open.": {
+      "hash": "9731759b10748e17",
+      "source": "Google Messages cloud chats now appear alongside your other conversations in the sidebar, making them easier to find and open."
+    },
+    "See cloud chats in your main conversation list": {
+      "hash": "3509274c4595e63b",
+      "source": "See cloud chats in your main conversation list"
+    },
+    "Set the slash command people use to talk to your Discord bot in Apps settings.": {
+      "hash": "4e290244acfc678b",
+      "source": "Set the slash command people use to talk to your Discord bot in Apps settings."
+    },
+    "When connecting an app, choose which of your available chat apps it can access. You can review connected chat app access in Settings and update which chat tools are available to each connection or key.": {
+      "hash": "a88279ed5a2938a3",
+      "source": "When connecting an app, choose which of your available chat apps it can access. You can review connected chat app access in Settings and update which chat tools are available to each connection or key."
     }
   }
 }
