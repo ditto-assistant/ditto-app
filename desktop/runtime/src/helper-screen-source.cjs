@@ -5,6 +5,7 @@
 function createHelperScreenSource(service, nativeImage) {
   let sessionPromise = null
   let failures = 0
+  let display = null
   const ready = () => service?.enabled && !service.localPolicy?.status().localStopped
   const unavailable = () => ({
     granted: false,
@@ -12,6 +13,7 @@ function createHelperScreenSource(service, nativeImage) {
     message: "Open Ditto Desktop on this Mac and enable Computer Use in Settings → On this computer.",
   })
   return {
+    display: () => ready() ? display : null,
     async checkPermission() {
       if (!ready()) return unavailable()
       const status = await service.status().catch(() => null)
@@ -44,7 +46,10 @@ function createHelperScreenSource(service, nativeImage) {
       if (!ready()) return null
       const pending = (sessionPromise ??= service.createSession())
       const failed = () => {
-        if (pending === sessionPromise && ready()) failures++
+        if (pending === sessionPromise) {
+          display = null
+          if (ready()) failures++
+        }
         return null
       }
       try {
@@ -59,6 +64,15 @@ function createHelperScreenSource(service, nativeImage) {
         const image = nativeImage.createFromBuffer(Buffer.from(png.data, "base64"))
         if (image.isEmpty()) return failed()
         const size = image.getSize()
+        const points = result.structuredContent
+        const screenWidth = points?.screen_width
+        const screenHeight = points?.screen_height
+        const scale = size.width / screenWidth
+        if (!(screenWidth > 0 && screenHeight > 0 && Number.isFinite(scale))) {
+          display = null
+        } else if (display?.width !== screenWidth || display.height !== screenHeight || display.scale !== scale) {
+          display = { width: screenWidth, height: screenHeight, scale }
+        }
         const ratio = Math.min(1, maxWidth / size.width, maxHeight / size.height)
         const thumbnail = ratio < 1 ? image.resize({
           width: Math.max(1, Math.floor(size.width * ratio)),
@@ -83,6 +97,7 @@ function createHelperScreenSource(service, nativeImage) {
       }
     },
     stop() {
+      display = null
       failures = 0
       const pending = sessionPromise
       sessionPromise = null
