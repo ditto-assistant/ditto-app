@@ -228,6 +228,9 @@ export default function InferenceTraceTurn(props: {
                       messageTokenUsage(props.output)?.excludedToolGroups
                     }
                     revokedTools={messageTokenUsage(props.output)?.revokedTools}
+                    blockedSideEffects={
+                      messageTokenUsage(props.output)?.blockedSideEffects
+                    }
                   />
                   <MessagePartsRenderer
                     parts={props.output.slice(answerStart())}
