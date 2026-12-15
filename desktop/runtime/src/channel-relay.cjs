@@ -9,6 +9,7 @@ const {
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const SUPPORTED_SERVICES = new Set(["discord", "googlemessages", "linkedin"])
+const ATTACHMENT_SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
 const RELAY_CAPABILITIES = ["send_attachments"]
 // Actions with an external effect. Every other action only reads, so its
 // result is withheld if the grant is revoked while it runs.
@@ -278,7 +279,10 @@ class ChannelRelay {
   }
 
   advertisedCapabilities() {
-    const capabilities = [...RELAY_CAPABILITIES]
+    const supportsAttachments = this.services.some((s) =>
+      ATTACHMENT_SUPPORTED_SERVICES.has(s),
+    )
+    const capabilities = supportsAttachments ? [...RELAY_CAPABILITIES] : []
     const policy = this.readLocalHarnessPolicy()
     if (policy.enabled) {
       capabilities.push("local_harness_status")
@@ -862,6 +866,9 @@ class ChannelRelay {
         const target = resolveTargetAccount(service, params.accountId, status)
         const label = serviceDisplayName(service)
         const hasAttachments = rawAttachments.length > 0
+        if (hasAttachments && !ATTACHMENT_SUPPORTED_SERVICES.has(service)) {
+          throw new Error(`${label} DMs do not support attachments yet.`)
+        }
         if (hasAttachments) {
           if (this.pendingAttachmentSends >= MAX_CONCURRENT_ATTACHMENT_SENDS) {
             throw new Error(

@@ -237,3 +237,37 @@ test("LinkedInChannel preserves connectedAt across status polls and never prunes
   assert.equal(kept["00000000-0000-4000-8000-000000000001"]?.status, "uncertain")
   assert.equal(Object.keys(kept).length, 500)
 })
+
+test("LinkedInChannel failed login returns loginPending=false and pre-send refusals clear fence for same actionId retry", async () => {
+  const dir = makeTempDir()
+  let attempt = 0
+  const driver = makeFakeDriver({
+    async openHumanLogin() {
+      return { signedIn: false }
+    },
+    async sendMessage(_accountId, _channelId, _content, actionId) {
+      attempt += 1
+      if (attempt === 1) {
+        throw new Error("LinkedIn composer could not send message (composer_not_found).")
+      }
+      return { id: `li-retry-${actionId}`, timestamp: "2026-12-14T12:00:00.000Z" }
+    },
+  })
+  const channel = new LinkedInChannel({ stateDir: dir, driver })
+
+  const failedLogin = await channel.startLogin()
+  assert.equal(failedLogin.connected, false)
+  assert.equal(failedLogin.loginPending, false)
+
+  // Seed connected account metadata so send() can proceed.
+  channel.writeAccountMetadata({ accountId: "li-peyton-1", displayName: "Peyton", handle: "peyton" })
+  const opId = "55555555-5555-4555-8555-555555555555"
+  await assert.rejects(
+    () => channel.send("li-thread-1", "Retryable reply", opId, { accountId: "li-peyton-1" }),
+    /composer_not_found/i,
+  )
+  // Fence must be cleared after proven pre-send refusal so retrying with the exact same opId succeeds.
+  const retried = await channel.send("li-thread-1", "Retryable reply", opId, { accountId: "li-peyton-1" })
+  assert.equal(retried.id, `li-retry-${opId}`)
+  assert.equal(attempt, 2)
+})

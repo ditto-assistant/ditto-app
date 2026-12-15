@@ -950,3 +950,58 @@ test("ChannelRelay supports LinkedIn DM list_conversations and send_message with
   assert.equal(reply.result.message.nonce, actionId)
   relay.stop()
 })
+
+test("ChannelRelay omits send_attachments for LinkedIn-only relay and rejects LinkedIn attachments before downloading", async () => {
+  FakeWebSocket.instances = []
+  let fetchCalls = 0
+  const runtime = makeRuntime([
+    { service: "linkedin", accountId: "li-1", displayName: "Peyton Spencer", handle: "peyton-spencer" },
+  ])
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    services: ["linkedin"],
+    WebSocketImpl: FakeWebSocket,
+    fetchImpl: async () => {
+      fetchCalls += 1
+      throw new Error("should not download staged attachments for linkedin")
+    },
+    allowLocal: true,
+  })
+  const linkPromise = relay.link("uid-li", fakeJwt("uid-li"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const presence = socket.sent.find((m) => m.type === "presence")
+  assert.deepEqual(presence.capabilities, [])
+
+  const reqId = crypto.randomUUID()
+  const replyPromise = socket.waitFor((m) => m.id === reqId)
+  socket.emit(
+    "message",
+    JSON.stringify({
+      id: reqId,
+      service: "linkedin",
+      action: "send_message",
+      params: {
+        accountId: "li-1",
+        channelId: "li-thread-1",
+        content: "With file",
+        actionId: "66666666-6666-4666-8666-666666666666",
+        attachments: [
+          {
+            transferId: "77777777-7777-4777-8777-777777777777",
+            name: "doc.pdf",
+            size: 10,
+            sha256: "a".repeat(64),
+          },
+        ],
+      },
+      deadline: Math.floor(Date.now() / 1000) + 60,
+    }),
+  )
+  const reply = await replyPromise
+  assert.match(reply.error || "", /LinkedIn DMs do not support attachments/i)
+  assert.equal(fetchCalls, 0)
+  relay.stop()
+})

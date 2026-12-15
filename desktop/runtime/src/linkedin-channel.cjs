@@ -252,7 +252,7 @@ class LinkedInChannel {
     try {
       const probe = await this.driver.openHumanLogin(loginUrl, { signal: ac.signal })
       if (!probe || !probe.signedIn) {
-        return { connected: false, loginPending: true }
+        return { connected: false, loginPending: false }
       }
       const saved = this.writeAccountMetadata({
         accountId: probe.accountId || deriveLinkedInAccountId(probe.handle || probe.displayName),
@@ -416,11 +416,20 @@ class LinkedInChannel {
       sent = await this.driver.sendMessage(acct.accountId, channelId, body, normalizedActionId)
     } catch (err) {
       const updated = this.readLedger()
-      updated[normalizedActionId] = {
-        ...updated[normalizedActionId],
-        status: "uncertain",
-        error: err instanceof Error ? err.message : String(err),
-        updatedAt: this.now(),
+      const error = err instanceof Error ? err.message : String(err)
+      const definitelyNotSent =
+        /composer could not send message \((?:composer_not_found|send_button_unavailable)\)|session is signed out|timed out waiting for linkedin page navigation/i.test(
+          error,
+        )
+      if (definitelyNotSent) {
+        delete updated[normalizedActionId]
+      } else {
+        updated[normalizedActionId] = {
+          ...updated[normalizedActionId],
+          status: "uncertain",
+          error,
+          updatedAt: this.now(),
+        }
       }
       this.writeLedger(updated)
       throw err

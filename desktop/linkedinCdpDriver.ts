@@ -264,12 +264,19 @@ export class LinkedInCdpDriver {
   private readonly pollIntervalMs: number
   private readonly loginTimeoutMs: number
   private readonly stepTimeoutMs: number
+  private opQueue: Promise<unknown> = Promise.resolve()
 
   constructor(options: LinkedInCdpDriverOptions) {
     this.getRuntime = options.getRuntime
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.loginTimeoutMs = options.loginTimeoutMs ?? DEFAULT_LOGIN_TIMEOUT_MS
     this.stepTimeoutMs = options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS
+  }
+
+  private serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.opQueue.then(fn, fn)
+    this.opQueue = run.catch(() => undefined)
+    return run
   }
 
   private async ensureRuntime(initialUrl: string): Promise<BrowserRuntime> {
@@ -285,6 +292,59 @@ export class LinkedInCdpDriver {
   }
 
   private async withLinkedInPage<T>(
+    targetUrl: string,
+    fn: (evaluate: <R>(expr: string) => Promise<R | undefined>) => Promise<T>,
+    options: { activate?: boolean; navigate?: boolean } = {}
+  ): Promise<T> {
+    return this.serialize(() =>
+      this.withLinkedInPageExclusive(targetUrl, fn, options)
+    )
+  }
+
+  private async waitForNavigation(
+    evaluate: <R>(expr: string) => Promise<R | undefined>,
+    parsedTarget: URL
+  ): Promise<void> {
+    const normalizePath = (p: string) => p.replace(/\/+$/, "") || "/"
+    const expectedPath = normalizePath(parsedTarget.pathname)
+    const deadline = Date.now() + this.stepTimeoutMs
+    const waitInterval = Math.min(this.pollIntervalMs, 100)
+    while (Date.now() < deadline) {
+      const state = await evaluate<{ href?: string; readyState?: string }>(
+        `(() => ({ href: String(window.location.href || ""), readyState: String(document.readyState || "") }))()`
+      ).catch(() => undefined)
+      const ready =
+        state?.readyState === "interactive" || state?.readyState === "complete"
+      if (ready && state?.href) {
+        try {
+          const cur = new URL(state.href)
+          const curPath = normalizePath(cur.pathname)
+          const isAuthPage =
+            curPath.startsWith("/login") ||
+            curPath.startsWith("/uas/login") ||
+            curPath.startsWith("/checkpoint") ||
+            curPath.startsWith("/authwall")
+          const matchesTarget =
+            expectedPath === "/messaging"
+              ? curPath === "/messaging" || curPath.startsWith("/messaging/")
+              : expectedPath === "/login"
+                ? isAuthPage ||
+                  curPath.startsWith("/feed") ||
+                  curPath.startsWith("/messaging")
+                : curPath === expectedPath
+          if (matchesTarget || isAuthPage) {
+            return
+          }
+        } catch {
+          // Keep polling until the navigated document URL settles.
+        }
+      }
+      await sleepAbortable(waitInterval)
+    }
+    throw new Error("Timed out waiting for LinkedIn page navigation.")
+  }
+
+  private async withLinkedInPageExclusive<T>(
     targetUrl: string,
     fn: (evaluate: <R>(expr: string) => Promise<R | undefined>) => Promise<T>,
     options: { activate?: boolean; navigate?: boolean } = {}
@@ -307,6 +367,7 @@ export class LinkedInCdpDriver {
       }
     })
     let targetId: string
+    let createdNewTarget = false
     if (existing?.targetId) {
       targetId = existing.targetId
       if (options.activate) {
@@ -322,6 +383,7 @@ export class LinkedInCdpDriver {
         throw new Error("Could not open LinkedIn tab in local Chrome profile.")
       }
       targetId = created.targetId
+      createdNewTarget = true
     }
 
     const attached = (await runtime.sendCdp!("Target.attachToTarget", {
@@ -334,13 +396,6 @@ export class LinkedInCdpDriver {
     }
 
     try {
-      if (options.navigate && existing?.url !== parsedTarget.toString()) {
-        await runtime.sendCdp!(
-          "Page.navigate",
-          { url: parsedTarget.toString() },
-          { sessionId, timeoutMs: this.stepTimeoutMs }
-        )
-      }
       const evaluate = async <R>(
         expression: string
       ): Promise<R | undefined> => {
@@ -363,6 +418,23 @@ export class LinkedInCdpDriver {
         }
         return res?.result?.value
       }
+
+      let navigated = createdNewTarget
+      if (
+        !createdNewTarget &&
+        options.navigate &&
+        existing?.url !== parsedTarget.toString()
+      ) {
+        await runtime.sendCdp!(
+          "Page.navigate",
+          { url: parsedTarget.toString() },
+          { sessionId, timeoutMs: this.stepTimeoutMs }
+        )
+        navigated = true
+      }
+      if (navigated) {
+        await this.waitForNavigation(evaluate, parsedTarget)
+      }
       return await fn(evaluate)
     } finally {
       await runtime.sendCdp!("Target.detachFromTarget", { sessionId }).catch(
@@ -372,17 +444,13 @@ export class LinkedInCdpDriver {
   }
 
   async probeSession(): Promise<LinkedInSessionProbe> {
-    try {
-      const result = await this.withLinkedInPage(
-        LINKEDIN_MESSAGING_URL,
-        (evaluate) =>
-          evaluate<LinkedInSessionProbe>(PROBE_LINKEDIN_SESSION_EXPRESSION),
-        { activate: false, navigate: false }
-      )
-      return result ?? { signedIn: false }
-    } catch {
-      return { signedIn: false }
-    }
+    const result = await this.withLinkedInPage(
+      LINKEDIN_MESSAGING_URL,
+      (evaluate) =>
+        evaluate<LinkedInSessionProbe>(PROBE_LINKEDIN_SESSION_EXPRESSION),
+      { activate: false, navigate: false }
+    )
+    return result ?? { signedIn: false }
   }
 
   async openHumanLogin(
@@ -499,14 +567,18 @@ export class LinkedInCdpDriver {
   }
 
   async clearOriginData(origin = LINKEDIN_WEB_ORIGIN): Promise<void> {
-    const safeOrigin = assertAllowedLinkedInWebUrl(origin).origin
-    const runtime = this.getRuntime()
-    if (!runtime || typeof runtime.sendCdp !== "function") return
-    await runtime
-      .sendCdp("Storage.clearDataForOrigin", {
+    return this.serialize(async () => {
+      const safeOrigin = assertAllowedLinkedInWebUrl(origin).origin
+      const runtime = this.getRuntime()
+      if (!runtime || typeof runtime.sendCdp !== "function") {
+        throw new Error(
+          "Ditto Desktop's local Chrome browser runtime is unavailable."
+        )
+      }
+      await runtime.sendCdp("Storage.clearDataForOrigin", {
         origin: safeOrigin,
         storageTypes: "all",
       })
-      .catch(() => undefined)
+    })
   }
 }

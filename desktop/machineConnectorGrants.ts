@@ -332,12 +332,14 @@ export class MachineConnectorGrants {
         throw new Error("Refusing symlink at machine connector grants path.")
       }
     } catch (error) {
-      if (!(
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === "ENOENT"
-      )) {
+      if (
+        !(
+          error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "ENOENT"
+        )
+      ) {
         throw error
       }
     }
