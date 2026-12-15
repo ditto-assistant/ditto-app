@@ -914,25 +914,27 @@ export default function PixelAvatar(props: PixelAvatarProps) {
         overflow="visible"
         aria-hidden="true"
       >
-        <defs>
-          <clipPath id={`${uid}-burrow-clip`}>
-            <rect x="-24" y="-28" width="148" height="106" />
-          </clipPath>
-        </defs>
+        <Show when={props.departed || burrowAnim() !== "idle"}>
+          <defs>
+            <clipPath id={`${uid}-burrow-clip`}>
+              <rect x="-24" y="-28" width="148" height="106" />
+            </clipPath>
+          </defs>
 
-        {/* Transient portal ripple shown briefly as Pixel dives down into the slot */}
-        <g class="pixel-avatar__burrow" aria-hidden="true">
-          <ellipse
-            class="pixel-avatar__burrow-ripple"
-            cx="50"
-            cy="72"
-            rx="32"
-            ry="10"
-            fill="none"
-            stroke={palette().rim}
-            stroke-width="2.2"
-          />
-        </g>
+          {/* Transient portal ripple shown briefly as Pixel dives down into the slot */}
+          <g class="pixel-avatar__burrow" aria-hidden="true">
+            <ellipse
+              class="pixel-avatar__burrow-ripple"
+              cx="50"
+              cy="72"
+              rx="32"
+              ry="10"
+              fill="none"
+              stroke={palette().rim}
+              stroke-width="2.2"
+            />
+          </g>
+        </Show>
 
         {/* Clip at the burrow horizon only while departed/animating so idle/hover stays unclipped */}
         <g
