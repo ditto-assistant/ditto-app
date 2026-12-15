@@ -361,6 +361,196 @@ describe("BittensorWalletFlow in the browser", () => {
     expect(taostats.signRaw).toHaveBeenCalledTimes(1)
   })
 
+  it("switches from connecting to wallet approval status while waiting for the signature", async () => {
+    const connectGate = deferred<{
+      accounts: { get: () => Promise<{ address: string; name?: string }[]> }
+      signer: {
+        signRaw: ReturnType<typeof vi.fn>
+      }
+    }>()
+    const signGate = deferred<{ id: number; signature: string }>()
+    const signRaw = vi.fn(() => signGate.promise)
+    const enable = vi.fn(() => connectGate.promise)
+    window.injectedWeb3 = {
+      "polkadot-js": { enable, version: "0.64.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const onSession = vi.fn()
+
+    render(() => (
+      <BittensorWalletFlow purpose="sign-in" onSession={onSession} />
+    ))
+
+    expect(
+      await screen.findByText("Connecting to Polkadot.js…")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Approve the sign-in/)).toBeNull()
+
+    connectGate.resolve({
+      accounts: {
+        get: vi.fn(async () => [{ address: ALICE, name: "Main Coldkey" }]),
+      },
+      signer: { signRaw },
+    })
+
+    expect(
+      await screen.findByText("Approve the sign-in in Polkadot.js…")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connecting to Polkadot.js…")).toBeNull()
+    await waitFor(() => expect(signRaw).toHaveBeenCalledTimes(1))
+    expect(
+      screen.getByText("Approve the sign-in in Polkadot.js…")
+    ).toBeInTheDocument()
+
+    signGate.resolve({ id: 1, signature: SIG })
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "token-from-taostats",
+        newAccount: true,
+      })
+    )
+  })
+
+  it("shows wallet-named approval status when picking an account from the list", async () => {
+    const signGate = deferred<{ id: number; signature: string }>()
+    const signRaw = vi.fn(() => signGate.promise)
+    const polkadot = {
+      enable: vi.fn(async () => ({
+        accounts: {
+          get: vi.fn(async () => [
+            { address: ALICE, name: "Coldkey A" },
+            { address: BOB, name: "Coldkey B" },
+          ]),
+        },
+        signer: { signRaw },
+      })),
+    }
+    window.injectedWeb3 = {
+      "polkadot-js": { enable: polkadot.enable, version: "0.64.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const onSession = vi.fn()
+
+    render(() => (
+      <BittensorWalletFlow purpose="sign-in" onSession={onSession} />
+    ))
+
+    expect(await screen.findByText("Coldkey B")).toBeInTheDocument()
+    fireEvent.click(screen.getByText("Coldkey B"))
+
+    expect(
+      await screen.findByText("Approve the sign-in in Polkadot.js…")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Connecting to/)).toBeNull()
+
+    signGate.resolve({ id: 1, signature: SIG })
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "token-from-taostats",
+        newAccount: true,
+      })
+    )
+  })
+
+  it("shows connecting then approval status for a single-account wallet picked from multiple extensions", async () => {
+    const connectGate = deferred<{
+      accounts: { get: () => Promise<{ address: string; name?: string }[]> }
+      signer: { signRaw: ReturnType<typeof vi.fn> }
+    }>()
+    const signGate = deferred<{ id: number; signature: string }>()
+    const signRaw = vi.fn(() => signGate.promise)
+    const taostatsEnable = vi.fn(() => connectGate.promise)
+    const polkadot = makeExtension([{ address: BOB, name: "Polkadot Key" }])
+    window.injectedWeb3 = {
+      taostats: { enable: taostatsEnable, version: "1.0.0" },
+      "polkadot-js": { enable: polkadot.enable, version: "0.64.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const onSession = vi.fn()
+
+    render(() => (
+      <BittensorWalletFlow purpose="sign-in" onSession={onSession} />
+    ))
+
+    fireEvent.click(screen.getByText("Taostats"))
+    expect(
+      await screen.findByText("Connecting to Taostats…")
+    ).toBeInTheDocument()
+
+    connectGate.resolve({
+      accounts: {
+        get: vi.fn(async () => [{ address: ALICE, name: "Solo Key" }]),
+      },
+      signer: { signRaw },
+    })
+
+    expect(
+      await screen.findByText("Approve the sign-in in Taostats…")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connecting to Taostats…")).toBeNull()
+
+    signGate.resolve({ id: 1, signature: SIG })
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "token-from-taostats",
+        newAccount: true,
+      })
+    )
+  })
+
+  it("keeps link instructions and uses link approval copy when linking a coldkey", async () => {
+    const signGate = deferred<{ id: number; signature: string }>()
+    const signRaw = vi.fn(() => signGate.promise)
+    const polkadot = {
+      enable: vi.fn(async () => ({
+        accounts: {
+          get: vi.fn(async () => [{ address: ALICE, name: "Main Coldkey" }]),
+        },
+        signer: { signRaw },
+      })),
+    }
+    api.verifyBittensorChallenge.mockResolvedValue({
+      identity: {
+        id: "id-1",
+        address: ALICE,
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-12-15T00:00:00Z",
+      },
+    })
+    window.injectedWeb3 = {
+      "polkadot-js": { enable: polkadot.enable, version: "0.64.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const onLinked = vi.fn()
+
+    render(() => <BittensorWalletFlow purpose="link" onLinked={onLinked} />)
+
+    expect(
+      screen.getByText(/Connect your Bittensor wallet/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText("Connect Polkadot.js"))
+    expect(await screen.findByText("Main Coldkey")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText("Main Coldkey"))
+    expect(
+      await screen.findByText("Approve the request in Polkadot.js…")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Approve the sign-in/)).toBeNull()
+
+    signGate.resolve({ id: 1, signature: SIG })
+    await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(1))
+  })
+
+  it("omits the start-step sign-in intro when hideIntro is set", () => {
+    const polkadot = makeExtension([{ address: ALICE, name: "Main Coldkey" }])
+    window.injectedWeb3 = {
+      "polkadot-js": { enable: polkadot.enable, version: "0.64.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+
+    render(() => <BittensorWalletFlow purpose="sign-in" hideIntro />)
+
+    expect(screen.queryByText(/Sign in with your Bittensor coldkey/)).toBeNull()
+  })
+
   it("lets the user pick one wallet when multiple Substrate extensions are installed", async () => {
     const taostats = makeExtension([
       { address: ALICE, name: "Coldkey A" },

@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   appUrlOpenListener: undefined as
     | ((event: { url: string }) => void)
     | undefined,
+  createBittensorChallenge: vi.fn(),
+  verifyBittensorChallenge: vi.fn(),
   redeemBittensorChallenge: vi.fn(),
 }))
 
@@ -51,8 +59,8 @@ vi.mock("@capacitor/inappbrowser", () => ({
 
 vi.mock("@/api/bittensorAuth", () => ({
   fetchBittensorStatus: mocks.enabled,
-  createBittensorChallenge: vi.fn(),
-  verifyBittensorChallenge: vi.fn(),
+  createBittensorChallenge: mocks.createBittensorChallenge,
+  verifyBittensorChallenge: mocks.verifyBittensorChallenge,
   redeemBittensorChallenge: mocks.redeemBittensorChallenge,
 }))
 
@@ -61,6 +69,15 @@ const { resetBittensorSignInStatus } =
   await import("@/hooks/useBittensorSignIn")
 const { clearPendingMobileApproval, savePendingMobileApproval } =
   await import("@/lib/bittensorSignIn")
+const { resetWalletConnections } = await import("@/lib/bittensorWallet")
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
 
 function renderButton() {
   return render(() => <BittensorSignInButton onSession={async () => {}} />)
@@ -77,14 +94,18 @@ describe("BittensorSignInButton", () => {
       mobileEnabled: false,
     })
     mocks.appUrlOpenListener = undefined
+    mocks.createBittensorChallenge.mockReset()
+    mocks.verifyBittensorChallenge.mockReset()
     mocks.redeemBittensorChallenge.mockReset()
     resetBittensorSignInStatus()
+    resetWalletConnections()
     clearPendingMobileApproval()
     delete window.injectedWeb3
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
   })
   afterEach(() => {
     cleanup()
+    resetWalletConnections()
     clearPendingMobileApproval()
     delete window.injectedWeb3
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
@@ -230,5 +251,83 @@ describe("BittensorSignInButton", () => {
       challengeId,
       verifier,
     })
+  })
+
+  it("shows a single accessible description and transitions from connecting to wallet approval in the dialog", async () => {
+    const ALICE = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+    const SIG = `0x${"7c".repeat(64)}`
+    const connectGate = deferred<{
+      accounts: { get: () => Promise<{ address: string; name?: string }[]> }
+      signer: { signRaw: ReturnType<typeof vi.fn> }
+    }>()
+    const signGate = deferred<{ id: number; signature: string }>()
+    const signRaw = vi.fn(() => signGate.promise)
+    window.injectedWeb3 = {
+      "polkadot-js": {
+        enable: vi.fn(() => connectGate.promise),
+        version: "0.64.0",
+      },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    mocks.createBittensorChallenge.mockResolvedValue({
+      challengeId: "3f2a9c41-7b1d-4e8a-9c3e-2d1f0a6b5c4d",
+      message: "localhost sign-in 5Grw nonce 1",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    })
+    mocks.verifyBittensorChallenge.mockResolvedValue({
+      userID: "uid-tao",
+      customToken: "token-from-polkadot",
+      newAccount: false,
+    })
+    const onSession = vi.fn(async () => {})
+
+    render(() => <BittensorSignInButton onSession={onSession} />)
+    fireEvent.click(await screen.findByTestId("bittensor-sign-in"))
+
+    const dialog = await screen.findByRole("dialog")
+    const expectedDescription =
+      "Sign in with your Bittensor coldkey. No email needed. Your wallet signs a one-time message; Ditto never sees your keys."
+    expect(dialog).toHaveAccessibleDescription(expectedDescription)
+    expect(screen.getAllByText(/Bittensor coldkey/i)).toHaveLength(1)
+    expect(screen.queryByText(/No email or ID needed/i)).toBeNull()
+
+    expect(
+      await screen.findByText("Connecting to Polkadot.js…")
+    ).toBeInTheDocument()
+
+    connectGate.resolve({
+      accounts: {
+        get: vi.fn(async () => [{ address: ALICE, name: "Main Coldkey" }]),
+      },
+      signer: { signRaw },
+    })
+
+    expect(
+      await screen.findByText("Approve the sign-in in Polkadot.js…")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connecting to Polkadot.js…")).toBeNull()
+
+    signGate.resolve({ id: 1, signature: SIG })
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "token-from-polkadot",
+        newAccount: false,
+      })
+    )
+  })
+
+  it("shows a single description when multiple wallets are installed", async () => {
+    installExtension("taostats")
+    installExtension("polkadot-js")
+    renderButton()
+
+    fireEvent.click(await screen.findByTestId("bittensor-sign-in"))
+
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveAccessibleDescription(
+      "Sign in with your Bittensor coldkey. No email needed. Your wallet signs a one-time message; Ditto never sees your keys."
+    )
+    expect(screen.getAllByText(/Bittensor coldkey/i)).toHaveLength(1)
+    expect(screen.getByText("Taostats")).toBeInTheDocument()
+    expect(screen.getByText("Polkadot.js")).toBeInTheDocument()
   })
 })
