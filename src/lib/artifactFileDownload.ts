@@ -1,6 +1,7 @@
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { downloadBlob, normalizeFilename } from "@/lib/artifactDownloads"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { isDesktopApp } from "@/lib/platform"
 import { isDittoAPIURL } from "@/lib/pdfPreview"
 import { extensionForMimeType } from "@/lib/utils"
 
@@ -164,12 +165,26 @@ export async function saveRemoteFile(
   filename: string,
   deps: { save?: (blob: Blob, filename: string) => void } = {}
 ): Promise<void> {
+  const save = deps.save ?? downloadBlob
+  const downloadName = normalizeFilename(filename, "") || "file"
+  // Electron can display inline images through img-src. Decode their bytes
+  // locally to save them under the existing connect-src policy.
+  const inlineImage = isDesktopApp()
+    ? /^data:(image\/[\w.+-]+);base64,/i.exec(url)
+    : null
+  if (inlineImage) {
+    const [prefix, type] = inlineImage
+    const payload = decodeURIComponent(url.slice(prefix.length))
+    const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))
+    save(new Blob([bytes], { type }), downloadName)
+    return
+  }
+
   const response = isDittoAPIURL(url)
     ? await fetchWithDittoHeaders(url)
     : await fetch(url, { mode: "cors", credentials: "omit" })
   if (!response.ok) {
     throw new RemoteFileHTTPError(response.status)
   }
-  const save = deps.save ?? downloadBlob
-  save(await response.blob(), normalizeFilename(filename, "") || "file")
+  save(await response.blob(), downloadName)
 }
