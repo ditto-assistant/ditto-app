@@ -83,3 +83,52 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not yet exercised.
+
+---
+
+## Run 3 (2026-12-14)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`large`, 8 vCPU / 16 GB), Chromium headless via Playwright 1.66.0 (`chromium-1259`), Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe script**: `scripts/tests/android-pwa-perf-probe.ts`
+
+### Baseline Numbers (3-run medians)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |    Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ----------------------: | -------------------------------------------------: |
+| New-agent button                   | 736.57 (range 735.20 to 754.99) |                   2 | 258 (range 257 to 263) |                     n/a |                                                n/a |
+| Agent switching                    | 763.74 (range 758.03 to 795.06) |                   4 | 275 (range 258 to 281) |                     n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 481.16 (range 470.27 to 505.03) |                   3 | 328 (range 318 to 341) |                     n/a |                                                n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                     n/a |                          1 / 0 (max frame 33.4 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 | 181 (range 167 to 187) | 2.7 (range 1.6 to 4.6)  | key-to-paint p50 21.8 ms, p95 76.7 ms, max 104.2 ms |
+
+### Hotspots Profiled (CDP CPU Profiler, 4x CPU throttle)
+
+- **New-agent button** (`2,117.0 ms` total trace):
+  - `isFocusable` (`src/lib/modal-accessibility.ts`): `158.6 ms` self time (`7.5%`)
+  - `getClientRects` (native): `89.9 ms` (`4.2%`)
+  - `reportDiagnostic` (`solid.dev`): `21.4 ms` (`1.0%`, simulator dev runtime)
+  - `serializePersistedCache` (`queryClient`): `7.5 ms` (`0.4%`)
+- **Agent switching** (`2,373.8 ms` total trace):
+  - `(garbage collector)`: `461.7 ms` (`19.4%`)
+  - `eq` (query / reactive structural equality): `215.5 ms` (`9.1%`)
+  - `remove` (DOM teardown): `183.3 ms` (`7.7%`)
+  - `isElementVisibleForFocus` (`src/lib/modal-accessibility.ts`): `49.7 ms` (`2.1%`)
+
+### Experiment 3 (Reverted)
+
+- **Hypothesis (from Run 2)**: Defer initial modal focus resolution (`isElementVisibleForFocus` + `findFirstFocusableElement` + `focus()`) in `activateModalFocusTrap` (`src/lib/modal-accessibility.ts`) from `queueMicrotask` into `afterNextPaint` alongside `lockAppRootForModal()` so opening a modal avoids a synchronous `window.getComputedStyle` style recalc before frame 0.
+- **Re-measure (3-run medians, uncontended on `bx_sanh3zg3`)**:
+  - New-agent button: click-to-visible `736.57 ms` -> `855.34 ms` (range `793.56` to `965.81 ms`, `+118.77 ms` regression), long tasks `2` -> `3`, long task max `258 ms` -> `321 ms` (range `310` to `335 ms`), long task total `334 ms` -> `580 ms`.
+  - Agent switching: click-to-visible `763.74 ms` -> `1137.88 ms` (range `1000.78` to `1224.36 ms`, `+374.14 ms` regression), long tasks `4` -> `5`, long task max `275 ms` -> `326 ms`.
+  - Thread open (`sim-history-long`): click-to-visible `481.16 ms` -> `509.13 ms`, long tasks `3` -> `2`, long task max `328 ms` -> `362 ms`.
+  - Composer typing: key-to-paint p50 `21.8 ms` -> `22.3 ms`, p95 `76.7 ms` -> `89.0 ms`, max `104.2 ms` -> `105.4 ms`, long tasks `2` -> `3`.
+- **Decision**: **Reverted**. Deferring initial focus into `afterNextPaint` pushed focus resolution and `lockAppRootForModal` into a second post-paint task that increased blocking long tasks (`2` -> `3`, max `258 ms` -> `321 ms`) and worsened click-to-visible latency on both `newAgentButton` (`+118.77 ms`) and `agentSwitching` (`+374.14 ms`). Existing `src/lib/modal-accessibility.test.ts` tests also rely on microtask focus placement.
+- **Next hypotheses**:
+  1. **Agent switching (`eq` 215.5 ms + GC 461.7 ms + DOM `remove` 183.3 ms)**: Profile why switching agents triggers heavy structural equality checks and 461.7 ms of GC; check whether `PixelAvatarPicker` / `ChatFeed` query caches or retained DOM nodes are being deep-compared on every agent switch.
+  2. **New-agent modal DOM weight**: `PixelAvatarPicker` mounts `307` SVG nodes immediately on open; deferring non-selected palette/shape swatches or rendering simpler CSS/canvas swatches would directly reduce both `UpdateLayoutTree` and `getClientRects` cost without changing focus-trap semantics.
+
+### Limitations / Not Measured in Run 3
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` still rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Desktop hidden-view audit**: Not re-run in this iteration (focused on Android PWA mobile flows).
