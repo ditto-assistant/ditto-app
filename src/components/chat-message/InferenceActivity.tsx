@@ -7,6 +7,7 @@ import {
   summarizeAskUserQuestion,
 } from "@/lib/askUserQuestion"
 import { AskUserQuestionCard } from "./AskUserQuestionCard"
+import { ExcludedToolsPill } from "./ExcludedToolsPill"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import {
   formatDeduplicatedResultDetail,
@@ -26,6 +27,8 @@ export default function InferenceActivity(props: {
   parts: ContentV2[]
   streaming?: boolean
   streamingArgs?: Accessor<Map<string, string>>
+  excludedToolGroups?: readonly string[]
+  revokedTools?: readonly string[]
 }) {
   const [selected, setSelected] = createSignal<number | null>(null)
   const [search, setSearch] = createSignal("")
@@ -103,6 +106,17 @@ export default function InferenceActivity(props: {
     <section aria-label="Agent activity browser" class="border-y border-border">
       <div class="flex flex-wrap items-center gap-3 py-2">
         <h3 class="text-sm font-medium">Activity ({entries().length})</h3>
+        <Show
+          when={
+            (props.excludedToolGroups?.length ?? 0) > 0 ||
+            (props.revokedTools?.length ?? 0) > 0
+          }
+        >
+          <ExcludedToolsPill
+            excludedToolGroups={props.excludedToolGroups}
+            revokedTools={props.revokedTools}
+          />
+        </Show>
         <input
           aria-label="Filter activity"
           placeholder="Filter by tool or activity"

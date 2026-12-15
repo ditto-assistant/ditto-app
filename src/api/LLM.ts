@@ -157,6 +157,8 @@ export interface TokenUsage {
   execution?: ExecutionProvenance
   timings?: TurnTimings
   routedToolGroups?: RoutedToolGroup[]
+  revokedTools?: string[]
+  excludedToolGroups?: string[]
   memoryComputation?: MemoryComputationSummary
   estimatedInputBreakdown?: {
     systemPromptTokens: number

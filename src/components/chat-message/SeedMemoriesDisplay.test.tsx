@@ -96,4 +96,30 @@ describe("SeedMemoriesDisplay provenance and chronological badges", () => {
     expect(badges[1]).toHaveTextContent("Corrected by later note")
     expect(badges[1]).toHaveAttribute("data-correction-link", "corrected_by")
   })
+
+  it("renders Timeline · Entity provenance badge for entity_timeline recalls", async () => {
+    render(() => (
+      <SeedMemoriesDisplay
+        memories={[
+          {
+            pairID: "direct-join",
+            preview: "Maya Lin joined the design team",
+            matchKind: "direct",
+          },
+          {
+            pairID: "timeline-leave",
+            preview: "Maya Lin left the company last week",
+            matchKind: "entity_timeline",
+            bridgeTerm: "Maya Lin",
+          },
+        ]}
+      />
+    ))
+
+    await fireEvent.click(screen.getByText(/Recalled Memories/))
+
+    const provenanceBadges = screen.getAllByTestId("seed-memory-provenance")
+    expect(provenanceBadges).toHaveLength(1)
+    expect(provenanceBadges[0]).toHaveTextContent("Timeline · Maya Lin")
+  })
 })
