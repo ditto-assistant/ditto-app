@@ -85,7 +85,8 @@ export function useMemoryFacts(): MemoryFactsController {
   // The flags request settled without flags: it failed (see featuresLoaded).
   // isSuccess is a plain store property: reading it cannot suspend.
   const flagKnown = () => featuresLoaded(features)
-  const flagsFailed = () => features.isSuccess && !flagKnown()
+  const flagsFailed = () =>
+    features.isError || (features.isSuccess && !flagKnown())
 
   return {
     enabled,

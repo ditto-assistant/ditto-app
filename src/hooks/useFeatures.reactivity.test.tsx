@@ -1,10 +1,17 @@
+import { FeatureSessionProvider } from "./FeatureSessionProvider"
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createMemo, createSignal, For } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { featuresQueryKey, useFeature } from "@/hooks/useFeatures"
+import {
+  featuresQueryKey,
+  useFeature,
+  useFeatureFlags,
+  useCachedFeature,
+  useFeaturesAnswer,
+} from "@/hooks/useFeatures"
 
 /**
  * Guards for `useFeature`'s two non-obvious obligations:
@@ -268,4 +275,85 @@ describe("useFeature account scoping", () => {
       expect(screen.getByTestId("flag").textContent).toBe("false")
     )
   })
+})
+
+it("keeps one feature query observer across a long conversation", async () => {
+  const client = new QueryClient()
+  const Row = () => {
+    const [flag, missing] = useFeatureFlags(["example_flag", "missing"])
+    const cached = useCachedFeature("example_flag")
+    const answer = useFeaturesAnswer()
+    return (
+      <span>
+        {String(flag() && cached() && !missing() && answer() === "current")}
+      </span>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <FeatureSessionProvider>
+        <For each={Array.from({ length: 120 }, (_, i) => i)}>
+          {() => <Row />}
+        </For>
+      </FeatureSessionProvider>
+    </QueryClientProvider>
+  ))
+  await waitFor(() =>
+    expect(view.container.textContent).toBe("true".repeat(120))
+  )
+  expect(
+    client
+      .getQueryCache()
+      .find({ queryKey: featuresQueryKey(NEW_UID) })
+      ?.getObserversCount()
+  ).toBe(1)
+  expect(fetchFlags).toHaveBeenCalledTimes(1)
+})
+
+it("renders cached flags during revalidation without treating them as a fresh decision", async () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    featuresQueryKey(NEW_UID),
+    { features: { example_flag: true } },
+    { updatedAt: Date.now() - 5000 }
+  )
+  let reject!: (error: Error) => void
+  fetchFlags.mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail
+      })
+  )
+  const Consumer = () => {
+    const enabled = useFeature("example_flag")
+    const answer = useFeaturesAnswer()
+    return (
+      <span>
+        {String(enabled())}/{answer()}
+      </span>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <FeatureSessionProvider>
+        <Consumer />
+      </FeatureSessionProvider>
+    </QueryClientProvider>
+  ))
+  await waitFor(() => expect(fetchFlags).toHaveBeenCalledTimes(1))
+  expect(view.container.textContent).toBe("true/waiting")
+  reject(new Error("offline"))
+  await waitFor(() =>
+    expect(client.getQueryState(featuresQueryKey(NEW_UID))?.status).toBe(
+      "error"
+    )
+  )
+  expect(view.container.textContent).toBe("true/waiting")
+  fetchFlags.mockResolvedValueOnce({ features: { example_flag: false } })
+  await client.refetchQueries({ queryKey: featuresQueryKey(NEW_UID) })
+  await waitFor(() => expect(view.container.textContent).toBe("false/current"))
+  setUID(OLD_UID)
+  flush()
+  await waitFor(() => expect(view.container.textContent).toBe("true/current"))
+  expect(fetchFlags).toHaveBeenCalledTimes(3)
 })
