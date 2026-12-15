@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -327,6 +328,10 @@ describe("GoogleMessagesSidecarManager verified download & caching", () => {
       code: "size_limit_exceeded",
     })
     expect(chmodImpl).not.toHaveBeenCalled()
+    const root = join(dir, "sidecars", "google-messages-bridge")
+    expect(
+      readdirSync(root).filter((name) => name.startsWith(".staging-"))
+    ).toEqual([])
   })
 
   it("detects on-disk cache tampering and replaces the file with a verified re-download", async () => {

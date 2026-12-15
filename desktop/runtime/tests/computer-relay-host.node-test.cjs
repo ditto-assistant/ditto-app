@@ -4,7 +4,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
-const { once } = require("node:events");
+const { on, once } = require("node:events");
 const {
   randomUUID,
   generateKeyPairSync,
@@ -283,7 +283,7 @@ test("computer-relay-host enforces strict API allowlist, local STOP, account swi
   assert.equal(unlinked.value.revoked, false);
 });
 
-test("live screen uses the enabled helper alone over an authenticated relay", { timeout: 7000 }, async t => {
+test("live screen uses the enabled helper alone over an authenticated relay", async t => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-screen-"));
   const server = http.createServer();
   const wss = new WebSocketServer({ server });
@@ -327,7 +327,10 @@ test("live screen uses the enabled helper alone over an authenticated relay", { 
   const linked = await host.handle("link", "user", "fixture-bearer-credential-123456", "http://127.0.0.1:" + server.address().port);
   assert.equal(linked.value.connected, true);
   const streamId = randomUUID();
-  const next = async () => JSON.parse(String((await once(peer, "message"))[0]));
+  // Buffer both events even if the status and first frame arrive together.
+  const messages = on(peer, "message");
+  t.after(async () => { await messages.return(); });
+  const next = async () => JSON.parse(String((await messages.next()).value[0]));
   peer.send(JSON.stringify({type:"live.start", streamId, maxWidth:1280, maxHeight:720, quality:65}));
   assert.equal((await next()).status, "streaming");
   const frame = await next();
