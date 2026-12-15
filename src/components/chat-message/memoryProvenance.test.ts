@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { MemorySchema } from "@/api/memories"
 import {
   getCorrectionBadge,
+  getDisambiguationHints,
   getProvenanceBadge,
   getTemporalBadge,
   hasChronologicalTrailContext,
@@ -332,5 +333,84 @@ describe("memoryProvenance", () => {
     expect(parsed.correctsMemoryID).toBe("orig-1")
     expect(parsed.seedMemories?.[0].correctedByMemoryID).toBe("corr-pair")
     expect(parsed.seedMemories?.[1].correctsMemoryID).toBe("orig-1")
+  })
+
+  it("formats temporal_anchor badges and disambiguated_names hints with graceful fallback when absent", () => {
+    const fullAnchor = getProvenanceBadge(
+      { matchKind: "temporal_anchor", bridgeTerm: "moved to Austin" },
+      t
+    )
+    expect(fullAnchor?.kind).toBe("temporal_anchor")
+    expect(fullAnchor?.label).toBe("Timeline anchor · moved to Austin")
+    expect(fullAnchor?.tooltip).toContain("moved to Austin")
+
+    const compactAnchor = getProvenanceBadge(
+      { matchKind: "temporal_anchor", bridgeTerm: "moved to Austin" },
+      t,
+      { compact: true }
+    )
+    expect(compactAnchor?.label).toBe("Timeline anchor")
+    expect(compactAnchor?.tooltip).toContain("moved to Austin")
+
+    const fallbackAnchor = getProvenanceBadge(
+      { matchKind: "temporal_anchor" },
+      t
+    )
+    expect(fallbackAnchor?.label).toBe("Timeline anchor")
+    expect(fallbackAnchor?.tooltip).toContain("chronological order")
+
+    // Disambiguation hints: empty when absent, deduplicated and capped when present.
+    expect(getDisambiguationHints({}, t)).toEqual([])
+    expect(getDisambiguationHints({ disambiguated_names: [] }, t)).toEqual([])
+
+    const hints = getDisambiguationHints(
+      {
+        disambiguated_names: [
+          { mention: "Alex", resolved_full_name: "Alex Chen" },
+          { mention: "Alex", resolved_full_name: "Alex Chen" },
+          { mention: " ", resolved_full_name: "Skipped Blank" },
+          { mention: "Sam", resolved_full_name: "Sam" },
+          { mention: "Jordan", resolved_full_name: "Jordan Patel" },
+        ],
+      },
+      t
+    )
+    expect(hints).toHaveLength(2)
+    expect(hints[0].label).toBe("Alex → Alex Chen")
+    expect(hints[0].tooltip).toContain("Alex Chen")
+    expect(hints[1].label).toBe("Jordan → Jordan Patel")
+
+    // MemorySchema parses temporal_anchor and disambiguated_names and tolerates absence/malformed entries.
+    const parsed = MemorySchema.parse({
+      id: "anchor-pair",
+      timestamp: "2026-05-03T12:00:00Z",
+      matchKind: "temporal_anchor",
+      disambiguated_names: [
+        { mention: "Alex", resolved_full_name: "Alex Chen" },
+      ],
+      seedMemories: [
+        {
+          pairID: "seed-anchor",
+          matchKind: "temporal_anchor",
+          bridgeTerm: "moved to Austin",
+          disambiguated_names: [
+            { mention: "Alex", resolved_full_name: "Alex Rivera" },
+          ],
+        },
+        {
+          pairID: "seed-legacy",
+        },
+      ],
+    })
+    expect(parsed.matchKind).toBe("temporal_anchor")
+    expect(parsed.disambiguated_names).toEqual([
+      { mention: "Alex", resolved_full_name: "Alex Chen" },
+    ])
+    expect(parsed.seedMemories?.[0].matchKind).toBe("temporal_anchor")
+    expect(parsed.seedMemories?.[0].disambiguated_names).toEqual([
+      { mention: "Alex", resolved_full_name: "Alex Rivera" },
+    ])
+    expect(parsed.seedMemories?.[1].matchKind).toBeUndefined()
+    expect(parsed.seedMemories?.[1].disambiguated_names).toBeUndefined()
   })
 })

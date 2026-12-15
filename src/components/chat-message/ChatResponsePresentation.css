@@ -428,6 +428,16 @@ html:not(.dark) .chat-memory-card-badge--temporal-current {
   color: #047857;
 }
 
+.chat-memory-card-badge--hint {
+  background: rgba(129, 140, 248, 0.15);
+  color: #a5b4fc;
+}
+
+html:not(.dark) .chat-memory-card-badge--hint {
+  background: rgba(79, 70, 229, 0.1);
+  color: #4338ca;
+}
+
 .chat-memory-card-pill:hover {
   background: rgba(92, 225, 230, 0.16);
   opacity: 1;

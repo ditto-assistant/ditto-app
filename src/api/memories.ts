@@ -87,9 +87,15 @@ const MemoryMatchKindSchema = z
     "relationship_chain",
     "fuzzy_match",
     "entity_timeline",
+    "temporal_anchor",
   ])
   .optional()
   .catch(undefined)
+
+const DisambiguatedNameSchema = z.object({
+  mention: z.string(),
+  resolved_full_name: z.string(),
+})
 
 const MemoryTemporalStateSchema = z
   .enum(["current", "historical", "superseded", "rival"])
@@ -145,6 +151,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   supersededBy: z.string().optional(),
   correctsMemoryID: z.string().optional(),
   correctedByMemoryID: z.string().optional(),
+  disambiguated_names: z
+    .array(DisambiguatedNameSchema)
+    .optional()
+    .catch(undefined),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -183,6 +193,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         supersededBy: z.string().optional(),
         correctsMemoryID: z.string().optional(),
         correctedByMemoryID: z.string().optional(),
+        disambiguated_names: z
+          .array(DisambiguatedNameSchema)
+          .optional()
+          .catch(undefined),
       })
     )
     .optional(),

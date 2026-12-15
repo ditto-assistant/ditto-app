@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Memory } from "@/api/memories"
 import {
+  getDisambiguationHints,
   getProvenanceBadge,
   getTemporalBadge,
   hasChronologicalTrailContext,
@@ -1741,6 +1742,17 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                   </span>
                                 )}
                               </Show>
+                              <For each={getDisambiguationHints(memory, t)}>
+                                {(hint) => (
+                                  <span
+                                    class="text-[9px] font-medium px-1 py-px rounded bg-indigo-100/70 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
+                                    title={hint.tooltip}
+                                    data-testid="quick-search-disambiguation-badge"
+                                  >
+                                    {hint.label}
+                                  </span>
+                                )}
+                              </For>
                               <Show
                                 when={getTemporalBadge(
                                   memory,

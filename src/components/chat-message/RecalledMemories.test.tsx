@@ -327,4 +327,46 @@ describe("RecalledMemories", () => {
     expect(pills[2]).not.toHaveAttribute("data-correction-link")
     expect(pills[2]).not.toHaveAttribute("data-temporal-state")
   })
+
+  it("renders Timeline anchor badge and disambiguated_names hint chips without cluttering direct memories", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "anchor-1",
+            preview: "Trip to Denver after Austin move",
+            matchKind: "temporal_anchor",
+            bridgeTerm: "moved to Austin",
+            disambiguated_names: [
+              { mention: "Alex", resolved_full_name: "Alex Chen" },
+            ],
+          },
+          {
+            pairID: "plain-1",
+            preview: "Regular direct match",
+            matchKind: "direct",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(2)
+
+    expect(pills[0]).toHaveAttribute("data-match-kind", "temporal_anchor")
+    expect(pills[0]).toHaveTextContent("Timeline anchor")
+    expect(pills[0]).toHaveTextContent("Alex → Alex Chen")
+    expect(pills[0].getAttribute("title")).toContain("moved to Austin")
+    expect(pills[0].getAttribute("title")).toContain("Alex Chen")
+
+    const hintChips = screen.getAllByTestId("recalled-memory-disambiguation")
+    expect(hintChips).toHaveLength(1)
+    expect(hintChips[0]).toHaveTextContent("Alex → Alex Chen")
+
+    expect(pills[1]).not.toHaveAttribute("data-match-kind")
+    expect(pills[1]).not.toHaveTextContent("Timeline anchor")
+    expect(pills[1]).not.toHaveTextContent("→")
+  })
 })

@@ -40,11 +40,16 @@ import {
   formatMemoryDate,
 } from "./memory-result-preview"
 import {
+  getDisambiguationHints,
   getProvenanceBadge,
   getTemporalBadge,
   hasChronologicalTrailContext,
 } from "./memoryProvenance"
-import type { MemoryMatchKind, MemoryTemporalState } from "@/types/memory"
+import type {
+  DisambiguatedName,
+  MemoryMatchKind,
+  MemoryTemporalState,
+} from "@/types/memory"
 
 export interface SeedMemory {
   pairID: string
@@ -89,6 +94,7 @@ export interface SeedMemory {
   supersededBy?: string
   correctsMemoryID?: string
   correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
 }
 
 export interface RetrievalInfo {
@@ -153,6 +159,7 @@ interface MemoryNodeData {
   supersededBy?: string
   correctsMemoryID?: string
   correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
   children: string[]
 }
 
@@ -523,6 +530,10 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
     const n = node()
     return n ? getTemporalBadge(n, props.hasTrailContext, t) : undefined
   })
+  const disambiguationHints = createMemo(() => {
+    const n = node()
+    return n ? getDisambiguationHints(n, t) : []
+  })
 
   return (
     <Show when={node()}>
@@ -619,6 +630,17 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                         </span>
                       )}
                     </Show>
+                    <For each={disambiguationHints()}>
+                      {(hint) => (
+                        <span
+                          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-indigo-100/60 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
+                          title={hint.tooltip}
+                          data-testid="seed-memory-disambiguation"
+                        >
+                          {hint.label}
+                        </span>
+                      )}
+                    </For>
                     <Show when={temporalBadge()}>
                       {(badge) => (
                         <span
@@ -833,6 +855,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         supersededBy: mem.supersededBy,
         correctsMemoryID: mem.correctsMemoryID,
         correctedByMemoryID: mem.correctedByMemoryID,
+        disambiguated_names: mem.disambiguated_names,
         children: [],
       })
     })

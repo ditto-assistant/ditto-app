@@ -16,6 +16,7 @@ import { useCloseEnclosingDialog } from "@/lib/overlayMount"
 import { MemoryOrb } from "@/components/chat/MemoryOrb"
 import { buildMemoryResultPreview } from "./memory-result-preview"
 import {
+  getDisambiguationHints,
   getProvenanceBadge,
   getTemporalBadge,
   hasChronologicalTrailContext,
@@ -172,6 +173,8 @@ export default function RecalledMemories(props: {
                       getProvenanceBadge(memory(), t, { compact: true })
                     const temporal = () =>
                       getTemporalBadge(memory(), hasTrailContext(), t)
+                    const disambiguations = () =>
+                      getDisambiguationHints(memory(), t)
                     const isMuted = () => temporal()?.muted === true
                     return (
                       <button
@@ -192,7 +195,11 @@ export default function RecalledMemories(props: {
                         }
                         data-correction-link={temporal()?.correctionLink}
                         title={
-                          [provenance()?.tooltip, temporal()?.tooltip]
+                          [
+                            provenance()?.tooltip,
+                            temporal()?.tooltip,
+                            ...disambiguations().map((hint) => hint.tooltip),
+                          ]
                             .filter(Boolean)
                             .join(" · ") || undefined
                         }
@@ -211,6 +218,17 @@ export default function RecalledMemories(props: {
                             </span>
                           )}
                         </Show>
+                        <For each={disambiguations()}>
+                          {(hint) => (
+                            <span
+                              class="chat-memory-card-badge chat-memory-card-badge--hint"
+                              title={hint.tooltip}
+                              data-testid="recalled-memory-disambiguation"
+                            >
+                              {hint.label}
+                            </span>
+                          )}
+                        </For>
                         <Show when={temporal()}>
                           {(badge) => (
                             <span

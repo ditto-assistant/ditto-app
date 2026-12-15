@@ -105,6 +105,12 @@ export type MemoryMatchKind =
   | "relationship_chain"
   | "fuzzy_match"
   | "entity_timeline"
+  | "temporal_anchor"
+
+export interface DisambiguatedName {
+  mention: string
+  resolved_full_name: string
+}
 
 export type MemoryTemporalState =
   | "current"
@@ -177,6 +183,7 @@ export interface Memory {
     supersededBy?: string
     correctsMemoryID?: string
     correctedByMemoryID?: string
+    disambiguated_names?: DisambiguatedName[]
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -225,6 +232,7 @@ export interface Memory {
   supersededBy?: string
   correctsMemoryID?: string
   correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number

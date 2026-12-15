@@ -4257,12 +4257,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               | "relationship_chain"
               | "fuzzy_match"
               | "entity_timeline"
+              | "temporal_anchor"
             bridgeTerm?: string
             linkedDate?: string
             temporalState?: "current" | "historical" | "superseded" | "rival"
             supersededBy?: string
             correctsMemoryID?: string
             correctedByMemoryID?: string
+            disambiguated_names?: Array<{
+              mention: string
+              resolved_full_name: string
+            }>
           }>
           retrieval?: {
             w1Similarity: number

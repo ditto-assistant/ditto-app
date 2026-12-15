@@ -1,5 +1,9 @@
 import { msg, type useT } from "@/i18n"
-import type { MemoryMatchKind, MemoryTemporalState } from "@/types/memory"
+import type {
+  DisambiguatedName,
+  MemoryMatchKind,
+  MemoryTemporalState,
+} from "@/types/memory"
 
 type TranslateFn = ReturnType<typeof useT>
 
@@ -11,6 +15,14 @@ export interface MemoryProvenanceFields {
   supersededBy?: string
   correctsMemoryID?: string
   correctedByMemoryID?: string
+  disambiguated_names?: readonly DisambiguatedName[]
+}
+
+export interface DisambiguationHintInfo {
+  mention: string
+  resolvedFullName: string
+  label: string
+  tooltip: string
 }
 
 export interface CorrectionBadgeInfo {
@@ -30,6 +42,7 @@ export interface ProvenanceBadgeInfo {
     | "relationship_chain"
     | "fuzzy_match"
     | "entity_timeline"
+    | "temporal_anchor"
   label: string
   tooltip: string
 }
@@ -233,7 +246,73 @@ export function getProvenanceBadge(
     }
   }
 
+  if (kind === "temporal_anchor") {
+    const rawAnchor = item.bridgeTerm?.trim()
+    if (rawAnchor && !options?.compact) {
+      const displayAnchor = truncateBridgeTerm(rawAnchor)
+      return {
+        kind: "temporal_anchor",
+        label: t(msg("Timeline anchor · {{term}}"), { term: displayAnchor }),
+        tooltip: t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
+          term: rawAnchor,
+        }),
+      }
+    }
+    return {
+      kind: "temporal_anchor",
+      label: t(msg("Timeline anchor")),
+      tooltip: rawAnchor
+        ? t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
+            term: rawAnchor,
+          })
+        : t(
+            msg(
+              "Surfaced alongside a relative timeline anchor in chronological order"
+            )
+          ),
+    }
+  }
+
   return undefined
+}
+
+const MAX_DISAMBIGUATION_HINTS = 3
+
+/**
+ * Returns lightweight, deduplicated person-disambiguation hints (e.g.
+ * "Alex → Alex Chen") when a recalled memory carries context-inferred
+ * disambiguated_names, or an empty array when absent so plain memories stay
+ * completely uncluttered.
+ */
+export function getDisambiguationHints(
+  item: MemoryProvenanceFields,
+  t: TranslateFn
+): DisambiguationHintInfo[] {
+  const raw = item.disambiguated_names
+  if (!Array.isArray(raw) || raw.length === 0) return []
+
+  const seen = new Set<string>()
+  const out: DisambiguationHintInfo[] = []
+  for (const entry of raw) {
+    const mention = entry?.mention?.trim() ?? ""
+    const fullName = entry?.resolved_full_name?.trim() ?? ""
+    if (!mention || !fullName) continue
+    if (mention.toLowerCase() === fullName.toLowerCase()) continue
+    const key = `${mention.toLowerCase()}\0${fullName.toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      mention,
+      resolvedFullName: fullName,
+      label: `${mention} → ${fullName}`,
+      tooltip: t(
+        msg("Context hint: “{{mention}}” likely refers to {{fullName}}"),
+        { mention, fullName }
+      ),
+    })
+    if (out.length >= MAX_DISAMBIGUATION_HINTS) break
+  }
+  return out
 }
 
 /**
