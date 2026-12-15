@@ -268,6 +268,51 @@ describe("DesktopComputerRelayController", () => {
   })
 
   it.each([false, true])(
+    "reconciles a resume before a stopped link reply (revoked=%s)",
+    async (revoked) => {
+      const { api } = makeMockRelayApi()
+      const onStatus = vi.fn()
+      window.dittoDesktop = {
+        platform: "electron",
+        computerRelay: api,
+        computerLocalPolicy: { onStatus },
+      } as never
+      setMockFlag(true)
+      setMockUser({
+        uid: "u-1",
+        getIdToken: vi.fn().mockResolvedValue("token-12345678901234567890"),
+      })
+      const reply =
+        Promise.withResolvers<Awaited<ReturnType<typeof api.link>>>()
+      vi.mocked(api.link).mockReturnValueOnce(reply.promise)
+      render(() => <DesktopComputerRelayController />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(api.link).toHaveBeenCalledTimes(1)
+      const policy = onStatus.mock.calls[0]![0]
+      policy({ localStopped: true })
+      policy({ localStopped: false })
+      reply.resolve({
+        ok: true,
+        value: {
+          seq: 1,
+          state: "off",
+          connected: false,
+          enabled: false,
+          localStopped: true,
+          leaseID: "",
+          hostId: "",
+          computerId: "",
+          deviceId: "dev-1",
+          detail: "stopped",
+          revoked,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(api.link).toHaveBeenCalledTimes(revoked ? 1 : 2)
+    }
+  )
+
+  it.each([false, true])(
     "only retries a local stop after resume (revoked=%s)",
     async (revoked) => {
       const { api, emit } = makeMockRelayApi()

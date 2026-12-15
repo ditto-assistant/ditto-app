@@ -49,6 +49,8 @@ export default function DesktopComputerRelayController() {
       let connecting = false
       let reconnect = false
       let stoppedLocally = false
+      let policyRevision = 0
+      let latestPolicyStopped = false
       let blockedByTerminalState = false
       let pausedBySuspend = false
       let relayConnected = false
@@ -131,6 +133,7 @@ export default function DesktopComputerRelayController() {
           // always start with a full lifetime rather than a nearly-expired token.
           const token = await user!.getIdToken(true)
           if (disposed || auth.user()?.uid !== user!.uid || !flag()) return
+          const linkRevision = policyRevision
           const res = await api!.link(user!.uid, token, base)
           if (res && res.ok && res.value) {
             const stale =
@@ -147,6 +150,19 @@ export default function DesktopComputerRelayController() {
               res.value.authFailed ||
               res.value.disabled
             )
+            // A local resume can race the reply from a link attempted during
+            // STOP. Retry through main, which rechecks current local consent.
+            if (
+              !stale &&
+              !terminal &&
+              res.value.localStopped &&
+              linkRevision !== policyRevision &&
+              !latestPolicyStopped &&
+              !blockedByTerminalState
+            ) {
+              reconnect = true
+              return
+            }
             if (!stale && (terminal || res.value.localStopped)) {
               stoppedLocally = !terminal && Boolean(res.value.localStopped)
               blockedByTerminalState = true
@@ -286,7 +302,10 @@ export default function DesktopComputerRelayController() {
       // Re-enter normal linking with fresh credentials and existing consent.
       const offPolicy = window.dittoDesktop?.computerLocalPolicy?.onStatus(
         (policy) => {
-          if (disposed || policy.localStopped || !stoppedLocally) return
+          if (disposed) return
+          policyRevision++
+          latestPolicyStopped = policy.localStopped
+          if (policy.localStopped || !stoppedLocally) return
           stoppedLocally = false
           blockedByTerminalState = false
           backoffMs = INITIAL_BACKOFF_MS
