@@ -1,3 +1,4 @@
+const { dispatchLivePointer } = require("./live-pointer.cjs");
 const WebSocket = require("ws");
 const { isBrowserToolName } = require("./local-browser-driver.cjs");
 const { errorResult, isVideoToolName } = require("./video-service.cjs");
@@ -609,7 +610,10 @@ class ComputerRelay {
           }
           let appliedSyntheticInput = true;
           try {
-            result = await session.call(toolName, frame.params?.arguments);
+            const args = frame.params?.arguments;
+            result = args?.liveFrame
+              ? await dispatchLivePointer(this.liveStream?.sources.get("screen"), session, toolName, args)
+              : await session.call(toolName, args);
             appliedSyntheticInput = !(
               result &&
               typeof result === "object" &&

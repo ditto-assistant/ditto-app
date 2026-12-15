@@ -394,6 +394,95 @@ describe("LocalComputerLiveView", () => {
     expect(notice.textContent).not.toContain("Screen Recording")
   })
 
+  it("keeps pinch, pan and two-finger scrolling separate and requests sharper frames", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({
+      type: "ready",
+      controlState: "human",
+      pausedReason: "",
+      relayConnected: true,
+    })
+    ws.emitMessage({
+      type: "live.frame",
+      seq: 1,
+      mimeType: "image/jpeg",
+      data: "ZmFrZQ==",
+      width: 1280,
+      height: 800,
+    })
+
+    const img = await screen.findByTestId("live-view-frame")
+    // Render at half the streamed frame dimensions (2x frame-to-CSS scale).
+    vi.spyOn(img, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 400,
+      width: 640,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    const stage = screen.getByTestId("live-view-stage")
+
+    expect(stage).toHaveAttribute("data-native-pinch")
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(
+      img.getBoundingClientRect()
+    )
+    const touches = (x: number, y: number, d: number) => [
+      { clientX: x - d, clientY: y },
+      { clientX: x + d, clientY: y },
+    ]
+    const sent = (type: string) =>
+      ws.sent.map((m) => JSON.parse(m)).filter((m) => m.type === type)
+    fireEvent.pointerDown(stage, { clientX: 250, clientY: 200 })
+    fireEvent.touchStart(stage, { touches: touches(320, 200, 70) })
+    fireEvent.touchMove(stage, { touches: touches(320, 180, 140) })
+    fireEvent.touchEnd(stage, { touches: [] })
+    fireEvent.pointerUp(stage, { clientX: 180, clientY: 180 })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(img.parentElement?.style.transform).toContain("scale(2)")
+    expect(sent("viewport").at(-1)).toMatchObject({
+      maxWidth: 1280,
+      quality: 85,
+    })
+    expect(sent("input")).toHaveLength(0)
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 200 }] })
+    fireEvent.touchMove(stage, { touches: [{ clientX: 250, clientY: 200 }] })
+    fireEvent.touchEnd(stage, { touches: [] })
+    flush()
+    expect(img.parentElement?.style.transform).toContain("50px")
+    fireEvent.touchStart(stage, { touches: touches(320, 200, 50) })
+    fireEvent.touchMove(stage, { touches: touches(320, 156, 50) })
+    fireEvent.touchEnd(stage, { touches: [] })
+    expect(sent("input")).toEqual([
+      expect.objectContaining({
+        action: "scroll",
+        args: {
+          x: 640,
+          y: 400,
+          amount: 2,
+          direction: "down",
+          liveFrame: { width: 1280, height: 800 },
+        },
+      }),
+    ])
+    await fireEvent.click(screen.getByRole("button", { name: "Zoom out" }))
+    expect(img.parentElement?.style.transform).toContain("scale(1)")
+  })
+
   it("evaluates drag threshold in CSS pixels rather than streamed frame pixels", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
 
