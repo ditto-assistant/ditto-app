@@ -259,6 +259,28 @@ describe("memoryProvenance", () => {
     expect(temporalSup?.correctionLink).toBe("corrected_by")
     expect(temporalSup?.muted).toBe(true)
 
+    // A stale correction (correctsMemoryID combined with superseded/historical)
+    // must keep its muted stale state instead of showing current-style copy.
+    const staleSuperseded = getTemporalBadge(
+      { temporalState: "superseded", correctsMemoryID: "orig-1" },
+      true,
+      t
+    )
+    expect(staleSuperseded?.state).toBe("superseded")
+    expect(staleSuperseded?.label).toBe("Updated later")
+    expect(staleSuperseded?.muted).toBe(true)
+    expect(staleSuperseded?.correctionLink).toBeUndefined()
+
+    const staleHistorical = getTemporalBadge(
+      { temporalState: "historical", correctsMemoryID: "orig-1" },
+      true,
+      t
+    )
+    expect(staleHistorical?.state).toBe("historical")
+    expect(staleHistorical?.label).toBe("Earlier")
+    expect(staleHistorical?.muted).toBe(true)
+    expect(staleHistorical?.correctionLink).toBeUndefined()
+
     expect(hasChronologicalTrailContext([{ correctsMemoryID: "orig-1" }])).toBe(
       true
     )

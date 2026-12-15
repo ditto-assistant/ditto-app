@@ -273,12 +273,16 @@ export function getTemporalBadge(
 ): TemporalBadgeInfo | undefined {
   const correction = getCorrectionBadge(item, t)
   if (correction) {
-    return {
-      state: correction.kind === "corrected_by" ? "superseded" : "current",
-      label: correction.label,
-      tooltip: correction.tooltip,
-      muted: correction.muted,
-      correctionLink: correction.kind,
+    const stale =
+      item.temporalState === "superseded" || item.temporalState === "historical"
+    if (!stale || correction.kind === "corrected_by") {
+      return {
+        state: correction.kind === "corrected_by" ? "superseded" : "current",
+        label: correction.label,
+        tooltip: correction.tooltip,
+        muted: correction.muted,
+        correctionLink: correction.kind,
+      }
     }
   }
 
