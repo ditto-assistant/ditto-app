@@ -22,6 +22,12 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
 }))
 
+vi.mock("@/components/computers/LocalComputerLiveView", () => ({
+  LocalComputerLiveView: (props: { computerId: string }) => (
+    <div>{props.computerId}</div>
+  ),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (flag: string) => () => mocks.features.get(flag) === true,
 }))
@@ -138,6 +144,11 @@ describe("LocalComputersSection", () => {
     expect(screen.getByText("Peyton's MacBook Air")).toBeInTheDocument()
     expect(screen.getByText("Work Mac")).toBeInTheDocument()
     expect(screen.getByText("Idle")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "View Work Mac live" }))
+    expect(await screen.findByText("host:host-1")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    await waitFor(() => expect(screen.queryByText("host:host-1")).toBeNull())
 
     // Approve pending enrollment
     const approveBtn = screen.getByRole("button", { name: /Approve$/i })

@@ -94,6 +94,7 @@ export interface LiveViewTrayIndicator {
 export function registerComputerKillSwitch(
   options: RegisterComputerKillSwitchOptions
 ): {
+  resumeLocally: () => ComputerLocalPolicyStatus
   triggerLocalStop: (reason?: string) => Promise<ComputerLocalPolicyStatus>
   getStatus: () => ComputerLocalPolicyStatus
   setLiveViewIndicator: (indicator: LiveViewTrayIndicator) => void
@@ -205,8 +206,15 @@ export function registerComputerKillSwitch(
               {
                 label: "Resume on this Mac",
                 click: () => {
-                  options.getLocalPolicy().resume()
-                  emitStatus()
+                  try {
+                    resumeLocally()
+                  } catch (error) {
+                    options.logError("Tray resume failed", error)
+                    showNotice(
+                      "Could not resume",
+                      "Try again in Ditto settings."
+                    )
+                  }
                 },
               },
             ]
@@ -304,6 +312,14 @@ export function registerComputerKillSwitch(
     }
   }
 
+  const resumeLocally = () => {
+    if (closed || !supported || stopInFlight) {
+      throw new Error("Local computer control cannot resume right now.")
+    }
+    options.getLocalPolicy().resume()
+    return emitStatus()
+  }
+
   const ensureControlsInstalled = () => {
     if (closed || !supported) return
     if (!hotkeyRegistered) {
@@ -361,8 +377,7 @@ export function registerComputerKillSwitch(
             return { ok: true, value: await triggerLocalStop(reason) }
           }
           case "resume": {
-            options.getLocalPolicy().resume()
-            return { ok: true, value: emitStatus() }
+            return { ok: true, value: resumeLocally() }
           }
           case "add-denied-app": {
             if (typeof args[0] !== "string" || !args[0].trim()) {
@@ -436,6 +451,7 @@ export function registerComputerKillSwitch(
   }
 
   return {
+    resumeLocally,
     triggerLocalStop,
     getStatus: buildStatus,
     setLiveViewIndicator,

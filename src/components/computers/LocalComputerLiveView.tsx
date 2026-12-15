@@ -466,7 +466,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 setStatusMessage(
                   t(
                     msg(
-                      "This Mac is offline or computer control is disconnected."
+                      "Open Ditto Desktop on this Mac. In Settings → On this computer, choose Resume on this Mac if stopped. Then check Computer Use and reconnect."
                     )
                   )
                 )
@@ -498,6 +498,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               const code = String(msgData.code ?? "")
               const message = String(msgData.message ?? "")
               if (status === "streaming") {
+                // A capture acknowledgement is not a usable frame. Keep the startup deadline.
+                if (!frameSrc()) return
                 clearStartupTimer()
                 setStreamState("streaming")
                 setStatusMessage("")
@@ -704,10 +706,14 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     }
   }
 
+  const hasLiveFrame = () =>
+    streamState() === "streaming" && Boolean(frameSrc())
+
   const dispatchInput = (
     action: ComputerLiveInputAction,
     args: Record<string, unknown>
   ) => {
+    if (!hasLiveFrame()) return
     if (controlState() !== "human") {
       flashArbitrationHint()
       return
@@ -964,6 +970,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   }
 
   const controlBadgeLabel = () => {
+    if (streamState() === "connecting") return t(msg("Connecting…"))
+    if (!hasLiveFrame()) return t(msg("Disconnected"))
     switch (controlState()) {
       case "human":
         return t(msg("You have control"))
@@ -1021,75 +1029,81 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
           </Show>
         </div>
 
-        <div class="flex shrink-0 items-center gap-1.5">
-          <Show when={controlState() === "agent"}>
-            <Button
-              size="sm"
-              variant="secondary"
-              class="h-7 gap-1 px-2.5 text-xs"
-              disabled={controlBusy()}
-              onClick={() => void handleTakeOver()}
-              data-testid="live-view-take-over"
-            >
-              <Hand size={13} aria-hidden="true" />
-              <T>Take over</T>
-            </Button>
-          </Show>
+        <Show when={hasLiveFrame()}>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <Show when={controlState() === "agent"}>
+              <Button
+                size="sm"
+                variant="secondary"
+                class="h-7 gap-1 px-2.5 text-xs"
+                disabled={controlBusy()}
+                onClick={() => void handleTakeOver()}
+                data-testid="live-view-take-over"
+              >
+                <Hand size={13} aria-hidden="true" />
+                <T>Take over</T>
+              </Button>
+            </Show>
 
-          <Show when={controlState() === "paused"}>
-            <Button
-              size="sm"
-              variant="secondary"
-              class="h-7 gap-1 px-2.5 text-xs"
-              disabled={controlBusy()}
-              onClick={() => void handleResume()}
-              data-testid="live-view-resume"
-            >
-              <Play size={13} aria-hidden="true" />
-              <T>Resume Ditto</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              class="h-7 gap-1 border-white/20 bg-transparent px-2.5 text-xs text-white hover:bg-white/10"
-              disabled={controlBusy()}
-              onClick={() => void handleTakeOver()}
-              data-testid="live-view-take-over"
-            >
-              <Hand size={13} aria-hidden="true" />
-              <T>Take over</T>
-            </Button>
-          </Show>
+            <Show when={controlState() === "paused"}>
+              <Button
+                size="sm"
+                variant="secondary"
+                class="h-7 gap-1 px-2.5 text-xs"
+                disabled={controlBusy()}
+                onClick={() => void handleResume()}
+                data-testid="live-view-resume"
+              >
+                <Play size={13} aria-hidden="true" />
+                <T>Resume Ditto</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-7 gap-1 border-white/20 bg-transparent px-2.5 text-xs text-white hover:bg-white/10"
+                disabled={controlBusy()}
+                onClick={() => void handleTakeOver()}
+                data-testid="live-view-take-over"
+              >
+                <Hand size={13} aria-hidden="true" />
+                <T>Take over</T>
+              </Button>
+            </Show>
 
-          <Show when={controlState() === "human"}>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="h-7 gap-1 px-2 text-xs text-zinc-200 hover:bg-white/10 hover:text-white"
-              onClick={() => setKeyboardOpen((v) => !v)}
-              aria-pressed={keyboardOpen() ? "true" : "false"}
-              data-testid="live-view-keyboard-toggle"
-            >
-              <Keyboard size={13} aria-hidden="true" />
-              <T>Keys</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              class="h-7 gap-1 px-2.5 text-xs"
-              disabled={controlBusy()}
-              onClick={() => setShowHandbackNote((v) => !v)}
-              data-testid="live-view-hand-back"
-            >
-              <CornerDownLeft size={13} aria-hidden="true" />
-              <T>Hand back</T>
-            </Button>
-          </Show>
-        </div>
+            <Show when={controlState() === "human"}>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="h-7 gap-1 px-2 text-xs text-zinc-200 hover:bg-white/10 hover:text-white"
+                onClick={() => setKeyboardOpen((v) => !v)}
+                aria-pressed={keyboardOpen() ? "true" : "false"}
+                data-testid="live-view-keyboard-toggle"
+              >
+                <Keyboard size={13} aria-hidden="true" />
+                <T>Keys</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                class="h-7 gap-1 px-2.5 text-xs"
+                disabled={controlBusy()}
+                onClick={() => setShowHandbackNote((v) => !v)}
+                data-testid="live-view-hand-back"
+              >
+                <CornerDownLeft size={13} aria-hidden="true" />
+                <T>Hand back</T>
+              </Button>
+            </Show>
+          </div>
+        </Show>
       </div>
 
       {/* Optional hand-back note popover row */}
-      <Show when={showHandbackNote() && controlState() === "human"}>
+      <Show
+        when={
+          hasLiveFrame() && showHandbackNote() && controlState() === "human"
+        }
+      >
         <div class="flex shrink-0 items-center gap-2 border-b border-white/10 bg-zinc-900 px-2.5 py-1.5">
           <input
             type="text"
@@ -1141,7 +1155,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
         onContextMenu={(e) => e.preventDefault()}
         data-testid="live-view-stage"
       >
-        <Show when={frameSrc()}>
+        <Show when={hasLiveFrame() ? frameSrc() : undefined}>
           {(src) => (
             <div class="relative flex max-h-full max-w-full items-center justify-center">
               <img
@@ -1261,7 +1275,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             </Show>
             <div class="text-sm font-medium text-white">
               {streamState() === "offline"
-                ? t(msg("Mac is offline"))
+                ? t(msg("Can’t reach this Mac"))
                 : streamState() === "stopped"
                   ? t(msg("Live view stopped"))
                   : t(msg("Couldn't connect to live view"))}
@@ -1284,7 +1298,9 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       </div>
 
       {/* Phone keyboard bar during human takeover */}
-      <Show when={keyboardOpen() && controlState() === "human"}>
+      <Show
+        when={hasLiveFrame() && keyboardOpen() && controlState() === "human"}
+      >
         <div
           class="flex shrink-0 flex-col gap-1.5 border-t border-white/10 bg-zinc-950 px-2.5 py-2"
           data-testid="live-view-keyboard-bar"

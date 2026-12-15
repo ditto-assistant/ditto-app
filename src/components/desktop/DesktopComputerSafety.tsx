@@ -7,6 +7,11 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  computerLiveAvailable,
+  desktopComputerEnabled,
+} from "@/desktop/liveLauncherState"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
@@ -174,6 +179,42 @@ export default function DesktopComputerSafety() {
         title={t(msg("Local safety & kill switch"))}
         data-testid="desktop-computer-safety"
       >
+        <Show
+          when={
+            computerLiveAvailable() &&
+            status() &&
+            !status()?.localStopped &&
+            !desktopComputerEnabled()
+          }
+        >
+          <SettingsRow
+            icon={<Shield class="h-4 w-4" />}
+            title={t(msg("Computer Use"))}
+            description={t(
+              msg(
+                "Allow Ditto to control this Mac. To see its screen from another device, open Chat details → Computers and choose View live."
+              )
+            )}
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const result = await computerLiveBridge()?.openSetup()
+                    if (result?.ok) return
+                  } catch {
+                    // Keep the local permission prompt under the user's control.
+                  }
+                  toast.error(t(msg("Couldn't open Computer Use setup.")))
+                }}
+              >
+                <T>Set up</T>
+              </Button>
+            }
+          />
+        </Show>
         <SettingsRow
           icon={
             status()?.localStopped ? (

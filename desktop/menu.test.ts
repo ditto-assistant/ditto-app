@@ -52,6 +52,34 @@ function roles(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("buildDesktopMenuTemplate", () => {
+  it("offers a local resume instead of a second STOP while stopped", () => {
+    const stop = vi.fn()
+    const resume = vi.fn()
+    const options = {
+      appName: "Ditto",
+      isMac: true,
+      isPackaged: true,
+      onOpenDocs: vi.fn(),
+      onCommand: vi.fn(),
+      onStopLocalComputer: stop,
+    }
+    expect(
+      child(
+        buildDesktopMenuTemplate(options),
+        "Ditto",
+        "STOP Local Computer Control"
+      ).click
+    ).toBe(stop)
+    const stopped = buildDesktopMenuTemplate({
+      ...options,
+      onResumeLocalComputer: resume,
+    })
+    expect(child(stopped, "Ditto", "Resume on this Mac").click).toBe(resume)
+    expect(
+      submenu(topLevel(stopped, "Ditto")).some((item) => item.click === stop)
+    ).toBe(false)
+  })
+
   it("wires common desktop commands to renderer command events", () => {
     const { commands, template } = buildMenu()
 
