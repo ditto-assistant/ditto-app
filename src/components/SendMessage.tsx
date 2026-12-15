@@ -5783,19 +5783,31 @@ export default function SendMessage(props: SendMessageProps) {
           closeModelSwitch()
         } else updateModelDrawerLayout(() => setIsContextMenuOpen(false))
       }
+      // Capture phase: the open drawer is the top layer, so Escape closes it
+      // wherever focus is. In bubble phase the composer editor had already
+      // consumed Escape (ProseMirror prevents default), so with the caret in
+      // the draft the drawer stayed open. Stopping it here also keeps the same
+      // press from cancelling a reply or edit underneath.
       const closeFromKeyboard = (event: KeyboardEvent): void => {
-        if (event.key !== "Escape" || event.defaultPrevented) return
-        if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.isComposing
+        )
+          return
+        // A modal above the composer owns Escape (it closes first).
+        if (hasActiveModalRoot()) return
         event.preventDefault()
+        event.stopPropagation()
         if (isMobileModelPickerOpen()) closeModelSwitch()
         else closeModelDrawer()
       }
 
       document.addEventListener("pointerdown", closeFromOutside)
-      document.addEventListener("keydown", closeFromKeyboard)
+      document.addEventListener("keydown", closeFromKeyboard, true)
       return () => {
         document.removeEventListener("pointerdown", closeFromOutside)
-        document.removeEventListener("keydown", closeFromKeyboard)
+        document.removeEventListener("keydown", closeFromKeyboard, true)
       }
     }
   )

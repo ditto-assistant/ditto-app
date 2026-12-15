@@ -13782,10 +13782,14 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   flex: none;
 }
 
+/* The chip hugs its label and sits at the row's end. As a flex: 1 item it
+   spanned the blank gap after Memory, so a click on empty toolbar space
+   opened the model drawer (and the hover wash covered the whole gap). */
 .composer-model-chip {
   min-width: 0;
   max-width: none;
-  flex: 1;
+  flex: 0 1 auto;
+  margin-left: auto;
   justify-content: flex-end;
   color: var(--app-muted);
   font-weight: 500;
@@ -13854,7 +13858,14 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
      and grows the choices upward inside the same composer card. This mirrors the
      header memory drawer: no portaled popover and no second floating surface. */
   .composer-context-deck[data-layout="model"] {
-    height: min(calc(104px + var(--app-model-drawer-rows, 2) * 48px), 52vh);
+    /* Deck chrome (padding + the 44px toolbar row) plus the drawer's own
+       padding and section label, then 48px per reasoning row. The floor fits
+       the Model column (label + two-line "Choose model" button), which is
+       taller than a single reasoning row. */
+    height: min(
+      max(calc(112px + var(--app-model-drawer-rows, 2) * 48px), 180px),
+      52vh
+    );
     max-height: min(52vh, 380px);
     grid-template-rows: minmax(0, 1fr) var(--app-target-min);
   }
@@ -14589,6 +14600,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
   .product-shell .mobile-command-region .composer-model-chip {
     flex: 0 1 auto;
+    margin-left: 0;
     justify-content: flex-start;
     padding: 0 10px;
   }
