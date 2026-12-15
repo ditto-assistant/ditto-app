@@ -3,9 +3,9 @@ import {
   BrowserWindow,
   desktopCapturer,
   ipcMain,
+  nativeImage,
   powerMonitor,
   screen,
-  systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { join, resolve } from "node:path"
@@ -181,22 +181,6 @@ export function registerComputerRelay(
           scaleFactor: matchedDisplay?.scaleFactor ?? 1,
         }
       }
-      const getScreenPermissionStatus = () => {
-        if (process.platform !== "darwin") return "granted"
-        try {
-          return systemPreferences.getMediaAccessStatus("screen")
-        } catch {
-          return "unknown"
-        }
-      }
-      const getAccessibilityStatus = () => {
-        if (process.platform !== "darwin") return true
-        try {
-          return systemPreferences.isTrustedAccessibilityClient(false)
-        } catch {
-          return true
-        }
-      }
       const getSystemIdleTime = () => {
         try {
           return powerMonitor.getSystemIdleTime()
@@ -216,9 +200,8 @@ export function registerComputerRelay(
         getDeviceIdentity: options.getDeviceIdentity,
         signChallenge: options.signChallenge,
         onRevoked: options.onRevoked,
-        captureScreen,
-        getScreenPermissionStatus,
-        getAccessibilityStatus,
+        captureScreen: process.platform === "darwin" ? null : captureScreen,
+        helperImage: process.platform === "darwin" ? nativeImage : null,
         getSystemIdleTime,
         onPermissionLapse: options.onPermissionLapse,
         onLiveViewIndicator: options.onLiveViewIndicator,
