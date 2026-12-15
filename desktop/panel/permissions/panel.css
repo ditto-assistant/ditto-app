@@ -29,14 +29,13 @@
 }
 body {
   margin: 0;
-  padding: 16px 18px 12px;
+  padding: 16px 18px 18px;
   background: var(--ditto-canvas);
   color: var(--ditto-ink);
   border: 1px solid var(--ditto-rule);
   border-radius: 22px;
 }
 header,
-footer,
 #helper {
   display: flex;
   align-items: center;
@@ -64,6 +63,7 @@ button:focus-visible {
   outline-offset: 2px;
 }
 #close {
+  color: var(--ditto-muted);
   font: 22px/28px system-ui;
   width: 28px;
 }
@@ -95,14 +95,6 @@ svg {
 svg {
   margin-left: auto;
 }
-footer {
-  margin-top: 10px;
-}
-#finder,
-#close {
-  color: var(--ditto-muted);
-}
-footer button:hover,
 #close:hover {
   color: var(--ditto-action);
 }

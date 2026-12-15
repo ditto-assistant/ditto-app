@@ -17,7 +17,13 @@
   <body>
     <header>
       <h1></h1>
-      <button id="close" aria-label="Close" title="Close (Esc)">×</button>
+      <button
+        id="close"
+        aria-label="Close and return to Ditto"
+        title="Close and return to Ditto (Esc)"
+      >
+        ×
+      </button>
     </header>
     <p>
       Turn on only Ditto Computer Use. If it’s missing, drag it into the list.
@@ -25,7 +31,8 @@
     <button
       id="helper"
       draggable="true"
-      aria-label="Drag Ditto Computer Use, or press Enter to reveal it in Finder"
+      title="Drag to System Settings or click to show in Finder"
+      aria-label="Drag Ditto Computer Use to System Settings or activate to show in Finder"
     >
       <img src="icon.png" alt="" draggable="false" />
       Ditto Computer Use
@@ -44,9 +51,5 @@
         <circle cx="12" cy="19" r="2" />
       </svg>
     </button>
-    <footer>
-      <button id="finder">Show in Finder</button
-      ><button id="done">Back to Ditto</button>
-    </footer>
   </body>
 </html>

@@ -8,16 +8,22 @@ window.addEventListener("DOMContentLoaded", () => {
     : "Accessibility"
   const send = (action) => ipcRenderer.send("computer-permission-panel", action)
   const helper = document.getElementById("helper")
+  // Cancelling the browser drag for Electron can still produce a pointer click.
+  let dragged = false
+  helper.addEventListener("pointerdown", () => {
+    dragged = false
+  })
   helper.addEventListener("dragstart", (event) => {
+    dragged = true
     event.preventDefault()
     send("drag")
   })
   helper.addEventListener("click", (event) => {
-    if (event.detail === 0) send("finder")
+    if (!dragged || event.detail === 0) send("finder")
   })
-  for (const id of ["close", "done", "finder"]) {
-    document.getElementById(id).addEventListener("click", () => send(id))
-  }
+  document
+    .getElementById("close")
+    .addEventListener("click", () => send("close"))
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") send("close")
   })
