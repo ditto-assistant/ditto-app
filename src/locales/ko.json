@@ -6214,7 +6214,7 @@
   "Enable only the Google services you need. Toggle Gmail, Calendar, Docs, Sheets, and Drive individually — Ditto only requests permissions for what you turn on.": "필요한 Google 서비스만 사용 설정하세요. Gmail, 캘린더, Docs, Sheets, Drive를 개별적으로 전환할 수 있으며, Ditto는 사용 설정한 서비스에 대해서만 권한을 요청합니다.",
   "Enable Screen Recording and Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security.": "시스템 설정 → 개인정보 보호 및 보안에서 이 Mac의 Ditto Computer Use에 대한 화면 기록 및 손쉬운 사용을 활성화하세요.",
   "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security.": "시스템 설정 → 개인정보 보호 및 보안에서 이 Mac의 Ditto에 대한 화면 기록 및 손쉬운 사용을 활성화하세요.",
-  "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security.": "이 Mac의 시스템 설정 → 개인정보 보호 및 보안에서 Ditto Computer Use의 화면 기록을 활성화하세요.",
+  "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security. If it’s already on, check for Ditto Desktop updates on this Mac.": "이 Mac의 시스템 설정 → 개인정보 보호 및 보안에서 Ditto Computer Use의 화면 기록을 활성화하세요. 이미 켜져 있다면 이 Mac에서 Ditto Desktop 업데이트를 확인하세요.",
   "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security.": "이 Mac의 시스템 설정 → 개인정보 보호 및 보안에서 Ditto의 화면 기록을 활성화하세요.",
   "Enable server": "서버 활성화",
   "Enable this Hippius bucket in Settings to browse its files.": "파일을 탐색하려면 설정에서 이 Hippius 버킷을 활성화하세요.",

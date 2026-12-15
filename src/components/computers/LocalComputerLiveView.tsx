@@ -512,7 +512,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 setStatusMessage(
                   code === "accessibility_missing" ||
                     code === "permissions_missing" ||
-                    code === "screen_recording_missing"
+                    code === "screen_recording_missing" ||
+                    code === "screen_recording_lapsed"
                     ? ""
                     : message
                 )
@@ -1229,7 +1230,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                       )
                     : t(
                         msg(
-                          "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security. If it’s already on, check for Ditto Desktop updates on this Mac."
                         )
                       ))}
             </p>

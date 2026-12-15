@@ -310,6 +310,40 @@ describe("LocalComputerLiveView", () => {
     expect(screen.queryByText("You have control")).toBeNull()
   })
 
+  it("guides older hosts to check for updates when the helper is already enabled", async () => {
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    const legacy =
+      "Screen Recording permission is turned off for Ditto on this Mac."
+    ws.emitMessage({
+      type: "live.status",
+      status: "permissions_needed",
+      code: "screen_recording_lapsed",
+      message: legacy,
+    })
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice).toHaveTextContent(
+      "check for Ditto Desktop updates on this Mac"
+    )
+    expect(notice.textContent).not.toContain(legacy)
+    ws.close(4412, legacy)
+    await waitFor(() =>
+      expect(notice).toHaveTextContent(
+        "check for Ditto Desktop updates on this Mac"
+      )
+    )
+  })
+
   it("uses the helper name when a 4412 close carries legacy guidance", async () => {
     render(() => (
       <LocalComputerLiveView
