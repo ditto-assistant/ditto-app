@@ -290,6 +290,14 @@ function isFirebaseAuthWidgetURL(url: URL, desktopAppOrigin: string): boolean {
   )
 }
 
+// Permissions the bundled app's own main frame may use without a prompt.
+// "fullscreen" backs element.requestFullscreen(), including the fullscreen
+// button in native <video controls>; denying it makes that button a no-op.
+const TRUSTED_APP_PERMISSIONS: ReadonlySet<string> = new Set([
+  "fullscreen",
+  "notifications",
+])
+
 function getPermissionOrigin({
   requestingOrigin,
   requestingUrl,
@@ -349,7 +357,7 @@ export function shouldGrantDesktopPermissionRequest({
     })
   }
 
-  if (permission === "notifications") {
+  if (TRUSTED_APP_PERMISSIONS.has(permission)) {
     return isTrustedDesktopPermissionSource({
       desktopAppOrigin,
       isMainFrame,
@@ -396,7 +404,7 @@ export function shouldGrantDesktopPermissionCheck({
     })
   }
 
-  if (permission === "notifications") {
+  if (TRUSTED_APP_PERMISSIONS.has(permission)) {
     return isTrustedDesktopPermissionSource({
       desktopAppOrigin,
       isMainFrame,

@@ -663,6 +663,46 @@ describe("desktop security policy", () => {
     ).toBe(false)
   })
 
+  it("allows trusted main-frame fullscreen so native video controls can expand", () => {
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        permission: "fullscreen",
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
+      })
+    ).toBe(true)
+    expect(
+      shouldGrantDesktopPermissionCheck({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        permission: "fullscreen",
+        requestingOrigin: bundledOrigin,
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
+      })
+    ).toBe(true)
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: false,
+        permission: "fullscreen",
+        requestingUrl: "ditto-desktop://app/chat",
+        securityOrigin: bundledOrigin,
+      })
+    ).toBe(false)
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: bundledOrigin,
+        isMainFrame: true,
+        permission: "fullscreen",
+        requestingUrl: "https://evil.example/chat",
+        securityOrigin: "https://evil.example",
+      })
+    ).toBe(false)
+  })
+
   it("allows trusted main-frame notifications and denies untrusted or subframe notifications", () => {
     expect(
       shouldGrantDesktopPermissionRequest({
