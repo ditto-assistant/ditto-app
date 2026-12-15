@@ -25,6 +25,8 @@ export interface ComputerUseCapabilitiesSnapshot {
   accessibility: boolean
   screenRecording: boolean
   checkedAt?: string
+  allowAutonomousLocalSocialWrites?: boolean
+  autonomousSocialOrigins?: string[]
 }
 
 /** The extracted ditto-desktop DesktopDevices surface this service drives. */

@@ -505,6 +505,14 @@ test("DesktopDevices reports computerUse permission capabilities on hello and li
     accessibility: true,
     screenRecording: true,
     checkedAt: "2026-12-03T05:01:00.000Z",
+    allowAutonomousLocalSocialWrites: true,
+    autonomousSocialOrigins: [
+      "https://www.instagram.com",
+      "https://X.com/compose",
+      "http://insecure.example.com",
+      "not-a-url",
+      "https://x.com",
+    ],
   });
   const updated = JSON.parse((await nextFrame)[0].toString());
   assert.equal(updated.type, "host.capabilities");
@@ -512,6 +520,25 @@ test("DesktopDevices reports computerUse permission capabilities on hello and li
     accessibility: true,
     screenRecording: true,
     checkedAt: "2026-12-03T05:01:00.000Z",
+    allowAutonomousLocalSocialWrites: true,
+    autonomousSocialOrigins: ["https://www.instagram.com", "https://x.com"],
+  });
+
+  // Clearing origins fails closed so allowAutonomousLocalSocialWrites is omitted.
+  const revokedFrame = once(peer, "message");
+  desktop.updateComputerUseCapabilities({
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-03T05:02:00.000Z",
+    allowAutonomousLocalSocialWrites: true,
+    autonomousSocialOrigins: [],
+  });
+  const revoked = JSON.parse((await revokedFrame)[0].toString());
+  assert.equal(revoked.type, "host.capabilities");
+  assert.deepEqual(revoked.capabilities.computerUse, {
+    accessibility: true,
+    screenRecording: true,
+    checkedAt: "2026-12-03T05:02:00.000Z",
   });
 });
 
