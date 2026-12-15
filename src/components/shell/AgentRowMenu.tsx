@@ -94,9 +94,11 @@ export default function AgentRowMenu(props: {
       aria-haspopup="menu"
       aria-expanded={isOpen() ? "true" : "false"}
       data-expanded={isOpen() ? "" : undefined}
-      aria-label={t(msg("Ditto actions for {{name}}"), {
-        name: props.agentName,
-      })}
+      aria-label={
+        (props.agent?.kind ?? fallbackAgent(props).kind) === "main"
+          ? t(msg("Actions for {{name}}"), { name: props.agentName })
+          : t(msg("Agent actions for {{name}}"), { name: props.agentName })
+      }
       onClick={(event) => {
         event.stopPropagation()
         openMenu(event.currentTarget)

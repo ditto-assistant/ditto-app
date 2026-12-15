@@ -286,6 +286,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 vi.mock("./AgentRowMenu", () => ({
   default: (props: {
     agent?: ChatAgent
+    agentId?: string
     agentName: string
     newThread?: boolean
     onShowHistory?: () => void
@@ -295,7 +296,13 @@ vi.mock("./AgentRowMenu", () => ({
     mocks.rowMenuAgents.push(props.agent)
     return (
       <>
-        <button aria-label={`Ditto actions for ${props.agentName}`}>
+        <button
+          aria-label={
+            props.agent?.kind === "main" || props.agentId === "main"
+              ? `Actions for ${props.agentName}`
+              : `Agent actions for ${props.agentName}`
+          }
+        >
           Actions
         </button>
         {props.newThread !== false && (
@@ -1189,7 +1196,7 @@ describe("BotSidebar", () => {
     expect(ditto.textContent?.trim()).toBe("Ditto")
     expect(document.body.textContent).not.toContain("Your main agent")
     expect(
-      screen.getByRole("button", { name: "Ditto actions for Ditto" })
+      screen.getByRole("button", { name: "Actions for Ditto" })
     ).toBeVisible()
     // Main's draft: it writes Main on the first send.
     fireEvent.click(ditto)
@@ -1292,7 +1299,7 @@ describe("BotSidebar", () => {
     expect(card).toBeVisible()
     expect(card).toHaveTextContent("Ditto")
     expect(
-      screen.getByRole("button", { name: "Ditto actions for Ditto" })
+      screen.getByRole("button", { name: "Actions for Ditto" })
     ).toBeVisible()
     // The fallback Main carries the Space's kgId so Customize appearance writes
     // to this Space's Main instead of Personal Main.
@@ -1411,7 +1418,7 @@ describe("BotSidebar", () => {
     expect(mocks.laneOptions[0]?.agentId?.()).toBe("ops")
     expect(mocks.laneOptions[0]?.enabled?.()).toBe(true)
     expect(
-      screen.getByRole("button", { name: "Ditto actions for Ops agent" })
+      screen.getByRole("button", { name: "Agent actions for Ops agent" })
     ).toBeVisible()
   })
 
@@ -2318,10 +2325,10 @@ describe("BotSidebar", () => {
 
       // Per-row three-dots triggers are absent on mobile home.
       expect(
-        screen.queryByRole("button", { name: "Ditto actions for Ditto" })
+        screen.queryByRole("button", { name: "Actions for Ditto" })
       ).toBeNull()
       expect(
-        screen.queryByRole("button", { name: "Ditto actions for Ops agent" })
+        screen.queryByRole("button", { name: "Agent actions for Ops agent" })
       ).toBeNull()
 
       const makeTouchPointer = (
@@ -2378,7 +2385,7 @@ describe("BotSidebar", () => {
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
       flush()
       expect(
-        screen.getByRole("menu", { name: "Ditto actions for Ditto" })
+        screen.getByRole("menu", { name: "Actions for Ditto" })
       ).toBeVisible()
       expect(
         screen.getByRole("menuitem", { name: "Customize" })
