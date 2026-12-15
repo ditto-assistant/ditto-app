@@ -74609,6 +74609,30 @@
     "When Video Studio is available, start the Ditto simulator for a recording and choose from the scenarios it supports. If a simulator configuration edit goes wrong, Video Studio can repair it.": {
       "hash": "c4df07ff49d47cff",
       "source": "When Video Studio is available, start the Ditto simulator for a recording and choose from the scenarios it supports. If a simulator configuration edit goes wrong, Video Studio can repair it."
+    },
+    "Choose appearances for your four Scout teammates during onboarding, preview them in Crew setup, and keep your approved choices as you continue.": {
+      "hash": "93edbe588f499178",
+      "source": "Choose appearances for your four Scout teammates during onboarding, preview them in Crew setup, and keep your approved choices as you continue."
+    },
+    "Personalize your team during signup": {
+      "hash": "8f7fd08b0cd8265a",
+      "source": "Personalize your team during signup"
+    },
+    "Preview and keep your team’s looks": {
+      "hash": "40073df8f027a023",
+      "source": "Preview and keep your team’s looks"
+    },
+    "Scout reflects agent activity": {
+      "hash": "e8dbcdd22a1d6470",
+      "source": "Scout reflects agent activity"
+    },
+    "See your agents at work": {
+      "hash": "d8c2ef0552ce6a1c",
+      "source": "See your agents at work"
+    },
+    "The chat companion now matches the selected agent, and the sidebar shows which agents are working across your chats.": {
+      "hash": "6cc8e9dae3f3dea1",
+      "source": "The chat companion now matches the selected agent, and the sidebar shows which agents are working across your chats."
     }
   }
 }

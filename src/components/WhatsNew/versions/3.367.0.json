@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "See your agents at work",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Scout reflects agent activity",
+          "description": "The chat companion now matches the selected agent, and the sidebar shows which agents are working across your chats."
+        }
+      ]
+    },
+    {
+      "title": "Personalize your team during signup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Preview and keep your team’s looks",
+          "description": "Choose appearances for your four Scout teammates during onboarding, preview them in Crew setup, and keep your approved choices as you continue."
+        }
+      ]
+    }
+  ]
+}
