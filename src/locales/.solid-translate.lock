@@ -74549,6 +74549,66 @@
     "Softer Pixel expressions": {
       "hash": "043cc43c3507a878",
       "source": "Softer Pixel expressions"
+    },
+    "Apply simulator controls with multiple values": {
+      "hash": "b7cf209a823e8350",
+      "source": "Apply simulator controls with multiple values"
+    },
+    "Chat replies no longer include inline memory-verification text, keeping the conversation focused on the response.": {
+      "hash": "5c51647397a47930",
+      "source": "Chat replies no longer include inline memory-verification text, keeping the conversation focused on the response."
+    },
+    "Control the simulator in Video Studio": {
+      "hash": "5f9fb13c1fdc5a4b",
+      "source": "Control the simulator in Video Studio"
+    },
+    "Keep chat replies focused": {
+      "hash": "15e03330792ea3b3",
+      "source": "Keep chat replies focused"
+    },
+    "Open a scene at its app route": {
+      "hash": "f403f4c558c0819a",
+      "source": "Open a scene at its app route"
+    },
+    "Prepare Video Studio scenes before recording": {
+      "hash": "42842e517c4562e8",
+      "source": "Prepare Video Studio scenes before recording"
+    },
+    "Record with the latest simulator state": {
+      "hash": "c7333753b5c1f207",
+      "source": "Record with the latest simulator state"
+    },
+    "Record with Video Studio": {
+      "hash": "076f6fb8f286bc45",
+      "source": "Record with Video Studio"
+    },
+    "Refresh recordings after simulator changes": {
+      "hash": "cc71ffd635120d31",
+      "source": "Refresh recordings after simulator changes"
+    },
+    "Remove inline memory verification": {
+      "hash": "f3d797e7ae98cbd4",
+      "source": "Remove inline memory verification"
+    },
+    "Set a route for a Video Studio scene and it opens before recording begins, keeping page loading out of the finished video.": {
+      "hash": "88fe0629bd736ad5",
+      "source": "Set a route for a Video Studio scene and it opens before recording begins, keeping page loading out of the finished video."
+    },
+    "Simulator actions that need more than one value now work correctly in Video Studio, including changing a response and emitting an event.": {
+      "hash": "10572edaa180c705",
+      "source": "Simulator actions that need more than one value now work correctly in Video Studio, including changing a response and emitting an event."
+    },
+    "Start recordings with the Ditto simulator": {
+      "hash": "c9a76ac2d5a6891b",
+      "source": "Start recordings with the Ditto simulator"
+    },
+    "Video Studio now records and builds from the current simulator state after you change settings. Simulator feature flags are also reflected in the demo, so disabled chat apps no longer appear.": {
+      "hash": "a07aaa1b06a9c70c",
+      "source": "Video Studio now records and builds from the current simulator state after you change settings. Simulator feature flags are also reflected in the demo, so disabled chat apps no longer appear."
+    },
+    "When Video Studio is available, start the Ditto simulator for a recording and choose from the scenarios it supports. If a simulator configuration edit goes wrong, Video Studio can repair it.": {
+      "hash": "c4df07ff49d47cff",
+      "source": "When Video Studio is available, start the Ditto simulator for a recording and choose from the scenarios it supports. If a simulator configuration edit goes wrong, Video Studio can repair it."
     }
   }
 }

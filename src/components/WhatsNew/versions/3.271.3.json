@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Record with the latest simulator state",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Refresh recordings after simulator changes",
+          "description": "Video Studio now records and builds from the current simulator state after you change settings. Simulator feature flags are also reflected in the demo, so disabled chat apps no longer appear."
+        }
+      ]
+    }
+  ]
+}
