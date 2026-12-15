@@ -6,6 +6,7 @@
 import { accountMergeRoutes } from "./accountMerge"
 import { agentRoutes } from "./agents"
 import { billingRoutes } from "./billing"
+import { chainGammaRoutes } from "./chainGamma"
 import { conversationFeedRoutes } from "./conversationFeed"
 import { connectionRoutes } from "./connections"
 import { documentAssistantRoutes } from "./documentAssistant"
@@ -26,6 +27,7 @@ export const handleSimulatorRoutes = createRouter([
   ...documentAssistantRoutes,
   ...agentRoutes,
   ...billingRoutes,
+  ...chainGammaRoutes,
   // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.
   ...accountMergeRoutes,
   ...workspaceRoutes,
