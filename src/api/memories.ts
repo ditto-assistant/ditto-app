@@ -92,10 +92,12 @@ const MemoryMatchKindSchema = z
   .optional()
   .catch(undefined)
 
-const DisambiguatedNameSchema = z.object({
-  mention: z.string(),
-  resolved_full_name: z.string(),
-})
+const DisambiguatedNameSchema = z
+  .object({
+    mention: z.string().catch(""),
+    resolved_full_name: z.string().catch(""),
+  })
+  .catch({ mention: "", resolved_full_name: "" })
 
 const MemoryTemporalStateSchema = z
   .enum(["current", "historical", "superseded", "rival"])

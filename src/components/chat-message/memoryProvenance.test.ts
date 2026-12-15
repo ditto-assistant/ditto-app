@@ -412,5 +412,35 @@ describe("memoryProvenance", () => {
     ])
     expect(parsed.seedMemories?.[1].matchKind).toBeUndefined()
     expect(parsed.seedMemories?.[1].disambiguated_names).toBeUndefined()
+
+    // A malformed disambiguation entry recovers per-entry without dropping valid neighbors.
+    const partialMalformed = MemorySchema.parse({
+      id: "malformed-hint-pair",
+      timestamp: "2026-05-03T12:00:00Z",
+      disambiguated_names: [
+        { mention: 123, resolved_full_name: null },
+        "not-an-object",
+        { mention: "Alex", resolved_full_name: "Alex Chen" },
+      ],
+      seedMemories: [
+        {
+          pairID: "seed-partial",
+          disambiguated_names: [
+            { mention: "BrokenOnly" },
+            { mention: "Sam", resolved_full_name: "Sam Patel" },
+          ],
+        },
+      ],
+    })
+    expect(getDisambiguationHints(partialMalformed, t)).toHaveLength(1)
+    expect(getDisambiguationHints(partialMalformed, t)[0].label).toBe(
+      "Alex → Alex Chen"
+    )
+    const seedHints = getDisambiguationHints(
+      partialMalformed.seedMemories?.[0] ?? {},
+      t
+    )
+    expect(seedHints).toHaveLength(1)
+    expect(seedHints[0].label).toBe("Sam → Sam Patel")
   })
 })
