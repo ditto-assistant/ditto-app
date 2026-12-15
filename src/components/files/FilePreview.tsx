@@ -2209,6 +2209,25 @@ export default function FilePreview(props: {
     track("files", { action: "details", entry: "v2_preview" })
   }
 
+  // A Space admin can trash a recording without editing its binary content.
+  // Keep personal files on the existing editable-only deletion path.
+  const canRemove = () => {
+    const file = artifact()
+    const kg = activeKgID()
+    if (!file || kg === undefined || (file.kgId ?? "") !== kg) return false
+    if (editable()) return true
+    const graph = activeGraph()
+    return !!(
+      kg &&
+      graph.ready &&
+      graph.kgID === kg &&
+      graph.canAdminister &&
+      graph.canWrite &&
+      file.revision &&
+      displayKind() === "audio"
+    )
+  }
+
   const remove = async (): Promise<void> => {
     const file = artifact()
     if (!file) return
@@ -2219,6 +2238,7 @@ export default function FilePreview(props: {
     const kg = activeKgID()
     const uid = authUser()?.uid
     if (
+      !canRemove() ||
       kg === undefined ||
       (file.kgId ?? "") !== kg ||
       (kg && (!uid || !activeGraph().canWrite || !file.revision))
@@ -2829,13 +2849,7 @@ export default function FilePreview(props: {
               )}
             </Show>
           </div>
-          <Show
-            when={
-              editable() &&
-              activeKgID() !== undefined &&
-              (artifact()?.kgId ?? "") === activeKgID()
-            }
-          >
+          <Show when={canRemove()}>
             <div class="preview-drawer-group" role="none">
               <DrawerAction
                 icon="trash"
@@ -3206,7 +3220,7 @@ export default function FilePreview(props: {
         }}
       />
 
-      <Show when={confirmingDelete() && activeKgID() !== undefined}>
+      <Show when={confirmingDelete() && canRemove()}>
         <Dialog
           open={confirmingDelete()}
           onOpenChange={(open) => {
