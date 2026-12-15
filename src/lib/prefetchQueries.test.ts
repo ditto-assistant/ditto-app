@@ -486,4 +486,34 @@ describe("prefetchQueries", () => {
     expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledWith("user-1")
     expect(mocks.prefetchMentionSources).not.toHaveBeenCalled()
   })
+
+  it("prefetches the onboarding profile alongside ToS during critical boot", async () => {
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+    const profileRequested = Promise.withResolvers<string>()
+    mocks.fetchDittoAPIOrThrow.mockImplementation(async (path: string) => {
+      if (path === "/api/v5/onboarding/profile") {
+        profileRequested.resolve(path)
+        return {
+          exists: false,
+          role: "",
+          roleDetail: "",
+          acquisition: {},
+          lastTouch: {},
+          steps: {},
+          startedAt: null,
+          completedAt: null,
+          dismissedAt: null,
+          revision: 0,
+          credits: null,
+        }
+      }
+      return { has_accepted: true }
+    })
+
+    prefetchQueries("user-1")
+    expect(await profileRequested.promise).toBe("/api/v5/onboarding/profile")
+  })
 })

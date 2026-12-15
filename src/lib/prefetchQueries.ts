@@ -18,6 +18,10 @@ import {
   chatSidebarListUrl,
 } from "@/api/chatSidebar"
 import { getUser } from "@/api/getUser"
+import {
+  ONBOARDING_PROFILE_PATH,
+  OnboardingProfileSchema,
+} from "@/api/onboardingProfile"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import { getPromptModels } from "@/api/services"
 import { getConversationCount } from "@/api/userContent"
@@ -246,8 +250,18 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       queryFn: () =>
         fetchDittoAPIOrThrow(
           `/api/v2/users/${encodeURIComponent(uid)}/tos-status`,
-          TOSStatusPrefetchSchema
+          TOSStatusPrefetchSchema,
+          { expectedUserID: uid }
         ),
+      staleTime: 0,
+    })
+    void queryClient.prefetchQuery({
+      queryKey: ["onboarding-profile", uid],
+      queryFn: () =>
+        fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
+          expectedUserID: uid,
+          cache: "no-store",
+        }),
       staleTime: 0,
     })
 

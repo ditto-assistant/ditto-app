@@ -72,6 +72,7 @@ export default function ConversationalOnboardingController(props: {
   termsAccepted: Accessor<boolean>
   setupFinished: Accessor<boolean>
   steps: Accessor<Readonly<Record<string, OnboardingStepResolution>>>
+  onReady?: (uid: string) => void
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -161,6 +162,13 @@ export default function ConversationalOnboardingController(props: {
   )
   // Unmounting (sign-out, account switch) is not setup ending.
   onCleanup(() => setConversationalOnboarding(null, { teardown: true }))
+
+  // Registered after both the chat-surface navigation and stage publication
+  // effects above so HomeScreen releases its shell hold only once the shell's
+  // very first paint will land directly on the onboarding consent view.
+  onSettled(() => {
+    props.onReady?.(untrack(() => props.uid))
+  })
 
   // The landing context this account signed up from, noted by /onboarding
   // (DITTO-3132): sent once both consents are on record. Not through the
