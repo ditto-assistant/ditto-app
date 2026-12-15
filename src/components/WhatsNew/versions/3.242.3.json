@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Google Messages content up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Improve attachment and catalog syncing",
+          "description": "Google Messages can now continue syncing supported attachments when a conversation has no key available, and catalog lookups can use a background fallback."
+        }
+      ]
+    }
+  ]
+}

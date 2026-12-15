@@ -73885,6 +73885,494 @@
     "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update.": {
       "hash": "bc535396fd844423",
       "source": "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update."
+    },
+    "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": {
+      "source": "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.",
+      "hash": "5d4c2677ae1acf14"
+    },
+    "A tidier desktop window": {
+      "source": "A tidier desktop window",
+      "hash": "41c80f0af789b4dd"
+    },
+    "Approve CLI sign-ins on the web": {
+      "source": "Approve CLI sign-ins on the web",
+      "hash": "791423aec8932895"
+    },
+    "Browse voices across providers": {
+      "source": "Browse voices across providers",
+      "hash": "45a46037268a46ee"
+    },
+    "Build and edit Video Studio projects": {
+      "source": "Build and edit Video Studio projects",
+      "hash": "91fcd3c3c21a61fe"
+    },
+    "Build more complete Video Studio scenes": {
+      "source": "Build more complete Video Studio scenes",
+      "hash": "337d7988f203530f"
+    },
+    "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually.": {
+      "source": "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually.",
+      "hash": "bd0b4aedd349f29e"
+    },
+    "Choose a voice for video narration": {
+      "source": "Choose a voice for video narration",
+      "hash": "acf5857da2422256"
+    },
+    "Choose when to install a verified update": {
+      "source": "Choose when to install a verified update",
+      "hash": "b40bb12adfb93e8f"
+    },
+    "Computer": {
+      "source": "Computer",
+      "hash": "76ed42d22129dc35"
+    },
+    "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable.": {
+      "source": "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable.",
+      "hash": "8fb752a7091a445e"
+    },
+    "Connect Google Messages more reliably": {
+      "source": "Connect Google Messages more reliably",
+      "hash": "0f5965c9e459d308"
+    },
+    "Connect local tools to Ditto": {
+      "source": "Connect local tools to Ditto",
+      "hash": "1117641f556dda8b"
+    },
+    "Connect services from Ditto Desktop": {
+      "source": "Connect services from Ditto Desktop",
+      "hash": "7b70c71e65c141f9"
+    },
+    "Connection and sign-in flows can now open the pop-up windows they need, including local sign-in pages used by some integrations.": {
+      "source": "Connection and sign-in flows can now open the pop-up windows they need, including local sign-in pages used by some integrations.",
+      "hash": "2de4a3aa18685c89"
+    },
+    "Couldn't approve this sign-in. Try again.": {
+      "source": "Couldn't approve this sign-in. Try again.",
+      "hash": "fc0dcdfb524b5b4c"
+    },
+    "Couldn't load this sign-in. Reload the page to try again. If it keeps failing, run heyditto login again.": {
+      "source": "Couldn't load this sign-in. Reload the page to try again. If it keeps failing, run heyditto login again.",
+      "hash": "6dc7f90b7a90913d"
+    },
+    "Create videos with Video Studio": {
+      "source": "Create videos with Video Studio",
+      "hash": "b6fa5eaefb17d2b4"
+    },
+    "Deliver portrait and square video cuts": {
+      "source": "Deliver portrait and square video cuts",
+      "hash": "227640c4b07804b4"
+    },
+    "Ditto CLI": {
+      "source": "Ditto CLI",
+      "hash": "2a9463a961f585d9"
+    },
+    "Ditto Desktop can now check stable updates and prepare a signed update for you to install when you're ready. Update checks verify the release before offering it.": {
+      "source": "Ditto Desktop can now check stable updates and prepare a signed update for you to install when you're ready. Update checks verify the release before offering it.",
+      "hash": "897c337c93bfff88"
+    },
+    "Ditto Desktop can now connect its local harness to the relay and provide its supported capabilities to Ditto. The connection uses your authenticated account, and you can choose whether to enable it.": {
+      "source": "Ditto Desktop can now connect its local harness to the relay and provide its supported capabilities to Ditto. The connection uses your authenticated account, and you can choose whether to enable it.",
+      "hash": "ce6708257e095ab0"
+    },
+    "Ditto Desktop is more resilient when importing browser data, controlling a local browser, or handing control of a live screen between sessions.": {
+      "source": "Ditto Desktop is more resilient when importing browser data, controlling a local browser, or handing control of a live screen between sessions.",
+      "hash": "b16fe047f6a60814"
+    },
+    "Ditto Desktop now opens regular website links from chat in your browser, rather than silently blocking links to sites outside a fixed list. Unsafe link formats remain blocked.": {
+      "source": "Ditto Desktop now opens regular website links from chat in your browser, rather than silently blocking links to sites outside a fixed list. Unsafe link formats remain blocked.",
+      "hash": "c4d7f711c3580abc"
+    },
+    "Ditto Desktop now recognizes the Computer Use helper's Screen Recording permission in macOS settings. Computer Use is also included in Mac desktop packages and uses its own permission identity.": {
+      "source": "Ditto Desktop now recognizes the Computer Use helper's Screen Recording permission in macOS settings. Computer Use is also included in Mac desktop packages and uses its own permission identity.",
+      "hash": "6773427a95af8979"
+    },
+    "Ditto Desktop now uses a shorter window title, making it easier to identify the app at a glance.": {
+      "source": "Ditto Desktop now uses a shorter window title, making it easier to identify the app at a glance.",
+      "hash": "167cfd00a0d1e99e"
+    },
+    "Ditto now avoids duplicate Codex conversation entries and can continue indexing an appended conversation from where it left off. Large histories take less work to refresh.": {
+      "source": "Ditto now avoids duplicate Codex conversation entries and can continue indexing an appended conversation from where it left off. Large histories take less work to refresh.",
+      "hash": "e6e912d096d6165f"
+    },
+    "Ditto now recognizes artifact links even when they appear in inline code or are prefixed with a web address, so you can open the artifact directly from chat. Code that only mentions a link remains formatted as code.": {
+      "source": "Ditto now recognizes artifact links even when they appear in inline code or are prefixed with a web address, so you can open the artifact directly from chat. Code that only mentions a link remains formatted as code.",
+      "hash": "674916eaecf1d1fa"
+    },
+    "Ditto now restricts which sites can display its app pages inside another page, adding protection against misleading embedded views.": {
+      "source": "Ditto now restricts which sites can display its app pages inside another page, adding protection against misleading embedded views.",
+      "hash": "766e8acafa0d9078"
+    },
+    "Fine-tune Video Studio scenes and audio": {
+      "source": "Fine-tune Video Studio scenes and audio",
+      "hash": "acbf58784d7ea148"
+    },
+    "Found via a shared descriptive phrase (“{{term}}”)": {
+      "source": "Found via a shared descriptive phrase (“{{term}}”)",
+      "hash": "455dc2ef022277c9"
+    },
+    "Found via a shared descriptive phrase across related memories": {
+      "source": "Found via a shared descriptive phrase across related memories",
+      "hash": "75c725ce425652ff"
+    },
+    "Fuzzy match": {
+      "source": "Fuzzy match",
+      "hash": "24d630e1a85c59c6"
+    },
+    "Fuzzy match · {{term}}": {
+      "source": "Fuzzy match · {{term}}",
+      "hash": "af3818c102589e66"
+    },
+    "Get a branded installer": {
+      "source": "Get a branded installer",
+      "hash": "7f017d67ed86d7af"
+    },
+    "Get clearer video build errors": {
+      "source": "Get clearer video build errors",
+      "hash": "51eb38c27a97eb6d"
+    },
+    "Google Messages can now continue syncing supported attachments when a conversation has no key available, and catalog lookups can use a background fallback.": {
+      "source": "Google Messages can now continue syncing supported attachments when a conversation has no key available, and catalog lookups can use a background fallback.",
+      "hash": "ef532cbbf65f81b8"
+    },
+    "Google Messages sign-in in Ditto Desktop no longer shows Chrome's unsupported-flag notice, keeping the sign-in page easier to read.": {
+      "source": "Google Messages sign-in in Ditto Desktop no longer shows Chrome's unsupported-flag notice, keeping the sign-in page easier to read.",
+      "hash": "9f6b8477b154849e"
+    },
+    "Google Messages sign-in now runs in an isolated browser window on Ditto Desktop. If the browser closes or fails to start, Ditto can distinguish the issue and retry when appropriate.": {
+      "source": "Google Messages sign-in now runs in an isolated browser window on Ditto Desktop. If the browser closes or fails to start, Ditto can distinguish the issue and retry when appropriate.",
+      "hash": "25181059ea790c05"
+    },
+    "Handle browser and live-screen interruptions more reliably": {
+      "source": "Handle browser and live-screen interruptions more reliably",
+      "hash": "91462c12b0f75d03"
+    },
+    "Hide an irrelevant browser notice": {
+      "source": "Hide an irrelevant browser notice",
+      "hash": "bf014ef9e75c6130"
+    },
+    "If you didn't just run heyditto login, cancel and close this tab.": {
+      "source": "If you didn't just run heyditto login, cancel and close this tab.",
+      "hash": "eb4affd286852492"
+    },
+    "Improve attachment and catalog syncing": {
+      "source": "Improve attachment and catalog syncing",
+      "hash": "cfc8d4273d30f5b8"
+    },
+    "Improve local computer sessions": {
+      "source": "Improve local computer sessions",
+      "hash": "b713c84f3581e9fa"
+    },
+    "Install Ditto Desktop on Mac": {
+      "source": "Install Ditto Desktop on Mac",
+      "hash": "e915571132302d0f"
+    },
+    "Keep Codex history in sync": {
+      "source": "Keep Codex history in sync",
+      "hash": "6bbd86c22d9a10a8"
+    },
+    "Keep desktop updates within reach": {
+      "source": "Keep desktop updates within reach",
+      "hash": "289d8c267911515e"
+    },
+    "Keep Google Messages content up to date": {
+      "source": "Keep Google Messages content up to date",
+      "hash": "25bfd62e432c0725"
+    },
+    "Keep recordings in the chosen simulator scenario": {
+      "source": "Keep recordings in the chosen simulator scenario",
+      "hash": "ac275aaab0b08d92"
+    },
+    "Keep the animated orb responsive": {
+      "source": "Keep the animated orb responsive",
+      "hash": "36ab3a655af29c15"
+    },
+    "Keep the update control available as you navigate": {
+      "source": "Keep the update control available as you navigate",
+      "hash": "633809baa9118d18"
+    },
+    "Keep the window title concise": {
+      "source": "Keep the window title concise",
+      "hash": "a61901403edb8da7"
+    },
+    "Keep Video Studio work with the right account": {
+      "source": "Keep Video Studio work with the right account",
+      "hash": "0a4992042104dff7"
+    },
+    "Limit which sites can embed the app": {
+      "source": "Limit which sites can embed the app",
+      "hash": "56e9ce5d12873198"
+    },
+    "Make Google Messages sign-in clearer": {
+      "source": "Make Google Messages sign-in clearer",
+      "hash": "c4624864cde636bf"
+    },
+    "Matched despite a spelling or spoken-code variation in the query": {
+      "source": "Matched despite a spelling or spoken-code variation in the query",
+      "hash": "3a22101728466e63"
+    },
+    "Matched via spelling or spoken-code normalization ({{term}})": {
+      "source": "Matched via spelling or spoken-code normalization ({{term}})",
+      "hash": "df85ac428fe6874f"
+    },
+    "Memory matches can now indicate a similar phrase, a relationship chain, or a fuzzy match, while direct recalls stay uncluttered. When a tool reuses a result from earlier in the same turn, chat shows a compact indicator instead of repeating the full result.": {
+      "source": "Memory matches can now indicate a similar phrase, a relationship chain, or a fuzzy match, while direct recalls stay uncluttered. When a tool reuses a result from earlier in the same turn, chat shows a compact indicator instead of repeating the full result.",
+      "hash": "57fc577e0fce221f"
+    },
+    "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs.": {
+      "source": "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs.",
+      "hash": "b9f1583de4e0a5ce"
+    },
+    "Nothing was approved, so the CLI is not signed in. You can close this tab.": {
+      "source": "Nothing was approved, so the CLI is not signed in. You can close this tab.",
+      "hash": "b612f6eba452f830"
+    },
+    "Open artifact links from chat": {
+      "source": "Open artifact links from chat",
+      "hash": "12c8b657f05b50d9"
+    },
+    "Open links from chat": {
+      "source": "Open links from chat",
+      "hash": "25459d0559c415c2"
+    },
+    "Open sign-in windows for connected services": {
+      "source": "Open sign-in windows for connected services",
+      "hash": "fb37ddb04dd1c6fd"
+    },
+    "Open supported website links in your browser": {
+      "source": "Open supported website links in your browser",
+      "hash": "52b750e496371bae"
+    },
+    "Opt in to local harness capabilities": {
+      "source": "Opt in to local harness capabilities",
+      "hash": "02b672d883438340"
+    },
+    "Prepare videos for sharing": {
+      "source": "Prepare videos for sharing",
+      "hash": "81b4e73284d15574"
+    },
+    "Protect Ditto pages from unauthorized embedding": {
+      "source": "Protect Ditto pages from unauthorized embedding",
+      "hash": "2fbbb34bf0f29b95"
+    },
+    "Recognize artifact links in more formats": {
+      "source": "Recognize artifact links in more formats",
+      "hash": "1510bb0f64cbcfcc"
+    },
+    "Recognize the screen recording permission": {
+      "source": "Recognize the screen recording permission",
+      "hash": "2be07a1563633c52"
+    },
+    "Record file-upload interactions": {
+      "source": "Record file-upload interactions",
+      "hash": "0ed52a21c8f17325"
+    },
+    "Record scenes with more form controls": {
+      "source": "Record scenes with more form controls",
+      "hash": "24cdcffc9449d3d9"
+    },
+    "Refresh cuts after project changes": {
+      "source": "Refresh cuts after project changes",
+      "hash": "6e5ef67e5c44ce33"
+    },
+    "Refresh large histories more efficiently": {
+      "source": "Refresh large histories more efficiently",
+      "hash": "8213a36b39bac0bb"
+    },
+    "Relationship chain": {
+      "source": "Relationship chain",
+      "hash": "cb8553165ae33d2b"
+    },
+    "Relationship chain · {{term}}": {
+      "source": "Relationship chain · {{term}}",
+      "hash": "284682ea258f5629"
+    },
+    "Resolved across connected relationship memories": {
+      "source": "Resolved across connected relationship memories",
+      "hash": "db4508b388f9338f"
+    },
+    "Resolved through a relationship chain ({{term}})": {
+      "source": "Resolved through a relationship chain ({{term}})",
+      "hash": "ffa44b9ffe68b8c3"
+    },
+    "Reuse the enabled Computer Use helper": {
+      "source": "Reuse the enabled Computer Use helper",
+      "hash": "65846fd9998423ac"
+    },
+    "Reused earlier result": {
+      "source": "Reused earlier result",
+      "hash": "de15a9278182787f"
+    },
+    "Review CLI access before approving": {
+      "source": "Review CLI access before approving",
+      "hash": "eb9a0294b7091499"
+    },
+    "Review the permissions this sign-in asks for, then try again.": {
+      "source": "Review the permissions this sign-in asks for, then try again.",
+      "hash": "84c93edd9ed3a3bd"
+    },
+    "See why a memory is relevant": {
+      "source": "See why a memory is relevant",
+      "hash": "487a068b76469d58"
+    },
+    "Set the length of a music bed": {
+      "source": "Set the length of a music bed",
+      "hash": "f13b4b7840588433"
+    },
+    "Set up Computer Use permissions": {
+      "source": "Set up Computer Use permissions",
+      "hash": "d32fa01ea7b75a3a"
+    },
+    "Share your screen with Computer Use Live": {
+      "source": "Share your screen with Computer Use Live",
+      "hash": "fdda4dfc565bbd36"
+    },
+    "Sign in on the Ditto auth page to review a CLI sign-in request, compare its code with your terminal, and choose which requested permissions to approve. You can also cancel without granting access.": {
+      "source": "Sign in on the Ditto auth page to review a CLI sign-in request, compare its code with your terminal, and choose which requested permissions to approve. You can also cancel without granting access.",
+      "hash": "39ba32c8e359f81f"
+    },
+    "Sign in through a dedicated desktop browser": {
+      "source": "Sign in through a dedicated desktop browser",
+      "hash": "9d99448ab33d620f"
+    },
+    "Sign in to the Ditto CLI": {
+      "source": "Sign in to the Ditto CLI",
+      "hash": "67d1186cbfc19ba4"
+    },
+    "Sign-in code {{code}}": {
+      "source": "Sign-in code {{code}}",
+      "hash": "c78a0a6f70b74334"
+    },
+    "Sign-in not approved": {
+      "source": "Sign-in not approved",
+      "hash": "da1d42079d7f2344"
+    },
+    "Similar phrase": {
+      "source": "Similar phrase",
+      "hash": "41f5ac8e7e2c6aa3"
+    },
+    "Similar phrase · {{term}}": {
+      "source": "Similar phrase · {{term}}",
+      "hash": "fc07a24fc80b695a"
+    },
+    "Stop work when your connected account changes": {
+      "source": "Stop work when your connected account changes",
+      "hash": "ff2bd8429759541d"
+    },
+    "Switch agents more smoothly": {
+      "source": "Switch agents more smoothly",
+      "hash": "bba8b8c4ef618068"
+    },
+    "Switching agents is faster, and the animated orb stays active as you move between them.": {
+      "source": "Switching agents is faster, and the animated orb stays active as you move between them.",
+      "hash": "5bebc8e5f549bd4a"
+    },
+    "The app name and computer shown above are self-reported and unverified. Approve only if you requested this code yourself.": {
+      "source": "The app name and computer shown above are self-reported and unverified. Approve only if you requested this code yourself.",
+      "hash": "a22f77ae3cca4286"
+    },
+    "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog.": {
+      "source": "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog.",
+      "hash": "7469fe5b0a5c2236"
+    },
+    "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.": {
+      "source": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.",
+      "hash": "d5bb92194a6a8c2e"
+    },
+    "This sign-in also asks to:": {
+      "source": "This sign-in also asks to:",
+      "hash": "4082cfd8da276958"
+    },
+    "This sign-in code has expired. Run heyditto login again.": {
+      "source": "This sign-in code has expired. Run heyditto login again.",
+      "hash": "bc69de1ca9c87d9d"
+    },
+    "This sign-in code was already used or has expired. Run heyditto login again.": {
+      "source": "This sign-in code was already used or has expired. Run heyditto login again.",
+      "hash": "07d5441052f4c0c1"
+    },
+    "This sign-in code was requested from a different network than your browser, and the app name and computer are unverified. Do not approve if someone sent you this link.": {
+      "source": "This sign-in code was requested from a different network than your browser, and the app name and computer are unverified. Do not approve if someone sent you this link.",
+      "hash": "af52ed9457121c31"
+    },
+    "This sign-in link is missing its code. Run heyditto login again and open the link it prints.": {
+      "source": "This sign-in link is missing its code. Run heyditto login again and open the link it prints.",
+      "hash": "9023d12cd31e9959"
+    },
+    "This sign-in was already approved. Return to your terminal.": {
+      "source": "This sign-in was already approved. Return to your terminal.",
+      "hash": "8045b8e758f3759d"
+    },
+    "This sign-in was not approved. Run heyditto login again to start over.": {
+      "source": "This sign-in was not approved. Run heyditto login again to start over.",
+      "hash": "09c691ebb0f59d69"
+    },
+    "Tick only what you want to allow. The CLI signs in without the rest.": {
+      "source": "Tick only what you want to allow. The CLI signs in without the rest.",
+      "hash": "e303e14e4e0b197e"
+    },
+    "Too many attempts. Wait a minute, then try again.": {
+      "source": "Too many attempts. Wait a minute, then try again.",
+      "hash": "820c5dc377d15466"
+    },
+    "Understand recalled memories in chat": {
+      "source": "Understand recalled memories in chat",
+      "hash": "3ba804a3ce304e26"
+    },
+    "Update Ditto Desktop more easily": {
+      "source": "Update Ditto Desktop more easily",
+      "hash": "f5b7a9c48de9d063"
+    },
+    "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page.": {
+      "source": "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page.",
+      "hash": "c5b9f4dfd3e2d19b"
+    },
+    "Video Studio now cancels active jobs when you sign out or switch the connected account. This prevents another account from receiving unfinished work through its connection.": {
+      "source": "Video Studio now cancels active jobs when you sign out or switch the connected account. This prevents another account from receiving unfinished work through its connection.",
+      "hash": "936d2632ae4bb913"
+    },
+    "Video Studio scenes can now choose options from native menus and replace existing text in a field. New recordings and audio renders also trigger a fresh cut build, so previews reflect your latest project changes.": {
+      "source": "Video Studio scenes can now choose options from native menus and replace existing text in a field. New recordings and audio renders also trigger a fresh cut build, so previews reflect your latest project changes.",
+      "hash": "602b94bbe4699cc2"
+    },
+    "When a video stage fails, its error now includes the last lines of the stage's output, helping explain what needs attention.": {
+      "source": "When a video stage fails, its error now includes the last lines of the stage's output, helping explain what needs attention.",
+      "hash": "b30f79aafd3f06b7"
+    },
+    "When Video Studio is available, its video tools can work with a project on your Mac: prepare scenes, control and record a simulator, render narration, build a cut, and review its output.": {
+      "source": "When Video Studio is available, its video tools can work with a project on your Mac: prepare scenes, control and record a simulator, render narration, build a cut, and review its output.",
+      "hash": "62bd56016d0be919"
+    },
+    "When Video Studio is available, reframe a cut for portrait or square formats with matching captions and cover images. You can also save post copy alongside the video in your Library.": {
+      "source": "When Video Studio is available, reframe a cut for portrait or square formats with matching captions and cover images. You can also save post copy alongside the video in your Library.",
+      "hash": "3578a218ddcc1bbb"
+    },
+    "When Video Studio is available, you can list voices by provider and language, including Google Cloud Text-to-Speech for users with its required access configured. You can switch voice providers in a project without mixing providers within a cut.": {
+      "source": "When Video Studio is available, you can list voices by provider and language, including Google Cloud Text-to-Speech for users with its required access configured. You can switch voice providers in a project without mixing providers within a cut.",
+      "hash": "35832d24a06a7498"
+    },
+    "Work with video projects from your desktop": {
+      "source": "Work with video projects from your desktop",
+      "hash": "48724e7110caf22c"
+    },
+    "You're signed in": {
+      "source": "You're signed in",
+      "hash": "8dda06d0034a00cd"
+    },
+    "You're signed in. Return to your terminal.": {
+      "source": "You're signed in. Return to your terminal.",
+      "hash": "78b858c777fc221f"
+    },
+    "Manage Computer Use permissions more easily": {
+      "hash": "98bb79a58a1881b0",
+      "source": "Manage Computer Use permissions more easily"
+    },
+    "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel.": {
+      "hash": "5c2d38a83613c289",
+      "source": "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel."
+    },
+    "Use the permission panel tile or close button": {
+      "hash": "b9d482378d39e987",
+      "source": "Use the permission panel tile or close button"
     }
   }
 }

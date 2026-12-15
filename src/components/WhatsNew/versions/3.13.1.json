@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Codex history in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Refresh large histories more efficiently",
+          "description": "Ditto now avoids duplicate Codex conversation entries and can continue indexing an appended conversation from where it left off. Large histories take less work to refresh."
+        }
+      ]
+    }
+  ]
+}
