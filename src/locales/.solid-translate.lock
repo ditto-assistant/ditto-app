@@ -75217,6 +75217,30 @@
     "Your Library now remembers the sort order you choose, so it stays in place when you return.": {
       "hash": "c0b13f3683f6eead",
       "source": "Your Library now remembers the sort order you choose, so it stays in place when you return."
+    },
+    "Agent setup": {
+      "hash": "56aa1cf4e24f67f3",
+      "source": "Agent setup"
+    },
+    "Keep skill and project dialogs in view": {
+      "hash": "5307028f979b72c9",
+      "source": "Keep skill and project dialogs in view"
+    },
+    "PDF previews now load correctly for Space members who aren’t the file owner. When Ditto can’t open a preview directly, it offers an authenticated download instead.": {
+      "hash": "b624965a3a5d7bd4",
+      "source": "PDF previews now load correctly for Space members who aren’t the file owner. When Ditto can’t open a preview directly, it offers an authenticated download instead."
+    },
+    "Preview PDFs shared in Spaces": {
+      "hash": "8411cdabb1e91d20",
+      "source": "Preview PDFs shared in Spaces"
+    },
+    "Shared PDF previews": {
+      "hash": "b8f63ad093e80642",
+      "source": "Shared PDF previews"
+    },
+    "Skill and project dialogs now open above the agent editor, and slash-command results wait for fresh search results so you can choose the right item.": {
+      "hash": "5eecb03274b3cd89",
+      "source": "Skill and project dialogs now open above the agent editor, and slash-command results wait for fresh search results so you can choose the right item."
     }
   }
 }
