@@ -1,4 +1,11 @@
-import { createEffect, createUniqueId, lazy, Loading, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
@@ -59,6 +66,7 @@ export default function SetupConversation(props: { onSkip: () => void }) {
         {(aside) => (
           <SetupProviderKeys
             request={aside().request}
+            provider={aside().provider}
             onDone={closeSetupAside}
           />
         )}
@@ -81,15 +89,21 @@ export default function SetupConversation(props: { onSkip: () => void }) {
  * the card into view and moves focus to it, since it was asked for from
  * somewhere else (the model picker, which has closed).
  */
-function SetupProviderKeys(props: { request: number; onDone: () => void }) {
+function SetupProviderKeys(props: {
+  request: number
+  provider?: string
+  onDone: () => void
+}) {
+  const [target, setTarget] = createSignal<string>()
   const t = useT()
   const regionId = createUniqueId()
   createEffect(
-    () => props.request,
-    (request) => {
+    () => ({ request: props.request, provider: props.provider }),
+    ({ request, provider }) => {
       // Once per ask: the setup chat remounting with the card still open is
       // not one, and must not pull focus or scroll here.
       if (!takeSetupAsideFocus(request)) return
+      setTarget(provider)
       // After the card is drawn and whatever asked for it has closed.
       const frame = requestAnimationFrame(() => {
         const region = document.getElementById(regionId)
@@ -123,7 +137,11 @@ function SetupProviderKeys(props: { request: number; onDone: () => void }) {
               </p>
             }
           >
-            <APIKeysTabContent embedded />
+            <APIKeysTabContent
+              embedded
+              focusProvider={target()}
+              onProviderFocused={() => setTarget(undefined)}
+            />
           </Loading>
           <div class="ditto-welcome__actions mt-3">
             <Button

@@ -130,6 +130,7 @@ const ProviderRow: Component<{
 const APIKeysTabContent: Component<{
   embedded?: boolean
   focusProvider?: string
+  onProviderFocused?: () => void
   onProviderReady?: (provider: string) => void
 }> = (props) => {
   const t = useT()
@@ -261,6 +262,7 @@ const APIKeysTabContent: Component<{
         requested &&
         available.some((provider) => provider.id === requested)
       ) {
+        props.onProviderFocused?.()
         setActiveCategory("llm")
         setSelectedProviderID(requested)
         if (focusedProviderID !== requested) {

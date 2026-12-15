@@ -312,6 +312,9 @@ describe("FeedbackTabContent empty state", () => {
       get: reports,
     })
     render(() => <FeedbackTabContent />)
+    expect(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
     flush()
     setReports([])

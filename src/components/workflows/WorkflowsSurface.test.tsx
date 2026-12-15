@@ -869,7 +869,7 @@ describe("WorkflowsSurface query resets", () => {
     client.clear()
   })
 
-  it("keeps the focused row, list, approval, and cap through delayed resets", async () => {
+  it("keeps the focused row, list, approval, and skips catalog downloads through delayed resets", async () => {
     const client = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -887,6 +887,9 @@ describe("WorkflowsSurface query resets", () => {
     flush()
     expect(screen.getByText("Send report")).toBeVisible()
 
+    expect(state.fetch).not.toHaveBeenCalledWith(
+      "/api/v2/users/workflow-user/automation-tools"
+    )
     const resets = [
       {
         key: ["automations", "", "workflow-user"],
@@ -902,11 +905,6 @@ describe("WorkflowsSurface query resets", () => {
         key: ["recipe-pending-actions", "", "workflow-user"],
         set: (value: Deferred<unknown>) => (state.actionsPending = value),
         body: actions,
-      },
-      {
-        key: ["automation-tools", "workflow-user"],
-        set: (value: Deferred<unknown>) => (state.toolsPending = value),
-        body: tools,
       },
     ] as const
 
@@ -945,6 +943,9 @@ describe("WorkflowsSurface query resets", () => {
       expect(document.activeElement).toBe(originalRow)
     }
 
+    expect(state.fetch).not.toHaveBeenCalledWith(
+      "/api/v2/users/workflow-user/automation-tools"
+    )
     const updated = deferred<unknown>()
     state.automationsPending = updated
     void client.resetQueries({

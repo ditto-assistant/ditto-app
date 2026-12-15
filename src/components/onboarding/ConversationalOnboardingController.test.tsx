@@ -6,6 +6,7 @@ import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { forgetLanding, readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
 import { DittoHTTPError } from "@/types/errors"
@@ -128,9 +129,10 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     expect(toast).not.toHaveBeenCalled()
     // Asked again: the same card, brought back into view.
     const first = setupAside()!.request
-    requestSettings("models")
+    openProviderKeys("cursor")
     flush()
     expect(setupAside()!.request).toBeGreaterThan(first)
+    expect(setupAside()?.provider).toBe("cursor")
     // Anything else is told when Settings opens.
     requestSettings("apps")
     flush()

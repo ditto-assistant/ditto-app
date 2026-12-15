@@ -187,7 +187,7 @@ function installDesktopMock() {
       onStatus: vi.fn(() => () => {}),
     },
   } as unknown as Window["dittoDesktop"]
-  return { memoryScan, memoryStatus }
+  return { memoryScan, memoryStatus, piStatus }
 }
 
 let setRevision: (next: number) => number
@@ -249,6 +249,19 @@ describe("LocalComputerTabContent", () => {
 
     fireEvent.click(screen.getByTestId("local-computer-scan-memory"))
     await waitFor(() => expect(memoryScan).toHaveBeenCalledWith("user-a"))
+  })
+
+  it("distinguishes a missing local runner from Code mode", async () => {
+    const { piStatus } = installDesktopMock()
+    piStatus.mockResolvedValue({ ok: true, value: { available: false } })
+    render(() => <LocalComputerTabContent />)
+    expect(
+      await screen.findByText(/lacks the local runner/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Configure local workspace tasks" })
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Open Workspace" })).toBeEnabled()
   })
 
   it("opens each focused drawer with its matching desktop panels", async () => {
@@ -424,6 +437,7 @@ describe("LocalComputerTabContent", () => {
   it("shows the Local browser row and drawer only when local_computers is enabled", async () => {
     installDesktopMock()
     window.dittoDesktop!.localBrowser = {
+      discoverImportProfiles: vi.fn(),
       status: vi.fn().mockResolvedValue({
         ok: true,
         value: { browserName: "Google Chrome", running: false },
@@ -447,7 +461,8 @@ describe("LocalComputerTabContent", () => {
 
     // Flag ON: Local browser row renders and opens the browser drawer.
     mocks.features = { obsidian: true, ditto_edge: true, local_computers: true }
-    render(() => <LocalComputerTabContent />)
+    const onOpenImport = vi.fn()
+    render(() => <LocalComputerTabContent onOpenImport={onOpenImport} />)
     flush()
 
     await waitFor(() => {
@@ -461,8 +476,15 @@ describe("LocalComputerTabContent", () => {
         screen.getByTestId("local-browser-dock-setting")
       ).toBeInTheDocument()
       expect(screen.getByTestId("panel-browser-companion")).toBeInTheDocument()
-      expect(screen.getByTestId("panel-browser-import")).toBeInTheDocument()
+      expect(screen.queryByTestId("panel-browser-import")).toBeNull()
     })
+    await fireEvent.click(
+      await screen.findByTestId("browser-settings-import-btn")
+    )
+    expect(onOpenImport).toHaveBeenCalledOnce()
+    expect(
+      window.dittoDesktop!.localBrowser!.discoverImportProfiles
+    ).not.toHaveBeenCalled()
   })
 
   it("toggles 'Dock browser inside Ditto' (default ON) and launches docked or standalone accordingly", async () => {

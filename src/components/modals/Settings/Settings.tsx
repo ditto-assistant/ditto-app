@@ -278,7 +278,9 @@ function useSettingsContent(
       case "ditto-code":
         return <DittoCodeTabContent />
       case "local-computer":
-        return <LocalComputerTabContent />
+        return (
+          <LocalComputerTabContent onOpenImport={() => onTabChange("import")} />
+        )
       case "models":
         return <ModelPreferencesModal />
       case "voice":

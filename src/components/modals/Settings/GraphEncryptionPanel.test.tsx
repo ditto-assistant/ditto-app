@@ -493,6 +493,9 @@ describe("truthful completion", async () => {
     mount()
     expect(screen.getByRole("status").textContent).toBe("Encrypted")
     expect(
+      screen.getByText(/It does not cover uploaded files/).closest("details")
+    ).toBeNull()
+    expect(
       screen.queryByRole("button", { name: "Encrypt my memories" })
     ).toBeNull()
   })

@@ -69,7 +69,7 @@ import {
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, useT } from "@/i18n"
-import { safeBrowserURL } from "@/lib/artifactTypes"
+import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
 
 import "./Library.css"
@@ -774,12 +774,37 @@ function LibraryEntries() {
   )
 }
 
-function entryPreviewURL(entry: LibraryEntry): string {
+function entryPreviewURL(entry: LibraryEntry, grid = false): string {
   if (entry.source !== "ditto" || entry.fileType !== "image") return ""
-  return safeBrowserURL(
-    entry.artifact.previewURL ||
-      entry.artifact.fileURL ||
-      entry.artifact.downloadURL
+  return libraryThumbnailURL(entry.artifact, grid)
+}
+
+// Native lazy loading can fetch several screens ahead. Wait for the actual
+// scroll viewport, then keep the image mounted when scrolling back.
+function LibraryImage(props: { url: string; fail: (url: string) => void }) {
+  let image!: HTMLImageElement
+  const [visible, setVisible] = createSignal(
+    typeof IntersectionObserver === "undefined"
+  )
+  onSettled(() => {
+    if (typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      observer.disconnect()
+      setVisible(true)
+    })
+    observer.observe(image)
+    return () => observer.disconnect()
+  })
+  return (
+    <img
+      ref={image}
+      src={visible() ? props.url : undefined}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => props.fail(props.url)}
+    />
   )
 }
 
@@ -986,12 +1011,7 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
         >
           {(url) => (
             <span class="library-thumb" aria-hidden="true">
-              <img
-                src={url}
-                alt=""
-                loading="lazy"
-                onError={() => markFailed(url)}
-              />
+              <LibraryImage url={url} fail={markFailed} />
             </span>
           )}
         </Show>
@@ -1045,7 +1065,7 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
   const directory = useFilesDirectory()
   const androidRenderingStability = useAndroidRenderingStability()
   const { previewURL, markFailed } = useSafePreviewURL(
-    () => entryPreviewURL(props.entry),
+    () => entryPreviewURL(props.entry, true),
     androidRenderingStability
   )
   return (
@@ -1070,14 +1090,7 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
             keyed
             fallback={<LibraryGlyph entry={props.entry} large />}
           >
-            {(url) => (
-              <img
-                src={url}
-                alt=""
-                loading="lazy"
-                onError={() => markFailed(url)}
-              />
-            )}
+            {(url) => <LibraryImage url={url} fail={markFailed} />}
           </Show>
         </span>
         <span class="library-card-footer">

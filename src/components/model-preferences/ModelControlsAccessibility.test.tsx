@@ -1108,6 +1108,31 @@ describe("Models settings controls", () => {
     expect(screen.getByTestId("model-list")).toBe(list)
   })
 
+  it("uses Escape to close desktop filters before leaving Settings", () => {
+    mocks.desktop = true
+    render(() => <ModelPreferencesModal />)
+    flush()
+    const trigger = screen.getByRole("button", {
+      name: "Filters: filter and sort models",
+    })
+    fireEvent.click(trigger)
+    flush()
+    const panel = screen.getByRole("complementary", { name: "Model filters" })
+    const filter = within(panel).getByRole("button", { name: "128k+" })
+    filter.focus()
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    fireEvent(filter, escape)
+    flush()
+    expect(escape.defaultPrevented).toBe(true)
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(panel).not.toBeInTheDocument()
+  })
+
   it("discloses desktop filters without remounting the catalog", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)

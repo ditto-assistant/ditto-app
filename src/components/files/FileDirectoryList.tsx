@@ -1,3 +1,4 @@
+import { libraryThumbnailURL } from "./libraryThumbnail"
 import { For, Match, onSettled, Show, Switch } from "solid-js"
 import { createListMotion } from "../shell/listMotion"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -143,15 +144,7 @@ function artifactLabel(artifact: AgentArtifact): string {
 
 function artifactPreviewURL(artifact: AgentArtifact): string {
   if (!isImageArtifact(artifact)) return ""
-  const value =
-    artifact.previewURL || artifact.fileURL || artifact.downloadURL || ""
-  if (!value) return ""
-  try {
-    const url = new URL(value, window.location.href)
-    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
-  } catch {
-    return ""
-  }
+  return libraryThumbnailURL(artifact)
 }
 
 function emptyDescription(category: FileCategory): string {

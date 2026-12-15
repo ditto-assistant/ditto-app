@@ -50,11 +50,8 @@ import {
   useWorkspaceDirectory,
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
-import {
-  isAudioArtifact,
-  isImageArtifact,
-  safeBrowserURL,
-} from "@/lib/artifactTypes"
+import { libraryThumbnailURL } from "./libraryThumbnail"
+import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
 import {
   advanceCriticallyDampedCarousel,
   projectedCarouselTarget,
@@ -920,9 +917,7 @@ export function selectFolderThumbnail(
   if (!artifact) return null
 
   const imageURL = isImageArtifact(artifact)
-    ? safeBrowserURL(
-        artifact.previewURL || artifact.fileURL || artifact.downloadURL
-      )
+    ? libraryThumbnailURL(artifact)
     : ""
   const kind =
     folderId === "projects"

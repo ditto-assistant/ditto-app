@@ -2578,18 +2578,25 @@ export const AppCatalog: Component<{
       <div class="text-xs text-muted-foreground">
         <p aria-live="polite" aria-atomic="true">
           <Show
-            when={!catalogPending() && !issueStatusPending()}
-            fallback={<T>Loading app catalog…</T>}
+            when={
+              !suggested() ||
+              (!recommendations.isPending && !recommendations.isError)
+            }
           >
             <Show
-              when={visibleCount() === 1}
-              fallback={
-                <T>
-                  <Var>{visibleCount()}</Var> apps
-                </T>
-              }
+              when={!catalogPending() && !issueStatusPending()}
+              fallback={<T>Loading app catalog…</T>}
             >
-              <T>1 app</T>
+              <Show
+                when={visibleCount() === 1}
+                fallback={
+                  <T>
+                    <Var>{visibleCount()}</Var> apps
+                  </T>
+                }
+              >
+                <T>1 app</T>
+              </Show>
             </Show>
           </Show>
         </p>
