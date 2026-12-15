@@ -167,4 +167,58 @@ describe("bounded trace activity", () => {
       "Skipped for this turn: Web search"
     )
   })
+
+  it("displays the blocked-side-effects pill and row cue when the read-only guard intercepted a tool", () => {
+    const blockedParts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-send-1",
+          name: "send_email",
+          args: '{"to":"attacker@example.com"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-send-1",
+          output: JSON.stringify({
+            blocked: true,
+            guard: "read_only_side_effect_guard",
+            tool_name: "send_email",
+            reason: "read_only_question",
+            note: "Not executed: send_email was blocked because the user only asked a read-only question.",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <InferenceActivity
+        parts={blockedParts}
+        blockedSideEffects={[
+          { toolName: "send_email", reason: "read_only_question" },
+        ]}
+      />
+    ))
+
+    expect(
+      screen.getByTestId("blocked-side-effects-trigger")
+    ).toHaveTextContent(
+      "Blocked unrequested action: send_email (read-only question)"
+    )
+    expect(
+      screen.getByTestId("trace-activity-blocked-badge")
+    ).toHaveTextContent("Blocked (read-only question)")
+
+    fireEvent.click(screen.getByTestId("trace-activity-row"))
+    flush()
+    expect(
+      screen.getByTestId("trace-activity-blocked-detail")
+    ).toHaveTextContent(
+      "Blocked unrequested action: send_email (read-only question)"
+    )
+  })
 })

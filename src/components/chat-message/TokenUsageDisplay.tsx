@@ -8,6 +8,7 @@ import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { bittensorProviderLabel } from "@/lib/bittensorProviders"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
+import { BlockedSideEffectsPill } from "./BlockedSideEffectsPill"
 import { ExcludedToolsPill } from "./ExcludedToolsPill"
 import { MemoryComputationPill } from "./MemoryComputationPill"
 import { RoutedToolGroupsInspector } from "./RoutedToolGroupsInspector"
@@ -72,6 +73,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   const routedToolGroups = () => props.usage.routedToolGroups
   const excludedToolGroups = () => props.usage.excludedToolGroups
   const revokedTools = () => props.usage.revokedTools
+  const blockedSideEffects = () => props.usage.blockedSideEffects
   const memoryComputation = () => props.usage.memoryComputation
   // Only a turn whose model Auto chose. Routing metadata in any other mode is
   // not Auto's and is not labelled as such.
@@ -534,6 +536,16 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               <ExcludedToolsPill
                 excludedToolGroups={excludedToolGroups()}
                 revokedTools={revokedTools()}
+              />
+            </section>
+          </Show>
+          <Show when={(blockedSideEffects()?.length ?? 0) > 0}>
+            <section
+              aria-label={t(msg("Blocked unrequested actions"))}
+              class="space-y-1"
+            >
+              <BlockedSideEffectsPill
+                blockedSideEffects={blockedSideEffects()}
               />
             </section>
           </Show>

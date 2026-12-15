@@ -773,6 +773,9 @@ describe("Pipeline timings breakdown", () => {
           ],
           excludedToolGroups: ["web_search"],
           revokedTools: ["read_links", "search_web"],
+          blockedSideEffects: [
+            { toolName: "send_email", reason: "read_only_question" },
+          ],
           memoryComputation: {
             memoriesAnalyzed: 5,
             summary:
@@ -799,6 +802,16 @@ describe("Pipeline timings breakdown", () => {
     expect(screen.getByTestId("excluded-tools-details")).toHaveTextContent(
       "read_links, search_web"
     )
+
+    const blocked = screen.getByTestId("blocked-side-effects-trigger")
+    expect(blocked).toHaveTextContent(
+      "Blocked unrequested action: send_email (read-only question)"
+    )
+    fireEvent.click(blocked)
+    flush()
+    expect(
+      screen.getByTestId("blocked-side-effects-details")
+    ).toHaveTextContent("send_email")
 
     const verification = screen.getByTestId("memory-computation-trigger")
     expect(verification).toHaveTextContent("Verified across 5 memories")

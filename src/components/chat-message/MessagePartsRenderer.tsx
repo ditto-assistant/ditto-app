@@ -90,6 +90,10 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
+  formatBlockedSideEffectReason,
+  parseBlockedSideEffectToolResult,
+} from "./BlockedSideEffectsPill"
+import {
   formatDeduplicatedResultDetail,
   parseDeduplicatedToolResult,
 } from "./toolResultDedup"
@@ -2558,6 +2562,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             result: payload.isString ? undefined : payload.value,
           })
         })
+        const absorbedBlockedSideEffect = createMemo(() =>
+          parseBlockedSideEffectToolResult(absorbedPayload().value)
+        )
         const absorbedDedup = createMemo(() =>
           parseDeduplicatedToolResult(absorbedPayload().value)
         )
@@ -2577,6 +2584,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const statusSubtitle = () => {
           const error = resultError()
           if (error) return summarizeToolError(error)
+          const blocked = absorbedBlockedSideEffect()
+          if (blocked) {
+            return t(msg("Blocked unrequested action ({{reason}})"), {
+              reason: formatBlockedSideEffectReason(blocked.reason, t),
+            })
+          }
           if (absorbedDedup()) return t(msg("Reused earlier result"))
           if (status() === "done" && name === "personal_github_submit_review")
             return t(msg("Draft prepared"))
@@ -2806,42 +2819,76 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <T>Result</T>
                       </div>
                       <Show
-                        when={absorbedDedup()}
+                        when={absorbedBlockedSideEffect()}
                         fallback={
                           <Show
-                            when={absorbedConversation()}
+                            when={absorbedDedup()}
                             fallback={
-                              <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
-                                {absorbedResultText()}
-                              </pre>
+                              <Show
+                                when={absorbedConversation()}
+                                fallback={
+                                  <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
+                                    {absorbedResultText()}
+                                  </pre>
+                                }
+                              >
+                                {(conversation) => (
+                                  <div
+                                    class="max-h-96 overflow-auto"
+                                    data-tool-result-transcript={
+                                      part.toolCall?.id
+                                    }
+                                  >
+                                    <ConnectorTranscript
+                                      messages={conversation().messages}
+                                      platform={conversation().platform}
+                                    />
+                                  </div>
+                                )}
+                              </Show>
                             }
                           >
-                            {(conversation) => (
+                            {(dedup) => (
                               <div
-                                class="max-h-96 overflow-auto"
-                                data-tool-result-transcript={part.toolCall?.id}
+                                class="rounded bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
+                                data-testid="deduplicated-tool-result"
                               >
-                                <ConnectorTranscript
-                                  messages={conversation().messages}
-                                  platform={conversation().platform}
-                                />
+                                <div class="font-medium text-foreground/80">
+                                  <T>Reused earlier result</T>
+                                </div>
+                                <Show
+                                  when={formatDeduplicatedResultDetail(dedup())}
+                                >
+                                  {(detail) => (
+                                    <div class="mt-0.5">{detail()}</div>
+                                  )}
+                                </Show>
                               </div>
                             )}
                           </Show>
                         }
                       >
-                        {(dedup) => (
+                        {(blocked) => (
                           <div
                             class="rounded bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
-                            data-testid="deduplicated-tool-result"
+                            data-testid="blocked-side-effect-tool-result"
                           >
                             <div class="font-medium text-foreground/80">
-                              <T>Reused earlier result</T>
+                              {t(
+                                msg(
+                                  "Blocked unrequested action: {{tool}} ({{reason}})"
+                                ),
+                                {
+                                  tool: blocked().toolName || name,
+                                  reason: formatBlockedSideEffectReason(
+                                    blocked().reason,
+                                    t
+                                  ),
+                                }
+                              )}
                             </div>
-                            <Show
-                              when={formatDeduplicatedResultDetail(dedup())}
-                            >
-                              {(detail) => <div class="mt-0.5">{detail()}</div>}
+                            <Show when={blocked().note}>
+                              {(note) => <div class="mt-0.5">{note()}</div>}
                             </Show>
                           </div>
                         )}
