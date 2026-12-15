@@ -274,6 +274,13 @@ export function shouldPersistQuery(query: Query): boolean {
   // persisted cache outlives the unlock session.
   if (subjectUnlockSessionHeld() && isSubjectPrivacyQuery(query)) return false
   const root = query.queryKey[0]
+  // Retain the last successful flag map after a failed background refresh.
+  if (
+    root === "features" &&
+    query.state.status === "error" &&
+    query.state.data !== undefined
+  )
+    return true
   if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
     if (root === "agentDraft") {
       try {

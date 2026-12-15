@@ -1,33 +1,87 @@
 import {
   type Accessor,
+  createContext,
   createEffect,
   createMemo,
   createSignal,
   onCleanup,
+  untrack,
+  useContext,
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { type FeaturesResponse, FeaturesResponseSchema } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 
-// useFeatures fetches the caller's resolved feature-flag map. uid-scoped (via
-// useDittoQuery) so it re-keys cleanly on logout/login as a different account.
-// Short staleTime so an admin toggle / override propagates quickly.
-const FEATURES_STALE_TIME = 30 * 1000
+// A single observer per authenticated app tree. Restored data can paint
+// immediately while a new session verifies the complete map.
+const FEATURES_STALE_TIME = 30 * 60 * 1000
+const flagsSchema = FeaturesResponseSchema.refine(
+  (data) => Object.keys(data.features).length > 0
+)
 
-export function useFeatures() {
+function useFlagsQuery(session: boolean) {
   return useDittoQuery({
     queryKey: "features",
     url: "/api/v5/features",
-    schema: FeaturesResponseSchema,
-    fallback: { features: {} as Record<string, boolean> },
-    staleTime: FEATURES_STALE_TIME,
+    schema: flagsSchema,
+    // Auth may hydrate after the provider mounts. Revalidate on enable or
+    // account change even if IndexedDB restored a recent map.
+    staleTime: session ? 0 : FEATURES_STALE_TIME,
+    retry: false,
+    refetchOnMount: session ? "always" : true,
+    refetchOnWindowFocus: (query) =>
+      Date.now() - query.state.dataUpdatedAt >= FEATURES_STALE_TIME,
   })
 }
 
+function useFlagCache() {
+  const client = useQueryClient()
+  const { user } = useAuth()
+  const [revision, bump] = createSignal(0, { ownedWrite: true })
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "added" &&
+        event.type !== "updated" &&
+        event.type !== "removed"
+      )
+        return
+      const key = event.query.queryKey
+      if (key[0] === FEATURES_QUERY_KEY && key[1] === untrack(user)?.uid)
+        bump((n) => n + 1)
+    })
+  )
+  // Read plain query state so pending/reset data never registers Suspense.
+  // Multiple writes can share a timestamp.
+  return createMemo(() => {
+    void revision()
+    const uid = user()?.uid
+    const state = uid
+      ? client.getQueryState<FeaturesResponse>(featuresQueryKey(uid))
+      : undefined
+    return { uid, state }
+  })
+}
+
+export function useFeatureSession() {
+  const query = useFlagsQuery(true)
+  const cache = useFlagCache()
+  const answer = useAnswer(query, cache, true)
+  const flags = createMemo(() => cache().state?.data?.features)
+  return { query, answer, flags }
+}
+
+export const FeatureSessionContext = createContext<ReturnType<
+  typeof useFeatureSession
+> | null>(null)
+
+export function useFeatures() {
+  return useContext(FeatureSessionContext)?.query ?? useFlagsQuery(false)
+}
+
 /**
- * Delays before each automatic re-read of a flags request that failed (an
- * empty map, see `featuresLoaded`). Bounded: after the last one a caller sees
+ * Delays before each automatic re-read of a failed flags request. Bounded: after the last one a caller sees
  * `"unreadable"` instead of waiting on a timer forever.
  */
 export const FEATURES_RETRY_DELAYS_MS = [1_000, 3_000, 9_000] as const
@@ -39,15 +93,13 @@ export const FEATURES_RETRY_DELAYS_MS = [1_000, 3_000, 9_000] as const
  *   still fresh enough that no refetch will run.
  * - `"waiting"`: loading or refetching; a map restored from the persisted
  *   cache (last session's answer, which an idle query reads as settled)
- *   waiting for its mount refetch; or a failed request's empty map while it
+ *   waiting for its mount refetch; or a failed request while it
  *   is re-read with `FEATURES_RETRY_DELAYS_MS`.
  * - `"unreadable"`: every re-read of the failed request has failed too.
  *
- * The empty map matters because `useFeatures` caches its fallback on any
- * error as a successful answer, stamped now. Read as current, it said every
- * flag was off, and the onboarding gate latched a fresh account into the
- * legacy welcome (and out of chat setup for good) on one failed request
- * (DITTO-3012).
+ * DITTO-3012: a failed request must never latch onboarding into the
+ * legacy welcome. Cached UI flags can remain visible during a failed
+ * refresh, but a decision taken once requires a successful response.
  *
  * Point-in-time: it does not turn back to `"waiting"` as the clock passes
  * staleTime, and nothing should rely on that. Re-reads are bounded per
@@ -56,39 +108,33 @@ export const FEATURES_RETRY_DELAYS_MS = [1_000, 3_000, 9_000] as const
 export type FeaturesAnswer = "current" | "waiting" | "unreadable"
 
 export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
-  const q = useFeatures()
-  const client = useQueryClient()
-  const { user: authUser } = useAuth()
-  const mountedAt = Date.now()
-  // The cache entry is a plain read; a write to this uid's flags (a refetch
-  // or a setQueryData) must re-evaluate it, as useFeature does.
-  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
-  onCleanup(
-    client.getQueryCache().subscribe((event) => {
-      if (
-        event.type !== "updated" &&
-        event.type !== "added" &&
-        event.type !== "removed"
-      )
-        return
-      const eventKey = event.query?.queryKey
-      if (!Array.isArray(eventKey)) return
-      if (eventKey[0] !== FEATURES_QUERY_KEY) return
-      if (eventKey[1] !== authUser()?.uid) return
-      setRevision((n) => n + 1)
-    })
+  return (
+    useContext(FeatureSessionContext)?.answer ??
+    useAnswer(useFlagsQuery(false), useFlagCache())
   )
+}
+
+function useAnswer(
+  q: ReturnType<typeof useFlagsQuery>,
+  cache: ReturnType<typeof useFlagCache>,
+  session = false
+): Accessor<FeaturesAnswer> {
+  const client = useQueryClient()
+  const mountedAt = Date.now()
   const entry = () => {
-    void revision()
-    const uid = authUser()?.uid
+    const { uid, state } = cache()
     return {
       uid,
-      busy: q.isPending || q.isFetching || !uid,
-      state: uid
-        ? client.getQueryState<FeaturesResponse>(featuresQueryKey(uid))
-        : undefined,
+      state,
+      busy:
+        q.isPending ||
+        q.isFetching ||
+        !uid ||
+        state?.fetchStatus === "fetching",
     }
   }
+  const valid = (state: ReturnType<typeof cache>["state"]) =>
+    state?.status === "success" && hasFlags(state.data)
 
   // Re-reads spent per account, and the accounts that have spent them all.
   // Per account, so switching away and back neither re-arms a spent budget
@@ -96,12 +142,12 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
   const spentFor = new Map<string, number>()
   const [exhausted, setExhausted] = createSignal<ReadonlySet<string>>(new Set())
   // `<uid>:<settled answers>` while this account's request has settled on
-  // the empty map, so each failed re-read is a new value; null otherwise. A
+  // an error, so each failed re-read is a new value; null otherwise. A
   // memo, because a Solid 2 effect has no equality check: fed straight from
   // `entry`, every cache event would restart the pending re-read's timer.
   const failedAnswer = createMemo((): string | null => {
     const { uid, busy, state } = entry()
-    if (!uid || busy || !state || hasFlags(state.data)) return null
+    if (!uid || busy || !state || valid(state)) return null
     return `${uid}:${state.dataUpdateCount + state.errorUpdateCount}`
   })
   createEffect(failedAnswer, (key) => {
@@ -129,8 +175,12 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
   return () => {
     const { uid, busy, state } = entry()
     return featuresAnswer({
-      busy,
-      empty: !hasFlags(state?.data),
+      // Do not use a restored success for one-shot decisions while the
+      // session observer is still starting its background refresh.
+      busy:
+        busy ||
+        (session && valid(state) && (state?.dataUpdatedAt ?? 0) < mountedAt),
+      empty: !valid(state),
       exhausted: !!uid && exhausted().has(uid),
       updatedAt: state?.dataUpdatedAt ?? 0,
       mountedAt,
@@ -141,7 +191,7 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
 
 /**
  * Whether the flags are a current, real answer (`useFeaturesAnswer` is
- * `"current"`). It stays false while a failed request's empty map stands, so
+ * `"current"`). It stays false while a failed request stands, so
  * a decision that waits on it never takes "the flags never loaded" for "the
  * flag is off".
  */
@@ -153,7 +203,7 @@ export function useFeaturesCurrent(): Accessor<boolean> {
 /** useFeaturesAnswer's rule, without the query plumbing. */
 export function featuresAnswer(input: {
   busy: boolean
-  /** The cached map holds no flags: the request failed (see featuresLoaded). */
+  /** A transport failure or an invalid empty map. */
   empty: boolean
   /** Every automatic re-read of that failed request has been spent. */
   exhausted: boolean
@@ -173,14 +223,7 @@ export function featuresAnswer(input: {
 const hasFlags = (data: FeaturesResponse | undefined): boolean =>
   Object.keys(data?.features ?? {}).length > 0
 
-/**
- * Whether the flags have really answered. `useFeatures` resolves to an empty
- * map when the request fails (its fallback), and that still reads as success,
- * so "the flag is off" and "the flags never loaded" look the same to
- * `useFeature`. The backend's answer always carries at least one flag that is
- * on for everyone, so an empty map means the request did not get through.
- * Read `data` only after `isSuccess`: before that it would suspend.
- */
+/** Read data only after success. Pending query data can suspend. */
 export const featuresLoaded = (query: {
   isSuccess: boolean
   data?: FeaturesResponse
@@ -188,13 +231,16 @@ export const featuresLoaded = (query: {
 
 /** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
 export function useFeatureAccess() {
-  return useDittoQuery({
-    queryKey: FEATURE_ACCESS_QUERY_KEY,
-    url: "/api/v5/features",
-    schema: FeaturesResponseSchema,
-    staleTime: 30 * 1000,
-    retry: false,
-  })
+  return (
+    useContext(FeatureSessionContext)?.query ??
+    useDittoQuery({
+      queryKey: FEATURE_ACCESS_QUERY_KEY,
+      url: "/api/v5/features",
+      schema: FeaturesResponseSchema,
+      staleTime: 30 * 1000,
+      retry: false,
+    })
+  )
 }
 
 export const FEATURES_QUERY_KEY = "features"
@@ -216,108 +262,33 @@ export function featuresQueryKey(uid: string | undefined): readonly unknown[] {
   return [FEATURES_QUERY_KEY, uid]
 }
 
-/**
- * Reactive single-flag accessor. FAIL-CLOSED: returns false while the query is
- * pending or the user is unknown, so a gated surface is never flashed to
- * someone who may not have it.
- *
- * Reads the flag from the query CACHE at the exact uid-scoped key, and takes
- * its notification from the same place. Two properties follow:
- *
- *  - It cannot register a Suspense boundary. It never reads the query proxy's
- *    `.data`, so `read()` is never called and Solid's registering computed is
- *    never created. (A tracked `.data` read is what evicts the shell: a reset
- *    clears `data` while `status` still says success, the proxy takes its
- *    suspending branch, and registration IS the fallback.)
- *  - Reactivity does not depend on timestamp uniqueness. The cache emits on
- *    every write to the key, including two inside one millisecond and writes
- *    carrying an explicit `updatedAt`.
- *
- * Value equality with `.data` holds because this query has no `select` and no
- * `transform` — `useDittoQuery` applies transforms inside `queryFn` before
- * storing — so the cache holds exactly what `.data` would return.
- */
-export function useFeature(key: string): Accessor<boolean> {
-  const q = useFeatures()
-  const client = useQueryClient()
-  const { user: authUser } = useAuth()
-  const [revision, setRevision] = createSignal(0, {
-    // Bumped from query-cache events, which query-core can emit while a
-    // query compute builds its cache entry, i.e. inside an owned scope.
-    ownedWrite: true,
-  })
-
-  // Notification is bound to the same identity as the value: the current uid's
-  // entry only. A write to another account's entry is not this flag changing.
-  onCleanup(
-    client.getQueryCache().subscribe((event) => {
-      // Mounting a flag consumer changes observer bookkeeping, not flag data.
-      // Forwarding those events can rebuild a parent list that mounts another
-      // flag consumer, creating an unbounded mount/unmount feedback loop.
-      if (
-        event.type !== "updated" &&
-        event.type !== "added" &&
-        event.type !== "removed"
-      )
-        return
-      const eventKey = event.query?.queryKey
-      if (!Array.isArray(eventKey)) return
-      if (eventKey[0] !== FEATURES_QUERY_KEY) return
-      if (eventKey[1] !== authUser()?.uid) return
-      setRevision((n) => n + 1)
-    })
-  )
-
-  // Expose the resolved boolean, not the cache revision. Writes to unrelated
-  // flags and same-value refetches must not recreate consumer subtrees either.
-  return createMemo(() => {
-    void revision()
-    // Plain store reads: tracked, never suspending.
-    if (q.isPending) return false
-    // Tracked read of the uid, so an account switch re-runs this accessor and
-    // re-reads at the new key rather than serving the old account's map.
-    const uid = authUser()?.uid
-    if (!uid) return false
-    const data = client.getQueryData<FeaturesResponse>(featuresQueryKey(uid))
-    return data?.features?.[key] === true
-  })
+// Isolated surfaces outside App keep their own provider lifecycle.
+function useFlagMap(passive: boolean) {
+  const session = useContext(FeatureSessionContext)
+  if (session) return session.flags
+  if (!passive) useFlagsQuery(false)
+  const cache = useFlagCache()
+  return () => cache().state?.data?.features
 }
 
-/**
- * Passive, fail-closed feature-flag reader that observes the uid-scoped query
- * cache populated by `useFeatures()` without starting a query or requiring a
- * `QueryClientProvider` (returns `false` when no provider or cache entry exists).
- */
+/** A tuple of independent reactive booleans from one bulk query. */
+export function useFeatureFlags<const T extends readonly string[]>(keys: T) {
+  const flags = useFlagMap(false)
+  return keys.map((key) => createMemo(() => flags()?.[key] === true)) as {
+    [K in keyof T]: Accessor<boolean>
+  }
+}
+
+export function useFeature(key: string): Accessor<boolean> {
+  return useFeatureFlags([key])[0]
+}
+
 export function useCachedFeature(key: string): Accessor<boolean> {
-  let authUser: ReturnType<typeof useAuth>["user"]
-  let client: ReturnType<typeof useQueryClient> | undefined
   try {
-    authUser = useAuth().user
-    client = useQueryClient()
+    const flags = useFlagMap(true)
+    return createMemo(() => flags()?.[key] === true)
   } catch {
+    // Lightweight surfaces without auth or a query client fail closed.
     return () => false
   }
-  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
-  onCleanup(
-    client.getQueryCache().subscribe((event) => {
-      if (
-        event.type !== "updated" &&
-        event.type !== "added" &&
-        event.type !== "removed"
-      )
-        return
-      const eventKey = event.query?.queryKey
-      if (!Array.isArray(eventKey)) return
-      if (eventKey[0] !== FEATURES_QUERY_KEY) return
-      if (eventKey[1] !== authUser()?.uid) return
-      setRevision((n) => n + 1)
-    })
-  )
-  return createMemo(() => {
-    void revision()
-    const uid = authUser()?.uid
-    if (!uid || !client) return false
-    const data = client.getQueryData<FeaturesResponse>(featuresQueryKey(uid))
-    return data?.features?.[key] === true
-  })
 }
