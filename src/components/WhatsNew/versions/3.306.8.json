@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit your agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save only valid agent changes",
+          "description": "The agent editor now enables Save changes only after you make an edit. An agent with a name must keep one, and the editor explains when a name is required."
+        }
+      ]
+    }
+  ]
+}

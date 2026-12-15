@@ -71921,6 +71921,350 @@
     "Workflow Run cards now keep their status and dismissal state consistent as live updates arrive. Repeated clicks and delayed updates are less likely to undo a completed action or show an outdated result.": {
       "hash": "a2b27890a616076d",
       "source": "Workflow Run cards now keep their status and dismissal state consistent as live updates arrive. Repeated clicks and delayed updates are less likely to undo a completed action or show an outdated result."
+    },
+    "A connected-chat refresh now keeps the conversation mounted, preserving your composer focus and restoring your place as messages reload.": {
+      "hash": "7263144d532c90fc",
+      "source": "A connected-chat refresh now keeps the conversation mounted, preserving your composer focus and restoring your place as messages reload."
+    },
+    "Agent talk conversations now use the same chat layout and composer as the rest of Ditto, making them easier to read and use.": {
+      "hash": "018d30fd8052fa8b",
+      "source": "Agent talk conversations now use the same chat layout and composer as the rest of Ditto, making them easier to read and use."
+    },
+    "Browse the web from your phone": {
+      "hash": "660236c2c4bd6873",
+      "source": "Browse the web from your phone"
+    },
+    "Browse workflow types and templates": {
+      "hash": "6216eb5cb24fbaa6",
+      "source": "Browse workflow types and templates"
+    },
+    "Chat now continues requesting older messages when you reach the top of the conversation, even if the page does not scroll further. Newly loaded history can trigger the next page while you remain there.": {
+      "hash": "dcba98facb4a0381",
+      "source": "Chat now continues requesting older messages when you reach the top of the conversation, even if the page does not scroll further. Newly loaded history can trigger the next page while you remain there."
+    },
+    "Chat now retires pending message rows when a conversation or space changes. This keeps the active conversation from showing duplicate or outdated messages.": {
+      "hash": "50f65c7793b75328",
+      "source": "Chat now retires pending message rows when a conversation or space changes. This keeps the active conversation from showing duplicate or outdated messages."
+    },
+    "Chat now shows animated typing dots beside the replying status while Ditto answers an external agent. The indicator stops when the reply is complete.": {
+      "hash": "0e2c5cd4d4cd8ce9",
+      "source": "Chat now shows animated typing dots beside the replying status while Ditto answers an external agent. The indicator stops when the reply is complete."
+    },
+    "Chat with another agent": {
+      "hash": "378e7e89edd0d3fe",
+      "source": "Chat with another agent"
+    },
+    "Choosing a result in chat search now reveals the matching message through the chat's normal scrolling behavior, so the conversation lands at the right place.": {
+      "hash": "9e9323a6c13e48e4",
+      "source": "Choosing a result in chat search now reveals the matching message through the chat's normal scrolling behavior, so the conversation lands at the right place."
+    },
+    "Clear duplicate pending messages": {
+      "hash": "390d263b9994d45c",
+      "source": "Clear duplicate pending messages"
+    },
+    "Complete X sign-in when profile lookups change": {
+      "hash": "362e8d1c7d1d0263",
+      "source": "Complete X sign-in when profile lookups change"
+    },
+    "Connect API-key apps": {
+      "hash": "74f0962f11d5c7e9",
+      "source": "Connect API-key apps"
+    },
+    "Connect more apps": {
+      "hash": "63c710749f4b26e1",
+      "source": "Connect more apps"
+    },
+    "Connect your X account": {
+      "hash": "d0f5f9d0a05603e8",
+      "source": "Connect your X account"
+    },
+    "Connecting X now handles accounts whose profile is not returned by older lookup routes. If a profile name is unavailable, Ditto identifies the connected account by its account ID.": {
+      "hash": "f163601b34a7c71b",
+      "source": "Connecting X now handles accounts whose profile is not returned by older lookup routes. If a profile name is unavailable, Ditto identifies the connected account by its account ID."
+    },
+    "Control shared-space app access": {
+      "hash": "9a6b7dd7d5bdf0e2",
+      "source": "Control shared-space app access"
+    },
+    "Edit Gmail drafts in approval cards": {
+      "hash": "071d068e36c460a7",
+      "source": "Edit Gmail drafts in approval cards"
+    },
+    "Edit your agents": {
+      "hash": "6b7c365b23c4035a",
+      "source": "Edit your agents"
+    },
+    "Enjoy smoother voice replies": {
+      "hash": "3a0ed40435b3da44",
+      "source": "Enjoy smoother voice replies"
+    },
+    "Expand subject details when needed": {
+      "hash": "15600ade88f20d85",
+      "source": "Expand subject details when needed"
+    },
+    "Find a workflow to start with": {
+      "hash": "5780f42235fdc41b",
+      "source": "Find a workflow to start with"
+    },
+    "Find messages in chat": {
+      "hash": "ae73487bb63106a9",
+      "source": "Find messages in chat"
+    },
+    "Finish OAuth sign-in when a connector requires it": {
+      "hash": "e01871f73e1c6204",
+      "source": "Finish OAuth sign-in when a connector requires it"
+    },
+    "Follow agent handoffs in chat": {
+      "hash": "0600dbe7ee1e5494",
+      "source": "Follow agent handoffs in chat"
+    },
+    "Follow agent replies": {
+      "hash": "1baf82d284c5188b",
+      "source": "Follow agent replies"
+    },
+    "For supported API-key connectors, enter or replace your key in the app manager instead of signing in through an OAuth window. Availability depends on the connector.": {
+      "hash": "f7576d1cc41443fe",
+      "source": "For supported API-key connectors, enter or replace your key in the app manager instead of signing in through an OAuth window. Availability depends on the connector."
+    },
+    "Get more accurate voice transcription": {
+      "hash": "c495315c2b046817",
+      "source": "Get more accurate voice transcription"
+    },
+    "Identify your connected X account": {
+      "hash": "92f5516f89aa3f48",
+      "source": "Identify your connected X account"
+    },
+    "If an X post or reply fails because X has changed the action link, Ditto can refresh the link and retry. Account labels are also translated consistently and no longer show a duplicated @.": {
+      "hash": "ade9ae81840e3b1c",
+      "source": "If an X post or reply fails because X has changed the action link, Ditto can refresh the link and retry. Account labels are also translated consistently and no longer show a duplicated @."
+    },
+    "In Settings > Account, Save and Reset are now enabled only when there are changes to apply. After saving, the actions disable again until you edit your profile.": {
+      "hash": "97ef23c64a3e05c8",
+      "source": "In Settings > Account, Save and Reset are now enabled only when there are changes to apply. After saving, the actions disable again until you edit your profile."
+    },
+    "Jump to search results reliably": {
+      "hash": "f54aa3420e270c16",
+      "source": "Jump to search results reliably"
+    },
+    "Keep chat in sync when switching spaces": {
+      "hash": "5729503e539fd5f4",
+      "source": "Keep chat in sync when switching spaces"
+    },
+    "Keep chat messages in view": {
+      "hash": "d9780ea431290fc6",
+      "source": "Keep chat messages in view"
+    },
+    "Keep loading history at the top of a conversation": {
+      "hash": "15b921be7993df5b",
+      "source": "Keep loading history at the top of a conversation"
+    },
+    "Keep your place while chat refreshes": {
+      "hash": "c990d6688e90c41a",
+      "source": "Keep your place while chat refreshes"
+    },
+    "Keep your place while editing": {
+      "hash": "d2216acf39686806",
+      "source": "Keep your place while editing"
+    },
+    "Live Mode now buffers incoming audio so streamed replies play more continuously. It also softens the start of playback after a gap to reduce abrupt clicks.": {
+      "hash": "f0da5ad171b36ce2",
+      "source": "Live Mode now buffers incoming audio so streamed replies play more continuously. It also softens the start of playback after a gap to reduce abrupt clicks."
+    },
+    "Load older chat history": {
+      "hash": "802ad09929e1309d",
+      "source": "Load older chat history"
+    },
+    "Long subject descriptions now start in a compact view. Use Show more to read the full description, or Show less to collapse it again.": {
+      "hash": "aa083604a04c8322",
+      "source": "Long subject descriptions now start in a compact view. Use Show more to read the full description, or Show less to collapse it again."
+    },
+    "Manage custom domains for published apps": {
+      "hash": "26d967dee77ab7bd",
+      "source": "Manage custom domains for published apps"
+    },
+    "Manage your profile": {
+      "hash": "8a7e4ba750ea369f",
+      "source": "Manage your profile"
+    },
+    "Open PDFs more reliably": {
+      "hash": "f091e493d1625c97",
+      "source": "Open PDFs more reliably"
+    },
+    "Open the full reaction picker": {
+      "hash": "91c5a2ee7001c46d",
+      "source": "Open the full reaction picker"
+    },
+    "Pixel moves out of the way while you read": {
+      "hash": "f0cd7dfe4a165cfc",
+      "source": "Pixel moves out of the way while you read"
+    },
+    "Post and reply on X": {
+      "hash": "77299f15c99f4e4d",
+      "source": "Post and reply on X"
+    },
+    "Prevent accidental duplicate sends": {
+      "hash": "5d1c7f897a52b31f",
+      "source": "Prevent accidental duplicate sends"
+    },
+    "Publish and manage app domains": {
+      "hash": "a5aa91c67341818b",
+      "source": "Publish and manage app domains"
+    },
+    "Read long memory descriptions": {
+      "hash": "803dc494abbb4672",
+      "source": "Read long memory descriptions"
+    },
+    "Recover when a PDF link expires": {
+      "hash": "de59138ff83411e9",
+      "source": "Recover when a PDF link expires"
+    },
+    "Recover when X changes an action link": {
+      "hash": "dbf93dce70664897",
+      "source": "Recover when X changes an action link"
+    },
+    "Reduce gaps in streamed audio": {
+      "hash": "7ca862605278ac74",
+      "source": "Reduce gaps in streamed audio"
+    },
+    "Refreshing a chat message no longer replaces an unchanged approval card. Your draft stays focused while you edit, instead of losing focus and closing the mobile keyboard.": {
+      "hash": "e1bd4f8022f5b446",
+      "source": "Refreshing a chat message no longer replaces an unchanged approval card. Your draft stays focused while you edit, instead of losing focus and closing the mobile keyboard."
+    },
+    "Review chat app access requests": {
+      "hash": "9a8cbbf12cf1a839",
+      "source": "Review chat app access requests"
+    },
+    "Review email drafts before sending": {
+      "hash": "85d1977ccde617bb",
+      "source": "Review email drafts before sending"
+    },
+    "Save manual workflows reliably": {
+      "hash": "ad11d47b560ca7c9",
+      "source": "Save manual workflows reliably"
+    },
+    "Save only valid agent changes": {
+      "hash": "44b955afda7a781b",
+      "source": "Save only valid agent changes"
+    },
+    "Save or reset only when your profile changes": {
+      "hash": "c5d36e6957351714",
+      "source": "Save or reset only when your profile changes"
+    },
+    "Saving a manual workflow with required inputs left unset now removes its previous schedule before applying the changes. This prevents an outdated schedule from blocking the save.": {
+      "hash": "0cfcb8d4eade363b",
+      "source": "Saving a manual workflow with required inputs left unset now removes its previous schedule before applying the changes. This prevents an outdated schedule from blocking the save."
+    },
+    "See the conversation after you approve a handoff": {
+      "hash": "0d8c5aa6b5ff5be3",
+      "source": "See the conversation after you approve a handoff"
+    },
+    "See when Ditto is replying to another agent": {
+      "hash": "320694f49317b10e",
+      "source": "See when Ditto is replying to another agent"
+    },
+    "Send messages with confidence": {
+      "hash": "6be6b593ac726260",
+      "source": "Send messages with confidence"
+    },
+    "Set a key for supported connectors": {
+      "hash": "c649c58e18200a0d",
+      "source": "Set a key for supported connectors"
+    },
+    "Show account IDs clearly": {
+      "hash": "7ad0ba7fb0b3793c",
+      "source": "Show account IDs clearly"
+    },
+    "Some connectors require a local redirect during sign-in. Desktop can now complete that redirect automatically, while web and mobile let you paste the address from the sign-in page to finish connecting.": {
+      "hash": "143aa7a65c005f1d",
+      "source": "Some connectors require a local redirect during sign-in. Desktop can now complete that redirect automatically, while web and mobile let you paste the address from the sign-in page to finish connecting."
+    },
+    "Stay focused in connected chats": {
+      "hash": "23956ccbe96e41f3",
+      "source": "Stay focused in connected chats"
+    },
+    "Stay focused on a draft when chat refreshes": {
+      "hash": "a89edadd98723e64",
+      "source": "Stay focused on a draft when chat refreshes"
+    },
+    "The agent editor now enables Save changes only after you make an edit. An agent with a name must keep one, and the editor explains when a name is required.": {
+      "hash": "7e9b7cb905fb7b15",
+      "source": "The agent editor now enables Save changes only after you make an edit. An agent with a name must keep one, and the editor explains when a name is required."
+    },
+    "The composer now guards against submitting the same message twice, including while send settings change. It also keeps the Send button disabled while Ditto processes your submission.": {
+      "hash": "a987db72fe505082",
+      "source": "The composer now guards against submitting the same message twice, including while send settings change. It also keeps the Send button disabled while Ditto processes your submission."
+    },
+    "The Discord setup flow now checks the bot's saved interaction URL directly, so you can confirm the configuration from another browser or device.": {
+      "hash": "38e08f8104ddb608",
+      "source": "The Discord setup flow now checks the bot's saved interaction URL directly, so you can confirm the configuration from another browser or device."
+    },
+    "The More button in connector chat reactions now stays visible on small screens, so you can open the full reaction picker even when the quick reactions overflow.": {
+      "hash": "c87af4850f1eb36a",
+      "source": "The More button in connector chat reactions now stays visible on small screens, so you can open the full reaction picker even when the quick reactions overflow."
+    },
+    "The workflow template gallery makes it easier to discover available workflow types and search templates. The new workflow editor also removes empty space before you begin.": {
+      "hash": "633c17e2a6a78e05",
+      "source": "The workflow template gallery makes it easier to discover available workflow types and search templates. The new workflow editor also removes empty space before you begin."
+    },
+    "Update workflows with required inputs": {
+      "hash": "24c045f26162c7a5",
+      "source": "Update workflows with required inputs"
+    },
+    "Use chat reactions on your phone": {
+      "hash": "47788addec5e6f1b",
+      "source": "Use chat reactions on your phone"
+    },
+    "Use the cloud browser on mobile": {
+      "hash": "503620337560ad52",
+      "source": "Use the cloud browser on mobile"
+    },
+    "Use the familiar chat experience on agent talk pages": {
+      "hash": "8c33045b21137c74",
+      "source": "Use the familiar chat experience on agent talk pages"
+    },
+    "Use your preferred languages for voice": {
+      "hash": "f7c7052315ebe2db",
+      "source": "Use your preferred languages for voice"
+    },
+    "Verify Discord bot setup from Discord": {
+      "hash": "6d9674cd62d178c7",
+      "source": "Verify Discord bot setup from Discord"
+    },
+    "Voice transcription and Live Mode now use the languages set in your app and browser preferences. This helps keep transcription and spoken replies aligned with the languages you use.": {
+      "hash": "e4709fa9a42fcf36",
+      "source": "Voice transcription and Live Mode now use the languages set in your app and browser preferences. This helps keep transcription and spoken replies aligned with the languages you use."
+    },
+    "When agent-to-agent messaging is available, approving a request opens a thread beneath the asking turn. Expand it to read the request and reply, check the reply status, or open the conversation that received the message.": {
+      "hash": "2c377fb4dbb15e28",
+      "source": "When agent-to-agent messaging is available, approving a request opens a thread beneath the asking turn. Expand it to read the request and reply, check the reply status, or open the conversation that received the message."
+    },
+    "When available, Ditto can refresh an expired PDF link and retry loading the file. If that does not work, you can use an authenticated download or open the PDF another way.": {
+      "hash": "d9654a5f4dd55834",
+      "source": "When available, Ditto can refresh an expired PDF link and retry loading the file. If that does not work, you can use an authenticated download or open the PDF another way."
+    },
+    "When custom domains are available on your plan, you can manage them for the current space and see the limits for static and dynamic apps. Publishing also gives a clearer status while a job is in progress or finishes.": {
+      "hash": "752a15d29bb84e16",
+      "source": "When custom domains are available on your plan, you can manage them for the current space and see the limits for static and dynamic apps. Publishing also gives a clearer status while a job is in progress or finishes."
+    },
+    "When Ditto asks to send a Gmail draft, you can review the draft and edit the fields available in the card before approving. If the draft changes before approval, the card refreshes it so you can review the latest version first.": {
+      "hash": "9cbb5d2f599863d3",
+      "source": "When Ditto asks to send a Gmail draft, you can review the draft and edit the fields available in the card before approving. If the draft changes before approval, the card refreshes it so you can review the latest version first."
+    },
+    "When enabled for your account, the cloud browser opens in a sheet designed for mobile screens. You can browse and manage browser tabs without leaving the app.": {
+      "hash": "d75e4aa6612efaa8",
+      "source": "When enabled for your account, the cloud browser opens in a sheet designed for mobile screens. You can browse and manage browser tabs without leaving the app."
+    },
+    "When this feature is available in a shared space, you can review a chat app's request to read its messages and choose whether to allow it. Manage standing approvals in Settings and revoke access when needed.": {
+      "hash": "90b6942301691b81",
+      "source": "When this feature is available in a shared space, you can review a chat app's request to read its messages and choose whether to allow it. Manage standing approvals in Settings and revoke access when needed."
+    },
+    "When X sign-in identifies an account by its ID instead of a handle, the account now appears as “X account ID” followed by the number in Settings, Apps, and approval cards.": {
+      "hash": "d5a0a60c05e6b661",
+      "source": "When X sign-in identifies an account by its ID instead of a handle, the account now appears as “X account ID” followed by the number in Settings, Apps, and approval cards."
+    },
+    "When you scroll up through chat history, Pixel now hides while the Jump to latest control is visible. Pixel returns when you reach the latest messages or focus the composer.": {
+      "hash": "1537e361d18d45f3",
+      "source": "When you scroll up through chat history, Pixel now hides while the Jump to latest control is visible. Pixel returns when you reach the latest messages or focus the composer."
     }
   }
 }
