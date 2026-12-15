@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner mobile home list",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep chat badges beneath the pinned card",
+          "description": "Unread badges, edit markers, and drag handles on mobile chat tiles now stay beneath the pinned Ditto card as you scroll."
+        }
+      ]
+    }
+  ]
+}
