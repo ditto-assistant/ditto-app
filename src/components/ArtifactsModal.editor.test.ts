@@ -1978,22 +1978,41 @@ describe("markdownToEditableHtml — perf", () => {
     "",
   ].join("\n")
 
+  const parseMs = (source: string): number => {
+    const start = performance.now()
+    markdownToEditableHtml(source)
+    return performance.now() - start
+  }
+
   /**
-   * Best-of-N wall time for one parse.
+   * Best-of-N wall time for each of two sources, measured in alternation.
    *
    * The MINIMUM, not the mean: interference (GC, CPU steal, a noisy shared
    * runner) can only ever ADD time, so the fastest of several runs is both the
    * closest estimate of the work itself and the statistic least able to
    * manufacture a false failure.
+   *
+   * Alternating matters as much as the minimum. Measuring every `large` run
+   * and then every `small` run puts the two sides in different time windows,
+   * so a burst of load (a sibling file's GC, a CPU-steal spell) can land on
+   * the large side alone and inflate the ratio. ditto-app#2672 caught exactly
+   * that at best-of-2: 22.48 on one attempt, under 16 on the re-run of the
+   * same SHA. Interleaved, each round samples both sides under the same
+   * conditions, and five rounds give the large side five chances to find a
+   * quiet window instead of two.
    */
-  const bestParseMs = (source: string, runs = 2): number => {
-    let best = Infinity
-    for (let i = 0; i < runs; i++) {
-      const start = performance.now()
-      markdownToEditableHtml(source)
-      best = Math.min(best, performance.now() - start)
+  const bestParseMsPair = (
+    large: string,
+    small: string,
+    rounds = 5
+  ): { large: number; small: number } => {
+    let bestLarge = Infinity
+    let bestSmall = Infinity
+    for (let i = 0; i < rounds; i++) {
+      bestLarge = Math.min(bestLarge, parseMs(large))
+      bestSmall = Math.min(bestSmall, parseMs(small))
     }
-    return best
+    return { large: bestLarge, small: bestSmall }
   }
 
   it("handles long private-use placeholder runs without token collisions", () => {
@@ -2059,13 +2078,21 @@ describe("markdownToEditableHtml — perf", () => {
     // Warm up V8 so the measurements are steady-state parse time rather than
     // first-run JIT and module-load noise.
     markdownToEditableHtml(octupled)
+    markdownToEditableHtml(base)
 
-    const ratio = bestParseMs(octupled) / bestParseMs(base)
+    const best = bestParseMsPair(octupled, base)
+    const ratio = best.large / best.small
 
     // Linear measured up to 10.60 across trials; a regression starts at
     // 11.17 and a catastrophic one runs far higher. 16 clears the observed
     // noise by ~50% and still fires long before "multi-second territory".
-    expect(ratio).toBeLessThan(16)
+    // The raw times go in the message: a failure with a tiny `base` points at
+    // a coarse clock understating it, a failure with a slow `octupled` at load
+    // or a real regression, and the ratio alone cannot tell them apart.
+    expect(
+      ratio,
+      `octupled ${best.large.toFixed(2)}ms / base ${best.small.toFixed(2)}ms`
+    ).toBeLessThan(16)
 
     // Output correctness is machine-independent, so it is asserted flatly.
     const html = markdownToEditableHtml(octupled)
