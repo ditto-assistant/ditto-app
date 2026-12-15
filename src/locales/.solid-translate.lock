@@ -74813,6 +74813,38 @@
     "When you interact with your Mac during a Computer Use session, Ditto pauses its actions and asks it to check the screen again before continuing. This helps prevent an action from going to the wrong place after you take control.": {
       "hash": "6b1a521957427af6",
       "source": "When you interact with your Mac during a Computer Use session, Ditto pauses its actions and asks it to check the screen again before continuing. This helps prevent an action from going to the wrong place after you take control."
+    },
+    "A focused space for students": {
+      "hash": "3779a8ee7add2069",
+      "source": "A focused space for students"
+    },
+    "Couldn't open this chat": {
+      "hash": "750d05ef5ddeeb37",
+      "source": "Couldn't open this chat"
+    },
+    "Couldn't start your private chat": {
+      "hash": "584205b9b92c0383",
+      "source": "Couldn't start your private chat"
+    },
+    "Course": {
+      "hash": "2096cefba06a32ba",
+      "source": "Course"
+    },
+    "In student spaces, students now go directly to a conversation thread visible only to them. The streamlined student view keeps the focus on that conversation.": {
+      "hash": "e549a2290855ef6c",
+      "source": "In student spaces, students now go directly to a conversation thread visible only to them. The streamlined student view keeps the focus on that conversation."
+    },
+    "Keep student conversations private": {
+      "hash": "0e13f32b61b5656b",
+      "source": "Keep student conversations private"
+    },
+    "Lessons": {
+      "hash": "cb4ad503e340ebd1",
+      "source": "Lessons"
+    },
+    "No agent is available to chat with in this Space yet.": {
+      "hash": "4b4ee5a8f56fb132",
+      "source": "No agent is available to chat with in this Space yet."
     }
   }
 }
