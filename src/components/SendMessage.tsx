@@ -3467,7 +3467,9 @@ export default function SendMessage(props: SendMessageProps) {
       const allowed = activeAllowedTools()
       const skillsAllowed = !allowed?.length || allowed.includes("get_skill")
       const view =
-        skillsAllowed && skillCatalog.status === "success"
+        skillsAllowed &&
+        !skillCatalog.isFetching &&
+        skillCatalog.status === "success"
           ? untrackedQueryData(skillCatalog)
           : undefined
       // Personal Main uses an empty request alias; the server returns its
@@ -11855,6 +11857,7 @@ export default function SendMessage(props: SendMessageProps) {
                       skillPickerActive()
                         ? !skillPolicyError() &&
                           (skillCatalog.isPending ||
+                            skillCatalog.isFetching ||
                             savedWorkflows.isPending ||
                             threadPolicyPending())
                         : Boolean(

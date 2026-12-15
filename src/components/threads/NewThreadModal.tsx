@@ -1867,6 +1867,7 @@ export function NewThreadModal() {
             fallback={(_error, reset) => (
               <Dialog
                 open
+                drawerPriority
                 onOpenChange={(open) => !open && setCapabilityDialog(null)}
               >
                 <DialogContent class="max-w-sm">
@@ -1900,6 +1901,7 @@ export function NewThreadModal() {
               <Show when={`${target().kgId}:${target().agentId}`} keyed>
                 {(_scopeKey) => (
                   <LazyAgentProjectsDialog
+                    drawerPriority
                     agentId={target().agentId}
                     agentName={target().agentName}
                     onClose={() => setCapabilityDialog(null)}
@@ -1916,6 +1918,7 @@ export function NewThreadModal() {
             fallback={(_error, reset) => (
               <Dialog
                 open
+                drawerPriority
                 onOpenChange={(open) => !open && setCapabilityDialog(null)}
               >
                 <DialogContent class="max-w-sm">
@@ -1949,6 +1952,7 @@ export function NewThreadModal() {
               <Show when={`${target().kgId}:${target().agentId}`} keyed>
                 {(_scopeKey) => (
                   <LazyAgentSkillsDialog
+                    drawerPriority
                     agentId={target().agentId}
                     agentName={target().agentName}
                     onClose={() => setCapabilityDialog(null)}
