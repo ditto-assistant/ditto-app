@@ -75057,6 +75057,42 @@
     "Keep long chats running smoothly": {
       "hash": "067645e1dcac284e",
       "source": "Keep long chats running smoothly"
+    },
+    "Allow Ditto to see and control this Mac for this call?": {
+      "source": "Allow Ditto to see and control this Mac for this call?",
+      "hash": "62ce16bc10433b47"
+    },
+    "Check Computer Use permissions on this Mac.": {
+      "source": "Check Computer Use permissions on this Mac.",
+      "hash": "3f53be0162c8dcee"
+    },
+    "Control your Mac by voice": {
+      "source": "Control your Mac by voice",
+      "hash": "4bc31b582bcbb367"
+    },
+    "Say “Yeah, enable it” to allow access. Use the Computer Use button to stop.": {
+      "source": "Say “Yeah, enable it” to allow access. Use the Computer Use button to stop.",
+      "hash": "b9ae8c566783e6db"
+    },
+    "Use Computer Use during Live conversations": {
+      "source": "Use Computer Use during Live conversations",
+      "hash": "2279532e4002fc52"
+    },
+    "When available, ask Ditto to interact with your Mac during a Live conversation and approve computer actions aloud. Ditto can access your computer only for that call.": {
+      "source": "When available, ask Ditto to interact with your Mac during a Live conversation and approve computer actions aloud. Ditto can access your computer only for that call.",
+      "hash": "314ad3358492fd02"
+    },
+    "Know when a TAO payment adds credits": {
+      "hash": "bf691f353c1da453",
+      "source": "Know when a TAO payment adds credits"
+    },
+    "Pay with TAO now waits for your credits to appear before showing a payment as complete. If crediting is delayed, Ditto continues checking while respecting retry limits.": {
+      "hash": "3b008032452548f7",
+      "source": "Pay with TAO now waits for your credits to appear before showing a payment as complete. If crediting is delayed, Ditto continues checking while respecting retry limits."
+    },
+    "Wait for credits before confirming a TAO payment": {
+      "hash": "9ea292680f6c5f57",
+      "source": "Wait for credits before confirming a TAO payment"
     }
   }
 }
