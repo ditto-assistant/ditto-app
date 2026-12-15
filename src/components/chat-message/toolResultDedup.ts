@@ -7,6 +7,13 @@ export interface DeduplicatedToolResult {
 
 const LEDGER_REUSE_PREFIX = "already ran "
 const LEDGER_REUSE_FRAGMENT = "reuse that result"
+const DEDUP_BACKREF_KEYS = new Set([
+  "deduplicated",
+  "reusedCallId",
+  "reusedTool",
+  "originalChars",
+  "note",
+])
 
 /**
  * Detects same-turn deduplicated read-tool results — both the structured JSON
@@ -60,6 +67,14 @@ export function parseDeduplicatedToolResult(
 
   if (obj.deduplicated !== true) return undefined
 
+  // Only match pure back-reference envelopes; payloads carrying substantive
+  // result fields alongside a domain `deduplicated` flag (e.g. `{ job, deduplicated }`)
+  // must stay on the normal result-rendering path.
+  const keys = Object.keys(obj)
+  if (keys.some((key) => !DEDUP_BACKREF_KEYS.has(key))) {
+    return undefined
+  }
+
   const reusedCallId =
     typeof obj.reusedCallId === "string" && obj.reusedCallId.trim()
       ? obj.reusedCallId.trim()
@@ -79,6 +94,10 @@ export function parseDeduplicatedToolResult(
       ? obj.note.trim()
       : undefined
 
+  if (!reusedCallId && !reusedTool && !originalChars && !note) {
+    return undefined
+  }
+
   return {
     reusedCallId,
     reusedTool,
@@ -95,11 +114,11 @@ export function formatDeduplicatedResultDetail(
     parts.push(`Matched earlier ${dedup.reusedTool} output`)
   }
   if (dedup.originalChars) {
-    const kb =
-      dedup.originalChars >= 1024
-        ? `${(dedup.originalChars / 1024).toFixed(1)} KB`
+    const amount =
+      dedup.originalChars >= 1000
+        ? `${(dedup.originalChars / 1000).toFixed(1)}k chars`
         : `${dedup.originalChars} chars`
-    parts.push(`${kb} saved`)
+    parts.push(`${amount} saved`)
   }
   if (parts.length > 0) return parts.join(" · ")
   return dedup.note ?? ""

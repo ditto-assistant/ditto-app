@@ -21,7 +21,7 @@ describe("toolResultDedup", () => {
       note: "Identical to earlier docs__get_page result.",
     })
     expect(formatDeduplicatedResultDetail(parsed!)).toBe(
-      "Matched earlier docs__get_page output · 4.0 KB saved"
+      "Matched earlier docs__get_page output · 4.1k chars saved"
     )
 
     expect(
@@ -75,6 +75,14 @@ describe("toolResultDedup", () => {
     expect(reused?.note).toContain("reuse that result")
 
     expect(parseDeduplicatedToolResult('{"items":[1,2,3]}')).toBeUndefined()
+    // Substantive tool results carrying a domain `deduplicated` flag (e.g. media ingest) must not be hidden.
+    expect(
+      parseDeduplicatedToolResult({
+        job: { id: "job-1", status: "ready" },
+        deduplicated: true,
+      })
+    ).toBeUndefined()
+    expect(parseDeduplicatedToolResult({ deduplicated: true })).toBeUndefined()
     expect(parseDeduplicatedToolResult("plain tool result")).toBeUndefined()
     expect(parseDeduplicatedToolResult("")).toBeUndefined()
     expect(parseDeduplicatedToolResult(undefined)).toBeUndefined()

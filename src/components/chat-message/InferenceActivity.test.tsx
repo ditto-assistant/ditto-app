@@ -151,7 +151,7 @@ describe("bounded trace activity", () => {
       "Reused earlier result"
     )
     expect(screen.getByTestId("trace-activity-dedup-detail")).toHaveTextContent(
-      "Matched earlier docs__get_page output · 2.0 KB saved"
+      "Matched earlier docs__get_page output · 2.0k chars saved"
     )
   })
 })
