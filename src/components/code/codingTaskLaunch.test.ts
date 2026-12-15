@@ -200,13 +200,14 @@ describe("launchCodingTasks", () => {
 })
 
 describe("start idempotency", () => {
-  it("treats only refusals and launch_failed as definite", () => {
+  it("treats only refusals as definite", () => {
     const withCause = (cause: object) => new Error("x", { cause })
     expect(startOutcomeIsDefinite(withCause({ status: 409 }))).toBe(true)
     expect(startOutcomeIsDefinite(withCause({ status: 422 }))).toBe(true)
+    // The host also reports launch_failed after its CLI may have started.
     expect(
       startOutcomeIsDefinite(withCause({ status: 502, code: "launch_failed" }))
-    ).toBe(true)
+    ).toBe(false)
     expect(startOutcomeIsDefinite(withCause({ status: 504 }))).toBe(false)
     expect(startOutcomeIsDefinite(withCause({ status: 408 }))).toBe(false)
     expect(startOutcomeIsDefinite(new TypeError("Failed to fetch"))).toBe(false)

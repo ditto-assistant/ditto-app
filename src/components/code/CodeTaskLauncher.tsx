@@ -20,6 +20,7 @@ import {
   launchCodingTasks,
   machineDefaults,
   machineNeedsEndpoint,
+  pendingStartKeys,
   startableHarnesses,
   startFingerprint,
   startOutcomeIsDefinite,
@@ -148,9 +149,9 @@ export function CodeTaskLauncher(): JSX.Element {
     targets().length > 0 &&
     missingEndpoint().length === 0
 
-  // One idempotency key per start, kept across retries until that start is
-  // known to have succeeded or been refused (a plain map, not reactive state).
-  const startKeys = new Map<string, string>()
+  // One idempotency key per start, kept across retries (and remounts) until
+  // that start is known to have succeeded or been refused.
+  const startKeys = pendingStartKeys
 
   const openThread = async (threadId: string) => {
     await directory.query.refetch()

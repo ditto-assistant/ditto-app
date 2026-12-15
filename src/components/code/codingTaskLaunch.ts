@@ -4,7 +4,7 @@ import type {
   SessionHost,
 } from "@/api/sessionControl"
 import { formatGeneratedBranchName } from "@/lib/t3code/git"
-import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { getErrorStatus } from "@/types/errors"
 
 /**
  * Spawning one prompt onto several places at once: the person's own machines
@@ -62,15 +62,24 @@ export interface CodingTaskLaunchDeps {
 
 /**
  * Whether a failed start certainly did not leave a session running, so a
- * retry may use a new key. A refusal (4xx other than a timeout) is decided
- * before the start is admitted, and `launch_failed` is the machine's own
- * answer. Anything else (network, 5xx, timeouts) may have started it.
+ * retry may use a new key. Only a refusal (4xx other than a timeout) is
+ * decided before the start is admitted. Everything else, including
+ * `launch_failed` (the host also reports it after its CLI may already have
+ * started, or when it got no parseable result), network errors, 5xx and
+ * timeouts, may have started it: the key is kept, and a retry of the same
+ * start returns that outcome instead of starting a second session.
  */
 export function startOutcomeIsDefinite(error: unknown): boolean {
-  if (getErrorCode(error) === "launch_failed") return true
   const status = getErrorStatus(error)
   return status !== undefined && status >= 400 && status < 500 && status !== 408
 }
+
+/**
+ * Idempotency keys of starts not yet known to have succeeded or been
+ * refused, by `startFingerprint`. Module scope, so leaving Code and coming
+ * back to retry the same start still sends the same key.
+ */
+export const pendingStartKeys = new Map<string, string>()
 
 /** Stable identity of one target's start, for keeping its key on retry. */
 export function startFingerprint(
