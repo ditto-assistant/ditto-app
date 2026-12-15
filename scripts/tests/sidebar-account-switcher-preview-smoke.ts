@@ -510,14 +510,14 @@ try {
     `${await rows(page).count()} account rows`
   )
   expect(
-    "menu offers Add another account, Log out and Sign out of all accounts",
+    "single account offers Add another account and Log out only",
     (await page
       .getByRole("menuitem", { name: "Add another account" })
       .count()) === 1 &&
       (await page.getByRole("menuitem", { name: "Log out" }).count()) === 1 &&
       (await page
         .getByRole("menuitem", { name: "Sign out of all accounts" })
-        .count()) === 1
+        .count()) === 0
   )
   await closeMenu(page)
   const heroDraftTyped = await typeDraft(page, drafts.hero)

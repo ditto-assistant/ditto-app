@@ -1,6 +1,9 @@
-import { LogOut, Megaphone, Moon, ScreenShare, Sun } from "lucide-solid"
-import { useAppearance } from "@/components/appearance-provider"
-import { brandPaletteFor, type Theme } from "@/lib/appearance"
+import { Gauge, Megaphone, Palette, ScreenShare } from "lucide-solid"
+import { useQuery } from "@tanstack/solid-query"
+import { getUsageForecast } from "@/api/usageForecast"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { queryData } from "@/lib/queryData"
+import { planForecast } from "./planForecast"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
   createEffect,
@@ -40,7 +43,8 @@ import {
   computerLiveAvailable,
   desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useAppLocale, useT } from "@/i18n"
+import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -576,9 +580,31 @@ function StudioAccount(props: {
   const chrome = useShellChrome()
   const t = useT()
   const identity = useProfileIdentity()
+  const credits = () => {
+    const balance = identity.balance()
+    return chrome.shows("settings") && balance != null
+      ? formatCredits(balance, t)
+      : undefined
+  }
+  const { locale } = useAppLocale()
+  const billing = useResourceBilling()
+  const plan = () => {
+    if (!credits() || billing.query.isPlaceholderData) return undefined
+    // queryData also keeps a successful, UID-scoped result on refetch error.
+    const current = queryData(billing.query)
+    return current?.status === "active" && current.payerScope === "personal"
+      ? current
+      : undefined
+  }
+  const allowance = () => plan()?.flexibleAllowance
+  const subtitle = () => {
+    const amount = credits()
+    if (!amount) return identity.detail()
+    const name = plan()?.planName
+    return name ? [name, amount].join(" · ") : amount
+  }
   const surfaces = useSurfaceCoordinator()
-  const appearance = useAppearance()
-  const { signOut, signOutAll } = useAuth()
+  const { user } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
   useRecordActiveAccountProfile()
   // Controlled so a switch can keep the menu open until the new account is
@@ -592,7 +618,38 @@ function StudioAccount(props: {
   // out of the composer the report starts in. Only skipped when the report
   // started: a leave guard's prompt, or a cancel, still gets the trigger.
   let focusingComposer = false
-  const dark = () => appearance.effectiveTheme() === "dark"
+  // Share Billing's display-only query. No polling or paid prediction on open.
+  const forecast = useQuery(() => ({
+    queryKey: ["billingUsageForecast", user()?.uid],
+    queryFn: getUsageForecast,
+    enabled:
+      menuOpen() &&
+      !!user()?.uid &&
+      !!credits() &&
+      !!plan()?.flexibleAllowance?.remaining,
+    retry: false,
+    staleTime: 60 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  }))
+  const outlook = () => {
+    const current = plan()
+    if (
+      !menuOpen() ||
+      !credits() ||
+      !current?.flexibleAllowance?.remaining ||
+      !forecast.isSuccess ||
+      forecast.isPlaceholderData
+    )
+      return undefined
+    return planForecast(
+      queryData(forecast),
+      current.planName,
+      current.periodEnd,
+      locale(),
+      t
+    )
+  }
   // A plain accessor, not a ternary in JSX: Kobalte reads placement inside
   // its positioning effect, where a compiled memo may not be created.
   const menuPlacement = () => {
@@ -618,6 +675,9 @@ function StudioAccount(props: {
         aria-label={t(msg("Account menu for {{name}}"), {
           name: identity.name(),
         })}
+        aria-description={
+          props.compact || props.collapsed ? undefined : subtitle()
+        }
         title={identity.name()}
       >
         <span class="studio-avatar" aria-hidden="true">
@@ -634,8 +694,8 @@ function StudioAccount(props: {
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
-          <Show when={identity.detail()}>
-            <small>{identity.detail()}</small>
+          <Show when={subtitle()}>
+            <small>{subtitle()}</small>
           </Show>
         </span>
         <BrandIcon name="down" />
@@ -669,96 +729,102 @@ function StudioAccount(props: {
           }}
           onClose={() => setMenuOpen(false)}
           onNavigate={props.onNavigate}
-        />
-        <DropdownMenuSeparator />
-        <Show when={chrome.shows("settings")}>
-          <DropdownMenuItem
-            onSelect={() => go(() => surfaces.openSettings("general"))}
-          >
-            <BrandIcon name="sliders" size={16} aria-hidden="true" />
-            <T>Settings</T>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => go(() => surfaces.openSettings("usage"))}
-          >
-            <BrandIcon name="sliders" size={16} aria-hidden="true" />
-            <T>Plans and billing</T>
-          </DropdownMenuItem>
-        </Show>
-        <DropdownMenuItem
-          closeOnSelect={false}
-          aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}
-          onSelect={() =>
-            appearance.setAppearance({
-              theme:
-                `${brandPaletteFor(appearance.appearance().theme)}-${dark() ? "light" : "dark"}` as Theme,
-            })
-          }
         >
-          <Show when={dark()} fallback={<Moon size={16} aria-hidden="true" />}>
-            <Sun size={16} aria-hidden="true" />
+          <DropdownMenuSeparator />
+          <Show when={chrome.shows("settings")}>
+            <DropdownMenuItem
+              onSelect={() => go(() => surfaces.openSettings("usage"))}
+            >
+              <Gauge size={16} aria-hidden="true" />
+              <span class="studio-account-copy">
+                <span class="flex flex-wrap items-center justify-between gap-x-2">
+                  <span>{plan()?.planName || t(msg("Balance"))}</span>{" "}
+                  <span class="text-muted-foreground">
+                    {allowance()
+                      ? t(msg("{{amount}} top-up"), {
+                          amount: formatCreditAmount(identity.balance()),
+                        })
+                      : credits()}
+                  </span>
+                </span>
+                <Show when={allowance()}>
+                  {(included) => (
+                    <small class="studio-plan-forecast">
+                      {t(msg("{{amount}} plan credits remaining"), {
+                        amount: formatCreditAmount(included().remaining),
+                      })}
+                    </small>
+                  )}
+                </Show>
+                <Show when={outlook()}>
+                  <small class="studio-plan-forecast">{outlook()}</small>
+                </Show>
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => go(() => surfaces.openSettings("general"))}
+            >
+              <BrandIcon name="sliders" size={16} aria-hidden="true" />
+              <T>Settings</T>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => go(() => surfaces.openSettings("preferences"))}
+            >
+              <Palette size={16} aria-hidden="true" />
+              <T>Appearance</T>
+            </DropdownMenuItem>
           </Show>
-          <Show when={dark()} fallback={<T>Dark mode</T>}>
-            <T>Light mode</T>
-          </Show>
-        </DropdownMenuItem>
-        {/* Always reachable feedback (DITTO-1994): the same chat-drafted
+          {/* Always reachable feedback (DITTO-1994): the same chat-drafted
             report as Settings ▸ Feedback, reviewed before it is sent. */}
-        <DropdownMenuItem
-          onSelect={() => {
-            focusingComposer = startFeedbackReport()
-            props.onNavigate?.()
-          }}
-        >
-          <Megaphone size={16} aria-hidden="true" />
-          <T>Send feedback</T>
-        </DropdownMenuItem>
-        {/* Ditto Desktop with `desktop_live_mode`: grant or revoke Computer Use
-            for the unified Live Mode session. */}
-        <Show when={computerLiveAvailable()}>
           <DropdownMenuItem
-            onSelect={() =>
-              go(() => {
-                const bridge = computerLiveBridge()
-                if (!bridge) return
-                const request = desktopComputerEnabled()
-                  ? bridge.revoke()
-                  : bridge.openSetup()
-                void request.then(
-                  (result) => {
-                    if (!result?.ok) {
+            onSelect={() => {
+              focusingComposer = startFeedbackReport()
+              props.onNavigate?.()
+            }}
+          >
+            <Megaphone size={16} aria-hidden="true" />
+            <T>Send feedback</T>
+          </DropdownMenuItem>
+          {/* Ditto Desktop with `desktop_live_mode`: grant or revoke Computer Use
+            for the unified Live Mode session. */}
+          <Show when={computerLiveAvailable()}>
+            <DropdownMenuItem
+              onSelect={() =>
+                go(() => {
+                  const bridge = computerLiveBridge()
+                  if (!bridge) return
+                  const request = desktopComputerEnabled()
+                    ? bridge.revoke()
+                    : bridge.openSetup()
+                  void request.then(
+                    (result) => {
+                      if (!result?.ok) {
+                        toast.error(
+                          t(msg("Couldn't update Computer Use. Try again."))
+                        )
+                      }
+                    },
+                    () => {
                       toast.error(
                         t(msg("Couldn't update Computer Use. Try again."))
                       )
                     }
-                  },
-                  () => {
-                    toast.error(
-                      t(msg("Couldn't update Computer Use. Try again."))
-                    )
-                  }
-                )
-              })
-            }
-          >
-            <ScreenShare size={16} aria-hidden="true" />
-            <Show
-              when={desktopComputerEnabled()}
-              fallback={<T>Computer Use</T>}
+                  )
+                })
+              }
             >
-              <T>Disable Computer Use</T>
-            </Show>
-          </DropdownMenuItem>
-        </Show>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
-          <LogOut size={16} aria-hidden="true" />
-          <T>Log out</T>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
-          <LogOut size={16} aria-hidden="true" />
-          <T>Sign out of all accounts</T>
-        </DropdownMenuItem>
+              <ScreenShare size={16} aria-hidden="true" />
+              <Show
+                when={desktopComputerEnabled()}
+                fallback={<T>Computer Use</T>}
+              >
+                <T>Disable Computer Use</T>
+              </Show>
+            </DropdownMenuItem>
+          </Show>
+          <DropdownMenuSeparator />
+        </SidebarAccountSwitcher>
       </DropdownMenuContent>
     </DropdownMenu>
   )

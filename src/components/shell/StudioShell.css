@@ -747,16 +747,18 @@
   width: 44px;
 }
 .studio-account-menu {
-  min-width: 240px;
+  width: 288px;
+  overflow-y: auto;
   max-width: min(320px, calc(100vw - 1rem));
 }
 /* Signed-in accounts (DITTO-2482): avatar, name over handle, check on the
    active one. */
-.studio-account-switcher-label {
-  padding: 4px 10px 2px;
-  color: var(--app-muted);
-  font-size: 11px;
-  font-weight: 600;
+.studio-account-copy small.studio-plan-forecast {
+  white-space: normal;
+}
+.studio-account-menu.is-mobile-home-menu [role="menuitem"],
+.studio-account-menu.is-mobile-home-menu [role="menuitemradio"] {
+  min-height: 44px;
 }
 .studio-account-menu .studio-account-row {
   gap: 10px;

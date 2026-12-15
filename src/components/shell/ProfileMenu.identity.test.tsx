@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   profile: {
     data: undefined as
       | {
+          balance?: number
           handle?: string
           username?: string
           email?: string
@@ -64,6 +65,7 @@ const identity = () =>
   createRoot((dispose) => {
     const value = useProfileIdentity()
     const read = {
+      balance: value.balance(),
       name: value.name(),
       detail: value.detail(),
       initials: value.initials(),
@@ -101,6 +103,14 @@ describe("useProfileIdentity (DITTO-1795)", () => {
       isPending: true,
       isLoading: true,
     }
+  })
+
+  it("distinguishes zero credits from an unresolved or switching account", () => {
+    expect(identity().balance).toBeUndefined()
+    loaded({ balance: 0 })
+    expect(identity().balance).toBe(0)
+    state.isLoading = true
+    expect(identity().balance).toBeUndefined()
   })
 
   it("never puts the account email in the secondary line of a user with no handle", () => {
