@@ -55,6 +55,10 @@ vi.mock("@/hooks/useFontSize", () => ({
 
 const confirmMemoryDeletionMock = vi.fn()
 
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn(), isLoading: () => false }),
+}))
+
 vi.mock("@/hooks/useMemoryDeletion", () => ({
   createMemoryDeletion: () => ({
     confirmMemoryDeletion: confirmMemoryDeletionMock,
@@ -1241,6 +1245,47 @@ describe("compact conversation metadata", () => {
       answer.compareDocumentPosition(actions[0]!) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).not.toBe(0)
+  })
+
+  it("shows remembered sources without an inline verification pill", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "seed_memories",
+            content: JSON.stringify({
+              memories: [{ pairID: "memory-1", preview: "Saved note" }],
+            }),
+          },
+          { type: "text", content: "Hello back." },
+          {
+            type: "token_usage",
+            content: JSON.stringify({
+              inputTokens: 10,
+              outputTokens: 5,
+              model: "test",
+              agentTurns: 1,
+              costCredits: 0,
+              billed: false,
+              costAvailable: true,
+              memoryComputation: {
+                verified: true,
+                memoriesAnalyzed: 1,
+                summary: "Analyzed 1 memory",
+                durationMs: 1,
+              },
+            }),
+          },
+        ]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "remembered-answer" }}
+      />
+    ))
+    expect(screen.getByTestId("recalled-memory-pill")).toHaveTextContent(
+      "Saved note"
+    )
+    expect(screen.queryByTestId("memory-computation-pill")).toBeNull()
   })
 
   it("keeps the answer without a Ditto byline and puts the exact model in menu metadata", () => {

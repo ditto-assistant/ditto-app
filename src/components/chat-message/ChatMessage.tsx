@@ -49,7 +49,6 @@ import {
 } from "@/lib/chatProgress"
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
-import { MemoryComputationPill } from "./MemoryComputationPill"
 import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
@@ -1371,11 +1370,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                             props.feed?.seedMemoryCount
                                           }
                                           feedAddress={feedAddress()}
-                                        />
-                                        <MemoryComputationPill
-                                          computation={
-                                            responseUsage()?.memoryComputation
-                                          }
                                         />
                                       </>
                                     }
