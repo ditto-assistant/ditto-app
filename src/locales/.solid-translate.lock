@@ -74633,6 +74633,50 @@
     "The chat companion now matches the selected agent, and the sidebar shows which agents are working across your chats.": {
       "hash": "6cc8e9dae3f3dea1",
       "source": "The chat companion now matches the selected agent, and the sidebar shows which agents are working across your chats."
+    },
+    "{{checked}} of {{total}} allowed": {
+      "source": "{{checked}} of {{total}} allowed",
+      "hash": "800314da98a6bbae"
+    },
+    "{{checked}} of {{total}} selected": {
+      "source": "{{checked}} of {{total}} selected",
+      "hash": "93cae11e8ca13125"
+    },
+    "Agent actions for {{name}}": {
+      "source": "Agent actions for {{name}}",
+      "hash": "fe5f30fffbd10c89"
+    },
+    "Approve related access together": {
+      "source": "Approve related access together",
+      "hash": "ad51061a3e300842"
+    },
+    "High impact": {
+      "source": "High impact",
+      "hash": "94c39b83699e0272"
+    },
+    "Review CLI permissions by group": {
+      "source": "Review CLI permissions by group",
+      "hash": "76827f968961cf32"
+    },
+    "Sensitive": {
+      "source": "Sensitive",
+      "hash": "2c64c030d4952080"
+    },
+    "The CLI sign-in review groups related permissions and lets you approve all permissions in a group at once, while keeping each group’s choices clear.": {
+      "source": "The CLI sign-in review groups related permissions and lets you approve all permissions in a group at once, while keeping each group’s choices clear.",
+      "hash": "38048d36ebdfe456"
+    },
+    "Agent menus now have names that make it easier to identify which agent’s actions are available when using a screen reader.": {
+      "hash": "e10c6aef0a0891a3",
+      "source": "Agent menus now have names that make it easier to identify which agent’s actions are available when using a screen reader."
+    },
+    "Clearer screen reader labels": {
+      "hash": "d7d8755251d4faa3",
+      "source": "Clearer screen reader labels"
+    },
+    "Navigate agent actions more clearly": {
+      "hash": "922406087bc70ddf",
+      "source": "Navigate agent actions more clearly"
     }
   }
 }
