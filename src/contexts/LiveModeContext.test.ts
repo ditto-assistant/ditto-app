@@ -4789,6 +4789,10 @@ describe("live session lifecycle", () => {
   })
 
   it("attaches desktop Computer Use on Ditto Desktop, runs client_tool_call, handles chat.emote, and upgrades/downgrades mid-call", async () => {
+    const voice = vi.fn(async (_step: string) => ({
+      ok: true as const,
+      value: true,
+    }))
     resetChatEmotes()
     const started = vi.fn(async () => ({ ok: true as const, value: true }))
     const stopped = vi.fn(async () => ({ ok: true as const, value: true }))
@@ -4836,6 +4840,24 @@ describe("live session lifecycle", () => {
         liveStatus: async () => ({ ok: true, value: { active: false } }),
         liveStop: async () => ({ ok: true, value: true }),
         liveTokenReply: async () => ({ ok: true, value: true }),
+        openVoiceSocket: (url, relay) => {
+          const socket = new MockWebSocket(url)
+          socket.onopen = () => relay("open")
+          socket.onmessage = (event) =>
+            relay("message", event.data, () =>
+              voice(
+                JSON.parse(event.data).type === "desktop_offer"
+                  ? "offer"
+                  : "accept"
+              )
+            )
+          return {
+            readyState: () => socket.readyState,
+            bufferedAmount: () => 0,
+            send: socket.send,
+            close: socket.close,
+          }
+        },
         computerSessionStart: started,
         computerSessionStop: stopped,
         captureScreen,
@@ -4885,22 +4907,25 @@ describe("live session lifecycle", () => {
           args: { x: 100, y: 200 },
         }),
       } as MessageEvent)
-      await vi.waitFor(() => {
-        expect(runComputerTool).toHaveBeenCalledWith("computer_click", {
-          x: 100,
-          y: 200,
-        })
-        expect(
-          socket.send.mock.calls.some(([raw]) => {
-            const msg = JSON.parse(String(raw))
-            return (
-              msg.type === "client_tool_result" &&
-              msg.id === "dt-1" &&
-              msg.ok === true
-            )
+      await vi.waitFor(
+        () => {
+          expect(runComputerTool).toHaveBeenCalledWith("computer_click", {
+            x: 100,
+            y: 200,
           })
-        ).toBe(true)
-      })
+          expect(
+            socket.send.mock.calls.some(([raw]) => {
+              const msg = JSON.parse(String(raw))
+              return (
+                msg.type === "client_tool_result" &&
+                msg.id === "dt-1" &&
+                msg.ok === true
+              )
+            })
+          ).toBe(true)
+        },
+        { timeout: 4000 }
+      )
 
       // Disabling Computer Use mid-call downgrades cleanly to voice-only without ending the call.
       setDesktopComputerEnabled(false)
@@ -4929,6 +4954,29 @@ describe("live session lifecycle", () => {
       await live().toggleDesktopComputer()
       expect(toast.error).toHaveBeenCalled()
 
+      const voiceSocket = webSockets[1]
+      voiceSocket.readyState = MockWebSocket.OPEN
+      voiceSocket.onopen?.()
+      const send = (type: string) =>
+        voiceSocket.onmessage?.({
+          data: JSON.stringify({ type }),
+        } as MessageEvent)
+      expect(
+        new URL(voiceSocket.url).searchParams.get("client_caps")
+      ).toContain("desktop_offer")
+      send("session_started")
+      flush()
+      send("desktop_offer_accepted")
+      expect(voice).not.toHaveBeenCalled()
+      send("desktop_offer")
+      await vi.waitFor(() => expect(voice).toHaveBeenCalledWith("offer"))
+      send("desktop_offer_accepted")
+      await vi.waitFor(() => expect(webSockets).toHaveLength(3))
+      expect(voice).toHaveBeenCalledWith("accept")
+      expect(new URL(webSockets[2].url).searchParams.get("client")).toBe(
+        "ditto-desktop"
+      )
+      expect(live().desktopComputerActive()).toBe(true)
       live().stopLiveMode()
       flush()
     } finally {

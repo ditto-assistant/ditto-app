@@ -2,6 +2,338 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{threshold}} of {{total}} needed · {{healthy}} healthy": {
+      "hash": "c7266621fd9bac63",
+      "source": "{{threshold}} of {{total}} needed · {{healthy}} healthy"
+    },
+    "24/7 attested enclave": {
+      "hash": "4e34f3710eafdc64",
+      "source": "24/7 attested enclave"
+    },
+    "Android": {
+      "hash": "6d612a86bee4b0a6",
+      "source": "Android"
+    },
+    "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto.": {
+      "hash": "7d227376dcfc6a3d",
+      "source": "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto."
+    },
+    "Backup passphrase (optional)": {
+      "hash": "fa408392fe37f3b6",
+      "source": "Backup passphrase (optional)"
+    },
+    "Broker quorum": {
+      "hash": "144c892a13e20ca7",
+      "source": "Broker quorum"
+    },
+    "Build check": {
+      "hash": "fb0849c63d8f9cbb",
+      "source": "Build check"
+    },
+    "Couldn't add a passkey": {
+      "hash": "86a55798b84c4283",
+      "source": "Couldn't add a passkey"
+    },
+    "Couldn't check your memory protection.": {
+      "hash": "08499ba978f78346",
+      "source": "Couldn't check your memory protection."
+    },
+    "Couldn't restore your vault": {
+      "hash": "b84a74c7614b8989",
+      "source": "Couldn't restore your vault"
+    },
+    "Couldn't revoke the device": {
+      "hash": "b7dff8c1c37b0ecb",
+      "source": "Couldn't revoke the device"
+    },
+    "Couldn't turn on 24/7 access": {
+      "hash": "eb05cf73cd08db79",
+      "source": "Couldn't turn on 24/7 access"
+    },
+    "Couldn't turn on Sovereign Memory": {
+      "hash": "8a6ce2de5b63c349",
+      "source": "Couldn't turn on Sovereign Memory"
+    },
+    "Couldn't update your vault. Try again.": {
+      "hash": "e94680491ce9efd6",
+      "source": "Couldn't update your vault. Try again."
+    },
+    "Credentials": {
+      "hash": "d48a617c7da5163c",
+      "source": "Credentials"
+    },
+    "Device revoked. New keys are in place.": {
+      "hash": "0a64580c89ef3813",
+      "source": "Device revoked. New keys are in place."
+    },
+    "Ditto Desktop": {
+      "hash": "0ea2db023654aa49",
+      "source": "Ditto Desktop"
+    },
+    "Ditto keeps a recovery copy of your encryption key so it can help you get back in.": {
+      "hash": "e554d3838933ab42",
+      "source": "Ditto keeps a recovery copy of your encryption key so it can help you get back in."
+    },
+    "Ditto's servers read your memories to answer you.": {
+      "hash": "585d2b3950bb76a1",
+      "source": "Ditto's servers read your memories to answer you."
+    },
+    "Doesn't match the build this app pins": {
+      "hash": "c372266815589a1d",
+      "source": "Doesn't match the build this app pins"
+    },
+    "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features.": {
+      "hash": "c69c1146295480f2",
+      "source": "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features."
+    },
+    "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read.": {
+      "hash": "892ecb6af8718b27",
+      "source": "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read."
+    },
+    "Fail-Closed Hybrid ZDR Mode": {
+      "hash": "ef83291ba37c08b2",
+      "source": "Fail-Closed Hybrid ZDR Mode"
+    },
+    "Hardware-attested confidential memory: your key is split across enclave brokers, and no single broker or Ditto server can rebuild it.": {
+      "hash": "793b7c8514eb8c56",
+      "source": "Hardware-attested confidential memory: your key is split across enclave brokers, and no single broker or Ditto server can rebuild it."
+    },
+    "I saved my Ditto Vault Recovery PDF somewhere only I can reach.": {
+      "hash": "6703b4c028696c30",
+      "source": "I saved my Ditto Vault Recovery PDF somewhere only I can reach."
+    },
+    "iPhone or iPad": {
+      "hash": "712d0427ae087eff",
+      "source": "iPhone or iPad"
+    },
+    "Keep my memory available 24/7 through hardware-attested confidential memory: a 2-of-3 enclave quorum running the open-source build this app trusts.": {
+      "hash": "3dfd642954e9fe48",
+      "source": "Keep my memory available 24/7 through hardware-attested confidential memory: a 2-of-3 enclave quorum running the open-source build this app trusts."
+    },
+    "Keys live on your devices. Ditto holds none of them.": {
+      "hash": "4e80058f7d66e52f",
+      "source": "Keys live on your devices. Ditto holds none of them."
+    },
+    "Launch measurement": {
+      "hash": "220293e900aa06db",
+      "source": "Launch measurement"
+    },
+    "Local AI Mode": {
+      "hash": "7b47528bd5370906",
+      "source": "Local AI Mode"
+    },
+    "Matches the open-source build this app pins": {
+      "hash": "8d65a5cdbe978014",
+      "source": "Matches the open-source build this app pins"
+    },
+    "No one can export the keys here, and this browser seals your memories in its private storage. Clearing site data removes them. For everyday custody use Ditto Desktop or the mobile app.": {
+      "hash": "543859499d10ef18",
+      "source": "No one can export the keys here, and this browser seals your memories in its private storage. Clearing site data removes them. For everyday custody use Ditto Desktop or the mobile app."
+    },
+    "Not enough enclave brokers are reachable right now, so 24/7 access stayed off.": {
+      "hash": "93dfa9d139231be9",
+      "source": "Not enough enclave brokers are reachable right now, so 24/7 access stayed off."
+    },
+    "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request.": {
+      "hash": "74ebd9af456a7bd6",
+      "source": "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request."
+    },
+    "Passkey ready": {
+      "hash": "6a07a09a8daa873b",
+      "source": "Passkey ready"
+    },
+    "Recovery code added. Choose Restore to continue.": {
+      "hash": "0f0e406e78f60cfd",
+      "source": "Recovery code added. Choose Restore to continue."
+    },
+    "Restore from Ditto Vault Recovery PDF": {
+      "hash": "9a3c82c2c33a9e81",
+      "source": "Restore from Ditto Vault Recovery PDF"
+    },
+    "Restore stopped because some synced memories are missing. Nothing was changed. Try again later.": {
+      "hash": "c8e800b4294cd28f",
+      "source": "Restore stopped because some synced memories are missing. Nothing was changed. Try again later."
+    },
+    "Restore stopped because the device list or a synced memory failed its signature check. Your keys stayed on this device.": {
+      "hash": "de77dba0e91dfac6",
+      "source": "Restore stopped because the device list or a synced memory failed its signature check. Your keys stayed on this device."
+    },
+    "Restore stopped because the vault on Ditto doesn't match this recovery code.": {
+      "hash": "2d2f24d14d925f4b",
+      "source": "Restore stopped because the vault on Ditto doesn't match this recovery code."
+    },
+    "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted.": {
+      "hash": "b7daf0353460ade8",
+      "source": "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted."
+    },
+    "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused.": {
+      "hash": "fb526c16db4f1ea9",
+      "source": "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused."
+    },
+    "Revoke device": {
+      "hash": "548139b9e4bc6f9c",
+      "source": "Revoke device"
+    },
+    "Revoke Device and Rotate Epoch": {
+      "hash": "d7598d0c4dc4813c",
+      "source": "Revoke Device and Rotate Epoch"
+    },
+    "Revoke device and rotate keys?": {
+      "hash": "3e356cd2b4d2e003",
+      "source": "Revoke device and rotate keys?"
+    },
+    "Rotating keys…": {
+      "hash": "821fedc077750378",
+      "source": "Rotating keys…"
+    },
+    "Runs on your devices. Prompts and memories stay there.": {
+      "hash": "b12d9ba1faaaa73b",
+      "source": "Runs on your devices. Prompts and memories stay there."
+    },
+    "Save your Ditto Vault Recovery PDF. It's the only way back in if you lose every device. Ditto can't recover it for you.": {
+      "hash": "e33e20cfc6f72000",
+      "source": "Save your Ditto Vault Recovery PDF. It's the only way back in if you lose every device. Ditto can't recover it for you."
+    },
+    "Scan the QR code, drop in your recovery PDF, or type the code. Your vault opens on this device, and the code never leaves it.": {
+      "hash": "5862bedd74fa0a36",
+      "source": "Scan the QR code, drop in your recovery PDF, or type the code. Your vault opens on this device, and the code never leaves it."
+    },
+    "Set up Sovereign Memory": {
+      "hash": "bcb4e96c5eb2b25d",
+      "source": "Set up Sovereign Memory"
+    },
+    "Signed device list": {
+      "hash": "81be10f5f0218228",
+      "source": "Signed device list"
+    },
+    "Skipping keeps Standard Protection. You can switch later.": {
+      "hash": "dfc4fe0421de3570",
+      "source": "Skipping keeps Standard Protection. You can switch later."
+    },
+    "Sovereign Memory": {
+      "hash": "45bc54fb2700f397",
+      "source": "Sovereign Memory"
+    },
+    "Sovereign Memory · Zero Ditto Keys": {
+      "hash": "8573ceaf91cd2ae6",
+      "source": "Sovereign Memory · Zero Ditto Keys"
+    },
+    "Sovereign Memory and privacy": {
+      "hash": "a9a8975d8d0c62cd",
+      "source": "Sovereign Memory and privacy"
+    },
+    "Sovereign Memory is already on for this account.": {
+      "hash": "4da4c0beeede1c2b",
+      "source": "Sovereign Memory is already on for this account."
+    },
+    "Sovereign Memory is on. Your devices now encrypt your memories.": {
+      "hash": "39d0b09a79bfee74",
+      "source": "Sovereign Memory is on. Your devices now encrypt your memories."
+    },
+    "Standard Protection": {
+      "hash": "c9db1936507269f5",
+      "source": "Standard Protection"
+    },
+    "That code doesn't open this vault. Check the recovery code and try again.": {
+      "hash": "dbfca71e7af22782",
+      "source": "That code doesn't open this vault. Check the recovery code and try again."
+    },
+    "That isn't a Ditto recovery code. It starts with ditto_rec_ and has 64 more characters.": {
+      "hash": "91e7051f978422af",
+      "source": "That isn't a Ditto recovery code. It starts with ditto_rec_ and has 64 more characters."
+    },
+    "The device list failed its signature check, so it isn't shown. Don't add devices until the list checks out again.": {
+      "hash": "dce6add639c9c08a",
+      "source": "The device list failed its signature check, so it isn't shown. Don't add devices until the list checks out again."
+    },
+    "The device loses access right away. Your other devices get new keys, and nothing written from now on can be read by the removed device.": {
+      "hash": "1f30e8a451a406c7",
+      "source": "The device loses access right away. Your other devices get new keys, and nothing written from now on can be read by the removed device."
+    },
+    "The enclave build doesn't match the one this app trusts, so 24/7 access stayed off.": {
+      "hash": "765c2da2cc03141a",
+      "source": "The enclave build doesn't match the one this app trusts, so 24/7 access stayed off."
+    },
+    "The passkey request was cancelled. Try again when you're ready.": {
+      "hash": "ab35cef2c8fe9a74",
+      "source": "The passkey request was cancelled. Try again when you're ready."
+    },
+    "This app version pins no enclave build": {
+      "hash": "5e64d400738cea98",
+      "source": "This app version pins no enclave build"
+    },
+    "This browser can't run the encryption Sovereign Memory needs. Try Ditto Desktop or a current browser.": {
+      "hash": "ed698352c9662210",
+      "source": "This browser can't run the encryption Sovereign Memory needs. Try Ditto Desktop or a current browser."
+    },
+    "This browser hasn't granted persistent storage.": {
+      "hash": "e1c8ae03b12123d6",
+      "source": "This browser hasn't granted persistent storage."
+    },
+    "This browser holds a temporary copy": {
+      "hash": "e219013387dd4f0f",
+      "source": "This browser holds a temporary copy"
+    },
+    "This device": {
+      "hash": "d052579c6a317b1b",
+      "source": "This device"
+    },
+    "This device isn't in your vault yet. Restore it with your recovery PDF first.": {
+      "hash": "9cbc145f641ec8be",
+      "source": "This device isn't in your vault yet. Restore it with your recovery PDF first."
+    },
+    "This device isn't in your vault yet. Restore it with your recovery PDF to read and add memories here.": {
+      "hash": "4907abfbbeff0fa1",
+      "source": "This device isn't in your vault yet. Restore it with your recovery PDF to read and add memories here."
+    },
+    "This device was removed from your vault. Restore it with your recovery PDF to use it again.": {
+      "hash": "b20eeffdb45a73ea",
+      "source": "This device was removed from your vault. Restore it with your recovery PDF to use it again."
+    },
+    "This passkey can't unlock a vault. Add a passphrase to continue.": {
+      "hash": "d18bb1a3d35b6f9f",
+      "source": "This passkey can't unlock a vault. Add a passphrase to continue."
+    },
+    "Turn on Sovereign Memory": {
+      "hash": "e4c543e54f892a44",
+      "source": "Turn on Sovereign Memory"
+    },
+    "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list.": {
+      "hash": "3909c2c4f6e2b31f",
+      "source": "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list."
+    },
+    "Unlock with a passkey": {
+      "hash": "379a4ca806cf1be3",
+      "source": "Unlock with a passkey"
+    },
+    "Use at least 12 characters for your passphrase.": {
+      "hash": "ea3941abbde8918f",
+      "source": "Use at least 12 characters for your passphrase."
+    },
+    "Vault restored on this device. Memories decrypted here: {{count}}.": {
+      "hash": "f0be185d99beeebe",
+      "source": "Vault restored on this device. Memories decrypted here: {{count}}."
+    },
+    "View the enclave source": {
+      "hash": "07b92728cc10450f",
+      "source": "View the enclave source"
+    },
+    "Web browser": {
+      "hash": "21d699ed42e38777",
+      "source": "Web browser"
+    },
+    "Where Ditto writes answers": {
+      "hash": "44d3a958543f69be",
+      "source": "Where Ditto writes answers"
+    },
+    "You can't remove the device you're using right now.": {
+      "hash": "420508fcfc1319e1",
+      "source": "You can't remove the device you're using right now."
+    },
+    "Your devices encrypt your memories with keys only you hold. Ditto syncs ciphertext only and can't read them. You unlock with a passkey and keep a one-page recovery PDF.": {
+      "hash": "91f16bd334250ef6",
+      "source": "Your devices encrypt your memories with keys only you hold. Ditto syncs ciphertext only and can't read them. You unlock with a passkey and keep a one-page recovery PDF."
+    },
     "1 reply": {
       "hash": "b5d25c000a81d43d",
       "source": "1 reply"
@@ -20777,6 +21109,10 @@
     "Accounts that harm people or break the law can be suspended. Automated high-stakes decisions about people are not allowed.": {
       "hash": "cfd2f4640ea4a31f",
       "source": "Accounts that harm people or break the law can be suspended. Automated high-stakes decisions about people are not allowed."
+    },
+    "Save and open files created with this app and share remixable loops by link": {
+      "hash": "45b61f3bb8d1f48f",
+      "source": "Save and open files created with this app and share remixable loops by link"
     },
     "Act as you in Ditto's admin tools, with your own permissions": {
       "hash": "890c41a5f607c2f0",
@@ -75054,337 +75390,41 @@
       "hash": "067645e1dcac284e",
       "source": "Keep long chats running smoothly"
     },
-    "{{threshold}} of {{total}} needed · {{healthy}} healthy": {
-      "hash": "c7266621fd9bac63",
-      "source": "{{threshold}} of {{total}} needed · {{healthy}} healthy"
-    },
-    "24/7 attested enclave": {
-      "hash": "4e34f3710eafdc64",
-      "source": "24/7 attested enclave"
-    },
-    "Android": {
-      "hash": "6d612a86bee4b0a6",
-      "source": "Android"
-    },
-    "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto.": {
-      "hash": "7d227376dcfc6a3d",
-      "source": "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto."
-    },
-    "Backup passphrase (optional)": {
-      "hash": "fa408392fe37f3b6",
-      "source": "Backup passphrase (optional)"
-    },
-    "Broker quorum": {
-      "hash": "144c892a13e20ca7",
-      "source": "Broker quorum"
-    },
-    "Build check": {
-      "hash": "fb0849c63d8f9cbb",
-      "source": "Build check"
-    },
-    "Couldn't add a passkey": {
-      "hash": "86a55798b84c4283",
-      "source": "Couldn't add a passkey"
-    },
-    "Couldn't check your memory protection.": {
-      "hash": "08499ba978f78346",
-      "source": "Couldn't check your memory protection."
-    },
-    "Couldn't restore your vault": {
-      "hash": "b84a74c7614b8989",
-      "source": "Couldn't restore your vault"
-    },
-    "Couldn't revoke the device": {
-      "hash": "b7dff8c1c37b0ecb",
-      "source": "Couldn't revoke the device"
-    },
-    "Couldn't turn on 24/7 access": {
-      "hash": "eb05cf73cd08db79",
-      "source": "Couldn't turn on 24/7 access"
-    },
-    "Couldn't turn on Sovereign Memory": {
-      "hash": "8a6ce2de5b63c349",
-      "source": "Couldn't turn on Sovereign Memory"
-    },
-    "Couldn't update your vault. Try again.": {
-      "hash": "e94680491ce9efd6",
-      "source": "Couldn't update your vault. Try again."
-    },
-    "Credentials": {
-      "hash": "d48a617c7da5163c",
-      "source": "Credentials"
-    },
-    "Device revoked. New keys are in place.": {
-      "hash": "0a64580c89ef3813",
-      "source": "Device revoked. New keys are in place."
-    },
-    "Ditto Desktop": {
-      "hash": "0ea2db023654aa49",
-      "source": "Ditto Desktop"
-    },
-    "Ditto keeps a recovery copy of your encryption key so it can help you get back in.": {
-      "hash": "e554d3838933ab42",
-      "source": "Ditto keeps a recovery copy of your encryption key so it can help you get back in."
-    },
-    "Ditto's servers read your memories to answer you.": {
-      "hash": "585d2b3950bb76a1",
-      "source": "Ditto's servers read your memories to answer you."
-    },
-    "Doesn't match the build this app pins": {
-      "hash": "c372266815589a1d",
-      "source": "Doesn't match the build this app pins"
-    },
-    "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features.": {
-      "hash": "c69c1146295480f2",
-      "source": "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features."
-    },
-    "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read.": {
-      "hash": "892ecb6af8718b27",
-      "source": "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read."
-    },
-    "Fail-Closed Hybrid ZDR Mode": {
-      "hash": "ef83291ba37c08b2",
-      "source": "Fail-Closed Hybrid ZDR Mode"
-    },
-    "Hardware-attested confidential memory: your key is split across enclave brokers, and no single broker or Ditto server can rebuild it.": {
-      "hash": "793b7c8514eb8c56",
-      "source": "Hardware-attested confidential memory: your key is split across enclave brokers, and no single broker or Ditto server can rebuild it."
-    },
-    "I saved my Ditto Vault Recovery PDF somewhere only I can reach.": {
-      "hash": "6703b4c028696c30",
-      "source": "I saved my Ditto Vault Recovery PDF somewhere only I can reach."
-    },
-    "iPhone or iPad": {
-      "hash": "712d0427ae087eff",
-      "source": "iPhone or iPad"
-    },
-    "Keep my memory available 24/7 through hardware-attested confidential memory: a 2-of-3 enclave quorum running the open-source build this app trusts.": {
-      "hash": "3dfd642954e9fe48",
-      "source": "Keep my memory available 24/7 through hardware-attested confidential memory: a 2-of-3 enclave quorum running the open-source build this app trusts."
-    },
-    "Keys live on your devices. Ditto holds none of them.": {
-      "hash": "4e80058f7d66e52f",
-      "source": "Keys live on your devices. Ditto holds none of them."
-    },
-    "Launch measurement": {
-      "hash": "220293e900aa06db",
-      "source": "Launch measurement"
-    },
-    "Local AI Mode": {
-      "hash": "7b47528bd5370906",
-      "source": "Local AI Mode"
-    },
-    "Matches the open-source build this app pins": {
-      "hash": "8d65a5cdbe978014",
-      "source": "Matches the open-source build this app pins"
-    },
-    "No one can export the keys here, and this browser seals your memories in its private storage. Clearing site data removes them. For everyday custody use Ditto Desktop or the mobile app.": {
-      "hash": "543859499d10ef18",
-      "source": "No one can export the keys here, and this browser seals your memories in its private storage. Clearing site data removes them. For everyday custody use Ditto Desktop or the mobile app."
-    },
-    "Not enough enclave brokers are reachable right now, so 24/7 access stayed off.": {
-      "hash": "93dfa9d139231be9",
-      "source": "Not enough enclave brokers are reachable right now, so 24/7 access stayed off."
-    },
-    "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request.": {
-      "hash": "74ebd9af456a7bd6",
-      "source": "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request."
-    },
-    "Passkey ready": {
-      "hash": "6a07a09a8daa873b",
-      "source": "Passkey ready"
-    },
-    "Recovery code added. Choose Restore to continue.": {
-      "hash": "0f0e406e78f60cfd",
-      "source": "Recovery code added. Choose Restore to continue."
-    },
-    "Restore from Ditto Vault Recovery PDF": {
-      "hash": "9a3c82c2c33a9e81",
-      "source": "Restore from Ditto Vault Recovery PDF"
-    },
-    "Restore stopped because some synced memories are missing. Nothing was changed. Try again later.": {
-      "hash": "c8e800b4294cd28f",
-      "source": "Restore stopped because some synced memories are missing. Nothing was changed. Try again later."
-    },
-    "Restore stopped because the device list or a synced memory failed its signature check. Your keys stayed on this device.": {
-      "hash": "de77dba0e91dfac6",
-      "source": "Restore stopped because the device list or a synced memory failed its signature check. Your keys stayed on this device."
-    },
-    "Restore stopped because the vault on Ditto doesn't match this recovery code.": {
-      "hash": "2d2f24d14d925f4b",
-      "source": "Restore stopped because the vault on Ditto doesn't match this recovery code."
-    },
-    "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted.": {
-      "hash": "b7daf0353460ade8",
-      "source": "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted."
-    },
-    "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused.": {
-      "hash": "fb526c16db4f1ea9",
-      "source": "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused."
-    },
-    "Revoke device": {
-      "hash": "548139b9e4bc6f9c",
-      "source": "Revoke device"
-    },
-    "Revoke Device and Rotate Epoch": {
-      "hash": "d7598d0c4dc4813c",
-      "source": "Revoke Device and Rotate Epoch"
-    },
-    "Revoke device and rotate keys?": {
-      "hash": "3e356cd2b4d2e003",
-      "source": "Revoke device and rotate keys?"
-    },
-    "Rotating keys…": {
-      "hash": "821fedc077750378",
-      "source": "Rotating keys…"
-    },
-    "Runs on your devices. Prompts and memories stay there.": {
-      "hash": "b12d9ba1faaaa73b",
-      "source": "Runs on your devices. Prompts and memories stay there."
-    },
-    "Save your Ditto Vault Recovery PDF. It's the only way back in if you lose every device. Ditto can't recover it for you.": {
-      "hash": "e33e20cfc6f72000",
-      "source": "Save your Ditto Vault Recovery PDF. It's the only way back in if you lose every device. Ditto can't recover it for you."
-    },
-    "Scan the QR code, drop in your recovery PDF, or type the code. Your vault opens on this device, and the code never leaves it.": {
-      "hash": "5862bedd74fa0a36",
-      "source": "Scan the QR code, drop in your recovery PDF, or type the code. Your vault opens on this device, and the code never leaves it."
-    },
-    "Set up Sovereign Memory": {
-      "hash": "bcb4e96c5eb2b25d",
-      "source": "Set up Sovereign Memory"
-    },
-    "Signed device list": {
-      "hash": "81be10f5f0218228",
-      "source": "Signed device list"
-    },
-    "Skipping keeps Standard Protection. You can switch later.": {
-      "hash": "dfc4fe0421de3570",
-      "source": "Skipping keeps Standard Protection. You can switch later."
-    },
-    "Sovereign Memory": {
-      "hash": "45bc54fb2700f397",
-      "source": "Sovereign Memory"
-    },
-    "Sovereign Memory · Zero Ditto Keys": {
-      "hash": "8573ceaf91cd2ae6",
-      "source": "Sovereign Memory · Zero Ditto Keys"
-    },
-    "Sovereign Memory and privacy": {
-      "hash": "a9a8975d8d0c62cd",
-      "source": "Sovereign Memory and privacy"
-    },
-    "Sovereign Memory is already on for this account.": {
-      "hash": "4da4c0beeede1c2b",
-      "source": "Sovereign Memory is already on for this account."
-    },
-    "Sovereign Memory is on. Your devices now encrypt your memories.": {
-      "hash": "39d0b09a79bfee74",
-      "source": "Sovereign Memory is on. Your devices now encrypt your memories."
-    },
-    "Standard Protection": {
-      "hash": "c9db1936507269f5",
-      "source": "Standard Protection"
-    },
-    "That code doesn't open this vault. Check the recovery code and try again.": {
-      "hash": "dbfca71e7af22782",
-      "source": "That code doesn't open this vault. Check the recovery code and try again."
-    },
-    "That isn't a Ditto recovery code. It starts with ditto_rec_ and has 64 more characters.": {
-      "hash": "91e7051f978422af",
-      "source": "That isn't a Ditto recovery code. It starts with ditto_rec_ and has 64 more characters."
-    },
-    "The device list failed its signature check, so it isn't shown. Don't add devices until the list checks out again.": {
-      "hash": "dce6add639c9c08a",
-      "source": "The device list failed its signature check, so it isn't shown. Don't add devices until the list checks out again."
-    },
-    "The device loses access right away. Your other devices get new keys, and nothing written from now on can be read by the removed device.": {
-      "hash": "1f30e8a451a406c7",
-      "source": "The device loses access right away. Your other devices get new keys, and nothing written from now on can be read by the removed device."
-    },
-    "The enclave build doesn't match the one this app trusts, so 24/7 access stayed off.": {
-      "hash": "765c2da2cc03141a",
-      "source": "The enclave build doesn't match the one this app trusts, so 24/7 access stayed off."
-    },
-    "The passkey request was cancelled. Try again when you're ready.": {
-      "hash": "ab35cef2c8fe9a74",
-      "source": "The passkey request was cancelled. Try again when you're ready."
-    },
-    "This app version pins no enclave build": {
-      "hash": "5e64d400738cea98",
-      "source": "This app version pins no enclave build"
-    },
-    "This browser can't run the encryption Sovereign Memory needs. Try Ditto Desktop or a current browser.": {
-      "hash": "ed698352c9662210",
-      "source": "This browser can't run the encryption Sovereign Memory needs. Try Ditto Desktop or a current browser."
-    },
-    "This browser hasn't granted persistent storage.": {
-      "hash": "e1c8ae03b12123d6",
-      "source": "This browser hasn't granted persistent storage."
-    },
-    "This browser holds a temporary copy": {
-      "hash": "e219013387dd4f0f",
-      "source": "This browser holds a temporary copy"
-    },
-    "This device": {
-      "hash": "d052579c6a317b1b",
-      "source": "This device"
-    },
-    "This device isn't in your vault yet. Restore it with your recovery PDF first.": {
-      "hash": "9cbc145f641ec8be",
-      "source": "This device isn't in your vault yet. Restore it with your recovery PDF first."
-    },
-    "This device isn't in your vault yet. Restore it with your recovery PDF to read and add memories here.": {
-      "hash": "4907abfbbeff0fa1",
-      "source": "This device isn't in your vault yet. Restore it with your recovery PDF to read and add memories here."
-    },
-    "This device was removed from your vault. Restore it with your recovery PDF to use it again.": {
-      "hash": "b20eeffdb45a73ea",
-      "source": "This device was removed from your vault. Restore it with your recovery PDF to use it again."
-    },
-    "This passkey can't unlock a vault. Add a passphrase to continue.": {
-      "hash": "d18bb1a3d35b6f9f",
-      "source": "This passkey can't unlock a vault. Add a passphrase to continue."
-    },
-    "Turn on Sovereign Memory": {
-      "hash": "e4c543e54f892a44",
-      "source": "Turn on Sovereign Memory"
-    },
-    "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list.": {
-      "hash": "3909c2c4f6e2b31f",
-      "source": "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list."
-    },
-    "Unlock with a passkey": {
-      "hash": "379a4ca806cf1be3",
-      "source": "Unlock with a passkey"
-    },
-    "Use at least 12 characters for your passphrase.": {
-      "hash": "ea3941abbde8918f",
-      "source": "Use at least 12 characters for your passphrase."
-    },
-    "Vault restored on this device. Memories decrypted here: {{count}}.": {
-      "hash": "f0be185d99beeebe",
-      "source": "Vault restored on this device. Memories decrypted here: {{count}}."
-    },
-    "View the enclave source": {
-      "hash": "07b92728cc10450f",
-      "source": "View the enclave source"
-    },
-    "Web browser": {
-      "hash": "21d699ed42e38777",
-      "source": "Web browser"
-    },
-    "Where Ditto writes answers": {
-      "hash": "44d3a958543f69be",
-      "source": "Where Ditto writes answers"
-    },
-    "You can't remove the device you're using right now.": {
-      "hash": "420508fcfc1319e1",
-      "source": "You can't remove the device you're using right now."
-    },
-    "Your devices encrypt your memories with keys only you hold. Ditto syncs ciphertext only and can't read them. You unlock with a passkey and keep a one-page recovery PDF.": {
-      "hash": "91f16bd334250ef6",
-      "source": "Your devices encrypt your memories with keys only you hold. Ditto syncs ciphertext only and can't read them. You unlock with a passkey and keep a one-page recovery PDF."
+    "Allow Ditto to see and control this Mac for this call?": {
+      "source": "Allow Ditto to see and control this Mac for this call?",
+      "hash": "62ce16bc10433b47"
+    },
+    "Check Computer Use permissions on this Mac.": {
+      "source": "Check Computer Use permissions on this Mac.",
+      "hash": "3f53be0162c8dcee"
+    },
+    "Control your Mac by voice": {
+      "source": "Control your Mac by voice",
+      "hash": "4bc31b582bcbb367"
+    },
+    "Say “Yeah, enable it” to allow access. Use the Computer Use button to stop.": {
+      "source": "Say “Yeah, enable it” to allow access. Use the Computer Use button to stop.",
+      "hash": "b9ae8c566783e6db"
+    },
+    "Use Computer Use during Live conversations": {
+      "source": "Use Computer Use during Live conversations",
+      "hash": "2279532e4002fc52"
+    },
+    "When available, ask Ditto to interact with your Mac during a Live conversation and approve computer actions aloud. Ditto can access your computer only for that call.": {
+      "source": "When available, ask Ditto to interact with your Mac during a Live conversation and approve computer actions aloud. Ditto can access your computer only for that call.",
+      "hash": "314ad3358492fd02"
+    },
+    "Know when a TAO payment adds credits": {
+      "hash": "bf691f353c1da453",
+      "source": "Know when a TAO payment adds credits"
+    },
+    "Pay with TAO now waits for your credits to appear before showing a payment as complete. If crediting is delayed, Ditto continues checking while respecting retry limits.": {
+      "hash": "3b008032452548f7",
+      "source": "Pay with TAO now waits for your credits to appear before showing a payment as complete. If crediting is delayed, Ditto continues checking while respecting retry limits."
+    },
+    "Wait for credits before confirming a TAO payment": {
+      "hash": "9ea292680f6c5f57",
+      "source": "Wait for credits before confirming a TAO payment"
     }
   }
 }

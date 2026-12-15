@@ -67,6 +67,7 @@ export function skipsConsent(
     context.trusted &&
     context.member &&
     !context.external &&
+    !consentScopes(scope).includes("artifacts:app") &&
     !consentScopes(scope).includes("partner:guide") &&
     !consentScopes(scope).some((value) => value.startsWith("partner:crm:")) &&
     !usesAgentConnection(scope) &&
@@ -199,6 +200,9 @@ const CONSENT_SCOPE_LABELS: Record<string, string> = {
   "memory:delete": msg("Delete memories"),
   "memory:publish": msg("Publish memories"),
   offline_access: msg("Stay connected while you're away"),
+  "artifacts:app": msg(
+    "Save and open files created with this app and share remixable loops by link"
+  ),
   operator: msg("Act as you in Ditto's admin tools, with your own permissions"),
   // The did_orgs claim: each active organization's name, id and your role.
   org: msg("See which Ditto organizations you're in and your role in each"),
@@ -239,6 +243,7 @@ const NOT_FOR_BARE_CLIENTS = [
   "profile",
   "org",
   "operator",
+  "artifacts:app",
   "credits:spend",
 ]
 
@@ -298,6 +303,7 @@ export function consentScopes(scope?: string): string[] {
     "profile",
     "org",
     "operator",
+    "artifacts:app",
     "credits:spend",
     "memory:read",
     "mcp:read",
@@ -342,6 +348,7 @@ export function usesAgentConnection(scope?: string): boolean {
           "email",
           "org",
           "operator",
+          "artifacts:app",
           "credits:spend",
           "partner:guide",
           "partner:crm:read",

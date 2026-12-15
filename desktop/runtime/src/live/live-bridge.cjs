@@ -353,13 +353,19 @@ function registerLiveBridge({
       (sources.length === 1 ? sources[0] : null);
     if (!source || source.thumbnail.isEmpty())
       throw new Error("Allow Screen Recording for Ditto Desktop to share your screen with Live.");
-    const size = source.thumbnail.getSize();
+    // Electron may return a thumbnail larger than requested on Retina.
+    const original = source.thumbnail.getSize();
+    const thumbnail = Math.max(original.width, original.height) > maxWidth
+      ? source.thumbnail.resize(original.width >= original.height ? { width: maxWidth } : { height: maxWidth })
+      : source.thumbnail;
+    const size = thumbnail.getSize();
+    const maxEncoded = maxWidth <= 768 ? 4 * Math.floor((256 * 1024) / 3) : MAX_FRAME_BASE64;
     let data = "";
     for (const step of [quality, ...FALLBACK_QUALITIES.filter((item) => item < quality)]) {
-      data = source.thumbnail.toJPEG(Math.round(step * 100)).toString("base64");
-      if (data.length <= MAX_FRAME_BASE64) break;
+      data = thumbnail.toJPEG(Math.round(step * 100)).toString("base64");
+      if (data.length <= maxEncoded) break;
     }
-    if (data.length > MAX_FRAME_BASE64) throw new Error("The screen frame is too large to send.");
+    if (data.length > maxEncoded) throw new Error("The screen frame is too large to send.");
     display = target;
     return {
       data,

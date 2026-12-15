@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { probeWithoutConsent } from "./desktop-release-consent.mjs"
 import { chromium } from "playwright"
+import computerLiveKeys from "./desktop-computer-live-keys.json" with { type: "json" }
 
 const executable = process.env.DITTO_DESKTOP_EXECUTABLE
 assert.ok(executable && existsSync(executable), "DITTO_DESKTOP_EXECUTABLE")
@@ -124,6 +125,10 @@ try {
     return {
       keys: Object.keys(bridge).sort(),
       frozen: Object.isFrozen(bridge),
+      untrustedVoiceSocket: bridge.openVoiceSocket(
+        "wss://untrusted.invalid/api/v2/realtime/ws?client_caps=delegated_task,desktop_offer",
+        () => {}
+      ),
       status: await bridge.status(),
       toggle: await bridge.liveToggle(),
       setup: await bridge.openSetup(),
@@ -145,28 +150,8 @@ try {
   // signed-in floating Pixel overlay (no Computer Use flag, consent, helper,
   // screen or input access; computer-live-host.cjs capability 1) and would
   // open a window or steal focus. They are gated only by trustedSender.
-  assert.deepEqual(result.keys, [
-    "captureScreen",
-    "computerSessionStart",
-    "computerSessionStop",
-    "focusMainWindow",
-    "frontmost",
-    "liveClientContext",
-    "liveStatus",
-    "liveStop",
-    "liveToggle",
-    "liveTokenReply",
-    "onEvent",
-    "openSetup",
-    "overlayClose",
-    "overlayOpen",
-    "overlayUpdate",
-    "revoke",
-    "runComputerTool",
-    "setAvailable",
-    "setSignedIn",
-    "status",
-  ])
+  assert.deepEqual(result.keys, computerLiveKeys)
+  assert.equal(result.untrustedVoiceSocket, null)
   assert.equal(result.frozen, true)
   assert.equal(result.status.ok, true)
   assert.equal(result.status.value.available, false)

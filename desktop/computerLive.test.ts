@@ -1,5 +1,6 @@
 import { createRequire } from "node:module"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import computerLiveKeys from "../scripts/tests/desktop-computer-live-keys.json"
 
 const electron = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -61,28 +62,7 @@ describe("Computer Use and Live preload", () => {
   it("exposes only the enumerated operations, each on the one channel", async () => {
     const { computerLivePreload } = await import("./preloadComputerLive")
     expect(Object.isFrozen(computerLivePreload)).toBe(true)
-    expect(Object.keys(computerLivePreload).sort()).toEqual([
-      "captureScreen",
-      "computerSessionStart",
-      "computerSessionStop",
-      "focusMainWindow",
-      "frontmost",
-      "liveClientContext",
-      "liveStatus",
-      "liveStop",
-      "liveToggle",
-      "liveTokenReply",
-      "onEvent",
-      "openSetup",
-      "overlayClose",
-      "overlayOpen",
-      "overlayUpdate",
-      "revoke",
-      "runComputerTool",
-      "setAvailable",
-      "setSignedIn",
-      "status",
-    ])
+    expect(Object.keys(computerLivePreload).sort()).toEqual(computerLiveKeys)
     await computerLivePreload.status()
     await computerLivePreload.setAvailable(true)
     await computerLivePreload.setSignedIn(true)
@@ -96,6 +76,12 @@ describe("Computer Use and Live preload", () => {
     await computerLivePreload.overlayClose()
     await computerLivePreload.overlayUpdate({ state: "listening" })
     await computerLivePreload.focusMainWindow()
+    expect(
+      computerLivePreload.openVoiceSocket(
+        "wss://untrusted.invalid/api/v2/realtime/ws?client_caps=delegated_task,desktop_offer",
+        () => {}
+      )
+    ).toBeNull()
     await computerLivePreload.computerSessionStart()
     await computerLivePreload.computerSessionStop("done")
     await computerLivePreload.captureScreen({ maxWidth: 1280 })
@@ -105,7 +91,51 @@ describe("Computer Use and Live preload", () => {
       expect(channel).toBe("desktop:computer-live")
       return operation
     })
-    expect([...operations].sort()).toEqual([...OPERATIONS].sort())
+    expect([...operations].sort()).toEqual(
+      [...OPERATIONS].filter((name) => name !== "computer-voice").sort()
+    )
+  })
+
+  it("only exposes one approval during delivery of a production voice event", async () => {
+    const { computerLivePreload } = await import("./preloadComputerLive")
+    let receive: ((event: { data: string }) => void) | undefined
+    class Socket {
+      static OPEN = 1
+      readyState = 1
+      set onmessage(callback: (event: { data: string }) => void) {
+        receive = callback
+      }
+    }
+    vi.stubGlobal("WebSocket", Socket)
+    try {
+      let replay: (() => Promise<unknown>) | undefined
+      const channel = computerLivePreload.openVoiceSocket(
+        "wss://api.heyditto.ai/api/v2/realtime/ws?client_caps=delegated_task,desktop_offer",
+        (_kind, _data, step) => {
+          if (!step) return
+          replay = step
+          void step()
+          void step()
+        }
+      )
+      expect(channel).toBeTruthy()
+      receive?.({
+        data: JSON.stringify({
+          type: "transcript",
+          text: "desktop_offer_accepted",
+        }),
+      })
+      expect(electron.invoked).toHaveLength(0)
+      receive?.({ data: JSON.stringify({ type: "desktop_offer" }) })
+      receive?.({ data: JSON.stringify({ type: "desktop_offer_accepted" }) })
+      await replay?.()
+      expect(electron.invoked.map((args) => args.slice(1))).toEqual([
+        ["computer-voice", "offer"],
+        ["computer-voice", "accept"],
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("normalizes what crosses the bridge", async () => {

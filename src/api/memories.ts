@@ -333,6 +333,15 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         .catch(undefined),
       revokedTools: z.array(z.string()).optional().catch(undefined),
       excludedToolGroups: z.array(z.string()).optional().catch(undefined),
+      blockedSideEffects: z
+        .array(
+          z.object({
+            toolName: z.string(),
+            reason: z.string(),
+          })
+        )
+        .optional()
+        .catch(undefined),
       memoryComputation: z
         .object({
           memoriesAnalyzed: z.number(),

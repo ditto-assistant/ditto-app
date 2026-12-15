@@ -12,6 +12,11 @@ import {
   untrack,
   useContext,
 } from "solid-js"
+import {
+  type LiveSocket,
+  openLiveSocket,
+  type VoiceStep,
+} from "@/desktop/liveVoiceSocket"
 import { toast } from "@/lib/toast"
 import {
   canApproveByVoice,
@@ -602,11 +607,105 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [desktopActing, setDesktopActing] = createSignal(false)
   let desktopExt: DesktopLiveSessionExtension | null = null
   let desktopSessionOwned = false
+  let voiceAccess = false
+  let voiceOffer: LiveSocket | null = null
+  let unsubscribeVoice: (() => void) | undefined
+  const offerId = "live-desktop-consent"
+
+  function cancelVoiceOffer() {
+    if (!voiceOffer) return
+    voiceOffer = null
+    toast.dismiss(offerId)
+    if (!desktopSessionOwned)
+      void computerLiveBridge()
+        ?.computerSessionStop?.("offer-closed")
+        .catch(() => {})
+  }
+
+  async function handleVoiceOffer(
+    socket: LiveSocket,
+    accept: boolean,
+    step?: VoiceStep
+  ) {
+    const bridge = computerLiveBridge()
+    if (
+      !bridge ||
+      !step ||
+      !computerLiveAvailable() ||
+      desktopComputerEnabled() ||
+      !sessionEstablished ||
+      mode() !== "live" ||
+      voiceAccess ||
+      !isActive() ||
+      audio.isMuted()
+    )
+      return
+    if (accept && voiceOffer !== socket) return
+    if (!accept) voiceOffer = socket
+    try {
+      const result = await step()
+      if (
+        ws !== socket ||
+        voiceOffer !== socket ||
+        !isActive() ||
+        !computerLiveAvailable() ||
+        audio.isMuted()
+      ) {
+        if (accept && computerLiveValue(result) === true)
+          void bridge.computerSessionStop?.("superseded")
+        return
+      }
+      if (computerLiveValue(result) !== true) {
+        cancelVoiceOffer()
+        toast.info(t(msg("Check Computer Use permissions on this Mac.")))
+        return
+      }
+      if (!accept) {
+        toast.info(
+          t(msg("Allow Ditto to see and control this Mac for this call?")),
+          {
+            id: offerId,
+            duration: 30000,
+            retention: "transient",
+            description: t(
+              msg(
+                "Say “Yeah, enable it” to allow access. Use the Computer Use button to stop."
+              )
+            ),
+          }
+        )
+        return
+      }
+      voiceOffer = null
+      toast.dismiss(offerId)
+      voiceAccess = true
+      desktopSessionOwned = true
+      unsubscribeVoice = bridge.onEvent((event) => {
+        if (
+          voiceAccess &&
+          ((event.type === "computer-enabled" && !event.enabled) ||
+            event.type === "overlay-gone")
+        ) {
+          void switchDesktopComputerMode(false)
+        }
+      })
+      await switchDesktopComputerMode(true)
+    } catch {
+      cancelVoiceOffer()
+      toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+    }
+  }
 
   function stopDesktopExtension(
     reason = "Live session ended",
     stopMainSession = true
   ): void {
+    cancelVoiceOffer()
+    if (stopMainSession) {
+      voiceAccess = false
+      unsubscribeVoice?.()
+      unsubscribeVoice = undefined
+    }
     if (desktopExt) {
       desktopExt.stop(reason)
       desktopExt = null
@@ -881,7 +980,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
   onCleanup(dismissDelegatedTaskToasts)
 
-  let ws: WebSocket | null = null
+  let ws: LiveSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let nativeAppStateListener: PluginListenerHandle | null = null
   let sessionStartedAt = 0
@@ -914,13 +1013,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
-  const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
+  const endingSockets = new Map<LiveSocket, ReturnType<typeof setTimeout>>()
 
   // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
   // against the app through the in-router bridge, and `client_context` keeps
   // the server's view of the route and active agent current. Context only goes
   // to a socket whose session has started.
-  let contextSocket: WebSocket | null = null
+  let contextSocket: LiveSocket | null = null
   const clientActions = createLiveClientActions({
     driver: liveActionDriver,
     sessionReady: () =>
@@ -1057,7 +1156,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     return false
   }
 
-  function flushPendingClientMessages(socket: WebSocket): void {
+  function flushPendingClientMessages(socket: LiveSocket): void {
     for (const message of pendingClientMessages) {
       socket.send(JSON.stringify(message))
       if (
@@ -1231,7 +1330,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         config.mode === "live" &&
         !!desktopBridge &&
         computerLiveAvailable() &&
-        desktopComputerEnabled()
+        (desktopComputerEnabled() || voiceAccess)
       let attachDesktopComputer = false
       if (wantDesktopComputer && desktopBridge.computerSessionStart) {
         try {
@@ -1260,7 +1359,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         device_id: getDeviceID(),
         app_version: APP_VERSION,
         platform: getPlatformString(),
-        client_caps: "delegated_task",
+        client_caps:
+          config.mode === "live" &&
+          desktopBridge?.openVoiceSocket &&
+          computerLiveAvailable() &&
+          !wantDesktopComputer
+            ? "delegated_task,desktop_offer"
+            : "delegated_task",
       })
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
@@ -1281,9 +1386,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         wsParams.set("resume_token", resumeToken)
       }
       const wsUrl = `${config.wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
-      let socket: WebSocket
+      let socket: LiveSocket
       try {
-        socket = new WebSocket(wsUrl)
+        socket = openLiveSocket(
+          wsUrl,
+          wsParams.get("client_caps")?.includes("desktop_offer")
+            ? desktopBridge?.openVoiceSocket
+            : undefined
+        )
       } catch {
         stopDesktopExtension("Socket failed to open", true)
         if (generation === connectionGeneration && isActive()) {
@@ -1321,7 +1431,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         clearReconnectTimer()
       }
 
-      socket.onmessage = (event) => handleMessage(event, socket, isReconnect)
+      socket.onmessage = (event, step) =>
+        handleMessage(event, socket, isReconnect, step)
 
       socket.onerror = () => {
         // Browsers normally follow this with onclose, where we can distinguish
@@ -1438,8 +1549,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function handleMessage(
     event: MessageEvent,
-    socket: WebSocket,
-    isReconnect: boolean
+    socket: LiveSocket,
+    isReconnect: boolean,
+    step?: VoiceStep
   ) {
     if (ws !== socket) return
     let data: Record<string, unknown>
@@ -1453,6 +1565,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     const type = data.type as string
 
     switch (type) {
+      case "desktop_offer":
+        void handleVoiceOffer(socket, false, step)
+        break
+      case "desktop_offer_closed":
+        cancelVoiceOffer()
+        break
+      case "desktop_offer_accepted":
+        void handleVoiceOffer(socket, true, step)
+        break
       case "session_started": {
         if (isReconnect && resumeToken && data.resumed !== true) {
           markResumeUnavailable(
@@ -1533,6 +1654,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             lastSentShownCardKey !== "")
         ) {
           syncShownApprovalCards(true)
+        }
+        if (voiceAccess) {
+          const capabilities = data.desktopComputer as
+            | { tools?: unknown }
+            | undefined
+          if (
+            !Array.isArray(capabilities?.tools) ||
+            !capabilities.tools.length
+          ) {
+            void switchDesktopComputerMode(false)
+            break
+          }
+          toast.info(t(msg("Computer Use enabled for this call")))
         }
         desktopExt?.start()
         if (isReconnect) {
@@ -2267,7 +2401,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  function closeEndingSocket(socket: WebSocket): void {
+  function closeEndingSocket(socket: LiveSocket): void {
     const timer = endingSockets.get(socket)
     if (timer === undefined) return
     clearTimeout(timer)
@@ -2739,7 +2873,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     // while keeping the call timer, transcripts, audio, and floating Pixel.
     stopDesktopExtension(
       enabled ? "computer-upgrade" : "computer-disabled",
-      true
+      !(enabled && voiceAccess)
     )
     clearReconnectTimer()
     resetInterruptedPlayback()
@@ -2769,11 +2903,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
     }
     setState("reconnecting")
-    toast.info(
-      enabled
-        ? t(msg("Computer Use enabled for this call"))
-        : t(msg("Computer Use turned off — continuing voice call"))
-    )
+    if (!voiceAccess)
+      toast.info(
+        enabled
+          ? t(msg("Computer Use enabled for this call"))
+          : t(msg("Computer Use turned off — continuing voice call"))
+      )
     await connectLiveModeWebSocket(false)
   }
 
@@ -2787,7 +2922,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }),
     ({ active, liveMode, available, enabled, connectionState }, prev) => {
       if (!active || !liveMode || !prev || !prev.active) return
-      const want = available && enabled
+      const want = available && (enabled || voiceAccess)
       const currentActive = untrack(desktopComputerActive)
       if (want === currentActive) return
       if (
@@ -2806,6 +2941,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     const bridge = computerLiveBridge()
     if (!bridge || !computerLiveAvailable()) return
     try {
+      if (voiceAccess) return await switchDesktopComputerMode(false)
+      cancelVoiceOffer()
       const result = desktopComputerEnabled()
         ? await bridge.revoke()
         : await bridge.openSetup()
@@ -2862,7 +2999,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     actionCaption,
     setActionCaption,
     desktopAvailable: computerLiveAvailable,
-    desktopComputerEnabled,
+    desktopComputerEnabled: () =>
+      desktopComputerEnabled() || desktopComputerActive(),
     desktopComputerActive,
     desktopActing,
     toggleDesktopComputer,

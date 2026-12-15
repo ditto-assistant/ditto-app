@@ -3,6 +3,7 @@ import { ed25519Verify } from "@polkadot/util-crypto"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChainGammaStatus } from "@/api/chainGamma"
 import type { WalletAccount } from "@/lib/bittensorWallet"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 
 const auth = vi.hoisted(() => ({
   createBittensorChallenge: vi.fn(),
@@ -11,12 +12,21 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/api/bittensorAuth", () => auth)
 
 const {
+  clearFinalizedSpend,
+  CREDIT_POLL_DELAYS_MS,
+  CREDIT_POLL_TIMEOUT_MS,
+  CREDIT_RATE_LIMIT_FLOOR_MS,
   defaultPaymentDeps,
+  evaluateSpendCredit,
+  FINALIZED_SPEND_TTL_MS,
   finishPendingDeposit,
+  isStaleFinalizedDeposit,
+  loadFinalizedSpend,
   paymentBlock,
   payWithStake,
   payWithTao,
   pendingDeposit,
+  saveFinalizedSpend,
 } = await import("./payment")
 const { loadOrCreateLocalPaymentKey } = await import("./localKey")
 const {
@@ -99,8 +109,10 @@ const account: WalletAccount = {
 
 function fakeChain(options: { depositAfterMint?: bigint } = {}) {
   const calls: string[] = []
-  const chain: Chain & { calls: string[] } = {
+  let spentTotal = 0n
+  const chain: Chain & { calls: string[]; spentTotal: () => bigint } = {
     calls,
+    spentTotal: () => spentTotal,
     quote: vi.fn(async () => 2_000_000_000n),
     deposit: vi.fn(async () => {
       const units = options.depositAfterMint ?? 1_990_000_000n
@@ -120,8 +132,9 @@ function fakeChain(options: { depositAfterMint?: bigint } = {}) {
       onSubmitted?.()
       return { blockHash: "0xstake" }
     }),
-    spend: vi.fn(async () => {
+    spend: vi.fn(async (input) => {
       calls.push("spend")
+      spentTotal += input.units
       return { blockHash: "0xspend" }
     }),
     disconnect: vi.fn(async () => {
@@ -131,7 +144,10 @@ function fakeChain(options: { depositAfterMint?: bigint } = {}) {
   return chain
 }
 
-function deps(chain: Chain, overrides: Partial<Deps> = {}): Deps {
+function deps(
+  chain: Chain & { spentTotal?: () => bigint },
+  overrides: Partial<Deps> = {}
+): Deps {
   return {
     loadOrCreateKey: vi.fn(async () => fakeKey),
     loadKey: vi.fn(async () => fakeKey),
@@ -140,7 +156,9 @@ function deps(chain: Chain, overrides: Partial<Deps> = {}): Deps {
     transactionSigner: vi.fn(async () => ({
       signPayload: vi.fn(),
     })),
-    refresh: vi.fn(async () => status({ creditedUnits: "1990000000" })),
+    refresh: vi.fn(async () =>
+      status({ creditedUnits: (chain.spentTotal?.() ?? 0n).toString() })
+    ),
     backendQuote: vi.fn(async () => ({
       gammaUnits: 2_000_000_000n,
       minGammaUnits: 1_900_000_000n,
@@ -149,6 +167,7 @@ function deps(chain: Chain, overrides: Partial<Deps> = {}): Deps {
       gammaUnits: 4_000_000_000n,
       minGammaUnits: 3_800_000_000n,
     })),
+    sleep: vi.fn(async () => undefined),
     ...overrides,
   }
 }
@@ -242,6 +261,8 @@ describe("payWithTao", () => {
     // Once to read the deposit before the spend, once to credit it.
     expect(d.refresh).toHaveBeenCalledTimes(2)
     expect(result.spentUnits).toBe(1_990_000_000n)
+    expect(result.credited).toBe(true)
+    expect(result.creditedUnits).toBe(1_990_000_000n)
     expect(result.status?.creditedUnits).toBe("1990000000")
   })
 
@@ -340,6 +361,8 @@ describe("payWithTao", () => {
       d
     )
     expect(result.status).toBeNull()
+    expect(result.credited).toBe(false)
+    expect(result.creditedUnits).toBe(0n)
     expect(phases.at(-1)).toBe("done")
   })
 
@@ -830,5 +853,309 @@ describe("btcli commands (subtensor v497 CLI)", () => {
     expect(btcliSpendCommand(hostile, "1", "posix")).toContain(
       `--service-hotkey '${hostile}' --amount-gamma 1`
     )
+  })
+})
+
+describe("post-spend crediting poll (DITTO-2803 race)", () => {
+  it("retries lagging refreshes with backoff and only reports done+credited once credit lands", async () => {
+    const spent = 2_180_899_698n
+    const chain = fakeChain({ depositAfterMint: spent })
+    const staleDeposit = status({
+      creditedUnits: "0",
+      keys: [
+        linkedKey(ALICE, {
+          balance: spent.toString(),
+          spendable: spent.toString(),
+        }),
+      ],
+    })
+    const creditedStatus = status({
+      creditedGamma: "2.180899698",
+      creditedUnits: spent.toString(),
+      lastScanBlock: 9_729_754,
+      keys: [
+        {
+          ...linkedKey(ALICE, null),
+          creditedGamma: "2.180899698",
+          creditedUnits: spent.toString(),
+        },
+      ],
+    })
+    let refreshCall = 0
+    const slept: number[] = []
+    const phases: string[] = []
+    const finalized: unknown[] = []
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        refreshCall++
+        // Call 1: pre-spend deposit check; calls 2-3: lagging post-spend refreshes; call 4: credited.
+        return refreshCall <= 3 ? staleDeposit : creditedStatus
+      }),
+      sleep: vi.fn(async (ms: number) => {
+        slept.push(ms)
+      }),
+    })
+
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 15_000_000n },
+      {
+        onPhase: (phase) => phases.push(phase),
+        onSpendFinalized: (spend) => finalized.push(spend),
+      },
+      d
+    )
+
+    expect(finalized).toHaveLength(1)
+    expect(phases).toEqual([
+      "linking",
+      "wallet",
+      "minting",
+      "minted",
+      "spending",
+      "crediting",
+      "done",
+    ])
+    // Chain websocket was closed before waiting on backend refreshes.
+    expect(chain.calls).toEqual(["mint", "spend", "disconnect"])
+    expect(d.refresh).toHaveBeenCalledTimes(4)
+    expect(slept).toEqual([CREDIT_POLL_DELAYS_MS[0], CREDIT_POLL_DELAYS_MS[1]])
+    expect(result.credited).toBe(true)
+    expect(result.creditedUnits).toBe(spent)
+    expect(result.status).toEqual(creditedStatus)
+  })
+
+  it("respects 429 rate-limit delays (and Retry-After) while waiting for credit", async () => {
+    const spent = 2_180_899_698n
+    const chain = fakeChain({ depositAfterMint: spent })
+    const creditedStatus = status({
+      creditedUnits: spent.toString(),
+      keys: [
+        {
+          ...linkedKey(ALICE, null),
+          creditedUnits: spent.toString(),
+        },
+      ],
+    })
+    const slept: number[] = []
+    let postSpendCalls = 0
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        if (chain.spentTotal() === 0n) return status()
+        postSpendCalls++
+        if (postSpendCalls === 1) {
+          throw new DittoHTTPError(429, "HTTP 429: Too Many Requests")
+        }
+        if (postSpendCalls === 2) {
+          throw new DittoBackendError({
+            status: 429,
+            code: "chain_gamma_rate_limited",
+            action: "wait",
+            retryAfterMs: 12_000,
+            message: "Checking too often. Wait a few seconds and try again.",
+          })
+        }
+        return creditedStatus
+      }),
+      sleep: vi.fn(async (ms: number) => {
+        slept.push(ms)
+      }),
+    })
+
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 15_000_000n },
+      () => undefined,
+      d
+    )
+
+    expect(result.credited).toBe(true)
+    expect(result.creditedUnits).toBe(spent)
+    // First 429 respects the 5 s floor; second respects Retry-After 12 s.
+    expect(slept).toEqual([CREDIT_RATE_LIMIT_FLOOR_MS, 12_000])
+  })
+
+  it("stops within the 2-minute bound when refresh never credits and never claims credited", async () => {
+    const spent = 2_180_899_698n
+    const chain = fakeChain({ depositAfterMint: spent })
+    const stale = status({
+      creditedUnits: "0",
+      keys: [
+        linkedKey(ALICE, {
+          balance: spent.toString(),
+          spendable: spent.toString(),
+        }),
+      ],
+    })
+    const slept: number[] = []
+    const d = deps(chain, {
+      refresh: vi.fn(async () => stale),
+      sleep: vi.fn(async (ms: number) => {
+        slept.push(ms)
+      }),
+    })
+
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 15_000_000n },
+      () => undefined,
+      d
+    )
+
+    const totalSlept = slept.reduce((sum, ms) => sum + ms, 0)
+    expect(totalSlept).toBeGreaterThan(0)
+    expect(totalSlept).toBeLessThanOrEqual(CREDIT_POLL_TIMEOUT_MS)
+    expect(result.credited).toBe(false)
+    expect(result.creditedUnits).toBe(0n)
+    expect(result.status).toEqual(stale)
+  })
+
+  it("never claims credited while creditedUnits is unchanged even when deposit is empty", () => {
+    const spend = {
+      keyAddress: ALICE,
+      spentUnits: 2_180_899_698n,
+      baselineCreditedUnits: 0n,
+      baselineKeyCreditedUnits: 0n,
+      preSpendDepositUnits: 2_180_899_698n,
+    }
+    const paused = status({
+      creditedUnits: "0",
+      keys: [
+        {
+          ...linkedKey(ALICE, null),
+          creditedUnits: "0",
+          uncreditedUnits: "2180899698",
+        },
+      ],
+    })
+    expect(evaluateSpendCredit(paused, spend)).toEqual({
+      credited: false,
+      creditedUnits: 0n,
+      depositCleared: true,
+    })
+  })
+
+  it("credits within 95% tolerance or when credited grew and deposit cleared, and ignores another key's credit", () => {
+    const spend = {
+      keyAddress: ALICE,
+      spentUnits: 2_000_000_000n,
+      baselineCreditedUnits: 1_000_000_000n,
+      baselineKeyCreditedUnits: 1_000_000_000n,
+      preSpendDepositUnits: 2_000_000_000n,
+    }
+    // 95% of 2e9 = 1.9e9 -> credited even if deposit snapshot lagged.
+    const within95 = status({
+      creditedUnits: "2900000000",
+      keys: [
+        {
+          ...linkedKey(ALICE, {
+            balance: "2000000000",
+            spendable: "2000000000",
+          }),
+          creditedUnits: "2900000000",
+        },
+      ],
+    })
+    expect(evaluateSpendCredit(within95, spend)).toEqual({
+      credited: true,
+      creditedUnits: 1_900_000_000n,
+      depositCleared: false,
+    })
+
+    // Small credit + cleared deposit with no uncredited balance -> credited.
+    const partialCleared = status({
+      creditedUnits: "2500000000",
+      keys: [{ ...linkedKey(ALICE, null), creditedUnits: "2500000000" }],
+    })
+    expect(evaluateSpendCredit(partialCleared, spend)).toEqual({
+      credited: true,
+      creditedUnits: 1_500_000_000n,
+      depositCleared: true,
+    })
+
+    // Another linked key credited while ALICE is unchanged -> not credited.
+    const otherKeyCredited = status({
+      creditedUnits: "3000000000",
+      keys: [
+        {
+          ...linkedKey(ALICE, {
+            balance: "2000000000",
+            spendable: "2000000000",
+          }),
+          creditedUnits: "1000000000",
+        },
+        { ...linkedKey(BOB, null), creditedUnits: "2000000000" },
+      ],
+    })
+    expect(evaluateSpendCredit(otherKeyCredited, spend)).toEqual({
+      credited: false,
+      creditedUnits: 0n,
+      depositCleared: false,
+    })
+  })
+
+  it("suppresses only the stale finalized deposit and expires after TTL or a larger mint", () => {
+    const t0 = 1_700_000_000_000
+    const spend = {
+      keyAddress: ALICE,
+      spentUnits: 2_180_899_698n,
+      baselineCreditedUnits: 0n,
+      baselineKeyCreditedUnits: 0n,
+      preSpendDepositUnits: 2_180_899_698n,
+      finalizedAt: t0,
+    }
+    const staleKey = linkedKey(ALICE, {
+      balance: "2180899698",
+      spendable: "2180899698",
+    })
+    expect(isStaleFinalizedDeposit(staleKey, spend, t0 + 10_000)).toBe(true)
+    // After deposit was observed cleared, any later deposit is a new mint.
+    expect(
+      isStaleFinalizedDeposit(
+        staleKey,
+        { ...spend, depositSeenCleared: true },
+        t0 + 10_000
+      )
+    ).toBe(false)
+    // A strictly larger balance is a new mint and is not suppressed.
+    const largerMint = linkedKey(ALICE, {
+      balance: "5000000000",
+      spendable: "5000000000",
+    })
+    expect(isStaleFinalizedDeposit(largerMint, spend, t0 + 10_000)).toBe(false)
+    // Expired past TTL.
+    expect(
+      isStaleFinalizedDeposit(staleKey, spend, t0 + FINALIZED_SPEND_TTL_MS + 1)
+    ).toBe(false)
+
+    // sessionStorage round-trip and expiry.
+    sessionStorage.clear()
+    saveFinalizedSpend("user-1", spend)
+    expect(loadFinalizedSpend("user-1", t0 + 1_000)).toEqual({
+      ...spend,
+      credited: false,
+      depositSeenCleared: false,
+    })
+    expect(
+      loadFinalizedSpend("user-1", t0 + FINALIZED_SPEND_TTL_MS + 1)
+    ).toBeNull()
+    clearFinalizedSpend("user-1")
+  })
+
+  it("exits promptly when aborted during the post-spend credit wait", async () => {
+    const chain = fakeChain({ depositAfterMint: 1_990_000_000n })
+    const controller = new AbortController()
+    const d = deps(chain, {
+      refresh: vi.fn(async () => status()),
+      sleep: vi.fn(async (_ms, signal) => {
+        controller.abort()
+        expect(signal?.aborted).toBe(true)
+      }),
+    })
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1n },
+      { signal: controller.signal },
+      d
+    )
+    expect(result.credited).toBe(false)
+    // Only 1 pre-spend + 1 post-spend refresh before abort stopped polling.
+    expect(d.refresh).toHaveBeenCalledTimes(2)
   })
 })

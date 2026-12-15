@@ -230,6 +230,7 @@ test("the operation allowlist is exact and everything else is refused", async ()
     "computer-session-start",
     "computer-session-stop",
     "computer-tool",
+    "computer-voice",
     "focus-main",
     "live-status",
     "live-stop",
@@ -623,4 +624,39 @@ test("unified Computer Use session ops enforce flag, consent, active session, an
     ok: false,
     code: "computer-disabled",
   })
+})
+
+test("spoken consent needs a visible call, is single-use and never enables ordinary sessions", async () => {
+  const { host, computer, aura } = setup()
+  computer.prepareLiveCall = async (current) => ({ get enabled() { return current() } })
+  await host.handle("set-available", true)
+  await host.handle("set-signed-in", true)
+  assert.equal((await host.handle("computer-voice", "offer")).ok, false)
+  await host.handle("overlay-open")
+  assert.equal((await host.handle("computer-voice", "accept")).value, false)
+  await host.handle("computer-voice", "offer")
+  await host.handle("computer-voice", "cancel")
+  assert.equal((await host.handle("computer-voice", "accept")).value, false)
+  await host.handle("computer-voice", "offer")
+  assert.equal((await host.handle("computer-voice", "accept")).value, true)
+  assert.equal(computer.enabled, false)
+  aura.onGone("crash")
+  assert.equal((await host.handle("computer-capture")).ok, false)
+  await host.handle("overlay-open")
+  assert.equal((await host.handle("computer-session-start")).ok, false)
+  await host.close()
+})
+
+test("flag loss during an offer prevents even preparing the helper", async () => {
+  const { host, computer } = setup()
+  let preparations = 0
+  computer.prepareLiveCall = async () => { preparations++ }
+  await host.handle("set-available", true)
+  await host.handle("set-signed-in", true)
+  await host.handle("overlay-open")
+  await host.handle("computer-voice", "offer")
+  await host.handle("set-available", false)
+  assert.equal((await host.handle("computer-voice", "accept")).ok, false)
+  assert.equal(preparations, 0)
+  await host.close()
 })

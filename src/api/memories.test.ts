@@ -979,6 +979,9 @@ describe("Schema integration", () => {
           ],
           revokedTools: ["read_links", "search_web"],
           excludedToolGroups: ["web_search"],
+          blockedSideEffects: [
+            { toolName: "send_email", reason: "read_only_question" },
+          ],
           memoryComputation: {
             memoriesAnalyzed: 4,
             summary: "Analyzed 4 memories (4 unique)",
@@ -996,6 +999,9 @@ describe("Schema integration", () => {
         "search_web",
       ])
       expect(parsed.tokenUsage?.excludedToolGroups).toEqual(["web_search"])
+      expect(parsed.tokenUsage?.blockedSideEffects).toEqual([
+        { toolName: "send_email", reason: "read_only_question" },
+      ])
       expect(parsed.tokenUsage?.memoryComputation?.verified).toBe(true)
       expect(parsed.tokenUsage?.memoryComputation?.memoriesAnalyzed).toBe(4)
 
@@ -1006,12 +1012,14 @@ describe("Schema integration", () => {
           routedToolGroups: "bad-shape",
           revokedTools: "not-an-array",
           excludedToolGroups: 123,
+          blockedSideEffects: [{ toolName: 42 }],
           memoryComputation: { verified: "not-a-bool" },
         },
       })
       expect(graceful.tokenUsage?.routedToolGroups).toBeUndefined()
       expect(graceful.tokenUsage?.revokedTools).toBeUndefined()
       expect(graceful.tokenUsage?.excludedToolGroups).toBeUndefined()
+      expect(graceful.tokenUsage?.blockedSideEffects).toBeUndefined()
       expect(graceful.tokenUsage?.memoryComputation).toBeUndefined()
     })
   })

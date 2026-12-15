@@ -159,6 +159,7 @@ export interface TokenUsage {
   routedToolGroups?: RoutedToolGroup[]
   revokedTools?: string[]
   excludedToolGroups?: string[]
+  blockedSideEffects?: BlockedSideEffect[]
   memoryComputation?: MemoryComputationSummary
   estimatedInputBreakdown?: {
     systemPromptTokens: number
@@ -173,6 +174,11 @@ export interface RoutedToolGroup {
   total: number
   expanded?: boolean
   reason?: string
+}
+
+export interface BlockedSideEffect {
+  toolName: string
+  reason: string
 }
 
 export interface MemoryComputationSummary {

@@ -817,6 +817,19 @@ export interface DittoDesktopComputerLiveAPI {
     snapshot: DesktopLiveMirrorSnapshot
   ): Promise<DesktopComputerLiveResult<boolean>>
   focusMainWindow?(): Promise<DesktopComputerLiveResult<boolean>>
+  openVoiceSocket?(
+    url: string,
+    relay: (
+      kind: "open" | "close" | "error" | "message",
+      data?: string,
+      step?: () => Promise<DesktopComputerLiveResult<boolean>>
+    ) => void
+  ): null | {
+    readyState(): number
+    bufferedAmount(): number
+    send(data: string): void
+    close(): void
+  }
   computerSessionStart?(): Promise<DesktopComputerLiveResult<boolean>>
   computerSessionStop?(
     reason?: string
