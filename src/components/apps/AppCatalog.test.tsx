@@ -61,8 +61,8 @@ vi.mock("@/hooks/useNativeApps", () => ({
   }),
   useConnectNativeApp: () => ({
     connect: (...args: unknown[]) => mocks.nativeConnect(...args),
-    busyApp: () => "",
-    checkApp: () => "",
+    busyApp: () => mocks.nativeBusyApp,
+    checkApp: () => mocks.nativeCheckApp,
     isChecking: () => false,
     isConnecting: () => false,
   }),
@@ -78,6 +78,8 @@ const mocks = vi.hoisted(() => ({
   ownedApps: (() => []) as () => NativeApp[],
   ownedAppsError: (() => false) as () => boolean,
   nativeConnect: vi.fn(),
+  nativeBusyApp: "",
+  nativeCheckApp: "",
   connect: vi.fn(),
   disconnect: vi.fn(),
   checkConnection: vi.fn(),
@@ -379,6 +381,8 @@ describe("AppCatalog", () => {
     mocks.recommendationError = false
     mocks.recommendations = { apps: [], basis: "personalized" }
     mocks.ownedApps = () => []
+    mocks.nativeBusyApp = ""
+    mocks.nativeCheckApp = ""
     window.history.replaceState({}, "", "/settings/apps")
     localStorage.clear()
     mocks.connect.mockReset().mockResolvedValue({
@@ -739,6 +743,36 @@ describe("AppCatalog", () => {
     flush()
     expect(screen.queryByText("TeamSnap ONE")).toBeNull()
   })
+  // Every row's action is a "Connect" button; without the app's name a screen
+  // reader announces a list of identical buttons (DITTO-3991).
+  it.each([
+    ["", "", "Connect TeamSnap Classic", "Connect"],
+    ["", "teamsnap", "Check TeamSnap Classic connection", "Check connection"],
+    ["teamsnap", "", "Connecting TeamSnap Classic", "Connecting"],
+  ])(
+    "names the native connect action after its app (busy=%s, check=%s)",
+    async (busy, check, name, text) => {
+      mocks.nativeBusyApp = busy
+      mocks.nativeCheckApp = check
+      mocks.ownedApps = () => [classic()]
+      render(() => <AppCatalog connectionDirectory />)
+      await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+      flush()
+      const row = (
+        await screen.findByRole("button", { name: "Open TeamSnap Classic" })
+      ).closest(".settings-row") as HTMLElement
+      const action = within(row).getByRole("button", { name })
+      expect(action).toHaveTextContent(text)
+      cleanup()
+
+      render(() => <AppCatalog />)
+      const card = (await screen.findByText("TeamSnap Classic")).closest(
+        "article"
+      ) as HTMLElement
+      expect(within(card).getByRole("button", { name })).toHaveTextContent(text)
+    }
+  )
+
   it("opens initial permissions before the single OAuth authorization", async () => {
     const app = classic()
     app.providers[0].supportedAccess = ["read", "read_write"]
@@ -751,7 +785,7 @@ describe("AppCatalog", () => {
       await screen.findByRole("button", { name: "Open TeamSnap Classic" })
     ).closest(".settings-row") as HTMLElement
     await fireEvent.click(
-      within(row).getByRole("button", { name: /^Connect$/ })
+      within(row).getByRole("button", { name: "Connect TeamSnap Classic" })
     )
     flush()
     const dialog = await screen.findByRole("dialog", {

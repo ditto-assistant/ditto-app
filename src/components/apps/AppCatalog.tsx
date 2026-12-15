@@ -2809,6 +2809,7 @@ export const AppCatalog: Component<{
                                   class="relative z-10 min-h-11"
                                   disabled={app.connecting}
                                   onClick={app.onConnect}
+                                  aria-label={nativeConnectActionLabel(t, app)}
                                 >
                                   {app.connecting ? (
                                     <T>Connecting</T>
@@ -3005,10 +3006,25 @@ export const AppCatalog: Component<{
   )
 }
 
+/**
+ * The accessible name of a native app's connect action. Every row's visible
+ * text is the same ("Connect"), so the name carries the app (DITTO-3991).
+ */
+const nativeConnectActionLabel = (
+  t: ReturnType<typeof useT>,
+  app: Pick<NativeCatalogApp, "name" | "connecting" | "checkConnection">
+) =>
+  app.connecting
+    ? t(msg("Connecting {{name}}"), { name: app.name })
+    : app.checkConnection
+      ? t(msg("Check {{name}} connection"), { name: app.name })
+      : t(msg("Connect {{name}}"), { name: app.name })
+
 const NativeCatalogAppRow: Component<{
   app: NativeCatalogApp
   view: CatalogView
 }> = (props) => {
+  const t = useT()
   const status = (): ComposioAppConnectionStatus =>
     props.app.status === "attention"
       ? "needs_attention"
@@ -3115,6 +3131,12 @@ const NativeCatalogAppRow: Component<{
                 : props.app.onManage
             }
             disabled={props.app.connecting}
+            aria-label={
+              props.app.connecting ||
+              (!props.app.connected && props.app.onConnect)
+                ? nativeConnectActionLabel(t, props.app)
+                : t(msg("Manage {{name}}"), { name: props.app.name })
+            }
           >
             {props.app.connecting ? (
               <T>Connecting</T>
