@@ -2186,7 +2186,18 @@
 .personal-prs .pr-expand {
   min-height: 44px;
 }
-.code-start:has(.personal-prs[data-focused]) > :not(.personal-prs) {
+/* A bare :not() here makes Chromium restyle the entire document on DOM
+   insertion, even when switching agents outside Code. Name the siblings. */
+.code-start:has(.personal-prs[data-focused])
+  > :is(
+    .code-start-header,
+    .code-start-status,
+    .code-gate,
+    .code-gate-hint,
+    .code-attention-strip,
+    .code-remote-strip,
+    .code-start-list
+  ) {
   display: none;
 }
 .code-start:has(.personal-prs[data-focused]) {
