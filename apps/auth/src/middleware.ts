@@ -8,16 +8,19 @@ import type {
 } from "./contracts"
 import {
   parseAppConsentForm,
+  parseDevicePermissionsForm,
   parseOAuthConsentForm,
   selectedLinkAccountIDs,
   validOAuthFormParams,
 } from "./consentForms"
 import {
   actingContext,
+  appDeviceURL,
   appReturnURL,
   authAPI,
   authRequestContext,
   authResponse,
+  isCLIDeviceIntent,
   loadAuthPage,
   parseDesktopSignInParams,
   publicError,
@@ -55,6 +58,28 @@ const consentTermsMissing = msg(
 const consentNotSaved = msg(
   "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
 )
+
+// The heyditto CLI sign-in's refusals (DITTO-3976), chosen from the
+// backend's status and code, never its message.
+const deviceCodeGone = msg(
+  "This sign-in code was already used or has expired. Run heyditto login again."
+)
+const devicePermissionsInvalid = msg(
+  "Review the permissions this sign-in asks for, then try again."
+)
+const deviceRateLimited = msg(
+  "Too many attempts. Wait a minute, then try again."
+)
+const deviceNotApproved = msg("Couldn't approve this sign-in. Try again.")
+
+function deviceVerifyError(result: { status: number; code?: string }) {
+  if (result.code === "device_permissions_invalid")
+    return devicePermissionsInvalid
+  if (result.status === 404 || result.status === 410 || result.status === 409)
+    return deviceCodeGone
+  if (result.status === 429) return deviceRateLimited
+  return deviceNotApproved
+}
 
 function redirect(path: string): Response {
   return new Response(null, { status: 303, headers: { Location: path } })
@@ -203,11 +228,27 @@ export default async function authMiddleware(
           "/signup",
           "/oauth/consent",
           "/desktop-sign-in",
+          "/device",
         ].includes(url.pathname) &&
         !/^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
       )
         return finish(new Response("Not found", { status: 404 }))
+      // Claude Code, Codex and MCP links approve in the app (DITTO-3976).
+      const deviceAppRedirect = () =>
+        finish(redirect(appDeviceURL(context.config, url.search)))
+      if (
+        url.pathname === "/device" &&
+        url.searchParams.has("intent") &&
+        !isCLIDeviceIntent(url.searchParams.get("intent"))
+      )
+        return deviceAppRedirect()
       const page = await loadAuthPage(context)
+      if (
+        url.pathname === "/device" &&
+        page.device?.context &&
+        !isCLIDeviceIntent(page.device.context.intent)
+      )
+        return deviceAppRedirect()
       if (
         (url.pathname === "/login" || url.pathname === "/signup") &&
         page.returnTo === "/" &&
@@ -394,6 +435,16 @@ export default async function authMiddleware(
       }
       return render(checkedPage)
     }
+    // Cancel approves nothing: the code stays unused and expires.
+    if (url.pathname === "/auth/device/cancel") {
+      const page = await loadAuthPage(context, target, initialSession)
+      if (!page.device)
+        return finish(
+          new Response("Start again from your terminal.", { status: 400 })
+        )
+      page.device.outcome = "cancelled"
+      return render(page)
+    }
     if (url.pathname === "/auth/login") {
       const page = await loadAuthPage(context, target, undefined, appReturn)
       page.path = "/login"
@@ -410,6 +461,8 @@ export default async function authMiddleware(
         "/auth/consent/approve",
         "/auth/consent/deny",
         "/auth/consent/accept-terms",
+        "/auth/device/approve",
+        "/auth/device/accept-terms",
       ].includes(url.pathname)
     )
       return finish(new Response("Not found", { status: 404 }))
@@ -481,6 +534,61 @@ export default async function authMiddleware(
         recorded.failure.status === 429 ? 429 : 503,
         publicError(consentNotSaved, recorded.failure)
       )
+    }
+
+    if (url.pathname.startsWith("/auth/device/")) {
+      const device = page.device
+      const deviceContext = device?.context
+      if (!device || !deviceContext) {
+        page.error = publicError(deviceCodeGone)
+        return render(page, 400)
+      }
+      if (!isCLIDeviceIntent(deviceContext.intent))
+        return finish(
+          redirect(
+            appDeviceURL(
+              context.config,
+              new URL(page.returnTo, context.config.publicOrigin).search
+            )
+          )
+        )
+      // An approved, denied or expired code renders its own state.
+      if (deviceContext.status !== "pending") return render(page, 409)
+      const permissions = parseDevicePermissionsForm(form, page)
+      if (!permissions) {
+        page.error = publicError(devicePermissionsInvalid)
+        return render(page, 400)
+      }
+      if (accepting) {
+        const refused = await agree("/auth/device/accept-terms")
+        if (refused) return refused
+      }
+      const result = await authAPI<{ success: boolean }>(
+        acting,
+        "/api/v2/mcp/device-verify",
+        {
+          method: "POST",
+          body: {
+            user_code: device.userCode,
+            // Only a CLI that asked for permissions gets the field.
+            ...(deviceContext.permissions.length > 0 ? { permissions } : {}),
+          },
+        }
+      )
+      if (consentRequired(result))
+        return accepting
+          ? consentStep(
+              "/auth/device/accept-terms",
+              503,
+              publicError(consentNotSaved, result)
+            )
+          : consentStep("/auth/device/accept-terms", 200, null)
+      if (result.status < 200 || result.status >= 300) {
+        page.error = publicError(deviceVerifyError(result), result)
+        return render(page, result.status === 429 ? 429 : 400)
+      }
+      device.outcome = "approved"
+      return render(page)
     }
 
     if (url.pathname.startsWith("/auth/oauth/")) {

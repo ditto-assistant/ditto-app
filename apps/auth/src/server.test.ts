@@ -6,7 +6,9 @@ import {
   authRequestContext,
   authResponse,
   authServerConfig,
+  isCLIDeviceIntent,
   loadAuthPage,
+  normalizeDeviceUserCode,
   safeAppReturn,
   safeReturnTo,
   validAuthPost,
@@ -145,6 +147,37 @@ describe("auth server credential boundaries", () => {
       authAPI(context, "https://outside.example/api/v5/auth/session")
     ).rejects.toThrow()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("allows the CLI device page as a sign-in continuation", () => {
+    expect(safeReturnTo("/device?code=ABCD-1234&intent=login")).toBe(
+      "/device?code=ABCD-1234&intent=login"
+    )
+    expect(safeReturnTo("/device/extra?code=ABCD-1234")).toBe("/")
+  })
+
+  it("normalizes device codes and approves only the CLI intents here", () => {
+    expect(normalizeDeviceUserCode("abcd1234")).toBe("ABCD-1234")
+    expect(normalizeDeviceUserCode(" abcd-1234 ")).toBe("ABCD-1234")
+    expect(normalizeDeviceUserCode("ABC-123")).toBeNull()
+    expect(normalizeDeviceUserCode(null)).toBeNull()
+    for (const intent of ["login", "keys", "", undefined])
+      expect(isCLIDeviceIntent(intent)).toBe(true)
+    for (const intent of ["claude", "codex", "mcp_link", "mcp_inbox_recovery"])
+      expect(isCLIDeviceIntent(intent)).toBe(false)
+  })
+
+  it("allows reading a device code's context through the API allowlist", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({}), { status: 200 })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    const context = authRequestContext(request(undefined, "__session=s"))
+    await authAPI(context, "/api/v2/mcp/device-code/ABCD-1234")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await expect(
+      authAPI(context, "/api/v2/mcp/device-code/ABCD-1234/extra")
+    ).rejects.toThrow()
   })
 
   it("validates relative appReturn paths and blocks open redirects and login loops", () => {
