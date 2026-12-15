@@ -3,8 +3,8 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   applyChatEmoteEvent,
-  CHAT_EMOTE_MOODS,
   beginDraftEmoteRequest,
+  CHAT_EMOTE_MOODS,
   invalidateDraftEmote,
   resetChatEmotes,
 } from "@/lib/chatEmote"

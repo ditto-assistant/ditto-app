@@ -22,8 +22,8 @@ import {
 } from "@/lib/pixelStage"
 import { X } from "@/components/shell/AppIcons"
 import {
-  PixelFace,
   PIXEL_PALETTES,
+  PixelFace,
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
@@ -75,8 +75,9 @@ export interface PixelCompanionProps {
 }
 
 const RISE = {
-  eyes: 65,
-  peek: 77,
+  // Clear the tilted smile even at the bottom of the idle glance and bob.
+  peek: 84,
+  focused: 94,
   out: 105,
 } as const
 
@@ -358,8 +359,8 @@ export function PixelCompanion(props: PixelCompanionProps) {
       return mood === "flat" || mood === "sleepy" ? RISE.out - 6 : RISE.out
     }
     if (isTyping() || props.hasMessages) return RISE.out
-    if (props.composerFocused) return RISE.peek
-    return RISE.eyes
+    if (props.composerFocused) return RISE.focused
+    return RISE.peek
   })
 
   // A streamed happy emote still gets its full expression during the hold.
