@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 import { flush } from "solid-js"
 import {
-  fireEvent,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
