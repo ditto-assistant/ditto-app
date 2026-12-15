@@ -16,7 +16,7 @@ export function showComputerPermissionPanel(
     screen.getCursorScreenPoint()
   ).workArea
   const width = 322
-  const height = 216
+  const height = 182
   const panel = new BrowserWindow({
     width,
     height,
@@ -69,9 +69,9 @@ export function showComputerPermissionPanel(
       }
     } else if (action === "finder") {
       shell.showItemInFolder(helperPath)
-    } else if (action === "close" || action === "done") {
+    } else if (action === "close") {
       close()
-      if (action === "done" && !owner.isDestroyed()) owner.show()
+      if (!owner.isDestroyed()) owner.show()
     }
   })
   void panel
