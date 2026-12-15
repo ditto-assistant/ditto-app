@@ -154,12 +154,16 @@ it("keeps the Crew plan without saving campaign data under GPC", () => {
 
 it("preserves a world plan through attribution cleanup and only submits on approval", async () => {
   clearCrew("u1")
-  const plan = "crew-v4-four-sales-0-gsm-weekly-p14"
+  const plan = "crew-v4-four-sales-0-gsm-weekly-p0123"
   rememberLanding("u1", { intent: plan, utm_campaign: "dec26_crew" })
   forgetLanding("u1")
   const handler = vi.fn(async () => ({ status: "queued" as const }))
   stop = onLivePromptRequest(handler)
   render(() => <CrewSetup uid="u1" />)
+  expect(pendingCrew("u1")?.team).toBe("Ditto + Research + Sales + Follow-up")
+  expect(pendingCrew("u1")?.request).toContain(
+    "violet wide avatar for Follow-up"
+  )
   expect(pendingCrew("u1")?.source).toBe("Gmail, Slack, Google Messages")
   expect(handler).not.toHaveBeenCalled()
   await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))

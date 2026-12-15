@@ -1,4 +1,4 @@
-import { crewLooks } from "./crewLooks"
+import { crewLooks, finalRole } from "./crewLooks"
 import { apps, jobs, modes } from "./crewCatalog"
 import { createSignal, untrack } from "solid-js"
 
@@ -99,7 +99,7 @@ export function clearCrew(uid: string) {
 // Decode only canonical choices. A URL never supplies text, tools or permissions.
 function worldPlan(intent: string) {
   const match =
-    /^crew-v4-four-([a-z]+)-([012])-([gsmchn]{1,6})-([a-z]+)(?:-p([0-5]{2}))?$/.exec(
+    /^crew-v4-four-([a-z]+)-([012])-([gsmchn]{1,6})-([a-z]+)(?:-p([0-5]{2}(?:[0-5]{2})?))?$/.exec(
       intent
     )
   if (!match || match[0] !== intent) return null
@@ -112,19 +112,25 @@ function worldPlan(intent: string) {
   const job = jobs[goal as keyof typeof jobs]
   const [title, first, second] = job.outcomes[Number(index)]
   const source = chosen.map((key) => apps[key]).join(", ")
-  const team = job.team.join(" + ")
+  const full = styles?.length === 4
+  const [specialist, check] = finalRole[goal as keyof typeof finalRole]
+  const roles = full ? ["Ditto", ...job.team, specialist] : job.team
+  const team = roles.join(" + ")
   const members = styles
-    ? job.team.map((name, i) => ({ name, look: crewLooks[Number(styles[i])] }))
+    ? roles.map((name, i) => ({ name, look: crewLooks[Number(styles[i])] }))
     : undefined
   const timing =
     cadence === "once"
       ? "Prepare a single run only."
       : `Propose a recurring workflow for ${modes[cadence as keyof typeof modes].toLowerCase()}. Confirm the time and time zone before scheduling. On later runs show only changes and unresolved items.`
   const request = [
-    `Set up my ${team} team. Goal: ${title}.`,
+    full
+      ? `Ditto, coordinate my three agents for this goal: ${title}. Bring me the results for approval.`
+      : `Set up my ${team} team. Goal: ${title}.`,
     `Use only these sources: ${source}. Ask which accounts and scope I approve. If a source is unavailable, ask for the missing context.`,
     `1. ${job.team[0]}: ${first} Include source links and dates where available.`,
     `2. ${job.team[1]}: ${second} Use the first agent’s findings. Separate confirmed facts from gaps.`,
+    full ? `3. ${specialist}: ${check}` : "",
     goal === "billing"
       ? "Verify payment status with me before drafting a reminder."
       : "",

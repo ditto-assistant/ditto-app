@@ -79,7 +79,7 @@ export default function CrewSetup(props: { uid: string }) {
           <T>Your team plan is ready</T>
         </p>
         <Show when={members()}>
-          <div class="flex gap-4 my-2">
+          <div class="grid grid-cols-2 gap-2 my-2">
             <For each={members()}>
               {(member) => (
                 <div class="flex items-center gap-1">
@@ -90,7 +90,7 @@ export default function CrewSetup(props: { uid: string }) {
                     pixelLook={member.look}
                     hideProp
                   />
-                  <span class="text-xs">{member.name}</span>
+                  <span class="text-xs break-words min-w-0">{member.name}</span>
                 </div>
               )}
             </For>
