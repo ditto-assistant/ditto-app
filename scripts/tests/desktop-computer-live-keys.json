@@ -1,0 +1,23 @@
+[
+  "captureScreen",
+  "computerSessionStart",
+  "computerSessionStop",
+  "focusMainWindow",
+  "frontmost",
+  "liveClientContext",
+  "liveStatus",
+  "liveStop",
+  "liveToggle",
+  "liveTokenReply",
+  "onEvent",
+  "openSetup",
+  "openVoiceSocket",
+  "overlayClose",
+  "overlayOpen",
+  "overlayUpdate",
+  "revoke",
+  "runComputerTool",
+  "setAvailable",
+  "setSignedIn",
+  "status"
+]
