@@ -86,6 +86,7 @@ const MemoryMatchKindSchema = z
     "descriptive_echo",
     "relationship_chain",
     "fuzzy_match",
+    "entity_timeline",
   ])
   .optional()
   .catch(undefined)
@@ -314,6 +315,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         )
         .optional()
         .catch(undefined),
+      revokedTools: z.array(z.string()).optional().catch(undefined),
+      excludedToolGroups: z.array(z.string()).optional().catch(undefined),
       memoryComputation: z
         .object({
           memoriesAnalyzed: z.number(),

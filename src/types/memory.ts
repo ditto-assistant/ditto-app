@@ -104,6 +104,7 @@ export type MemoryMatchKind =
   | "descriptive_echo"
   | "relationship_chain"
   | "fuzzy_match"
+  | "entity_timeline"
 
 export type MemoryTemporalState =
   | "current"

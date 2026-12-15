@@ -12,6 +12,7 @@ import { T } from "@/i18n"
 import { useInferenceTraces } from "@/hooks/useInferenceEndpoints"
 import { type InferenceContext, kindLabel } from "@/lib/inferenceTrace"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import InferenceActivity from "./InferenceActivity"
 import { TraceDisclosure, TracePage, TraceText } from "./TraceNavigator"
 import type { FeedSummary } from "@/api/conversationFeed"
@@ -223,6 +224,10 @@ export default function InferenceTraceTurn(props: {
                     parts={props.output.slice(0, answerStart())}
                     streaming={props.streaming}
                     streamingArgs={props.streamingArgs}
+                    excludedToolGroups={
+                      messageTokenUsage(props.output)?.excludedToolGroups
+                    }
+                    revokedTools={messageTokenUsage(props.output)?.revokedTools}
                   />
                   <MessagePartsRenderer
                     parts={props.output.slice(answerStart())}

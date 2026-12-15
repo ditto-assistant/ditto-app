@@ -977,6 +977,8 @@ describe("Schema integration", () => {
               reason: "mentioned",
             },
           ],
+          revokedTools: ["read_links", "search_web"],
+          excludedToolGroups: ["web_search"],
           memoryComputation: {
             memoriesAnalyzed: 4,
             summary: "Analyzed 4 memories (4 unique)",
@@ -989,6 +991,11 @@ describe("Schema integration", () => {
       })
       expect(parsed.tokenUsage?.routedToolGroups).toHaveLength(1)
       expect(parsed.tokenUsage?.routedToolGroups?.[0]?.server).toBe("github")
+      expect(parsed.tokenUsage?.revokedTools).toEqual([
+        "read_links",
+        "search_web",
+      ])
+      expect(parsed.tokenUsage?.excludedToolGroups).toEqual(["web_search"])
       expect(parsed.tokenUsage?.memoryComputation?.verified).toBe(true)
       expect(parsed.tokenUsage?.memoryComputation?.memoriesAnalyzed).toBe(4)
 
@@ -997,10 +1004,14 @@ describe("Schema integration", () => {
         tokenUsage: {
           ...baseTokenUsage,
           routedToolGroups: "bad-shape",
+          revokedTools: "not-an-array",
+          excludedToolGroups: 123,
           memoryComputation: { verified: "not-a-bool" },
         },
       })
       expect(graceful.tokenUsage?.routedToolGroups).toBeUndefined()
+      expect(graceful.tokenUsage?.revokedTools).toBeUndefined()
+      expect(graceful.tokenUsage?.excludedToolGroups).toBeUndefined()
       expect(graceful.tokenUsage?.memoryComputation).toBeUndefined()
     })
   })

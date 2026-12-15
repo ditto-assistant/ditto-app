@@ -257,6 +257,35 @@ describe("RecalledMemories", () => {
     expect(pills[2]).toHaveTextContent("Fuzzy match")
   })
 
+  it("renders Entity timeline cues cleanly while keeping direct matches uncluttered", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "direct-1",
+            preview: "Maya Lin joined the design team in Austin",
+            matchKind: "direct",
+          },
+          {
+            pairID: "timeline-1",
+            preview: "Maya Lin left the company last week",
+            matchKind: "entity_timeline",
+            bridgeTerm: "Maya Lin",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(2)
+
+    expect(pills[0]).not.toHaveAttribute("data-match-kind")
+    expect(pills[1]).toHaveAttribute("data-match-kind", "entity_timeline")
+    expect(pills[1]).toHaveTextContent("Entity timeline")
+  })
+
   it("renders Corrects earlier note and Corrected by later note cues cleanly", () => {
     const part: ContentV2 = {
       type: "seed_memories",

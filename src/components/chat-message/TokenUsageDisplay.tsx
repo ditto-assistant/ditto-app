@@ -8,6 +8,7 @@ import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { bittensorProviderLabel } from "@/lib/bittensorProviders"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
+import { ExcludedToolsPill } from "./ExcludedToolsPill"
 import { MemoryComputationPill } from "./MemoryComputationPill"
 import { RoutedToolGroupsInspector } from "./RoutedToolGroupsInspector"
 
@@ -69,6 +70,8 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   const execution = () => props.usage.execution
   const timings = () => props.usage.timings
   const routedToolGroups = () => props.usage.routedToolGroups
+  const excludedToolGroups = () => props.usage.excludedToolGroups
+  const revokedTools = () => props.usage.revokedTools
   const memoryComputation = () => props.usage.memoryComputation
   // Only a turn whose model Auto chose. Routing metadata in any other mode is
   // not Auto's and is not labelled as such.
@@ -517,6 +520,22 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           </Show>
           <Show when={(routedToolGroups()?.length ?? 0) > 0}>
             <RoutedToolGroupsInspector groups={routedToolGroups()} />
+          </Show>
+          <Show
+            when={
+              (excludedToolGroups()?.length ?? 0) > 0 ||
+              (revokedTools()?.length ?? 0) > 0
+            }
+          >
+            <section
+              aria-label={t(msg("Paused tools for this turn"))}
+              class="space-y-1"
+            >
+              <ExcludedToolsPill
+                excludedToolGroups={excludedToolGroups()}
+                revokedTools={revokedTools()}
+              />
+            </section>
           </Show>
           <Show
             when={

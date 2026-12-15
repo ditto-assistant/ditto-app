@@ -154,4 +154,17 @@ describe("bounded trace activity", () => {
       "Matched earlier docs__get_page output · 2.0k chars saved"
     )
   })
+
+  it("displays the excluded-tools pill in the activity header when tools were paused for the turn", () => {
+    render(() => (
+      <InferenceActivity
+        parts={parts(1)}
+        excludedToolGroups={["web_search"]}
+        revokedTools={["read_links", "search_web"]}
+      />
+    ))
+    expect(screen.getByTestId("excluded-tools-trigger")).toHaveTextContent(
+      "Skipped for this turn: Web search"
+    )
+  })
 })

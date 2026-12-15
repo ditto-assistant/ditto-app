@@ -116,6 +116,27 @@ describe("memoryProvenance", () => {
       { compact: true }
     )
     expect(fuzzyCompact?.label).toBe("Fuzzy match")
+
+    const timelineFull = getProvenanceBadge(
+      { matchKind: "entity_timeline", bridgeTerm: "Maya Lin" },
+      t
+    )
+    expect(timelineFull?.kind).toBe("entity_timeline")
+    expect(timelineFull?.label).toBe("Timeline · Maya Lin")
+    expect(timelineFull?.tooltip).toContain("Maya Lin")
+
+    const timelineCompact = getProvenanceBadge(
+      { matchKind: "entity_timeline", bridgeTerm: "Maya Lin" },
+      t,
+      { compact: true }
+    )
+    expect(timelineCompact?.label).toBe("Entity timeline")
+
+    const timelineFallback = getProvenanceBadge(
+      { matchKind: "entity_timeline" },
+      t
+    )
+    expect(timelineFallback?.label).toBe("Entity timeline")
   })
 
   it("shows Latest only when chronological trail context exists and mutes superseded/historical", () => {
@@ -190,6 +211,11 @@ describe("memoryProvenance", () => {
           bridgeTerm: "3753",
         },
         {
+          pairID: "seed-timeline",
+          matchKind: "entity_timeline",
+          bridgeTerm: "Maya Lin",
+        },
+        {
           pairID: "seed-future",
           matchKind: "future_kind_v9",
           temporalState: "future_state_v9",
@@ -213,8 +239,9 @@ describe("memoryProvenance", () => {
     expect(parsed.seedMemories?.[1].matchKind).toBe("descriptive_echo")
     expect(parsed.seedMemories?.[2].matchKind).toBe("relationship_chain")
     expect(parsed.seedMemories?.[3].matchKind).toBe("fuzzy_match")
-    expect(parsed.seedMemories?.[4].matchKind).toBeUndefined()
-    expect(parsed.seedMemories?.[4].temporalState).toBeUndefined()
+    expect(parsed.seedMemories?.[4].matchKind).toBe("entity_timeline")
+    expect(parsed.seedMemories?.[5].matchKind).toBeUndefined()
+    expect(parsed.seedMemories?.[5].temporalState).toBeUndefined()
     expect(parsed.retrievalMetadata?.multiHopHits).toBe(2)
   })
 

@@ -29,6 +29,7 @@ export interface ProvenanceBadgeInfo {
     | "descriptive_echo"
     | "relationship_chain"
     | "fuzzy_match"
+    | "entity_timeline"
   label: string
   tooltip: string
 }
@@ -194,6 +195,39 @@ export function getProvenanceBadge(
         : t(
             msg(
               "Matched despite a spelling or spoken-code variation in the query"
+            )
+          ),
+    }
+  }
+
+  if (kind === "entity_timeline") {
+    const rawEntity = item.bridgeTerm?.trim()
+    if (rawEntity && !options?.compact) {
+      const displayEntity = truncateBridgeTerm(rawEntity)
+      return {
+        kind: "entity_timeline",
+        label: t(msg("Timeline · {{entity}}"), { entity: displayEntity }),
+        tooltip: t(
+          msg(
+            "Assembled in chronological order for {{entity}} to capture updates or departures"
+          ),
+          { entity: rawEntity }
+        ),
+      }
+    }
+    return {
+      kind: "entity_timeline",
+      label: t(msg("Entity timeline")),
+      tooltip: rawEntity
+        ? t(
+            msg(
+              "Assembled in chronological order for {{entity}} to capture updates or departures"
+            ),
+            { entity: rawEntity }
+          )
+        : t(
+            msg(
+              "Assembled in chronological order to capture updates or departures"
             )
           ),
     }

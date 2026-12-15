@@ -745,6 +745,7 @@ describe("Pipeline timings breakdown", () => {
     flush()
     expect(screen.queryByTestId("token-usage-pipeline-timings")).toBeNull()
     expect(screen.queryByTestId("routed-tool-groups")).toBeNull()
+    expect(screen.queryByTestId("excluded-tools-pill")).toBeNull()
     expect(screen.queryByTestId("memory-computation-pill")).toBeNull()
   })
 
@@ -770,6 +771,8 @@ describe("Pipeline timings breakdown", () => {
               reason: "collapsed",
             },
           ],
+          excludedToolGroups: ["web_search"],
+          revokedTools: ["read_links", "search_web"],
           memoryComputation: {
             memoriesAnalyzed: 5,
             summary:
@@ -788,6 +791,14 @@ describe("Pipeline timings breakdown", () => {
     expect(groups).toHaveTextContent("github")
     expect(groups).toHaveTextContent("6/25")
     expect(groups).toHaveTextContent("1 collapsed")
+
+    const excluded = screen.getByTestId("excluded-tools-trigger")
+    expect(excluded).toHaveTextContent("Skipped for this turn: Web search")
+    fireEvent.click(excluded)
+    flush()
+    expect(screen.getByTestId("excluded-tools-details")).toHaveTextContent(
+      "read_links, search_web"
+    )
 
     const verification = screen.getByTestId("memory-computation-trigger")
     expect(verification).toHaveTextContent("Verified across 5 memories")
