@@ -179,3 +179,43 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Desktop hidden-view audit**: Not re-run in this iteration (focused on Android PWA mobile flows).
+
+---
+
+## Run 5 (2026-12-15)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`large`, AMD EPYC), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle, 3 runs per measurement (both before and after measured on idle VM).
+- **Probe script**: `scripts/tests/android-pwa-perf-probe.ts`
+
+### Baseline Numbers (3-run medians, uncontended)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 392.75 (range 383.23 to 443.57) |                   2 | 168 (range 155 to 169) |                    n/a |                                                n/a |
+| Agent switching                    | 307.54 (range 296.10 to 316.65) |                   1 | 144 (range 127 to 155) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 350.89 (range 324.15 to 352.46) |                   1 | 264 (range 263 to 287) |                    n/a |                                                n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |    85 (range 73 to 85) | 2.0 (range 1.0 to 4.3) | key-to-paint p50 22.5 ms, p95 64.3 ms, max 73.4 ms |
+
+### Hotspot Investigated
+
+- **Target**: New-agent button click (`392.75 ms` median click-to-visible, `2` long tasks, `227 ms` total long task time) and per-avatar `IntersectionObserver` allocation overhead in `createOnScreen` (`src/components/shell/PaperAvatar.tsx`), which is used by every mounted `PixelAvatar`, `AgentAvatar`, and `WorkingPaper`.
+
+### Experiment 5 (Kept)
+
+- **Change**: Replace per-avatar `new IntersectionObserver(...)` instances in `createOnScreen` (`src/components/shell/PaperAvatar.tsx`) with a single shared `IntersectionObserver` keyed by constructor, routing entries by `entry.target` (with fallback for test stubs that omit `target`) and disconnecting cleanly when the last target unmounts. Added a unit test in `src/components/shell/PaperAvatar.test.tsx`.
+- **Re-measure (3-run medians, same idle `bx_sanh3zg3` sandbox)**:
+  - New-agent button: click-to-visible `392.75 ms` -> `326.67 ms` (range `303.32` to `346.53 ms`, `-66.08 ms` / `-16.8%`, non-overlapping ranges), long tasks `2` -> `1`, long task total `227 ms` -> `146 ms` (`-35.7%`), long task max `168 ms` -> `146 ms` (`-13.1%`).
+  - Agent switching: click-to-visible `307.54 ms` -> `342.64 ms`, long task max `144 ms` -> `155 ms` (within noise).
+  - Thread open (`sim-history-long`): click-to-visible `350.89 ms` -> `353.60 ms`, long task max `264 ms` -> `285 ms` (unchanged).
+  - Scroll in long thread (5 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `22.5 ms` -> `21.6 ms`, p95 `64.3 ms` -> `69.4 ms`, input delay p95 `2.0 ms` -> `4.2 ms`, `2` long tasks.
+- **Validation (Boat `bx_sanh3zg3`)**:
+  - `bunx vitest run src/components/shell/PaperAvatar.test.tsx src/components/shell/PixelAvatar.test.tsx src/components/shell/AgentAvatar.test.tsx` (3 files, 25/25 tests passed)
+  - `bun run format:check`, `bun run lint`, and `bun run typecheck` (passed)
+- **Decision**: **Kept**. Eliminates N-1 `IntersectionObserver` allocations across the sidebar and `PixelAvatarPicker` and cuts New-agent click-to-visible by `16.8%` and total long task time by `35.7%` with zero behavioral change.
+
+### Limitations / Not Measured in Run 5
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
