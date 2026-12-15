@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review app file access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Consent before apps access files",
+          "description": "When an app requests access to your files, Ditto now explains the request and asks for your consent before continuing."
+        }
+      ]
+    }
+  ]
+}
