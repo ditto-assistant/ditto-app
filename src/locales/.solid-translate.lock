@@ -74753,6 +74753,18 @@
     "Understand memory checks": {
       "hash": "1c0428f5475c9783",
       "source": "Understand memory checks"
+    },
+    "Keep focus in the full Notifications view": {
+      "hash": "ecc244212920f720",
+      "source": "Keep focus in the full Notifications view"
+    },
+    "Navigate Notifications with your keyboard": {
+      "hash": "0714d84b1f08bcac",
+      "source": "Navigate Notifications with your keyboard"
+    },
+    "When you open the full Notifications view, keyboard focus now moves to its selected tab. Choosing Done returns focus to the notifications button when needed, making it easier to continue navigating.": {
+      "hash": "680bba5a66442c23",
+      "source": "When you open the full Notifications view, keyboard focus now moves to its selected tab. Choosing Done returns focus to the notifications button when needed, making it easier to continue navigating."
     }
   }
 }
