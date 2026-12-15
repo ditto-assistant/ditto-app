@@ -2962,6 +2962,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageArtifactId =
           metadata?.artifactId ||
           (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
+        const pdfPreview = metadata?.pdfPreview === true
+        const PreviewIcon = pdfPreview ? FileText : ImageIcon
         const imageTitle = metadata?.title || t(msg("Generated image"))
 
         return (
@@ -2972,7 +2974,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           >
             <div class="chat-generated-image-disclosure-inner space-y-2">
               <CollapsibleTrigger class="chat-generated-image-toggle">
-                <ImageIcon
+                <PreviewIcon
                   size={16}
                   class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
                 />
@@ -2981,7 +2983,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     {imageTitle}
                   </span>{" "}
                   <span class="chat-image-result-status">
-                    {isCompleted() ? (
+                    {pdfPreview ? (
+                      <T>PDF</T>
+                    ) : isCompleted() ? (
                       <T>Image generation completed</T>
                     ) : (
                       <T>Generating image...</T>

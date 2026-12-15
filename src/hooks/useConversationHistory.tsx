@@ -5278,6 +5278,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       {
         displayed: true,
         presented: record?.presented ?? true,
+        // A PDF thumbnail uses the image transport, but is not a generated image.
+        pdfPreview:
+          artifact?.contentType === "application/pdf" ||
+          artifact?.fileType === "pdf" ||
+          /\.pdf$/i.test(title),
         artifactId: artifact?.id,
         agentId: artifact?.agentId,
         fileURL: artifact?.fileURL,
