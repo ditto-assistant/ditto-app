@@ -13,7 +13,7 @@ import {
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
-import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { fetchPdfPreviewBlob, isDittoAPIURL } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
@@ -212,6 +212,14 @@ const PdfPreview: Component<{
     }
   })
 
+  // An API content URL needs the bearer token, so a new tab cannot open it;
+  // offer the authenticated download instead of a link that lands on 401.
+  const downloadRecovery = () =>
+    Boolean(
+      props.onDownload &&
+      (props.preferDownloadRecovery || (props.url && isDittoAPIURL(props.url)))
+    )
+
   const openPDF = () => {
     if (!props.url) return
     window.open(props.url, "_blank", "noopener,noreferrer")
@@ -241,7 +249,7 @@ const PdfPreview: Component<{
                 </p>
                 <p class="mt-1 max-w-sm text-xs text-muted-foreground">
                   <Show
-                    when={props.preferDownloadRecovery && props.onDownload}
+                    when={downloadRecovery()}
                     fallback={
                       <Show when={props.url}>
                         <T>
@@ -259,7 +267,7 @@ const PdfPreview: Component<{
                 </p>
               </div>
               <Show
-                when={props.preferDownloadRecovery && props.onDownload}
+                when={downloadRecovery()}
                 fallback={
                   <Show when={props.url}>
                     <Button size="sm" variant="outline" onClick={openPDF}>
