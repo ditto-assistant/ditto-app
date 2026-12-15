@@ -73777,6 +73777,62 @@
     "Your personal credit balance and on-demand plan forecast are now shown together in your account. Purchased credits remain clearly separate from forecasted plan allowance.": {
       "hash": "23a1b9743767d6b7",
       "source": "Your personal credit balance and on-demand plan forecast are now shown together in your account. Purchased credits remain clearly separate from forecasted plan allowance."
+    },
+    "Add Ditto to macOS permission lists": {
+      "hash": "e411de0e8e25bfcb",
+      "source": "Add Ditto to macOS permission lists"
+    },
+    "Browser settings now let you choose whether social posts need your approval before publishing on each site. You can opt in separately for individual sites.": {
+      "hash": "9c95bd8a363ca0c7",
+      "source": "Browser settings now let you choose whether social posts need your approval before publishing on each site. You can opt in separately for individual sites."
+    },
+    "Choose when social posts need approval": {
+      "hash": "8d21139f01dc2a37",
+      "source": "Choose when social posts need approval"
+    },
+    "Continue setup after adding a provider key": {
+      "hash": "28e52b0314d2d7a6",
+      "source": "Continue setup after adding a provider key"
+    },
+    "Get clearer setup guidance": {
+      "hash": "73b4863a0837e736",
+      "source": "Get clearer setup guidance"
+    },
+    "Keep your place in settings": {
+      "hash": "bc3c62242c58f082",
+      "source": "Keep your place in settings"
+    },
+    "Navigate desktop settings more smoothly": {
+      "hash": "e0f89f564e8794c4",
+      "source": "Navigate desktop settings more smoothly"
+    },
+    "Set posting approvals for each site": {
+      "hash": "973d0bbc1209307b",
+      "source": "Set posting approvals for each site"
+    },
+    "Set up Computer Use more easily": {
+      "hash": "3988c10732fa1042",
+      "source": "Set up Computer Use more easily"
+    },
+    "Settings sections now retain their expanded or collapsed state as you move between them. Desktop settings flows are clearer, and navigation takes less work.": {
+      "hash": "0b93d528fe21009f",
+      "source": "Settings sections now retain their expanded or collapsed state as you move between them. Desktop settings flows are clearer, and navigation takes less work."
+    },
+    "Setup now preserves your chosen provider and restores guidance for a pending task after you save a provider key, so you can continue where you left off.": {
+      "hash": "e00f16209ff75881",
+      "source": "Setup now preserves your chosen provider and restores guidance for a pending task after you save a provider key, so you can continue where you left off."
+    },
+    "Use keyboard shortcuts to archive": {
+      "hash": "43d6d3f694da8302",
+      "source": "Use keyboard shortcuts to archive"
+    },
+    "You can now archive items with the keyboard, making it easier to manage your archive without interrupting your workflow.": {
+      "hash": "1d9554f7a00d397f",
+      "source": "You can now archive items with the keyboard, making it easier to manage your archive without interrupting your workflow."
+    },
+    "You can now drag the Computer Use helper into macOS permission lists when setting up screen access. This makes it easier to grant the permissions Ditto Desktop needs for Computer Use.": {
+      "hash": "8e9f546713c83f7f",
+      "source": "You can now drag the Computer Use helper into macOS permission lists when setting up screen access. This makes it easier to grant the permissions Ditto Desktop needs for Computer Use."
     }
   }
 }
