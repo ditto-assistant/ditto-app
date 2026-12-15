@@ -432,6 +432,34 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     })
   }
 
+  it("distinguishes literal Discord names from real mentions", async () => {
+    const discord = ALL_CHAT_APPS[0]
+    api.get.mockResolvedValue(makeRow(discord))
+    renderCard(envelope(discord.toolName, discord.args))
+    await screen.findByRole("heading", { name: "#releases" })
+    const field = screen.getByRole("textbox", { name: /message to send/i })
+    for (const value of ["Hi @Alex", "Hi <@123>", "Hi <@&123>"]) {
+      fireEvent.input(field, { target: { value } })
+      flush()
+      expect(screen.getByText(/This draft cannot mention/)).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled()
+    }
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("labels explicitly literal Discord names", async () => {
+    const discord = ALL_CHAT_APPS[0]
+    const args = { ...discord.args, literal_at_names: true }
+    api.get.mockResolvedValue(makeRow(discord, { arguments: args }))
+    renderCard(envelope(discord.toolName, args))
+    await screen.findByRole("heading", { name: "#releases" })
+    const field = screen.getByRole("textbox", { name: /message to send/i })
+    fireEvent.input(field, { target: { value: "Hi @Alex" } })
+    flush()
+    expect(screen.getByText(/These @names/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled()
+  })
+
   it("blocks Discord @everyone and @here mass mentions before Send", async () => {
     const discord = ALL_CHAT_APPS[0]
     api.get.mockResolvedValue(makeRow(discord))

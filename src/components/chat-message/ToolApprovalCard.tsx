@@ -1605,6 +1605,7 @@ export const ToolApprovalCard: Component<{
               state={state}
               presentation={chatPresentation}
               provider={CHAT_SEND_TOOLS[envelopeTool()]}
+              literalAtNames={() => args().literal_at_names === true}
               placeholderText={envelopeText}
               result={() => row()?.result}
               delivery={delivery}
