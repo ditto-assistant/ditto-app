@@ -75145,6 +75145,42 @@
     "When a chat allows reading but not changes, Ditto now shows a subtle notice if it stops an unrequested action. This makes clear that the action did not go through, while leaving other chat turns unchanged.": {
       "hash": "574c65177d8f09ce",
       "source": "When a chat allows reading but not changes, Ditto now shows a subtle notice if it stops an unrequested action. This makes clear that the action did not go through, while leaving other chat turns unchanged."
+    },
+    "Discard changes": {
+      "hash": "f9bfa3dc7c8fcdea",
+      "source": "Discard changes"
+    },
+    "Discard unsaved changes?": {
+      "hash": "470e7ee2a5795561",
+      "source": "Discard unsaved changes?"
+    },
+    "Ditto now keeps the app shell out of the way until it knows whether you need to complete onboarding or review the current terms. This prevents the main app from appearing before setup is ready.": {
+      "hash": "936bb38f671e3574",
+      "source": "Ditto now keeps the app shell out of the way until it knows whether you need to complete onboarding or review the current terms. This prevents the main app from appearing before setup is ready."
+    },
+    "Finish setup before entering Ditto": {
+      "hash": "2fd37417df057d25",
+      "source": "Finish setup before entering Ditto"
+    },
+    "Keep editing": {
+      "hash": "e76fd2add01005ae",
+      "source": "Keep editing"
+    },
+    "Wait for onboarding and consent status": {
+      "hash": "1ac5e4a6b65bff5d",
+      "source": "Wait for onboarding and consent status"
+    },
+    "Your unsaved changes to this agent will be discarded.": {
+      "hash": "b4c1c5783d0937ef",
+      "source": "Your unsaved changes to this agent will be discarded."
+    },
+    "Your unsaved changes to this chat will be discarded.": {
+      "hash": "746d1e61c84718ae",
+      "source": "Your unsaved changes to this chat will be discarded."
+    },
+    "Your unsaved changes to this Ditto will be discarded.": {
+      "hash": "6f9d50e564819d8b",
+      "source": "Your unsaved changes to this Ditto will be discarded."
     }
   }
 }
