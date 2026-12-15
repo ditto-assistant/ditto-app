@@ -107,6 +107,41 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).not.toContain("(Launch sketch)")
   })
 
+  it("preserves French accented characters using WinAnsi byte encoding", async () => {
+    const blob = await markdownToPdfBlob(
+      "# Début\n\nArrêt des séances de kinésithérapie après rééducation.",
+      "Accents Export"
+    )
+
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    // Each accented letter must survive as a single WinAnsi byte rather than
+    // being stripped (Début -> Dbut) or re-expanded into UTF-8 byte pairs.
+    const contains = (sequence: number[]) => {
+      for (let start = 0; start + sequence.length <= bytes.length; start += 1) {
+        let matched = true
+        for (let offset = 0; offset < sequence.length; offset += 1) {
+          if (bytes[start + offset] !== sequence[offset]) {
+            matched = false
+            break
+          }
+        }
+        if (matched) return true
+      }
+      return false
+    }
+
+    // "Début" with é as WinAnsi byte 0xE9
+    expect(contains([0x44, 0x65, 0x62, 0x75, 0x74])).toBe(false)
+    expect(contains([0x44, 0xe9, 0x62, 0x75, 0x74])).toBe(true)
+    // "Arrêt" with ê as WinAnsi byte 0xEA
+    expect(contains([0x41, 0x72, 0x72, 0xea, 0x74])).toBe(true)
+    // é (0xE9) should never appear as its UTF-8 pair 0xC3 0xA9
+    expect(contains([0xc3, 0xa9])).toBe(false)
+
+    const pdf = new TextDecoder("latin1").decode(bytes)
+    expect(pdf).toContain("/Encoding /WinAnsiEncoding")
+  })
+
   it("falls back to image alt text when an image cannot be loaded", async () => {
     const blob = await markdownToPdfBlob(
       "![Missing diagram](https://example.com/missing.png)",
