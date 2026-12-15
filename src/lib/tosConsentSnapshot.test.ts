@@ -87,6 +87,13 @@ describe("tosConsentSnapshot", () => {
       nextCursor: "",
     })
     expect(hasConsentedAccountHint("legacy-feed")).toBe(true)
+    // Unversioned feed or onboarding history must not satisfy a known Terms
+    // version when no versioned acceptance exists for it.
+    expect(hasConsentedAccountHint("legacy-feed", "3.0")).toBe(false)
+
+    rememberOnboardingPatch("legacy-onboarding", { completed: true })
+    expect(hasConsentedAccountHint("legacy-onboarding")).toBe(true)
+    expect(hasConsentedAccountHint("legacy-onboarding", "3.0")).toBe(false)
   })
 
   it("clears one user across every API base without touching other users", () => {

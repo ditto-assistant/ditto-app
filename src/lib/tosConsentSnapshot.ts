@@ -132,10 +132,9 @@ export function hasConsentedAccountHint(
   if (snapshot === "owed") return false
   const expected = expectedTosVersion?.trim()
   if (expected) {
-    if (hasLocallyAcceptedTOS(uid, expected)) return true
-  } else if (hasAnyLocallyAcceptedTOS(uid)) {
-    return true
+    return hasLocallyAcceptedTOS(uid, expected)
   }
+  if (hasAnyLocallyAcceptedTOS(uid)) return true
   const localOnboarding = readLocalOnboarding(uid)
   if (localOnboarding.completed || localOnboarding.dismissed) return true
   return readMainFeedSnapshot(uid) !== null
