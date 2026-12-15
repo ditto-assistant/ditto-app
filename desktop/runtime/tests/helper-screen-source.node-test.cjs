@@ -50,3 +50,42 @@ test("repeated capture errors stop the viewer without blaming a granted permissi
   source.stop()
   assert.equal((await source.checkPermission()).granted, true)
 })
+
+test("optional status fields never turn a failed helper probe into a revocation", async () => {
+  let status = { enabled: true, screenRecording: true }
+  const source = createHelperScreenSource({ enabled: true, status: async () => status }, null)
+  assert.equal((await source.checkPermission()).granted, true)
+  status = { enabled: true, screenRecording: false, probeError: true }
+  assert.equal((await source.checkPermission()).code, "computer_use_unavailable")
+  status = { enabled: true, screenRecording: false, permissionsChecked: false }
+  assert.equal((await source.checkPermission()).code, "computer_use_unavailable")
+})
+
+test("a stale lapse cannot close the replacement session", async () => {
+  const manager = new ComputerLiveStreamManager({captureScreen: async () => null})
+  await manager.startStream({streamId:"same"})
+  const old = manager.streams.get("same")
+  await manager.startStream({streamId:"same"})
+  const current = manager.streams.get("same")
+  await manager.handlePermissionLapse(old, "computer_use_unavailable", "stale")
+  assert.equal(manager.streams.get("same"), current)
+  manager.stopAll()
+})
+
+test("a rejected permission recheck after capture failure does not publish a lapse", async () => {
+  const lapses = []
+  let checked = false
+  const manager = new ComputerLiveStreamManager({onPermissionLapse: value => lapses.push(value)})
+  manager.registerSource("screen", {
+    checkPermission: async () => {
+      if (checked) throw Error("probe failed")
+      checked = true
+      return {granted:true}
+    },
+    capture: async () => { throw Error("permission denied") },
+  })
+  await manager.startStream({streamId:"probe"})
+  await manager.captureTick(manager.streams.get("probe"))
+  assert.deepEqual(lapses, [])
+  manager.stopAll()
+})

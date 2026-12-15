@@ -544,8 +544,12 @@ class ComputerLiveStreamManager {
         if (typeof state.sourceImpl.checkPermission === "function") {
           const perm = await state.sourceImpl.checkPermission().catch(() => null)
           if (state.stopped) return
-          if (perm && perm.granted === true) {
-            this.logError("Live view capture failed despite Screen Recording grant", error)
+          if (!perm || perm.granted !== false) {
+            this.logError("Live view capture failed without a confirmed permission lapse", error)
+            return
+          }
+          if (perm.code && perm.message) {
+            await this.handlePermissionLapse(state, perm.code, perm.message)
             return
           }
         }
@@ -568,6 +572,7 @@ class ComputerLiveStreamManager {
   }
 
   async handlePermissionLapse(state, code, message) {
+    if (state.stopped || this.streams.get(state.streamId) !== state) return
     if (code === "computer_use_unavailable") {
       this.stopStream(state.streamId, code, false)
       this.send({ type: "live.status", streamId: state.streamId, hostId: this.hostId,
@@ -594,6 +599,7 @@ class ComputerLiveStreamManager {
       screenRecording: false,
       accessibility,
     })
+    if (state.sourceKind !== "screen") return
     try {
       this.onPermissionLapse({
         screenRecording: false,

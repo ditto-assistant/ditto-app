@@ -15,7 +15,8 @@ function createHelperScreenSource(service, nativeImage) {
     async checkPermission() {
       if (!ready()) return unavailable()
       const status = await service.status().catch(() => null)
-      if (!ready() || !status?.enabled || !status.permissionsChecked) return unavailable()
+      if (!ready() || !status?.enabled || status.permissionsChecked === false ||
+          status.probeError || typeof status.screenRecording !== "boolean") return unavailable()
       if (!status.screenRecording) {
         return {
           granted: false,
