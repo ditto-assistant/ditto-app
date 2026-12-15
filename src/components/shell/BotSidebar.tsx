@@ -1146,13 +1146,15 @@ export default function BotSidebar(props: {
                           </span>
                         </Show>
                       </span>
-                      <Show when={lastMessageTime(main())}>
-                        <span class="bot-row__time">
-                          {lastMessageTime(main())}
-                        </span>
-                      </Show>
-                      <NeedsYou agent={main()} />
-                      <UnreadCount agent={main()} />
+                      <span class="bot-row__meta">
+                        <Show when={lastMessageTime(main())}>
+                          <span class="bot-row__time">
+                            {lastMessageTime(main())}
+                          </span>
+                        </Show>
+                        <NeedsYou agent={main()} />
+                        <UnreadCount agent={main()} />
+                      </span>
                       <Show when={isThreadStreaming(mainThreadOf(main()))}>
                         <span
                           class="bot-row__live"
@@ -1514,13 +1516,15 @@ export default function BotSidebar(props: {
                                     </span>
                                   </Show>
                                 </span>
-                                <Show when={lastMessageTime(agent())}>
-                                  <span class="bot-row__time">
-                                    {lastMessageTime(agent())}
-                                  </span>
-                                </Show>
-                                <NeedsYou agent={agent()} />
-                                <UnreadCount agent={agent()} />
+                                <span class="bot-row__meta">
+                                  <Show when={lastMessageTime(agent())}>
+                                    <span class="bot-row__time">
+                                      {lastMessageTime(agent())}
+                                    </span>
+                                  </Show>
+                                  <NeedsYou agent={agent()} />
+                                  <UnreadCount agent={agent()} />
+                                </span>
                                 <Show
                                   when={isThreadStreaming(
                                     mainThreadOf(agent())

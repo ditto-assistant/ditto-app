@@ -925,6 +925,12 @@
   animation: bot-live-pulse 1.5s ease-in-out infinite;
 }
 
+/* Time and badges. Inline beside the name in the sidebar; mobile home
+   stacks them (MobileHome.css) so the time keeps its top-right slot. */
+.bot-row__meta {
+  display: contents;
+}
+
 /* Unread messages across the agent's chats, from the agent directory. */
 .bot-row__count {
   flex: none;
