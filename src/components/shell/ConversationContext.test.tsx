@@ -132,6 +132,27 @@ describe("compact conversation details", () => {
     expect(screen.getByText("Corrects earlier note")).toBeVisible()
     expect(screen.getByText("Corrected by later note")).toBeVisible()
   })
+  it("shows Timeline anchor and disambiguated person hints in the recalled memories drawer", async () => {
+    mocks.messages = [
+      message({
+        seedMemories: [
+          {
+            pairID: "anchor-drawer-1",
+            preview: "Trip to Denver with Alex",
+            matchKind: "temporal_anchor",
+            bridgeTerm: "moved to Austin",
+            disambiguated_names: [
+              { mention: "Alex", resolved_full_name: "Alex Chen" },
+            ],
+          },
+        ],
+      }),
+    ]
+    const memories = render(() => <ConversationMemories />)
+    const summary = memories.container.querySelector("summary")!
+    await fireEvent.click(summary)
+    expect(screen.getByText("Timeline anchor · Alex → Alex Chen")).toBeVisible()
+  })
   it("groups actual files and links and preserves their destinations", async () => {
     mocks.messages = [
       message({

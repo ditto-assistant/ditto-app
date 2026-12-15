@@ -1,5 +1,9 @@
 import { msg, type useT } from "@/i18n"
-import type { MemoryMatchKind, MemoryTemporalState } from "@/types/memory"
+import type {
+  DisambiguatedName,
+  MemoryMatchKind,
+  MemoryTemporalState,
+} from "@/types/memory"
 
 type TranslateFn = ReturnType<typeof useT>
 
@@ -11,6 +15,14 @@ export interface MemoryProvenanceFields {
   supersededBy?: string
   correctsMemoryID?: string
   correctedByMemoryID?: string
+  disambiguated_names?: readonly DisambiguatedName[]
+}
+
+export interface DisambiguationHintInfo {
+  mention: string
+  resolvedFullName: string
+  label: string
+  tooltip: string
 }
 
 export interface CorrectionBadgeInfo {
@@ -30,6 +42,7 @@ export interface ProvenanceBadgeInfo {
     | "relationship_chain"
     | "fuzzy_match"
     | "entity_timeline"
+    | "temporal_anchor"
   label: string
   tooltip: string
 }
@@ -43,6 +56,10 @@ export interface TemporalBadgeInfo {
 }
 
 const MAX_BRIDGE_TERM_CHARS = 24
+
+function trimString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : ""
+}
 
 function truncateBridgeTerm(term: string): string {
   const trimmed = term.trim()
@@ -63,7 +80,7 @@ export function getProvenanceBadge(
   if (!kind || kind === "direct") return undefined
 
   if (kind === "entity_bridge") {
-    const rawTerm = item.bridgeTerm?.trim()
+    const rawTerm = trimString(item.bridgeTerm)
     if (rawTerm) {
       const displayTerm = truncateBridgeTerm(rawTerm)
       return {
@@ -89,7 +106,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "date_backlink") {
-    const rawDate = item.linkedDate?.trim()
+    const rawDate = trimString(item.linkedDate)
     if (rawDate && !options?.compact) {
       return {
         kind: "date_backlink",
@@ -124,7 +141,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "descriptive_echo") {
-    const rawPhrase = item.bridgeTerm?.trim()
+    const rawPhrase = trimString(item.bridgeTerm)
     if (rawPhrase && !options?.compact) {
       const displayPhrase = truncateBridgeTerm(rawPhrase)
       return {
@@ -149,7 +166,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "relationship_chain") {
-    const rawChain = item.bridgeTerm?.trim()
+    const rawChain = trimString(item.bridgeTerm)
     if (rawChain && !options?.compact) {
       const displayChain = truncateBridgeTerm(rawChain)
       return {
@@ -172,7 +189,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "fuzzy_match") {
-    const rawTerm = item.bridgeTerm?.trim()
+    const rawTerm = trimString(item.bridgeTerm)
     if (rawTerm && !options?.compact) {
       const displayTerm = truncateBridgeTerm(rawTerm)
       return {
@@ -201,7 +218,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "entity_timeline") {
-    const rawEntity = item.bridgeTerm?.trim()
+    const rawEntity = trimString(item.bridgeTerm)
     if (rawEntity && !options?.compact) {
       const displayEntity = truncateBridgeTerm(rawEntity)
       return {
@@ -233,7 +250,73 @@ export function getProvenanceBadge(
     }
   }
 
+  if (kind === "temporal_anchor") {
+    const rawAnchor = trimString(item.bridgeTerm)
+    if (rawAnchor && !options?.compact) {
+      const displayAnchor = truncateBridgeTerm(rawAnchor)
+      return {
+        kind: "temporal_anchor",
+        label: t(msg("Timeline anchor · {{term}}"), { term: displayAnchor }),
+        tooltip: t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
+          term: rawAnchor,
+        }),
+      }
+    }
+    return {
+      kind: "temporal_anchor",
+      label: t(msg("Timeline anchor")),
+      tooltip: rawAnchor
+        ? t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
+            term: rawAnchor,
+          })
+        : t(
+            msg(
+              "Surfaced alongside a relative timeline anchor in chronological order"
+            )
+          ),
+    }
+  }
+
   return undefined
+}
+
+const MAX_DISAMBIGUATION_HINTS = 3
+
+/**
+ * Returns lightweight, deduplicated person-disambiguation hints (e.g.
+ * "Alex → Alex Chen") when a recalled memory carries context-inferred
+ * disambiguated_names, or an empty array when absent so plain memories stay
+ * completely uncluttered.
+ */
+export function getDisambiguationHints(
+  item: MemoryProvenanceFields,
+  t: TranslateFn
+): DisambiguationHintInfo[] {
+  const raw = item.disambiguated_names
+  if (!Array.isArray(raw) || raw.length === 0) return []
+
+  const seen = new Set<string>()
+  const out: DisambiguationHintInfo[] = []
+  for (const entry of raw) {
+    const mention = trimString(entry?.mention)
+    const fullName = trimString(entry?.resolved_full_name)
+    if (!mention || !fullName) continue
+    if (mention.toLowerCase() === fullName.toLowerCase()) continue
+    const key = `${mention.toLowerCase()}\0${fullName.toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      mention,
+      resolvedFullName: fullName,
+      label: `${mention} → ${fullName}`,
+      tooltip: t(
+        msg("Context hint: “{{mention}}” likely refers to {{fullName}}"),
+        { mention, fullName }
+      ),
+    })
+    if (out.length >= MAX_DISAMBIGUATION_HINTS) break
+  }
+  return out
 }
 
 /**
@@ -245,7 +328,7 @@ export function getCorrectionBadge(
   item: MemoryProvenanceFields,
   t: TranslateFn
 ): CorrectionBadgeInfo | undefined {
-  const correctedBy = item.correctedByMemoryID?.trim()
+  const correctedBy = trimString(item.correctedByMemoryID)
   if (correctedBy) {
     return {
       kind: "corrected_by",
@@ -260,7 +343,7 @@ export function getCorrectionBadge(
     }
   }
 
-  const corrects = item.correctsMemoryID?.trim()
+  const corrects = trimString(item.correctsMemoryID)
   if (corrects) {
     return {
       kind: "corrects",

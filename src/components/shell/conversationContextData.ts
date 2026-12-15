@@ -33,6 +33,9 @@ export interface ConversationRecall {
   supersededBy?: string
   correctsMemoryID?: string
   correctedByMemoryID?: string
+  disambiguated_names?: NonNullable<
+    Memory["seedMemories"]
+  >[number]["disambiguated_names"]
 }
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -113,6 +116,9 @@ function recallSummary(
       : {}),
     ...(memory.correctedByMemoryID
       ? { correctedByMemoryID: memory.correctedByMemoryID }
+      : {}),
+    ...(memory.disambiguated_names && memory.disambiguated_names.length > 0
+      ? { disambiguated_names: memory.disambiguated_names }
       : {}),
   }
   const metadata = { ...(date ? { date } : {}), ...provenance }

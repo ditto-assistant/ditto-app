@@ -122,4 +122,40 @@ describe("SeedMemoriesDisplay provenance and chronological badges", () => {
     expect(provenanceBadges).toHaveLength(1)
     expect(provenanceBadges[0]).toHaveTextContent("Timeline · Maya Lin")
   })
+
+  it("renders Timeline anchor provenance and disambiguated_names hints cleanly", async () => {
+    render(() => (
+      <SeedMemoriesDisplay
+        memories={[
+          {
+            pairID: "anchor-note",
+            preview: "Met Alex for climbing trip after moving to Austin",
+            matchKind: "temporal_anchor",
+            bridgeTerm: "moved to Austin",
+            disambiguated_names: [
+              { mention: "Alex", resolved_full_name: "Alex Rivera" },
+            ],
+          },
+          {
+            pairID: "direct-note",
+            preview: "Plain direct match without hints",
+            matchKind: "direct",
+          },
+        ]}
+      />
+    ))
+
+    await fireEvent.click(screen.getByText(/Recalled Memories/))
+
+    const provenanceBadges = screen.getAllByTestId("seed-memory-provenance")
+    expect(provenanceBadges).toHaveLength(1)
+    expect(provenanceBadges[0]).toHaveTextContent(
+      "Timeline anchor · moved to Austin"
+    )
+
+    const disambigChips = screen.getAllByTestId("seed-memory-disambiguation")
+    expect(disambigChips).toHaveLength(1)
+    expect(disambigChips[0]).toHaveTextContent("Alex → Alex Rivera")
+    expect(disambigChips[0].getAttribute("title")).toContain("Alex Rivera")
+  })
 })

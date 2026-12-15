@@ -5,6 +5,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import {
+  getDisambiguationHints,
   getProvenanceBadge,
   getTemporalBadge,
   hasChronologicalTrailContext,
@@ -258,6 +259,7 @@ export function ConversationMemories() {
             {(memory) => {
               const provenance = () =>
                 getProvenanceBadge(memory, t, { compact: true })
+              const disambiguations = () => getDisambiguationHints(memory, t)
               const temporal = () =>
                 getTemporalBadge(memory, hasTrailContext(), t)
               const metaLine = () =>
@@ -265,6 +267,7 @@ export function ConversationMemories() {
                   memory.source,
                   memory.date?.split(/[T ]/)[0],
                   provenance()?.label,
+                  ...disambiguations().map((hint) => hint.label),
                   temporal()?.label,
                 ]
                   .filter(Boolean)
@@ -282,6 +285,7 @@ export function ConversationMemories() {
                       memory.source,
                       memory.date?.split(/[T ]/)[0],
                       provenance()?.label,
+                      ...disambiguations().map((hint) => hint.label),
                       temporal()?.label,
                       memory.preview,
                     ]
