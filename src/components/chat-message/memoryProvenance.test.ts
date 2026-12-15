@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest"
+import { MemorySchema } from "@/api/memories"
+import {
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "./memoryProvenance"
+
+const t = ((template: string, params?: Record<string, unknown>) => {
+  if (!params) return template
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
+    String(params[key] ?? "")
+  )
+}) as Parameters<typeof getProvenanceBadge>[1]
+
+describe("memoryProvenance", () => {
+  it("omits provenance badge when matchKind is absent, direct, or unknown", () => {
+    expect(getProvenanceBadge({}, t)).toBeUndefined()
+    expect(getProvenanceBadge({ matchKind: "direct" }, t)).toBeUndefined()
+    expect(
+      getProvenanceBadge({ matchKind: "unknown_future" }, t)
+    ).toBeUndefined()
+  })
+
+  it("formats entity_bridge with truncated display and full tooltip", () => {
+    const badge = getProvenanceBadge(
+      {
+        matchKind: "entity_bridge",
+        bridgeTerm: "Cedarpoint Cardiology Institute",
+      },
+      t
+    )
+    expect(badge?.kind).toBe("entity_bridge")
+    expect(badge?.label).toBe("Linked via Cedarpoint Cardiology I…")
+    expect(badge?.tooltip).toContain("Cedarpoint Cardiology Institute")
+
+    const fallback = getProvenanceBadge({ matchKind: "entity_bridge" }, t)
+    expect(fallback?.label).toBe("Entity bridge")
+  })
+
+  it("formats date_backlink in full and compact modes", () => {
+    const full = getProvenanceBadge(
+      { matchKind: "date_backlink", linkedDate: "2026-03-14" },
+      t
+    )
+    expect(full?.label).toBe("Date link · 2026-03-14")
+    expect(full?.tooltip).toContain("2026-03-14")
+
+    const compact = getProvenanceBadge(
+      { matchKind: "date_backlink", linkedDate: "2026-03-14" },
+      t,
+      { compact: true }
+    )
+    expect(compact?.label).toBe("Date link")
+    expect(compact?.tooltip).toContain("2026-03-14")
+  })
+
+  it("formats graph_hop as Multi-hop", () => {
+    const badge = getProvenanceBadge({ matchKind: "graph_hop" }, t)
+    expect(badge?.kind).toBe("graph_hop")
+    expect(badge?.label).toBe("Multi-hop")
+  })
+
+  it("shows Latest only when chronological trail context exists and mutes superseded/historical", () => {
+    expect(
+      getTemporalBadge({ temporalState: "current" }, false, t)
+    ).toBeUndefined()
+
+    const latest = getTemporalBadge({ temporalState: "current" }, true, t)
+    expect(latest?.label).toBe("Latest")
+    expect(latest?.muted).toBe(false)
+
+    const superseded = getTemporalBadge(
+      { temporalState: "superseded" },
+      true,
+      t
+    )
+    expect(superseded?.label).toBe("Updated later")
+    expect(superseded?.muted).toBe(true)
+
+    const historical = getTemporalBadge(
+      { temporalState: "historical" },
+      true,
+      t
+    )
+    expect(historical?.label).toBe("Earlier")
+    expect(historical?.muted).toBe(true)
+
+    const rival = getTemporalBadge({ temporalState: "rival" }, true, t)
+    expect(rival?.label).toBe("Alternate")
+    expect(rival?.muted).toBe(true)
+
+    expect(hasChronologicalTrailContext([{ temporalState: "current" }])).toBe(
+      false
+    )
+    expect(
+      hasChronologicalTrailContext([
+        { temporalState: "current" },
+        { temporalState: "superseded" },
+      ])
+    ).toBe(true)
+  })
+
+  it("parses additive provenance fields in MemorySchema and ignores unknown enum values safely", () => {
+    const parsed = MemorySchema.parse({
+      id: "pair-1",
+      timestamp: "2026-05-01T12:00:00Z",
+      matchKind: "entity_bridge",
+      bridgeTerm: "Cedarpoint Clinic",
+      linkedDate: "2026-03-14",
+      temporalState: "superseded",
+      supersededBy: "pair-2",
+      seedMemories: [
+        {
+          pairID: "seed-1",
+          matchKind: "date_backlink",
+          linkedDate: "2026-03-14",
+          temporalState: "current",
+        },
+        {
+          pairID: "seed-future",
+          matchKind: "future_kind_v9",
+          temporalState: "future_state_v9",
+        },
+      ],
+      retrievalMetadata: {
+        w1Similarity: 0.6,
+        w2Recency: 0.25,
+        w3Frequency: 0.15,
+        predictedIntent: "semantic",
+        multiHopHits: 2,
+      },
+    })
+
+    expect(parsed.matchKind).toBe("entity_bridge")
+    expect(parsed.bridgeTerm).toBe("Cedarpoint Clinic")
+    expect(parsed.temporalState).toBe("superseded")
+    expect(parsed.supersededBy).toBe("pair-2")
+    expect(parsed.seedMemories?.[0].matchKind).toBe("date_backlink")
+    expect(parsed.seedMemories?.[0].linkedDate).toBe("2026-03-14")
+    expect(parsed.seedMemories?.[1].matchKind).toBeUndefined()
+    expect(parsed.seedMemories?.[1].temporalState).toBeUndefined()
+    expect(parsed.retrievalMetadata?.multiHopHits).toBe(2)
+  })
+})

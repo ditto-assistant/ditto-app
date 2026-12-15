@@ -366,12 +366,11 @@ html:not(.dark) .chat-memory-card-title {
 }
 
 .chat-memory-card-pill {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   vertical-align: middle;
-  max-width: min(260px, 100%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: min(320px, 100%);
   padding: 4px 11px;
   border-radius: 999px;
   border: 0;
@@ -382,11 +381,56 @@ html:not(.dark) .chat-memory-card-title {
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    color 150ms ease;
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.chat-memory-card-pill--muted {
+  opacity: 0.78;
+}
+
+.chat-memory-card-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.chat-memory-card-badge {
+  flex: 0 0 auto;
+  font-size: 0.66rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(92, 225, 230, 0.16);
+  color: #5ce1e6;
+}
+
+html:not(.dark) .chat-memory-card-badge {
+  background: rgba(14, 116, 144, 0.12);
+  color: #0e7490;
+}
+
+.chat-memory-card-badge--temporal-muted {
+  background: color-mix(in oklch, var(--app-ink, #eef2ff) 11%, transparent);
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-memory-card-badge--temporal-current {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+html:not(.dark) .chat-memory-card-badge--temporal-current {
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
 }
 
 .chat-memory-card-pill:hover {
   background: rgba(92, 225, 230, 0.16);
+  opacity: 1;
 }
 
 .chat-memory-card-more {

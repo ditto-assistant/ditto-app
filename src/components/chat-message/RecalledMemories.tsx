@@ -15,6 +15,11 @@ import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useCloseEnclosingDialog } from "@/lib/overlayMount"
 import { MemoryOrb } from "@/components/chat/MemoryOrb"
 import { buildMemoryResultPreview } from "./memory-result-preview"
+import {
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "./memoryProvenance"
 import type { RetrievalInfo, SeedMemory } from "./SeedMemoriesDisplay"
 
 /** How many recalled memories show inline as pills before "+N". */
@@ -131,6 +136,9 @@ export default function RecalledMemories(props: {
           void viewMemory(memory.pairID)
         }
         const memories = () => recalled().memories
+        const hasTrailContext = createMemo(() =>
+          hasChronologicalTrailContext(memories())
+        )
         const visibleMemories = () =>
           expanded()
             ? memories()
@@ -159,16 +167,64 @@ export default function RecalledMemories(props: {
                 data-testid="recalled-memories-list"
               >
                 <For each={visibleMemories()} keyed={byPairID}>
-                  {(memory) => (
-                    <button
-                      type="button"
-                      class="chat-memory-card-pill"
-                      data-testid="recalled-memory-pill"
-                      onClick={() => openMemory(memory())}
-                    >
-                      {memoryTitle(memory())}
-                    </button>
-                  )}
+                  {(memory) => {
+                    const provenance = () =>
+                      getProvenanceBadge(memory(), t, { compact: true })
+                    const temporal = () =>
+                      getTemporalBadge(memory(), hasTrailContext(), t)
+                    const isMuted = () => temporal()?.muted === true
+                    return (
+                      <button
+                        type="button"
+                        class={
+                          isMuted()
+                            ? "chat-memory-card-pill chat-memory-card-pill--muted"
+                            : "chat-memory-card-pill"
+                        }
+                        data-testid="recalled-memory-pill"
+                        data-match-kind={
+                          provenance() ? memory().matchKind : undefined
+                        }
+                        data-temporal-state={
+                          temporal() ? memory().temporalState : undefined
+                        }
+                        title={
+                          [provenance()?.tooltip, temporal()?.tooltip]
+                            .filter(Boolean)
+                            .join(" · ") || undefined
+                        }
+                        onClick={() => openMemory(memory())}
+                      >
+                        <span class="chat-memory-card-pill-label">
+                          {memoryTitle(memory())}
+                        </span>
+                        <Show when={provenance()}>
+                          {(badge) => (
+                            <span
+                              class="chat-memory-card-badge"
+                              data-testid="recalled-memory-provenance"
+                            >
+                              {badge().label}
+                            </span>
+                          )}
+                        </Show>
+                        <Show when={temporal()}>
+                          {(badge) => (
+                            <span
+                              class={
+                                badge().muted
+                                  ? "chat-memory-card-badge chat-memory-card-badge--temporal-muted"
+                                  : "chat-memory-card-badge chat-memory-card-badge--temporal-current"
+                              }
+                              data-testid="recalled-memory-temporal"
+                            >
+                              {badge().label}
+                            </span>
+                          )}
+                        </Show>
+                      </button>
+                    )
+                  }}
                 </For>
                 <Show when={hiddenCount() > 0 || expanded()}>
                   <button

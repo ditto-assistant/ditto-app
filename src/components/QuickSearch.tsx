@@ -46,6 +46,11 @@ import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { cn } from "@/lib/utils"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Memory } from "@/api/memories"
+import {
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "@/components/chat-message/memoryProvenance"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { withoutDittoCode } from "@/components/shell/dittoCodeFilter"
@@ -1720,6 +1725,44 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                     <T>keyword</T>
                                   )}
                                 </span>
+                              </Show>
+                              <Show
+                                when={getProvenanceBadge(memory, t, {
+                                  compact: true,
+                                })}
+                              >
+                                {(badge) => (
+                                  <span
+                                    class="text-[9px] font-medium px-1 py-px rounded bg-teal-100/70 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300"
+                                    title={badge().tooltip}
+                                    data-testid="quick-search-provenance-badge"
+                                  >
+                                    {badge().label}
+                                  </span>
+                                )}
+                              </Show>
+                              <Show
+                                when={getTemporalBadge(
+                                  memory,
+                                  hasChronologicalTrailContext(
+                                    visibleMemoryResults()
+                                  ),
+                                  t
+                                )}
+                              >
+                                {(badge) => (
+                                  <span
+                                    class={
+                                      badge().muted
+                                        ? "text-[9px] font-medium px-1 py-px rounded bg-muted text-muted-foreground"
+                                        : "text-[9px] font-medium px-1 py-px rounded bg-emerald-100/70 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
+                                    }
+                                    title={badge().tooltip}
+                                    data-testid="quick-search-temporal-badge"
+                                  >
+                                    {badge().label}
+                                  </span>
+                                )}
                               </Show>
                             </div>
                           </div>

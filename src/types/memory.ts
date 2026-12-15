@@ -96,6 +96,18 @@ export interface A2UIPairProvenance {
 // Memory Types
 // ============================================================================
 
+export type MemoryMatchKind =
+  | "direct"
+  | "entity_bridge"
+  | "graph_hop"
+  | "date_backlink"
+
+export type MemoryTemporalState =
+  | "current"
+  | "historical"
+  | "superseded"
+  | "rival"
+
 export interface Memory {
   id: string
   timestamp: Date
@@ -153,6 +165,12 @@ export interface Memory {
     // The matched span, matched terms wrapped in U+E000/U+E001 (not markup).
     lexicalSnippet?: string
     lexicalTerms?: number
+    // Optional multi-hop discovery provenance & chronological trail state.
+    matchKind?: MemoryMatchKind
+    bridgeTerm?: string
+    linkedDate?: string
+    temporalState?: MemoryTemporalState
+    supersededBy?: string
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -165,6 +183,7 @@ export interface Memory {
     // semantic one; lexicalHits is how many recalled memories it surfaced.
     hybrid?: boolean
     lexicalHits?: number
+    multiHopHits?: number
   }
   // Persisted per-message token/cost snapshot (same shape as the chat.usage
   // SSE event) — populated by the conversations endpoint for pairs saved after
@@ -193,6 +212,11 @@ export interface Memory {
   lexicalSnippet?: string
   lexicalRank?: number
   lexicalTerms?: number
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number
