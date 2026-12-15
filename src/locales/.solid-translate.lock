@@ -75013,6 +75013,22 @@
     "When available, recalled memories now clarify which person a name refers to and show timeline-anchor cues. Direct matches stay uncluttered.": {
       "hash": "d839b16790e33d8f",
       "source": "When available, recalled memories now clarify which person a name refers to and show timeline-anchor cues. Direct matches stay uncluttered."
+    },
+    "Approve the request in {0}…": {
+      "hash": "a915fb25d945b591",
+      "source": "Approve the request in {0}…"
+    },
+    "Approve the sign-in in {0}…": {
+      "hash": "e0093e9a0bd8c8aa",
+      "source": "Approve the sign-in in {0}…"
+    },
+    "See when your wallet needs approval": {
+      "hash": "48d5295ad77e9ce7",
+      "source": "See when your wallet needs approval"
+    },
+    "Sign in with TAO now shows a clear status while your wallet connects and while you approve the sign-in request.": {
+      "hash": "4e30f46f77d460de",
+      "source": "Sign in with TAO now shows a clear status while your wallet connects and while you approve the sign-in request."
     }
   }
 }
