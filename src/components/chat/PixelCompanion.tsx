@@ -21,7 +21,11 @@ import {
   releasePixelStage,
 } from "@/lib/pixelStage"
 import { X } from "@/components/shell/AppIcons"
-import type { PixelShape } from "@/components/shell/PixelAvatar"
+import {
+  PIXEL_PALETTES,
+  PixelFace,
+  type PixelShape,
+} from "@/components/shell/PixelAvatar"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import {
@@ -44,12 +48,10 @@ export interface PixelCompanionProps {
   agentKey?: string
   /** Optional head shape matching the active agent's sidebar Pixel silhouette. */
   shape?: PixelShape
-  /** Optional holographic accent tint matching the active agent's Pixel colour. */
+  /** Accent for emote effects and the working light. */
   tint?: string
-  /** Optional light rim/brow tint matching the active agent's Pixel palette. */
-  rimColor?: string
-  /** Optional deep core fill colour matching the active agent's Pixel palette. */
-  coreColor?: string
+  /** Same matte fill as the agent list. */
+  headColor?: string
   /** True while the composer textarea has focus. */
   composerFocused: boolean
   /** Current text in the composer (drives typing gaze & curious mood). */
@@ -73,8 +75,9 @@ export interface PixelCompanionProps {
 }
 
 const RISE = {
-  eyes: 65,
-  peek: 77,
+  // Clear the tilted smile even at the bottom of the idle glance and bob.
+  peek: 84,
+  focused: 94,
   out: 105,
 } as const
 
@@ -109,8 +112,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
   >("ready")
   const [displayShape, setDisplayShape] = createSignal<PixelShape>("round")
   const [displayTint, setDisplayTint] = createSignal("#5CE1E6")
-  const [displayRim, setDisplayRim] = createSignal("#B9F6F8")
-  const [displayCore, setDisplayCore] = createSignal("#0B2236")
+  const [displayHeadColor, setDisplayHeadColor] = createSignal(
+    PIXEL_PALETTES.tide.compactTop
+  )
 
   const mountAnimPhaseSeconds =
     typeof performance !== "undefined" ? performance.now() / 1000 : 0
@@ -153,10 +157,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
         stageKey(),
         props.shape ?? "round",
         props.tint ?? "#5CE1E6",
-        props.rimColor ?? "#B9F6F8",
-        props.coreColor ?? "#0B2236",
+        props.headColor ?? props.tint ?? PIXEL_PALETTES.tide.compactTop,
       ] as const,
-    ([key, nextShape, nextTint, nextRim, nextCore]) => {
+    ([key, nextShape, nextTint, nextHeadColor]) => {
       claimedKey = key
       claimPixelStage(key)
 
@@ -171,8 +174,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       const applyLook = () => {
         setDisplayShape(nextShape)
         setDisplayTint(nextTint)
-        setDisplayRim(nextRim)
-        setDisplayCore(nextCore)
+        setDisplayHeadColor(nextHeadColor)
       }
 
       if (untrack(reducedMotion) || (!switchedAgent && !recentSidebarBurrow)) {
@@ -341,29 +343,35 @@ export function PixelCompanion(props: PixelCompanionProps) {
     return props.hasMessages ? "happy" : "bashful"
   })
 
+  const emoteActive = createMemo(() => {
+    const emote = serverEmote()
+    if (!emote) return false
+    return emote.phase === "draft"
+      ? !props.isStreaming && hasDraftText()
+      : !serverHoldExpired()
+  })
+
   // Height above the composer top edge (viewBox units: head top 8, chin 98).
   const riseAmount = createMemo<number>(() => {
     if (props.liveState) return RISE.out
-    const emote = serverEmote()
     const mood = effectiveMood()
-    const emoteActive =
-      emote !== undefined &&
-      (emote.phase === "draft"
-        ? !props.isStreaming && hasDraftText()
-        : !serverHoldExpired())
-    if (props.isStreaming || emoteActive) {
+    if (props.isStreaming || emoteActive()) {
       return mood === "flat" || mood === "sleepy" ? RISE.out - 6 : RISE.out
     }
     if (isTyping() || props.hasMessages) return RISE.out
-    if (props.composerFocused) return RISE.peek
-    return RISE.eyes
+    if (props.composerFocused) return RISE.focused
+    return RISE.peek
   })
 
-  const isLedgeLit = createMemo(
-    () =>
-      stagePhase() === "zooting" ||
-      (stagePhase() !== "burrowed" && riseAmount() >= RISE.out - 8)
-  )
+  // A streamed happy emote still gets its full expression during the hold.
+  const idleScout = () =>
+    !props.liveState &&
+    !props.isStreaming &&
+    !props.composerFocused &&
+    !emoteActive()
+
+  const isLedgeLit = () =>
+    stagePhase() !== "burrowed" && (props.isStreaming || props.liveActing)
 
   const rigTranslateY = createMemo(() => {
     const w = size()
@@ -520,7 +528,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
   return (
     <>
       <div
-        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""} ${stagePhase() === "zooting" ? "is-zoot-flash" : ""}`}
+        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""}`}
         style={{ "--px-ledge-color": displayTint() }}
         aria-hidden="true"
       />
@@ -565,59 +573,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                 style={{ display: "block", overflow: "visible" }}
               >
                 <defs>
-                  <filter
-                    id={`${vals().uid}-glow`}
-                    x="-50%"
-                    y="-50%"
-                    width="200%"
-                    height="200%"
-                  >
-                    <feGaussianBlur stdDeviation="2" result="b" />
-                    <feMerge>
-                      <feMergeNode in="b" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                  <radialGradient id={vals().fillId} cx="50%" cy="50%" r="72%">
-                    <stop
-                      offset="0"
-                      stop-color={vals().tint}
-                      stop-opacity="0.6"
-                    />
-                    <stop
-                      offset="0.45"
-                      stop-color={vals().tint}
-                      stop-opacity="0.5"
-                    />
-                    <stop
-                      offset="0.78"
-                      stop-color={displayCore()}
-                      stop-opacity="0.73"
-                    />
-                    <stop
-                      offset="1"
-                      stop-color={displayCore()}
-                      stop-opacity="0.82"
-                    />
-                  </radialGradient>
-                  <radialGradient id={vals().rimId} cx="50%" cy="50%" r="50%">
-                    <stop
-                      offset="0"
-                      stop-color={vals().tint}
-                      stop-opacity="0"
-                    />
-                    <stop
-                      offset="0.7"
-                      stop-color={vals().tint}
-                      stop-opacity="0"
-                    />
-                    <stop
-                      offset="0.9"
-                      stop-color={vals().tint}
-                      stop-opacity="0.3"
-                    />
-                    <stop offset="1" stop-color="#E8FEFF" stop-opacity="0.6" />
-                  </radialGradient>
                   <linearGradient
                     id={`${vals().uid}-cloud-fade`}
                     x1="0"
@@ -643,125 +598,94 @@ export function PixelCompanion(props: PixelCompanionProps) {
                     <stop offset="0" stop-color="#EEF2FF" stop-opacity="0.28" />
                     <stop offset="0.6" stop-color="#EEF2FF" stop-opacity="0" />
                   </linearGradient>
-                  <clipPath id={`${vals().uid}-clip`}>
-                    <path d={headShape().outer} />
-                  </clipPath>
                 </defs>
 
                 <g
                   class="pxbob"
                   style={{ "animation-delay": vals().animDelay }}
                 >
-                  <g class="pxflick">
-                    <path
-                      d={headShape().outer}
-                      fill={`url(#${vals().fillId})`}
-                    />
-                    <path
-                      clip-path={`url(#${vals().uid}-clip)`}
-                      d={vals().gridBack}
-                      stroke="#FFFFFF"
-                      stroke-opacity="0.035"
-                      stroke-width="0.7"
-                      fill="none"
-                    />
-                    <path
-                      clip-path={`url(#${vals().uid}-clip)`}
-                      d={vals().gridFront}
-                      stroke="#FFFFFF"
-                      stroke-opacity="0.1"
-                      stroke-width="0.8"
-                      fill="none"
-                    />
-                    <path
-                      d={headShape().outer}
-                      fill={`url(#${vals().rimId})`}
-                    />
-                    <path
-                      d={headShape().outer}
-                      stroke={vals().tint}
-                      stroke-width="2.4"
-                      stroke-linejoin="round"
-                      fill="none"
-                      filter={`url(#${vals().uid}-glow)`}
-                    />
-                    <path
-                      d={headShape().inner}
-                      stroke="#E8FEFF"
-                      stroke-width="0.8"
-                      stroke-opacity="0.7"
-                      stroke-linejoin="round"
-                      fill="none"
-                    />
-
-                    <path
-                      d={vals().f.cheeks}
-                      fill={vals().mouth}
-                      opacity="0.35"
-                    />
-                    <g
-                      filter={`url(#${vals().uid}-glow)`}
-                      fill="none"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <g class={vals().f.browAnim}>
-                        <path
-                          d={vals().f.brows}
-                          stroke={displayRim()}
-                          stroke-width={vals().browWidth}
-                          stroke-opacity={vals().browOpacity}
-                        />
-                      </g>
+                  <path
+                    class="pixel-companion-head"
+                    d={headShape().outer}
+                    fill={displayHeadColor()}
+                  />
+                  <Show
+                    when={!idleScout()}
+                    fallback={
                       <g
-                        class={vals().eyeCls}
-                        style={{ "animation-delay": vals().animDelay }}
+                        class="pixel-companion-idle"
+                        transform="translate(5 -2) scale(1.1)"
                       >
-                        <path
-                          d={vals().f.eyesFill}
-                          stroke="#FFFFFF"
-                          stroke-width="2.4"
-                        />
-                        <g class={vals().f.pupilAnim}>
+                        <PixelFace face="calm" readers={false} />
+                      </g>
+                    }
+                  >
+                    <g class="pixel-companion-expression" color="#191827">
+                      <path d={vals().f.cheeks} fill="#ef776b" opacity="0.35" />
+                      <g
+                        fill="none"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <g class={vals().f.browAnim}>
                           <path
-                            d={vals().f.pupils}
-                            fill="#FFFFFF"
-                            stroke="none"
+                            d={vals().f.brows}
+                            stroke="currentColor"
+                            stroke-width={vals().browWidth}
+                            stroke-opacity={vals().browOpacity}
                           />
                         </g>
+                        <g
+                          class={vals().eyeCls}
+                          style={{ "animation-delay": vals().animDelay }}
+                        >
+                          <path
+                            d={vals().f.eyesFill}
+                            fill={vals().f.pupils ? "#fff" : "currentColor"}
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                          />
+                          <g class={vals().f.pupilAnim}>
+                            <path
+                              d={vals().f.pupils}
+                              fill="currentColor"
+                              stroke="none"
+                            />
+                          </g>
+                        </g>
+                        <path
+                          class={vals().shutCls}
+                          style={{ "animation-delay": vals().animDelay }}
+                          d={vals().f.eyesShut}
+                          stroke="currentColor"
+                          stroke-width="2.4"
+                        />
+                        <path
+                          d={vals().f.eyesStroke}
+                          stroke="currentColor"
+                          stroke-width="2.6"
+                        />
+                        <path
+                          d={vals().f.bags}
+                          stroke="currentColor"
+                          stroke-width="1.6"
+                          stroke-opacity="0.5"
+                        />
+                        <path
+                          d={vals().f.mouthStroke}
+                          stroke="currentColor"
+                          stroke-width="2.6"
+                          transform="translate(0 5)"
+                        />
+                        <path
+                          d={vals().f.mouthFill}
+                          fill="currentColor"
+                          stroke="currentColor"
+                          stroke-width="2.4"
+                          transform="translate(0 5)"
+                        />
                       </g>
-                      <path
-                        class={vals().shutCls}
-                        style={{ "animation-delay": vals().animDelay }}
-                        d={vals().f.eyesShut}
-                        stroke="#FFFFFF"
-                        stroke-width="2.4"
-                      />
-                      <path
-                        d={vals().f.eyesStroke}
-                        stroke="#FFFFFF"
-                        stroke-width="2.6"
-                      />
-                      <path
-                        d={vals().f.bags}
-                        stroke="#B9F6F8"
-                        stroke-width="1.6"
-                        stroke-opacity="0.5"
-                      />
-                      <path
-                        d={vals().f.mouthStroke}
-                        stroke={vals().mouth}
-                        stroke-width="2.6"
-                        transform="translate(0 5)"
-                      />
-                      <path
-                        d={vals().f.mouthFill}
-                        stroke={vals().mouth}
-                        stroke-width="2.4"
-                        transform="translate(0 5)"
-                      />
                     </g>
-
                     <Show when={vals().bookOn}>
                       <image
                         href={vals().f.bookImg}
@@ -773,10 +697,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
                       <g class="pxhand">
                         <path
                           d={vals().bookHands}
-                          fill={`url(#${vals().fillId})`}
+                          fill={displayHeadColor()}
                           stroke={vals().tint}
                           stroke-width="2"
-                          filter={`url(#${vals().uid}-glow)`}
                         />
                         <path
                           d={vals().bookShine}
@@ -798,7 +721,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                           fill={`url(#${vals().uid}-cloud-fill)`}
                           stroke={`url(#${vals().uid}-cloud-fade)`}
                           stroke-width="1.8"
-                          filter={`url(#${vals().uid}-glow)`}
                         />
                       </g>
                     </g>
@@ -814,7 +736,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                             stroke-width={p.sw}
                             stroke-linecap="round"
                             stroke-linejoin="round"
-                            filter={`url(#${vals().uid}-glow)`}
                           />
                         </g>
                       )}
@@ -842,7 +763,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
                         </g>
                       )}
                     </For>
-                  </g>
+                  </Show>
                 </g>
 
                 <For each={vals().mathBits}>
@@ -864,7 +785,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                         width={m.iw}
                         height={m.ih}
                         transform={`rotate(${m.rot} ${m.x} ${m.y})`}
-                        filter={`url(#${vals().uid}-glow)`}
                       />
                     </g>
                   )}
@@ -889,7 +809,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                         fill="none"
                         stroke-linecap="round"
                         stroke-dasharray={m.dash}
-                        filter={`url(#${vals().uid}-glow)`}
                       />
                     </g>
                   )}
@@ -910,7 +829,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                           stroke-width={p.sw}
                           stroke-linecap="round"
                           stroke-linejoin="round"
-                          filter={`url(#${vals().uid}-glow)`}
                         />
                       </g>
                     )}

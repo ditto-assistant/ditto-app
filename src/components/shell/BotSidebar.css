@@ -910,6 +910,18 @@
   pointer-events: none;
 }
 
+.bot-row__working {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 42%;
+  color: color-mix(in srgb, var(--app-ink) 68%, #00b8b0);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .bot-row__live,
 .bot-row__unread {
   flex: none;

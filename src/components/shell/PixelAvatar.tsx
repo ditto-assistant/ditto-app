@@ -702,7 +702,7 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
 
 // Move the features together so the head appears to turn. Keep the eyes
 // inside the lenses when the agent wears reading glasses.
-function PixelFace(props: { face: FaceKind; readers: boolean }) {
+export function PixelFace(props: { face: FaceKind; readers: boolean }) {
   return (
     <g
       class="pixel-avatar__face"

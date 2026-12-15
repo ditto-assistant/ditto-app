@@ -223,6 +223,11 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
 
+  const agentLabel = (agent: ChatAgent) =>
+    working().has(agent.id)
+      ? agentName(agent) + " · " + t(msg("Working"))
+      : agentName(agent)
+
   // An agent waiting on a decision outranks its unread replies, as in the pane.
   const status = (agent: ChatAgent): RailBadge | undefined => {
     const needsYou = agent.pendingApprovals ?? 0
@@ -404,7 +409,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
         {(main) => (
           <RailItem
             class="studio-rail__agent studio-rail__ditto"
-            label={agentName(main())}
+            label={agentLabel(main())}
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
@@ -515,7 +520,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
         {(agent) => (
           <RailItem
             class="studio-rail__agent"
-            label={agent().name}
+            label={agentLabel(agent())}
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}

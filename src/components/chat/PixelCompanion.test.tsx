@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   applyChatEmoteEvent,
   beginDraftEmoteRequest,
+  CHAT_EMOTE_MOODS,
   invalidateDraftEmote,
   resetChatEmotes,
 } from "@/lib/chatEmote"
@@ -144,6 +145,35 @@ describe("PixelCompanion", () => {
       "data-pixel-mood",
       "determined"
     )
+  })
+
+  it("rests as Scout and renders every chat mood on the same matte head", () => {
+    const { container } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+    const companion = screen.getByTestId("pixel-companion")
+    expect(companion.querySelector(".pixel-avatar__face")).not.toBeNull()
+    expect(
+      container.querySelector("filter, radialGradient, [clip-path]")
+    ).toBeNull()
+    const head = companion.querySelector(".pixel-companion-head")
+    expect(head).toHaveAttribute("fill", "#44D7DF")
+    for (const mood of CHAT_EMOTE_MOODS) {
+      applyChatEmoteEvent("main", "", { mood, phase: "response" })
+      flush()
+      expect(companion).toHaveAttribute("data-pixel-mood", mood)
+      expect(companion.querySelector(".pixel-companion-head")).toBe(head)
+      expect(
+        companion.querySelector(".pixel-companion-expression path[d]")
+      ).not.toBeNull()
+    }
   })
 
   it("computes 3D projected SVG paths for every key mood including focused book/math", () => {
@@ -388,6 +418,40 @@ describe("PixelCompanion", () => {
       "data-pixel-mood",
       "happy"
     )
+  })
+
+  it("keeps a blurred draft expression after a previous reply hold expires", () => {
+    vi.useFakeTimers()
+    const [text, setText] = createSignal("")
+    const { container } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText={text()}
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+    applyChatEmoteEvent("main", "", { mood: "proud", phase: "response" })
+    flush()
+    setText("A busy day")
+    const draftSeq = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "rushed", phase: "draft" },
+      { draftSeq }
+    )
+    flush()
+    vi.advanceTimersByTime(8000)
+    flush()
+    expect(
+      container.querySelector(".pixel-companion-expression")
+    ).not.toBeNull()
+    setText("")
+    flush()
+    expect(container.querySelector(".pixel-companion-idle")).not.toBeNull()
   })
 
   it("re-arms the 7.5s turn hold when a second stream finishes without a new emote seq", () => {
