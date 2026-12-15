@@ -953,5 +953,55 @@ describe("Schema integration", () => {
       expect(result.retrievalMetadata!.hybrid).toBe(true)
       expect(result.retrievalMetadata!.lexicalHits).toBe(3)
     })
+
+    it("parses optional routedToolGroups and memoryComputation on tokenUsage and falls back on malformed shapes", () => {
+      const baseTokenUsage = {
+        model: "anthropic/claude-sonnet-5",
+        agentTurns: 1,
+        inputTokens: 1000,
+        outputTokens: 200,
+        costCredits: 500,
+        billed: true,
+        costAvailable: true,
+      }
+      const parsed = MemorySchema.parse({
+        ...makeMemory(),
+        tokenUsage: {
+          ...baseTokenUsage,
+          routedToolGroups: [
+            {
+              server: "github",
+              active: 8,
+              total: 24,
+              expanded: true,
+              reason: "mentioned",
+            },
+          ],
+          memoryComputation: {
+            memoriesAnalyzed: 4,
+            summary: "Analyzed 4 memories (4 unique)",
+            operation: "count",
+            details: ["Total retrieved: 4 (4 unique)"],
+            durationMs: 6,
+            verified: true,
+          },
+        },
+      })
+      expect(parsed.tokenUsage?.routedToolGroups).toHaveLength(1)
+      expect(parsed.tokenUsage?.routedToolGroups?.[0]?.server).toBe("github")
+      expect(parsed.tokenUsage?.memoryComputation?.verified).toBe(true)
+      expect(parsed.tokenUsage?.memoryComputation?.memoriesAnalyzed).toBe(4)
+
+      const graceful = MemorySchema.parse({
+        ...makeMemory(),
+        tokenUsage: {
+          ...baseTokenUsage,
+          routedToolGroups: "bad-shape",
+          memoryComputation: { verified: "not-a-bool" },
+        },
+      })
+      expect(graceful.tokenUsage?.routedToolGroups).toBeUndefined()
+      expect(graceful.tokenUsage?.memoryComputation).toBeUndefined()
+    })
   })
 })

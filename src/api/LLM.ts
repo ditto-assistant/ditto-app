@@ -156,11 +156,30 @@ export interface TokenUsage {
   stopped?: boolean
   execution?: ExecutionProvenance
   timings?: TurnTimings
+  routedToolGroups?: RoutedToolGroup[]
+  memoryComputation?: MemoryComputationSummary
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
     historyTokens: number
   }
+}
+
+export interface RoutedToolGroup {
+  server: string
+  active: number
+  total: number
+  expanded?: boolean
+  reason?: string
+}
+
+export interface MemoryComputationSummary {
+  memoriesAnalyzed: number
+  summary: string
+  operation?: string
+  details?: string[]
+  durationMs: number
+  verified: boolean
 }
 
 export interface TurnStageTiming {

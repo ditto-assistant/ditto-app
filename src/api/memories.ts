@@ -269,6 +269,29 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
           ),
         })
         .optional(),
+      routedToolGroups: z
+        .array(
+          z.object({
+            server: z.string(),
+            active: z.number(),
+            total: z.number(),
+            expanded: z.boolean().optional(),
+            reason: z.string().optional(),
+          })
+        )
+        .optional()
+        .catch(undefined),
+      memoryComputation: z
+        .object({
+          memoriesAnalyzed: z.number(),
+          summary: z.string(),
+          operation: z.string().optional(),
+          details: z.array(z.string()).optional(),
+          durationMs: z.number(),
+          verified: z.boolean(),
+        })
+        .optional()
+        .catch(undefined),
       estimatedInputBreakdown: z
         .object({
           systemPromptTokens: z.number(),

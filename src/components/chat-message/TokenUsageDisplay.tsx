@@ -8,6 +8,8 @@ import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { bittensorProviderLabel } from "@/lib/bittensorProviders"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
+import { MemoryComputationPill } from "./MemoryComputationPill"
+import { RoutedToolGroupsInspector } from "./RoutedToolGroupsInspector"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
@@ -66,6 +68,8 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
   const timings = () => props.usage.timings
+  const routedToolGroups = () => props.usage.routedToolGroups
+  const memoryComputation = () => props.usage.memoryComputation
   // Only a turn whose model Auto chose. Routing metadata in any other mode is
   // not Auto's and is not labelled as such.
   const routing = () => {
@@ -510,6 +514,25 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 </p>
               </section>
             )}
+          </Show>
+          <Show when={(routedToolGroups()?.length ?? 0) > 0}>
+            <RoutedToolGroupsInspector groups={routedToolGroups()} />
+          </Show>
+          <Show
+            when={
+              memoryComputation()?.verified &&
+              (memoryComputation()?.memoriesAnalyzed ?? 0) > 0
+            }
+          >
+            <section
+              aria-label={t(msg("Memory verification"))}
+              class="space-y-1"
+            >
+              <MemoryComputationPill
+                computation={memoryComputation()}
+                class="mt-0"
+              />
+            </section>
           </Show>
           <div class="space-y-1">
             {/* A measured 0ms is still a time; only a turn with none is hidden. */}
