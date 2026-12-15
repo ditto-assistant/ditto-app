@@ -74537,6 +74537,18 @@
     "Zoom and interact with visible windows": {
       "hash": "6d581fe1cee82b0e",
       "source": "Zoom and interact with visible windows"
+    },
+    "A more natural home screen": {
+      "hash": "7f02c7ea8ba46c20",
+      "source": "A more natural home screen"
+    },
+    "Pixel avatars now glance around at different times while resting, giving the home screen a more relaxed feel.": {
+      "hash": "eb1daa5c86b62808",
+      "source": "Pixel avatars now glance around at different times while resting, giving the home screen a more relaxed feel."
+    },
+    "Softer Pixel expressions": {
+      "hash": "043cc43c3507a878",
+      "source": "Softer Pixel expressions"
     }
   }
 }
