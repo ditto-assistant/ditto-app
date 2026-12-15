@@ -508,25 +508,14 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 clearStartupTimer()
                 setStreamState("permissions_needed")
                 setPermissionCode(code)
+                // Older hosts may name the main app. Use the local helper instructions for known permission codes.
                 setStatusMessage(
-                  message ||
-                    (code === "accessibility_missing"
-                      ? t(
-                          msg(
-                            "Accessibility permission is turned off on this Mac."
-                          )
-                        )
-                      : code === "permissions_missing"
-                        ? t(
-                            msg(
-                              "Screen Recording and Accessibility permissions are turned off on this Mac."
-                            )
-                          )
-                        : t(
-                            msg(
-                              "Screen Recording permission is turned off on this Mac."
-                            )
-                          ))
+                  code === "accessibility_missing" ||
+                    code === "permissions_missing" ||
+                    code === "screen_recording_missing" ||
+                    code === "screen_recording_lapsed"
+                    ? ""
+                    : message
                 )
               } else if (status === "offline") {
                 clearStartupTimer()
@@ -574,16 +563,12 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             clearStartupTimer()
             ws = null
             if (ev.code === 4412) {
+              // A preceding status can identify a more specific missing permission.
+              if (streamState() !== "permissions_needed") {
+                setPermissionCode("screen_recording_missing")
+              }
+              setStatusMessage("")
               setStreamState("permissions_needed")
-              setPermissionCode("")
-              setStatusMessage(
-                ev.reason ||
-                  t(
-                    msg(
-                      "Screen Recording permission is turned off on this Mac."
-                    )
-                  )
-              )
             } else if (
               streamState() !== "permissions_needed" &&
               streamState() !== "offline" &&
@@ -1234,18 +1219,18 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 (permissionCode() === "accessibility_missing"
                   ? t(
                       msg(
-                        "Enable Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                        "Enable Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                       )
                     )
                   : permissionCode() === "permissions_missing"
                     ? t(
                         msg(
-                          "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording and Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                         )
                       )
                     : t(
                         msg(
-                          "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security. If it’s already on, check for Ditto Desktop updates on this Mac."
                         )
                       ))}
             </p>

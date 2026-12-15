@@ -388,8 +388,9 @@ export default function DesktopComputerPermissions(
             fallback={
               <>
                 <T>
-                  Open Settings and turn on Ditto Computer Use. If it’s missing,
-                  drag it from the floating panel into the list.
+                  Turn on Ditto Computer Use in both lists. If you also see
+                  Ditto, leave that row unchanged. If Ditto Computer Use is
+                  missing, drag it from the floating panel into the list.
                 </T>
                 <Show when={!status()?.screenRecording}>
                   {" "}

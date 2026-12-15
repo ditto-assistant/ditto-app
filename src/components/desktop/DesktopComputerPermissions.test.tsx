@@ -132,9 +132,14 @@ describe("DesktopComputerPermissions", () => {
       expect.objectContaining({ accessibility: true, screenRecording: false })
     )
 
-    expect(
-      screen.getByTestId("desktop-computer-permissions-summary").textContent
-    ).toContain("floating panel")
+    const instructions = screen.getByTestId(
+      "desktop-computer-permissions-summary"
+    ).textContent
+    expect(instructions).toContain("Turn on Ditto Computer Use in both lists")
+    expect(instructions).toContain(
+      "If you also see Ditto, leave that row unchanged"
+    )
+    expect(instructions).toContain("floating panel")
     fireEvent.click(
       screen.getByRole("button", { name: "Open Screen Recording settings" })
     )

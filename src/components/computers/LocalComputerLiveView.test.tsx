@@ -293,6 +293,10 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice.textContent).not.toContain("Re-enable Ditto in")
     expect(screen.getByTestId("live-view-take-over")).toBeVisible()
     ws.emitMessage({
       type: "ready",
@@ -304,6 +308,58 @@ describe("LocalComputerLiveView", () => {
     expect(await screen.findByTestId("live-view-hand-back")).toBeVisible()
     expect(screen.getByTestId("live-view-keyboard-toggle")).toBeDisabled()
     expect(screen.queryByText("You have control")).toBeNull()
+  })
+
+  it("guides older hosts to check for updates when the helper is already enabled", async () => {
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    const legacy =
+      "Screen Recording permission is turned off for Ditto on this Mac."
+    ws.emitMessage({
+      type: "live.status",
+      status: "permissions_needed",
+      code: "screen_recording_lapsed",
+      message: legacy,
+    })
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice).toHaveTextContent(
+      "check for Ditto Desktop updates on this Mac"
+    )
+    expect(notice.textContent).not.toContain(legacy)
+    ws.close(4412, legacy)
+    await waitFor(() =>
+      expect(notice).toHaveTextContent(
+        "check for Ditto Desktop updates on this Mac"
+      )
+    )
+  })
+
+  it("uses the helper name when a 4412 close carries legacy guidance", async () => {
+    render(() => (
+      <LocalComputerLiveView
+        computerId="host:11111111-1111-4111-8111-111111111111"
+        computerName="MacBook Pro"
+      />
+    ))
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.close(4412, "Re-enable Ditto in System Settings")
+    const notice = await screen.findByTestId("live-view-permissions-needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice.textContent).not.toContain("Re-enable Ditto in")
   })
 
   it("shows Accessibility permissions_needed heading and fallback copy on live.status accessibility_missing", async () => {
@@ -327,7 +383,13 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Accessibility permission needed")
     expect(notice).toHaveTextContent(
-      "Accessibility permission is turned off on this Mac."
+      "Enable Accessibility for Ditto Computer Use"
+    )
+    ws.close(4412, "Re-enable Ditto in System Settings")
+    await waitFor(() =>
+      expect(notice).toHaveTextContent(
+        "Enable Accessibility for Ditto Computer Use"
+      )
     )
     expect(notice.textContent).not.toContain("Screen Recording")
   })
@@ -538,6 +600,10 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice.textContent).not.toContain("Re-enable Ditto in")
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
 
@@ -570,7 +636,7 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Accessibility permission needed")
     expect(notice).toHaveTextContent(
-      "Accessibility permission is turned off on this Mac."
+      "Enable Accessibility for Ditto Computer Use"
     )
     expect(notice.textContent).not.toContain("Screen Recording")
     expect(FakeWebSocket.instances).toHaveLength(0)
@@ -605,7 +671,7 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Permissions needed")
     expect(notice).toHaveTextContent(
-      "Screen Recording and Accessibility permissions are turned off on this Mac."
+      "Enable Screen Recording and Accessibility for Ditto Computer Use"
     )
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
