@@ -31,6 +31,7 @@ import LocalComputerTabContent from "@/components/modals/Settings/LocalComputerT
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import { SovereignMemorySection } from "@/components/modals/Settings/SovereignMemoryPanel"
 import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
@@ -319,10 +320,13 @@ function useSettingsContent(
         )
       case "security":
         return (
-          <KnowledgeGraphsTabContent
-            view="encryption"
-            onOpenSharing={() => onTabChange("groups")}
-          />
+          <div class="space-y-6">
+            <SovereignMemorySection />
+            <KnowledgeGraphsTabContent
+              view="encryption"
+              onOpenSharing={() => onTabChange("groups")}
+            />
+          </div>
         )
       case "approvals":
         return <StandingApprovalsTabContent />

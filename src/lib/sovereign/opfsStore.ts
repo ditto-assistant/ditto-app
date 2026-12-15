@@ -1,0 +1,380 @@
+/**
+ * Web PWA local store for Sovereign Memory (DITTO-3566).
+ *
+ * - Device keys (Ed25519 signing, X25519 key agreement) and a local AES-256-GCM
+ *   storage key are non-extractable `CryptoKey`s kept in IndexedDB, in the
+ *   same per-account, one-transaction style as `src/lib/chainGamma/localKey.ts`.
+ *   Script on this origin can use them but can never read their bytes.
+ * - Epoch keys, ratchet state and decrypted memories are sealed under the
+ *   local storage key before they touch disk: memories in the Origin Private
+ *   File System (OPFS), state in IndexedDB. Browsers without OPFS keep the
+ *   memory file in IndexedDB too.
+ *
+ * Ephemeral tier: a browser can evict this data (cleared site data, storage
+ * pressure, private windows) and same-origin script can use the keys while the
+ * tab is open. `storageTier()` reports what this browser grants so the UI can
+ * say so plainly. Desktop or mobile should hold primary custody.
+ */
+import type { DevicePlatform } from "@/api/sovereignMemory"
+import type { ReceiverState, SenderState } from "./dse1"
+import {
+  type Bytes,
+  copyBytes,
+  fromB64u,
+  fromUtf8,
+  toB64u,
+  toHex,
+  utf8,
+} from "./bytes"
+import {
+  aesGcmOpen,
+  aesGcmSeal,
+  type KemKeyPair,
+  sha256,
+  type SigningKeyPair,
+} from "./crypto"
+
+const DATABASE = "ditto-sovereign-memory"
+const DEVICES = "devices"
+const LOCAL_KEYS = "local-keys"
+const STATE = "state"
+const BLOBS = "blobs"
+const OPFS_DIR = "ditto-sovereign"
+
+export interface DeviceRecord {
+  uid: string
+  deviceId: string
+  platform: DevicePlatform
+  signing: SigningKeyPair
+  kem: KemKeyPair
+  identityPub: string
+  recoveryKemPub: string
+  createdAt: string
+}
+
+export interface VaultState {
+  /** Epoch keys this device holds, per namespace (b64u, sealed at rest). */
+  epochs: Record<string, { epoch: number; key: string }>
+  senders: Record<string, SenderState>
+  /** Per sending device, keyed `${namespaceId}:${epoch}:${deviceId}`. */
+  receivers: Record<string, ReceiverState>
+  cursors: Record<string, number>
+  /** kgId → opaque namespace id, so a device without the root key can map them. */
+  namespaces: Record<string, string>
+}
+
+export interface LocalMemory {
+  id: string
+  namespaceId: string
+  value: Record<string, unknown> | null
+  deleted: boolean
+  updatedAt: number
+  deviceId: string
+}
+
+export interface StorageTier {
+  backend: "opfs" | "indexeddb"
+  /** `navigator.storage.persisted()`: false means the browser may evict it. */
+  persisted: boolean
+  /** Always true on the web: see the module comment. */
+  ephemeral: true
+}
+
+/** What the vault engine needs from a device. Tests swap in another one. */
+export interface SovereignDeviceStore {
+  loadDevice(uid: string): Promise<DeviceRecord | null>
+  saveDevice(record: DeviceRecord): Promise<void>
+  loadState(uid: string): Promise<VaultState>
+  saveState(uid: string, state: VaultState): Promise<void>
+  readMemories(uid: string): Promise<LocalMemory[]>
+  writeMemories(uid: string, memories: LocalMemory[]): Promise<void>
+  storageTier(): Promise<StorageTier>
+  wipe(uid: string): Promise<void>
+}
+
+export const emptyVaultState = (): VaultState => ({
+  epochs: {},
+  senders: {},
+  receivers: {},
+  cursors: {},
+  namespaces: {},
+})
+
+// ---------------------------------------------------------------------------
+// IndexedDB
+// ---------------------------------------------------------------------------
+
+const openDatabase = (): Promise<IDBDatabase> =>
+  new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1)
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(new Error("Sovereign storage is blocked"))
+    request.onupgradeneeded = () => {
+      for (const store of [DEVICES, LOCAL_KEYS, STATE, BLOBS])
+        if (!request.result.objectStoreNames.contains(store))
+          request.result.createObjectStore(store)
+    }
+    request.onsuccess = () => resolve(request.result)
+  })
+
+async function idb<T>(
+  store: string,
+  mode: IDBTransactionMode,
+  run: (objectStore: IDBObjectStore) => IDBRequest | void
+): Promise<T | undefined> {
+  const db = await openDatabase()
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const transaction = db.transaction(store, mode)
+      const request = run(transaction.objectStore(store))
+      transaction.oncomplete = () =>
+        resolve(request ? (request.result as T) : undefined)
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error("Sovereign storage failed"))
+      transaction.onerror = () =>
+        reject(transaction.error ?? new Error("Sovereign storage failed"))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * One readwrite transaction: two tabs racing end with the same key because
+ * the second finds the first's (as `chainGamma/localKey.ts` does).
+ */
+async function localStorageKey(uid: string): Promise<CryptoKey> {
+  const fresh = (await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  )) as CryptoKey
+  const db = await openDatabase()
+  try {
+    return await new Promise<CryptoKey>((resolve, reject) => {
+      const transaction = db.transaction(LOCAL_KEYS, "readwrite")
+      const store = transaction.objectStore(LOCAL_KEYS)
+      let result: CryptoKey = fresh
+      const request = store.get(uid)
+      request.onsuccess = () => {
+        if (request.result) result = request.result as CryptoKey
+        else store.put(fresh, uid)
+      }
+      transaction.oncomplete = () => resolve(result)
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error("Sovereign storage failed"))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+const sealLocal = async (uid: string, purpose: string, value: unknown) => {
+  const key = await localStorageKey(uid)
+  const { nonce, ciphertext } = await aesGcmSeal(
+    key,
+    utf8(JSON.stringify(value)),
+    utf8(`ditto-sovereign-local-v1|${uid}|${purpose}`)
+  )
+  return { nonce: toB64u(nonce), ciphertext: toB64u(ciphertext) }
+}
+
+const openLocal = async <T>(
+  uid: string,
+  purpose: string,
+  sealed: { nonce: string; ciphertext: string }
+): Promise<T> => {
+  const key = await localStorageKey(uid)
+  const plaintext = await aesGcmOpen(
+    key,
+    fromB64u(sealed.nonce),
+    fromB64u(sealed.ciphertext),
+    utf8(`ditto-sovereign-local-v1|${uid}|${purpose}`)
+  )
+  return JSON.parse(fromUtf8(plaintext)) as T
+}
+
+// ---------------------------------------------------------------------------
+// OPFS
+// ---------------------------------------------------------------------------
+
+type OpfsRoot = FileSystemDirectoryHandle
+
+async function opfsRoot(): Promise<OpfsRoot | null> {
+  try {
+    const getDirectory = navigator.storage?.getDirectory
+    if (typeof getDirectory !== "function") return null
+    return await navigator.storage.getDirectory()
+  } catch {
+    return null
+  }
+}
+
+/** The relay never sees this path; hashing it keeps the uid out of OPFS names. */
+const accountDir = async (uid: string) =>
+  toHex(await sha256(utf8(`ditto-sovereign-opfs|${uid}`))).slice(0, 32)
+
+async function opfsFile(
+  root: OpfsRoot,
+  uid: string,
+  create: boolean
+): Promise<FileSystemFileHandle | null> {
+  try {
+    const base = await root.getDirectoryHandle(OPFS_DIR, { create })
+    const dir = await base.getDirectoryHandle(await accountDir(uid), { create })
+    return await dir.getFileHandle("memories.sealed", { create })
+  } catch (error) {
+    if (
+      !create &&
+      error instanceof DOMException &&
+      error.name === "NotFoundError"
+    )
+      return null
+    throw error
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
+
+type Sealed = { nonce: string; ciphertext: string }
+
+export function createBrowserDeviceStore(): SovereignDeviceStore {
+  return {
+    async loadDevice(uid) {
+      const raw = await idb<{
+        uid: string
+        deviceId: string
+        platform: DevicePlatform
+        signing: { privateKey: CryptoKey; publicKey: string }
+        kem: { privateKey: CryptoKey; publicKey: string }
+        identityPub: string
+        recoveryKemPub: string
+        createdAt: string
+      }>(DEVICES, "readonly", (store) => store.get(uid))
+      if (!raw) return null
+      return {
+        ...raw,
+        signing: {
+          privateKey: raw.signing.privateKey,
+          publicKey: fromB64u(raw.signing.publicKey),
+        },
+        kem: {
+          privateKey: raw.kem.privateKey,
+          publicKey: fromB64u(raw.kem.publicKey),
+        },
+      }
+    },
+    async saveDevice(record) {
+      // CryptoKeys are structured-cloned as-is and stay non-extractable.
+      await idb(DEVICES, "readwrite", (store) =>
+        store.put(
+          {
+            ...record,
+            signing: {
+              privateKey: record.signing.privateKey,
+              publicKey: toB64u(record.signing.publicKey),
+            },
+            kem: {
+              privateKey: record.kem.privateKey,
+              publicKey: toB64u(record.kem.publicKey),
+            },
+          },
+          record.uid
+        )
+      )
+    },
+    async loadState(uid) {
+      const sealed = await idb<Sealed>(STATE, "readonly", (store) =>
+        store.get(uid)
+      )
+      return sealed
+        ? await openLocal<VaultState>(uid, "state", sealed)
+        : emptyVaultState()
+    },
+    async saveState(uid, state) {
+      const sealed = await sealLocal(uid, "state", state)
+      await idb(STATE, "readwrite", (store) => store.put(sealed, uid))
+    },
+    async readMemories(uid) {
+      const root = await opfsRoot()
+      let sealed: Sealed | undefined
+      if (root) {
+        const handle = await opfsFile(root, uid, false)
+        if (handle) {
+          const text = await (await handle.getFile()).text()
+          sealed = text ? (JSON.parse(text) as Sealed) : undefined
+        }
+      } else {
+        sealed = await idb<Sealed>(BLOBS, "readonly", (store) => store.get(uid))
+      }
+      return sealed
+        ? await openLocal<LocalMemory[]>(uid, "memories", sealed)
+        : []
+    },
+    async writeMemories(uid, memories) {
+      const sealed = await sealLocal(uid, "memories", memories)
+      const root = await opfsRoot()
+      if (root) {
+        const handle = await opfsFile(root, uid, true)
+        if (!handle) throw new Error("Sovereign storage failed")
+        const writable = await handle.createWritable()
+        await writable.write(JSON.stringify(sealed))
+        await writable.close()
+        return
+      }
+      await idb(BLOBS, "readwrite", (store) => store.put(sealed, uid))
+    },
+    async storageTier() {
+      let persisted = false
+      try {
+        persisted = (await navigator.storage?.persisted?.()) === true
+      } catch {
+        persisted = false
+      }
+      return {
+        backend: (await opfsRoot()) ? "opfs" : "indexeddb",
+        persisted,
+        ephemeral: true,
+      }
+    },
+    async wipe(uid) {
+      for (const store of [DEVICES, LOCAL_KEYS, STATE, BLOBS])
+        await idb(store, "readwrite", (objectStore) => objectStore.delete(uid))
+      const root = await opfsRoot()
+      if (root) {
+        try {
+          const base = await root.getDirectoryHandle(OPFS_DIR)
+          await base.removeEntry(await accountDir(uid), { recursive: true })
+        } catch {
+          // Nothing stored for this account.
+        }
+      }
+    },
+  }
+}
+
+/** Ask the browser not to evict this origin's data. Best effort. */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    return (await navigator.storage?.persist?.()) === true
+  } catch {
+    return false
+  }
+}
+
+export const epochKeyBytes = (state: VaultState, namespaceId: string) => {
+  const entry = state.epochs[namespaceId]
+  return entry ? copyBytes(fromB64u(entry.key)) : undefined
+}
+
+export const storeEpochKey = (
+  state: VaultState,
+  namespaceId: string,
+  epoch: number,
+  key: Bytes
+): VaultState => ({
+  ...state,
+  epochs: { ...state.epochs, [namespaceId]: { epoch, key: toB64u(key) } },
+})
