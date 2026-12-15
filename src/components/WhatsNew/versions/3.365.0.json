@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Understand recalled memories in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why a memory is relevant",
+          "description": "Memory matches can now indicate a similar phrase, a relationship chain, or a fuzzy match, while direct recalls stay uncluttered. When a tool reuses a result from earlier in the same turn, chat shows a compact indicator instead of repeating the full result."
+        }
+      ]
+    },
+    {
+      "title": "Approve CLI sign-ins on the web",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review CLI access before approving",
+          "description": "Sign in on the Ditto auth page to review a CLI sign-in request, compare its code with your terminal, and choose which requested permissions to approve. You can also cancel without granting access."
+        }
+      ]
+    }
+  ]
+}

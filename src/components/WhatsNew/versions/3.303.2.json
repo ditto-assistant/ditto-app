@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect your X account on desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Complete sign-in when X changes its account lookup",
+          "description": "Ditto Desktop now uses X's current account lookup routes after browser sign-in, so a successful X sign-in is less likely to fail while Ditto identifies the connected account."
+        }
+      ]
+    }
+  ]
+}
