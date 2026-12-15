@@ -828,6 +828,9 @@ export async function revokeDeviceAndRotate(input: {
     }
     await input.store.saveState(input.uid, state)
   }
+  // No namespace to rotate here: the revoke still has to reach the roster.
+  if (revoke)
+    await input.transport.appendRoster({ entry: revoke, epochKeys: [] })
   return { rotated }
 }
 

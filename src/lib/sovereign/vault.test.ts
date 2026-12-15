@@ -323,6 +323,36 @@ describe("revoke device and rotate epoch", () => {
   })
 })
 
+describe("revoke without namespaces", () => {
+  it("still appends the signed revoke to the roster", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const phone = createMemoryDeviceStore()
+    const { deviceId: phoneId } = await restoreFromRecovery({
+      uid,
+      code,
+      transport: relay.transport,
+      store: phone,
+      platform: "android",
+    })
+    // This laptop holds no namespace keys (e.g. after a shred).
+    await laptop.saveState(uid, {
+      ...(await laptop.loadState(uid)),
+      epochs: {},
+      senders: {},
+    })
+    const { rotated } = await revokeDeviceAndRotate({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      targetDeviceId: phoneId,
+    })
+    expect(rotated).toEqual({})
+    const keybag = await relay.transport.keybag()
+    const roster = await verifyRoster(keybag.roster, keybag.identityPub)
+    expect(roster.devices.get(phoneId)?.status).toBe("revoked")
+  })
+})
+
 describe("shred", () => {
   it("removes the namespace on the relay and locally", async () => {
     const { relay, laptop } = await enrolled()
