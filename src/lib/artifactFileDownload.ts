@@ -1,7 +1,7 @@
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { downloadBlob, normalizeFilename } from "@/lib/artifactDownloads"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { isDittoAPIURL } from "@/lib/pdfPreview"
+import { dittoAPIRequestURL, isDittoAPIURL } from "@/lib/pdfPreview"
 import { extensionForMimeType } from "@/lib/utils"
 
 /** The fields `downloadArtifactFile` needs; a full `AgentArtifact` satisfies it. */
@@ -165,7 +165,7 @@ export async function saveRemoteFile(
   deps: { save?: (blob: Blob, filename: string) => void } = {}
 ): Promise<void> {
   const response = isDittoAPIURL(url)
-    ? await fetchWithDittoHeaders(url)
+    ? await fetchWithDittoHeaders(dittoAPIRequestURL(url))
     : await fetch(url, { mode: "cors", credentials: "omit" })
   if (!response.ok) {
     throw new RemoteFileHTTPError(response.status)
