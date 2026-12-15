@@ -57,6 +57,10 @@ export interface TemporalBadgeInfo {
 
 const MAX_BRIDGE_TERM_CHARS = 24
 
+function trimString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : ""
+}
+
 function truncateBridgeTerm(term: string): string {
   const trimmed = term.trim()
   if (trimmed.length <= MAX_BRIDGE_TERM_CHARS) return trimmed
@@ -76,7 +80,7 @@ export function getProvenanceBadge(
   if (!kind || kind === "direct") return undefined
 
   if (kind === "entity_bridge") {
-    const rawTerm = item.bridgeTerm?.trim()
+    const rawTerm = trimString(item.bridgeTerm)
     if (rawTerm) {
       const displayTerm = truncateBridgeTerm(rawTerm)
       return {
@@ -102,7 +106,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "date_backlink") {
-    const rawDate = item.linkedDate?.trim()
+    const rawDate = trimString(item.linkedDate)
     if (rawDate && !options?.compact) {
       return {
         kind: "date_backlink",
@@ -137,7 +141,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "descriptive_echo") {
-    const rawPhrase = item.bridgeTerm?.trim()
+    const rawPhrase = trimString(item.bridgeTerm)
     if (rawPhrase && !options?.compact) {
       const displayPhrase = truncateBridgeTerm(rawPhrase)
       return {
@@ -162,7 +166,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "relationship_chain") {
-    const rawChain = item.bridgeTerm?.trim()
+    const rawChain = trimString(item.bridgeTerm)
     if (rawChain && !options?.compact) {
       const displayChain = truncateBridgeTerm(rawChain)
       return {
@@ -185,7 +189,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "fuzzy_match") {
-    const rawTerm = item.bridgeTerm?.trim()
+    const rawTerm = trimString(item.bridgeTerm)
     if (rawTerm && !options?.compact) {
       const displayTerm = truncateBridgeTerm(rawTerm)
       return {
@@ -214,7 +218,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "entity_timeline") {
-    const rawEntity = item.bridgeTerm?.trim()
+    const rawEntity = trimString(item.bridgeTerm)
     if (rawEntity && !options?.compact) {
       const displayEntity = truncateBridgeTerm(rawEntity)
       return {
@@ -247,7 +251,7 @@ export function getProvenanceBadge(
   }
 
   if (kind === "temporal_anchor") {
-    const rawAnchor = item.bridgeTerm?.trim()
+    const rawAnchor = trimString(item.bridgeTerm)
     if (rawAnchor && !options?.compact) {
       const displayAnchor = truncateBridgeTerm(rawAnchor)
       return {
@@ -294,8 +298,8 @@ export function getDisambiguationHints(
   const seen = new Set<string>()
   const out: DisambiguationHintInfo[] = []
   for (const entry of raw) {
-    const mention = entry?.mention?.trim() ?? ""
-    const fullName = entry?.resolved_full_name?.trim() ?? ""
+    const mention = trimString(entry?.mention)
+    const fullName = trimString(entry?.resolved_full_name)
     if (!mention || !fullName) continue
     if (mention.toLowerCase() === fullName.toLowerCase()) continue
     const key = `${mention.toLowerCase()}\0${fullName.toLowerCase()}`
@@ -324,7 +328,7 @@ export function getCorrectionBadge(
   item: MemoryProvenanceFields,
   t: TranslateFn
 ): CorrectionBadgeInfo | undefined {
-  const correctedBy = item.correctedByMemoryID?.trim()
+  const correctedBy = trimString(item.correctedByMemoryID)
   if (correctedBy) {
     return {
       kind: "corrected_by",
@@ -339,7 +343,7 @@ export function getCorrectionBadge(
     }
   }
 
-  const corrects = item.correctsMemoryID?.trim()
+  const corrects = trimString(item.correctsMemoryID)
   if (corrects) {
     return {
       kind: "corrects",

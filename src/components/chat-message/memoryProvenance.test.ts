@@ -442,5 +442,29 @@ describe("memoryProvenance", () => {
     )
     expect(seedHints).toHaveLength(1)
     expect(seedHints[0].label).toBe("Sam → Sam Patel")
+
+    // Raw unvalidated runtime payloads (e.g. JSON.parse in RecalledMemories)
+    // with non-string fields must not throw and should skip malformed entries.
+    const rawHints = getDisambiguationHints(
+      {
+        disambiguated_names: [
+          { mention: 123, resolved_full_name: null },
+          { mention: "Alex", resolved_full_name: { bad: true } },
+          { mention: "Jordan", resolved_full_name: "Jordan Lee" },
+        ] as unknown as Array<{ mention: string; resolved_full_name: string }>,
+      },
+      t
+    )
+    expect(rawHints).toHaveLength(1)
+    expect(rawHints[0].label).toBe("Jordan → Jordan Lee")
+
+    const rawAnchorBadge = getProvenanceBadge(
+      {
+        matchKind: "temporal_anchor",
+        bridgeTerm: 42 as unknown as string,
+      },
+      t
+    )
+    expect(rawAnchorBadge?.label).toBe("Timeline anchor")
   })
 })
