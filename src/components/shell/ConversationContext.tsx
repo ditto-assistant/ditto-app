@@ -311,12 +311,7 @@ export function ConversationMemories() {
                       <small>{metaLine()}</small>
                     </Show>
                     <Show
-                      when={
-                        !memory.preview &&
-                        !memory.title &&
-                        !memory.source &&
-                        !metaLine()
-                      }
+                      when={!memory.preview && !memory.title && !memory.source}
                     >
                       <span>
                         <T>Open memory</T>

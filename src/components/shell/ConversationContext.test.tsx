@@ -88,6 +88,25 @@ describe("compact conversation details", () => {
     expect(mocks.openMemory).toHaveBeenCalledWith("source-record")
     expect(document.querySelector(".context-recall__excerpt")).toBeNull()
   })
+  it("keeps the visible Open memory label when a recalled memory has provenance/temporal metadata but no preview, title, or source", async () => {
+    mocks.messages = [
+      message({
+        seedMemories: [
+          {
+            pairID: "meta-only",
+            matchKind: "date_backlink",
+            linkedDate: "2026-03-14",
+            temporalState: "superseded",
+          },
+        ],
+      }),
+    ]
+    const memories = render(() => <ConversationMemories />)
+    const summary = memories.container.querySelector("summary")!
+    await fireEvent.click(summary)
+    expect(screen.getByText("Open memory")).toBeVisible()
+    expect(screen.getByText("Date link · Updated later")).toBeVisible()
+  })
   it("groups actual files and links and preserves their destinations", async () => {
     mocks.messages = [
       message({
