@@ -708,6 +708,36 @@ test("missing and malformed contributor data rejects one PR without swallowing A
   )
 })
 
+test("a stale generated batch gets one refresh after a failed fast gate", () => {
+  const s = fixture()
+  s.pr.commits = 1
+  const fast = s.checks.find((check) => check.name === "fast-gate")
+  fast.conclusion = "failure"
+  assert.equal(assess(s).action, "wait")
+  s.behind = 6
+  s.mergeState = "UNSTABLE"
+  assert.equal(assess(s).action, "update")
+  s.pr.commits = 2
+  assert.equal(assess(s).action, "wait")
+  s.pr.commits = 1
+  s.checks.push({ ...fast, id: 99, conclusion: "success" })
+  assert.equal(assess(s).action, "merge")
+})
+
+test("missing, cancelled or untrusted fast gates never trigger a refresh", () => {
+  const s = fixture()
+  s.behind = 1
+  s.pr.commits = 1
+  const fast = s.checks.find((check) => check.name === "fast-gate")
+  fast.conclusion = "cancelled"
+  assert.equal(assess(s).action, "wait")
+  fast.conclusion = "failure"
+  fast.app.id = 999
+  assert.equal(assess(s).action, "wait")
+  s.checks = s.checks.filter((check) => check !== fast)
+  assert.equal(assess(s).action, "wait")
+})
+
 test("behind generated branches update with a head guard and never reuse approval", async () => {
   const s = fixture(),
     sent = []

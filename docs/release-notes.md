@@ -134,9 +134,11 @@ a GITHUB_TOKEN merge. A manual retry can run **Release Notes Auto-merge** with
 the PR number. Both credentials already used by the publisher must stay set.
 
 A generated branch that falls behind main is updated through GitHub's branch-update
-API with an expected-head guard only when GitHub reports `BEHIND` (or a behind-gated
-check failed), avoiding needless merge commits that cancel in-flight Ditto Reviews
-when `main` allows clean squash merges. That push must receive fresh CI and Review approval.
+API with an expected-head guard when GitHub reports `BEHIND` or Entire Gates fails.
+An approved single-commit batch also gets one update if GitHub Actions
+`fast-gate` fails. That job checks the whole tree, so a fix on main can unblock
+an unrelated formatting or type error. The update adds a second commit and
+requires fresh CI and review approval. A repeated fast-gate failure stays blocked.
 If a generated PR conflicts, its package version has been superseded, a changed
 translation fails deterministic quality checks, or Ditto Review
 leaves unresolved bot-only review threads (or `CHANGES_REQUESTED` with bot-only threads),

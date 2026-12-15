@@ -281,8 +281,6 @@ export function assess(snapshot) {
       latest.set(key, check)
   }
 
-  // Only push a branch-update merge commit when GitHub (or a behind-sensitive
-  // gate like Entire Gates) actually requires the branch to catch up to main.
   // Unconditionally updating whenever behind > 0 cancels in-flight Ditto Review
   // runs and previews on busy days even when main allows clean squash merges.
   if (snapshot.behind > 0) {
@@ -419,6 +417,19 @@ export function assess(snapshot) {
       name === PREVIEW_BUILD_CHECK && check?.conclusion === "skipped"
     if (!check || check.status !== "completed")
       return { action: "wait", reason: `waiting for successful ${name}` }
+    // Fast Gate checks the entire tree. A fix to an unrelated file on main
+    // cannot reach a stale head via rerun. A guarded update adds a second
+    // commit, so this recovery cannot loop as main continues to advance.
+    if (
+      name === "fast-gate" &&
+      check.conclusion === "failure" &&
+      snapshot.behind > 0 &&
+      pr.commits === 1
+    )
+      return {
+        action: "update",
+        reason: "retry failed fast-gate once with current main",
+      }
     if (check.conclusion !== "success" && !skippedBuild)
       return {
         action: "wait",
