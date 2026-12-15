@@ -472,7 +472,7 @@ describe("LocalComputerLiveView", () => {
         action: "scroll",
         args: {
           x: 640,
-          y: 400,
+          y: 312,
           amount: 2,
           direction: "down",
           liveFrame: { width: 1280, height: 800 },

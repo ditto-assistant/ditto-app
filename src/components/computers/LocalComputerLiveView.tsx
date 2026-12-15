@@ -1007,7 +1007,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     const horizontal = Math.abs(dx) > Math.abs(dy)
     const delta = horizontal ? dx : dy
     if (Math.abs(delta) < 12) return
-    const point = mapPointerToMacCoords(pair.x, pair.y)
+    const point = mapPointerToMacCoords(now.x, now.y)
     pair.x = now.x
     pair.y = now.y
     if (!point) return

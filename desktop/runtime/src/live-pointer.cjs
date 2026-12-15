@@ -21,9 +21,17 @@ async function dispatchLivePointer(source, session, name, args) {
   const result = await session.call("computer_list_windows", { on_screen_only: true })
   const windows = result.structuredContent?.windows
   if (source.display() !== display || result.isError || !Array.isArray(windows)) return unavailable()
-  const hit = p => windows.find(win => {
+  const visible = windows.filter(win => win && win.is_on_screen !== false && win.on_current_space !== false).map(win => {
+    const raw = win.bounds ?? win.frame ?? win.rect
+    const bounds = raw && {
+      x: Number(raw.x ?? raw.left), y: Number(raw.y ?? raw.top),
+      width: Number(raw.width ?? raw.w), height: Number(raw.height ?? raw.h),
+    }
+    return { bounds, pid: Number(win.pid), window_id: Number(win.window_id ?? win.windowId ?? win.id) }
+  })
+  const hit = p => visible.find(win => {
     const b = win.bounds
-    return win.is_on_screen !== false && win.on_current_space !== false && b &&
+    return b && Object.values(b).every(Number.isFinite) &&
       p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height
   })
   const win = hit(start)

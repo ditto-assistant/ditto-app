@@ -52,3 +52,12 @@ test("display geometry comes from helper capture and clears on stop", async () =
   source.stop()
   assert.equal(source.display(),null)
 })
+
+test("supports the same window identity and geometry aliases as ComputerService", async () => {
+  const {source} = fixture()
+  const session = {call: async (name, args) => name === "computer_list_windows"
+    ? {structuredContent:{windows:[{pid:"12",windowId:"21",frame:{left:200,top:100,w:800,h:600}}]}}
+    : args}
+  const click = await dispatchLivePointer(source,session,"computer_click",{liveFrame,x:300,y:150})
+  assert.deepEqual([click.pid,click.window_id,click.x,click.y],[12,21,800,400])
+})
