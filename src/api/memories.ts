@@ -78,7 +78,15 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
   .passthrough()
 
 const MemoryMatchKindSchema = z
-  .enum(["direct", "entity_bridge", "graph_hop", "date_backlink"])
+  .enum([
+    "direct",
+    "entity_bridge",
+    "graph_hop",
+    "date_backlink",
+    "descriptive_echo",
+    "relationship_chain",
+    "fuzzy_match",
+  ])
   .optional()
   .catch(undefined)
 

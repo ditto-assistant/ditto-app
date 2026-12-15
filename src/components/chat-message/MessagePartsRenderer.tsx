@@ -90,6 +90,10 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
+  formatDeduplicatedResultDetail,
+  parseDeduplicatedToolResult,
+} from "./toolResultDedup"
+import {
   isAskUserQuestionResult,
   isAskUserQuestionTool,
   parseAskUserQuestions,
@@ -2554,6 +2558,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             result: payload.isString ? undefined : payload.value,
           })
         })
+        const absorbedDedup = createMemo(() =>
+          parseDeduplicatedToolResult(absorbedPayload().value)
+        )
         const absorbedResultText = () => {
           const { isString, value } = absorbedPayload()
           if (isString) return typeof value === "string" ? value.trim() : ""
@@ -2570,6 +2577,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const statusSubtitle = () => {
           const error = resultError()
           if (error) return summarizeToolError(error)
+          if (absorbedDedup()) return t(msg("Reused earlier result"))
           if (status() === "done" && name === "personal_github_submit_review")
             return t(msg("Draft prepared"))
           if (status() === "no_result") return t(msg("No result recorded"))
@@ -2798,22 +2806,43 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <T>Result</T>
                       </div>
                       <Show
-                        when={absorbedConversation()}
+                        when={absorbedDedup()}
                         fallback={
-                          <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
-                            {absorbedResultText()}
-                          </pre>
+                          <Show
+                            when={absorbedConversation()}
+                            fallback={
+                              <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
+                                {absorbedResultText()}
+                              </pre>
+                            }
+                          >
+                            {(conversation) => (
+                              <div
+                                class="max-h-96 overflow-auto"
+                                data-tool-result-transcript={part.toolCall?.id}
+                              >
+                                <ConnectorTranscript
+                                  messages={conversation().messages}
+                                  platform={conversation().platform}
+                                />
+                              </div>
+                            )}
+                          </Show>
                         }
                       >
-                        {(conversation) => (
+                        {(dedup) => (
                           <div
-                            class="max-h-96 overflow-auto"
-                            data-tool-result-transcript={part.toolCall?.id}
+                            class="rounded bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
+                            data-testid="deduplicated-tool-result"
                           >
-                            <ConnectorTranscript
-                              messages={conversation().messages}
-                              platform={conversation().platform}
-                            />
+                            <div class="font-medium text-foreground/80">
+                              <T>Reused earlier result</T>
+                            </div>
+                            <Show
+                              when={formatDeduplicatedResultDetail(dedup())}
+                            >
+                              {(detail) => <div class="mt-0.5">{detail()}</div>}
+                            </Show>
                           </div>
                         )}
                       </Show>
@@ -3050,6 +3079,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </Show>
               </div>
             </Collapsible>
+          )
+        }
+
+        const standaloneDedup = parseDeduplicatedToolResult(parsedOutput)
+        if (standaloneDedup && !(inAnswer && props.hideToolDetails)) {
+          const detail = formatDeduplicatedResultDetail(standaloneDedup)
+          return (
+            <div
+              class="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+              data-testid="deduplicated-tool-result"
+            >
+              <div class="font-medium text-foreground/80">
+                <T>Reused earlier result</T>
+              </div>
+              <Show when={detail}>
+                <div class="mt-0.5">{detail}</div>
+              </Show>
+            </div>
           )
         }
 

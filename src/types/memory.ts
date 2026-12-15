@@ -101,6 +101,9 @@ export type MemoryMatchKind =
   | "entity_bridge"
   | "graph_hop"
   | "date_backlink"
+  | "descriptive_echo"
+  | "relationship_chain"
+  | "fuzzy_match"
 
 export type MemoryTemporalState =
   | "current"
