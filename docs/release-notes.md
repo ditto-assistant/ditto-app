@@ -9,9 +9,9 @@ For each missing release, the job renders the commits after the preceding
 ancestor release tag through that release's tagged commit. Notes PR merge
 dates do not affect this range. Each release gets its own JSON entry, even
 when newer notes already exist. Large backlogs are planned in bounded batches
-(30 releases per run, advancing oldest-first without stalling behind older
-non-user-facing holes) so drafting, translation, PR bodies and Ditto Review
-stay within timeouts and API limits; each merged batch deploy triggers the next
+of 30 releases to stay within timeouts and API limits. Releases newer than
+the latest archived note take priority, oldest first. Remaining slots go to
+the oldest historical gaps. Each merged batch deploy triggers the next
 until caught up. Releases without source changes are skipped;
 the agent also skips source-only maintenance with no user-facing changes.
 Existing notes, including previously merged rollups, stay unchanged.

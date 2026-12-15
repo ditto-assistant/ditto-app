@@ -95,23 +95,17 @@ export function planReleaseNotes(
     })
   }
   if (maxReleases > 0 && releases.length > maxReleases) {
-    // Bound each run to a reviewable, timeout-safe catch-up batch. Ensure
-    // historical non-user-facing holes older than the archive tip never crowd
-    // out newer unarchived releases from advancing the pipeline.
-    let batch = releases.slice(0, maxReleases)
-    if (latestArchived) {
-      const newer = releases.filter(
-        (entry) => compareVersions(entry.version, latestArchived) > 0
-      )
-      if (
-        newer.length > 0 &&
-        !batch.some(
+    // Maintenance-only gaps persist after every run. Fill the batch with
+    // forward progress first, then use spare capacity for historical gaps.
+    // Keep the result chronological for draft validation and publication.
+    const firstNew = latestArchived
+      ? releases.findIndex(
           (entry) => compareVersions(entry.version, latestArchived) > 0
         )
-      ) {
-        batch = newer.slice(0, maxReleases)
-      }
-    }
+      : 0
+    const newer =
+      firstNew < 0 ? [] : releases.slice(firstNew, firstNew + maxReleases)
+    const batch = [...releases.slice(0, maxReleases - newer.length), ...newer]
     const batchTip = batch.at(-1)!.version
     const version =
       latestArchived &&

@@ -133,18 +133,35 @@ describe("release notes plan over real git history", () => {
     commit("src/a.ts", "new 3")
     git("tag", "v1.4.0")
 
-    // With maxReleases=3, holes + oldest newer release fit and plan.version matches batch tip.
-    const mixed = planReleaseNotes(cwd, 3)
-    expect(mixed.version).toBe("1.2.0")
+    // Even when older holes leave one slot, a skipped maintenance release
+    // in that slot must not hide the rest of the backlog on every run.
+    const forward = planReleaseNotes(cwd, 3)
+    expect(forward.version).toBe("1.4.0")
+    expect(forward.releases.map((r) => r.version)).toEqual([
+      "1.2.0",
+      "1.3.0",
+      "1.4.0",
+    ])
+
+    const mixed = planReleaseNotes(cwd, 4)
+    expect(mixed.version).toBe("1.4.0")
     expect(mixed.releases.map((r) => r.version)).toEqual([
       "1.0.1",
-      "1.0.2",
       "1.2.0",
+      "1.3.0",
+      "1.4.0",
     ])
 
     // When maxReleases=2 would only cover pre-tip holes, prioritize newer releases instead of stalling.
     const crowded = planReleaseNotes(cwd, 2)
     expect(crowded.version).toBe("1.3.0")
     expect(crowded.releases.map((r) => r.version)).toEqual(["1.2.0", "1.3.0"])
+    commit(`${NOTES_DIR}/1.4.0.json`, "{}")
+    const historical = planReleaseNotes(cwd, 2)
+    expect(historical.version).toBe("1.4.0")
+    expect(historical.releases.map((r) => r.version)).toEqual([
+      "1.0.1",
+      "1.0.2",
+    ])
   })
 })
