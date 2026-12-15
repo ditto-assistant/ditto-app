@@ -1,3 +1,4 @@
+import { crewLooks } from "./crewLooks"
 import { apps, jobs, modes } from "./crewCatalog"
 import { createSignal, untrack } from "solid-js"
 
@@ -97,11 +98,12 @@ export function clearCrew(uid: string) {
 
 // Decode only canonical choices. A URL never supplies text, tools or permissions.
 function worldPlan(intent: string) {
-  const match = /^crew-v4-four-([a-z]+)-([012])-([gsmchn]{1,6})-([a-z]+)$/.exec(
-    intent
-  )
+  const match =
+    /^crew-v4-four-([a-z]+)-([012])-([gsmchn]{1,6})-([a-z]+)(?:-p([0-5]{2}))?$/.exec(
+      intent
+    )
   if (!match || match[0] !== intent) return null
-  const [, goal, index, channels, cadence] = match
+  const [, goal, index, channels, cadence, styles] = match
   if (!Object.hasOwn(jobs, goal) || !Object.hasOwn(modes, cadence)) return null
   const chosen = (Object.keys(apps) as (keyof typeof apps)[]).filter((key) =>
     channels.includes(key)
@@ -111,6 +113,9 @@ function worldPlan(intent: string) {
   const [title, first, second] = job.outcomes[Number(index)]
   const source = chosen.map((key) => apps[key]).join(", ")
   const team = job.team.join(" + ")
+  const members = styles
+    ? job.team.map((name, i) => ({ name, look: crewLooks[Number(styles[i])] }))
+    : undefined
   const timing =
     cadence === "once"
       ? "Prepare a single run only."
@@ -124,9 +129,21 @@ function worldPlan(intent: string) {
       ? "Verify payment status with me before drafting a reminder."
       : "",
     timing,
+    members
+      ?.map(
+        ({ name, look }) =>
+          "Use a " +
+          look.color +
+          " " +
+          look.shape +
+          " Pixel avatar for " +
+          name +
+          "."
+      )
+      .join(" "),
     "Show me a preview with next steps. Ask before connecting, scheduling, sending or making changes.",
   ]
     .filter(Boolean)
     .join(" ")
-  return { intent, team, source, request }
+  return { intent, team, source, request, members }
 }
