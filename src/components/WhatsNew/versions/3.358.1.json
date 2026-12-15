@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review social messages with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recognize Discord mentions correctly",
+          "description": "Discord @mentions are now distinguished from email addresses in message drafts and approvals, helping you review the intended recipients more clearly."
+        }
+      ]
+    }
+  ]
+}

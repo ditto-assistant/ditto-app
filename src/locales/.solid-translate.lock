@@ -73357,6 +73357,426 @@
     "You can leave or replace an OAuth sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting.": {
       "hash": "c775ff6427da5b89",
       "source": "You can leave or replace an OAuth sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting."
+    },
+    "{{app}} · {{action}}": {
+      "hash": "33714744e7269c75",
+      "source": "{{app}} · {{action}}"
+    },
+    "A smoother sign-in experience": {
+      "hash": "7593ddaa7da935d8",
+      "source": "A smoother sign-in experience"
+    },
+    "Accept a completion with Space": {
+      "hash": "a96db6008cde481c",
+      "source": "Accept a completion with Space"
+    },
+    "Activity groups now stay aligned with the corresponding chat timeline rows, making conversation updates easier to follow.": {
+      "hash": "ab7d36dcfe20c3bd",
+      "source": "Activity groups now stay aligned with the corresponding chat timeline rows, making conversation updates easier to follow."
+    },
+    "Advanced browser permissions and developer mode": {
+      "hash": "75df75382c6a594b",
+      "source": "Advanced browser permissions and developer mode"
+    },
+    "Archive workflows and restore them later": {
+      "hash": "1b40c70e354c5680",
+      "source": "Archive workflows and restore them later"
+    },
+    "Archive workflows you no longer need in your active list, then use Show archived to find them and restore them whenever you’re ready. Archived workflows are clearly marked, including scheduled workflows.": {
+      "hash": "7011d43041402154",
+      "source": "Archive workflows you no longer need in your active list, then use Show archived to find them and restore them whenever you’re ready. Archived workflows are clearly marked, including scheduled workflows."
+    },
+    "Away summaries can now include persistent cards for actions waiting on you, such as tool approvals and replies, with job details to help you decide what to do next.": {
+      "hash": "6fd43dd1b1985016",
+      "source": "Away summaries can now include persistent cards for actions waiting on you, such as tool approvals and replies, with job details to help you decide what to do next."
+    },
+    "Bring your Crew plan into chat": {
+      "hash": "5e1ac40e3fc3e757",
+      "source": "Bring your Crew plan into chat"
+    },
+    "Carry quiz results into a tailored plan": {
+      "hash": "c910be43099727f1",
+      "source": "Carry quiz results into a tailored plan"
+    },
+    "Catch up on chat while you’re away": {
+      "hash": "757064949a7ba967",
+      "source": "Catch up on chat while you’re away"
+    },
+    "Chat details can show which tool groups handled a request and when an answer was verified across multiple memories, with a compact view you can expand for more context.": {
+      "hash": "e02dff745cc8f801",
+      "source": "Chat details can show which tool groups handled a request and when an answer was verified across multiple memories, with a compact view you can expand for more context."
+    },
+    "Chat timeline rows and pull request review details now remain consistent while conversation history loads, making it easier to follow a review without losing your place.": {
+      "hash": "5bb7a44fe896729d",
+      "source": "Chat timeline rows and pull request review details now remain consistent while conversation history loads, making it easier to follow a review without losing your place."
+    },
+    "Check credits from the sidebar or account menu": {
+      "hash": "530f4bcc8da20395",
+      "source": "Check credits from the sidebar or account menu"
+    },
+    "Choose when desktop updates install": {
+      "hash": "be923acc74ca5c46",
+      "source": "Choose when desktop updates install"
+    },
+    "Configure {{label}}": {
+      "hash": "322505f231e324e5",
+      "source": "Configure {{label}}"
+    },
+    "Configure local browser": {
+      "hash": "6186954bf2ae4add",
+      "source": "Configure local browser"
+    },
+    "Configure local project and coding engine": {
+      "hash": "ae35f09e53f0ad6f",
+      "source": "Configure local project and coding engine"
+    },
+    "Configure local workspace tasks": {
+      "hash": "1b4584bd2f8b1dc9",
+      "source": "Configure local workspace tasks"
+    },
+    "Connect apps more accessibly": {
+      "hash": "cd081b926d97ae59",
+      "source": "Connect apps more accessibly"
+    },
+    "Connect LinkedIn on your desktop to send and receive direct messages through a private, local-first channel.": {
+      "hash": "8cb80f18ca22f742",
+      "source": "Connect LinkedIn on your desktop to send and receive direct messages through a private, local-first channel."
+    },
+    "Connect, Check connection, and Manage buttons now include the app name for screen readers in the app catalog and connection directory.": {
+      "hash": "a531c274f730c3a8",
+      "source": "Connect, Check connection, and Manage buttons now include the app name for screen readers in the app catalog and connection directory."
+    },
+    "Continue your team plan from sign-up": {
+      "hash": "68b15d417e3cb078",
+      "source": "Continue your team plan from sign-up"
+    },
+    "Crew suggestions can now use your quiz selections to personalize the plan carried from sign-up into chat.": {
+      "hash": "3eb3fa65a6dd3888",
+      "source": "Crew suggestions can now use your quiz selections to personalize the plan carried from sign-up into chat."
+    },
+    "Delete “{{name}}” forever?": {
+      "hash": "f464ae764f40721e",
+      "source": "Delete “{{name}}” forever?"
+    },
+    "Discord @mentions are now distinguished from email addresses in message drafts and approvals, helping you review the intended recipients more clearly.": {
+      "hash": "971b8af2c1279f20",
+      "source": "Discord @mentions are now distinguished from email addresses in message drafts and approvals, helping you review the intended recipients more clearly."
+    },
+    "Discord webhook approvals now stay tied to the selected recipients and show complete recipient labels, making it clearer who will receive a message before you approve it.": {
+      "hash": "b1f1a08eab48072b",
+      "source": "Discord webhook approvals now stay tied to the selected recipients and show complete recipient labels, making it clearer who will receive a message before you approve it."
+    },
+    "Edit skills shared with your Space": {
+      "hash": "5cbe864b4048d949",
+      "source": "Edit skills shared with your Space"
+    },
+    "Find folders in your Library": {
+      "hash": "3bc641ff72da4ccb",
+      "source": "Find folders in your Library"
+    },
+    "Finish my sentence": {
+      "hash": "454b301ca7d6ddfb",
+      "source": "Finish my sentence"
+    },
+    "Follow chat activity more clearly": {
+      "hash": "13dbfbc2f37e3f18",
+      "source": "Follow chat activity more clearly"
+    },
+    "Get saved pull request answers more efficiently": {
+      "hash": "348010a42e5f3d09",
+      "source": "Get saved pull request answers more efficiently"
+    },
+    "Handle temporary memory delays more smoothly": {
+      "hash": "ba561dea7ab82ac3",
+      "source": "Handle temporary memory delays more smoothly"
+    },
+    "Hear which app each connection button belongs to": {
+      "hash": "2c345fcc11fd1502",
+      "source": "Hear which app each connection button belongs to"
+    },
+    "Honor analytics opt-outs during sign-up": {
+      "hash": "7731008224a48b44",
+      "source": "Honor analytics opt-outs during sign-up"
+    },
+    "If a feature check needs to retry, chat now waits for the shared check to finish before showing a memory error, reducing misleading errors during temporary delays.": {
+      "hash": "d12614804704fa92",
+      "source": "If a feature check needs to retry, chat now waits for the shared check to finish before showing a memory error, reducing misleading errors during temporary delays."
+    },
+    "If a live computer view loses its connection, Ditto now retries when the connection is available again. The window stays out of the message composer, and inactive tabs won’t unexpectedly take control of your screen.": {
+      "hash": "76a0bcb63c93d798",
+      "source": "If a live computer view loses its connection, Ditto now retries when the connection is available again. The window stays out of the message composer, and inactive tabs won’t unexpectedly take control of your screen."
+    },
+    "If sign-up needs another try, Ditto repairs onboarding assets before continuing. Email confirmation links also no longer appear as separate sign-up views.": {
+      "hash": "a8735cfb7d0c46bc",
+      "source": "If sign-up needs another try, Ditto repairs onboarding assets before continuing. Email confirmation links also no longer appear as separate sign-up views."
+    },
+    "Inline prompt completion is on by default": {
+      "hash": "83e32139c468ccef",
+      "source": "Inline prompt completion is on by default"
+    },
+    "Inspect tool groups and verified memories": {
+      "hash": "250d8a3f8df952eb",
+      "source": "Inspect tool groups and verified memories"
+    },
+    "Install updates when you’re idle": {
+      "hash": "9766f4716e8619df",
+      "source": "Install updates when you’re idle"
+    },
+    "Keep activity indicators with their messages": {
+      "hash": "0f2e587ce2b41537",
+      "source": "Keep activity indicators with their messages"
+    },
+    "Keep chat and code review in sync": {
+      "hash": "5ed796639a6b9947",
+      "source": "Keep chat and code review in sync"
+    },
+    "Keep live computer sessions connected": {
+      "hash": "77a6253b7e728880",
+      "source": "Keep live computer sessions connected"
+    },
+    "Keep messages and review evidence stable as chat loads": {
+      "hash": "204c032cced55eea",
+      "source": "Keep messages and review evidence stable as chat loads"
+    },
+    "Keep prompt suggestions ready": {
+      "hash": "cf76217915f14822",
+      "source": "Keep prompt suggestions ready"
+    },
+    "Keep pull request replies in view": {
+      "hash": "729008fc97c12dd0",
+      "source": "Keep pull request replies in view"
+    },
+    "Keep Telegram agent labels in sync": {
+      "hash": "3e4fbf97c847e432",
+      "source": "Keep Telegram agent labels in sync"
+    },
+    "Keep your place in pull request reviews": {
+      "hash": "aa646116f428c18a",
+      "source": "Keep your place in pull request reviews"
+    },
+    "Labels identifying AI agents in your Telegram contacts now sync across devices, and browser labels remain visible when profile details are temporarily unavailable.": {
+      "hash": "7950c6e063a94d15",
+      "source": "Labels identifying AI agents in your Telegram contacts now sync across devices, and browser labels remain visible when profile details are temporarily unavailable."
+    },
+    "Library search now filters folders as well as other items. If nothing matches, clear the search right from the empty state.": {
+      "hash": "626fed7301619844",
+      "source": "Library search now filters folders as well as other items. If nothing matches, clear the search right from the empty state."
+    },
+    "Local computer sessions can resume more reliably, and you can open a live view from Settings. Computer controls remain available while Ditto restores permissions.": {
+      "hash": "3914bb90fd57f396",
+      "source": "Local computer sessions can resume more reliably, and you can open a live view from Settings. Computer controls remain available while Ditto restores permissions."
+    },
+    "Manage local memory": {
+      "hash": "acd2c8e0263e34f2",
+      "source": "Manage local memory"
+    },
+    "Manage shared skills": {
+      "hash": "2572081b989ae584",
+      "source": "Manage shared skills"
+    },
+    "Manage Space files": {
+      "hash": "ad5df52535bb384b",
+      "source": "Manage Space files"
+    },
+    "Memory results can now show when another entity connects a result to your search, how it relates to other matches, and whether it is the latest, earlier, or updated version. Direct matches stay uncluttered.": {
+      "hash": "330c001708c900cb",
+      "source": "Memory results can now show when another entity connects a result to your search, how it relates to other matches, and whether it is the latest, earlier, or updated version. Direct matches stay uncluttered."
+    },
+    "Message your LinkedIn connections from desktop": {
+      "hash": "6b9c7cf9260419ee",
+      "source": "Message your LinkedIn connections from desktop"
+    },
+    "More actions for {{name}}": {
+      "hash": "db7ed5728eb0fd1b",
+      "source": "More actions for {{name}}"
+    },
+    "Move audio files to Trash": {
+      "hash": "6d36878fc992c324",
+      "source": "Move audio files to Trash"
+    },
+    "New and returning users can see inline prompt completions without first changing a preference. You can still turn autocomplete off in Preferences.": {
+      "hash": "d19e9a5a5add9779",
+      "source": "New and returning users can see inline prompt completions without first changing a preference. You can still turn autocomplete off in Preferences."
+    },
+    "Newer versions": {
+      "hash": "ad0df1203e015527",
+      "source": "Newer versions"
+    },
+    "Notes cover user-facing changes and may appear after an update. Some builds have no separate notes.": {
+      "hash": "1b5e607db1821807",
+      "source": "Notes cover user-facing changes and may appear after an update. Some builds have no separate notes."
+    },
+    "Older versions": {
+      "hash": "ab178acb89fad158",
+      "source": "Older versions"
+    },
+    "Open a live view of your Mac": {
+      "hash": "0c00cd8fee5e2399",
+      "source": "Open a live view of your Mac"
+    },
+    "Opt in to updates from Browser settings and Ditto will install them when you’re idle. Ditto shows what’s currently blocking an update so you can tell when it’s ready to install.": {
+      "hash": "5ea88eea846ed78a",
+      "source": "Opt in to updates from Browser settings and Ditto will install them when you’re idle. Ditto shows what’s currently blocking an update so you can tell when it’s ready to install."
+    },
+    "Organize your workflows": {
+      "hash": "ee178e55fe52a5d0",
+      "source": "Organize your workflows"
+    },
+    "Personalize your Crew setup": {
+      "hash": "ba5f0c255d2c93aa",
+      "source": "Personalize your Crew setup"
+    },
+    "Press Space to accept an inline prompt suggestion and continue writing. You can control prompt autocomplete in Preferences.": {
+      "hash": "d3c49a651749535b",
+      "source": "Press Space to accept an inline prompt suggestion and continue writing. You can control prompt autocomplete in Preferences."
+    },
+    "Pull request evidence now preserves focus more reliably, and returning to your inbox no longer disrupts the review.": {
+      "hash": "119b77554c344dc0",
+      "source": "Pull request evidence now preserves focus more reliably, and returning to your inbox no longer disrupts the review."
+    },
+    "Pull request panels now remain in place as saved replies load, so the review doesn’t disappear during the update.": {
+      "hash": "c7738f36381c2838",
+      "source": "Pull request panels now remain in place as saved replies load, so the review doesn’t disappear during the update."
+    },
+    "Recognize Discord mentions correctly": {
+      "hash": "c9db8feda6e9397b",
+      "source": "Recognize Discord mentions correctly"
+    },
+    "Reconnect to a live computer automatically": {
+      "hash": "6463b62e8e3e3aea",
+      "source": "Reconnect to a live computer automatically"
+    },
+    "Recover onboarding assets when retrying": {
+      "hash": "8f3fe3b639cac29f",
+      "source": "Recover onboarding assets when retrying"
+    },
+    "Respect your privacy choices": {
+      "hash": "71be8a785b96c9fd",
+      "source": "Respect your privacy choices"
+    },
+    "Resume your local computer session": {
+      "hash": "18141a9a08342a25",
+      "source": "Resume your local computer session"
+    },
+    "Return to your code review smoothly": {
+      "hash": "768c99da04ef6582",
+      "source": "Return to your code review smoothly"
+    },
+    "Reuse evidence while answers load": {
+      "hash": "1639945c8b1de3db",
+      "source": "Reuse evidence while answers load"
+    },
+    "Review Discord recipients before sending": {
+      "hash": "76487cbe8fed0ada",
+      "source": "Review Discord recipients before sending"
+    },
+    "Review pending approvals and replies": {
+      "hash": "55e6d64ca74870d3",
+      "source": "Review pending approvals and replies"
+    },
+    "Review social messages with confidence": {
+      "hash": "1d096e2976222e4c",
+      "source": "Review social messages with confidence"
+    },
+    "Search folders by name or details": {
+      "hash": "36222fc4d528e46a",
+      "source": "Search folders by name or details"
+    },
+    "See agent labels across your devices": {
+      "hash": "9ccc87b1e662b204",
+      "source": "See agent labels across your devices"
+    },
+    "See how chat uses tools and memories": {
+      "hash": "c6fc5a214fe84953",
+      "source": "See how chat uses tools and memories"
+    },
+    "See links and timelines in recalled memories": {
+      "hash": "83db244da555118b",
+      "source": "See links and timelines in recalled memories"
+    },
+    "See more complete Space adoption details": {
+      "hash": "ce66f11650fee0af",
+      "source": "See more complete Space adoption details"
+    },
+    "See the selected recipients in webhook approvals": {
+      "hash": "e3591247c15574c0",
+      "source": "See the selected recipients in webhook approvals"
+    },
+    "See your personal credits and plan forecast": {
+      "hash": "79951f0cc443abd3",
+      "source": "See your personal credits and plan forecast"
+    },
+    "Space admins can now move audio files to Trash from the file preview.": {
+      "hash": "2d0ccc5703e78ced",
+      "source": "Space admins can now move audio files to Trash from the file preview."
+    },
+    "Space adoption reporting now includes daily reach, subscription changes, and full retrievals, giving owners a clearer view of how their Space is used.": {
+      "hash": "987f875957862e87",
+      "source": "Space adoption reporting now includes daily reach, subscription changes, and full retrievals, giving owners a clearer view of how their Space is used."
+    },
+    "Space members can manage shared skill folders and edit linked files. Ditto keeps successful changes even if a refresh afterward fails.": {
+      "hash": "1a812823fe484079",
+      "source": "Space members can manage shared skill folders and edit linked files. Ditto keeps successful changes even if a refresh afterward fails."
+    },
+    "Stay on your review while saved replies load": {
+      "hash": "ad423422e02e3612",
+      "source": "Stay on your review while saved replies load"
+    },
+    "Suggest my next message": {
+      "hash": "e7dd15519c58b878",
+      "source": "Suggest my next message"
+    },
+    "Suggest words while I type. Suggestions use credits. Saved on this device.": {
+      "hash": "3282a02324964dcb",
+      "source": "Suggest words while I type. Suggestions use credits. Saved on this device."
+    },
+    "This build lacks the local runner for sandboxed workspace tasks. You can still open Code.": {
+      "hash": "7baf4baec49a2b31",
+      "source": "This build lacks the local runner for sandboxed workspace tasks. You can still open Code."
+    },
+    "This setting protects saved memories. Ditto can still read them to answer you. It does not cover uploaded files or chat request logs.": {
+      "hash": "69e842b75e43cabf",
+      "source": "This setting protects saved memories. Ditto can still read them to answer you. It does not cover uploaded files or chat request logs."
+    },
+    "Track your reports and replies from the Ditto team.": {
+      "hash": "4db4b5a9e6c85a22",
+      "source": "Track your reports and replies from the Ditto team."
+    },
+    "Understand how memories connect": {
+      "hash": "01cc8004c45788a4",
+      "source": "Understand how memories connect"
+    },
+    "Understand Space activity": {
+      "hash": "7e70569eaa155208",
+      "source": "Understand Space activity"
+    },
+    "Use a private LinkedIn direct-message channel": {
+      "hash": "bce6c7081e72d705",
+      "source": "Use a private LinkedIn direct-message channel"
+    },
+    "Wait for feature checks to retry before showing an error": {
+      "hash": "aea1e5e391bb2872",
+      "source": "Wait for feature checks to retry before showing an error"
+    },
+    "When saved answers need the same pull request evidence, Ditto can share that work instead of fetching it repeatedly, helping reviews load more efficiently.": {
+      "hash": "aad9253438148304",
+      "source": "When saved answers need the same pull request evidence, Ditto can share that work instead of fetching it repeatedly, helping reviews load more efficiently."
+    },
+    "When you opt out of analytics, sign-up now respects that choice for campaign updates and cross-tool notes.": {
+      "hash": "af6cd8903dc6a270",
+      "source": "When you opt out of analytics, sign-up now respects that choice for campaign updates and cross-tool notes."
+    },
+    "Write with prompt suggestions": {
+      "hash": "9dff507e0f7a95f3",
+      "source": "Write with prompt suggestions"
+    },
+    "Your Crew quiz selections can now carry into a suggested setup action in Main chat. Review the plan and choose whether to continue, with safeguards against duplicate setup attempts.": {
+      "hash": "356347220fec08d6",
+      "source": "Your Crew quiz selections can now carry into a suggested setup action in Main chat. Review the plan and choose whether to continue, with safeguards against duplicate setup attempts."
+    },
+    "Your personal credit balance and on-demand plan forecast are now shown together in your account. Purchased credits remain clearly separate from forecasted plan allowance.": {
+      "hash": "23a1b9743767d6b7",
+      "source": "Your personal credit balance and on-demand plan forecast are now shown together in your account. Purchased credits remain clearly separate from forecasted plan allowance."
     }
   }
 }

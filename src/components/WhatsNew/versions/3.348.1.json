@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat and code review in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep messages and review evidence stable as chat loads",
+          "description": "Chat timeline rows and pull request review details now remain consistent while conversation history loads, making it easier to follow a review without losing your place."
+        }
+      ]
+    }
+  ]
+}
