@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose how desktop chats use memory",
+      "features": [
+        {
+          "type": "new",
+          "title": "Select on-demand or vault memory",
+          "description": "Ditto Desktop now makes its cloud memory modes explicit. Choose on-demand memory or vault sync, and review the data-flow information alongside the current sync status for local chats."
+        }
+      ]
+    }
+  ]
+}

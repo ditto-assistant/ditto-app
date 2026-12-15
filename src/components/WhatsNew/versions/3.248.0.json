@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Code pull request conversations organized",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find archived pull request conversations",
+          "description": "Personal pull request conversations stay in Ditto Code, with an archived view to help you find older discussions. Workflow cards also show their event schedule, and webhook setup can request a secret without interrupting the conversation."
+        }
+      ]
+    }
+  ]
+}

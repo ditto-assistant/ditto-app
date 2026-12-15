@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect a custom domain to a published app",
+      "features": [
+        {
+          "type": "new",
+          "title": "Give a published Ditto Code app its own domain",
+          "description": "When custom domains are available for your account, open the app’s domain settings to connect and manage a domain for a published app."
+        }
+      ]
+    }
+  ]
+}

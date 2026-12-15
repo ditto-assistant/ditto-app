@@ -70673,6 +70673,222 @@
     "When connecting an app, choose which of your available chat apps it can access. You can review connected chat app access in Settings and update which chat tools are available to each connection or key.": {
       "hash": "a88279ed5a2938a3",
       "source": "When connecting an app, choose which of your available chat apps it can access. You can review connected chat app access in Settings and update which chat tools are available to each connection or key."
+    },
+    "{{amount}} plan credits remaining": {
+      "hash": "333f258699993b35",
+      "source": "{{amount}} plan credits remaining"
+    },
+    "{{amount}} top-up": {
+      "hash": "5cdf86e4d5ac2c78",
+      "source": "{{amount}} top-up"
+    },
+    "Add audio to a Space for Course Coach": {
+      "hash": "4d3acaef52a42904",
+      "source": "Add audio to a Space for Course Coach"
+    },
+    "Approve actions and manage computer access": {
+      "hash": "89d71c484da5601d",
+      "source": "Approve actions and manage computer access"
+    },
+    "Assign workflows to an agent": {
+      "hash": "64f933cf047d9d36",
+      "source": "Assign workflows to an agent"
+    },
+    "Browse the public showcase of Ditto partners and follow its next steps. Company invitations also provide a clearer handoff for joining and setting up your company.": {
+      "hash": "111370431760c3b0",
+      "source": "Browse the public showcase of Ditto partners and follow its next steps. Company invitations also provide a clearer handoff for joining and setting up your company."
+    },
+    "Browse your local Slack Desktop conversations": {
+      "hash": "6fe92afa26f0b760",
+      "source": "Browse your local Slack Desktop conversations"
+    },
+    "Choose an owning agent for a workflow and route its output to the right place. Ditto groups workflows assigned to an agent so you can find and manage them.": {
+      "hash": "5ddd1be94ff3b658",
+      "source": "Choose an owning agent for a workflow and route its output to the right place. Ditto groups workflows assigned to an agent so you can find and manage them."
+    },
+    "Choose how desktop chats use memory": {
+      "hash": "9f01ddbc6028bd2d",
+      "source": "Choose how desktop chats use memory"
+    },
+    "Clear waiting approvals with Mark all read": {
+      "hash": "346e5fd799aaee12",
+      "source": "Clear waiting approvals with Mark all read"
+    },
+    "Connect a custom domain to a published app": {
+      "hash": "2a1eccb48e8244b8",
+      "source": "Connect a custom domain to a published app"
+    },
+    "Connect to a computer through its linked relay": {
+      "hash": "e09526c7fc9189ed",
+      "source": "Connect to a computer through its linked relay"
+    },
+    "Discover partners and accept company invitations": {
+      "hash": "df4ef28f2726f8f3",
+      "source": "Discover partners and accept company invitations"
+    },
+    "Ditto Desktop can read messages and attachments from Slack Desktop on your Mac without requiring a Ditto sign-in. Search and refresh to find recent conversations, and use the results in your local chat.": {
+      "hash": "6cbf1303ed204d38",
+      "source": "Ditto Desktop can read messages and attachments from Slack Desktop on your Mac without requiring a Ditto sign-in. Search and refresh to find recent conversations, and use the results in your local chat."
+    },
+    "Ditto Desktop now makes its cloud memory modes explicit. Choose on-demand memory or vault sync, and review the data-flow information alongside the current sync status for local chats.": {
+      "hash": "cf7aae4d543cfceb",
+      "source": "Ditto Desktop now makes its cloud memory modes explicit. Choose on-demand memory or vault sync, and review the data-flow information alongside the current sync status for local chats."
+    },
+    "Explore Ditto company partners": {
+      "hash": "db091d77eb629215",
+      "source": "Explore Ditto company partners"
+    },
+    "Find archived pull request conversations": {
+      "hash": "f03ff06cdaf42607",
+      "source": "Find archived pull request conversations"
+    },
+    "Follow workflow progress and approvals": {
+      "hash": "cd8b387bc7da6015",
+      "source": "Follow workflow progress and approvals"
+    },
+    "Give a published Ditto Code app its own domain": {
+      "hash": "1a6ebcaa37ba21e2",
+      "source": "Give a published Ditto Code app its own domain"
+    },
+    "Google Messages conversations already synced to your computer now appear sooner when Ditto Desktop launches. Background refresh work can also share an in-progress update instead of waiting to start over.": {
+      "hash": "59211b5b3d7665cd",
+      "source": "Google Messages conversations already synced to your computer now appear sooner when Ditto Desktop launches. Background refresh work can also share an in-progress update instead of waiting to start over."
+    },
+    "Keep chat replies clear and in the right place": {
+      "hash": "e682394be41f9572",
+      "source": "Keep chat replies clear and in the right place"
+    },
+    "Keep Code pull request conversations organized": {
+      "hash": "1c3e7d243054e3ff",
+      "source": "Keep Code pull request conversations organized"
+    },
+    "Keep computer connections tied to the device": {
+      "hash": "e63235981dfba7eb",
+      "source": "Keep computer connections tied to the device"
+    },
+    "Keep personal GitHub pull requests in Code": {
+      "hash": "663dbaf904787849",
+      "source": "Keep personal GitHub pull requests in Code"
+    },
+    "Local Computer settings include stricter approval requirements and audit screenshots, so you can review each action before confirming it.": {
+      "hash": "1739ba0578d3a2e5",
+      "source": "Local Computer settings include stricter approval requirements and audit screenshots, so you can review each action before confirming it."
+    },
+    "Manage approval cards from the sidebar": {
+      "hash": "c1c14e0555a032ee",
+      "source": "Manage approval cards from the sidebar"
+    },
+    "Manage workflows by owner and follow their runs": {
+      "hash": "3187d5776dd54655",
+      "source": "Manage workflows by owner and follow their runs"
+    },
+    "Personal pull request conversations stay in Ditto Code, with an archived view to help you find older discussions. Workflow cards also show their event schedule, and webhook setup can request a secret without interrupting the conversation.": {
+      "hash": "8c2c710948db5287",
+      "source": "Personal pull request conversations stay in Ditto Code, with an archived view to help you find older discussions. Workflow cards also show their event schedule, and webhook setup can request a secret without interrupting the conversation."
+    },
+    "Plan credits may run out {{dates}}": {
+      "hash": "e9570c3e11d136fe",
+      "source": "Plan credits may run out {{dates}}"
+    },
+    "Plan credits may run out before reset": {
+      "hash": "c51c3c772ef8f8ff",
+      "source": "Plan credits may run out before reset"
+    },
+    "Plan credits should last until reset": {
+      "hash": "d754d134a343c542",
+      "source": "Plan credits should last until reset"
+    },
+    "Read Slack from your Mac": {
+      "hash": "efa08253d23ce1e9",
+      "source": "Read Slack from your Mac"
+    },
+    "Review and control computer actions": {
+      "hash": "659defc19ab49dd6",
+      "source": "Review and control computer actions"
+    },
+    "Review your personal pull request inbox": {
+      "hash": "6bc81ed4f3d3a97a",
+      "source": "Review your personal pull request inbox"
+    },
+    "Run computer tasks in a local browser": {
+      "hash": "c8852e23289c31bc",
+      "source": "Run computer tasks in a local browser"
+    },
+    "See and control a computer live": {
+      "hash": "d5d37135dc4c6ae4",
+      "source": "See and control a computer live"
+    },
+    "See synced conversations as Ditto Desktop starts": {
+      "hash": "f89032f4eb926fd4",
+      "source": "See synced conversations as Ditto Desktop starts"
+    },
+    "See synced Google Messages sooner": {
+      "hash": "d4f1eacb4ed74408",
+      "source": "See synced Google Messages sooner"
+    },
+    "Select on-demand or vault memory": {
+      "hash": "e1b009add91057ed",
+      "source": "Select on-demand or vault memory"
+    },
+    "Set computer approval preferences": {
+      "hash": "2f98c1b8c727d7b9",
+      "source": "Set computer approval preferences"
+    },
+    "Show tool-only turns without a missing-reply warning": {
+      "hash": "4af511b1cd5bff23",
+      "source": "Show tool-only turns without a missing-reply warning"
+    },
+    "Upload and track Space audio indexing": {
+      "hash": "a54960087e0223c0",
+      "source": "Upload and track Space audio indexing"
+    },
+    "Use and follow a browser on your desktop": {
+      "hash": "e557089a620d390a",
+      "source": "Use and follow a browser on your desktop"
+    },
+    "Use Mark all read on Main, including a Space’s Main, to clear waiting approval counts along with unread messages. Expired approval cards are now clearly marked as older approvals and no longer appear to be waiting for you.": {
+      "hash": "ff29125ce9b65130",
+      "source": "Use Mark all read on Main, including a Space’s Main, to clear waiting approval counts along with unread messages. Expired approval cards are now clearly marked as older approvals and no longer appear to be waiting for you."
+    },
+    "View a computer screen and take over when needed": {
+      "hash": "b3219ba102de63e5",
+      "source": "View a computer screen and take over when needed"
+    },
+    "When a turn completes useful work through tools without a written reply, chat no longer flags it as a missing reply. Sent messages also settle into their saved position after a reconnect, even if the device missed the original update.": {
+      "hash": "39a9a05e8c31216c",
+      "source": "When a turn completes useful work through tools without a written reply, chat no longer flags it as a missing reply. Sent messages also settle into their saved position after a reconnect, even if the device missed the original update."
+    },
+    "When audio indexing is available in a Space you administer, upload audio files and follow their indexing status. Upload larger audio files in parts, with checks to help prevent invalid or outdated uploads.": {
+      "hash": "59c434fad09d8831",
+      "source": "When audio indexing is available in a Space you administer, upload audio files and follow their indexing status. Upload larger audio files in parts, with checks to help prevent invalid or outdated uploads."
+    },
+    "When computer relay features are available, Ditto Desktop can connect to a computer through a relay linked to that device. The connection handles suspend and account changes, helping computer access remain scoped to the right device.": {
+      "hash": "943ef0ddb4fdb971",
+      "source": "When computer relay features are available, Ditto Desktop can connect to a computer through a relay linked to that device. The connection handles suspend and account changes, helping computer access remain scoped to the right device."
+    },
+    "When custom domains are available for your account, open the app’s domain settings to connect and manage a domain for a published app.": {
+      "hash": "13a61248c67f299d",
+      "source": "When custom domains are available for your account, open the app’s domain settings to connect and manage a domain for a published app."
+    },
+    "When live computer features are available, open a live view from Ditto to follow the computer’s screen. You can take over control and hand it back when you’re done.": {
+      "hash": "a511d2c7e6fa76ea",
+      "source": "When live computer features are available, open a live view from Ditto to follow the computer’s screen. You can take over control and hand it back when you’re done."
+    },
+    "When local browser features are available, computer tasks can use a browser running on your desktop and share its live view. Browser actions support working with tabs and common page controls while keeping browser access subject to the computer’s local controls.": {
+      "hash": "dc117411dfa57d72",
+      "source": "When local browser features are available, computer tasks can use a browser running on your desktop and share its live view. Browser actions support working with tabs and common page controls while keeping browser access subject to the computer’s local controls."
+    },
+    "When Local Computers is available, review computer action approvals in chat or notifications and see recent computer activity. Scoped access controls let you manage grants, disable or revoke a device, or stop all computer activity.": {
+      "hash": "21bf5c57608b79c2",
+      "source": "When Local Computers is available, review computer action approvals in chat or notifications and see recent computer activity. Scoped access controls let you manage grants, disable or revoke a device, or stop all computer activity."
+    },
+    "When the personal pull request inbox is available for your account, see your GitHub pull requests in Ditto Code and review their approval requests in chat.": {
+      "hash": "250fc9bb8021aa2d",
+      "source": "When the personal pull request inbox is available for your account, see your GitHub pull requests in Ditto Code and review their approval requests in chat."
+    },
+    "Workflow run cards show status and results in chat, with inline approval prompts so you can review each action before confirming it. Workflow details also make it easier to review run history.": {
+      "hash": "b14356e8cc54f384",
+      "source": "Workflow run cards show status and results in chat, with inline approval prompts so you can review each action before confirming it. Workflow details also make it easier to review run history."
     }
   }
 }
