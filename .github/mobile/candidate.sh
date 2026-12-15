@@ -15,6 +15,8 @@ for run in $runs; do
     version=${BASH_REMATCH[1]}
     steps=$(gh api "$repo/actions/runs/$run/jobs" --jq '.jobs[].steps[] | select(.conclusion=="success") | .name')
     grep -Fxq "$upload" <<<"$steps" || continue
+    published=$(gh api "$repo/releases/tags/v$version" --jq 'select(.draft == false and .prerelease == false and .published_at != null) | .tag_name')
+    [[ "$published" == "v$version" ]]
     sha=$(gh api "$repo/git/ref/tags/v$version" --jq .object.sha)
     claim=$(gh api "$repo/git/ref/tags/$PLATFORM/v$version" --jq .object.sha)
     [[ "$sha" =~ ^[a-f0-9]{40}$ && "$sha" == "$claim" ]]
