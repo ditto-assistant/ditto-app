@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find a workflow to start with",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse workflow types and templates",
+          "description": "The workflow template gallery makes it easier to discover available workflow types and search templates. The new workflow editor also removes empty space before you begin."
+        }
+      ]
+    }
+  ]
+}

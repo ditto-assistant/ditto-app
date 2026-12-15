@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read long memory descriptions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Expand subject details when needed",
+          "description": "Long subject descriptions now start in a compact view. Use Show more to read the full description, or Show less to collapse it again."
+        }
+      ]
+    }
+  ]
+}

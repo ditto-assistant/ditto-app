@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Follow agent replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when Ditto is replying to another agent",
+          "description": "Chat now shows animated typing dots beside the replying status while Ditto answers an external agent. The indicator stops when the reply is complete."
+        },
+        {
+          "type": "fixed",
+          "title": "Verify Discord bot setup from Discord",
+          "description": "The Discord setup flow now checks the bot's saved interaction URL directly, so you can confirm the configuration from another browser or device."
+        }
+      ]
+    }
+  ]
+}
