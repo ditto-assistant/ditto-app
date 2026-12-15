@@ -61,6 +61,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
   agentTasksView,
   filesMemoryView,
@@ -279,6 +280,7 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
   useChatAppsPrefsSync()
+  useStudentSpaceThreadRedirect()
   const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(

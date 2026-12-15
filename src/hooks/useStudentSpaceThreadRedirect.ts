@@ -1,0 +1,101 @@
+import { createEffect, untrack } from "solid-js"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
+import { destinationForSurface } from "@/lib/shell"
+import {
+  activeGraphIsStudent,
+  clearStudentPrivateThreadCache,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  isStudentSharedThreadId,
+  pickStudentTargetAgent,
+} from "@/lib/studentPrivateThread"
+
+/**
+ * Keeps a Space student on their own private per-member thread.
+ *
+ * - Redirects away from the builder-only Code surface.
+ * - Whenever a student lands on a Space root (`activeThreadId === null` /
+ *   `main`) or on an agent's shared main thread (`/chat/<agentId>?graph=...`),
+ *   reuses or creates their private thread and opens it so shared history is
+ *   never shown and sending/drafts/suggestions always target the private thread.
+ */
+export function useStudentSpaceThreadRedirect(): void {
+  const auth = useAuth()
+  const activeGraph = useActiveGraphState()
+  const threads = useThreads()
+  const surfaces = useSurfaceCoordinator()
+
+  createEffect(
+    () => auth.user()?.uid,
+    () => {
+      clearStudentPrivateThreadCache()
+    }
+  )
+
+  let redirectSeq = 0
+
+  createEffect(
+    () => ({
+      graph: activeGraph(),
+      surface: mainSurface(),
+      activeThreadId: threads.activeThreadId(),
+      agents: threads.sidebarAgents(),
+      sessions: threads.sessions(),
+      uid: auth.user()?.uid,
+    }),
+    ({ graph, surface, activeThreadId, agents, sessions, uid }) => {
+      if (!uid || !graph.ready || !graph.kgID || !activeGraphIsStudent(graph)) {
+        return
+      }
+      if (destinationForSurface(surface) === "code") {
+        untrack(() => surfaces.openPrimary("chats"))
+        return
+      }
+      if (surface !== "chat" && surface !== "new-chat") {
+        return
+      }
+      if (!isStudentSharedThreadId(activeThreadId, agents, sessions)) {
+        return
+      }
+      const targetAgent = pickStudentTargetAgent(activeThreadId, agents)
+      if (!targetAgent) return
+
+      const existing = findStudentPrivateSessionForAgent(
+        targetAgent.id,
+        sessions
+      )
+      if (existing) {
+        if (activeThreadId !== existing.id) {
+          untrack(() => {
+            threads.registerThreadMetadata(existing, [targetAgent])
+            surfaces.openThread(existing.id)
+          })
+        }
+        return
+      }
+
+      const seq = ++redirectSeq
+      const kgID = graph.kgID
+      const expectedThread = activeThreadId
+      void ensureStudentPrivateThread(kgID, targetAgent.id).then((res) => {
+        if (!res.ok || seq !== redirectSeq) return
+        const currentGraph = untrack(activeGraph)
+        const currentThread = untrack(threads.activeThreadId)
+        if (
+          !currentGraph.ready ||
+          currentGraph.kgID !== kgID ||
+          !activeGraphIsStudent(currentGraph) ||
+          currentThread !== expectedThread
+        ) {
+          return
+        }
+        threads.registerThreadMetadata(res.ok, [targetAgent])
+        surfaces.openThread(res.ok.id)
+      })
+    }
+  )
+}

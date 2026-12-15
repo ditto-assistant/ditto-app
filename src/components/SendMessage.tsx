@@ -412,6 +412,13 @@ import {
   useInlineCompletion,
   usePromptAutocomplete,
 } from "@/hooks/usePromptAutocompletePreference"
+import {
+  activeGraphIsStudent,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  isStudentSharedThreadId,
+  pickStudentTargetAgent,
+} from "@/lib/studentPrivateThread"
 import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
 import {
   PROMPT_SUGGESTION_ACTIONS_SELECTOR,
@@ -7010,7 +7017,74 @@ export default function SendMessage(props: SendMessageProps) {
       // Home and old /chat/main links can address a Space's Main before its
       // directory metadata has loaded. Resolve that alias before uploads,
       // optimistic rows and stream subscriptions capture a different chat ID.
+      // Students in a Space may only post in their own private per-member
+      // thread. If a student submits while still landing on the Space root or
+      // an agent's shared main thread, resolve (create or reuse) their private
+      // thread first instead of sending to the shared thread.
       if (
+        target.kgID &&
+        activeGraphIsStudent(graph) &&
+        isStudentSharedThreadId(
+          targetThreadId,
+          sidebarAgents(),
+          threadSessions()
+        )
+      ) {
+        const studentAgent = pickStudentTargetAgent(
+          pendingAgent?.agentId ?? targetThreadId,
+          sidebarAgents()
+        )
+        if (!studentAgent) {
+          toast.error(
+            t(msg("No agent is available to chat with in this Space yet."))
+          )
+          return {
+            status: "blocked",
+            reason: "No agent available for student private thread.",
+          }
+        }
+        const existingPrivate = findStudentPrivateSessionForAgent(
+          studentAgent.id,
+          threadSessions()
+        )
+        if (existingPrivate) {
+          targetThreadId = existingPrivate.id
+          registerThreadMetadata(existingPrivate, [studentAgent])
+          composerSurfaces.openThread(existingPrivate.id)
+        } else {
+          const ensured = await ensureStudentPrivateThread(
+            target.kgID,
+            studentAgent.id
+          )
+          if (
+            !sameSubmissionAccount() ||
+            !chatableActiveGraphTargetMatches(target, activeGraph())
+          ) {
+            return {
+              status: "blocked",
+              reason: "The chat target changed before the message was sent.",
+            }
+          }
+          if (ensured.err || !ensured.ok) {
+            notifyError(ensured.err, t, {
+              operation: t(msg("Couldn't start your private chat")),
+              where: "Chat composer",
+            })
+            return {
+              status: "blocked",
+              reason: "Couldn't start your private chat.",
+            }
+          }
+          targetThreadId = ensured.ok.id
+          registerThreadMetadata(ensured.ok, [studentAgent])
+          composerSurfaces.openThread(ensured.ok.id)
+          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+          queryClient.invalidateQueries({
+            queryKey: ["chatAgentThreads", studentAgent.id],
+          })
+        }
+      } else if (
         target.kgID &&
         (targetThreadId === MAIN_SESSION_ID ||
           (!targetThreadId &&
@@ -10102,6 +10176,12 @@ export default function SendMessage(props: SendMessageProps) {
     blocked: () =>
       !aiDataConsentAccepted() ||
       !!composerWriteBlockedReason() ||
+      (activeGraphIsStudent(activeGraph()) &&
+        isStudentSharedThreadId(
+          activeThreadId(),
+          sidebarAgents(),
+          threadSessions()
+        )) ||
       temporaryComposerActive() ||
       codeChromeActive() ||
       codeThreadComposerActive() ||

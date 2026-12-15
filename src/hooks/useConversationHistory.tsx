@@ -95,6 +95,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  isActiveStudentSpaceKg,
+  isStudentSharedThreadId,
+} from "@/lib/studentPrivateThread"
 import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
 import { type AutoDecision, parseAutoDecision } from "@/lib/autoDecision"
 import {
@@ -986,12 +990,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const activeKgID = useActiveGraphKgID()
   const activeConversationGraphID = () => activeKgID() ?? UNRESOLVED_GRAPH_SCOPE
   const queryClient = useQueryClient()
+  const threadsCtx = useThreads()
   const {
     activeThreadId,
     acknowledgeSelectedThreadRead,
     selectedReadState,
     touchSession,
-  } = useThreads()
+  } = threadsCtx
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const getConversationStreamKey = (
@@ -1939,7 +1944,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       enabled:
         !!user()?.uid &&
         activeKgID() !== undefined &&
-        !isOptimisticAgentId(sessionID),
+        !isOptimisticAgentId(sessionID) &&
+        !(
+          isActiveStudentSpaceKg(activeKgID()) &&
+          isStudentSharedThreadId(
+            activeThreadId(),
+            threadsCtx.sidebarAgents?.() ?? [],
+            threadsCtx.sessions?.() ?? []
+          )
+        ),
       // While the chat socket is OPEN every durable change to a thread (this
       // device, another device, a queued agent, a connector) arrives as a frame
       // that invalidates exactly that thread's feed, so a cached feed can be

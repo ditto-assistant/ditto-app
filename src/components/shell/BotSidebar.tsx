@@ -27,7 +27,12 @@ import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  activeGraphIsStudent,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+} from "@/lib/studentPrivateThread"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import {
   FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
@@ -536,6 +541,8 @@ export default function BotSidebar(props: {
   }
 
   const kgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
   const sectionDeleteConfirm = useInlineActionConfirm(
     () => kgID() || "personal"
   )
@@ -710,6 +717,13 @@ export default function BotSidebar(props: {
       return true
     if (!onChat()) return false
     const active = threads.activeThreadId()
+    if (isStudent() && active) {
+      const priv = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions()
+      )
+      if (priv?.id === active) return true
+    }
     return agent.kind === "main"
       ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
@@ -741,6 +755,34 @@ export default function BotSidebar(props: {
   const openBot = (agent: ChatAgent): void => {
     const switchingAgent = !isActive(agent)
     openAfterPaint(agent, () => {
+      if (isStudent()) {
+        const currentKg = kgID()
+        const existing = findStudentPrivateSessionForAgent(
+          agent.id,
+          threads.sessions()
+        )
+        if (existing) {
+          threads.registerThreadMetadata(existing, [agent])
+          surfaces.openThread(existing.id)
+          props.onNavigate?.()
+          if (switchingAgent && focusComposerOnAgentSwitch()) {
+            compose?.focusMainInput()
+          }
+          return
+        }
+        if (currentKg) {
+          void ensureStudentPrivateThread(currentKg, agent.id).then((res) => {
+            if (!res.ok) return
+            threads.registerThreadMetadata(res.ok, [agent])
+            surfaces.openThread(res.ok.id)
+            props.onNavigate?.()
+            if (switchingAgent && focusComposerOnAgentSwitch()) {
+              compose?.focusMainInput()
+            }
+          })
+          return
+        }
+      }
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [
@@ -1097,7 +1139,11 @@ export default function BotSidebar(props: {
           )}
         </Match>
         <Match when={true}>
-          <Show when={primary()}>
+          <Show
+            when={
+              !isStudent() || pane.others().length === 0 ? primary() : undefined
+            }
+          >
             {(main) => {
               const mainPress = longPress.rowHandlers((trigger) =>
                 contextMenus.openAgentContextMenu(trigger, main(), {
@@ -1172,7 +1218,7 @@ export default function BotSidebar(props: {
                         <WorkingLabel name={thinkingNameForAgent(main())} />
                       </Show>
                     </button>
-                    <Show when={!props.mobile}>
+                    <Show when={!props.mobile && !isStudent()}>
                       <AgentRowMenu
                         agent={main()}
                         agentId="main"
@@ -1195,24 +1241,26 @@ export default function BotSidebar(props: {
               )
             }}
           </Show>
-          <ChatAppsSection
-            onConnect={
-              chrome.shows("settings")
-                ? () => {
-                    surfaces.openSettings("apps")
-                    props.onNavigate?.()
-                  }
-                : undefined
-            }
-            apps={pane.apps}
-            aiApps={pane.aiApps}
-            mobile={props.mobile}
-            onNavigate={props.onNavigate}
-          />
-          <GroupChatsSection
-            mobile={props.mobile}
-            onNavigate={props.onNavigate}
-          />
+          <Show when={!isStudent()}>
+            <ChatAppsSection
+              onConnect={
+                chrome.shows("settings")
+                  ? () => {
+                      surfaces.openSettings("apps")
+                      props.onNavigate?.()
+                    }
+                  : undefined
+              }
+              apps={pane.apps}
+              aiApps={pane.aiApps}
+              mobile={props.mobile}
+              onNavigate={props.onNavigate}
+            />
+            <GroupChatsSection
+              mobile={props.mobile}
+              onNavigate={props.onNavigate}
+            />
+          </Show>
           <Show
             when={!directory.isPending() || agents().length}
             fallback={<BotSkeleton />}
@@ -1227,18 +1275,22 @@ export default function BotSidebar(props: {
             </Show>
             <h3 class="bot-heading">
               <span>
-                <T>Your agents</T>
+                <Show when={isStudent()} fallback={<T>Your agents</T>}>
+                  <T>Course</T>
+                </Show>
               </span>
-              <button
-                type="button"
-                class="bot-heading__action"
-                onClick={newBot}
-              >
-                <BrandIcon name="plus" size={14} />
-                <span>
-                  <T>New agent</T>
-                </span>
-              </button>
+              <Show when={!isStudent()}>
+                <button
+                  type="button"
+                  class="bot-heading__action"
+                  onClick={newBot}
+                >
+                  <BrandIcon name="plus" size={14} />
+                  <span>
+                    <T>New agent</T>
+                  </span>
+                </button>
+              </Show>
             </h3>
             <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
@@ -1471,7 +1523,10 @@ export default function BotSidebar(props: {
                               }
                             )
                           },
-                          { enabled: () => !isOptimisticAgentId(agent().id) }
+                          {
+                            enabled: () =>
+                              !isStudent() && !isOptimisticAgentId(agent().id),
+                          }
                         )
                         return (
                           <li class="bot-row">
@@ -1545,6 +1600,7 @@ export default function BotSidebar(props: {
                               <Show
                                 when={
                                   !props.mobile &&
+                                  !isStudent() &&
                                   !isOptimisticAgentId(agent().id)
                                 }
                               >
@@ -1590,8 +1646,10 @@ export default function BotSidebar(props: {
                                 </span>
                               </Show>
                             </div>
-                            <CollapseToggle agent={agent()} />
-                            <RecentThreads agent={agent()} />
+                            <Show when={!isStudent()}>
+                              <CollapseToggle agent={agent()} />
+                              <RecentThreads agent={agent()} />
+                            </Show>
                           </li>
                         )
                       }}
@@ -1600,7 +1658,7 @@ export default function BotSidebar(props: {
                 </section>
               )}
             </For>
-            <Show when={sharedWithMe.agents().length > 0}>
+            <Show when={!isStudent() && sharedWithMe.agents().length > 0}>
               <section
                 class="bot-section"
                 aria-label={t(msg("Shared with me"))}

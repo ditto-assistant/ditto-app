@@ -6,6 +6,10 @@ import { useThreads } from "@/hooks/useThreads"
 import type { DraftHydration, DraftMeta } from "@/lib/composerDrafts"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import {
+  activeGraphIsStudent,
+  isStudentSharedThreadId,
+} from "@/lib/studentPrivateThread"
 import { isConnectorDittoChatSession } from "@/components/shell/connectorDittoChatState"
 
 interface PromptStorageData {
@@ -39,7 +43,8 @@ interface PromptStorageData {
  * connected-chat composers — this hook is just the Ditto composer's scope.
  */
 export function usePromptStorage(): PromptStorageData {
-  const { activeThreadId } = useThreads()
+  const threads = useThreads()
+  const { activeThreadId } = threads
   const activeGraph = useActiveGraphState()
 
   // An explicit New Thread has its own draft until its first message creates
@@ -48,13 +53,26 @@ export function usePromptStorage(): PromptStorageData {
     activeThreadId() === null ? newThreadDraftAgentID() : null
   const agentId = (): string =>
     activeThreadId() ?? newThreadID() ?? MAIN_SESSION_ID
+  // Students in a Space must never issue GET/PATCH/DELETE draft requests
+  // against the shared main thread (which returns 403 while redirecting to
+  // their private thread).
+  const isStudentSharedTarget = (): boolean =>
+    activeGraphIsStudent(activeGraph()) &&
+    isStudentSharedThreadId(
+      activeThreadId(),
+      threads.sidebarAgents?.() ?? [],
+      threads.sessions?.() ?? []
+    )
   const draft = useComposerDraft({
     agentID: agentId,
     // The Ditto composer's drafts have always been graph-scoped, and its
     // threads belong to the active graph, so pass it explicitly.
     kgID: () => activeGraph().kgID,
     enabled: () => activeGraph().ready,
-    localOnly: () => newThreadID() !== null || isOptimisticAgentId(agentId()),
+    localOnly: () =>
+      newThreadID() !== null ||
+      isOptimisticAgentId(agentId()) ||
+      isStudentSharedTarget(),
   })
   const isPrivateConnectorChat = (): boolean =>
     isConnectorDittoChatSession(agentId())

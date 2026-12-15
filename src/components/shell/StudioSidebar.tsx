@@ -35,6 +35,8 @@ import {
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
@@ -96,9 +98,12 @@ export default function StudioSidebar(props: {
     )
   const t = useT()
   const surfaces = useSurfaceCoordinator()
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
   const showChatHistory = () => shouldShowChatHistory(mainSurface())
   const destination = () => destinationForSurface(mainSurface())
-  const codeActive = () => destination() === "code"
+  const filesActive = () => destination() === "files"
+  const codeActive = () => !isStudent() && destination() === "code"
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -150,13 +155,30 @@ export default function StudioSidebar(props: {
         </div>
       </header>
       <Show
-        when={(showChatHistory() || codeActive()) && chrome.shows("navigation")}
+        when={
+          (showChatHistory() ||
+            codeActive() ||
+            (isStudent() && filesActive())) &&
+          chrome.shows("navigation")
+        }
       >
         <WorkspaceModeTabs
-          mode={codeActive() ? "code" : "chat"}
+          mode={
+            isStudent()
+              ? filesActive()
+                ? "lessons"
+                : "chat"
+              : codeActive()
+                ? "code"
+                : "chat"
+          }
+          student={isStudent()}
           mobile
           onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
           onSelectCode={() => navigate(() => surfaces.openPrimary("code"))}
+          onSelectLessons={() =>
+            navigate(() => surfaces.openFiles({ workspaceId: null }))
+          }
         />
       </Show>
       <Show when={onAgentsList()}>
@@ -205,7 +227,7 @@ export default function StudioSidebar(props: {
             </Loading>
           </Errored>
         </Show>
-        <Show when={chrome.shows("settings") && !codeActive()}>
+        <Show when={chrome.shows("settings") && !codeActive() && !isStudent()}>
           <div class="mobile-home__connect">
             <ConnectAppsCard onNavigate={props.onNavigate} />
           </div>
@@ -253,11 +275,13 @@ function StudioDesktopSidebar(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
-  const codeActive = () => destination() === "code"
+  const codeActive = () => !isStudent() && destination() === "code"
   const agentsActive = () =>
     !settingsActive() && !codeActive() && !studioActive() && !filesActive()
   const panelTitle = () =>
@@ -266,7 +290,9 @@ function StudioDesktopSidebar(props: {
       : codeActive()
         ? t(msg("Code"))
         : filesActive()
-          ? t(msg("Library"))
+          ? isStudent()
+            ? t(msg("Lessons"))
+            : t(msg("Library"))
           : studioActive()
             ? t(msg("Studio"))
             : destination() === "friends"
@@ -320,15 +346,29 @@ function StudioDesktopSidebar(props: {
         </header>
         <Show
           when={
-            (agentsActive() || codeActive()) &&
+            (agentsActive() ||
+              codeActive() ||
+              (isStudent() && filesActive())) &&
             destination() !== "friends" &&
             chrome.shows("navigation")
           }
         >
           <WorkspaceModeTabs
-            mode={codeActive() ? "code" : "chat"}
+            mode={
+              isStudent()
+                ? filesActive()
+                  ? "lessons"
+                  : "chat"
+                : codeActive()
+                  ? "code"
+                  : "chat"
+            }
+            student={isStudent()}
             onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
             onSelectCode={() => navigate(() => surfaces.openPrimary("code"))}
+            onSelectLessons={() =>
+              navigate(() => surfaces.openFiles({ workspaceId: null }))
+            }
           />
         </Show>
         <Show
@@ -412,7 +452,7 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
-          <Show when={chrome.shows("settings")}>
+          <Show when={chrome.shows("settings") && !isStudent()}>
             <ConnectAppsCard onNavigate={props.onNavigate} />
           </Show>
           <div class="studio-pane-account">
@@ -429,6 +469,7 @@ function StudioDesktopSidebar(props: {
       </section>
       <Show when={props.collapsed && props.rail}>
         <StudioRail
+          student={isStudent()}
           space={
             chrome.shows("workspace") ? (
               <SidebarSpaceSwitcher
@@ -460,10 +501,12 @@ function StudioDesktopSidebar(props: {
 }
 
 function WorkspaceModeTabs(props: {
-  mode: "chat" | "code"
+  mode: "chat" | "code" | "lessons"
+  student?: boolean
   mobile?: boolean
   onSelectChat: () => void
   onSelectCode: () => void
+  onSelectLessons?: () => void
 }) {
   const t = useT()
   return (
@@ -484,18 +527,36 @@ function WorkspaceModeTabs(props: {
           <T>Chat</T>
         </span>
       </button>
-      <button
-        type="button"
-        class="studio-mode-tab"
-        aria-pressed={props.mode === "code" ? "true" : "false"}
-        data-mode="code"
-        onClick={() => props.onSelectCode()}
+      <Show
+        when={props.student}
+        fallback={
+          <button
+            type="button"
+            class="studio-mode-tab"
+            aria-pressed={props.mode === "code" ? "true" : "false"}
+            data-mode="code"
+            onClick={() => props.onSelectCode()}
+          >
+            <BrandIcon name="code-mode" size={16} aria-hidden="true" />
+            <span>
+              <T>Code</T>
+            </span>
+          </button>
+        }
       >
-        <BrandIcon name="code-mode" size={16} aria-hidden="true" />
-        <span>
-          <T>Code</T>
-        </span>
-      </button>
+        <button
+          type="button"
+          class="studio-mode-tab"
+          aria-pressed={props.mode === "lessons" ? "true" : "false"}
+          data-mode="lessons"
+          onClick={() => props.onSelectLessons?.()}
+        >
+          <BrandIcon name="docs-folder" size={16} aria-hidden="true" />
+          <span>
+            <T>Lessons</T>
+          </span>
+        </button>
+      </Show>
     </div>
   )
 }
