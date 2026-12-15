@@ -635,36 +635,31 @@ export function PixelCompanion(props: PixelCompanionProps) {
                             stroke-opacity={vals().browOpacity}
                           />
                         </g>
-                        <g
-                          class={vals().eyeCls}
-                          style={{ "animation-delay": vals().animDelay }}
-                        >
+                        <g class={vals().f.eyeAnim}>
+                          <g
+                            class={vals().eyeCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                          >
+                            <path
+                              d={vals().f.eyesFill}
+                              fill="currentColor"
+                              stroke="currentColor"
+                              stroke-width="2.4"
+                            />
+                          </g>
                           <path
-                            d={vals().f.eyesFill}
-                            fill={vals().f.pupils ? "#fff" : "currentColor"}
+                            class={vals().shutCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                            d={vals().f.eyesShut}
                             stroke="currentColor"
                             stroke-width="2.4"
                           />
-                          <g class={vals().f.pupilAnim}>
-                            <path
-                              d={vals().f.pupils}
-                              fill="currentColor"
-                              stroke="none"
-                            />
-                          </g>
+                          <path
+                            d={vals().f.eyesStroke}
+                            stroke="currentColor"
+                            stroke-width="2.6"
+                          />
                         </g>
-                        <path
-                          class={vals().shutCls}
-                          style={{ "animation-delay": vals().animDelay }}
-                          d={vals().f.eyesShut}
-                          stroke="currentColor"
-                          stroke-width="2.4"
-                        />
-                        <path
-                          d={vals().f.eyesStroke}
-                          stroke="currentColor"
-                          stroke-width="2.6"
-                        />
                         <path
                           d={vals().f.bags}
                           stroke="currentColor"

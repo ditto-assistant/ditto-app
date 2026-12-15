@@ -63,8 +63,7 @@ export interface PixelFacePaths {
   browAnim: string
   eyesFill: string
   eyesShut: string
-  pupils: string
-  pupilAnim: string
+  eyeAnim: string
   eyesStroke: string
   bags: string
   mouthStroke: string

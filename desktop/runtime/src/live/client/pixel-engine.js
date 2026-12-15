@@ -450,7 +450,7 @@ function warpPath(d, v, dy = 0) {
 }
 
 function shutLines(f) {
-  const src = f.eyesFill || f.pupils;
+  const src = f.eyesFill;
   if (!src) return "";
   return src
     .split(/(?=M)/)
@@ -639,9 +639,9 @@ function getFaces() {
       lid: top,
     };
   };
-  const lids = (cy, rx, ry, drop, tilt) => {
-    const a = lid(46, cy, rx, ry, drop, tilt);
-    const b = lid(74, cy, rx, ry, drop, -tilt);
+  const lids = (cy, rx, ry, drop, tilt, dx = 0) => {
+    const a = lid(46 + dx, cy, rx, ry, drop, tilt);
+    const b = lid(74 + dx, cy, rx, ry, drop, -tilt);
     return { eye: a.eye + b.eye, lid: a.lid + b.lid };
   };
 
@@ -650,7 +650,7 @@ function getFaces() {
   const LS = lids(56, 6.5, 6.5, 0.3, 0.3);
   const LD = lids(54, 6, 7, 0.26, 0.26);
   const LSad = lids(54, 6, 7.5, 0.3, -0.26);
-  const LSide = lids(56, 7, 6, 0.3, 0);
+  const LSide = lids(56, 7, 6, 0.3, 0, 4);
 
   const base = {
     label: "",
@@ -658,8 +658,7 @@ function getFaces() {
     browAnim: "",
     eyesFill: "",
     eyesShut: "",
-    pupils: "",
-    pupilAnim: "",
+    eyeAnim: "",
     eyesStroke: "",
     bags: "",
     mouthStroke: "",
@@ -711,8 +710,7 @@ function getFaces() {
       browAnim: "pxreadbrow",
       eyesFill: LF.eye,
       eyesStroke: LF.lid,
-      pupils: e(46, 56.4, 2.2, 2.4) + e(74, 56.4, 2.2, 2.4),
-      pupilAnim: "pxscan",
+      eyeAnim: "pxscan",
       bookImg: "/assets/pixel/openbook.png",
     },
     proud: {
@@ -751,7 +749,6 @@ function getFaces() {
       label: "pleading",
       brows: "M38 42q7-5 15-9M67 33q8 4 15 9",
       eyesFill: e(46, 55, 8, 10) + e(74, 55, 8, 10),
-      pupils: e(47, 58, 5, 6) + e(75, 58, 5, 6),
       mouthStroke: "M54 72q6-4 12 0",
       cheeks,
     },
@@ -760,14 +757,12 @@ function getFaces() {
       brows: "M37 42h16M67 37q8-4 16 1",
       eyesFill: LSide.eye,
       eyesStroke: LSide.lid,
-      pupils: e(50, 57.4, 2.6, 2.6) + e(78, 57.4, 2.6, 2.6),
       mouthStroke: "M54 71h12",
     },
     alarm: {
       label: "sounding the alarm",
       brows: "M37 32q8-6 16-2M67 30q8-4 16 2",
       eyesFill: e(46, 54, 8, 10) + e(74, 54, 8, 10),
-      pupils: e(46, 54, 3, 3.5) + e(74, 54, 3, 3.5),
       mouthFill: e(60, 71, 4, 5),
       extraFill:
         "M101 4q8 0 8 10v6h3v3h-22v-3h3v-6q0-10 8-10zM98 25h6q0 4-3 4t-3-4z",
@@ -777,8 +772,7 @@ function getFaces() {
     nervous: {
       label: "nervous",
       brows: "M38 41q7-4 15-2M67 39q8-3 15 1",
-      eyesFill: eyes(6.5, 8),
-      pupils: e(43.5, 55, 2.8, 3.2) + e(71.5, 55, 2.8, 3.2),
+      eyesFill: e(43.5, 55, 6.5, 8) + e(71.5, 55, 6.5, 8),
       mouthStroke: "M49 71q2.75-3 5.5 0t5.5 0t5.5 0t5.5 0",
       extraFill: "M96 24q6 8 0 12q-6-4 0-12z",
       extraColor: "#9DE7FF",
@@ -788,7 +782,6 @@ function getFaces() {
       brows: "M37 36l16 8M83 36l-16 8",
       eyesFill: LS.eye,
       eyesStroke: LS.lid,
-      pupils: e(47, 57.6, 2.6, 2.6) + e(73, 57.6, 2.6, 2.6),
       mouthStroke: "M52 73q8-5 16 0",
     },
     sad: {
@@ -796,7 +789,6 @@ function getFaces() {
       brows: "M38 40q7-1 15-6M67 34q8 5 15 6",
       eyesFill: LSad.eye,
       eyesStroke: LSad.lid,
-      pupils: e(46, 57.6, 2.6, 3) + e(74, 57.6, 2.6, 3),
       mouthStroke: "M51 74q9-7 18 0",
     },
     crying: {
@@ -812,7 +804,6 @@ function getFaces() {
       brows: "M37 38l16 6M83 38l-16 6",
       eyesFill: LD.eye,
       eyesStroke: LD.lid,
-      pupils: e(46, 56.2, 2.8, 3) + e(74, 56.2, 2.8, 3),
       mouthStroke: "M50 69q10 7 20 0M50 69h20",
       extraFill:
         "M106 36c-8-3-10-11-5-17 0 4 2 6 4 5 0-6 2-10 6-13-1 5 2 8 4 11 3 5 1 12-9 14z",
@@ -823,7 +814,6 @@ function getFaces() {
       label: "shocked",
       brows: "M37 30q8-6 16-2M67 28q8-4 16 2",
       eyesFill: e(46, 54, 8.5, 10.5) + e(74, 54, 8.5, 10.5),
-      pupils: e(46, 54, 2, 2) + e(74, 54, 2, 2),
       mouthFill: e(60, 73, 5, 7),
     },
     love: {
@@ -851,15 +841,13 @@ function getFaces() {
       label: "peeking",
       brows: "M37 41q8-4 16 0M67 41q8-4 16 0",
       eyesFill: eyes(6.5, 8),
-      pupils: e(46, 59, 2.8, 2.8) + e(74, 59, 2.8, 2.8),
       mouthFill: "M48 62h24q0 11-12 11t-12-11z",
       cheeks,
     },
     rushed: {
       label: "running late",
       brows: "M37 43q8-3 16-6M67 37q8 3 16 6",
-      eyesFill: eyes(6.5, 8.5),
-      pupils: e(50, 55, 2.6, 2.6) + e(78, 55, 2.6, 2.6),
+      eyesFill: e(50, 55, 6.5, 8.5) + e(78, 55, 6.5, 8.5),
       mouthStroke: "M50 69q2.5-3 5 0t5 0t5 0t5 0",
       extraFill: tear(101, 28),
       extraColor: "#9FE8FF",
@@ -867,8 +855,7 @@ function getFaces() {
     admire: {
       label: "admiring",
       brows: "M37 38q8-5 16-2M67 37q8-4 16 1",
-      eyesFill: eyes(6.5, 8),
-      pupils: e(42.5, 50.5, 2.6, 2.6) + e(70.5, 50.5, 2.6, 2.6),
+      eyesFill: e(42.5, 50.5, 6.5, 8) + e(70.5, 50.5, 6.5, 8),
       mouthFill: e(57, 68, 3, 2.6),
       cheeks,
     },
@@ -885,7 +872,6 @@ function getFaces() {
       brows: "M37 38l16 4M83 38l-16 4",
       eyesFill: LD.eye,
       eyesStroke: LD.lid,
-      pupils: e(46, 56.2, 2.8, 3) + e(74, 56.2, 2.8, 3),
       mouthFill: "M52 66h16q0 10-8 10t-8-10z",
       cheeks: e(31, 66, 7, 4) + e(89, 66, 7, 4),
       extraFill: tear(103, 26) + tear(16, 34) + tear(109, 44),
@@ -903,14 +889,13 @@ function getFaces() {
     chatty: {
       label: "chatting",
       brows: "M37 38q8-5 16-2M67 38q8-5 16 2",
-      eyesFill: eyes(6, 7.5),
-      pupils: e(48.5, 57, 2.6, 2.6) + e(76.5, 57, 2.6, 2.6),
+      eyesFill: e(48.5, 57, 6, 7.5) + e(76.5, 57, 6, 7.5),
       mouthFill: e(61, 69, 4.5, 3.5),
       cheeks,
     },
     flat: {
       label: "out of energy",
-      pupils: e(46, 56, 3, 3) + e(74, 56, 3, 3),
+      eyesFill: e(46, 56, 3, 3) + e(74, 56, 3, 3),
       bags: "M40 62.5q6 3.5 12 0M68 62.5q6 3.5 12 0",
       mouthStroke: "M54 71h12",
     },
@@ -919,8 +904,7 @@ function getFaces() {
       brows: "M38 42q7-4 14-1M68 41q7-3 14 1",
       eyesFill: LC.eye,
       eyesStroke: LC.lid,
-      pupils: e(46, 56.4, 2.2, 2.4) + e(74, 56.4, 2.2, 2.4),
-      pupilAnim: "pxscan",
+      eyeAnim: "pxscan",
       mouthStroke: "M52 68q8 6 16 0",
       cheeks,
     },
@@ -950,8 +934,7 @@ function getFaces() {
     bashful: {
       label: "bashful",
       brows: "M38 41q7-4 15-3M67 38q8-1 15 3",
-      eyesFill: eyes(6, 7.5),
-      pupils: e(45, 58.5, 2.6, 2.8) + e(73, 58.5, 2.6, 2.8),
+      eyesFill: e(45, 58, 6, 7.5) + e(73, 58, 6, 7.5),
       mouthStroke: "M55 69q5 4 10 0",
       cheeks: e(31, 66, 8, 4.5) + e(89, 66, 8, 4.5),
     },
@@ -1080,8 +1063,7 @@ export function computePixelRenderVals(opts) {
     browAnim: raw.browAnim,
     eyesFill: raw.eyesFill,
     eyesShut: "",
-    pupils: raw.pupils,
-    pupilAnim: raw.pupilAnim,
+    eyeAnim: raw.eyeAnim,
     eyesStroke: raw.eyesStroke,
     bags: raw.bags,
     mouthStroke: raw.mouthStroke,
@@ -1179,7 +1161,6 @@ export function computePixelRenderVals(opts) {
   if (turned) {
     f.brows = warpPath(f.brows, v);
     f.eyesFill = warpPath(f.eyesFill, v);
-    f.pupils = warpPath(f.pupils, v);
     f.eyesStroke = warpPath(f.eyesStroke, v);
     f.bags = warpPath(f.bags, v);
     f.cheeks = warpPath(f.cheeks, v);
