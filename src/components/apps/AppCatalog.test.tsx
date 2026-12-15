@@ -4347,4 +4347,97 @@ describe("AppCatalog", () => {
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Open Gmail" })).toBeVisible()
   })
+
+  // DITTO-4021: punctuation-only queries show the empty state instead of the
+  // full catalog, and symbol queries like "c++" do not list noisy "c*" apps.
+  it("shows empty state for punctuation-only queries and filters noisy single-letter fallback results for c++ (DITTO-4021)", async () => {
+    // Include the raw query strings in descriptions so the test mock's
+    // substring filter returns these rows (simulating a backend that strips
+    // punctuation and falls back to unfiltered / single-letter "c*" results).
+    const canva = {
+      ...apps[2],
+      slug: "canva",
+      name: "Canva",
+      description: "@#$% c++ design",
+    }
+    const confluence = {
+      ...apps[2],
+      slug: "confluence",
+      name: "Confluence",
+      description: "@#$% c++ docs",
+    }
+    const cal = {
+      ...apps[2],
+      slug: "cal",
+      name: "Cal.com",
+      description: "@#$% c++ calendar",
+    }
+    mocks.catalogState = () => [canva, confluence, cal]
+    mocks.catalogTotal = 1682
+    mocks.catalogHasNextPage = true
+
+    const { container } = render(() => (
+      <AppCatalog connectionDirectory nativeApps={[]} />
+    ))
+    const search = screen.getByRole("searchbox", { name: "Search connections" })
+
+    fireEvent.input(search, { target: { value: "@#$%" } })
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("No apps match these filters.")).toBeVisible()
+    )
+    expect(container.textContent).toContain("0 apps")
+    expect(screen.queryByText("Canva")).not.toBeInTheDocument()
+    expect(screen.queryByText(/No app is named/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Load more/i })
+    ).not.toBeInTheDocument()
+
+    // Even if the backend returns "c*" prefix rows for "c++", client-side
+    // strict filtering drops noisy single-letter matches.
+    mocks.catalogTotal = 151
+    fireEvent.input(search, { target: { value: "c++" } })
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "c++" })
+    )
+    expect(screen.getByText("No apps match these filters.")).toBeVisible()
+    expect(container.textContent).toContain("0 apps")
+    expect(screen.queryByText("Canva")).not.toBeInTheDocument()
+    expect(screen.queryByText("Confluence")).not.toBeInTheDocument()
+    expect(screen.queryByText(/No app is named/)).not.toBeInTheDocument()
+  })
+
+  it("keeps plausible symbol matches for c++ while dropping unrelated c* apps (DITTO-4021)", async () => {
+    const canva = {
+      ...apps[2],
+      slug: "canva",
+      name: "Canva",
+      description: "c++ design",
+    }
+    const cppDocs = { ...apps[2], slug: "cpp_docs", name: "C++ Docs" }
+    mocks.catalogApps = [canva, cppDocs]
+    mocks.catalogTotal = 151
+
+    const { container } = render(() => (
+      <AppCatalog connectionDirectory nativeApps={[]} />
+    ))
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "c++" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "c++" })
+    )
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll(".settings-row-title")].map(
+          (node) => node.textContent
+        )
+      ).toEqual(["C++ Docs"])
+    )
+    expect(container.textContent).toContain("1 app")
+    expect(screen.getByText(/No app is named “c\+\+”/)).toBeInTheDocument()
+  })
 })

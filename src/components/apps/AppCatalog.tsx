@@ -134,7 +134,9 @@ import {
   catalogSearchRank,
   catalogVendorKey,
   compareCatalogSearchResults,
+  isPunctuationOnlyCatalogQuery,
   presentComposioApp,
+  requiresStrictCatalogSearchFilter,
 } from "./catalogPresentation"
 import { Button } from "../ui/button"
 import { InfiniteListSentinel } from "../ui/InfiniteListSentinel"
@@ -795,7 +797,10 @@ export const AppCatalog: Component<{
       ).length
     )
   }
+  const punctuationOnlyQuery = () => isPunctuationOnlyCatalogQuery(query())
+  const strictQueryFilter = () => requiresStrictCatalogSearchFilter(query())
   const issueStatusPending = () =>
+    !punctuationOnlyQuery() &&
     showingConnectedIssues() &&
     currentIssuesData() === undefined &&
     !connectedIssues.isError
@@ -835,9 +840,16 @@ export const AppCatalog: Component<{
     }
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
-  const catalogHasNextPage = () => !catalogPending() && catalog.hasNextPage
+  const catalogHasNextPage = () =>
+    !punctuationOnlyQuery() &&
+    !catalogPending() &&
+    catalog.hasNextPage &&
+    (!strictQueryFilter() || apps().length > 0)
   const issuesHaveNextPage = () =>
-    showingConnectedIssues() && connectedIssues.hasNextPage
+    !punctuationOnlyQuery() &&
+    showingConnectedIssues() &&
+    connectedIssues.hasNextPage &&
+    (!strictQueryFilter() || apps().length > 0)
   const hasNextPage = () =>
     !suggested() && (catalogHasNextPage() || issuesHaveNextPage())
   const fetchingNextPage = () =>
@@ -943,6 +955,8 @@ export const AppCatalog: Component<{
   const pages = createMemo(() => currentCatalogData()?.pages ?? [])
   const [appsStore] = createStore<ComposioApp[]>(
     () => {
+      const currentQuery = query()
+      if (isPunctuationOnlyCatalogQuery(currentQuery)) return []
       const uid = authUser()?.uid
       const normalizeAttention = (app: ComposioApp): ComposioApp =>
         hasAbandonedReconnect(uid, app)
@@ -957,7 +971,6 @@ export const AppCatalog: Component<{
         props.connectionDirectory &&
         (status() === "needs_attention" || showingConnectedIssues())
       ) {
-        const currentQuery = query()
         const currentCategory = category().trim().toLowerCase()
         for (const app of abandonedReconnectAttentionApps()) {
           if (
@@ -984,6 +997,7 @@ export const AppCatalog: Component<{
         if (!bySlug.has(app.slug) || catalogUpdatedAt() > issuesUpdatedAt())
           bySlug.set(app.slug, app)
       }
+      const strictFilter = requiresStrictCatalogSearchFilter(currentQuery)
       const presented = [...bySlug.values()]
         // The backend omits these. Keep this guard so a stale client cache can
         // never surface a Ditto-internal setup queue to customers.
@@ -1004,10 +1018,15 @@ export const AppCatalog: Component<{
             app.connections.length > 0 ||
             !nativeVendorKeys().has(catalogVendorKey(app.name))
         )
+        .filter(
+          (app) =>
+            !strictFilter ||
+            catalogSearchRank(app, currentQuery) !== CATALOG_SEARCH_MISS
+        )
 
-      return query() && !props.connectionDirectory
+      return currentQuery && !props.connectionDirectory
         ? presented.toSorted((left, right) =>
-            compareCatalogSearchResults(query(), left, right)
+            compareCatalogSearchResults(currentQuery, left, right)
           )
         : presented
     },
@@ -1169,7 +1188,8 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => {
-    if (suggested()) return directoryEntries().length
+    if (punctuationOnlyQuery()) return 0
+    if (suggested() || strictQueryFilter()) return directoryEntries().length
     const issueSlugs = new Set(
       issuePages().flatMap((page) => page.apps.map((app) => app.slug))
     )
@@ -1221,10 +1241,13 @@ export const AppCatalog: Component<{
   })
   const searchDebouncing = () => searchInput().trim() !== query()
   const catalogPending = () =>
+    !punctuationOnlyQuery() &&
     currentCatalogData() === undefined &&
     (catalog.isPending || catalog.isPlaceholderData || !!catalog.isFetching)
   const catalogError = () =>
-    currentCatalogData() === undefined && catalog.isError
+    !punctuationOnlyQuery() &&
+    currentCatalogData() === undefined &&
+    catalog.isError
   const initialDirectoryCatalogLoading = () =>
     !!props.connectionDirectory &&
     !suggested() &&

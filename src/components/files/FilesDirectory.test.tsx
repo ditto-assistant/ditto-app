@@ -2505,4 +2505,70 @@ describe("FilesDirectory", () => {
       )
     )
   })
+
+  it("persists chosen sort order across reload and falls back to date for invalid stored values (DITTO-4042)", () => {
+    const SortProbe = () => {
+      const directory = useFilesDirectory()
+      return (
+        <div>
+          <span data-testid="sort-value">{directory.sort()}</span>
+          <span data-testid="layout-value">{directory.layout()}</span>
+          <span data-testid="sorted-titles">
+            {directory
+              .artifacts()
+              .map((item) => item.title)
+              .join(",")}
+          </span>
+          <button type="button" onClick={() => directory.selectLayout("grid")}>
+            Grid
+          </button>
+          <button type="button" onClick={() => directory.selectSort("name")}>
+            Sort A-Z
+          </button>
+        </div>
+      )
+    }
+
+    const firstMount = render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("date")
+    fireEvent.click(screen.getByRole("button", { name: "Grid" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sort A-Z" }))
+    flush()
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("name")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+    expect(screen.getByTestId("sorted-titles")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+    firstMount.unmount()
+
+    // Simulate reload: fresh provider reads durable library preferences.
+    const secondMount = render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("name")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+    expect(screen.getByTestId("sorted-titles")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+    secondMount.unmount()
+
+    // Corrupt/invalid stored sort falls back to "date" while preserving layout.
+    window.localStorage.setItem(
+      "ditto.v2.library.v1",
+      JSON.stringify({ layout: "grid", sort: "bogus", showHidden: false })
+    )
+    render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("date")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+  })
 })

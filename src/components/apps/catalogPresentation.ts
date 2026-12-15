@@ -44,6 +44,90 @@ const compact = (value: string) => value.replaceAll(" ", "")
 const containsWords = (text: string, words: string) =>
   ` ${text} `.includes(` ${words} `)
 
+// Characters that normally separate words in app names ("all-trails",
+// "Booking.com", "Google  Calendar", "O'Reilly") stay normalized; semantic
+// symbols like "+", "#", "@" (e.g. "c++", "c#", "@#$%") must not be silently
+// stripped down to empty or a single letter (DITTO-4021).
+const NON_SEPARATOR_SYMBOL_RE = /[^\p{L}\p{N}\s\-_./'’,:]/u
+const TOKEN_BEFORE_BOUNDARY_RE = /[\s([{"'/,;:-]/
+const TOKEN_AFTER_BOUNDARY_RE = /[\s)\]}"'/,;:-]/
+
+const collapseWhitespaceLower = (value: string) =>
+  value.trim().toLocaleLowerCase().replace(/\s+/g, " ")
+
+const stripTrailingMcpWord = (value: string): string =>
+  value.endsWith(" mcp") && value.length > 4 ? value.slice(0, -4).trim() : value
+
+const containsLiteralToken = (text: string, token: string): boolean => {
+  let start = 0
+  while (start <= text.length - token.length) {
+    const index = text.indexOf(token, start)
+    if (index === -1) return false
+    const before = index === 0 ? " " : text[index - 1]
+    const after =
+      index + token.length === text.length ? " " : text[index + token.length]
+    if (
+      TOKEN_BEFORE_BOUNDARY_RE.test(before) &&
+      TOKEN_AFTER_BOUNDARY_RE.test(after)
+    ) {
+      return true
+    }
+    start = index + 1
+  }
+  return false
+}
+
+const literalCatalogSearchRank = (
+  app: SearchableCatalogApp,
+  rawLower: string
+): number => {
+  const vendorNeedle = stripTrailingMcpWord(rawLower)
+  let rank = CATALOG_SEARCH_MISS
+  for (const field of [app.name, app.slug]) {
+    const text = collapseWhitespaceLower(field)
+    if (!text) continue
+    if (text === rawLower || stripTrailingMcpWord(text) === vendorNeedle) {
+      rank = Math.min(rank, 0)
+    } else if (text.startsWith(rawLower)) {
+      rank = Math.min(rank, 1)
+    } else if (containsLiteralToken(text, rawLower)) {
+      rank = Math.min(rank, 2)
+    }
+  }
+  if (
+    rank === CATALOG_SEARCH_MISS &&
+    app.categories?.some((category) =>
+      containsLiteralToken(collapseWhitespaceLower(category), rawLower)
+    )
+  ) {
+    return 3
+  }
+  return rank
+}
+
+/**
+ * True when the user typed a non-empty query that collapses to no searchable
+ * alphanumeric tokens (e.g. "@#$%", "---", "..."). Unlike an empty query, this
+ * must render the empty state instead of the unfiltered catalog (DITTO-4021).
+ */
+export const isPunctuationOnlyCatalogQuery = (query: string): boolean => {
+  const trimmed = query.trim()
+  return trimmed.length > 0 && normalizeCatalogText(trimmed).length === 0
+}
+
+/**
+ * True when client-side `catalogSearchRank` filtering must tighten server
+ * results so punctuation-only, symbol-bearing, or single-character queries
+ * (e.g. "@#$%", "c++", "c") do not surface noisy prefix matches (DITTO-4021).
+ */
+export const requiresStrictCatalogSearchFilter = (query: string): boolean => {
+  const trimmed = query.trim()
+  if (!trimmed) return false
+  const needle = normalizeCatalogText(trimmed)
+  if (!needle) return true
+  return NON_SEPARATOR_SYMBOL_RE.test(trimmed) || compact(needle).length < 2
+}
+
 /**
  * The product an entry connects, so variants compare equal: "GitHub MCP" and
  * the native GitHub, or two "Rev AI" toolkits. Only a separate trailing "MCP"
@@ -67,10 +151,19 @@ export const catalogSearchRank = (
   app: SearchableCatalogApp,
   query: string
 ): number => {
-  const needle = normalizeCatalogText(query)
-  if (!needle) return 0
+  const trimmed = query.trim()
+  if (!trimmed) return 0
+  const needle = normalizeCatalogText(trimmed)
+  if (!needle) return CATALOG_SEARCH_MISS
+  const rawLower = collapseWhitespaceLower(trimmed)
   const compactNeedle = compact(needle)
-  const needleVendor = catalogVendorKey(query)
+  if (
+    NON_SEPARATOR_SYMBOL_RE.test(trimmed) ||
+    (compactNeedle.length < 2 && rawLower !== compactNeedle)
+  ) {
+    return literalCatalogSearchRank(app, rawLower)
+  }
+  const needleVendor = catalogVendorKey(trimmed)
   let rank = CATALOG_SEARCH_MISS
   for (const field of [app.name, app.slug]) {
     const text = normalizeCatalogText(field)
@@ -80,7 +173,11 @@ export const catalogSearchRank = (
       catalogVendorKey(field) === needleVendor
     )
       rank = Math.min(rank, 0)
-    else if (compact(text).startsWith(compactNeedle)) rank = Math.min(rank, 1)
+    else if (
+      compactNeedle.length >= 2 &&
+      compact(text).startsWith(compactNeedle)
+    )
+      rank = Math.min(rank, 1)
     else if (containsWords(text, needle)) rank = Math.min(rank, 2)
   }
   if (
