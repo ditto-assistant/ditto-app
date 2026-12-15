@@ -20,10 +20,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch as ToggleSwitch } from "@/components/ui/switch"
-import {
-  formatIdleUpdateStatus,
-  parseUpdateSnapshot,
-} from "@/desktop/desktopUpdate"
 import { msg, T, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
 import type {
@@ -31,7 +27,6 @@ import type {
   DesktopBrowserPermissionSet,
   DesktopBrowserSitePermissionRule,
   DesktopLocalBrowserSettings,
-  DittoDesktopUpdateSnapshot,
 } from "@/types/desktop"
 
 const DEFAULT_BROWSER_SETTINGS: DesktopLocalBrowserSettings = {
@@ -77,14 +72,6 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
     typeof window !== "undefined"
       ? window.dittoDesktop?.localBrowser
       : undefined
-  const updatesApi = () =>
-    typeof window !== "undefined" ? window.dittoDesktop?.updates : undefined
-
-  const [updateSnapshot, setUpdateSnapshot] =
-    createSignal<DittoDesktopUpdateSnapshot | null>(null)
-  const [updateLoaded, setUpdateLoaded] = createSignal(false)
-  const [updateBusy, setUpdateBusy] = createSignal(false)
-
   const [settings, setSettings] = createSignal<DesktopLocalBrowserSettings>(
     DEFAULT_BROWSER_SETTINGS
   )
@@ -146,101 +133,6 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       })
     }
   )
-
-  const applyUpdateSnapshot = (next: DittoDesktopUpdateSnapshot | null) => {
-    if (!next) return
-    setUpdateSnapshot((prev) => (prev && next.seq < prev.seq ? prev : next))
-  }
-
-  createEffect(
-    () => updatesApi(),
-    (updates) => {
-      if (!updates) {
-        setUpdateSnapshot(null)
-        setUpdateLoaded(false)
-        return
-      }
-      let cancelled = false
-      const unsub = updates.onState((raw) => {
-        if (cancelled) return
-        const parsed = parseUpdateSnapshot(raw)
-        if (parsed) {
-          applyUpdateSnapshot(parsed)
-          setUpdateLoaded(true)
-        }
-      })
-      void Promise.resolve(updates.state())
-        .then((raw) => {
-          if (cancelled) return
-          const parsed = parseUpdateSnapshot(raw)
-          if (parsed) {
-            applyUpdateSnapshot(parsed)
-          }
-          setUpdateLoaded(true)
-        })
-        .catch(() => {
-          if (cancelled) return
-          setUpdateLoaded(true)
-        })
-      return () => {
-        cancelled = true
-        unsub()
-      }
-    }
-  )
-
-  const handleToggleAutoUpdateWhenIdle = async (enabled: boolean) => {
-    const updates = updatesApi()
-    if (!updates?.setAutoUpdateWhenIdle || !updateLoaded()) return
-    setUpdateBusy(true)
-    try {
-      const raw = await updates.setAutoUpdateWhenIdle(enabled)
-      applyUpdateSnapshot(parseUpdateSnapshot(raw))
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Could not update desktop auto-update preference."))
-      )
-    } finally {
-      setUpdateBusy(false)
-    }
-  }
-
-  const handleRestartToUpdate = async () => {
-    const updates = updatesApi()
-    if (!updates?.install) return
-    setUpdateBusy(true)
-    try {
-      await updates.install()
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Could not restart Ditto to install update."))
-      )
-    } finally {
-      setUpdateBusy(false)
-    }
-  }
-
-  const handleCheckForUpdates = async () => {
-    const updates = updatesApi()
-    if (!updates?.check) return
-    setUpdateBusy(true)
-    try {
-      const raw = await updates.check()
-      applyUpdateSnapshot(parseUpdateSnapshot(raw))
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Could not check for desktop updates."))
-      )
-    } finally {
-      setUpdateBusy(false)
-    }
-  }
 
   const patchSettings = async (
     patch: Partial<DesktopLocalBrowserSettings>,
@@ -507,7 +399,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
               data-testid="browser-settings-import-btn"
               onClick={() => props.onOpenImport?.()}
             >
-              <T>Import...</T>
+              <T>Import from your browser</T>
             </Button>
           </Show>
         }
@@ -950,561 +842,513 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
         </Show>
       </SettingsGroup>
 
-      {/* Browser permissions */}
-      <SettingsGroup title={t(msg("Browser permissions"))}>
-        <SettingsRow
-          title={t(msg("Site settings"))}
-          description={t(
-            msg(
-              "Camera, microphone, and notification prompts are enforced per site inside the built-in browser."
-            )
-          )}
-        />
+      <details class="group" open={settings().developerFullCdp}>
+        <summary class="cursor-pointer py-3 text-sm font-medium">
+          <T>Advanced browser permissions and developer mode</T>
+        </summary>
+        <SettingsGroup title={t(msg("Browser permissions"))}>
+          <SettingsRow
+            title={t(msg("Site settings"))}
+            description={t(
+              msg(
+                "Camera, microphone, and notification prompts are enforced per site inside the built-in browser."
+              )
+            )}
+          />
 
-        <SettingsRow
-          title={t(msg("History"))}
-          description={t(
-            msg(
-              "Choose whether Ditto can access your built-in browser history."
-            )
-          )}
-          action={
-            <select
-              aria-label={t(msg("History"))}
-              class={SELECT_CLASS}
-              disabled={controlsDisabled()}
-              value={settings().historyAccess}
-              data-testid="browser-settings-history-access"
-              onChange={(e) =>
-                void patchSettings(
-                  {
-                    historyAccess: e.currentTarget.value as
-                      | "always_ask"
-                      | "allow"
-                      | "deny",
-                  },
-                  undefined,
-                  e.currentTarget,
-                  settings().historyAccess
-                )
-              }
-            >
-              <option value="always_ask">{t(msg("Always ask"))}</option>
-              <option value="allow">{t(msg("Always allow"))}</option>
-              <option value="deny">{t(msg("Block"))}</option>
-            </select>
-          }
-        />
-
-        <SettingsRow
-          title={t(msg("Use site tools by default"))}
-          description={t(
-            msg(
-              "Allow Ditto to discover and call tools provided by websites, including WebMCP, unless you set a different permission for a site."
-            )
-          )}
-          action={
-            <ToggleSwitch
-              checked={settings().useSiteToolsByDefault}
-              disabled={controlsDisabled()}
-              aria-label={t(msg("Use site tools by default"))}
-              data-testid="browser-settings-webmcp-toggle"
-              onChange={(checked) =>
-                void patchSettings({ useSiteToolsByDefault: checked })
-              }
-            />
-          }
-        />
-
-        {/* Website permissions matrix */}
-        <div class="space-y-2.5 pt-2" data-testid="browser-website-permissions">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-sm font-medium text-foreground">
-                <T>Website permissions</T>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Choose default permissions and add exceptions for specific
-                  websites.
-                </T>
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="browser-permissions-add-btn"
-              onClick={() => setShowAddSite((v) => !v)}
-            >
-              <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-              <T>Add</T>
-            </Button>
-          </div>
-
-          <Show when={showAddSite()}>
-            <div
-              class="space-y-2.5 rounded-lg border border-border/80 bg-card/80 p-3"
-              data-testid="browser-permissions-add-form"
-            >
-              <Input
-                placeholder={t(msg("example.com or *.example.com"))}
-                value={newPattern()}
-                data-testid="browser-permissions-pattern-input"
-                onInput={(e) => setNewPattern(e.currentTarget.value)}
-              />
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <label class="space-y-1 text-xs">
-                  <span class="text-muted-foreground">
-                    <T>Browsing</T>
-                  </span>
-                  <select
-                    class={`${SELECT_CLASS} w-full`}
-                    value={newRuleBrowsing()}
-                    onChange={(e) =>
-                      setNewRuleBrowsing(
-                        e.currentTarget.value as DesktopBrowserPermissionMode
-                      )
-                    }
-                  >
-                    <option value="allow">{t(msg("Always allow"))}</option>
-                    <option value="ask">{t(msg("Requires approval"))}</option>
-                    <option value="deny">{t(msg("Block"))}</option>
-                  </select>
-                </label>
-                <label class="space-y-1 text-xs">
-                  <span class="text-muted-foreground">
-                    <T>Downloads</T>
-                  </span>
-                  <select
-                    class={`${SELECT_CLASS} w-full`}
-                    value={newRuleDownloads()}
-                    onChange={(e) =>
-                      setNewRuleDownloads(
-                        e.currentTarget.value as DesktopBrowserPermissionMode
-                      )
-                    }
-                  >
-                    <option value="allow">{t(msg("Always allow"))}</option>
-                    <option value="ask">{t(msg("Requires approval"))}</option>
-                    <option value="deny">{t(msg("Block"))}</option>
-                  </select>
-                </label>
-                <label class="space-y-1 text-xs">
-                  <span class="text-muted-foreground">
-                    <T>Uploads</T>
-                  </span>
-                  <select
-                    class={`${SELECT_CLASS} w-full`}
-                    value={newRuleUploads()}
-                    onChange={(e) =>
-                      setNewRuleUploads(
-                        e.currentTarget.value as DesktopBrowserPermissionMode
-                      )
-                    }
-                  >
-                    <option value="allow">{t(msg("Always allow"))}</option>
-                    <option value="ask">{t(msg("Requires approval"))}</option>
-                    <option value="deny">{t(msg("Block"))}</option>
-                  </select>
-                </label>
-                <label class="space-y-1 text-xs">
-                  <span class="text-muted-foreground">
-                    <T>Posting</T>
-                  </span>
-                  <select
-                    class={`${SELECT_CLASS} w-full`}
-                    value={newRulePosting()}
-                    onChange={(e) =>
-                      setNewRulePosting(
-                        e.currentTarget.value as DesktopBrowserPermissionMode
-                      )
-                    }
-                  >
-                    <option value="allow">{t(msg("Always allow"))}</option>
-                    <option value="ask">{t(msg("Requires approval"))}</option>
-                    <option value="deny">{t(msg("Block"))}</option>
-                  </select>
-                </label>
-              </div>
-              <div class="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowAddSite(false)}
-                >
-                  <T>Cancel</T>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={controlsDisabled() || !newPattern().trim()}
-                  data-testid="browser-permissions-save-site"
-                  onClick={() =>
-                    void upsertSiteRule({
-                      pattern: newPattern().trim(),
-                      browsing: newRuleBrowsing(),
-                      downloads: newRuleDownloads(),
-                      uploads: newRuleUploads(),
-                      posting: newRulePosting(),
-                    })
-                  }
-                >
-                  <T>Save site</T>
-                </Button>
-              </div>
-            </div>
-          </Show>
-
-          <div class="overflow-x-auto rounded-lg border border-border/70">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-border/70 bg-muted/40 text-muted-foreground">
-                <tr>
-                  <th class="px-3 py-2 font-medium">
-                    <T>Site or pattern</T>
-                  </th>
-                  <th class="px-2 py-2 font-medium">
-                    <T>Browsing</T>
-                  </th>
-                  <th class="px-2 py-2 font-medium">
-                    <T>Downloads</T>
-                  </th>
-                  <th class="px-2 py-2 font-medium">
-                    <T>Uploads</T>
-                  </th>
-                  <th class="px-2 py-2 font-medium">
-                    <T>Posting</T>
-                  </th>
-                  <th class="w-8 px-2 py-2" />
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-border/60">
-                <tr data-testid="browser-permissions-default-row">
-                  <td class="px-3 py-2 font-medium text-foreground">
-                    <T>Default</T>
-                  </td>
-                  <td class="px-2 py-2">
-                    <select
-                      aria-label={t(msg("Default browsing permission"))}
-                      class={SELECT_CLASS}
-                      disabled={controlsDisabled()}
-                      value={settings().defaultPermissions.browsing}
-                      onChange={(e) =>
-                        updateDefaultPermission(
-                          "browsing",
-                          e.currentTarget.value as DesktopBrowserPermissionMode,
-                          e.currentTarget
-                        )
-                      }
-                    >
-                      <option value="allow">{t(msg("Always allow"))}</option>
-                      <option value="ask">{t(msg("Requires approval"))}</option>
-                      <option value="deny">{t(msg("Block"))}</option>
-                    </select>
-                  </td>
-                  <td class="px-2 py-2">
-                    <select
-                      aria-label={t(msg("Default downloads permission"))}
-                      class={SELECT_CLASS}
-                      disabled={controlsDisabled()}
-                      value={settings().defaultPermissions.downloads}
-                      onChange={(e) =>
-                        updateDefaultPermission(
-                          "downloads",
-                          e.currentTarget.value as DesktopBrowserPermissionMode,
-                          e.currentTarget
-                        )
-                      }
-                    >
-                      <option value="allow">{t(msg("Always allow"))}</option>
-                      <option value="ask">{t(msg("Requires approval"))}</option>
-                      <option value="deny">{t(msg("Block"))}</option>
-                    </select>
-                  </td>
-                  <td class="px-2 py-2">
-                    <select
-                      aria-label={t(msg("Default uploads permission"))}
-                      class={SELECT_CLASS}
-                      disabled={controlsDisabled()}
-                      value={settings().defaultPermissions.uploads}
-                      onChange={(e) =>
-                        updateDefaultPermission(
-                          "uploads",
-                          e.currentTarget.value as DesktopBrowserPermissionMode,
-                          e.currentTarget
-                        )
-                      }
-                    >
-                      <option value="allow">{t(msg("Always allow"))}</option>
-                      <option value="ask">{t(msg("Requires approval"))}</option>
-                      <option value="deny">{t(msg("Block"))}</option>
-                    </select>
-                  </td>
-                  <td class="px-2 py-2">
-                    <select
-                      aria-label={t(msg("Default posting permission"))}
-                      class={SELECT_CLASS}
-                      disabled={controlsDisabled()}
-                      value={settings().defaultPermissions.posting}
-                      onChange={(e) =>
-                        updateDefaultPermission(
-                          "posting",
-                          e.currentTarget.value as DesktopBrowserPermissionMode,
-                          e.currentTarget
-                        )
-                      }
-                    >
-                      <option value="allow">{t(msg("Always allow"))}</option>
-                      <option value="ask">{t(msg("Requires approval"))}</option>
-                      <option value="deny">{t(msg("Block"))}</option>
-                    </select>
-                  </td>
-                  <td class="px-2 py-2" />
-                </tr>
-
-                <For each={settings().sitePermissions}>
-                  {(rule) => (
-                    <tr data-testid={`browser-permissions-row-${rule.pattern}`}>
-                      <td class="px-3 py-2 font-mono text-foreground">
-                        {rule.pattern}
-                      </td>
-                      <td class="px-2 py-2">
-                        <select
-                          aria-label={`${rule.pattern} browsing`}
-                          class={SELECT_CLASS}
-                          disabled={controlsDisabled()}
-                          value={rule.browsing}
-                          onChange={(e) =>
-                            void upsertSiteRule(
-                              {
-                                ...rule,
-                                browsing: e.currentTarget
-                                  .value as DesktopBrowserPermissionMode,
-                              },
-                              e.currentTarget,
-                              rule.browsing
-                            )
-                          }
-                        >
-                          <option value="allow">
-                            {t(msg("Always allow"))}
-                          </option>
-                          <option value="ask">
-                            {t(msg("Requires approval"))}
-                          </option>
-                          <option value="deny">{t(msg("Block"))}</option>
-                        </select>
-                      </td>
-                      <td class="px-2 py-2">
-                        <select
-                          aria-label={`${rule.pattern} downloads`}
-                          class={SELECT_CLASS}
-                          disabled={controlsDisabled()}
-                          value={rule.downloads}
-                          onChange={(e) =>
-                            void upsertSiteRule(
-                              {
-                                ...rule,
-                                downloads: e.currentTarget
-                                  .value as DesktopBrowserPermissionMode,
-                              },
-                              e.currentTarget,
-                              rule.downloads
-                            )
-                          }
-                        >
-                          <option value="allow">
-                            {t(msg("Always allow"))}
-                          </option>
-                          <option value="ask">
-                            {t(msg("Requires approval"))}
-                          </option>
-                          <option value="deny">{t(msg("Block"))}</option>
-                        </select>
-                      </td>
-                      <td class="px-2 py-2">
-                        <select
-                          aria-label={`${rule.pattern} uploads`}
-                          class={SELECT_CLASS}
-                          disabled={controlsDisabled()}
-                          value={rule.uploads}
-                          onChange={(e) =>
-                            void upsertSiteRule(
-                              {
-                                ...rule,
-                                uploads: e.currentTarget
-                                  .value as DesktopBrowserPermissionMode,
-                              },
-                              e.currentTarget,
-                              rule.uploads
-                            )
-                          }
-                        >
-                          <option value="allow">
-                            {t(msg("Always allow"))}
-                          </option>
-                          <option value="ask">
-                            {t(msg("Requires approval"))}
-                          </option>
-                          <option value="deny">{t(msg("Block"))}</option>
-                        </select>
-                      </td>
-                      <td class="px-2 py-2">
-                        <select
-                          aria-label={`${rule.pattern} posting`}
-                          class={SELECT_CLASS}
-                          disabled={controlsDisabled()}
-                          value={rule.posting}
-                          onChange={(e) =>
-                            void upsertSiteRule(
-                              {
-                                ...rule,
-                                posting: e.currentTarget
-                                  .value as DesktopBrowserPermissionMode,
-                              },
-                              e.currentTarget,
-                              rule.posting
-                            )
-                          }
-                        >
-                          <option value="allow">
-                            {t(msg("Always allow"))}
-                          </option>
-                          <option value="ask">
-                            {t(msg("Requires approval"))}
-                          </option>
-                          <option value="deny">{t(msg("Block"))}</option>
-                        </select>
-                      </td>
-                      <td class="px-2 py-2 text-right">
-                        <button
-                          type="button"
-                          class="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
-                          aria-label={t(msg("Remove website permission"))}
-                          data-testid={`browser-permissions-remove-${rule.pattern}`}
-                          onClick={() => void removeSiteRule(rule.pattern)}
-                        >
-                          <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
-          <p class="text-[11px] text-muted-foreground">
-            <T>Only sites with custom permissions appear here.</T>
-          </p>
-        </div>
-      </SettingsGroup>
-
-      {/* Desktop updates (idle-only opt-in auto-update) */}
-      <Show when={Boolean(updatesApi()) && updateSnapshot() !== null}>
-        <SettingsGroup title={t(msg("Desktop updates"))}>
-          <div class="space-y-3" data-testid="browser-settings-desktop-updates">
-            <SettingsRow
-              title={t(msg("Automatically install updates when Ditto is idle"))}
-              description={t(
-                msg(
-                  "Quietly download verified desktop and browser engine updates and restart only after local tasks, browser tabs, renders, and chat bridges stop."
-                )
-              )}
-              action={
-                <ToggleSwitch
-                  checked={updateSnapshot()?.autoUpdateWhenIdle === true}
-                  disabled={
-                    updateBusy() ||
-                    !updateLoaded() ||
-                    !updatesApi()?.setAutoUpdateWhenIdle
-                  }
-                  aria-label={t(
-                    msg("Automatically install updates when Ditto is idle")
-                  )}
-                  data-testid="browser-settings-auto-update-idle-toggle"
-                  onChange={(checked) =>
-                    void handleToggleAutoUpdateWhenIdle(checked)
-                  }
-                />
-              }
-            />
-            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
-              <p
-                class="text-xs text-muted-foreground"
-                data-testid="browser-settings-update-status"
+          <SettingsRow
+            title={t(msg("History"))}
+            description={t(
+              msg(
+                "Choose whether Ditto can access your built-in browser history."
+              )
+            )}
+            action={
+              <select
+                aria-label={t(msg("History"))}
+                class={SELECT_CLASS}
+                disabled={controlsDisabled()}
+                value={settings().historyAccess}
+                data-testid="browser-settings-history-access"
+                onChange={(e) =>
+                  void patchSettings(
+                    {
+                      historyAccess: e.currentTarget.value as
+                        | "always_ask"
+                        | "allow"
+                        | "deny",
+                    },
+                    undefined,
+                    e.currentTarget,
+                    settings().historyAccess
+                  )
+                }
               >
-                {formatIdleUpdateStatus(updateSnapshot())}
-              </p>
-              <div class="flex items-center gap-2">
-                <Show
-                  when={updateSnapshot()?.kind === "ready"}
-                  fallback={
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        updateBusy() || updateSnapshot()?.kind === "checking"
-                      }
-                      data-testid="browser-settings-check-updates-btn"
-                      onClick={() => void handleCheckForUpdates()}
-                    >
-                      <T>Check for updates</T>
-                    </Button>
-                  }
-                >
-                  <Button
-                    size="sm"
-                    variant="default"
-                    disabled={updateBusy()}
-                    data-testid="browser-settings-restart-update-btn"
-                    onClick={() => void handleRestartToUpdate()}
-                  >
-                    <T>Restart to update</T>
-                  </Button>
-                </Show>
+                <option value="always_ask">{t(msg("Always ask"))}</option>
+                <option value="allow">{t(msg("Always allow"))}</option>
+                <option value="deny">{t(msg("Block"))}</option>
+              </select>
+            }
+          />
+
+          <SettingsRow
+            title={t(msg("Use site tools by default"))}
+            description={t(
+              msg(
+                "Allow Ditto to discover and call tools provided by websites, including WebMCP, unless you set a different permission for a site."
+              )
+            )}
+            action={
+              <ToggleSwitch
+                checked={settings().useSiteToolsByDefault}
+                disabled={controlsDisabled()}
+                aria-label={t(msg("Use site tools by default"))}
+                data-testid="browser-settings-webmcp-toggle"
+                onChange={(checked) =>
+                  void patchSettings({ useSiteToolsByDefault: checked })
+                }
+              />
+            }
+          />
+
+          {/* Website permissions matrix */}
+          <div
+            class="space-y-2.5 pt-2"
+            data-testid="browser-website-permissions"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-sm font-medium text-foreground">
+                  <T>Website permissions</T>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Choose default permissions and add exceptions for specific
+                    websites.
+                  </T>
+                </p>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="browser-permissions-add-btn"
+                onClick={() => setShowAddSite((v) => !v)}
+              >
+                <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                <T>Add</T>
+              </Button>
+            </div>
+
+            <Show when={showAddSite()}>
+              <div
+                class="space-y-2.5 rounded-lg border border-border/80 bg-card/80 p-3"
+                data-testid="browser-permissions-add-form"
+              >
+                <Input
+                  placeholder={t(msg("example.com or *.example.com"))}
+                  value={newPattern()}
+                  data-testid="browser-permissions-pattern-input"
+                  onInput={(e) => setNewPattern(e.currentTarget.value)}
+                />
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <label class="space-y-1 text-xs">
+                    <span class="text-muted-foreground">
+                      <T>Browsing</T>
+                    </span>
+                    <select
+                      class={`${SELECT_CLASS} w-full`}
+                      value={newRuleBrowsing()}
+                      onChange={(e) =>
+                        setNewRuleBrowsing(
+                          e.currentTarget.value as DesktopBrowserPermissionMode
+                        )
+                      }
+                    >
+                      <option value="allow">{t(msg("Always allow"))}</option>
+                      <option value="ask">{t(msg("Requires approval"))}</option>
+                      <option value="deny">{t(msg("Block"))}</option>
+                    </select>
+                  </label>
+                  <label class="space-y-1 text-xs">
+                    <span class="text-muted-foreground">
+                      <T>Downloads</T>
+                    </span>
+                    <select
+                      class={`${SELECT_CLASS} w-full`}
+                      value={newRuleDownloads()}
+                      onChange={(e) =>
+                        setNewRuleDownloads(
+                          e.currentTarget.value as DesktopBrowserPermissionMode
+                        )
+                      }
+                    >
+                      <option value="allow">{t(msg("Always allow"))}</option>
+                      <option value="ask">{t(msg("Requires approval"))}</option>
+                      <option value="deny">{t(msg("Block"))}</option>
+                    </select>
+                  </label>
+                  <label class="space-y-1 text-xs">
+                    <span class="text-muted-foreground">
+                      <T>Uploads</T>
+                    </span>
+                    <select
+                      class={`${SELECT_CLASS} w-full`}
+                      value={newRuleUploads()}
+                      onChange={(e) =>
+                        setNewRuleUploads(
+                          e.currentTarget.value as DesktopBrowserPermissionMode
+                        )
+                      }
+                    >
+                      <option value="allow">{t(msg("Always allow"))}</option>
+                      <option value="ask">{t(msg("Requires approval"))}</option>
+                      <option value="deny">{t(msg("Block"))}</option>
+                    </select>
+                  </label>
+                  <label class="space-y-1 text-xs">
+                    <span class="text-muted-foreground">
+                      <T>Posting</T>
+                    </span>
+                    <select
+                      class={`${SELECT_CLASS} w-full`}
+                      value={newRulePosting()}
+                      onChange={(e) =>
+                        setNewRulePosting(
+                          e.currentTarget.value as DesktopBrowserPermissionMode
+                        )
+                      }
+                    >
+                      <option value="allow">{t(msg("Always allow"))}</option>
+                      <option value="ask">{t(msg("Requires approval"))}</option>
+                      <option value="deny">{t(msg("Block"))}</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowAddSite(false)}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={controlsDisabled() || !newPattern().trim()}
+                    data-testid="browser-permissions-save-site"
+                    onClick={() =>
+                      void upsertSiteRule({
+                        pattern: newPattern().trim(),
+                        browsing: newRuleBrowsing(),
+                        downloads: newRuleDownloads(),
+                        uploads: newRuleUploads(),
+                        posting: newRulePosting(),
+                      })
+                    }
+                  >
+                    <T>Save site</T>
+                  </Button>
+                </div>
+              </div>
+            </Show>
+
+            <div class="overflow-x-auto rounded-lg border border-border/70">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-border/70 bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th class="px-3 py-2 font-medium">
+                      <T>Site or pattern</T>
+                    </th>
+                    <th class="px-2 py-2 font-medium">
+                      <T>Browsing</T>
+                    </th>
+                    <th class="px-2 py-2 font-medium">
+                      <T>Downloads</T>
+                    </th>
+                    <th class="px-2 py-2 font-medium">
+                      <T>Uploads</T>
+                    </th>
+                    <th class="px-2 py-2 font-medium">
+                      <T>Posting</T>
+                    </th>
+                    <th class="w-8 px-2 py-2" />
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border/60">
+                  <tr data-testid="browser-permissions-default-row">
+                    <td class="px-3 py-2 font-medium text-foreground">
+                      <T>Default</T>
+                    </td>
+                    <td class="px-2 py-2">
+                      <select
+                        aria-label={t(msg("Default browsing permission"))}
+                        class={SELECT_CLASS}
+                        disabled={controlsDisabled()}
+                        value={settings().defaultPermissions.browsing}
+                        onChange={(e) =>
+                          updateDefaultPermission(
+                            "browsing",
+                            e.currentTarget
+                              .value as DesktopBrowserPermissionMode,
+                            e.currentTarget
+                          )
+                        }
+                      >
+                        <option value="allow">{t(msg("Always allow"))}</option>
+                        <option value="ask">
+                          {t(msg("Requires approval"))}
+                        </option>
+                        <option value="deny">{t(msg("Block"))}</option>
+                      </select>
+                    </td>
+                    <td class="px-2 py-2">
+                      <select
+                        aria-label={t(msg("Default downloads permission"))}
+                        class={SELECT_CLASS}
+                        disabled={controlsDisabled()}
+                        value={settings().defaultPermissions.downloads}
+                        onChange={(e) =>
+                          updateDefaultPermission(
+                            "downloads",
+                            e.currentTarget
+                              .value as DesktopBrowserPermissionMode,
+                            e.currentTarget
+                          )
+                        }
+                      >
+                        <option value="allow">{t(msg("Always allow"))}</option>
+                        <option value="ask">
+                          {t(msg("Requires approval"))}
+                        </option>
+                        <option value="deny">{t(msg("Block"))}</option>
+                      </select>
+                    </td>
+                    <td class="px-2 py-2">
+                      <select
+                        aria-label={t(msg("Default uploads permission"))}
+                        class={SELECT_CLASS}
+                        disabled={controlsDisabled()}
+                        value={settings().defaultPermissions.uploads}
+                        onChange={(e) =>
+                          updateDefaultPermission(
+                            "uploads",
+                            e.currentTarget
+                              .value as DesktopBrowserPermissionMode,
+                            e.currentTarget
+                          )
+                        }
+                      >
+                        <option value="allow">{t(msg("Always allow"))}</option>
+                        <option value="ask">
+                          {t(msg("Requires approval"))}
+                        </option>
+                        <option value="deny">{t(msg("Block"))}</option>
+                      </select>
+                    </td>
+                    <td class="px-2 py-2">
+                      <select
+                        aria-label={t(msg("Default posting permission"))}
+                        class={SELECT_CLASS}
+                        disabled={controlsDisabled()}
+                        value={settings().defaultPermissions.posting}
+                        onChange={(e) =>
+                          updateDefaultPermission(
+                            "posting",
+                            e.currentTarget
+                              .value as DesktopBrowserPermissionMode,
+                            e.currentTarget
+                          )
+                        }
+                      >
+                        <option value="allow">{t(msg("Always allow"))}</option>
+                        <option value="ask">
+                          {t(msg("Requires approval"))}
+                        </option>
+                        <option value="deny">{t(msg("Block"))}</option>
+                      </select>
+                    </td>
+                    <td class="px-2 py-2" />
+                  </tr>
+
+                  <For each={settings().sitePermissions}>
+                    {(rule) => (
+                      <tr
+                        data-testid={`browser-permissions-row-${rule.pattern}`}
+                      >
+                        <td class="px-3 py-2 font-mono text-foreground">
+                          {rule.pattern}
+                        </td>
+                        <td class="px-2 py-2">
+                          <select
+                            aria-label={`${rule.pattern} browsing`}
+                            class={SELECT_CLASS}
+                            disabled={controlsDisabled()}
+                            value={rule.browsing}
+                            onChange={(e) =>
+                              void upsertSiteRule(
+                                {
+                                  ...rule,
+                                  browsing: e.currentTarget
+                                    .value as DesktopBrowserPermissionMode,
+                                },
+                                e.currentTarget,
+                                rule.browsing
+                              )
+                            }
+                          >
+                            <option value="allow">
+                              {t(msg("Always allow"))}
+                            </option>
+                            <option value="ask">
+                              {t(msg("Requires approval"))}
+                            </option>
+                            <option value="deny">{t(msg("Block"))}</option>
+                          </select>
+                        </td>
+                        <td class="px-2 py-2">
+                          <select
+                            aria-label={`${rule.pattern} downloads`}
+                            class={SELECT_CLASS}
+                            disabled={controlsDisabled()}
+                            value={rule.downloads}
+                            onChange={(e) =>
+                              void upsertSiteRule(
+                                {
+                                  ...rule,
+                                  downloads: e.currentTarget
+                                    .value as DesktopBrowserPermissionMode,
+                                },
+                                e.currentTarget,
+                                rule.downloads
+                              )
+                            }
+                          >
+                            <option value="allow">
+                              {t(msg("Always allow"))}
+                            </option>
+                            <option value="ask">
+                              {t(msg("Requires approval"))}
+                            </option>
+                            <option value="deny">{t(msg("Block"))}</option>
+                          </select>
+                        </td>
+                        <td class="px-2 py-2">
+                          <select
+                            aria-label={`${rule.pattern} uploads`}
+                            class={SELECT_CLASS}
+                            disabled={controlsDisabled()}
+                            value={rule.uploads}
+                            onChange={(e) =>
+                              void upsertSiteRule(
+                                {
+                                  ...rule,
+                                  uploads: e.currentTarget
+                                    .value as DesktopBrowserPermissionMode,
+                                },
+                                e.currentTarget,
+                                rule.uploads
+                              )
+                            }
+                          >
+                            <option value="allow">
+                              {t(msg("Always allow"))}
+                            </option>
+                            <option value="ask">
+                              {t(msg("Requires approval"))}
+                            </option>
+                            <option value="deny">{t(msg("Block"))}</option>
+                          </select>
+                        </td>
+                        <td class="px-2 py-2">
+                          <select
+                            aria-label={`${rule.pattern} posting`}
+                            class={SELECT_CLASS}
+                            disabled={controlsDisabled()}
+                            value={rule.posting}
+                            onChange={(e) =>
+                              void upsertSiteRule(
+                                {
+                                  ...rule,
+                                  posting: e.currentTarget
+                                    .value as DesktopBrowserPermissionMode,
+                                },
+                                e.currentTarget,
+                                rule.posting
+                              )
+                            }
+                          >
+                            <option value="allow">
+                              {t(msg("Always allow"))}
+                            </option>
+                            <option value="ask">
+                              {t(msg("Requires approval"))}
+                            </option>
+                            <option value="deny">{t(msg("Block"))}</option>
+                          </select>
+                        </td>
+                        <td class="px-2 py-2 text-right">
+                          <button
+                            type="button"
+                            class="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+                            aria-label={t(msg("Remove website permission"))}
+                            data-testid={`browser-permissions-remove-${rule.pattern}`}
+                            onClick={() => void removeSiteRule(rule.pattern)}
+                          >
+                            <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-[11px] text-muted-foreground">
+              <T>Only sites with custom permissions appear here.</T>
+            </p>
+          </div>
+        </SettingsGroup>
+
+        {/* Developer mode */}
+        <SettingsGroup title={t(msg("Developer mode"))}>
+          <div
+            class="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3.5"
+            data-testid="browser-settings-developer-mode"
+          >
+            <div class="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+              <AlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
+              <T>Elevated risk</T>
+            </div>
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 space-y-0.5">
+                <div class="text-sm font-medium text-foreground">
+                  <T>Enable full CDP access</T>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Allow Ditto to use full Chrome DevTools Protocol (CDP)
+                    access in connected Browser Use sessions. Full CDP access
+                    lets Ditto inspect and control sensitive browser internals
+                    that may put your data at risk.
+                  </T>
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={settings().developerFullCdp}
+                disabled={controlsDisabled()}
+                aria-label={t(msg("Enable full CDP access"))}
+                data-testid="browser-settings-full-cdp-toggle"
+                onChange={(checked) =>
+                  void patchSettings({ developerFullCdp: checked })
+                }
+              />
             </div>
           </div>
         </SettingsGroup>
-      </Show>
-
-      {/* Developer mode */}
-      <SettingsGroup title={t(msg("Developer mode"))}>
-        <div
-          class="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3.5"
-          data-testid="browser-settings-developer-mode"
-        >
-          <div class="flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-            <AlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
-            <T>Elevated risk</T>
-          </div>
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0 space-y-0.5">
-              <div class="text-sm font-medium text-foreground">
-                <T>Enable full CDP access</T>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Allow Ditto to use full Chrome DevTools Protocol (CDP) access
-                  in connected Browser Use sessions. Full CDP access lets Ditto
-                  inspect and control sensitive browser internals that may put
-                  your data at risk.
-                </T>
-              </p>
-            </div>
-            <ToggleSwitch
-              checked={settings().developerFullCdp}
-              disabled={controlsDisabled()}
-              aria-label={t(msg("Enable full CDP access"))}
-              data-testid="browser-settings-full-cdp-toggle"
-              onChange={(checked) =>
-                void patchSettings({ developerFullCdp: checked })
-              }
-            />
-          </div>
-        </div>
-      </SettingsGroup>
+      </details>
     </div>
   )
 }

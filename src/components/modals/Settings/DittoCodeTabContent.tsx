@@ -449,7 +449,12 @@ const DittoCodeTabContent: Component = () => {
                             variant="outline"
                             size="sm"
                             class="h-7"
-                            onClick={openProviderKeys}
+                            aria-label={t(msg("Configure {{label}}"), {
+                              label: h.label,
+                            })}
+                            onClick={() =>
+                              openProviderKeys(h.keyProvider ?? undefined)
+                            }
                           >
                             <KeyRound class="mr-1.5 h-3.5 w-3.5" />
                             <T>Configure</T>

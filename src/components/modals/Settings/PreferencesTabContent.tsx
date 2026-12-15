@@ -948,7 +948,7 @@ const PreferencesTabContent: Component<{
         <SettingsGroup title={t(msg("Ditto behavior"))}>
           <Show when={promptAutocompleteAvailable()}>
             <SettingsSection
-              title={t(msg("Prompt autocomplete"))}
+              title={t(msg("Suggest my next message"))}
               description={t(
                 msg(
                   "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
@@ -957,7 +957,7 @@ const PreferencesTabContent: Component<{
               icon={Keyboard}
             >
               <Switch
-                aria-label={t(msg("Prompt autocomplete"))}
+                aria-label={t(msg("Suggest my next message"))}
                 checked={promptAutocomplete.enabled()}
                 disabled={
                   !promptAutocomplete.ready() || promptAutocomplete.isPending()
@@ -972,14 +972,16 @@ const PreferencesTabContent: Component<{
             </SettingsSection>
             <Show when={promptAutocomplete.enabled()}>
               <SettingsSection
-                title={t(msg("Complete text as I type"))}
+                title={t(msg("Finish my sentence"))}
                 description={t(
-                  msg("Uses additional credits. Saved on this device.")
+                  msg(
+                    "Suggest words while I type. Suggestions use credits. Saved on this device."
+                  )
                 )}
                 icon={Keyboard}
               >
                 <Switch
-                  aria-label={t(msg("Complete text as I type"))}
+                  aria-label={t(msg("Finish my sentence"))}
                   checked={inlineCompletion.enabled()}
                   disabled={
                     !promptAutocomplete.ready() ||

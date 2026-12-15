@@ -30,8 +30,10 @@ import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 
+import { DesktopUpdatesSection } from "./DesktopUpdatesSection"
+
 const DOCS_URL = "https://heyditto.ai/docs"
-const INITIAL_RELEASE_NOTES = 8
+const RELEASE_PAGE_SIZE = 20
 
 const VersionRow: Component<{
   entry: VersionEntry
@@ -96,11 +98,11 @@ const AboutTabContent: Component = () => {
   const [nativeAppVersion, setNativeAppVersion] = createSignal<string | null>(
     null
   )
-  const [showAllVersions, setShowAllVersions] = createSignal(false)
+  const [start, setStart] = createSignal(0)
+  const total = ALL_VERSIONS_NEWEST_FIRST.length
+  const end = () => Math.min(start() + RELEASE_PAGE_SIZE, total)
   const visibleVersionEntries = () =>
-    showAllVersions()
-      ? ALL_VERSIONS_NEWEST_FIRST
-      : ALL_VERSIONS_NEWEST_FIRST.slice(0, INITIAL_RELEASE_NOTES)
+    ALL_VERSIONS_NEWEST_FIRST.slice(start(), end())
   let disposed = false
 
   onSettled(() => {
@@ -170,8 +172,15 @@ const AboutTabContent: Component = () => {
         </a>
       </SettingsGroup>
 
+      <DesktopUpdatesSection />
       <SettingsGroup
         title={<T>Release notes</T>}
+        description={
+          <T>
+            Notes cover user-facing changes and may appear after an update. Some
+            builds have no separate notes.
+          </T>
+        }
         action={
           <span class="text-xs text-muted-foreground">
             <T>
@@ -180,30 +189,36 @@ const AboutTabContent: Component = () => {
           </span>
         }
       >
+        <Show when={total > RELEASE_PAGE_SIZE}>
+          <div class="flex flex-wrap items-center gap-3 py-2">
+            <Button
+              variant="outline"
+              disabled={start() === 0}
+              onClick={() =>
+                setStart((value) => Math.max(0, value - RELEASE_PAGE_SIZE))
+              }
+            >
+              <T>Newer versions</T>
+            </Button>
+            <span role="status" class="text-sm text-muted-foreground">
+              <T>
+                <Var>{start() + 1}</Var>–<Var>{end()}</Var> of{" "}
+                <Var>{total}</Var>
+              </T>
+            </span>
+            <Button
+              variant="outline"
+              disabled={end() >= total}
+              onClick={() => setStart(end())}
+            >
+              <T>Older versions</T>
+            </Button>
+          </div>
+        </Show>
         <div class="settings-release-list">
           <For each={visibleVersionEntries()}>
             {(entry, i) => <VersionRow entry={entry} defaultOpen={i() === 0} />}
           </For>
-          <Show when={ALL_VERSIONS_NEWEST_FIRST.length > INITIAL_RELEASE_NOTES}>
-            <Button
-              variant="outline"
-              class="mt-4 min-h-11 w-full sm:w-auto"
-              aria-expanded={showAllVersions() ? "true" : "false"}
-              onClick={() => setShowAllVersions((value) => !value)}
-            >
-              <Show
-                when={showAllVersions()}
-                fallback={
-                  <T>
-                    Show all <Var>{ALL_VERSIONS_NEWEST_FIRST.length}</Var>{" "}
-                    versions
-                  </T>
-                }
-              >
-                <T>Show recent versions</T>
-              </Show>
-            </Button>
-          </Show>
         </div>
       </SettingsGroup>
     </SettingsPage>

@@ -117,13 +117,12 @@ const FeedbackTabContent: Component = () => {
     <SettingsPage>
       <SettingsIntro
         title={<T>Feedback</T>}
-        description={
-          <T>
-            Track your reports and replies from the Ditto team. Ask Ditto in
-            chat to report a problem or suggest an improvement.
-          </T>
-        }
+        description={<T>Track your reports and replies from the Ditto team.</T>}
       />
+      <Button class="min-h-11" onClick={startReportInChat}>
+        <MessageSquareReply class="mr-2 size-4" />
+        <T>Start a report in chat</T>
+      </Button>
       <Show when={hasData(summary)}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
@@ -188,10 +187,6 @@ const FeedbackTabContent: Component = () => {
                   sent until you choose to send it.
                 </T>
               </p>
-              <Button class="mt-2 min-h-11" onClick={startReportInChat}>
-                <MessageSquareReply class="mr-2 size-4" />
-                <T>Start a report in chat</T>
-              </Button>
             </div>
           </Show>
         </div>

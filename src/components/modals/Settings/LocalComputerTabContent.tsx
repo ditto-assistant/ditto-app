@@ -121,9 +121,6 @@ const DesktopComputerPermissions = lazy(
 const DesktopComputerSafety = lazy(
   () => import("@/components/desktop/DesktopComputerSafety")
 )
-const DesktopBrowserImport = lazy(
-  () => import("@/components/desktop/DesktopBrowserImport")
-)
 const VideoStudioPanel = lazy(
   () => import("@/components/desktop/videoStudio/VideoStudioPanel")
 )
@@ -159,7 +156,9 @@ type LocalComputerDrawer =
  * and focused slide-over drawers, keeping heavy runners, terminals, and
  * embedded browsers out of the main Settings scroll column.
  */
-const LocalComputerTabContent: Component = () => {
+const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
+  props
+) => {
   const t = useT()
   const { user } = useAuth()
   const uid = () => user()?.uid
@@ -643,7 +642,11 @@ const LocalComputerTabContent: Component = () => {
       )
     }
     if (!current.available) {
-      return t(msg("Ditto Code isn't included in this build."))
+      return t(
+        msg(
+          "This build lacks the local runner for sandboxed workspace tasks. You can still open Code."
+        )
+      )
     }
     const parts: string[] = []
     if (current.workspace) parts.push(current.workspace)
@@ -1006,6 +1009,9 @@ const LocalComputerTabContent: Component = () => {
                       variant="outline"
                       size="sm"
                       data-testid="local-computer-open-engines"
+                      aria-label={t(
+                        msg("Configure local project and coding engine")
+                      )}
                       onClick={() => setOpenDrawer("engines")}
                     >
                       <T>Configure</T>
@@ -1038,6 +1044,7 @@ const LocalComputerTabContent: Component = () => {
                         variant="outline"
                         size="sm"
                         data-testid="local-computer-open-memory"
+                        aria-label={t(msg("Manage local memory"))}
                         onClick={() => setOpenDrawer("memory")}
                       >
                         <T>Manage</T>
@@ -1057,6 +1064,8 @@ const LocalComputerTabContent: Component = () => {
                       variant="outline"
                       size="sm"
                       data-testid="local-computer-open-workspace"
+                      aria-label={t(msg("Configure local workspace tasks"))}
+                      disabled={pi()?.available === false}
                       onClick={() => setOpenDrawer("workspace")}
                     >
                       <T>Configure</T>
@@ -1074,6 +1083,7 @@ const LocalComputerTabContent: Component = () => {
                       variant="outline"
                       size="sm"
                       data-testid="local-computer-open-browser"
+                      aria-label={t(msg("Configure local browser"))}
                       onClick={() => setOpenDrawer("browser")}
                     >
                       <T>Configure</T>
@@ -1379,6 +1389,15 @@ const LocalComputerTabContent: Component = () => {
                         </div>
                       </Show>
                       <BrowserSettingsSection
+                        onOpenImport={
+                          desktop()?.localBrowser?.discoverImportProfiles &&
+                          props.onOpenImport
+                            ? () => {
+                                setOpenDrawer(null)
+                                props.onOpenImport?.()
+                              }
+                            : undefined
+                        }
                         browserControlEnabled={Boolean(
                           localBrowserStatus()?.browserControlEnabled
                         )}
@@ -1423,7 +1442,6 @@ const LocalComputerTabContent: Component = () => {
                         }}
                       />
                       <DesktopBrowserCompanion />
-                      <DesktopBrowserImport embedded />
                     </Show>
                   </Match>
                   <Match when={openDrawer() === "devices"}>

@@ -253,6 +253,16 @@ export function CodeWorkspacePicker(props: {
     if (option) toggle(option)
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (
+      event.key === "Escape" &&
+      !event.isComposing &&
+      !event.defaultPrevented
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       const step = event.key === "ArrowDown" ? 1 : -1

@@ -488,56 +488,68 @@ export const RecipeRunDetail: Component<{
                 </p>
                 <div class="mt-3 flex flex-col gap-3">
                   <For each={pending()}>
-                    {(a) => (
-                      <div class="rounded-lg border border-border bg-background p-3">
-                        <p class={itemTitle} title={a.toolName}>
-                          {toolLabel(a.toolName, t)}
-                        </p>
-                        <Show when={a.summary}>
-                          <p class="mt-1 break-words text-sm text-muted-foreground">
-                            {a.summary}
-                          </p>
-                        </Show>
-                        <ActionRow class="mt-3">
-                          <PrimaryAction
-                            onClick={() => act(a, true)}
-                            disabled={resolvingId() === a.id}
-                          >
-                            <T>Apply</T>
-                          </PrimaryAction>
-                          {/* Approve, and stop asking: pre-authorizes this tool
+                    {(a) => {
+                      const context = createUniqueId()
+                      const step = () =>
+                        steps().find((s) => s.id === a.stepRunId)?.name
+                      return (
+                        <div class="rounded-lg border border-border bg-background p-3">
+                          <div id={context}>
+                            <p class={itemTitle}>
+                              {toolLabel(a.toolName, t)}
+                              <Show when={step()}> · {step()}</Show>
+                            </p>
+                            <Show when={a.summary}>
+                              <p class="mt-1 break-words text-sm text-muted-foreground">
+                                {a.summary}
+                              </p>
+                            </Show>
+                          </div>
+                          <ActionRow class="mt-3">
+                            <PrimaryAction
+                              aria-describedby={context}
+                              onClick={() => act(a, true)}
+                              disabled={resolvingId() === a.id}
+                            >
+                              <T>Apply</T>
+                            </PrimaryAction>
+                            {/* Approve, and stop asking: pre-authorizes this tool
                               on the step and clears its other parked calls.
                               Every approval being one-off is why a scheduled
                               workflow asked again on every run and nobody kept
                               answering. */}
-                          <SecondaryAction
-                            onClick={() => act(a, true, true)}
-                            disabled={resolvingId() === a.id}
-                            title={t(
-                              msg(
-                                "Approve this, and let this step use {{tool}} without asking from now on"
-                              ),
-                              { tool: toolLabel(a.toolName, t) }
-                            )}
-                          >
-                            <Show
-                              when={sameTool(a) > 1}
-                              fallback={<T>Always allow</T>}
+                            <SecondaryAction
+                              aria-describedby={context}
+                              onClick={() => act(a, true, true)}
+                              disabled={resolvingId() === a.id}
+                              title={t(
+                                msg(
+                                  "Approve this, and let this step use {{tool}} without asking from now on"
+                                ),
+                                { tool: toolLabel(a.toolName, t) }
+                              )}
                             >
-                              <T>
-                                Always allow (<Var>{String(sameTool(a))}</Var>)
-                              </T>
-                            </Show>
-                          </SecondaryAction>
-                          <SecondaryAction
-                            onClick={() => act(a, false)}
-                            disabled={resolvingId() === a.id}
-                          >
-                            <T>Reject</T>
-                          </SecondaryAction>
-                        </ActionRow>
-                      </div>
-                    )}
+                              <Show
+                                when={sameTool(a) > 1}
+                                fallback={<T>Always allow</T>}
+                              >
+                                <T>
+                                  Always allow (<Var>{String(sameTool(a))}</Var>
+                                  )
+                                </T>
+                              </Show>
+                            </SecondaryAction>
+                            <SecondaryAction
+                              aria-describedby={context}
+                              onClick={() => act(a, false)}
+                              disabled={resolvingId() === a.id}
+                            >
+                              <T>Reject</T>
+                            </SecondaryAction>
+                          </ActionRow>
+                        </div>
+                      )
+                    }}
                   </For>
                 </div>
               </section>

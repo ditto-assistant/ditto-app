@@ -58,6 +58,13 @@ return tools.github.list_pull_requests({})`
     )
   })
 
+  it("names the action instead of an opaque provider prefix on approval chips", () => {
+    expect(toolActionTitle("t3_code__t3_thread_read", t)).toBe(
+      "T3 Code · T3 thread read"
+    )
+    expect(toolActionTitle("my_app__sync_files", t)).toBe("My app · Sync files")
+  })
+
   it("knows which tools send, post or delete", () => {
     for (const name of [
       "slack__send_message",

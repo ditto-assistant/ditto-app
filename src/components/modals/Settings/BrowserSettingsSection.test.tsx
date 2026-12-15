@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DesktopLocalBrowserSettings } from "@/types/desktop"
+import AboutTabContent from "./AboutTabContent"
 import { BrowserSettingsSection } from "./BrowserSettingsSection"
 
 function makeSettings(
@@ -131,6 +132,10 @@ describe("BrowserSettingsSection", () => {
       expect(updateSettings).toHaveBeenCalledWith({ engine: "ditto-electron" })
     )
 
+    expect(view.queryByText("Desktop updates")).toBeNull()
+    await fireEvent.click(
+      view.getByText("Advanced browser permissions and developer mode")
+    )
     // Wait for busy state to settle before toggling Developer mode full CDP access.
     const cdpToggle = view.getByRole("switch", {
       name: /Enable full CDP access/i,
@@ -152,6 +157,9 @@ describe("BrowserSettingsSection", () => {
 
     await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1))
 
+    await fireEvent.click(
+      view.getByText("Advanced browser permissions and developer mode")
+    )
     fireEvent.click(view.getByTestId("browser-permissions-add-btn"))
     const patternInput = (await waitFor(() =>
       view.getByTestId("browser-permissions-pattern-input")
@@ -223,12 +231,7 @@ describe("BrowserSettingsSection", () => {
       },
     })
 
-    const view = render(() => (
-      <BrowserSettingsSection
-        browserControlEnabled={true}
-        onToggleBrowserControl={() => {}}
-      />
-    ))
+    const view = render(() => <AboutTabContent />)
 
     const status = await waitFor(() =>
       view.getByTestId("browser-settings-update-status")
@@ -292,12 +295,7 @@ describe("BrowserSettingsSection", () => {
       },
     })
 
-    const view = render(() => (
-      <BrowserSettingsSection
-        browserControlEnabled={true}
-        onToggleBrowserControl={() => {}}
-      />
-    ))
+    const view = render(() => <AboutTabContent />)
 
     await waitFor(() => expect(pushState).toBeDefined())
     expect(callOrder).toEqual(["onState", "state"])

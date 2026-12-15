@@ -64,6 +64,22 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
     expect(disclosure.open).toBe(false)
   })
 
+  it.each(["claude", "openai", "cursor", "google-ai"])(
+    "keeps the requested provider %s through the route change",
+    async (provider) => {
+      openProviderKeys(provider)
+      flush()
+      render(() => <ProviderKeysSection />)
+      await waitFor(() =>
+        expect(screen.getByText("API keys content")).toHaveAttribute(
+          "data-focus",
+          provider
+        )
+      )
+      expect(providerKeysRevealPending()).toBe(false)
+    }
+  )
+
   it("takes a coding task's execution-key setup and focuses its provider", () => {
     beginHarnessSetup({
       userId: "keys-user",

@@ -52,20 +52,36 @@ export function rememberCodeThread(
   jobId: string,
   createdAt?: string | number | null
 ): void {
-  if (!threadId || !jobId) return
-  const at =
-    typeof createdAt === "number" ? createdAt : Date.parse(createdAt ?? "") || 0
-  const current = entries
-  const existing = current.get(threadId)
-  if (existing && (existing.jobId === jobId || existing.at > at)) return
-  const next = new Map(current)
-  next.delete(threadId)
-  next.set(threadId, { jobId, at })
-  while (next.size > MAX_REMEMBERED) {
-    const oldest = next.keys().next().value
-    if (oldest === undefined) break
-    next.delete(oldest)
+  rememberCodeThreads([{ threadId, id: jobId, createdAt }])
+}
+
+/** Hydrating a page of jobs should publish and persist the registry once. */
+export function rememberCodeThreads(
+  jobs: readonly {
+    threadId?: string | null
+    id: string
+    createdAt?: string | number | null
+  }[]
+): void {
+  let next: Map<string, CodeThreadEntry> | undefined
+  for (const { threadId, id: jobId, createdAt } of jobs) {
+    if (!threadId || !jobId) continue
+    const at =
+      typeof createdAt === "number"
+        ? createdAt
+        : Date.parse(createdAt ?? "") || 0
+    const existing = (next ?? entries).get(threadId)
+    if (existing && (existing.jobId === jobId || existing.at > at)) continue
+    next ??= new Map(entries)
+    next.delete(threadId)
+    next.set(threadId, { jobId, at })
+    while (next.size > MAX_REMEMBERED) {
+      const oldest = next.keys().next().value
+      if (oldest === undefined) break
+      next.delete(oldest)
+    }
   }
+  if (!next) return
   entries = next
   setKnown(next)
   try {

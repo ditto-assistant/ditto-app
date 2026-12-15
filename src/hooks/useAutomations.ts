@@ -121,9 +121,10 @@ export function useMainAutomationsList() {
  * tool as a checkbox instead of free-text. Cached aggressively (the catalog
  * changes only when the user connects/disconnects an integration).
  */
-export function useAutomationTools() {
+export function useAutomationTools(enabled: () => boolean = () => true) {
   return useDittoQuery({
     queryKey: ["automation-tools"],
+    enabled,
     url: (userId) => `/api/v2/users/${userId}/automation-tools`,
     schema: AutomationToolsResponseSchema,
     staleTime: 5 * 60_000,

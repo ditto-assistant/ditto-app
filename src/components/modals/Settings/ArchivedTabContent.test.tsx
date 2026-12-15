@@ -402,7 +402,19 @@ describe("ArchivedTabContent", () => {
     )
   })
 
-  it("shows a confirmation dialog before deleting an agent forever", () => {
+  async function openDeleteAction() {
+    expect(screen.queryByLabelText("Delete Work forever")).toBeNull()
+    const trigger = screen.getByRole("button", {
+      name: "More actions for Work",
+    })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(trigger)
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete Work forever" })
+    )
+  }
+
+  it("shows a confirmation dialog before deleting an agent forever", async () => {
     mocks.state.archivedItems = [
       {
         id: "agent-1",
@@ -418,13 +430,13 @@ describe("ArchivedTabContent", () => {
 
     render(() => <ArchivedTabContent />)
 
-    fireEvent.click(screen.getByLabelText("Delete Work forever"))
+    await openDeleteAction()
     flush()
     flush()
 
     expect(mocks.showConfirmationDialog).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "Delete forever?",
+        title: "Delete “Work” forever?",
         content: expect.stringContaining("This can't be undone"),
         confirmLabel: "Delete forever",
         cancelLabel: "Cancel",
@@ -453,7 +465,7 @@ describe("ArchivedTabContent", () => {
 
     render(() => <ArchivedTabContent />)
 
-    fireEvent.click(screen.getByLabelText("Delete Work forever"))
+    await openDeleteAction()
     flush()
     flush()
 

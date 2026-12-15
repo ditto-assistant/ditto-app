@@ -1,4 +1,10 @@
-import { type Component, createEffect, Show, untrack } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  Show,
+  untrack,
+} from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -25,6 +31,7 @@ export const ProviderKeysSection: Component<{
 }> = (props) => {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  const [target, setTarget] = createSignal<string>()
   let disclosure: HTMLDetailsElement | undefined
   const setup = () => harnessSetupFor(user()?.uid, activeKgID())
 
@@ -49,7 +56,7 @@ export const ProviderKeysSection: Component<{
       element.querySelector<HTMLElement>("summary")?.focus({
         preventScroll: true,
       })
-      finishProviderKeysReveal()
+      setTarget(finishProviderKeysReveal())
     })
   })
 
@@ -91,7 +98,8 @@ export const ProviderKeysSection: Component<{
       </Show>
       <APIKeysTabContent
         embedded
-        focusProvider={setup()?.provider}
+        focusProvider={setup()?.provider ?? target()}
+        onProviderFocused={() => setTarget(undefined)}
         onProviderReady={(provider) => {
           const uid = user()?.uid
           const kgID = activeKgID()

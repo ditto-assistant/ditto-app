@@ -247,6 +247,14 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
           </T>
         </Show>
       </p>
+      <Show when={status() === "done" && !query.isError}>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            This setting protects saved memories. Ditto can still read them to
+            answer you. It does not cover uploaded files or chat request logs.
+          </T>
+        </p>
+      </Show>
       <Show when={status() === "done" ? boundWallet() : null}>
         {(wallet) => (
           <div
