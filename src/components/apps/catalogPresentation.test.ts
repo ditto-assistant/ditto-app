@@ -157,6 +157,9 @@ describe("catalog presentation", () => {
     const cpp = app("cpp", "C++", "Compiler")
     const cppDocs = app("cpp_docs", "C++ Docs", "Reference")
     const learnCpp = app("learn_cpp", "Learn C++", "Tutorials")
+    const dotPrefixCpp = app("my_cpp_toolkit", "my.C++ toolkit", "SDK")
+    const dotSuffixCpp = app("cpp_io", "Tool C++.io", "Runtime")
+    const cppPlus = app("cpp_plus", "Learn C+++", "Not C++")
     const xApp = app("x", "X", "Social")
     const xAds = app("x_ads", "X Ads", "Advertising")
     const xero = app("xero", "Xero", "Accounting")
@@ -171,6 +174,9 @@ describe("catalog presentation", () => {
     expect(catalogSearchRank(cpp, "c++")).toBe(0)
     expect(catalogSearchRank(cppDocs, "c++")).toBe(1)
     expect(catalogSearchRank(learnCpp, "c++")).toBe(2)
+    expect(catalogSearchRank(dotPrefixCpp, "c++")).toBe(2)
+    expect(catalogSearchRank(dotSuffixCpp, "c++")).toBe(2)
+    expect(catalogSearchRank(cppPlus, "c++")).toBe(CATALOG_SEARCH_MISS)
 
     // Single-letter queries match exact/whole-word names (e.g. "X"), not
     // unrelated prefix matches like "Xero".

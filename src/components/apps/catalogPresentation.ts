@@ -49,8 +49,8 @@ const containsWords = (text: string, words: string) =>
 // symbols like "+", "#", "@" (e.g. "c++", "c#", "@#$%") must not be silently
 // stripped down to empty or a single letter (DITTO-4021).
 const NON_SEPARATOR_SYMBOL_RE = /[^\p{L}\p{N}\s\-_./'’,:]/u
-const TOKEN_BEFORE_BOUNDARY_RE = /[\s([{"'/,;:-]/
-const TOKEN_AFTER_BOUNDARY_RE = /[\s)\]}"'/,;:-]/
+const TOKEN_BEFORE_BOUNDARY_RE = /[\s([{."'/,;:-]/
+const TOKEN_AFTER_BOUNDARY_RE = /[\s)\]}"'.,/;:-]/
 
 const collapseWhitespaceLower = (value: string) =>
   value.trim().toLocaleLowerCase().replace(/\s+/g, " ")

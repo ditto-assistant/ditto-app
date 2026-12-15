@@ -4440,4 +4440,47 @@ describe("AppCatalog", () => {
     expect(container.textContent).toContain("1 app")
     expect(screen.getByText(/No app is named “c\+\+”/)).toBeInTheDocument()
   })
+
+  it("keeps pagination available for strict queries so a later page can reveal a match (DITTO-4021)", async () => {
+    const canva = {
+      ...apps[2],
+      slug: "canva",
+      name: "Canva",
+      description: "c++ design",
+    }
+    const cppDocs = { ...apps[2], slug: "cpp_docs", name: "C++ Docs" }
+    const [loaded, setLoaded] = createSignal<ComposioApp[]>([canva])
+    mocks.catalogState = loaded
+    mocks.catalogTotal = 2
+    mocks.catalogHasNextPage = true
+    mocks.fetchNextPage.mockImplementation(() => {
+      mocks.catalogHasNextPage = false
+      setLoaded([canva, cppDocs])
+    })
+
+    const { container } = render(() => (
+      <AppCatalog connectionDirectory nativeApps={[]} />
+    ))
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "c++" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "c++" })
+    )
+    expect(screen.getByText("No apps match these filters.")).toBeVisible()
+
+    const loadMore = screen.getByRole("button", { name: "Load more apps" })
+    fireEvent.click(loadMore)
+    flush()
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll(".settings-row-title")].map(
+          (node) => node.textContent
+        )
+      ).toEqual(["C++ Docs"])
+    )
+  })
 })

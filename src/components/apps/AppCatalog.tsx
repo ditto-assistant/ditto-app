@@ -841,15 +841,11 @@ export const AppCatalog: Component<{
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
   const catalogHasNextPage = () =>
-    !punctuationOnlyQuery() &&
-    !catalogPending() &&
-    catalog.hasNextPage &&
-    (!strictQueryFilter() || apps().length > 0)
+    !punctuationOnlyQuery() && !catalogPending() && catalog.hasNextPage
   const issuesHaveNextPage = () =>
     !punctuationOnlyQuery() &&
     showingConnectedIssues() &&
-    connectedIssues.hasNextPage &&
-    (!strictQueryFilter() || apps().length > 0)
+    connectedIssues.hasNextPage
   const hasNextPage = () =>
     !suggested() && (catalogHasNextPage() || issuesHaveNextPage())
   const fetchingNextPage = () =>
