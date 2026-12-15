@@ -71189,6 +71189,130 @@
     "When Video Studio is available, start a video from a project and hand its brief to a chat for storyboard approval. Track local jobs, preview the finished video with captions, review quality checks, and deliver it to your Library.": {
       "hash": "0b958afe2fcc64f2",
       "source": "When Video Studio is available, start a video from a project and hand its brief to a chat for storyboard approval. Track local jobs, preview the finished video with captions, review quality checks, and deliver it to your Library."
+    },
+    "{{count}} collapsed": {
+      "hash": "7b0ac772d17b102e",
+      "source": "{{count}} collapsed"
+    },
+    "Active tool groups": {
+      "hash": "4826c80bf752207f",
+      "source": "Active tool groups"
+    },
+    "App publishing now uses the account you’re signed in with, so Ditto attributes each publish action to the correct account.": {
+      "hash": "81ecf937e50a261b",
+      "source": "App publishing now uses the account you’re signed in with, so Ditto attributes each publish action to the correct account."
+    },
+    "Bring Safari browsing data to Ditto Desktop": {
+      "hash": "73649fe4e484c8f6",
+      "source": "Bring Safari browsing data to Ditto Desktop"
+    },
+    "Check a video before public delivery": {
+      "hash": "6fcc7acc688b8621",
+      "source": "Check a video before public delivery"
+    },
+    "Connect and publish apps with less setup": {
+      "hash": "19ac30d5ef9bd94c",
+      "source": "Connect and publish apps with less setup"
+    },
+    "Create videos with a local agent": {
+      "hash": "c76bdaff4d3c3194",
+      "source": "Create videos with a local agent"
+    },
+    "Deterministic check": {
+      "hash": "2be54ac5929410b3",
+      "source": "Deterministic check"
+    },
+    "For accounts with custom domains, connect a domain through Cloudflare verification and choose a free heyditto.app address or additional paid domains for your app.": {
+      "hash": "e9564736a2062591",
+      "source": "For accounts with custom domains, connect a domain through Cloudflare verification and choose a free heyditto.app address or additional paid domains for your app."
+    },
+    "For accounts with docked browser access, open Chrome in Ditto Desktop with its own tab strip and toolbar. Manage the option in Local Computer settings.": {
+      "hash": "27db57a9cb64ad68",
+      "source": "For accounts with docked browser access, open Chrome in Ditto Desktop with its own tab strip and toolbar. Manage the option in Local Computer settings."
+    },
+    "Handle browser and computer edge cases more smoothly": {
+      "hash": "470a0990c0b2fdee",
+      "source": "Handle browser and computer edge cases more smoothly"
+    },
+    "Import Safari bookmarks and history": {
+      "hash": "926d67828134d9b7",
+      "source": "Import Safari bookmarks and history"
+    },
+    "Improve local computer browsing": {
+      "hash": "4ff55441944dda25",
+      "source": "Improve local computer browsing"
+    },
+    "Let a local model help build a video": {
+      "hash": "c87e456c080c13c3",
+      "source": "Let a local model help build a video"
+    },
+    "Local computer sessions now handle more edge cases when choosing a computer, viewing its live screen, and using browser controls.": {
+      "hash": "ab7a13af09a7dd81",
+      "source": "Local computer sessions now handle more edge cases when choosing a computer, viewing its live screen, and using browser controls."
+    },
+    "Memory verification": {
+      "hash": "02b56e87b4bef0de",
+      "source": "Memory verification"
+    },
+    "No external tool groups expanded on this turn.": {
+      "hash": "2fcb2d9c25c3f394",
+      "source": "No external tool groups expanded on this turn."
+    },
+    "Publish from your current account": {
+      "hash": "85bda6fad295b6f4",
+      "source": "Publish from your current account"
+    },
+    "Set up Ditto Browser for local computer tasks": {
+      "hash": "8333edd58a045edc",
+      "source": "Set up Ditto Browser for local computer tasks"
+    },
+    "Start a local browser on your Mac": {
+      "hash": "4beac516cd5f3b58",
+      "source": "Start a local browser on your Mac"
+    },
+    "Tool groups": {
+      "hash": "3957f034a4add324",
+      "source": "Tool groups"
+    },
+    "Use a docked Chrome window": {
+      "hash": "c90b3c801fa95aa9",
+      "source": "Use a docked Chrome window"
+    },
+    "Use the active account when publishing": {
+      "hash": "019ddcb6a8e1551d",
+      "source": "Use the active account when publishing"
+    },
+    "Verified across {{count}} memories": {
+      "hash": "8a3d56756c60bff0",
+      "source": "Verified across {{count}} memories"
+    },
+    "Verified across 1 memory": {
+      "hash": "9ce344cab6d61c58",
+      "source": "Verified across 1 memory"
+    },
+    "Verify app domains with Cloudflare": {
+      "hash": "50c5c7b1ec4add91",
+      "source": "Verify app domains with Cloudflare"
+    },
+    "Video Studio checks a public video against its feature-flag audit before delivery. It holds back a public cut if the audit fails or Video Studio can’t complete the check; private delivery remains available.": {
+      "hash": "4ef5d1ef60637010",
+      "source": "Video Studio checks a public video against its feature-flag audit before delivery. It holds back a public cut if the audit fails or Video Studio can’t complete the check; private delivery remains available."
+    },
+    "When browser import is available, import bookmarks and browsing history from Safari into Ditto Desktop. If macOS requests Full Disk Access, follow the guidance in Ditto to grant or review that permission.": {
+      "hash": "061b19fbe1305e19",
+      "source": "When browser import is available, import bookmarks and browsing history from Safari into Ditto Desktop. If macOS requests Full Disk Access, follow the guidance in Ditto to grant or review that permission."
+    },
+    "When local browser features are available, Ditto Desktop can use its signed Ditto Browser app to launch a browser for computer tasks. Find local browser setup alongside your other computer settings.": {
+      "hash": "b71a7d2438e1ba3a",
+      "source": "When local browser features are available, Ditto Desktop can use its signed Ditto Browser app to launch a browser for computer tasks. Find local browser setup alongside your other computer settings."
+    },
+    "When the local Video Studio agent is available, it can work through scenes, recording, editing, and quality checks on your Mac. If the local model can’t complete a step, Video Studio can fall back to Ditto Router.": {
+      "hash": "cff180a3e4a580ea",
+      "source": "When the local Video Studio agent is available, it can work through scenes, recording, editing, and quality checks on your Mac. If the local model can’t complete a step, Video Studio can fall back to Ditto Router."
+    },
+    "Work with browser tabs in Ditto Desktop": {
+      "hash": "5b92c061d324f897",
+      "source": "Work with browser tabs in Ditto Desktop"
     }
   }
 }

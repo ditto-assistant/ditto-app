@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Work with browser tabs in Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use a docked Chrome window",
+          "description": "For accounts with docked browser access, open Chrome in Ditto Desktop with its own tab strip and toolbar. Manage the option in Local Computer settings."
+        }
+      ]
+    }
+  ]
+}
