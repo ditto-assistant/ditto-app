@@ -49,6 +49,7 @@ describe("desktopLiveRuntime", () => {
     vi.useFakeTimers()
     const sent: DesktopLiveExtensionMessage[] = []
     let buffered = 0
+    let requestedWidth: number | undefined
     let frameIndex = 0
     let frontmostApp: DesktopFrontmostApp = {
       app: "Ditto Desktop",
@@ -57,16 +58,19 @@ describe("desktopLiveRuntime", () => {
 
     const ext = createDesktopLiveSessionExtension({
       bridge: {
-        captureScreen: async () => ({
-          ok: true as const,
-          value: {
-            data: `frame-${++frameIndex}`,
-            mimeType: "image/jpeg",
-            width: 1280,
-            height: 720,
-            display: { x: 0, y: 0, width: 1280, height: 720, scaleFactor: 2 },
-          } satisfies DesktopCapturedScreenFrame,
-        }),
+        captureScreen: async (options) => {
+          requestedWidth = options?.maxWidth
+          return {
+            ok: true as const,
+            value: {
+              data: `frame-${++frameIndex}`,
+              mimeType: "image/jpeg",
+              width: 1280,
+              height: 720,
+              display: { x: 0, y: 0, width: 1280, height: 720, scaleFactor: 2 },
+            } satisfies DesktopCapturedScreenFrame,
+          }
+        },
         frontmost: async () => ({ ok: true as const, value: frontmostApp }),
         runComputerTool: async () => ({
           ok: true as const,
@@ -80,6 +84,7 @@ describe("desktopLiveRuntime", () => {
 
     ext.start()
     await vi.advanceTimersByTimeAsync(0)
+    expect(requestedWidth).toBe(768)
     expect(sent.some((m) => m.type === "image" && m.data === "frame-1")).toBe(
       true
     )
@@ -171,7 +176,9 @@ describe("desktopLiveRuntime", () => {
       ok: true,
       value: { ok: true, result: { clicked: true } },
     })
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(1799)
+    expect(sent.some((m) => m.type === "image")).toBe(false)
+    await vi.advanceTimersByTimeAsync(201)
 
     expect(executed).toEqual(["computer_click"])
     expect(ext.isActing()).toBe(false)
