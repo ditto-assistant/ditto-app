@@ -19,6 +19,7 @@
   filter: saturate(0.88) brightness(0.92);
 }
 
+.ditto-memory-orb-idle,
 .ditto-memory-orb canvas {
   position: absolute;
   inset: 0;
