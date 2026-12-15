@@ -568,6 +568,12 @@ class ComputerLiveStreamManager {
   }
 
   async handlePermissionLapse(state, code, message) {
+    if (code === "computer_use_unavailable") {
+      this.stopStream(state.streamId, code, false)
+      this.send({ type: "live.status", streamId: state.streamId, hostId: this.hostId,
+        status: "stopped", code, message })
+      return
+    }
     let accessibility = true
     if (this.getAccessibilityStatus) {
       try {
@@ -576,6 +582,7 @@ class ComputerLiveStreamManager {
         accessibility = true
       }
     }
+    if (state.stopped) return
     this.stopStream(state.streamId, code, false)
     this.send({
       type: "live.status",
