@@ -5,6 +5,8 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { FeaturesResponse } from "@/api/features"
 import type { ConsentContext, ConsentProfile } from "@/api/oauth"
 import type {
+  AuthDeviceContext,
+  AuthDevicePage,
   AuthLoginContext,
   AuthPageData,
   AuthPublicError,
@@ -227,6 +229,8 @@ const API_ROUTES = [
   /^\/api\/v5\/consent-requests\/[^/]+(?:\/approve|\/decline)?$/,
   /^\/api\/v2\/oauth\/(?:authorize|deny)$/,
   /^\/api\/v2\/mcp\/device-verify$/,
+  // The heyditto CLI device sign-in reads what the CLI asked for (DITTO-3976).
+  /^\/api\/v2\/mcp\/device-code\/[^/]+$/,
   /^\/api\/v2\/users(?:\/[^/]+)?$/,
   // The Terms + AI processing step (DITTO-2792): read the current Terms and
   // what the account has agreed to, then record its agreement.
@@ -354,6 +358,87 @@ export function parseDesktopSignInParams(
   return { port, state, pairingCode }
 }
 
+/** A device code as the CLI prints it (`ABCD-1234`), or null. */
+export function normalizeDeviceUserCode(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 32) return null
+  const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  return cleaned.length === 8
+    ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`
+    : null
+}
+
+/**
+ * Intents the auth site approves: the heyditto CLI's sign-in, with or without
+ * provider-key access. Claude Code, Codex and MCP links stay in the app.
+ */
+const CLI_DEVICE_INTENTS = new Set(["", "login", "keys", "cli"])
+
+export function isCLIDeviceIntent(intent: string | null | undefined): boolean {
+  return CLI_DEVICE_INTENTS.has((intent ?? "").trim().toLowerCase())
+}
+
+/** The same device link on the app, for the intents the app approves. */
+export function appDeviceURL(config: AuthServerConfig, search: string): string {
+  return appReturnURL(config, "/device" + search)
+}
+
+const deviceContextSchema = z.object({
+  user_code: z.string(),
+  status: z.enum(["pending", "approved", "denied", "expired"]),
+  intent: z.string().default("login"),
+  client: z.string().default(""),
+  client_version: z.string().default(""),
+  hostname: z.string().default(""),
+  client_unverified: z.boolean().optional(),
+  network_mismatch: z.boolean().optional(),
+  permissions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128),
+        title: z.string().max(200),
+        description: z.string().max(1000).default(""),
+      })
+    )
+    .max(32)
+    .nullish(),
+})
+
+/** Read what the CLI asked for. Only the fields this page shows are kept. */
+export async function loadDevicePage(
+  context: AuthRequestContext,
+  params: URLSearchParams,
+  session: AuthSession | null
+): Promise<AuthDevicePage> {
+  const userCode = normalizeDeviceUserCode(params.get("code"))
+  if (!userCode) return { userCode: "", context: null, lookup: "invalid" }
+  if (!session?.canAccess) return { userCode, context: null, lookup: "ok" }
+  const result = await authAPI<unknown>(
+    context,
+    `/api/v2/mcp/device-code/${encodeURIComponent(userCode)}`
+  ).catch((error: unknown) => {
+    console.error("Reading the device code failed", { error })
+    return { status: 503, data: null }
+  })
+  if (result.status === 404 || result.status === 410)
+    return { userCode, context: null, lookup: "not_found" }
+  const parsed = deviceContextSchema.safeParse(result.data)
+  if (result.status >= 400 || !parsed.success)
+    return { userCode, context: null, lookup: "unavailable" }
+  const data = parsed.data
+  const device: AuthDeviceContext = {
+    userCode: data.user_code,
+    status: data.status,
+    intent: data.intent.trim().toLowerCase() || "login",
+    client: data.client,
+    clientVersion: data.client_version,
+    hostname: data.hostname,
+    clientUnverified: data.client_unverified === true,
+    networkMismatch: data.network_mismatch === true,
+    permissions: data.permissions ?? [],
+  }
+  return { userCode, context: device, lookup: "ok" }
+}
+
 /** Only local auth/consent routes can be a continuation; never an arbitrary URL. */
 export function safeReturnTo(value: unknown): string {
   if (
@@ -370,7 +455,8 @@ export function safeReturnTo(value: unknown): string {
       url.pathname === "/oauth/consent" ||
       /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
       (url.pathname === "/desktop-sign-in" &&
-        parseDesktopSignInParams(url.searchParams) !== null)
+        parseDesktopSignInParams(url.searchParams) !== null) ||
+      url.pathname === "/device"
     )
       return url.pathname + url.search
     return "/"
@@ -655,6 +741,14 @@ export async function loadAuthPage(
       `/api/v5/consent-requests/${encodeURIComponent(id)}`
     )
     page.appConsent = response.data?.consentRequest ?? null
+  } else if (consent.pathname === "/device") {
+    page.device = await loadDevicePage(
+      context,
+      consent.searchParams,
+      page.session
+    )
+    if (!page.session?.canAccess)
+      page.loginContext = { kind: "cli_connect", label: "the Ditto CLI" }
   } else if (consent.pathname === "/desktop-sign-in") {
     page.desktopSignIn =
       parseDesktopSignInParams(consent.searchParams) ?? undefined
