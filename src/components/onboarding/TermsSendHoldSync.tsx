@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, onCleanup } from "solid-js"
+import { createEffect, createMemo, onCleanup, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import {
   hasAcceptedCurrentTOS,
   useTermsOfService,
 } from "@/hooks/useTermsOfService"
+import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import {
   answerTermsRetry,
   markTermsSendHoldSync,
@@ -78,7 +79,14 @@ export default function TermsSendHoldSync() {
     }
     const split = key.indexOf(":")
     const terms = key.slice(0, split) as TermsSendState
-    publishTermsSendHold({ uid: key.slice(split + 1), terms })
+    const uid = key.slice(split + 1)
+    publishTermsSendHold({ uid, terms })
+    if (terms === "accepted") {
+      const version = untrack(() => tos.tos?.version)
+      if (version) writeTermsConsentSnapshot(uid, "consented", version)
+    } else if (terms === "owed") {
+      writeTermsConsentSnapshot(uid, "owed")
+    }
     if (terms !== "error") return
     // Re-read with backoff while the read keeps failing; an answer stops it.
     let attempt = 0

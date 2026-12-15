@@ -54,6 +54,27 @@ export function hasLocallyAcceptedTOS(userId: string, tosVersion: string) {
   }
 }
 
+/**
+ * True if this browser previously recorded any Terms acceptance for `userId`.
+ * Used only as a pre-deploy warm-boot hint when the current Terms document has
+ * not loaded yet; never authoritative once the current version is known.
+ */
+export function hasAnyLocallyAcceptedTOS(userId: string): boolean {
+  if (!userId) return false
+  const prefix = `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:`
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)
+      if (key?.startsWith(prefix) && localStorage.getItem(key) === "true") {
+        return true
+      }
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function hasAcceptedCurrentTOS(
   status: TermsAcceptanceStatus | null,
   tos: Pick<TermsOfServiceDocument, "version"> | null,

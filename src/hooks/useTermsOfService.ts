@@ -4,6 +4,7 @@ import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import { createSignal, onCleanup } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
@@ -149,6 +150,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       const tosVersion = queryData(tosQuery)?.version
       if (tosVersion) {
         rememberAcceptedTOS(userId, tosVersion)
+        writeTermsConsentSnapshot(userId, "consented", tosVersion)
       }
 
       // Directly set the TOS status as accepted instead of refetching

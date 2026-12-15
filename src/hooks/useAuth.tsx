@@ -75,6 +75,10 @@ import {
   clearMainFeedSnapshot,
 } from "@/lib/mainFeedSnapshot"
 import {
+  clearAllTermsConsentSnapshots,
+  clearTermsConsentSnapshot,
+} from "@/lib/tosConsentSnapshot"
+import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
@@ -693,6 +697,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     void deleteRecordingsForUser(removedUID)
     clearMainFeedSnapshot(removedUID)
     clearAgentsHomeSnapshot(removedUID)
+    clearTermsConsentSnapshot(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
@@ -725,6 +730,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     void deleteRecordingsForUser(signedOutUID)
     clearMainFeedSnapshot(signedOutUID)
     clearAgentsHomeSnapshot(signedOutUID)
+    clearTermsConsentSnapshot(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
@@ -759,6 +765,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
         void deleteRecordingsForUser(uid)
         clearMainFeedSnapshot(uid)
         clearAgentsHomeSnapshot(uid)
+        clearTermsConsentSnapshot(uid)
       }
       for (const uid of ended) {
         await forgetDesktopAccount(uid)
@@ -798,6 +805,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearLogoutStorage()
     clearAllMainFeedSnapshots()
     clearAllAgentsHomeSnapshots()
+    clearAllTermsConsentSnapshots()
     resetAccountScopedState()
     clearQueryCaches()
     await forgetAccounts(uids)
