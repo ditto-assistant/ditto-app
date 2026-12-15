@@ -32,6 +32,7 @@
     "partner:crm:read",
     "partner:crm:write",
     "chats:read",
-    "operator"
+    "operator",
+    "artifacts:app"
   ]
 }

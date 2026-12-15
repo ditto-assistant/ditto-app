@@ -282,6 +282,25 @@ describe("OAuth multi-agent consent UI", () => {
     expect(screen.queryByText(/does not grant memory access/)).toBeNull()
   })
 
+  it("never auto-approves app files even for a trusted app", () => {
+    expect(usesAgentConnection("openid artifacts:app offline_access")).toBe(
+      false
+    )
+    expect(usesAgentConnection("openid artifacts:app memory:read")).toBe(true)
+    expect(
+      skipsConsent(
+        {
+          isApp: true,
+          allowed: true,
+          trusted: true,
+          member: true,
+          external: false,
+        },
+        "openid artifacts:app"
+      )
+    ).toBe(false)
+  })
+
   it("never auto-approves partner guidance even for a trusted app", () => {
     expect(usesAgentConnection("partner:guide offline_access")).toBe(false)
     expect(usesAgentConnection("partner:guide memory:read")).toBe(true)
