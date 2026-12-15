@@ -256,6 +256,16 @@ export function useNotificationTapRouter() {
     if (openJobFromData(dataValue)) return true
 
     const data = notificationData(dataValue)
+    // A held tool call is answered on its row in the notifications list, which
+    // carries Approve and Reject. Its href is the console's /approvals page,
+    // which is not a route here, and a sealed row's push has no href at all.
+    if (
+      dataString(data, "resourceType", "resource_type") === "tool_approval" &&
+      dataString(data, "resourceId", "resource_id")
+    ) {
+      toggleNotificationsPopover(true)
+      return true
+    }
     const kind = dataString(data, "kind", "type", "notificationType")
     const resourceType = dataString(data, "resourceType", "resource_type")
     if (
