@@ -1,5 +1,6 @@
 import { Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, useT } from "@/i18n"
 import { leaveSetupHere, useSetupEscape } from "./conversationalOnboardingState"
@@ -23,7 +24,7 @@ export function SetupEscapeButton() {
   // Mounted only while it is offered: everyone else's header carries no
   // setup write at all.
   return (
-    <Show when={shown()}>
+    <Show when={shown() && mainSurface() !== "settings"}>
       <SkipSetupButton />
     </Show>
   )

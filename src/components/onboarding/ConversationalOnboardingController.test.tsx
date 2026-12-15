@@ -3,10 +3,15 @@ import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  requestSettings,
+  setMainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { forgetLanding, readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
-import { openProviderKeys } from "@/lib/providerKeys"
+import { finishProviderKeysReveal, openProviderKeys } from "@/lib/providerKeys"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
 import { DittoHTTPError } from "@/types/errors"
@@ -104,6 +109,8 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
   })
   afterEach(() => {
     setTestFlags({})
+    setMainSurface("chat")
+    finishProviderKeysReveal()
     flush()
   })
 
@@ -172,6 +179,53 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     requestSettings("models")
     flush()
     expect(setupAside()).toBeNull()
+    expect(toast).toHaveBeenCalledOnce()
+    view.unmount()
+    flush()
+  })
+
+  it("opens Billing and setup-recovery provider keys after consent, even with the setup chat off", () => {
+    setTestFlags({})
+    setMainSurface("new-chat")
+    const view = mount()
+    flush()
+
+    requestSettings("usage")
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe("usage")
+    expect(toast).not.toHaveBeenCalled()
+
+    setMainSurface("new-chat")
+    flush()
+    openProviderKeys(undefined, { allowDuringSetup: true })
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe("models")
+    expect(toast).not.toHaveBeenCalled()
+
+    view.unmount()
+    flush()
+  })
+
+  it("keeps Billing held with a notice before consent", () => {
+    setMainSurface("new-chat")
+    const view = render(() => (
+      <>
+        <ConversationalOnboardingController
+          uid="u1"
+          mode="onboarding"
+          termsAccepted={() => false}
+          setupFinished={() => false}
+          steps={steps}
+        />
+        <SetupChat />
+      </>
+    ))
+    flush()
+    requestSettings("usage")
+    flush()
+    expect(mainSurface()).toBe("new-chat")
     expect(toast).toHaveBeenCalledOnce()
     view.unmount()
     flush()

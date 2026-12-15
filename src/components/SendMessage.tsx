@@ -290,7 +290,6 @@ import {
   mainSurface,
   requestMainAgent,
   requestSettings,
-  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import {
@@ -2123,8 +2122,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const modal = useModal()
   const openUsageTab = () => {
-    setSettingsSurfaceTab("usage")
-    requestSettings()
+    requestSettings("usage", { allowDuringSetup: true })
   }
   const {
     user: authUser,
@@ -2665,7 +2663,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAddApiKey = () => {
     setUsageLimitDialogOpen(false)
     track("usage_limit_action", { action: "add_api_key" })
-    openProviderKeys()
+    openProviderKeys(undefined, { allowDuringSetup: true })
   }
   const handleReconnectProviderKey = () => {
     setProviderKeyRecoveryDialogOpen(false)

@@ -237,7 +237,7 @@ export function surfaceFailedMessageEvent(
   }
   const openKeys = () => {
     toggleNotificationsPopover(false)
-    openProviderKeys()
+    openProviderKeys(undefined, { allowDuringSetup: true })
   }
   if (isOutOfCreditsErrorCode(event.code)) {
     const addCreditsLabel = t(msg("Add credits"))

@@ -28,6 +28,7 @@ import {
   requestMemories,
   requestNewChat,
   requestSettings,
+  type RequestSettingsOptions,
   requestStudio,
   requestTemporaryChats,
   returnFromSettings,
@@ -53,7 +54,7 @@ import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { navigationCommand, withoutAnnouncing } from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
-import { settingsHeld } from "@/lib/settingsHold"
+import { settingsHeld, settingsHeldForConsent } from "@/lib/settingsHold"
 
 export type PrimarySurfaceDestination =
   | "chats"
@@ -124,7 +125,10 @@ export interface SurfaceCoordinator {
   openFriend: (friendshipId: number) => void
   clearFriendSelection: () => void
   openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
-  openSettings: (tab?: SettingsSurfaceTab) => void
+  openSettings: (
+    tab?: SettingsSurfaceTab,
+    options?: RequestSettingsOptions
+  ) => void
   returnFromSettings: () => void
   openArchive: () => void
   openMemories: (tab?: MemoriesTab) => void
@@ -331,16 +335,28 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestTemporaryChats()
   }
 
-  const openSettings = (tab?: SettingsSurfaceTab): void => {
+  const openSettings = (
+    tab?: SettingsSurfaceTab,
+    options?: RequestSettingsOptions
+  ): void => {
+    const bypassHold =
+      mainSurface() === "settings" ||
+      (!settingsHeldForConsent() &&
+        options?.allowDuringSetup !== false &&
+        (tab === "usage" || Boolean(options?.allowDuringSetup)))
     // Held during setup (DITTO-2778): answer before leaving anything, or the
     // setup chat's unsent opening message is gone and Home shows its
     // dashboard instead of the chat.
-    if (settingsHeld()) {
-      requestSettings(tab ?? getLastSettingsTab())
+    if (settingsHeld() && !bypassHold) {
+      // Omit the tab on generic `openSettings()` (Cmd+,) so a remembered
+      // `usage` last-tab never bypasses the onboarding hold.
+      if (tab !== undefined) requestSettings(tab)
+      else requestSettings()
       return
     }
     leaveCardSurface()
-    requestSettings(tab ?? getLastSettingsTab())
+    if (options) requestSettings(tab ?? getLastSettingsTab(), options)
+    else requestSettings(tab ?? getLastSettingsTab())
   }
 
   const openArchive = (): void => {

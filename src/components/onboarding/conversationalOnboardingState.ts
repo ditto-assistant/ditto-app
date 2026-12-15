@@ -298,8 +298,11 @@ export function setConversationalOnboarding(
   else if (current?.stage && !options.teardown) writeHint(current.uid, null)
   setState(next)
   // Setup keeps Settings shut (DITTO-2778). A re-acceptance is not setup: it
-  // keeps all of its chrome, Settings included.
-  setSettingsHeld(next !== null && !next.reconsent)
+  // keeps all of its chrome, Settings included. Before consent is accepted,
+  // even billing recovery stays held so Terms always come first.
+  setSettingsHeld(next !== null && !next.reconsent, {
+    awaitingConsent: next?.stage === "consent",
+  })
 }
 
 /** The signed-in account's stage; `complete` when it is not in the flow. */

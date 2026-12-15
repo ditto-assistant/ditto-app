@@ -189,6 +189,51 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("allows explicit Billing after consent while keeping generic Cmd+, and pre-consent Billing held", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => surfaces.openNewChat())
+      flush()
+      flush()
+      expect(pendingAgentThread()?.agentId).toBe("main")
+
+      // Pre-consent: Billing stays held and does not leave the setup chat.
+      runWithOwner(null, () => setSettingsHeld(true, { awaitingConsent: true }))
+      flush()
+      mocks.requestSettings.mockClear()
+      try {
+        runWithOwner(null, () => surfaces.openSettings("usage"))
+        flush()
+        flush()
+        expect(mocks.requestSettings).toHaveBeenCalledWith("usage")
+        expect(pendingAgentThread()?.agentId).toBe("main")
+
+        // Post-consent: generic openSettings() (Cmd+,) stays held with no tab,
+        // so a remembered `usage` last-tab cannot bypass the hold.
+        runWithOwner(null, () => setSettingsHeld(true))
+        flush()
+        mocks.requestSettings.mockClear()
+        runWithOwner(null, () => surfaces.openSettings())
+        flush()
+        flush()
+        expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith()
+        expect(pendingAgentThread()?.agentId).toBe("main")
+
+        // Post-consent: explicit Billing ("usage") leaves the draft and opens Settings.
+        mocks.requestSettings.mockClear()
+        runWithOwner(null, () => surfaces.openSettings("usage"))
+        flush()
+        flush()
+        expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+        expect(pendingAgentThread()).toBeNull()
+      } finally {
+        runWithOwner(null, () => setSettingsHeld(false))
+        flush()
+      }
+      dispose()
+    })
+  })
+
   it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
