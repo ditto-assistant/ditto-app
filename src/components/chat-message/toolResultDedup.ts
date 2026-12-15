@@ -1,0 +1,94 @@
+export interface DeduplicatedToolResult {
+  reusedCallId?: string
+  reusedTool?: string
+  originalChars?: number
+  note?: string
+}
+
+const LEDGER_REUSE_PREFIX = "already ran "
+const LEDGER_REUSE_FRAGMENT = "reuse that result"
+
+/**
+ * Detects same-turn deduplicated read-tool results — both the structured JSON
+ * back-reference (`{ deduplicated: true, ... }`) emitted when identical lengthy
+ * read payloads repeat and the compact plain-text idempotency reuse note.
+ */
+export function parseDeduplicatedToolResult(
+  raw: unknown
+): DeduplicatedToolResult | undefined {
+  if (raw == null) return undefined
+
+  let obj: Record<string, unknown> | undefined
+  if (typeof raw === "string") {
+    const trimmed = raw.trim()
+    if (!trimmed) return undefined
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed)
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          obj = parsed as Record<string, unknown>
+        }
+      } catch {
+        obj = undefined
+      }
+    }
+    if (!obj) {
+      const lower = trimmed.toLowerCase()
+      if (
+        lower.startsWith(LEDGER_REUSE_PREFIX) &&
+        lower.includes(LEDGER_REUSE_FRAGMENT)
+      ) {
+        return { note: trimmed }
+      }
+      return undefined
+    }
+  } else if (typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>
+  }
+
+  if (!obj || obj.deduplicated !== true) return undefined
+
+  const reusedCallId =
+    typeof obj.reusedCallId === "string" && obj.reusedCallId.trim()
+      ? obj.reusedCallId.trim()
+      : undefined
+  const reusedTool =
+    typeof obj.reusedTool === "string" && obj.reusedTool.trim()
+      ? obj.reusedTool.trim()
+      : undefined
+  const originalChars =
+    typeof obj.originalChars === "number" &&
+    Number.isFinite(obj.originalChars) &&
+    obj.originalChars > 0
+      ? Math.floor(obj.originalChars)
+      : undefined
+  const note =
+    typeof obj.note === "string" && obj.note.trim()
+      ? obj.note.trim()
+      : undefined
+
+  return {
+    reusedCallId,
+    reusedTool,
+    originalChars,
+    note,
+  }
+}
+
+export function formatDeduplicatedResultDetail(
+  dedup: DeduplicatedToolResult
+): string {
+  const parts: string[] = []
+  if (dedup.reusedTool) {
+    parts.push(`Matched earlier ${dedup.reusedTool} output`)
+  }
+  if (dedup.originalChars) {
+    const kb =
+      dedup.originalChars >= 1024
+        ? `${(dedup.originalChars / 1024).toFixed(1)} KB`
+        : `${dedup.originalChars} chars`
+    parts.push(`${kb} saved`)
+  }
+  if (parts.length > 0) return parts.join(" · ")
+  return dedup.note ?? ""
+}
