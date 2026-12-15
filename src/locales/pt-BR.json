@@ -18794,6 +18794,7 @@
   "Your secrets stay as they are. Every active unlock is revoked.": "Seus segredos permanecem como estão. Todo desbloqueio ativo é revogado.",
   "Your secrets stay exactly as they are. Anything currently unlocked will ask again.": "Seus segredos permanecem exatamente como estão. Tudo o que estiver desbloqueado no momento solicitará a frase secreta novamente.",
   "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background.": "Seu cofre de segredos não pode ser usado enquanto você estiver ausente, e um grafo criptografado precisa disso para os recursos executados em segundo plano.",
+  "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": "Seu cofre de segredos é desbloqueado com um login de carteira que os servidores do Ditto conseguem abrir. Mude a forma de desbloqueio e depois configure o Sovereign Memory.",
   "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.": "Seu provedor de IA selecionado está sem créditos. Adicione créditos do provedor, troque de modelo ou remova sua chave de API para usar o faturamento do Ditto. Sua mensagem foi salva.",
   "Your session ended. Sign in again to continue.": "Sua sessão terminou. Faça login novamente para continuar.",
   "Your session expired. Please sign in again.": "Sua sessão expirou. Faça login novamente.",

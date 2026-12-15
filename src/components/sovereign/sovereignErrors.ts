@@ -136,6 +136,12 @@ export function sovereignErrorMessage(
             "This device was removed from your vault. Restore it with your recovery PDF to use it again."
           )
         )
+      case "sovereign_legacy_wallet_challenge":
+        return t(
+          msg(
+            "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory."
+          )
+        )
       case "sovereign_mpc_unavailable":
       case "sovereign_mpc_quorum_unavailable":
         return t(

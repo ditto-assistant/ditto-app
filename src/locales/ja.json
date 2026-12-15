@@ -18794,6 +18794,7 @@
   "Your secrets stay as they are. Every active unlock is revoked.": "秘密情報はそのまま維持されます。現在有効なロック解除はすべて取り消されます。",
   "Your secrets stay exactly as they are. Anything currently unlocked will ask again.": "秘密情報は完全にそのままです。現在ロック解除されているものは、再度確認を求められます。",
   "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background.": "離席中はシークレット保管庫を使用できません。暗号化されたグラフでは、バックグラウンドで動作する機能にその保管庫が必要です。",
+  "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": "シークレット保管庫は、Ditto のサーバーが開けるウォレットサインインでロック解除されます。ロック解除方法を変更してから Sovereign Memory を設定してください。",
   "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.": "選択されたAIプロバイダーのクレジットが不足しています。プロバイダーのクレジットを追加するか、モデルを切り替えるか、APIキーを削除してDittoの請求を使用してください。メッセージは保存されています。",
   "Your session ended. Sign in again to continue.": "セッションが終了しました。続行するにはもう一度サインインしてください。",
   "Your session expired. Please sign in again.": "セッションの有効期限が切れました。もう一度サインインしてください。",

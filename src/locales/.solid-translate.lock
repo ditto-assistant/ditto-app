@@ -2,6 +2,10 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": {
+      "hash": "506ef0f2908f5cd9",
+      "source": "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory."
+    },
     "{{threshold}} of {{total}} brokers needed": {
       "hash": "16bc6e27d809aa1d",
       "source": "{{threshold}} of {{total}} brokers needed"

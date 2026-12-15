@@ -18794,6 +18794,7 @@
   "Your secrets stay as they are. Every active unlock is revoked.": "Your secrets stay as they are. Every active unlock is revoked.",
   "Your secrets stay exactly as they are. Anything currently unlocked will ask again.": "Your secrets stay exactly as they are. Anything currently unlocked will ask again.",
   "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background.": "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background.",
+  "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.",
   "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.": "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.",
   "Your session ended. Sign in again to continue.": "Your session ended. Sign in again to continue.",
   "Your session expired. Please sign in again.": "Your session expired. Please sign in again.",

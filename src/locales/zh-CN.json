@@ -18794,6 +18794,7 @@
   "Your secrets stay as they are. Every active unlock is revoked.": "您的机密信息将保持不变。所有当前有效的解锁权限都会被撤销。",
   "Your secrets stay exactly as they are. Anything currently unlocked will ask again.": "您的机密信息将完全保持不变。当前已解锁的内容将再次要求解锁。",
   "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background.": "你离开期间无法使用机密保险库，而加密图需要使用它来支持在后台运行的功能。",
+  "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": "你的密钥保险库使用 Ditto 服务器可以打开的钱包登录来解锁。请先更改解锁方式，再设置 Sovereign Memory。",
   "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.": "您选择的 AI 提供商积分不足。请添加提供商积分、切换模型或删除您的 API 密钥以使用 Ditto 计费。您的消息已保存。",
   "Your session ended. Sign in again to continue.": "你的会话已结束。请重新登录以继续。",
   "Your session expired. Please sign in again.": "你的会话已过期。请重新登录。",
