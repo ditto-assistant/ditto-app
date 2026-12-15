@@ -74801,6 +74801,18 @@
     "Removed the eyebrows from the love reaction, giving the avatar a cleaner look.": {
       "hash": "d844ad22c99160e3",
       "source": "Removed the eyebrows from the love reaction, giving the avatar a cleaner look."
+    },
+    "Pause computer actions when you use your Mac": {
+      "hash": "552c052642d1ae85",
+      "source": "Pause computer actions when you use your Mac"
+    },
+    "Stay in control during Computer Use": {
+      "hash": "5a3d911ce722c076",
+      "source": "Stay in control during Computer Use"
+    },
+    "When you interact with your Mac during a Computer Use session, Ditto pauses its actions and asks it to check the screen again before continuing. This helps prevent an action from going to the wrong place after you take control.": {
+      "hash": "6b1a521957427af6",
+      "source": "When you interact with your Mac during a Computer Use session, Ditto pauses its actions and asks it to check the screen again before continuing. This helps prevent an action from going to the wrong place after you take control."
     }
   }
 }
