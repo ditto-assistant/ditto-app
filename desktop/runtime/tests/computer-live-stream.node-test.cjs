@@ -335,3 +335,13 @@ test("ComputerLiveStreamManager detects local takeover during and after long or 
   mgrStale.endSyntheticInput({ applied: true, token: freshTok })
   assert.equal(mgrStale.activeSyntheticCalls, 0)
 })
+
+test("physical pulses override synthetic suppression and pause once", () => {
+  const frames = []
+  const manager = new ComputerLiveStreamManager({ hostId: "host", send: (frame) => frames.push(frame) })
+  manager.beginSyntheticInput()
+  manager.physicalInput()
+  manager.physicalInput()
+  assert.equal(manager.controlState, "paused")
+  assert.equal(frames.filter((f) => f.type === "control.local_input").length, 1)
+})
