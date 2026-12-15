@@ -74765,6 +74765,18 @@
     "When you open the full Notifications view, keyboard focus now moves to its selected tab. Choosing Done returns focus to the notifications button when needed, making it easier to continue navigating.": {
       "hash": "680bba5a66442c23",
       "source": "When you open the full Notifications view, keyboard focus now moves to its selected tab. Choosing Done returns focus to the notifications button when needed, making it easier to continue navigating."
+    },
+    "Close the inbox when you open another page": {
+      "hash": "7bafd23235148a3e",
+      "source": "Close the inbox when you open another page"
+    },
+    "Navigate away from Notifications": {
+      "hash": "85b3141673c086d5",
+      "source": "Navigate away from Notifications"
+    },
+    "The full Notifications view now closes when you navigate to another page, so it no longer covers the page you chose.": {
+      "hash": "5de2f2bfc66d2a0f",
+      "source": "The full Notifications view now closes when you navigate to another page, so it no longer covers the page you chose."
     }
   }
 }
