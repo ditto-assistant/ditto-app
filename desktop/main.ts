@@ -1971,6 +1971,15 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isMac: process.platform === "darwin",
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
+    onTraverseHistory: (offset, windowId) => {
+      const window =
+        windowId === undefined
+          ? BrowserWindow.getFocusedWindow()
+          : BrowserWindow.fromId(windowId)
+      if (!window || !desktopAppWebContents.has(window.webContents)) return
+      const history = window.webContents.navigationHistory
+      if (history.canGoToOffset(offset)) history.goToOffset(offset)
+    },
     onCheckUpdates,
     onStopLocalComputer: () => {
       void computerKillSwitch.triggerLocalStop("app_menu").catch((error) => {

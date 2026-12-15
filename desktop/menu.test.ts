@@ -9,15 +9,17 @@ import {
 function buildMenu(options: { isMac?: boolean; isPackaged?: boolean } = {}) {
   const commands: DesktopCommand[] = []
   const onOpenDocs = vi.fn()
+  const onTraverseHistory = vi.fn()
   const template = buildDesktopMenuTemplate({
     appName: "Ditto",
     isMac: options.isMac ?? false,
     isPackaged: options.isPackaged ?? true,
     onCommand: (command) => commands.push(command),
     onOpenDocs,
+    onTraverseHistory,
   })
 
-  return { commands, onOpenDocs, template }
+  return { commands, onOpenDocs, onTraverseHistory, template }
 }
 
 function submenu(
@@ -70,6 +72,27 @@ describe("buildDesktopMenuTemplate", () => {
     expect(child(template, "File", "New Chat").accelerator).toBe("CmdOrCtrl+N")
     expect(child(template, "File", "Settings").accelerator).toBe("CmdOrCtrl+,")
   })
+
+  it.each([
+    { isMac: true, back: "Cmd+[", forward: "Cmd+]" },
+    { isMac: false, back: "Alt+Left", forward: "Alt+Right" },
+  ])(
+    "uses the platform history shortcuts in the View menu (%j)",
+    (bindings) => {
+      const { onTraverseHistory, template } = buildMenu(bindings)
+      const back = child(template, "View", "Back")
+      const forward = child(template, "View", "Forward")
+      expect(back.accelerator).toBe(bindings.back)
+      expect(forward.accelerator).toBe(bindings.forward)
+      const window = { id: 42 } as Parameters<NonNullable<typeof back.click>>[1]
+      back.click?.(undefined as never, window, undefined as never)
+      forward.click?.(undefined as never, window, undefined as never)
+      expect(onTraverseHistory.mock.calls).toEqual([
+        [-1, 42],
+        [1, 42],
+      ])
+    }
+  )
 
   it("keeps reload and devtools out of packaged app menus", () => {
     const { template } = buildMenu({ isPackaged: true })
@@ -128,6 +151,7 @@ describe("buildDesktopMenuTemplate", () => {
       isMac: true,
       isPackaged: true,
       onCommand: vi.fn(),
+      onTraverseHistory: vi.fn(),
       onOpenDocs: vi.fn(),
       onCheckUpdates,
     })
