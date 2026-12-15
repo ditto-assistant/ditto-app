@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import ConnectionWindowNotice from "@/components/ConnectionWindowNotice"
 import PageLoader from "@/components/ui/loading/PageLoader"
+import { FeatureSessionProvider } from "@/hooks/FeatureSessionProvider"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -221,29 +222,31 @@ function App() {
     >
       <AppTranslationProvider>
         <AuthProvider>
-          <ThemeProvider>
-            <FontSizeProvider>
-              <ConfirmationDialogProvider>
-                <ContextMenuProvider>
-                  <AppErrorBoundary>
-                    <Loading fallback={<PageLoader boot />}>
-                      {isStudioPrototypeEntry && StudioPrototype ? (
-                        <StudioPrototype />
-                      ) : isOnboardingEntry ? (
-                        <OnboardingApp />
-                      ) : (
-                        <FullApp />
-                      )}
-                    </Loading>
-                  </AppErrorBoundary>
-                  <PinchTextScale />
-                  <UpdateNotificationWrapper />
-                  <ToasterWrapper />
-                  <ConnectionWindowNotice />
-                </ContextMenuProvider>
-              </ConfirmationDialogProvider>
-            </FontSizeProvider>
-          </ThemeProvider>
+          <FeatureSessionProvider>
+            <ThemeProvider>
+              <FontSizeProvider>
+                <ConfirmationDialogProvider>
+                  <ContextMenuProvider>
+                    <AppErrorBoundary>
+                      <Loading fallback={<PageLoader boot />}>
+                        {isStudioPrototypeEntry && StudioPrototype ? (
+                          <StudioPrototype />
+                        ) : isOnboardingEntry ? (
+                          <OnboardingApp />
+                        ) : (
+                          <FullApp />
+                        )}
+                      </Loading>
+                    </AppErrorBoundary>
+                    <PinchTextScale />
+                    <UpdateNotificationWrapper />
+                    <ToasterWrapper />
+                    <ConnectionWindowNotice />
+                  </ContextMenuProvider>
+                </ConfirmationDialogProvider>
+              </FontSizeProvider>
+            </ThemeProvider>
+          </FeatureSessionProvider>
         </AuthProvider>
       </AppTranslationProvider>
       <ShowDevtools />

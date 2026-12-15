@@ -14,7 +14,7 @@ import {
 } from "@/api/features"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAuth } from "@/hooks/useAuth"
-import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
+import { useCachedFeature, useFeatureFlags } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
@@ -1255,14 +1255,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // result changes that same card and draws a short marker of what changed.
   // With the flag off neither draws, so the result falls back to the ordinary
   // tool row instead of disappearing.
-  const suggestAgentsEnabled = useFeature("suggest_agents")
-  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
-  const xWriteToolsEnabled = useFeature(FLAG_X_WRITE_TOOLS)
-  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
-  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
-  const instagramNativeScheduleEnabled = useFeature(
-    FLAG_INSTAGRAM_NATIVE_SCHEDULE
-  )
+  const [
+    suggestAgentsEnabled,
+    xLocalAuthEnabled,
+    xWriteToolsEnabled,
+    instagramLocalAuthEnabled,
+    instagramWriteToolsEnabled,
+    instagramNativeScheduleEnabled,
+  ] = useFeatureFlags([
+    "suggest_agents",
+    FLAG_X_LOCAL_AUTH,
+    FLAG_X_WRITE_TOOLS,
+    FLAG_INSTAGRAM_LOCAL_AUTH,
+    FLAG_INSTAGRAM_WRITE_TOOLS,
+    FLAG_INSTAGRAM_NATIVE_SCHEDULE,
+  ])
   const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&

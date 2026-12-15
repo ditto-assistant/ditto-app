@@ -93,13 +93,13 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 
 ### Baseline Numbers (3-run medians)
 
-| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |    Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
-| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ----------------------: | -------------------------------------------------: |
-| New-agent button                   | 736.57 (range 735.20 to 754.99) |                   2 | 258 (range 257 to 263) |                     n/a |                                                n/a |
-| Agent switching                    | 763.74 (range 758.03 to 795.06) |                   4 | 275 (range 258 to 281) |                     n/a |                                                n/a |
-| Thread open (`sim-history-long`)   | 481.16 (range 470.27 to 505.03) |                   3 | 328 (range 318 to 341) |                     n/a |                                                n/a |
-| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                     n/a |                          1 / 0 (max frame 33.4 ms) |
-| Composer typing (37 keystrokes)    |                             n/a |                   2 | 181 (range 167 to 187) | 2.7 (range 1.6 to 4.6)  | key-to-paint p50 21.8 ms, p95 76.7 ms, max 104.2 ms |
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                       Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | --------------------------------------------------: |
+| New-agent button                   | 736.57 (range 735.20 to 754.99) |                   2 | 258 (range 257 to 263) |                    n/a |                                                 n/a |
+| Agent switching                    | 763.74 (range 758.03 to 795.06) |                   4 | 275 (range 258 to 281) |                    n/a |                                                 n/a |
+| Thread open (`sim-history-long`)   | 481.16 (range 470.27 to 505.03) |                   3 | 328 (range 318 to 341) |                    n/a |                                                 n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                           1 / 0 (max frame 33.4 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 | 181 (range 167 to 187) | 2.7 (range 1.6 to 4.6) | key-to-paint p50 21.8 ms, p95 76.7 ms, max 104.2 ms |
 
 ### Hotspots Profiled (CDP CPU Profiler, 4x CPU throttle)
 

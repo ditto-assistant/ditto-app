@@ -8,7 +8,8 @@ const {
 } = require("./discord-format.cjs")
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-const SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
+const SUPPORTED_SERVICES = new Set(["discord", "googlemessages", "linkedin"])
+const ATTACHMENT_SUPPORTED_SERVICES = new Set(["discord", "googlemessages"])
 const RELAY_CAPABILITIES = ["send_attachments"]
 // Actions with an external effect. Every other action only reads, so its
 // result is withheld if the grant is revoked while it runs.
@@ -35,6 +36,7 @@ const PONG_STALE_MS = 60_000
 function serviceDisplayName(service) {
   if (service === "googlemessages") return "Google Messages"
   if (service === "discord") return "Discord"
+  if (service === "linkedin") return "LinkedIn"
   return "local chat"
 }
 
@@ -136,10 +138,22 @@ function validateJwtForUid(token, uid) {
  * send Ditto-approved messages through the local encrypted sidecar without
  * credentials ever leaving the Mac.
  */
+function discordIdentities(rows) {
+  if (!Array.isArray(rows)) return []
+  return rows
+    .filter((person) => typeof person?.id === "string" && person.id)
+    .map(({ id, displayName, handle, isSelf }) => ({
+      id,
+      displayName: typeof displayName === "string" ? displayName : "",
+      handle: typeof handle === "string" ? handle : "",
+      isSelf: Boolean(isSelf),
+    }))
+}
+
 class ChannelRelay {
   constructor({
     channelRuntime,
-    services = ["discord", "googlemessages"],
+    services = ["discord", "googlemessages", "linkedin"],
     localHarness = null,
     localHarnessPolicy = null,
     onChange = () => {},
@@ -277,7 +291,10 @@ class ChannelRelay {
   }
 
   advertisedCapabilities() {
-    const capabilities = [...RELAY_CAPABILITIES]
+    const supportsAttachments = this.services.some((s) =>
+      ATTACHMENT_SUPPORTED_SERVICES.has(s),
+    )
+    const capabilities = supportsAttachments ? [...RELAY_CAPABILITIES] : []
     const policy = this.readLocalHarnessPolicy()
     if (policy.enabled) {
       capabilities.push("local_harness_status")
@@ -716,7 +733,7 @@ class ChannelRelay {
             ? params.limit
             : 40
         const filtered = (Array.isArray(all) ? all : []).filter((conv) => {
-          if (!query) return true
+          if (!query || (service === "discord" && conv.id === query)) return true
           const hay =
             `${conv.title || ""} ${conv.guildName || ""} ${conv.topic || ""}`.toLowerCase()
           return hay.includes(query)
@@ -732,6 +749,9 @@ class ChannelRelay {
           conversations: page.map((conv) => ({
             id: conv.id,
             title: conv.title,
+            ...(service === "discord" && query === conv.id
+              ? { participants: discordIdentities(conv.participants) }
+              : {}),
             kind: conv.kind,
             guildId: conv.guildId || "",
             guildName: conv.guildName || "",
@@ -811,6 +831,13 @@ class ChannelRelay {
               id: msg.id,
               channelId: msg.channelId || channelId,
               content: formatted.text,
+              ...(service === "discord"
+                ? {
+                    mentions: discordIdentities(msg.mentions),
+                    pinned: Boolean(msg.pinned),
+                    ...(msg.threadId ? { threadId: msg.threadId } : {}),
+                  }
+                : {}),
               timestamp: msg.timestamp || "",
               ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
               replyToId: msg.replyToId || "",
@@ -861,6 +888,9 @@ class ChannelRelay {
         const target = resolveTargetAccount(service, params.accountId, status)
         const label = serviceDisplayName(service)
         const hasAttachments = rawAttachments.length > 0
+        if (hasAttachments && !ATTACHMENT_SUPPORTED_SERVICES.has(service)) {
+          throw new Error(`${label} DMs do not support attachments yet.`)
+        }
         if (hasAttachments) {
           if (this.pendingAttachmentSends >= MAX_CONCURRENT_ATTACHMENT_SENDS) {
             throw new Error(
@@ -892,7 +922,7 @@ class ChannelRelay {
             {
               // Bind a queued send to the requesting relay even if the
               // computer changes grants or reconnects before dispatch.
-              ...(service === "googlemessages" ? {
+              ...(service === "googlemessages" || service === "linkedin" ? {
                 beforeSend: () => {
                   if (this.leaseID !== lease) throw new Error("Local chat cloud relay disconnected.")
                   this.assertServiceAllowed(service)

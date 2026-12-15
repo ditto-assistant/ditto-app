@@ -84,7 +84,7 @@ function makeRuntime(accounts) {
               guildName: "Ditto",
               hasUnread: true,
             },
-            { id: "dm-1", title: "Sam", kind: "dm" },
+            { id: "dm-1", title: "Sam", kind: "dm", participants: [{ id: "42", displayName: "Sam" }] },
           ]
         case "messages":
           return [
@@ -92,6 +92,9 @@ function makeRuntime(accounts) {
               id: "m-1",
               channelId: args[0],
               content: "hello",
+              mentions: [{ id: "42", displayName: "New Name", avatarUrl: "private" }],
+              pinned: true,
+              threadId: "thread",
               timestamp: "2026-11-29T18:00:00Z",
               author: { id: "u-1", displayName: "Sam", handle: "sam", isSelf: false },
             },
@@ -181,6 +184,21 @@ test("ChannelRelay pushes presence on ready and dispatches read, send, and react
   const convReply = await convReplyPromise
   assert.equal(convReply.result.conversations.length, 1)
   assert.equal(convReply.result.conversations[0].id, "ch-1")
+
+  async function readDiscord(action, params) {
+    const id = crypto.randomUUID()
+    const reply = socket.waitFor((m) => m.id === id)
+    socket.emit("message", JSON.stringify({ id, service: "discord", action, params, deadline }))
+    return (await reply).result
+  }
+  const dm = await readDiscord("list_conversations", { query: "dm-1" })
+  assert.equal(dm.conversations[0].participants[0].id, "42")
+  const page = await readDiscord("read_messages", { channelId: "dm-1" })
+  assert.deepEqual(page.messages[0].mentions, [
+    { id: "42", displayName: "New Name", handle: "", isSelf: false },
+  ])
+  assert.equal(page.messages[0].pinned, true)
+  assert.equal(page.messages[0].threadId, "thread")
 
   const sendId = crypto.randomUUID()
   const actionId = crypto.randomUUID()
@@ -884,5 +902,125 @@ test("ChannelRelay paginates list_conversations with offset, limit, total, and h
   assert.equal(filteredPage.result.offset, 5)
   assert.equal(filteredPage.result.hasMore, true)
 
+  relay.stop()
+})
+
+test("ChannelRelay supports LinkedIn DM list_conversations and send_message with beforeSend fence", async () => {
+  FakeWebSocket.instances = []
+  const baseRuntime = makeRuntime([
+    { service: "linkedin", accountId: "li-1", displayName: "Peyton Spencer", handle: "peyton-spencer" },
+  ])
+  let sawBeforeSend = false
+  const runtime = {
+    calls: baseRuntime.calls,
+    async call(method, service, ...args) {
+      if (method === "send" && service === "linkedin") {
+        const opts = args[5]
+        sawBeforeSend = typeof opts?.beforeSend === "function"
+        if (sawBeforeSend) opts.beforeSend()
+        return {
+          id: "li-msg-55",
+          accountId: "li-1",
+          channelId: args[0],
+          content: args[1],
+          nonce: args[2],
+          timestamp: "2026-12-13T19:00:00.000Z",
+          author: { displayName: "Peyton Spencer", isSelf: true },
+        }
+      }
+      return baseRuntime.call(method, service, ...args)
+    },
+  }
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+  })
+  const linkPromise = relay.link("uid-li", fakeJwt("uid-li"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const actionId = "44444444-4444-4444-8444-444444444444"
+  const reqId = crypto.randomUUID()
+  const replyPromise = socket.waitFor((m) => m.id === reqId)
+  socket.emit(
+    "message",
+    JSON.stringify({
+      id: reqId,
+      service: "linkedin",
+      action: "send_message",
+      params: {
+        accountId: "li-1",
+        channelId: "li-thread-1",
+        content: "Approved LinkedIn reply",
+        actionId,
+      },
+      deadline: Math.floor(Date.now() / 1000) + 60,
+    }),
+  )
+  const reply = await replyPromise
+  assert.equal(reply.error, undefined)
+  assert.equal(sawBeforeSend, true)
+  assert.equal(reply.result.sent, true)
+  assert.equal(reply.result.service, "linkedin")
+  assert.equal(reply.result.message.id, "li-msg-55")
+  assert.equal(reply.result.message.nonce, actionId)
+  relay.stop()
+})
+
+test("ChannelRelay omits send_attachments for LinkedIn-only relay and rejects LinkedIn attachments before downloading", async () => {
+  FakeWebSocket.instances = []
+  let fetchCalls = 0
+  const runtime = makeRuntime([
+    { service: "linkedin", accountId: "li-1", displayName: "Peyton Spencer", handle: "peyton-spencer" },
+  ])
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    services: ["linkedin"],
+    WebSocketImpl: FakeWebSocket,
+    fetchImpl: async () => {
+      fetchCalls += 1
+      throw new Error("should not download staged attachments for linkedin")
+    },
+    allowLocal: true,
+  })
+  const linkPromise = relay.link("uid-li", fakeJwt("uid-li"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  const presencePromise = socket.waitFor((m) => m.type === "presence")
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const presence = await presencePromise
+  assert.deepEqual(presence.capabilities, [])
+
+  const reqId = crypto.randomUUID()
+  const replyPromise = socket.waitFor((m) => m.id === reqId)
+  socket.emit(
+    "message",
+    JSON.stringify({
+      id: reqId,
+      service: "linkedin",
+      action: "send_message",
+      params: {
+        accountId: "li-1",
+        channelId: "li-thread-1",
+        content: "With file",
+        actionId: "66666666-6666-4666-8666-666666666666",
+        attachments: [
+          {
+            transferId: "77777777-7777-4777-8777-777777777777",
+            name: "doc.pdf",
+            size: 10,
+            sha256: "a".repeat(64),
+          },
+        ],
+      },
+      deadline: Math.floor(Date.now() / 1000) + 60,
+    }),
+  )
+  const reply = await replyPromise
+  assert.match(reply.error || "", /LinkedIn DMs do not support attachments/i)
+  assert.equal(fetchCalls, 0)
   relay.stop()
 })

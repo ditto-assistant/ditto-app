@@ -353,7 +353,11 @@ export interface DesktopSyncBridge {
 }
 
 /** Chat connectors whose sessions belong to the computer in machine mode. */
-export type MachineConnectorService = "discord" | "googlemessages" | "telegram"
+export type MachineConnectorService =
+  | "discord"
+  | "googlemessages"
+  | "telegram"
+  | "linkedin"
 
 export interface MachineConnectorGrantsList {
   enabled: boolean

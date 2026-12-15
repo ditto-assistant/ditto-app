@@ -9,6 +9,7 @@ const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
 const { LocalSlackReader } = require("./local-slack.cjs");
 const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
+const { LinkedInChannel } = require("./linkedin-channel.cjs");
 const {
   ChatAccountMultiplexer,
   serviceCapability,
@@ -445,6 +446,16 @@ class LocalChannels {
             onEvent: gmHooks.onEvent,
           })
         : null);
+    const liHooks = hooks("linkedin");
+    this.linkedin =
+      options?.linkedin ||
+      (options?.linkedinDeps
+        ? new LinkedInChannel({
+            stateDir,
+            ...options.linkedinDeps,
+            onEvent: liHooks.onEvent,
+          })
+        : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
     const envSlackDownloadDirs =
       typeof process.env.DITTO_LOCAL_SLACK_DOWNLOAD_DIRS === "string"
@@ -690,6 +701,17 @@ class LocalChannels {
       }
       return this.googleMessages.status();
     }
+    if (service === "linkedin") {
+      if (!this.linkedin) {
+        return {
+          connected: false,
+          configured: false,
+          detail: "Local LinkedIn DM bridge is not configured in this build.",
+          accounts: [],
+        };
+      }
+      return this.linkedin.status();
+    }
     if (service === "imessage") {
       try {
         await sqliteRows(this.imessageDatabase, "SELECT COUNT(*) AS count FROM chat LIMIT 1");
@@ -813,6 +835,17 @@ class LocalChannels {
         options && typeof options === "object" && options.method === "qr" ? "qr" : "google";
       return this.googleMessages.startLogin({ method });
     }
+    if (service === "linkedin") {
+      if (!this.linkedin) {
+        throw new Error("Local LinkedIn DM bridge is not configured in this build.");
+      }
+      const addAccount = Boolean(options && typeof options === "object" && options.addAccount);
+      if (addAccount) {
+        throw new Error("Multi-account login is not yet available for linkedin.");
+      }
+      this.invalidateConversations(service);
+      return this.linkedin.startLogin(options);
+    }
     const client = this.sidecar(service);
     const addAccount = Boolean(options && typeof options === "object" && options.addAccount);
     if (addAccount && !this.mux.supportsMultiAccount(service)) {
@@ -856,6 +889,11 @@ class LocalChannels {
       this.loginCodes.delete(service);
       return this.googleMessages.cancelLogin();
     }
+    if (service === "linkedin") {
+      if (!this.linkedin) return { connected: false, loginPending: false };
+      this.loginCodes.delete(service);
+      return this.linkedin.cancelLogin();
+    }
     if (service === "discord") {
       this.discordLoginCancelling += 1;
       this.invalidateDiscordCaptcha();
@@ -889,6 +927,11 @@ class LocalChannels {
       this.invalidateConversations(service);
       this.loginCodes.delete(service);
       return this.googleMessages ? this.googleMessages.logout() : { connected: false };
+    }
+    if (service === "linkedin") {
+      this.invalidateConversations(service);
+      this.loginCodes.delete(service);
+      return this.linkedin ? this.linkedin.logout() : { connected: false };
     }
     const safeAccountId = validateAccountId(accountId);
     this.invalidateConversations(service, safeAccountId);
@@ -967,6 +1010,9 @@ class LocalChannels {
     if (service === "googlemessages") {
       if (!this.googleMessages) value = [];
       else value = await this.googleMessages.conversations(safeAccountId);
+    } else if (service === "linkedin") {
+      if (!this.linkedin) value = [];
+      else value = await this.linkedin.conversations(safeAccountId);
     } else if (service === "imessage") {
       const rows = await sqliteRows(
         this.imessageDatabase,
@@ -1019,6 +1065,12 @@ class LocalChannels {
         throw new Error("Local Google Messages bridge is not configured in this build.");
       }
       return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
+    }
+    if (service === "linkedin") {
+      if (!this.linkedin) {
+        throw new Error("Local LinkedIn DM bridge is not configured in this build.");
+      }
+      return this.linkedin.messages(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "slack") {
       if (!this.localSlack) {
@@ -1124,6 +1176,23 @@ class LocalChannels {
       return this.googleMessages.send(conversationId, text, actionId, {
         attachmentPaths,
         attachments,
+      });
+    }
+    if (service === "linkedin") {
+      if (!this.linkedin) {
+        throw new Error("Local LinkedIn DM bridge is not configured in this build.");
+      }
+      if (
+        (Array.isArray(options?.attachments) && options.attachments.length > 0) ||
+        (Array.isArray(options?.attachmentPaths) && options.attachmentPaths.length > 0)
+      ) {
+        throw new Error("LinkedIn DMs do not support attachments yet.");
+      }
+      if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
+        throw new Error("A local send needs a stable intent identity.");
+      return this.linkedin.send(conversationId, text, actionId, {
+        accountId: safeAccountId,
+        beforeSend: options?.beforeSend,
       });
     }
     if (serviceCapability(service)?.readOnly) {
@@ -1426,7 +1495,10 @@ class LocalChannels {
   close() {
     this.invalidateDiscordCaptcha();
     for (const client of Object.values(this.clients)) client.close();
-    return this.googleMessages ? this.googleMessages.close() : Promise.resolve();
+    return Promise.all([
+      this.googleMessages ? this.googleMessages.close() : Promise.resolve(),
+      this.linkedin ? this.linkedin.close() : Promise.resolve(),
+    ]);
   }
 }
 

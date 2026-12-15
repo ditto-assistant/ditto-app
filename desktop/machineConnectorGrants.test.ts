@@ -45,6 +45,10 @@ describe("MachineConnectorGrants", () => {
     expect(store.isGranted("discord", ACCOUNT_A)).toBe(true)
     expect(store.isGranted("discord", ACCOUNT_B)).toBe(false)
     expect(store.isGranted("googlemessages", ACCOUNT_A)).toBe(false)
+    expect(store.isGranted("linkedin", ACCOUNT_A)).toBe(false)
+    expect(store.grant("linkedin", ACCOUNT_A)).toBe(true)
+    expect(store.isGranted("linkedin", ACCOUNT_A)).toBe(true)
+    expect(store.isGranted("linkedin", ACCOUNT_B)).toBe(false)
     // One connector, several accounts.
     expect(store.grant("discord", ACCOUNT_B)).toBe(true)
     expect(store.isGranted("discord", ACCOUNT_B)).toBe(true)

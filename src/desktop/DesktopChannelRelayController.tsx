@@ -115,7 +115,9 @@ export default function DesktopChannelRelayController() {
       if (
         disposed ||
         !event ||
-        (event.service !== "discord" && event.service !== "googlemessages")
+        (event.service !== "discord" &&
+          event.service !== "googlemessages" &&
+          event.service !== "linkedin")
       )
         return
       if (

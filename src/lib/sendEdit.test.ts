@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   chatTooLong,
+  containsDiscordMassMention,
   emailDraftFromFields,
   emailDraftToFields,
   emailEdits,
@@ -180,4 +181,12 @@ describe("subject rule (server parity)", () => {
       emailProblem({ ...base, subject: "Pl\tans" }, { hasSubject: true })
     ).toBe("invalid-subject")
   })
+})
+
+it("distinguishes Discord broadcasts from email addresses", () => {
+  expect(containsDiscordMassMention("support@here.com")).toBe(false)
+  expect(containsDiscordMassMention("user_@here.com")).toBe(false)
+  expect(containsDiscordMassMention(".@here")).toBe(true)
+  expect(containsDiscordMassMention("ping:@here")).toBe(true)
+  expect(containsDiscordMassMention("(@EVERYONE)")).toBe(true)
 })

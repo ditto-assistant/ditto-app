@@ -4,6 +4,7 @@ export type LocalService =
   | "imessage"
   | "slack"
   | "googlemessages"
+  | "linkedin"
 // Messages and local Slack Desktop cache exist only on macOS; the main process
 // also refuses them elsewhere.
 export const localServices: LocalService[] =
@@ -12,6 +13,7 @@ export const localServices: LocalService[] =
         "discord",
         "telegram",
         "googlemessages",
+        "linkedin",
         ...(/Mac/i.test(navigator.userAgent)
           ? (["imessage", "slack"] as const)
           : []),
@@ -24,6 +26,7 @@ export const localServiceName = (service: LocalService) =>
     imessage: "iMessage",
     slack: "Slack",
     googlemessages: "Google Messages",
+    linkedin: "LinkedIn",
   })[service]
 
 export interface LocalParticipant {
