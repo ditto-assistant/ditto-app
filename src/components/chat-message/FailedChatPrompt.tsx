@@ -165,7 +165,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     requestSettings("usage")
   }
   const manageProviderKeys = () => {
-    openProviderKeys()
+    openProviderKeys(undefined, { allowDuringSetup: true })
   }
 
   const retry = async () => {

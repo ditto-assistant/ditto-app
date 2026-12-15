@@ -66,7 +66,17 @@ import {
   setPersonalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  returnFromSettings,
+  setMainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import {
+  finishProviderKeysReveal,
+  providerKeysRevealPending,
+} from "@/lib/providerKeys"
+import { answerHeldSettingsRequests, settingsHeld } from "@/lib/settingsHold"
 
 import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
 import { liveDockObstacles } from "@/lib/liveDockObstacles"
@@ -16410,6 +16420,65 @@ describe("SendMessage", () => {
       ).toBeInTheDocument()
       expect(screen.queryByText("Change subscription")).not.toBeInTheDocument()
       expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
+    })
+
+    it("opens Settings › Billing and Models from the out-of-usage card during conversational onboarding without dropping setup", () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      const held: (string | undefined)[] = []
+      const stopHeld = answerHeldSettingsRequests((tab) => held.push(tab))
+      setMainSurface("new-chat")
+      setConversationalOnboarding({ uid: "user-zero-credits", stage: "chat" })
+      flush()
+      try {
+        renderSendMessage()
+        expect(
+          screen.getByTestId("composer-usage-limit-card")
+        ).toBeInTheDocument()
+        expect(settingsHeld()).toBe(true)
+
+        // Buy credits opens Settings › Billing (Plans & usage), including Pay with TAO.
+        fireEvent.click(screen.getByRole("button", { name: "Buy credits" }))
+        flush()
+        expect(mainSurface()).toBe("settings")
+        expect(settingsSurfaceTab()).toBe("usage")
+        expect(held).toEqual([])
+        expect(settingsHeld()).toBe(true)
+
+        returnFromSettings()
+        flush()
+        expect(mainSurface()).toBe("new-chat")
+
+        // Subscribe opens Settings › Billing (Plans & usage).
+        fireEvent.click(
+          screen.getByRole("button", { name: "Subscribe to keep using Ditto" })
+        )
+        flush()
+        expect(mainSurface()).toBe("settings")
+        expect(settingsSurfaceTab()).toBe("usage")
+        expect(held).toEqual([])
+        expect(settingsHeld()).toBe(true)
+
+        returnFromSettings()
+        flush()
+        expect(mainSurface()).toBe("new-chat")
+
+        // Add your own API key opens Settings › Models with provider keys revealed.
+        fireEvent.click(
+          screen.getByRole("button", { name: "Add your own API key" })
+        )
+        flush()
+        expect(mainSurface()).toBe("settings")
+        expect(settingsSurfaceTab()).toBe("models")
+        expect(providerKeysRevealPending()).toBe(true)
+        expect(held).toEqual([])
+        expect(settingsHeld()).toBe(true)
+      } finally {
+        stopHeld()
+        finishProviderKeysReveal()
+        setConversationalOnboarding(null)
+        setMainSurface("chat")
+        flush()
+      }
     })
 
     it.each(["incomplete", "incomplete_expired"])(

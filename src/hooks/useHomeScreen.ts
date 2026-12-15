@@ -6,7 +6,11 @@ import {
   isDesktopBrowserSession,
 } from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
-import { noteHeldSettingsRequest, settingsHeld } from "@/lib/settingsHold"
+import {
+  noteHeldSettingsRequest,
+  settingsHeld,
+  settingsHeldForConsent,
+} from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
@@ -389,19 +393,44 @@ const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
 const clearFileSuggestionReviewRequest = () =>
   setFileSuggestionReviewRequest(null)
 const requestArchiveRaw = () => setMainSurface("archived")
+export interface RequestSettingsOptions {
+  /**
+   * Allow opening Settings during post-consent conversational onboarding
+   * (e.g. out-of-usage recovery to buy credits, subscribe, or add an API key)
+   * without dismissing setup. Still held before Terms consent is accepted.
+   */
+  allowDuringSetup?: boolean
+}
+
 // The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
-const requestSettingsRaw = (tab: SettingsSurfaceTab = latestSettingsTab) => {
+const requestSettingsRaw = (
+  tab?: SettingsSurfaceTab,
+  options?: RequestSettingsOptions
+) => {
+  const explicitTab = tab !== undefined
+  const requestedTab = tab ?? latestSettingsTab
   // Friends and Archive are their own surfaces, not Settings tabs.
-  if (tab === "friends") return requestFriends()
-  if (tab === "archived") return requestArchive()
-  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts).
-  if (settingsHeld()) return noteHeldSettingsRequest(tab)
-  const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
+  if (requestedTab === "friends") return requestFriends()
+  if (requestedTab === "archived") return requestArchive()
+  const next = isSettingsTab(requestedTab) ? requestedTab : DEFAULT_SETTINGS_TAB
+  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts),
+  // except while Settings is already open (in-Settings navigation) or after
+  // consent when explicitly opening Billing (`usage`) or opting in via
+  // `allowDuringSetup` (out-of-usage recovery). A bare `requestSettings()`
+  // (such as Cmd+,) has `explicitTab === false`, so even if `latestSettingsTab`
+  // is `usage`, the shortcut still respects the hold.
+  const bypassHold =
+    mainSurface() === "settings" ||
+    (!settingsHeldForConsent() &&
+      options?.allowDuringSetup !== false &&
+      ((explicitTab && next === "usage") || Boolean(options?.allowDuringSetup)))
+  if (settingsHeld() && !bypassHold)
+    return noteHeldSettingsRequest(explicitTab ? requestedTab : undefined)
   if (
     (mainSurface() !== "settings" || next !== settingsSurfaceTab()) &&
-    deferSurfaceLeave(() => requestSettingsRaw(next))
+    deferSurfaceLeave(() => requestSettingsRaw(next, options))
   )
     return
   const currentSurface = mainSurface()
