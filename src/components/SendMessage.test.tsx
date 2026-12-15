@@ -4764,6 +4764,43 @@ describe("SendMessage", () => {
       }
     )
 
+    it("waits for refreshed space skills before offering cached slash commands", async () => {
+      const [fetching, setFetching] = createSignal(true)
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isPending: false,
+        get isFetching() {
+          return fetching()
+        },
+        get data() {
+          return {
+            scope: { kgId: "" },
+            skills: [
+              {
+                name: fetching() ? "relay-old" : "relay-new",
+                description: "Relay",
+                enabled: true,
+              },
+            ],
+          }
+        },
+        dataUpdatedAt: 1,
+      }))
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/relay" },
+      })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      await waitFor(() => expect(picker()?.isLoading).toBe(true))
+      expect(picker()?.items).toHaveLength(0)
+      setFetching(false)
+      await waitFor(() =>
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:relay-new",
+        ])
+      )
+    })
+
     it("surfaces skills and active workflows under /, supports mixed-case filtering and keyboard navigation, and sends identical workflow mentions as @", async () => {
       const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
       const draftId = "2b3c4d5e-0000-4000-8000-000000000000"
