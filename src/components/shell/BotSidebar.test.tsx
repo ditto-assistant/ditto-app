@@ -2084,6 +2084,44 @@ describe("BotSidebar", () => {
     ).toBeNull()
   })
 
+  it("scopes Archive and later Undo to the agent's original space", async () => {
+    const kg = "app_work_user1"
+    mocks.graphAlias = "work"
+    mocks.graphState = {
+      alias: "work",
+      kgID: kg,
+      status: "resolved",
+      label: "work",
+      canWrite: true,
+      owned: true,
+      mode: "personal",
+      ready: true,
+    }
+    mocks.agents = () => [agent("helper", { name: "Helper", kgId: kg })]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Archive Helper" }))
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenCalledWith({
+      agentId: "helper",
+      kg,
+      input: { status: "archived" },
+    })
+    mocks.graphAlias = ""
+    mocks.graphState = { ...mocks.graphState, alias: "", kgID: "" }
+    const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+      action: { onClick: () => void }
+    }
+    undo.action.onClick()
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenLastCalledWith({
+      agentId: "helper",
+      kg,
+      input: { status: "active" },
+    })
+  })
+
   it("archives an agent immediately without confirmation, hides it at once, and offers undo", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
