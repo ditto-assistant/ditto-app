@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep long chats running smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Handle tool results more efficiently",
+          "description": "Chats with long histories now process plain-text tool results more efficiently, while keeping replies unchanged."
+        }
+      ]
+    }
+  ]
+}
