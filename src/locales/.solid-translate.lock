@@ -75145,6 +75145,78 @@
     "When a chat allows reading but not changes, Ditto now shows a subtle notice if it stops an unrequested action. This makes clear that the action did not go through, while leaving other chat turns unchanged.": {
       "hash": "574c65177d8f09ce",
       "source": "When a chat allows reading but not changes, Ditto now shows a subtle notice if it stops an unrequested action. This makes clear that the action did not go through, while leaving other chat turns unchanged."
+    },
+    "Discard changes": {
+      "source": "Discard changes",
+      "hash": "f9bfa3dc7c8fcdea"
+    },
+    "Discard unsaved changes?": {
+      "source": "Discard unsaved changes?",
+      "hash": "470e7ee2a5795561"
+    },
+    "Ditto now keeps the app shell out of the way until it knows whether you need to complete onboarding or review the current terms. This prevents the main app from appearing before setup is ready.": {
+      "source": "Ditto now keeps the app shell out of the way until it knows whether you need to complete onboarding or review the current terms. This prevents the main app from appearing before setup is ready.",
+      "hash": "936bb38f671e3574"
+    },
+    "Finish setup before entering Ditto": {
+      "source": "Finish setup before entering Ditto",
+      "hash": "2fd37417df057d25"
+    },
+    "Keep editing": {
+      "source": "Keep editing",
+      "hash": "e76fd2add01005ae"
+    },
+    "Wait for onboarding and consent status": {
+      "source": "Wait for onboarding and consent status",
+      "hash": "1ac5e4a6b65bff5d"
+    },
+    "Your unsaved changes to this agent will be discarded.": {
+      "source": "Your unsaved changes to this agent will be discarded.",
+      "hash": "b4c1c5783d0937ef"
+    },
+    "Your unsaved changes to this chat will be discarded.": {
+      "source": "Your unsaved changes to this chat will be discarded.",
+      "hash": "746d1e61c84718ae"
+    },
+    "Your unsaved changes to this Ditto will be discarded.": {
+      "source": "Your unsaved changes to this Ditto will be discarded.",
+      "hash": "6f9d50e564819d8b"
+    },
+    "App search": {
+      "hash": "6b573b42d61a2144",
+      "source": "App search"
+    },
+    "Confirm before discarding an edited thread": {
+      "hash": "dac1ca784bc81a37",
+      "source": "Confirm before discarding an edited thread"
+    },
+    "Draft protection": {
+      "hash": "2aad117b0c29c612",
+      "source": "Draft protection"
+    },
+    "Find apps with more precise searches": {
+      "hash": "ac2f12ec5eeccc97",
+      "source": "Find apps with more precise searches"
+    },
+    "If you try to close a thread draft with unsaved edits or notes, Ditto asks you to confirm before discarding them. Unedited drafts still close right away.": {
+      "hash": "26f0fc7a1d518ea8",
+      "source": "If you try to close a thread draft with unsaved edits or notes, Ditto asks you to confirm before discarding them. Unedited drafts still close right away."
+    },
+    "Keep your Library sort order": {
+      "hash": "b58a8781eca8d7e8",
+      "source": "Keep your Library sort order"
+    },
+    "Library preferences": {
+      "hash": "5f55470d3a5db454",
+      "source": "Library preferences"
+    },
+    "Search handles symbols and short queries more accurately, and punctuation-only searches now show an empty state instead of the full app catalog.": {
+      "hash": "7e439f31467b8eee",
+      "source": "Search handles symbols and short queries more accurately, and punctuation-only searches now show an empty state instead of the full app catalog."
+    },
+    "Your Library now remembers the sort order you choose, so it stays in place when you return.": {
+      "hash": "c0b13f3683f6eead",
+      "source": "Your Library now remembers the sort order you choose, so it stays in place when you return."
     }
   }
 }
