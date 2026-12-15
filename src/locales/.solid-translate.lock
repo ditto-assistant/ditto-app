@@ -74689,6 +74689,70 @@
     "Opening Add Server or Edit server now moves focus to the Name field. When you cancel or save, focus returns to the control that opened the form.": {
       "hash": "2d279bce0fc9c6a1",
       "source": "Opening Add Server or Edit server now moves focus to the Name field. When you cancel or save, focus returns to the control that opened the form."
+    },
+    "Corrected by later note": {
+      "hash": "7a00817f85d8cb7b",
+      "source": "Corrected by later note"
+    },
+    "Corrects earlier note": {
+      "hash": "512fdacab8abe775",
+      "source": "Corrects earlier note"
+    },
+    "Explicitly corrected by a later addressed update under this exact name": {
+      "hash": "c51757cd48636bbc",
+      "source": "Explicitly corrected by a later addressed update under this exact name"
+    },
+    "Explicitly corrects an earlier memory under the same exact name": {
+      "hash": "99690d4ac3ab5e0c",
+      "source": "Explicitly corrects an earlier memory under the same exact name"
+    },
+    "Follow memory corrections": {
+      "hash": "f2a5a89c89acda9c",
+      "source": "Follow memory corrections"
+    },
+    "Get clearer verification summaries": {
+      "hash": "1dc85656e6240a06",
+      "source": "Get clearer verification summaries"
+    },
+    "List completeness check": {
+      "hash": "abb5fb04f2a79858",
+      "source": "List completeness check"
+    },
+    "List verified across {{count}} memories": {
+      "hash": "947eb73d4a57c369",
+      "source": "List verified across {{count}} memories"
+    },
+    "List verified across 1 memory": {
+      "hash": "ddbe2f6cd60e2b13",
+      "source": "List verified across 1 memory"
+    },
+    "Memory check summaries now use more specific wording for completeness checks and event updates, making it easier to understand what Ditto verified.": {
+      "hash": "9d69d78d1785065b",
+      "source": "Memory check summaries now use more specific wording for completeness checks and event updates, making it easier to understand what Ditto verified."
+    },
+    "Recalled memories can now show when they correct an earlier note or when a later note corrects them. Follow the link to see exactly which memory the correction addresses.": {
+      "hash": "355c262d2e4be334",
+      "source": "Recalled memories can now show when they correct an earlier note or when a later note corrects them. Follow the link to see exactly which memory the correction addresses."
+    },
+    "See when one memory corrects another": {
+      "hash": "2a30c0de63087f28",
+      "source": "See when one memory corrects another"
+    },
+    "State replayed across {{count}} memories": {
+      "hash": "fd3b5484de90aba7",
+      "source": "State replayed across {{count}} memories"
+    },
+    "State replayed across 1 memory": {
+      "hash": "1770ff29f68dc700",
+      "source": "State replayed across 1 memory"
+    },
+    "Temporal state replay": {
+      "hash": "46182cca18064781",
+      "source": "Temporal state replay"
+    },
+    "Understand memory checks": {
+      "hash": "1c0428f5475c9783",
+      "source": "Understand memory checks"
     }
   }
 }
