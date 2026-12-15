@@ -442,6 +442,8 @@ export default async function authMiddleware(
         return finish(
           new Response("Start again from your terminal.", { status: 400 })
         )
+      // A code that already finished keeps its real outcome.
+      if (page.device.context?.status !== "pending") return render(page, 409)
       page.device.outcome = "cancelled"
       return render(page)
     }
@@ -583,7 +585,11 @@ export default async function authMiddleware(
               publicError(consentNotSaved, result)
             )
           : consentStep("/auth/device/accept-terms", 200, null)
-      if (result.status < 200 || result.status >= 300) {
+      if (
+        result.status < 200 ||
+        result.status >= 300 ||
+        result.data?.success !== true
+      ) {
         page.error = publicError(deviceVerifyError(result), result)
         return render(page, result.status === 429 ? 429 : 400)
       }

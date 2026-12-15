@@ -288,6 +288,22 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
     expect(verifyCalls()).toHaveLength(0)
   })
 
+  it("does not cancel a code that already finished", async () => {
+    deviceContext.status = "approved"
+    const { response, page } = await post("/auth/device/cancel", decision)
+    expect(response.status).toBe(409)
+    expect(page?.device?.outcome).toBeUndefined()
+    expect(page?.device?.context?.status).toBe("approved")
+  })
+
+  it("does not report approval when the backend says it did not succeed", async () => {
+    verifyReply = { status: 200, body: { success: false } }
+    const { response, page } = await post("/auth/device/approve", decision)
+    expect(response.status).toBe(400)
+    expect(page?.device?.outcome).toBeUndefined()
+    expect(page?.error).toBeTruthy()
+  })
+
   it("shows the Terms step when the backend requires consent, replaying the ticked permissions", async () => {
     verifyReply = {
       status: 403,
