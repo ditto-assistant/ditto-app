@@ -123,14 +123,28 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       requested_ip: "203.0.113.9",
       permissions: [
         {
-          id: "files:trash",
-          title: "Move files to the trash",
-          description: "Move files in your Ditto Drive to the trash.",
+          id: "files:read",
+          group: "files",
+          group_title: "Files",
+          title: "Read Space files",
+          description: "List and read files in spaces you can view.",
+          risk: "standard",
         },
         {
-          id: "keys:manage",
+          id: "files:trash",
+          group: "files",
+          group_title: "Files",
+          title: "Move files to the trash",
+          description: "Move files in your Ditto Drive to the trash.",
+          risk: "sensitive",
+        },
+        {
+          id: "endpoints:keys",
+          group: "endpoints",
+          group_title: "Endpoints & Keys",
           title: "Manage provider keys",
           description: "Save and remove AI provider keys.",
+          risk: "high",
         },
       ],
     }
@@ -171,7 +185,26 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       hostname: "studio-mac",
       clientUnverified: true,
       networkMismatch: false,
-      permissions: [{ id: "files:trash" }, { id: "keys:manage" }],
+      permissions: [
+        {
+          id: "files:read",
+          group: "files",
+          groupTitle: "Files",
+          risk: "standard",
+        },
+        {
+          id: "files:trash",
+          group: "files",
+          groupTitle: "Files",
+          risk: "sensitive",
+        },
+        {
+          id: "endpoints:keys",
+          group: "endpoints",
+          groupTitle: "Endpoints & Keys",
+          risk: "high",
+        },
+      ],
     })
     // Fields the page does not show are not serialized into it.
     expect(JSON.stringify(page)).not.toContain("203.0.113.9")
@@ -219,6 +252,36 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
         body: { user_code: "ABCD-1234", permissions: ["files:trash"] },
       },
     ])
+  })
+
+  it("expands a group allow-all toggle into that group's requested permissions", async () => {
+    const { response, page } = await post("/auth/device/approve", [
+      ...decision,
+      ["permission_group_all", "files"],
+      ["permission", "files:trash"],
+    ])
+    expect(response.status).toBe(200)
+    expect(page?.device?.outcome).toBe("approved")
+    expect(verifyCalls()).toEqual([
+      {
+        method: "POST",
+        path: "/api/v2/mcp/device-verify",
+        body: {
+          user_code: "ABCD-1234",
+          permissions: ["files:read", "files:trash"],
+        },
+      },
+    ])
+  })
+
+  it("refuses a group allow-all value the CLI did not request", async () => {
+    const { response, page } = await post("/auth/device/approve", [
+      ...decision,
+      ["permission_group_all", "billing"],
+    ])
+    expect(response.status).toBe(400)
+    expect(page?.device?.outcome).toBeUndefined()
+    expect(verifyCalls()).toHaveLength(0)
   })
 
   it("approves the sign-in alone when no permission is ticked", async () => {

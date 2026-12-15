@@ -395,11 +395,14 @@ const deviceContextSchema = z.object({
     .array(
       z.object({
         id: z.string().min(1).max(128),
+        group: z.string().min(1).max(64).optional(),
+        group_title: z.string().max(120).optional(),
         title: z.string().max(200),
         description: z.string().max(1000).default(""),
+        risk: z.enum(["standard", "sensitive", "high"]).optional(),
       })
     )
-    .max(32)
+    .max(128)
     .nullish(),
 })
 
@@ -434,7 +437,14 @@ export async function loadDevicePage(
     hostname: data.hostname,
     clientUnverified: data.client_unverified === true,
     networkMismatch: data.network_mismatch === true,
-    permissions: data.permissions ?? [],
+    permissions: (data.permissions ?? []).map((entry) => ({
+      id: entry.id,
+      ...(entry.group ? { group: entry.group } : {}),
+      ...(entry.group_title ? { groupTitle: entry.group_title } : {}),
+      title: entry.title,
+      description: entry.description,
+      ...(entry.risk ? { risk: entry.risk } : {}),
+    })),
   }
   return { userCode, context: device, lookup: "ok" }
 }
