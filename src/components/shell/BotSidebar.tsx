@@ -830,13 +830,17 @@ export default function BotSidebar(props: {
     else next.delete(id)
     setArchived(next)
   }
-  const restoreAgent = async (agent: ChatAgent): Promise<void> => {
+  const restoreAgent = async (
+    agentId: string,
+    kg: string | undefined
+  ): Promise<void> => {
     try {
       await updateAgent.mutate({
-        agentId: agent.id,
+        agentId,
+        kg,
         input: { status: "active" },
       })
-      setArchivedFlag(agent.id, false)
+      setArchivedFlag(agentId, false)
     } catch {
       // useUpdateChatAgent reports the failure.
     }
@@ -844,25 +848,29 @@ export default function BotSidebar(props: {
   // Archive, not delete: the agent leaves the pane and its chats stay in
   // Archive, so it can come back immediately via Undo or from Archived.
   const archiveAgent = async (agent: ChatAgent): Promise<void> => {
-    if (archivingAgentIds.has(agent.id)) return
-    archivingAgentIds.add(agent.id)
+    // Undo can run after navigation. Bind both writes to the original row.
+    const agentId = agent.id
+    const kg = agent.kgId || undefined
+    if (archivingAgentIds.has(agentId)) return
+    archivingAgentIds.add(agentId)
     try {
       await updateAgent.mutate({
-        agentId: agent.id,
+        agentId,
+        kg,
         input: { status: "archived" },
       })
     } catch {
       return
     } finally {
-      archivingAgentIds.delete(agent.id)
+      archivingAgentIds.delete(agentId)
     }
-    setArchivedFlag(agent.id, true)
+    setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
     toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
       duration: 8_000,
       action: {
         label: t(msg("Undo")),
-        onClick: () => void restoreAgent(agent),
+        onClick: () => void restoreAgent(agentId, kg),
       },
     })
   }
