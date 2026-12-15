@@ -36,6 +36,36 @@ describe("toolResultDedup", () => {
       originalChars: 620,
       note: undefined,
     })
+
+    // Unwraps single-key {"result": ...} tool envelopes (both object and string).
+    expect(
+      parseDeduplicatedToolResult(
+        JSON.stringify({
+          result: {
+            deduplicated: true,
+            reusedCallId: "call_2",
+            reusedTool: "slack__search",
+            originalChars: 1024,
+          },
+        })
+      )
+    ).toEqual({
+      reusedCallId: "call_2",
+      reusedTool: "slack__search",
+      originalChars: 1024,
+      note: undefined,
+    })
+
+    expect(
+      parseDeduplicatedToolResult({
+        result: payload,
+      })
+    ).toEqual({
+      reusedCallId: "call_1",
+      reusedTool: "docs__get_page",
+      originalChars: 4096,
+      note: "Identical to earlier docs__get_page result.",
+    })
   })
 
   it("recognizes plain-text ledger reuse notes and ignores normal outputs", () => {

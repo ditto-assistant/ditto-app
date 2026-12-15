@@ -46,7 +46,19 @@ export function parseDeduplicatedToolResult(
     obj = raw as Record<string, unknown>
   }
 
-  if (!obj || obj.deduplicated !== true) return undefined
+  if (!obj) return undefined
+
+  // Unwrap single-key `{"result": ...}` tool envelopes (object or JSON string)
+  // so absorbed, standalone, and activity-inspector paths behave identically.
+  if (
+    "result" in obj &&
+    Object.keys(obj).length === 1 &&
+    obj.result !== undefined
+  ) {
+    return parseDeduplicatedToolResult(obj.result)
+  }
+
+  if (obj.deduplicated !== true) return undefined
 
   const reusedCallId =
     typeof obj.reusedCallId === "string" && obj.reusedCallId.trim()

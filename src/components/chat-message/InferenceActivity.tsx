@@ -68,13 +68,22 @@ export default function InferenceActivity(props: {
       entry.results[0]?.toolCallResponse?.output
     )
   }
+  const dedupedEntryCache = new WeakMap<
+    Entry,
+    ReturnType<typeof parseDeduplicatedToolResult>
+  >()
   const dedupedEntry = (entry: Entry) => {
+    if (dedupedEntryCache.has(entry)) return dedupedEntryCache.get(entry)
     for (const result of entry.results) {
       const parsed = parseDeduplicatedToolResult(
         result.toolCallResponse?.output || result.content
       )
-      if (parsed) return parsed
+      if (parsed) {
+        dedupedEntryCache.set(entry, parsed)
+        return parsed
+      }
     }
+    dedupedEntryCache.set(entry, undefined)
     return undefined
   }
   const filtered = createMemo(() => {
