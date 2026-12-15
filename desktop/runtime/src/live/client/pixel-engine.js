@@ -818,7 +818,6 @@ function getFaces() {
     },
     love: {
       label: "in love",
-      brows: "M37 40q8-6 16-2M67 38q8-4 16 2",
       mouthStroke: "M49 67q11 10 22 0",
       cheeks,
       extraFill: heartS(46, 48, 1.3) + heartS(74, 48, 1.3) + heart(104, 16),
