@@ -57,6 +57,7 @@ test("optional status fields never turn a failed helper probe into a revocation"
   assert.equal((await source.checkPermission()).granted, true)
   status = { enabled: true, screenRecording: false, probeError: true }
   assert.equal((await source.checkPermission()).code, "computer_use_unavailable")
+  assert.match((await source.checkPermission()).message, /could not verify/)
   status = { enabled: true, screenRecording: false, permissionsChecked: false }
   assert.equal((await source.checkPermission()).code, "computer_use_unavailable")
 })
@@ -87,5 +88,21 @@ test("a rejected permission recheck after capture failure does not publish a lap
   await manager.startStream({streamId:"probe"})
   await manager.captureTick(manager.streams.get("probe"))
   assert.deepEqual(lapses, [])
+  assert.equal(manager.streams.size, 0)
   manager.stopAll()
+})
+
+test("pending viewers and one shared session rejection do not exhaust capture retries", async () => {
+  const {promise, reject} = Promise.withResolvers()
+  const source = createHelperScreenSource({
+    enabled: true,
+    status: async () => ({ enabled: true, screenRecording: true }),
+    createSession: () => promise,
+  }, null)
+  const viewers = Array.from({length:3}, () => source.capture({}))
+  assert.equal((await source.checkPermission()).granted, true)
+  reject(Error("transient failure"))
+  await Promise.all(viewers)
+  assert.equal((await source.checkPermission()).granted, true)
+  source.stop()
 })

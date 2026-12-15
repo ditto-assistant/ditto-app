@@ -15,8 +15,15 @@ function createHelperScreenSource(service, nativeImage) {
     async checkPermission() {
       if (!ready()) return unavailable()
       const status = await service.status().catch(() => null)
-      if (!ready() || !status?.enabled || status.permissionsChecked === false ||
-          status.probeError || typeof status.screenRecording !== "boolean") return unavailable()
+      if (!ready() || status?.enabled === false) return unavailable()
+      if (!status || status.permissionsChecked === false || status.probeError ||
+          typeof status.screenRecording !== "boolean") {
+        return {
+          granted: false,
+          code: "computer_use_unavailable",
+          message: "Ditto Computer Use could not verify its permissions on this Mac. Reconnect in a moment.",
+        }
+      }
       if (!status.screenRecording) {
         return {
           granted: false,
@@ -36,17 +43,21 @@ function createHelperScreenSource(service, nativeImage) {
     async capture({ maxWidth, maxHeight, quality }) {
       if (!ready()) return null
       const pending = (sessionPromise ??= service.createSession())
-      failures++
+      const failed = () => {
+        if (pending === sessionPromise && ready()) failures++
+        return null
+      }
       try {
         const session = await pending
         if (pending !== sessionPromise || !ready()) return null
         // Use normal tool dispatch for serialization, STOP, local policy and audit.
         const result = await session.call("computer_get_desktop_state", {})
-        if (pending !== sessionPromise || !ready() || result.isError) return null
+        if (pending !== sessionPromise || !ready()) return null
+        if (result.isError) return failed()
         const png = result.content?.find(item => item.type === "image" && item.mimeType === "image/png")
-        if (!png?.data) return null
+        if (!png?.data) return failed()
         const image = nativeImage.createFromBuffer(Buffer.from(png.data, "base64"))
-        if (image.isEmpty()) return null
+        if (image.isEmpty()) return failed()
         const size = image.getSize()
         const ratio = Math.min(1, maxWidth / size.width, maxHeight / size.height)
         const thumbnail = ratio < 1 ? image.resize({
@@ -55,7 +66,7 @@ function createHelperScreenSource(service, nativeImage) {
           quality: "good",
         }) : image
         const jpeg = thumbnail.toJPEG(quality)
-        if (!jpeg.length) return null
+        if (!jpeg.length) return failed()
         const { width, height } = thumbnail.getSize()
         failures = 0
         return {
@@ -63,6 +74,7 @@ function createHelperScreenSource(service, nativeImage) {
           scaleFactor: result.structuredContent?.scale_factor || 1,
         }
       } catch {
+        failed()
         if (pending === sessionPromise) {
           sessionPromise = null
           void pending.then(session => session.close()).catch(() => {})

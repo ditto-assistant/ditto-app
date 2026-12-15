@@ -544,7 +544,12 @@ class ComputerLiveStreamManager {
         if (typeof state.sourceImpl.checkPermission === "function") {
           const perm = await state.sourceImpl.checkPermission().catch(() => null)
           if (state.stopped) return
-          if (!perm || perm.granted !== false) {
+          if (!perm) {
+            this.logError("Live view capture failed and permissions could not be checked", error)
+            this.stopStream(state.streamId, "capture_failed", true)
+            return
+          }
+          if (perm.granted !== false) {
             this.logError("Live view capture failed without a confirmed permission lapse", error)
             return
           }
