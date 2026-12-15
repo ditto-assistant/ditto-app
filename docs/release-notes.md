@@ -11,7 +11,8 @@ dates do not affect this range. Each release gets its own JSON entry, even
 when newer notes already exist. Large backlogs are planned in bounded batches
 of 30 releases to stay within timeouts and API limits. Releases newer than
 the latest archived note take priority, oldest first. Remaining slots go to
-the oldest historical gaps. Each merged batch deploy triggers the next
+historical gaps, starting with platform-only releases that the old planner
+missed. Within each group the oldest gaps come first. Each merged batch deploy triggers the next
 until caught up. Releases without source changes are skipped;
 the agent also skips source-only maintenance with no user-facing changes.
 Existing notes, including previously merged rollups, stay unchanged.
@@ -39,8 +40,9 @@ tag (or continues cleanly from `main` without deferring if the old PR cannot be
 reused), and closes it once the replacement contains every notes file it added
 (`scripts/release/supersede-release-notes.ts`). So the generated PR keeps moving
 with main instead of one blocked head starving every later release (DITTO-2247:
-#3834 sat on v3.35.3 for 42 hours behind 37 newer releases). A newer tag with no
-`src/` changes plans nothing new and does not churn the open PR. A branch older
+#3834 sat on v3.35.3 for 42 hours behind 37 newer releases). The planner checks
+`src/`, `desktop/`, `ios/`, `android/` and `extensions/`. Changes confined to
+the notes archive or outside these directories do not churn the open PR. A branch older
 than main's package version is already superseded and does not block a
 replacement. This comparison uses the
 package version, not the latest tag: tags normally advance ahead of package.json.
