@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Update Ditto Desktop more easily",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose when to install a verified update",
+          "description": "Ditto Desktop can now check stable updates and prepare a signed update for you to install when you're ready. Update checks verify the release before offering it."
+        }
+      ]
+    }
+  ]
+}
