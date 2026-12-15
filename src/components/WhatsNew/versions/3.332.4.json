@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover Google Messages access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get help when phone verification fails",
+          "description": "Google Messages now explains when phone verification fails and offers a way to continue on the web. Supported phones can also use optional QR pairing."
+        }
+      ]
+    }
+  ]
+}

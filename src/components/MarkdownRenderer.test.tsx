@@ -22,6 +22,9 @@ vi.mock("@/components/ArtifactMentionPreview", () => ({
   ),
 }))
 const viewArtifactMock = vi.fn()
+/** Wraps text in an inline code span (a backtick is U+0060). */
+const inCode = (text: string) => "\u0060" + text + "\u0060"
+const openArtifactName = new RegExp("Open artifact")
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({
@@ -558,6 +561,75 @@ describe("MarkdownRenderer link text formatting", () => {
 
     expect(viewArtifactMock).toHaveBeenCalledTimes(1)
     expect(viewArtifactMock).toHaveBeenCalledWith("artifact-note")
+  })
+
+  // FB-148: models sometimes wrap a Ditto link in backticks or put https://
+  // in front of it. Either way the reader must still be able to open it.
+  it("opens a whole markdown artifact link wrapped in a code span", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"Here it is: " +
+          inCode("[Trip plan](ditto://artifact/main/trip-plan)")}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Trip plan",
+    })
+    expect(document.querySelector("code")).toBeNull()
+
+    fireEvent.click(button)
+
+    expect(viewArtifactMock).toHaveBeenCalledWith("trip-plan", "main")
+  })
+
+  it("opens a bare artifact URI wrapped in a code span", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"Open " + inCode("ditto://artifact/main/trip-plan")}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Open artifact",
+    })
+    fireEvent.click(button)
+
+    expect(viewArtifactMock).toHaveBeenCalledWith("trip-plan", "main")
+  })
+
+  it("opens an artifact link written with https:// in front of ditto://", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[Trip plan](https://ditto://artifact/main/trip-plan)"}
+      </MarkdownRenderer>
+    ))
+
+    expect(screen.queryByRole("link")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open artifact: Trip plan" })
+    )
+
+    expect(viewArtifactMock).toHaveBeenCalledWith("trip-plan", "main")
+  })
+
+  it("keeps a templated Ditto link format in a code span as code", () => {
+    const source =
+      "Links look like " + inCode("ditto://artifact/{agentID}/{artifactID}")
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    expect(screen.queryByRole("button", { name: openArtifactName })).toBeNull()
+    expect(document.querySelector("code")?.textContent).toBe(
+      "ditto://artifact/{agentID}/{artifactID}"
+    )
+  })
+
+  it("keeps code that merely mentions a Ditto link as code", () => {
+    const source = inCode("fetch('ditto://artifact/main/trip-plan')")
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    expect(screen.queryByRole("button", { name: openArtifactName })).toBeNull()
+    expect(document.querySelector("code")).not.toBeNull()
   })
 
   it("keeps ordinary external links as secure new-tab anchors", () => {

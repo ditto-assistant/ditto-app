@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Publish and manage app domains",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage custom domains for published apps",
+          "description": "When custom domains are available on your plan, you can manage them for the current space and see the limits for static and dynamic apps. Publishing also gives a clearer status while a job is in progress or finishes."
+        }
+      ]
+    }
+  ]
+}

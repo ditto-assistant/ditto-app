@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Enjoy smoother voice replies",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reduce gaps in streamed audio",
+          "description": "Live Mode now buffers incoming audio so streamed replies play more continuously. It also softens the start of playback after a gap to reduce abrupt clicks."
+        }
+      ]
+    }
+  ]
+}

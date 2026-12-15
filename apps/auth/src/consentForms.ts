@@ -376,3 +376,24 @@ export function parseAppConsentForm(
     ? selected
     : null
 }
+
+/**
+ * The extra permissions a CLI sign-in may carry: exactly the ticked boxes,
+ * each one the CLI asked for, at most once (DITTO-3976). The backend refuses
+ * anything else too (`device_permissions_invalid`).
+ */
+export function parseDevicePermissionsForm(
+  form: FormData,
+  page: AuthPageData
+): string[] | null {
+  const device = page.device?.context
+  if (!page.session?.canAccess || !device || device.status !== "pending")
+    return null
+  const requested = new Set(device.permissions.map((entry) => entry.id))
+  const selected = strings(form, "permission")
+  return selected &&
+    new Set(selected).size === selected.length &&
+    selected.every((id) => requested.has(id))
+    ? selected
+    : null
+}

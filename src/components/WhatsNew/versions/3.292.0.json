@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See an agent's workflows",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse owned workflows in agent details",
+          "description": "When available, an agent details panel can show the workflows owned by that agent. The list is read-only, with loading and empty states that update as you switch contacts."
+        }
+      ]
+    }
+  ]
+}

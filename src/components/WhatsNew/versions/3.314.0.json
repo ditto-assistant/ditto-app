@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Explore links in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Preview links without leaving the conversation",
+          "description": "Links in chat now appear inline with the site's icon. Hover, focus, or long-press a link to open its preview and copy it; links on their own line keep their full preview card."
+        }
+      ]
+    }
+  ]
+}

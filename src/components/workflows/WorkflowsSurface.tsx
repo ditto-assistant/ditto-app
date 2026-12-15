@@ -17,10 +17,11 @@ import {
   snapshot,
   untrack,
 } from "solid-js"
-import type {
-  Automation,
-  AutomationRun,
-  AutomationWriteSpec,
+import {
+  type Automation,
+  AutomationLimitsSchema,
+  type AutomationRun,
+  type AutomationWriteSpec,
 } from "@/api/automations"
 import {
   type InputParam,
@@ -147,7 +148,6 @@ const WorkflowsSurface: Component = () => {
   // scheduled workflow can suspend for approval at any time, with nobody
   // watching, so the banner has to appear on its own.
   const approvalsInbox = usePendingRecipeActions()
-  const tools = useAutomationTools()
   const { user: authUser } = useAuth()
   const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
@@ -215,7 +215,6 @@ const WorkflowsSurface: Component = () => {
       : activeRecipesData()
   )
   const approvalsData = retainedSpace(approvalsInbox.query)
-  const toolsData = retained(tools)
 
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
@@ -229,13 +228,24 @@ const WorkflowsSurface: Component = () => {
 
   // Per-user automation cap (live automations only). Shown so the limit is
   // visible before create starts failing.
-  const cap = createMemo(() => toolsData()?.limits?.maxAutomationsPerUser ?? 0)
   const activeAutomations = createMemo(
     () =>
       (automationsData()?.automations ?? []).filter(
         (a) => a.status === "active"
       ).length
   )
+
+  // The limits ride on the full connected-tool catalog (including schemas).
+  // Only fetch it for the near-cap warning or when the editor requests it.
+  // The backend enforces one fixed maxAutomationsPerUser for every user
+  // (pkg/services/automations/service.go). Keep the schema default in sync.
+  // A cached server limit still wins over the pre-fetch default.
+  const defaultCap = AutomationLimitsSchema.parse({}).maxAutomationsPerUser
+  const tools = useAutomationTools(
+    () => activeAutomations() >= defaultCap * 0.8
+  )
+  const toolsData = retained(tools)
+  const cap = createMemo(() => toolsData()?.limits?.maxAutomationsPerUser ?? 0)
 
   // Keep one wrapper per logical workflow. buildWorkflowRows necessarily makes
   // fresh join objects after each successful wire response; stable wrappers let
@@ -1231,7 +1241,10 @@ const WorkflowsSurface: Component = () => {
                                       <button
                                         type="button"
                                         class="rounded-md border border-amber-500/40 bg-background/60 px-2 py-0.5 text-xs! text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
-                                        title={a.toolName}
+                                        title={
+                                          a.summary ||
+                                          toolActionTitle(a.toolName, t)
+                                        }
                                         disabled={!a.recipeId}
                                         onClick={() =>
                                           openRecipeRun(
@@ -1241,6 +1254,11 @@ const WorkflowsSurface: Component = () => {
                                         }
                                       >
                                         {toolActionTitle(a.toolName, t)}
+                                        <Show when={a.summary}>
+                                          <span class="block max-w-60 truncate">
+                                            {a.summary}
+                                          </span>
+                                        </Show>
                                       </button>
                                     </li>
                                   )}

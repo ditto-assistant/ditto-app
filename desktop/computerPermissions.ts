@@ -19,6 +19,8 @@ export interface ComputerUseCapabilitiesSnapshot {
   accessibility: boolean
   screenRecording: boolean
   checkedAt: string
+  allowAutonomousLocalSocialWrites?: boolean
+  autonomousSocialOrigins?: string[]
 }
 
 export interface ComputerPermissionsStatus {
@@ -56,6 +58,11 @@ export interface RegisterComputerPermissionsOptions {
   onPermissionsChange?: (
     snapshot: ComputerUseCapabilitiesSnapshot | null
   ) => void
+  showPanel?: (
+    sender: WebContents,
+    pane: ComputerPermissionPane,
+    helperPath: string
+  ) => (() => void) | undefined
   platform?: string
   openExternal?: (url: string) => Promise<void>
   showItemInFolder?: (fullPath: string) => void
@@ -94,6 +101,13 @@ export function registerComputerPermissions(
 
   let closed = false
   let available = false
+  let panel: { pane: ComputerPermissionPane; close: () => void } | undefined
+  let generation = 0
+  const dismissPanel = () => {
+    generation++
+    panel?.close()
+    panel = undefined
+  }
   let service: ComputerServiceLike | undefined
   let restartInFlight: Promise<ComputerPermissionsStatus> | null = null
   const makeStatus = (
@@ -118,6 +132,7 @@ export function registerComputerPermissions(
     { clearRemoteOnStop = false }: { clearRemoteOnStop?: boolean } = {}
   ) => {
     lastStatus = next
+    if (panel && next.checked && next[panel.pane]) dismissPanel()
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
         window.webContents.send(COMPUTER_PERMISSIONS_EVENT_CHANNEL, next)
@@ -255,6 +270,7 @@ export function registerComputerPermissions(
             return { ok: false, code: "invalid-operation" }
           }
           available = args[0]
+          if (!available) dismissPanel()
           return { ok: true, value: available }
         }
         case "status": {
@@ -278,16 +294,38 @@ export function registerComputerPermissions(
             return { ok: false, code: "unsupported" }
           }
           try {
+            dismissPanel()
+            const request = generation
             const svc = getService()
+            let prepared = false
             try {
               await svc.prepare()
+              prepared = true
             } catch (prepError) {
               options.logError(
                 "Preparing Computer Use helper before opening System Settings failed",
                 prepError
               )
             }
+            if (request !== generation)
+              return { ok: false, code: "unavailable" }
             await openExternal(SYSTEM_SETTINGS_PANES[pane])
+            if (
+              prepared &&
+              request === generation &&
+              !(lastStatus.checked && lastStatus[pane])
+            ) {
+              try {
+                const close = options.showPanel?.(
+                  event.sender,
+                  pane,
+                  svc.paths.app
+                )
+                if (close) panel = { pane, close }
+              } catch (error) {
+                options.logError("Could not show Computer Use panel", error)
+              }
+            }
             return { ok: true, value: await queryHelperStatus(false) }
           } catch (error) {
             options.logError("Opening macOS System Settings failed", error)
@@ -347,17 +385,17 @@ export function registerComputerPermissions(
     }
   )
 
-  app.on("before-quit", () => {
+  const close = () => {
     closed = true
-  })
+    dismissPanel()
+  }
+  app.on("before-quit", close)
 
   return {
     refreshIfRunning: async () => {
       if (closed || !supported || !service) return lastStatus
       return queryHelperStatus(false)
     },
-    close: () => {
-      closed = true
-    },
+    close,
   }
 }

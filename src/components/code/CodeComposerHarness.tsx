@@ -306,11 +306,16 @@ function CodeComposerHarnessSheet(props: {
 
   const compatibleModels = createMemo(() => {
     const list = services.promptModels().filter(isCodeCompatibleModel)
-    return [...list].sort(
-      (a, b) =>
-        modelRank(a) - modelRank(b) ||
-        a.displayName.localeCompare(b.displayName)
-    )
+    // Rank once per catalog entry rather than re-running the provider
+    // matchers against reactive model records during every comparison.
+    return list
+      .map((model) => ({
+        model,
+        rank: modelRank(model),
+        label: model.displayName,
+      }))
+      .sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label))
+      .map(({ model }) => model)
   })
 
   const filteredModels = createMemo(() => {
@@ -483,7 +488,7 @@ function CodeComposerHarnessSheet(props: {
                         class="code-harness-connect"
                         onClick={() => {
                           props.onClose()
-                          openProviderKeys()
+                          openProviderKeys(option.keyProvider ?? undefined)
                         }}
                       >
                         <KeyRound class="h-3 w-3" aria-hidden="true" />

@@ -32,7 +32,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   activeCodeThreadId,
   codeThreadJobId,
-  rememberCodeThread,
+  rememberCodeThreads,
 } from "@/lib/codeThreads"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -209,11 +209,7 @@ export function CodeSidebarPanel(props: {
     selectedCodeTask(uid(), graph().kgID)
   // Teach the shell which threads are code tasks, so a thread opened from
   // anywhere (a link, a reload) is framed as Code.
-  createEffect(list.jobs, (jobs) => {
-    for (const job of jobs) {
-      if (job.threadId) rememberCodeThread(job.threadId, job.id, job.createdAt)
-    }
-  })
+  createEffect(list.jobs, (jobs) => rememberCodeThreads(jobs))
   const scope = () => ({ uid: uid(), kgID: graph().kgID })
 
   const open = (job: AgentJob) => {

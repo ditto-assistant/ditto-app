@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose when desktop updates run",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Update when you’re idle",
+          "description": "Turn on the idle update setting and Ditto Desktop waits until active work finishes before applying an update. This helps avoid interrupting an active chat or browser session."
+        }
+      ]
+    }
+  ]
+}

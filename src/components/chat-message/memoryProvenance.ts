@@ -12,7 +12,13 @@ export interface MemoryProvenanceFields {
 }
 
 export interface ProvenanceBadgeInfo {
-  kind: "entity_bridge" | "date_backlink" | "graph_hop"
+  kind:
+    | "entity_bridge"
+    | "date_backlink"
+    | "graph_hop"
+    | "descriptive_echo"
+    | "relationship_chain"
+    | "fuzzy_match"
   label: string
   tooltip: string
 }
@@ -102,6 +108,83 @@ export function getProvenanceBadge(
       tooltip: t(
         msg("Surfaced via related memories connected in your memory graph")
       ),
+    }
+  }
+
+  if (kind === "descriptive_echo") {
+    const rawPhrase = item.bridgeTerm?.trim()
+    if (rawPhrase && !options?.compact) {
+      const displayPhrase = truncateBridgeTerm(rawPhrase)
+      return {
+        kind: "descriptive_echo",
+        label: t(msg("Similar phrase · {{term}}"), { term: displayPhrase }),
+        tooltip: t(msg("Found via a shared descriptive phrase (“{{term}}”)"), {
+          term: rawPhrase,
+        }),
+      }
+    }
+    return {
+      kind: "descriptive_echo",
+      label: t(msg("Similar phrase")),
+      tooltip: rawPhrase
+        ? t(msg("Found via a shared descriptive phrase (“{{term}}”)"), {
+            term: rawPhrase,
+          })
+        : t(
+            msg("Found via a shared descriptive phrase across related memories")
+          ),
+    }
+  }
+
+  if (kind === "relationship_chain") {
+    const rawChain = item.bridgeTerm?.trim()
+    if (rawChain && !options?.compact) {
+      const displayChain = truncateBridgeTerm(rawChain)
+      return {
+        kind: "relationship_chain",
+        label: t(msg("Relationship chain · {{term}}"), { term: displayChain }),
+        tooltip: t(msg("Resolved through a relationship chain ({{term}})"), {
+          term: rawChain,
+        }),
+      }
+    }
+    return {
+      kind: "relationship_chain",
+      label: t(msg("Relationship chain")),
+      tooltip: rawChain
+        ? t(msg("Resolved through a relationship chain ({{term}})"), {
+            term: rawChain,
+          })
+        : t(msg("Resolved across connected relationship memories")),
+    }
+  }
+
+  if (kind === "fuzzy_match") {
+    const rawTerm = item.bridgeTerm?.trim()
+    if (rawTerm && !options?.compact) {
+      const displayTerm = truncateBridgeTerm(rawTerm)
+      return {
+        kind: "fuzzy_match",
+        label: t(msg("Fuzzy match · {{term}}"), { term: displayTerm }),
+        tooltip: t(
+          msg("Matched via spelling or spoken-code normalization ({{term}})"),
+          { term: rawTerm }
+        ),
+      }
+    }
+    return {
+      kind: "fuzzy_match",
+      label: t(msg("Fuzzy match")),
+      tooltip: rawTerm
+        ? t(
+            msg("Matched via spelling or spoken-code normalization ({{term}})"),
+            { term: rawTerm }
+          )
+        : t(
+            msg(
+              "Matched despite a spelling or spoken-code variation in the query"
+            )
+          ),
     }
   }
 

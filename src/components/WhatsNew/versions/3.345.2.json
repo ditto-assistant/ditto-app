@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep desktop chats responsive in the background",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce work in hidden conversations",
+          "description": "Inactive desktop chat views now do less background work, helping the app stay more responsive when you switch between views."
+        }
+      ]
+    }
+  ]
+}

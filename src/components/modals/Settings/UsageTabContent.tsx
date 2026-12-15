@@ -22,7 +22,7 @@ const UsageTabContent: Component = () => {
           type="button"
           variant="link"
           class="h-auto p-0 text-sm"
-          onClick={openProviderKeys}
+          onClick={() => openProviderKeys()}
         >
           <T>Manage them in Models</T>
         </Button>

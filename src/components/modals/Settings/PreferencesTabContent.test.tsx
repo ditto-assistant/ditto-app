@@ -191,7 +191,7 @@ describe("PreferencesTabContent", () => {
   it("hides prompt autocomplete before rollout access is granted", () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(
-      screen.queryByRole("switch", { name: "Prompt autocomplete" })
+      screen.queryByRole("switch", { name: "Suggest my next message" })
     ).toBeNull()
   })
 
@@ -199,11 +199,18 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompleteAvailable = true
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
-    const toggle = screen.getByRole("switch", { name: "Prompt autocomplete" })
+    const toggle = screen.getByRole("switch", {
+      name: "Suggest my next message",
+    })
     expect(toggle).toHaveAttribute("aria-checked", "true")
-    expect(screen.getByText(/Suggestions use credits/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Suggestions use credits. Saved to your account/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Suggestions use credits. Saved on this device/)
+    ).toBeInTheDocument()
     const inline = screen.getByRole("switch", {
-      name: "Complete text as I type",
+      name: "Finish my sentence",
     })
     expect(inline).toHaveAttribute("aria-checked", "true")
     fireEvent.click(inline)
@@ -219,7 +226,7 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompleteReady = false
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(
-      screen.getByRole("switch", { name: "Prompt autocomplete" })
+      screen.getByRole("switch", { name: "Suggest my next message" })
     ).toBeDisabled()
   })
 

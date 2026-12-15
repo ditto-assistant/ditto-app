@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use a local browser in Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Work with supported websites from Desktop",
+          "description": "When browser actions are available in your setup, Ditto Desktop can use its local browser runtime and supported site skills to interact with websites on your computer."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a voice for video narration",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse voices across providers",
+          "description": "When Video Studio is available, you can list voices by provider and language, including Google Cloud Text-to-Speech for users with its required access configured. You can switch voice providers in a project without mixing providers within a cut."
+        }
+      ]
+    }
+  ]
+}

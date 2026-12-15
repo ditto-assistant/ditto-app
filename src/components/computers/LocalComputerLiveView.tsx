@@ -290,9 +290,22 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   let startupTimer: ReturnType<typeof setTimeout> | undefined
   let lastTapAt = 0
   let lastTapPoint: { x: number; y: number } | null = null
-  let pointerDownPoint: { x: number; y: number; at: number } | null = null
+  let pointerDownPoint: { x: number; y: number } | null = null
   let longPressFired = false
-  let twoFingerStartY: number | null = null
+  const fit = { scale: 1, x: 0, y: 0 }
+  const [view, setView] = createSignal(fit)
+  let pair:
+    | {
+        distance: number
+        x: number
+        y: number
+        start: typeof fit
+        mode: "pending" | "zoom" | "scroll"
+      }
+    | undefined
+  let pan: { x: number; y: number; start: typeof fit } | undefined
+  let hintResize: ReturnType<typeof setTimeout> | undefined
+  let lastScroll = 0
   let twoFingerGestureActive = false
 
   const viewerSessionId =
@@ -339,22 +352,52 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     }
   }
 
+  const resolution = (rect: DOMRect) => {
+    const density = Math.min(3, window.devicePixelRatio || 1) * view().scale
+    return {
+      maxWidth: Math.max(360, Math.min(2560, Math.round(rect.width * density))),
+      maxHeight: Math.max(
+        240,
+        Math.min(2560, Math.round(rect.height * density))
+      ),
+      quality: view().scale > 1 ? 85 : 76,
+    }
+  }
+
   const pushViewportHint = () => {
     if (!containerEl) return
     const rect = containerEl.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
-    const maxWidth = Math.max(360, Math.min(1920, Math.round(rect.width * dpr)))
-    const maxHeight = Math.max(
-      240,
-      Math.min(1200, Math.round(rect.height * dpr))
-    )
     sendWS({
       type: "viewport",
-      maxWidth,
-      maxHeight,
+      ...resolution(rect),
       targetFps: controlState() === "human" ? 8 : 5,
     })
+  }
+
+  const moveView = (scale: number, x: number, y: number) => {
+    if (!imgEl || !containerEl) return
+    const stage = containerEl.getBoundingClientRect()
+    const frame = frameMetrics()
+    const ratio =
+      scale * Math.min(stage.width / frame.width, stage.height / frame.height)
+    const bound = (n: number, extent: number) => {
+      const edge = Math.max(0, extent / 2)
+      return Math.min(edge, Math.max(-edge, n))
+    }
+    if (scale !== view().scale) {
+      clearTimeout(hintResize)
+      hintResize = setTimeout(pushViewportHint, 120)
+    }
+    setView(
+      scale === 1
+        ? fit
+        : {
+            scale,
+            x: bound(x, frame.width * ratio - stage.width),
+            y: bound(y, frame.height * ratio - stage.height),
+          }
+    )
   }
 
   // Establish token-authenticated live-view WebSocket whenever computerId or generation changes.
@@ -370,7 +413,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       lastTapPoint = null
       lastTapAt = 0
       longPressFired = false
-      twoFingerStartY = null
+      setView(fit)
+      pair = pan = undefined
       twoFingerGestureActive = false
       setStreamState("connecting")
       setStatusMessage("")
@@ -419,13 +463,6 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               return
             }
             const rect = containerEl?.getBoundingClientRect()
-            const dpr = Math.min(2, window.devicePixelRatio || 1)
-            const maxWidth = rect?.width
-              ? Math.max(360, Math.min(1920, Math.round(rect.width * dpr)))
-              : 1280
-            const maxHeight = rect?.height
-              ? Math.max(240, Math.min(1200, Math.round(rect.height * dpr)))
-              : 800
             socket.send(
               JSON.stringify({
                 type: "auth",
@@ -435,8 +472,9 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                   typeof window !== "undefined" && window.innerWidth < 768
                     ? "Phone"
                     : "Web",
-                maxWidth,
-                maxHeight,
+                ...(rect?.width && rect.height
+                  ? resolution(rect)
+                  : { maxWidth: 1280, maxHeight: 800 }),
                 targetFps: 6,
               })
             )
@@ -508,25 +546,14 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 clearStartupTimer()
                 setStreamState("permissions_needed")
                 setPermissionCode(code)
+                // Older hosts may name the main app. Use the local helper instructions for known permission codes.
                 setStatusMessage(
-                  message ||
-                    (code === "accessibility_missing"
-                      ? t(
-                          msg(
-                            "Accessibility permission is turned off on this Mac."
-                          )
-                        )
-                      : code === "permissions_missing"
-                        ? t(
-                            msg(
-                              "Screen Recording and Accessibility permissions are turned off on this Mac."
-                            )
-                          )
-                        : t(
-                            msg(
-                              "Screen Recording permission is turned off on this Mac."
-                            )
-                          ))
+                  code === "accessibility_missing" ||
+                    code === "permissions_missing" ||
+                    code === "screen_recording_missing" ||
+                    code === "screen_recording_lapsed"
+                    ? ""
+                    : message
                 )
               } else if (status === "offline") {
                 clearStartupTimer()
@@ -574,16 +601,12 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
             clearStartupTimer()
             ws = null
             if (ev.code === 4412) {
+              // A preceding status can identify a more specific missing permission.
+              if (streamState() !== "permissions_needed") {
+                setPermissionCode("screen_recording_missing")
+              }
+              setStatusMessage("")
               setStreamState("permissions_needed")
-              setPermissionCode("")
-              setStatusMessage(
-                ev.reason ||
-                  t(
-                    msg(
-                      "Screen Recording permission is turned off on this Mac."
-                    )
-                  )
-              )
             } else if (
               streamState() !== "permissions_needed" &&
               streamState() !== "offline" &&
@@ -619,7 +642,11 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
 
       const resizeObserver =
         typeof ResizeObserver !== "undefined" && containerEl
-          ? new ResizeObserver(() => pushViewportHint())
+          ? new ResizeObserver(() => {
+              setView(fit)
+              pair = pan = undefined
+              pushViewportHint()
+            })
           : undefined
       if (containerEl && resizeObserver) {
         resizeObserver.observe(containerEl)
@@ -628,6 +655,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       onCleanup(() => {
         cancelled = true
         resizeObserver?.disconnect()
+        clearTimeout(hintResize)
         clearTimeout(longPressTimer)
         clearTimeout(pendingClickTimer)
         clearTimeout(hintTimer)
@@ -722,6 +750,10 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       flashArbitrationHint()
       return
     }
+    if ("x" in args || "from_x" in args) {
+      const { width, height } = frameMetrics()
+      args = { ...args, liveFrame: { width, height } }
+    }
     const id = `in-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     if (!sendWS({ type: "input", id, action, args })) {
       void sendComputerLiveInput(props.computerId, action, args).catch(
@@ -743,12 +775,19 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     if (!target) return null
     const rect = target.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return null
+    if (
+      clientX < rect.left ||
+      clientX > rect.right ||
+      clientY < rect.top ||
+      clientY > rect.bottom
+    )
+      return null
     const relX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
     const relY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
     const m = frameMetrics()
     return {
-      x: Math.round(relX * m.width),
-      y: Math.round(relY * m.height),
+      x: Math.min(m.width - 1, Math.round(relX * m.width)),
+      y: Math.min(m.height - 1, Math.round(relY * m.height)),
     }
   }
 
@@ -777,7 +816,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     const coords = mapPointerToMacCoords(event.clientX, event.clientY)
     if (!coords) return
     longPressFired = false
-    pointerDownPoint = { x: coords.x, y: coords.y, at: Date.now() }
+    pointerDownPoint = { x: event.clientX, y: event.clientY }
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId)
     } catch {
@@ -787,10 +826,11 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     longPressTimer = setTimeout(() => {
       if (!pointerDownPoint) return
       longPressFired = true
-      dispatchInput("right_click", {
-        x: pointerDownPoint.x,
-        y: pointerDownPoint.y,
-      })
+      const point = mapPointerToMacCoords(
+        pointerDownPoint.x,
+        pointerDownPoint.y
+      )
+      if (point) dispatchInput("right_click", point)
     }, 520)
   }
 
@@ -799,9 +839,10 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     PointerEvent
   > = (event) => {
     if (!pointerDownPoint) return
-    const coords = mapPointerToMacCoords(event.clientX, event.clientY)
-    if (!coords) return
-    const distCss = frameDistanceInCssPx(pointerDownPoint, coords)
+    const distCss = Math.hypot(
+      event.clientX - pointerDownPoint.x,
+      event.clientY - pointerDownPoint.y
+    )
     if (distCss > 14) {
       clearTimeout(longPressTimer)
     }
@@ -820,10 +861,15 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       pointerDownPoint = null
       return
     }
-    const start = pointerDownPoint
+    const down = pointerDownPoint
+    const start = mapPointerToMacCoords(down.x, down.y)
     pointerDownPoint = null
-    if (longPressFired) return
-    const end = mapPointerToMacCoords(event.clientX, event.clientY) ?? start
+    if (!start || longPressFired) return
+    const drift = Math.hypot(event.clientX - down.x, event.clientY - down.y)
+    const end =
+      mapPointerToMacCoords(event.clientX, event.clientY) ??
+      (drift <= 8 ? start : null)
+    if (!end) return
     if (event.button === 2) {
       clearTimeout(pendingClickTimer)
       dispatchInput("right_click", { x: end.x, y: end.y })
@@ -846,7 +892,10 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     const isDouble =
       lastTapPoint &&
       now - lastTapAt < 320 &&
-      frameDistanceInCssPx(lastTapPoint, end) < 20
+      Math.hypot(
+        lastTapPoint.x - event.clientX,
+        lastTapPoint.y - event.clientY
+      ) < 20
     if (isDouble) {
       clearTimeout(pendingClickTimer)
       lastTapAt = 0
@@ -854,11 +903,15 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       dispatchInput("double_click", { x: end.x, y: end.y })
     } else {
       lastTapAt = now
-      lastTapPoint = end
+      lastTapPoint = { x: event.clientX, y: event.clientY }
       clearTimeout(pendingClickTimer)
+      const tapped = frameMetrics()
       pendingClickTimer = setTimeout(() => {
         pendingClickTimer = undefined
-        dispatchInput("click", { x: end.x, y: end.y })
+        dispatchInput("click", {
+          x: Math.floor((end.x * frameMetrics().width) / tapped.width),
+          y: Math.floor((end.y * frameMetrics().height) / tapped.height),
+        })
       }, 320)
     }
   }
@@ -869,6 +922,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     if (controlState() !== "human") return
     event.preventDefault()
     const coords = mapPointerToMacCoords(event.clientX, event.clientY)
+    if (!coords) return
     const direction = event.deltaY > 0 ? "down" : "up"
     dispatchInput("scroll", {
       direction,
@@ -880,41 +934,99 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
     })
   }
 
+  const midpoint = (a: Touch, b: Touch) => ({
+    x: (a.clientX + b.clientX) / 2,
+    y: (a.clientY + b.clientY) / 2,
+    distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+  })
+
+  const cancelPointer = () => {
+    pointerDownPoint = null
+    lastTapPoint = null
+    clearTimeout(longPressTimer)
+    clearTimeout(pendingClickTimer)
+  }
+
   const onStageTouchStart: JSX.EventHandlerUnion<HTMLDivElement, TouchEvent> = (
     event
   ) => {
-    if (event.touches.length >= 2) {
-      twoFingerGestureActive = true
-      pointerDownPoint = null
-      clearTimeout(longPressTimer)
-      clearTimeout(pendingClickTimer)
+    if (!hasLiveFrame()) return
+    const [first, second] = Array.from(event.touches)
+    pan = undefined
+    pair = undefined
+    if (!first) return
+    if (!second) {
+      if (view().scale > 1)
+        pan = { x: first.clientX, y: first.clientY, start: view() }
+      return
+    }
+    twoFingerGestureActive = true
+    cancelPointer()
+    if (event.touches.length === 2) {
+      pair = { ...midpoint(first, second), start: view(), mode: "pending" }
+      lastScroll = 0
     }
   }
 
   const onStageTouchMove: JSX.EventHandlerUnion<HTMLDivElement, TouchEvent> = (
     event
   ) => {
-    if (controlState() !== "human" || event.touches.length !== 2) {
-      twoFingerStartY = null
+    if (!containerEl || !hasLiveFrame()) return
+    const [first, second] = Array.from(event.touches)
+    if (!first) return
+    if (pan && !second && !twoFingerGestureActive) {
+      const dx = first.clientX - pan.x
+      const dy = first.clientY - pan.y
+      if (Math.hypot(dx, dy) > 6) {
+        cancelPointer()
+        moveView(pan.start.scale, pan.start.x + dx, pan.start.y + dy)
+      }
       return
     }
-    twoFingerGestureActive = true
-    pointerDownPoint = null
-    clearTimeout(longPressTimer)
-    clearTimeout(pendingClickTimer)
-    const midY = (event.touches[0].clientY + event.touches[1].clientY) / 2
-    if (twoFingerStartY === null) {
-      twoFingerStartY = midY
+    if (!pair || !second || event.touches.length !== 2 || !pair.distance) return
+    const now = midpoint(first, second)
+    const dx = now.x - pair.x
+    const dy = now.y - pair.y
+    if (pair.mode === "pending") {
+      if (Math.abs(now.distance - pair.distance) > 7) pair.mode = "zoom"
+      else if (Math.hypot(dx, dy) > 12) pair.mode = "scroll"
+      else return
+    }
+    if (pair.mode === "zoom") {
+      const rect = containerEl.getBoundingClientRect()
+      const { start } = pair
+      const scale = Math.max(
+        1,
+        Math.min(6, (start.scale * now.distance) / pair.distance)
+      )
+      const factor = 1 - scale / start.scale
+      moveView(
+        scale,
+        start.x + dx + (pair.x - rect.left - rect.width / 2 - start.x) * factor,
+        start.y + dy + (pair.y - rect.top - rect.height / 2 - start.y) * factor
+      )
       return
     }
-    const dy = midY - twoFingerStartY
-    if (Math.abs(dy) >= 28) {
-      twoFingerStartY = midY
-      dispatchInput("scroll", {
-        direction: dy < 0 ? "down" : "up",
-        amount: 3,
-      })
-    }
+    if (controlState() !== "human" || Date.now() - lastScroll < 65) return
+    const horizontal = Math.abs(dx) > Math.abs(dy)
+    const delta = horizontal ? dx : dy
+    if (Math.abs(delta) < 12) return
+    const point = mapPointerToMacCoords(now.x, now.y)
+    pair.x = now.x
+    pair.y = now.y
+    if (!point) return
+    lastScroll = Date.now()
+    dispatchInput("scroll", {
+      ...point,
+      direction: horizontal
+        ? delta < 0
+          ? "right"
+          : "left"
+        : delta < 0
+          ? "down"
+          : "up",
+      amount: Math.min(8, Math.max(1, Math.round(Math.abs(delta) / 22))),
+    })
   }
 
   const toggleModifier = (mod: string) => {
@@ -1140,6 +1252,9 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       {/* Main video stage */}
       <div
         ref={containerEl}
+        data-native-pinch=""
+        style={{ "container-type": "size" }}
+        onPointerCancel={cancelPointer}
         class="relative flex min-h-0 flex-1 select-none items-center justify-center overflow-hidden bg-black touch-none"
         onPointerDown={onStagePointerDown}
         onPointerMove={onStagePointerMove}
@@ -1148,13 +1263,13 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
         onTouchStart={onStageTouchStart}
         onTouchMove={onStageTouchMove}
         onTouchEnd={(event) => {
-          twoFingerStartY = null
+          pair = pan = undefined
           if (event.touches.length === 0) {
             twoFingerGestureActive = false
           }
         }}
         onTouchCancel={() => {
-          twoFingerStartY = null
+          pair = pan = undefined
           twoFingerGestureActive = false
           pointerDownPoint = null
           clearTimeout(longPressTimer)
@@ -1164,7 +1279,14 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       >
         <Show when={hasLiveFrame() ? frameSrc() : undefined}>
           {(src) => (
-            <div class="relative flex max-h-full max-w-full items-center justify-center">
+            <div
+              class="relative shrink-0"
+              style={{
+                width: `min(100cqw, ${(100 * frameMetrics().width) / frameMetrics().height}cqh)`,
+                "aspect-ratio": `${frameMetrics().width} / ${frameMetrics().height}`,
+                transform: `translate3d(${view().x}px, ${view().y}px, 0) scale(${view().scale})`,
+              }}
+            >
               <img
                 ref={imgEl}
                 src={src()}
@@ -1172,7 +1294,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                   name: props.computerName || "Mac",
                 })}
                 draggable={false}
-                class="max-h-full max-w-full object-contain"
+                class="block size-full object-contain"
                 data-testid="live-view-frame"
               />
               <Show when={focusReticleStyle()}>
@@ -1188,6 +1310,19 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
               </Show>
             </div>
           )}
+        </Show>
+
+        <Show when={hasLiveFrame() && view().scale > 1}>
+          <button
+            type="button"
+            aria-label={t(msg("Zoom out"))}
+            class="absolute bottom-3 right-3 rounded-full bg-black/80 px-3 py-2 text-sm tabular-nums text-white ring-1 ring-white/30"
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={() => moveView(1, 0, 0)}
+          >
+            {view().scale.toFixed(1)}× ↺
+          </button>
         </Show>
 
         {/* Arbitration hint when user taps while Ditto is in control */}
@@ -1234,18 +1369,18 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 (permissionCode() === "accessibility_missing"
                   ? t(
                       msg(
-                        "Enable Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                        "Enable Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                       )
                     )
                   : permissionCode() === "permissions_missing"
                     ? t(
                         msg(
-                          "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording and Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                         )
                       )
                     : t(
                         msg(
-                          "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security. If it’s already on, check for Ditto Desktop updates on this Mac."
                         )
                       ))}
             </p>

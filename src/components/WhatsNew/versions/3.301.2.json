@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save manual workflows reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Update workflows with required inputs",
+          "description": "Saving a manual workflow with required inputs left unset now removes its previous schedule before applying the changes. This prevents an outdated schedule from blocking the save."
+        }
+      ]
+    }
+  ]
+}

@@ -58,6 +58,7 @@ export function planReleaseNotes(
   const firstArchived = sortedExisting[0]
   const latestArchived = sortedExisting.at(-1)
   const releases: ReleaseNotesTarget[] = []
+  const platformOnly = new Set<string>()
   for (let i = 0; i < versions.length; i++) {
     const current = versions[i]
     if (
@@ -85,7 +86,22 @@ export function planReleaseNotes(
       "src/",
       `:(exclude)${NOTES_DIR}/*.json`
     )
-    if (!sourceChanges) continue
+    if (!sourceChanges) {
+      // The shared UI can be unchanged when a platform ships a fix.
+      const platformChanges = git(
+        "log",
+        "-1",
+        "--format=%H",
+        range,
+        "--",
+        "desktop/",
+        "ios/",
+        "android/",
+        "extensions/"
+      )
+      if (!platformChanges) continue
+      platformOnly.add(current)
+    }
     releases.push({
       version: current,
       sha,
@@ -105,7 +121,21 @@ export function planReleaseNotes(
       : 0
     const newer =
       firstNew < 0 ? [] : releases.slice(firstNew, firstNew + maxReleases)
-    const batch = [...releases.slice(0, maxReleases - newer.length), ...newer]
+    // Previously the planner never considered platform-only releases.
+    // Revisit those before repeatedly skipped historical UI maintenance.
+    const historical = releases.slice(
+      0,
+      firstNew < 0 ? releases.length : firstNew
+    )
+    const platform = historical.filter((r) => platformOnly.has(r.version))
+    const shared = historical.filter((r) => !platformOnly.has(r.version))
+    const backfill = [...platform, ...shared].slice(
+      0,
+      maxReleases - newer.length
+    )
+    const batch = [...backfill, ...newer].sort((a, b) =>
+      compareVersions(a.version, b.version)
+    )
     const batchTip = batch.at(-1)!.version
     const version =
       latestArchived &&

@@ -656,6 +656,23 @@ const ManualModelPreferences: Component<{
       class="flex h-full min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground lg:overflow-hidden"
       data-model-preferences="true"
       data-model-browser="true"
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          !isDesktop() ||
+          !filtersOpen() ||
+          catalogOpen() ||
+          comparisonOpen() ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        setFiltersOpen(false)
+        filtersTrigger?.focus({ preventScroll: true })
+      }}
     >
       <section
         class="shrink-0 border-b px-4 py-2 md:px-6"

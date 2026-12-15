@@ -376,26 +376,6 @@
       "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
     },
     {
-      "method": "DELETE",
-      "path": "/api/v5/chain-gamma/keys/:keyID",
-      "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
-    },
-    {
-      "method": "GET",
-      "path": "/api/v5/chain-gamma/quote",
-      "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
-    },
-    {
-      "method": "POST",
-      "path": "/api/v5/chain-gamma/refresh",
-      "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
-    },
-    {
-      "method": "GET",
-      "path": "/api/v5/chain-gamma/status",
-      "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
-    },
-    {
       "method": "GET",
       "path": "/api/v5/channel-privileges",
       "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."

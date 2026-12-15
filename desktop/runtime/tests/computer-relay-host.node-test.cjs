@@ -282,3 +282,62 @@ test("computer-relay-host enforces strict API allowlist, local STOP, account swi
   assert.equal(unlinked.value.authFailed, false);
   assert.equal(unlinked.value.revoked, false);
 });
+
+test("live screen uses the enabled helper alone over an authenticated relay", { signal: AbortSignal.timeout(7000) }, async t => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-screen-"));
+  const server = http.createServer();
+  const wss = new WebSocketServer({ server });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  let peer, closed = 0, calls = 0, parentChecks = 0;
+  const service = {
+    enabled: true,
+    status: async () => ({ enabled: true, permissionsChecked: true, screenRecording: true, accessibility: true }),
+    createSession: async () => ({
+      close: () => closed++,
+      call: async (name, args) => {
+        calls++;
+        assert.equal(name, "computer_get_desktop_state");
+        assert.deepEqual(args, {});
+        return { content: [{type: "image", mimeType: "image/png", data: "cG5n"}], structuredContent: {scale_factor: 2} };
+      },
+    }),
+  };
+  const host = createComputerRelayHost({
+    userDataDir: tmpDir, allowLocal: true, getComputerService: () => service,
+    getDeviceIdentity: async () => ({hasKey: true, deviceId: "fixture", hostId: randomUUID(), keyAlg: "ed25519", publicKey: "pub"}),
+    getScreenPermissionStatus: () => { parentChecks++; return "denied"; },
+    helperImage: { createFromBuffer: bytes => ({
+      isEmpty: () => bytes.toString() !== "png",
+      getSize: () => ({width: 3200, height: 2000}),
+      resize: ({width, height}) => ({ getSize: () => ({width, height}), toJPEG: q => Buffer.from("jpeg" + q) }),
+    }) },
+  });
+  t.after(() => {
+    host.close();
+    peer?.terminate();
+    wss.close();
+    server.close();
+    fs.rmSync(tmpDir, {recursive:true,force:true});
+  });
+  wss.on("connection", socket => {
+    peer = socket;
+    socket.once("message", () => socket.send(JSON.stringify({type: "ready", leaseID: randomUUID()})));
+  });
+  const linked = await host.handle("link", "user", "fixture-bearer-credential-123456", "http://127.0.0.1:" + server.address().port);
+  assert.equal(linked.value.connected, true);
+  const streamId = randomUUID();
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+  const next = async () => JSON.parse(String((await once(peer, "message", { signal }))[0]));
+  peer.send(JSON.stringify({type:"live.start", streamId, maxWidth:1280, maxHeight:720, quality:65}));
+  assert.equal((await next()).status, "streaming");
+  const frame = await next();
+  assert.equal(frame.type, "live.frame");
+  assert.deepEqual([frame.width, frame.height, frame.scaleFactor], [1152,720,2]);
+  assert.equal(Buffer.from(frame.data, "base64").toString(), "jpeg65");
+  assert.equal(parentChecks, 0);
+  assert.ok(calls > 0);
+  host.stopForSuspend();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closed, 1);
+});

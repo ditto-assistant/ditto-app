@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Send messages with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent accidental duplicate sends",
+          "description": "The composer now guards against submitting the same message twice, including while send settings change. It also keeps the Send button disabled while Ditto processes your submission."
+        }
+      ]
+    }
+  ]
+}

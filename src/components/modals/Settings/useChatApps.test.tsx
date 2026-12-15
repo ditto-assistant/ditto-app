@@ -16,6 +16,8 @@ import {
 } from "@/lib/connectorOAuth"
 
 const mocks = vi.hoisted(() => ({
+  uid: "actor",
+  client: {} as object,
   billing: undefined as BillingResources | undefined,
   billingError: false,
   connectProvider: vi.fn(),
@@ -58,8 +60,17 @@ vi.mock("@/api/connectors", () => ({
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+  useQueryClient: () => mocks.client,
 }))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+
+beforeEach(() => {
+  mocks.uid = "actor"
+  mocks.client = { invalidateQueries: mocks.invalidateQueries }
+})
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
@@ -601,6 +612,29 @@ describe("useChatApps connector thread refresh", () => {
     await Promise.resolve()
     expect(chatApps?.loading()).toBe(false)
     expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
+  })
+
+  it("avoids repeated sidebar invalidations on remount but refreshes on sync or account change", async () => {
+    const mount = async (count: number) => {
+      mocks.listConnections.mockResolvedValue({
+        ok: [{ ...connection, messageCount: count }],
+      })
+      const view = render(() => {
+        const chatApps = useChatApps()
+        return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+      })
+      await screen.findByText("ready")
+      flush()
+      view.unmount()
+    }
+    await mount(1)
+    await mount(1)
+    expect(mocks.invalidateQueries).toHaveBeenCalledTimes(1)
+    await mount(2)
+    expect(mocks.invalidateQueries).toHaveBeenCalledTimes(2)
+    mocks.uid = "other"
+    await mount(2)
+    expect(mocks.invalidateQueries).toHaveBeenCalledTimes(3)
   })
 
   it("refreshes sessions for an already-paired connection on Apps load", async () => {

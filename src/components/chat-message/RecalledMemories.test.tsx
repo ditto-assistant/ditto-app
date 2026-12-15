@@ -215,4 +215,45 @@ describe("RecalledMemories", () => {
     expect(pills[2]).toHaveTextContent("Date link")
     expect(pills[2]).toHaveTextContent("Updated later")
   })
+
+  it("renders Similar phrase, Relationship chain, and Fuzzy match cues cleanly", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "echo-1",
+            preview: "Plumber fixed the leaking shutoff valve",
+            matchKind: "descriptive_echo",
+            bridgeTerm: "leaking shutoff valve under the sink",
+          },
+          {
+            pairID: "chain-1",
+            preview: "Maya Chen adopted Mochi",
+            matchKind: "relationship_chain",
+            bridgeTerm: "Elena → Maya Chen",
+          },
+          {
+            pairID: "fuzzy-1",
+            preview: "Hotel confirmation ORD-3753",
+            matchKind: "fuzzy_match",
+            bridgeTerm: "3753",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(3)
+
+    expect(pills[0]).toHaveAttribute("data-match-kind", "descriptive_echo")
+    expect(pills[0]).toHaveTextContent("Similar phrase")
+
+    expect(pills[1]).toHaveAttribute("data-match-kind", "relationship_chain")
+    expect(pills[1]).toHaveTextContent("Relationship chain")
+
+    expect(pills[2]).toHaveAttribute("data-match-kind", "fuzzy_match")
+    expect(pills[2]).toHaveTextContent("Fuzzy match")
+  })
 })

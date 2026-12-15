@@ -1,3 +1,4 @@
+import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
   BrowserWindow,
@@ -10,7 +11,6 @@ import {
   safeStorage,
   session,
   shell,
-  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
@@ -944,11 +944,42 @@ function getSharedVideoAgent(): VideoAgentLike {
 let updateIdentityComputerUseCapabilities:
   | ((snapshot: ComputerUseCapabilitiesSnapshot | null) => void)
   | undefined
+let latestComputerUsePermissions: {
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt: string
+} | null = null
+let latestAutonomousSocialOrigins: string[] = []
+
+const publishComputerUseCapabilities = () => {
+  if (!latestComputerUsePermissions) {
+    updateIdentityComputerUseCapabilities?.(null)
+    return
+  }
+  const origins = [...latestAutonomousSocialOrigins]
+  const next: ComputerUseCapabilitiesSnapshot = {
+    accessibility: latestComputerUsePermissions.accessibility,
+    screenRecording: latestComputerUsePermissions.screenRecording,
+    checkedAt: latestComputerUsePermissions.checkedAt,
+  }
+  if (origins.length > 0) {
+    next.allowAutonomousLocalSocialWrites = true
+    next.autonomousSocialOrigins = origins
+  }
+  updateIdentityComputerUseCapabilities?.(next)
+}
 
 const onComputerUsePermissionsChange = (
   snapshot: ComputerUseCapabilitiesSnapshot | null
 ) => {
-  updateIdentityComputerUseCapabilities?.(snapshot)
+  latestComputerUsePermissions = snapshot
+    ? {
+        accessibility: snapshot.accessibility,
+        screenRecording: snapshot.screenRecording,
+        checkedAt: snapshot.checkedAt,
+      }
+    : null
+  publishComputerUseCapabilities()
 }
 
 registerComputerLive({
@@ -962,6 +993,14 @@ registerComputerLive({
 })
 
 registerComputerPermissions({
+  showPanel: (sender, pane, helperPath) =>
+    showComputerPermissionPanel(
+      sender,
+      pane,
+      helperPath,
+      join(desktopMainDir, "permissions"),
+      logDesktopError
+    ),
   getComputerService: getSharedComputerService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
@@ -1017,10 +1056,15 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
       activeBrowserLease = null
     }
   },
+  onAutonomousSocialOriginsChange: (origins) => {
+    latestAutonomousSocialOrigins = [...origins]
+    publishComputerUseCapabilities()
+  },
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
 })
+latestAutonomousSocialOrigins = localBrowserHandle.getAutonomousSocialOrigins()
 
 const computerKillSwitch = registerComputerKillSwitch({
   getLocalPolicy: getSharedComputerLocalPolicy,
@@ -1134,13 +1178,9 @@ computerRelayHandle = registerComputerRelay({
     desktopIdentityHandle?.handleEgressRevoked(uid)
   },
   onPermissionLapse: (lapse) => {
-    const confirmedScreenRecording =
-      process.platform === "darwin"
-        ? systemPreferences.getMediaAccessStatus("screen") === "granted"
-        : lapse.screenRecording
     onComputerUsePermissionsChange({
       accessibility: lapse.accessibility,
-      screenRecording: confirmedScreenRecording,
+      screenRecording: lapse.screenRecording,
       checkedAt: lapse.checkedAt,
     })
   },
@@ -1453,6 +1493,9 @@ desktopIdentityHandle = registerDesktopIdentity({
 })
 updateIdentityComputerUseCapabilities =
   desktopIdentityHandle.updateComputerUseCapabilities
+if (latestComputerUsePermissions) {
+  publishComputerUseCapabilities()
+}
 
 let drained = false
 let quitting = false

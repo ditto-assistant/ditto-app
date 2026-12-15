@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep pull request replies in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay on your review while saved replies load",
+          "description": "Pull request panels now remain in place as saved replies load, so the review doesn’t disappear during the update."
+        }
+      ]
+    }
+  ]
+}

@@ -66,6 +66,7 @@ const OUTWARD_TOOLS = new Set([
 // Connected apps by their tool prefix ("slack__send_message"), as people
 // write them. Anything else is capitalized as-is.
 const APP_NAMES: Record<string, string> = {
+  t3_code: "T3 Code",
   slack: "Slack",
   gmail: "Gmail",
   github: "GitHub",
@@ -125,7 +126,7 @@ function connectedTool(
   const parts = name.split("__")
   if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined
   const app = parts[0].toLowerCase()
-  const appName = APP_NAMES[app] ?? app.charAt(0).toUpperCase() + app.slice(1)
+  const appName = APP_NAMES[app] ?? sentence(app.replace(/[_-]+/g, " "))
   // "slack__slack_send_message": the app name repeated in the action.
   const action = parts[1].toLowerCase()
   const bare = action.startsWith(`${app}_`)
@@ -307,6 +308,13 @@ function sentence(s: string): string {
 
 /** A tool as a standalone label, e.g. "Reads web pages". */
 export function toolActionTitle(name: string, t: TranslateFn): string {
+  const tool = connectedTool(name)
+  if (tool?.verb === "use" && tool.action) {
+    return t(msg("{{app}} · {{action}}"), {
+      app: tool.appName,
+      action: sentence(tool.action.replace(/[_-]+/g, " ")),
+    })
+  }
   return sentence(toolAction(name, t))
 }
 

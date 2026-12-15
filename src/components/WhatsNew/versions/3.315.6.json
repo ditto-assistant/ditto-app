@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose where chats come from",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the active chats mode at a glance",
+          "description": "The composer menu now clearly marks which chats-in-other-Spaces mode is selected and closes after you choose another mode. If you haven't connected any chats, it shows a helpful note instead of empty choices."
+        }
+      ]
+    }
+  ]
+}

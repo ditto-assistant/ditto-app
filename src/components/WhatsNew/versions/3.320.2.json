@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use desktop connections on Windows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Connect to Slack and companion apps more reliably",
+          "description": "Ditto Desktop launches companion apps more reliably on Windows and gives clearer guidance when it cannot access a Slack folder. Windows installation and update handling also work more reliably."
+        }
+      ]
+    }
+  ]
+}

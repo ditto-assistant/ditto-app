@@ -163,7 +163,7 @@ describe("CodeComposerHarness", () => {
     await fireEvent.click(trigger)
     const connectButtons = screen.getAllByRole("button", { name: "Connect" })
     await fireEvent.click(connectButtons[0]!)
-    expect(mocks.openProviderKeys).toHaveBeenCalledOnce()
+    expect(mocks.openProviderKeys).toHaveBeenCalledExactlyOnceWith("claude")
   })
 
   it("opens Ditto Code settings from the picker footer", async () => {

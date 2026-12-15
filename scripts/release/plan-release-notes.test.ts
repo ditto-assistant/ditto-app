@@ -103,6 +103,41 @@ describe("release notes plan over real git history", () => {
     expect(planReleaseNotes(cwd)).toEqual({ version: "1.0.2", releases: [] })
   })
 
+  it("backfills platform-only gaps without displacing newer releases", () => {
+    const { cwd, git, commit } = repository()
+    commit(`${NOTES_DIR}/1.0.0.json`, "{}")
+    git("tag", "v1.0.0")
+    commit("src/internal.ts", "maintenance")
+    git("tag", "v1.0.1")
+    const desktop = commit("desktop/runtime/src/chat.cjs", "restore chat")
+    git("tag", "v1.0.2")
+    commit(`${NOTES_DIR}/1.1.0.json`, "{}")
+    git("tag", "v1.1.0")
+    commit("desktop/update.ts", "restart safely")
+    git("tag", "v1.1.1")
+
+    const plan = planReleaseNotes(cwd, 2)
+    expect(plan.version).toBe("1.1.1")
+    expect(plan.releases.map((r) => r.version)).toEqual(["1.0.2", "1.1.1"])
+    expect(plan.releases[0].sha).toBe(desktop)
+    expect(planReleaseNotes(cwd, 1).releases[0].version).toBe("1.1.1")
+    expect(planReleaseNotes(cwd).releases.map((r) => r.version)).toEqual([
+      "1.0.1",
+      "1.0.2",
+      "1.1.1",
+    ])
+  })
+
+  it.each(["ios", "android", "extensions"])(
+    "includes a release confined to %s",
+    (directory) => {
+      const { cwd, git, commit } = repository()
+      commit(`${directory}/app`, "new platform feature")
+      git("tag", "v1.0.0")
+      expect(planReleaseNotes(cwd).releases[0].version).toBe("1.0.0")
+    }
+  )
+
   it("includes the root commit when no prior tag or notes exist", () => {
     const { cwd, git, commit } = repository()
     const root = commit("src/a.ts", "first ever feature")

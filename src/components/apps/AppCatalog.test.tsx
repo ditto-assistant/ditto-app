@@ -37,7 +37,9 @@ vi.mock("@/hooks/useAppRecommendations", () => ({
         return mocks.recommendations
       },
       isSuccess: true,
-      isPending: false,
+      get isPending() {
+        return mocks.recommendationPending
+      },
       get isError() {
         return mocks.recommendationError
       },
@@ -74,6 +76,7 @@ const mocks = vi.hoisted(() => ({
   flagsOn: (() => true) as () => boolean,
   suggestionsEnabled: (() => false) as () => boolean,
   recommendationError: false,
+  recommendationPending: false,
   recommendations: { apps: [] as ComposioApp[], basis: "personalized" },
   ownedApps: (() => []) as () => NativeApp[],
   ownedAppsError: (() => false) as () => boolean,
@@ -379,6 +382,7 @@ describe("AppCatalog", () => {
   beforeEach(() => {
     mocks.flagsOn = () => true
     mocks.recommendationError = false
+    mocks.recommendationPending = false
     mocks.recommendations = { apps: [], basis: "personalized" }
     mocks.ownedApps = () => []
     mocks.nativeBusyApp = ""
@@ -452,6 +456,18 @@ describe("AppCatalog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
     flush()
     expect(mocks.suggestionsEnabled()).toBe(true)
+  })
+
+  it("does not announce zero results while suggestions load", () => {
+    mocks.recommendationPending = true
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    flush()
+    expect(screen.getByText("Finding apps for you…")).toBeVisible()
+    expect(screen.queryByText(/^0 apps$/)).toBeNull()
+    expect(
+      document.querySelector('p[aria-live="polite"][aria-atomic="true"]')
+    ).toBeEmptyDOMElement()
   })
 
   it.each([false, true])(

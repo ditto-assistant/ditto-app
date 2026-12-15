@@ -194,7 +194,15 @@ describe("PixelAvatar", () => {
     const largeRoot = large.querySelector(".pixel-avatar")!
     expect(largeRoot.getAttribute("data-pixel-tier")).toBe("detailed")
     expect(largeRoot.querySelector(".pixel-avatar__prop")).not.toBeNull()
-    expect(largeRoot.querySelector(".pixel-avatar__bits")).not.toBeNull()
+    for (const avatar of [smallRoot, largeRoot]) {
+      expect(avatar.querySelector(".pixel-avatar__face")).not.toBeNull()
+      expect(
+        avatar.querySelector(
+          "pattern, stop, .pixel-avatar__bits, .pixel-avatar__halo"
+        )
+      ).toBeNull()
+      expect(avatar.getAttribute("style")).toContain("--px-look-delay")
+    }
   })
 
   it("burrows down into the animated MemoryOrb when departed and rises back when returning", () => {
@@ -236,6 +244,10 @@ describe("PixelAvatar", () => {
     const orb = root.querySelector('[data-testid="sidebar-memory-orb"]')
     expect(orb).not.toBeNull()
     expect(orb?.getAttribute("data-motion")).toBe("running")
+    // Mounting the idle animation must not copy a sprite into a new canvas.
+    expect(orb?.querySelector(".ditto-memory-orb-idle")?.tagName).toBe("SPAN")
+    expect(orb?.querySelector("canvas:not(.ditto-memory-orb-rec)")).toBeNull()
+    expect(orb?.querySelector("canvas.ditto-memory-orb-rec")).not.toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-well")).toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-rim")).toBeNull()
 

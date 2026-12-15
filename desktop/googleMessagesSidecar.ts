@@ -29,12 +29,12 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto"
-import { createWriteStream } from "node:fs"
 import {
   chmod,
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   realpath,
@@ -681,64 +681,52 @@ export class GoogleMessagesSidecarManager {
 
     try {
       const hasher = createHash("sha256")
-      const writer = createWriteStream(tempFile, {
-        flags: "wx",
-        mode: 0o600,
-      })
       let totalBytes = 0
       const reader = response.body!.getReader()
       try {
-        while (true) {
-          let chunkTimer: ReturnType<typeof setTimeout> | undefined
-          const { done, value } = await Promise.race([
-            reader.read(),
-            new Promise<never>((_, reject) => {
-              chunkTimer = setTimeout(() => {
-                void reader.cancel().catch(() => {})
-                reject(
-                  new GoogleMessagesSidecarError(
-                    "download_failed",
-                    "Google Messages bridge download timed out."
+        // Finish opening and closing the file before staging cleanup, even
+        // when the first response chunk already exceeds the size limit.
+        const file = await open(tempFile, "wx", 0o600)
+        try {
+          while (true) {
+            let chunkTimer: ReturnType<typeof setTimeout> | undefined
+            const { done, value } = await Promise.race([
+              reader.read(),
+              new Promise<never>((_, reject) => {
+                chunkTimer = setTimeout(() => {
+                  void reader.cancel().catch(() => {})
+                  reject(
+                    new GoogleMessagesSidecarError(
+                      "download_failed",
+                      "Google Messages bridge download timed out."
+                    )
                   )
-                )
-              }, DOWNLOAD_TIMEOUT_MS)
-            }),
-          ]).finally(() => {
-            if (chunkTimer) clearTimeout(chunkTimer)
-          })
-          if (done) break
-          const buf = Buffer.from(value)
-          totalBytes += buf.byteLength
-          if (totalBytes > this.maxDownloadBytes) {
-            await reader.cancel().catch(() => {})
-            throw new GoogleMessagesSidecarError(
-              "size_limit_exceeded",
-              "Google Messages bridge download exceeded the safety size limit."
-            )
-          }
-          hasher.update(buf)
-          if (!writer.write(buf)) {
-            await new Promise<void>((res, rej) => {
-              const onDrain = () => {
-                writer.off("error", onError)
-                res()
-              }
-              const onError = (error: Error) => {
-                writer.off("drain", onDrain)
-                rej(error)
-              }
-              writer.once("drain", onDrain)
-              writer.once("error", onError)
+                }, DOWNLOAD_TIMEOUT_MS)
+              }),
+            ]).finally(() => {
+              if (chunkTimer) clearTimeout(chunkTimer)
             })
+            if (done) break
+            const buf = Buffer.from(value)
+            totalBytes += buf.byteLength
+            if (totalBytes > this.maxDownloadBytes) {
+              await reader.cancel().catch(() => {})
+              throw new GoogleMessagesSidecarError(
+                "size_limit_exceeded",
+                "Google Messages bridge download exceeded the safety size limit."
+              )
+            }
+            hasher.update(buf)
+            await file.writeFile(buf)
           }
+        } catch (error) {
+          // Preserve the download failure if cleanup also fails.
+          await file.close().catch(() => {})
+          throw error
         }
-        await new Promise<void>((res, rej) => {
-          writer.once("error", rej)
-          writer.end(() => res())
-        })
+        await file.close()
       } catch (error) {
         await reader.cancel().catch(() => {})
-        writer.destroy()
         throw error
       }
 

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Computer Use permissions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize the screen recording permission",
+          "description": "Ditto Desktop now recognizes the Computer Use helper's Screen Recording permission in macOS settings. Computer Use is also included in Mac desktop packages and uses its own permission identity."
+        }
+      ]
+    }
+  ]
+}

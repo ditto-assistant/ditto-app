@@ -1,6 +1,12 @@
 /// <reference lib="dom" />
 import { flush } from "solid-js"
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProviderKeysSection } from "./ProviderKeysSection"
 import { openProviderKeys, providerKeysRevealPending } from "@/lib/providerKeys"
@@ -12,8 +18,16 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
-  default: (props: { focusProvider?: string }) => (
-    <div data-focus={props.focusProvider ?? ""}>API keys content</div>
+  default: (props: {
+    focusProvider?: string
+    onProviderReady?: (provider: string) => void
+  }) => (
+    <>
+      <div data-focus={props.focusProvider ?? ""}>API keys content</div>
+      <button type="button" onClick={() => props.onProviderReady?.("cursor")}>
+        Save Cursor
+      </button>
+    </>
   ),
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -62,6 +76,52 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
     disclosure.open = false
     flush()
     expect(disclosure.open).toBe(false)
+  })
+
+  it.each(["claude", "openai", "cursor", "google-ai"])(
+    "keeps the requested provider %s through the route change",
+    async (provider) => {
+      openProviderKeys(provider)
+      flush()
+      render(() => <ProviderKeysSection />)
+      await waitFor(() =>
+        expect(screen.getByText("API keys content")).toHaveAttribute(
+          "data-focus",
+          provider
+        )
+      )
+      expect(providerKeysRevealPending()).toBe(false)
+    }
+  )
+
+  it("honors an explicit choice over an older pending task", async () => {
+    beginHarnessSetup({
+      userId: "keys-user",
+      kgID: "main",
+      jobId: "job-1",
+      harness: "claude-code",
+      provider: "anthropic",
+    })
+    openProviderKeys("cursor")
+    flush()
+    render(() => <ProviderKeysSection />)
+    await waitFor(() =>
+      expect(screen.getByText("API keys content")).toHaveAttribute(
+        "data-focus",
+        "cursor"
+      )
+    )
+    expect(screen.queryByRole("status")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Save Cursor" }))
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Add the execution key for/
+    )
+    expect(screen.getByText("API keys content")).toHaveAttribute(
+      "data-focus",
+      "anthropic"
+    )
+    expect(mocks.returnFromSettings).not.toHaveBeenCalled()
   })
 
   it("takes a coding task's execution-key setup and focuses its provider", () => {

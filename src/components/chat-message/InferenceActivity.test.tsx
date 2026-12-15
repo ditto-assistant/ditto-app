@@ -113,4 +113,45 @@ describe("bounded trace activity", () => {
     flush()
     expect(screen.getByText("last section")).toBeTruthy()
   })
+
+  it("renders a compact Reused earlier result indicator for deduplicated tool calls", () => {
+    const dedupParts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-dedup",
+          name: "docs__search_pages",
+          args: `{"q":"report"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-dedup",
+          output: JSON.stringify({
+            deduplicated: true,
+            reusedCallId: "call-1",
+            reusedTool: "docs__get_page",
+            originalChars: 2048,
+            note: "Identical to earlier docs__get_page result.",
+          }),
+        },
+      },
+    ]
+
+    render(() => <InferenceActivity parts={dedupParts} />)
+    expect(screen.getByTestId("trace-activity-dedup-badge")).toHaveTextContent(
+      "Reused earlier result"
+    )
+    fireEvent.click(screen.getByTestId("trace-activity-row"))
+    flush()
+    expect(screen.getByTestId("trace-activity-dedup-detail")).toHaveTextContent(
+      "Reused earlier result"
+    )
+    expect(screen.getByTestId("trace-activity-dedup-detail")).toHaveTextContent(
+      "Matched earlier docs__get_page output · 2.0k chars saved"
+    )
+  })
 })

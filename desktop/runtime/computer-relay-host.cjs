@@ -1,6 +1,7 @@
 "use strict"
 
 const { randomUUID } = require("node:crypto")
+const { createHelperScreenSource } = require("./src/helper-screen-source.cjs")
 const { ComputerRelay } = require("./src/computer-relay.cjs")
 const { ComputerLiveStreamManager } = require("./src/computer-live-stream.cjs")
 const { readOrCreateDesktopDeviceId } = require("./egress-tunnel-host.cjs")
@@ -66,6 +67,7 @@ function createComputerRelayHost({
   signChallenge = null,
   onRevoked = () => {},
   captureScreen = null,
+  helperImage = null,
   getScreenPermissionStatus = null,
   getAccessibilityStatus = null,
   getSystemIdleTime = null,
@@ -286,7 +288,9 @@ function createComputerRelayHost({
       },
       captureScreen,
       getScreenPermissionStatus,
-      getAccessibilityStatus,
+      getAccessibilityStatus: helperImage
+        ? async () => Boolean((await service?.status())?.accessibility)
+        : getAccessibilityStatus,
       getSystemIdleTime,
       onPermissionLapse,
       onIndicatorChange: (indicator) => {
@@ -298,6 +302,12 @@ function createComputerRelayHost({
       },
       logError,
     })
+    if (helperImage) {
+      liveStream.registerSource(
+        "screen",
+        createHelperScreenSource(service, helperImage)
+      )
+    }
     if (
       browserDriver &&
       typeof browserDriver.createLiveViewSource === "function"

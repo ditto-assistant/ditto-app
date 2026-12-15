@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse the web from your phone",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use the cloud browser on mobile",
+          "description": "When enabled for your account, the cloud browser opens in a sheet designed for mobile screens. You can browse and manage browser tabs without leaving the app."
+        }
+      ]
+    }
+  ]
+}

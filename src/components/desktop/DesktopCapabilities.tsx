@@ -413,9 +413,13 @@ export function DesktopWorkspaceTasksPanel() {
       >
         <div class="space-y-3">
           <p class="text-sm text-muted-foreground">
-            {pi()?.available
-              ? pi()?.model.model
-              : t(msg("Ditto Code isn't included in this build."))}
+            {pi()?.available === false
+              ? t(
+                  msg(
+                    "This build lacks the local runner for sandboxed workspace tasks. You can still open Code."
+                  )
+                )
+              : pi()?.model.model}
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <Button
