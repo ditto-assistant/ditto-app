@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use more tools in the desktop browser",
+      "features": [
+        {
+          "type": "new",
+          "title": "Code Mode and browser extensions",
+          "description": "The desktop browser can now connect to Code Mode, manage extensions, and stage downloads for review before saving them. Browser sign-in handoffs also follow a safer flow."
+        }
+      ]
+    }
+  ]
+}

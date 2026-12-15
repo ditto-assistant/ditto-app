@@ -73001,6 +73001,362 @@
     "Workflow proposals now keep and display their owner when you review and save them, making it clearer who a workflow belongs to.": {
       "hash": "9e9ae7c15428751a",
       "source": "Workflow proposals now keep and display their owner when you review and save them, making it clearer who a workflow belongs to."
+    },
+    "A preview option lets supported experiences open in a custom frontend within Ditto Desktop. Availability depends on your account.": {
+      "hash": "06fe23e443d6a2fe",
+      "source": "A preview option lets supported experiences open in a custom frontend within Ditto Desktop. Availability depends on your account."
+    },
+    "App catalog results now load and filter more reliably, and pagination continues through large filtered lists.": {
+      "hash": "40789377759082bb",
+      "source": "App catalog results now load and filter more reliably, and pagination continues through large filtered lists."
+    },
+    "Approval cards now report the final result more reliably and avoid creating duplicate social posts when an action is repeated.": {
+      "hash": "6f44965a94772b08",
+      "source": "Approval cards now report the final result more reliably and avoid creating duplicate social posts when an action is repeated."
+    },
+    "Back up local agent activity": {
+      "hash": "f5d313eb76309dcd",
+      "source": "Back up local agent activity"
+    },
+    "Before always approving a chat tool, you can review what the approval covers. Tap-only send actions also respect existing standing approval settings.": {
+      "hash": "9ffc6b75a5c22bb0",
+      "source": "Before always approving a chat tool, you can review what the approval covers. Tap-only send actions also respect existing standing approval settings."
+    },
+    "Browse large app catalogs more easily": {
+      "hash": "bd17804c4091fc1b",
+      "source": "Browse large app catalogs more easily"
+    },
+    "Chat, settings, and notifications now handle more edge cases reliably, including save prompt dismissal and durable error notices.": {
+      "hash": "b015b97e7e8b9481",
+      "source": "Chat, settings, and notifications now handle more edge cases reliably, including save prompt dismissal and durable error notices."
+    },
+    "Choose how sites work in Ditto Desktop": {
+      "hash": "a25eb07f6d8a0b6f",
+      "source": "Choose how sites work in Ditto Desktop"
+    },
+    "Choose when desktop updates run": {
+      "hash": "9a15fcc721e564bd",
+      "source": "Choose when desktop updates run"
+    },
+    "Closing dialogs, popovers, and file previews now returns keyboard focus to the right place. Escape handling and skip links also work more consistently across the app.": {
+      "hash": "4b0815d382ab5f9b",
+      "source": "Closing dialogs, popovers, and file previews now returns keyboard focus to the right place. Escape handling and skip links also work more consistently across the app."
+    },
+    "Code Mode and browser extensions": {
+      "hash": "ffba27ac6f02e197",
+      "source": "Code Mode and browser extensions"
+    },
+    "Connect apps with fewer interruptions": {
+      "hash": "386e108bf8458f10",
+      "source": "Connect apps with fewer interruptions"
+    },
+    "Connect your own Telegram bot": {
+      "hash": "e50cace125777daf",
+      "source": "Connect your own Telegram bot"
+    },
+    "Create agents more responsively": {
+      "hash": "e7ea0fa75af17268",
+      "source": "Create agents more responsively"
+    },
+    "Custom frontends for Ditto Desktop": {
+      "hash": "f4b05fe11e73652a",
+      "source": "Custom frontends for Ditto Desktop"
+    },
+    "Desktop settings now include browser controls and a per-site permission list. Choose how supported sites handle permissions, and manage saved site access from one place.": {
+      "hash": "2e446a29622a4075",
+      "source": "Desktop settings now include browser controls and a per-site permission list. Choose how supported sites handle permissions, and manage saved site access from one place."
+    },
+    "Ditto Desktop can discover local agent traces from supported sources and create an encrypted backup. Ditto removes sensitive credentials from the trace index and deletes backups when you sign out.": {
+      "hash": "8b184a2a3153fd36",
+      "source": "Ditto Desktop can discover local agent traces from supported sources and create an encrypted backup. Ditto removes sensitive credentials from the trace index and deletes backups when you sign out."
+    },
+    "Ditto keeps drafts and queued messages with the right conversation when it creates an agent or sends a message. Error notices also stay connected to the conversation they belong to.": {
+      "hash": "9577fc4eff6648ba",
+      "source": "Ditto keeps drafts and queued messages with the right conversation when it creates an agent or sends a message. Error notices also stay connected to the conversation they belong to."
+    },
+    "Explore custom desktop experiences": {
+      "hash": "49d9663bf3819e11",
+      "source": "Explore custom desktop experiences"
+    },
+    "Faster access to Discord and Google Messages": {
+      "hash": "ff1928ec09216b93",
+      "source": "Faster access to Discord and Google Messages"
+    },
+    "Find and protect supported agent traces": {
+      "hash": "b82447ca3d5887cb",
+      "source": "Find and protect supported agent traces"
+    },
+    "Focus the composer when switching agents": {
+      "hash": "8cfa0f2166781127",
+      "source": "Focus the composer when switching agents"
+    },
+    "Get back to chatting faster": {
+      "hash": "0761714022daa536",
+      "source": "Get back to chatting faster"
+    },
+    "Get clearer results from social posts": {
+      "hash": "b175b7d3ed01fabc",
+      "source": "Get clearer results from social posts"
+    },
+    "Inactive desktop chat views now do less background work, helping the app stay more responsive when you switch between views.": {
+      "hash": "eda84c4a4ebaf3fb",
+      "source": "Inactive desktop chat views now do less background work, helping the app stay more responsive when you switch between views."
+    },
+    "Installed Ditto web apps now recover more safely when an update changes their files, helping you get the latest version on supported hosts.": {
+      "hash": "a1802740a927f0c0",
+      "source": "Installed Ditto web apps now recover more safely when an update changes their files, helping you get the latest version on supported hosts."
+    },
+    "Keep desktop chats responsive in the background": {
+      "hash": "9356baa7f39d7264",
+      "source": "Keep desktop chats responsive in the background"
+    },
+    "Keep focus where you expect it": {
+      "hash": "f8dc2bf42314465f",
+      "source": "Keep focus where you expect it"
+    },
+    "Keep pull request evidence together": {
+      "hash": "9806dd87a5b6d238",
+      "source": "Keep pull request evidence together"
+    },
+    "Keep pull request reviews moving": {
+      "hash": "6ddbb7f8051264ed",
+      "source": "Keep pull request reviews moving"
+    },
+    "Keep review status and queue in view": {
+      "hash": "4b7a6a90ae5c4aab",
+      "source": "Keep review status and queue in view"
+    },
+    "Keep Router conversations separate from apps": {
+      "hash": "a3ab482bf34117ae",
+      "source": "Keep Router conversations separate from apps"
+    },
+    "Keep your chats and drafts on track": {
+      "hash": "e721922c40b96b8f",
+      "source": "Keep your chats and drafts on track"
+    },
+    "Keep your installed app up to date": {
+      "hash": "62404a889e7bf54e",
+      "source": "Keep your installed app up to date"
+    },
+    "Keyboard navigation in the Library is more predictable when opening a file preview and returning to the file list.": {
+      "hash": "055210d947105be1",
+      "source": "Keyboard navigation in the Library is more predictable when opening a file preview and returning to the file list."
+    },
+    "Make settings and notifications more dependable": {
+      "hash": "e1363ef2ef34db92",
+      "source": "Make settings and notifications more dependable"
+    },
+    "Manage app connections and chat approvals": {
+      "hash": "4fc470dfa8f2fe20",
+      "source": "Manage app connections and chat approvals"
+    },
+    "Manage browser settings and site permissions": {
+      "hash": "97bfadc30947152a",
+      "source": "Manage browser settings and site permissions"
+    },
+    "Move between chats and apps more clearly": {
+      "hash": "194515718b2d1929",
+      "source": "Move between chats and apps more clearly"
+    },
+    "Navigate dialogs and files with your keyboard": {
+      "hash": "17a8d829b90a2e96",
+      "source": "Navigate dialogs and files with your keyboard"
+    },
+    "Only sites with custom permissions appear here. Adding a social site such as x.com or instagram.com with Posting set to Always allow enables unattended local posting on that site (subject to each platform's automation rules); sign-in, 2FA, security settings, and password fields still require confirmation.": {
+      "hash": "be8f4b64db6afd5a",
+      "source": "Only sites with custom permissions appear here. Adding a social site such as x.com or instagram.com with Posting set to Always allow enables unattended local posting on that site (subject to each platform's automation rules); sign-in, 2FA, security settings, and password fields still require confirmation."
+    },
+    "Open and close the drawer more smoothly": {
+      "hash": "7cf5d52c4b7d128a",
+      "source": "Open and close the drawer more smoothly"
+    },
+    "Open desktop chats more quickly": {
+      "hash": "a12f7a16eaaa4ed3",
+      "source": "Open desktop chats more quickly"
+    },
+    "Open pull request details alongside your review chat": {
+      "hash": "ee0de6625cf3349b",
+      "source": "Open pull request details alongside your review chat"
+    },
+    "Open the mobile sidebar smoothly": {
+      "hash": "d4b8c582ffc19cfb",
+      "source": "Open the mobile sidebar smoothly"
+    },
+    "Opening Discord and Google Messages chats in Ditto Desktop is more responsive, so you can get back to a conversation sooner.": {
+      "hash": "28c99394cb72defa",
+      "source": "Opening Discord and Google Messages chats in Ditto Desktop is more responsive, so you can get back to a conversation sooner."
+    },
+    "Personal Telegram direct messages now show an AI agent label when the contact is a bot, making it easier to tell bots apart from other chats.": {
+      "hash": "8329302a49e87a5a",
+      "source": "Personal Telegram direct messages now show an AI agent label when the contact is a bot, making it easier to tell bots apart from other chats."
+    },
+    "Preserve drafts and queued messages": {
+      "hash": "a56fb9c4105c5c63",
+      "source": "Preserve drafts and queued messages"
+    },
+    "Preview files without losing your place": {
+      "hash": "11062d99e05e50b2",
+      "source": "Preview files without losing your place"
+    },
+    "Prioritize requested review evidence": {
+      "hash": "dc1e50c4fce74688",
+      "source": "Prioritize requested review evidence"
+    },
+    "Pull request chats now recover more reliably when review history is out of date, and repeated evidence is combined instead of shown twice.": {
+      "hash": "084d71d6e32fdf0c",
+      "source": "Pull request chats now recover more reliably when review history is out of date, and repeated evidence is combined instead of shown twice."
+    },
+    "Pull request review conversations now recover more gracefully and keep the verdict and your review queue easier to find as you move between them.": {
+      "hash": "474e78869c83a73c",
+      "source": "Pull request review conversations now recover more gracefully and keep the verdict and your review queue easier to find as you move between them."
+    },
+    "Recognize Telegram AI agents in your contacts": {
+      "hash": "91c45398ea7075c9",
+      "source": "Recognize Telegram AI agents in your contacts"
+    },
+    "Recognize the Ditto CLI": {
+      "hash": "d926871e2c03bb84",
+      "source": "Recognize the Ditto CLI"
+    },
+    "Recover app connections more reliably": {
+      "hash": "20f0a6a5118e5688",
+      "source": "Recover app connections more reliably"
+    },
+    "Recover from interrupted app connections": {
+      "hash": "0ea1aebf8e7d6f43",
+      "source": "Recover from interrupted app connections"
+    },
+    "Recover review history and avoid duplicate evidence": {
+      "hash": "3de034210b735fff",
+      "source": "Recover review history and avoid duplicate evidence"
+    },
+    "Reduce work in hidden conversations": {
+      "hash": "914820055d9f5251",
+      "source": "Reduce work in hidden conversations"
+    },
+    "Refresh installed web apps reliably": {
+      "hash": "c701604eeadd963c",
+      "source": "Refresh installed web apps reliably"
+    },
+    "Restore focus after closing a file preview": {
+      "hash": "2559ec5ac0d4def3",
+      "source": "Restore focus after closing a file preview"
+    },
+    "Return to your place in the Library": {
+      "hash": "e271c3fe11a2ff76",
+      "source": "Return to your place in the Library"
+    },
+    "Review available tools more clearly": {
+      "hash": "7917b7505cb53e2c",
+      "source": "Review available tools more clearly"
+    },
+    "Review conversations can now show pull request changes, comments, and checks, so you can inspect the evidence without leaving the conversation. Return to your filtered review queue when you’re done, and tell draft reviews apart from reviews you’ve posted.": {
+      "hash": "2a0c2a732027cc7e",
+      "source": "Review conversations can now show pull request changes, comments, and checks, so you can inspect the evidence without leaving the conversation. Return to your filtered review queue when you’re done, and tell draft reviews apart from reviews you’ve posted."
+    },
+    "Review pull requests in conversation": {
+      "hash": "184fdb1b87d66ad2",
+      "source": "Review pull requests in conversation"
+    },
+    "Review the scope of standing chat approvals": {
+      "hash": "c379a2f7652e1403",
+      "source": "Review the scope of standing chat approvals"
+    },
+    "Router chat history is now distinct from app navigation, making it easier to move between your conversations and code workspace. Returning to the agent list also preserves your Router threads.": {
+      "hash": "4a05d080fbcf5b88",
+      "source": "Router chat history is now distinct from app navigation, making it easier to move between your conversations and code workspace. Returning to the agent list also preserves your Router threads."
+    },
+    "Secrets now guides you through adding your Telegram bot and privately pairing it with Ditto. Setup errors explain what went wrong without exposing sensitive service responses.": {
+      "hash": "a184a56d110bd9f1",
+      "source": "Secrets now guides you through adding your Telegram bot and privately pairing it with Ditto. Setup errors explain what went wrong without exposing sensitive service responses."
+    },
+    "See Space adoption in sharing settings": {
+      "hash": "47601f2440589e0f",
+      "source": "See Space adoption in sharing settings"
+    },
+    "See the final outcome of an approved post": {
+      "hash": "9a69c55aae13a409",
+      "source": "See the final outcome of an approved post"
+    },
+    "See which personal Telegram chats are AI agents": {
+      "hash": "7f0394f0d99cfaf1",
+      "source": "See which personal Telegram chats are AI agents"
+    },
+    "Set up a Telegram bot in Secrets": {
+      "hash": "02bad83e6d6bc58b",
+      "source": "Set up a Telegram bot in Secrets"
+    },
+    "Sharing settings now show subscription cohorts for your Space, giving you a clearer picture of its adoption.": {
+      "hash": "905c6ba01c47472f",
+      "source": "Sharing settings now show subscription cohorts for your Space, giving you a clearer picture of its adoption."
+    },
+    "Spot Ditto CLI connections": {
+      "hash": "c592fca17e065304",
+      "source": "Spot Ditto CLI connections"
+    },
+    "Start a new agent without the wait": {
+      "hash": "b516e06ae6e58cb5",
+      "source": "Start a new agent without the wait"
+    },
+    "Stay oriented while reviewing pull requests": {
+      "hash": "2ee7c599662dd857",
+      "source": "Stay oriented while reviewing pull requests"
+    },
+    "Switching agents from the sidebar now puts the cursor in the chat composer, so you can start typing right away. Quick Search keeps its focus when it hands you back to chat.": {
+      "hash": "dff57e76ca9619c7",
+      "source": "Switching agents from the sidebar now puts the cursor in the chat composer, so you can start typing right away. Quick Search keeps its focus when it hands you back to chat."
+    },
+    "The CLI connection now uses Ditto’s name and mark, making it easier to recognize in your connected apps.": {
+      "hash": "90b3c322fd53ed81",
+      "source": "The CLI connection now uses Ditto’s name and mark, making it easier to recognize in your connected apps."
+    },
+    "The desktop browser can now connect to Code Mode, manage extensions, and stage downloads for review before saving them. Browser sign-in handoffs also follow a safer flow.": {
+      "hash": "9614f2f9ca26b8db",
+      "source": "The desktop browser can now connect to Code Mode, manage extensions, and stage downloads for review before saving them. Browser sign-in handoffs also follow a safer flow."
+    },
+    "The mobile sidebar now avoids unnecessary work when it opens or closes, making drawer interactions feel more responsive.": {
+      "hash": "0b6f3e700598e0ea",
+      "source": "The mobile sidebar now avoids unnecessary work when it opens or closes, making drawer interactions feel more responsive."
+    },
+    "The new-agent composer opens sooner, and Ditto shows your agent in the sidebar right away as setup completes. Your draft and queued messages stay with the agent during creation.": {
+      "hash": "ad0c2c206eedc6a0",
+      "source": "The new-agent composer opens sooner, and Ditto shows your agent in the sidebar right away as setup completes. Your draft and queued messages stay with the agent during creation."
+    },
+    "The pull request inbox now prioritizes the evidence you asked to see and stays responsive while it loads. This makes it easier to continue a review without losing your place.": {
+      "hash": "3366a30a04cac1b8",
+      "source": "The pull request inbox now prioritizes the evidence you asked to see and stays responsive while it loads. This makes it easier to continue a review without losing your place."
+    },
+    "The Slack tool access matrix is easier to review, so you can understand and manage which tools an automation can use.": {
+      "hash": "38b9704dc683c6bc",
+      "source": "The Slack tool access matrix is easier to review, so you can understand and manage which tools an automation can use."
+    },
+    "Turn on the idle update setting and Ditto Desktop waits until active work finishes before applying an update. This helps avoid interrupting an active chat or browser session.": {
+      "hash": "ce0f54939c8a121e",
+      "source": "Turn on the idle update setting and Ditto Desktop waits until active work finishes before applying an update. This helps avoid interrupting an active chat or browser session."
+    },
+    "Understand who’s using a shared Space": {
+      "hash": "96fe4c0f70b5f973",
+      "source": "Understand who’s using a shared Space"
+    },
+    "Update when you’re idle": {
+      "hash": "7b71d96bc2fc5d1f",
+      "source": "Update when you’re idle"
+    },
+    "Use more tools in the desktop browser": {
+      "hash": "930bbde03ca42e2d",
+      "source": "Use more tools in the desktop browser"
+    },
+    "When you close a Library file preview, keyboard focus returns to the file you opened, making it easier to continue browsing.": {
+      "hash": "c7efb0ebe9727186",
+      "source": "When you close a Library file preview, keyboard focus returns to the file you opened, making it easier to continue browsing."
+    },
+    "You can leave or replace a sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting.": {
+      "hash": "7fadcd6fc018093d",
+      "source": "You can leave or replace a sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting."
+    },
+    "You can leave or replace an OAuth sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting.": {
+      "hash": "c775ff6427da5b89",
+      "source": "You can leave or replace an OAuth sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting."
     }
   }
 }

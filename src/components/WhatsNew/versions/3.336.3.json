@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open the mobile sidebar smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open and close the drawer more smoothly",
+          "description": "The mobile sidebar now avoids unnecessary work when it opens or closes, making drawer interactions feel more responsive."
+        }
+      ]
+    }
+  ]
+}
