@@ -75095,16 +75095,16 @@
       "source": "Wait for credits before confirming a TAO payment"
     },
     "Consent before apps access files": {
-      "hash": "71d19f11fa530685",
-      "source": "Consent before apps access files"
+      "source": "Consent before apps access files",
+      "hash": "71d19f11fa530685"
     },
     "Review app file access": {
-      "hash": "e886ca4f5a485105",
-      "source": "Review app file access"
+      "source": "Review app file access",
+      "hash": "e886ca4f5a485105"
     },
     "When an app requests access to your files, Ditto now explains the request and asks for your consent before continuing.": {
-      "hash": "02ea3d0d0cc1a82a",
-      "source": "When an app requests access to your files, Ditto now explains the request and asks for your consent before continuing."
+      "source": "When an app requests access to your files, Ditto now explains the request and asks for your consent before continuing.",
+      "hash": "02ea3d0d0cc1a82a"
     }
   }
 }
