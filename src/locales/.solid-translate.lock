@@ -20710,6 +20710,10 @@
       "hash": "51c0a36c1503175b",
       "source": "A week ago"
     },
+    "About macOS permissions": {
+      "hash": "9d439fc8c2671848",
+      "source": "About macOS permissions"
+    },
     "About this variant": {
       "hash": "c5eb9e830a133727",
       "source": "About this variant"
@@ -24413,6 +24417,14 @@
     "Let Ditto Code clone and work on your repositories.": {
       "hash": "eb4a652330ff5e47",
       "source": "Let Ditto Code clone and work on your repositories."
+    },
+    "Lets Ditto read controls, click and type when you ask it to.": {
+      "hash": "652bd3eb41b1dafe",
+      "source": "Lets Ditto read controls, click and type when you ask it to."
+    },
+    "Lets Ditto take screenshots of the apps you ask it to use.": {
+      "hash": "df40feb14795fd40",
+      "source": "Lets Ditto take screenshots of the apps you ask it to use."
     },
     "Library": {
       "hash": "dc20b3d5d2cddf82",
@@ -29481,6 +29493,10 @@
     "Once it is connected, try again. You can also change the request above.": {
       "hash": "984609be05b63cec",
       "source": "Once it is connected, try again. You can also change the request above."
+    },
+    "Open Accessibility settings": {
+      "hash": "280496e6bb31e9c5",
+      "source": "Open Accessibility settings"
     },
     "Open Apps & services": {
       "hash": "f55f6e1662f819bd",
@@ -40250,6 +40266,10 @@
       "hash": "5bbfc5a69b25b49c",
       "source": "Add folder"
     },
+    "After allowing Screen Recording, restart the helper below. Ditto stays open.": {
+      "hash": "171e44e21cd794f7",
+      "source": "After allowing Screen Recording, restart the helper below. Ditto stays open."
+    },
     "After an interrupted answer, the minimized Live orb now shows guidance for continuing instead of leaving the cut-off reply as its caption.": {
       "hash": "c35fc566a4570764",
       "source": "After an interrupted answer, the minimized Live orb now shows guidance for continuing instead of leaving the cut-off reply as its caption."
@@ -44401,6 +44421,10 @@
     "No saved Discord bots yet.": {
       "hash": "bd5841027f11567c",
       "source": "No saved Discord bots yet."
+    },
+    "Open Screen Recording settings": {
+      "hash": "fd3bbde8aa3ee3ca",
+      "source": "Open Screen Recording settings"
     },
     "Open Secrets": {
       "hash": "88f5a8fac17eb7a1",
@@ -60753,6 +60777,10 @@
     "Find Settings in the new app shell": {
       "hash": "bcada3c9b43dc216",
       "source": "Find Settings in the new app shell"
+    },
+    "Open Settings and turn on Ditto Computer Use. If it’s missing, drag it from the floating panel into the list.": {
+      "hash": "b23ad250521f6a78",
+      "source": "Open Settings and turn on Ditto Computer Use. If it’s missing, drag it from the floating panel into the list."
     },
     "Open Settings from clear entry points": {
       "hash": "704ff7686e24993b",
