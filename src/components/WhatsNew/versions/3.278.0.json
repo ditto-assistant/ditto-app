@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Build more complete Video Studio scenes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Record file-upload interactions",
+          "description": "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins."
+        },
+        {
+          "type": "fixed",
+          "title": "Refresh cuts after project changes",
+          "description": "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs."
+        }
+      ]
+    }
+  ]
+}

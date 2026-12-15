@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Restart Ditto Desktop to install updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Handle unsaved work before restarting",
+          "description": "Restart now asks before closing a page that warns about unsaved work and stops if you decline. If an update cannot restart as expected, Ditto reports the problem and can recover the app window."
+        }
+      ]
+    }
+  ]
+}

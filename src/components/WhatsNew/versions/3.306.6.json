@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Post to X from Ditto",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Send posts, replies, and reposts reliably",
+          "description": "Ditto Desktop now uses X's current posting operations and can refresh them when X changes its identifiers. Ditto sends longer posts through X's long-post flow, helping approved posts complete successfully."
+        }
+      ]
+    }
+  ]
+}

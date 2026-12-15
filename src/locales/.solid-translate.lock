@@ -73885,6 +73885,342 @@
     "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update.": {
       "hash": "bc535396fd844423",
       "source": "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update."
+    },
+    "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": {
+      "hash": "5d4c2677ae1acf14",
+      "source": "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins."
+    },
+    "A tidier desktop window": {
+      "hash": "41c80f0af789b4dd",
+      "source": "A tidier desktop window"
+    },
+    "Browse longer conversation lists": {
+      "hash": "ad378bc1121e870f",
+      "source": "Browse longer conversation lists"
+    },
+    "Browse voices across providers": {
+      "hash": "45a46037268a46ee",
+      "source": "Browse voices across providers"
+    },
+    "Build and edit Video Studio projects": {
+      "hash": "91fcd3c3c21a61fe",
+      "source": "Build and edit Video Studio projects"
+    },
+    "Build more complete Video Studio scenes": {
+      "hash": "337d7988f203530f",
+      "source": "Build more complete Video Studio scenes"
+    },
+    "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually.": {
+      "hash": "bd0b4aedd349f29e",
+      "source": "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually."
+    },
+    "Choose a voice for video narration": {
+      "hash": "acf5857da2422256",
+      "source": "Choose a voice for video narration"
+    },
+    "Choose when to install a verified update": {
+      "hash": "b40bb12adfb93e8f",
+      "source": "Choose when to install a verified update"
+    },
+    "Complete sign-in when X changes its account lookup": {
+      "hash": "c30ce923e72e777e",
+      "source": "Complete sign-in when X changes its account lookup"
+    },
+    "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable.": {
+      "hash": "8fb752a7091a445e",
+      "source": "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable."
+    },
+    "Connect Google Messages more reliably": {
+      "hash": "0f5965c9e459d308",
+      "source": "Connect Google Messages more reliably"
+    },
+    "Connect local tools to Ditto": {
+      "hash": "1117641f556dda8b",
+      "source": "Connect local tools to Ditto"
+    },
+    "Connect services from Ditto Desktop": {
+      "hash": "7b70c71e65c141f9",
+      "source": "Connect services from Ditto Desktop"
+    },
+    "Connect your X account on desktop": {
+      "hash": "940c62d0b381ad8e",
+      "source": "Connect your X account on desktop"
+    },
+    "Connected services can now return conversation lists in pages, making it possible to continue through longer lists instead of stopping after the first set.": {
+      "hash": "70ecb2162a94cfb7",
+      "source": "Connected services can now return conversation lists in pages, making it possible to continue through longer lists instead of stopping after the first set."
+    },
+    "Connection and sign-in flows can now open the pop-up windows they need, including local sign-in pages used by some integrations.": {
+      "hash": "2de4a3aa18685c89",
+      "source": "Connection and sign-in flows can now open the pop-up windows they need, including local sign-in pages used by some integrations."
+    },
+    "Create videos with Video Studio": {
+      "hash": "b6fa5eaefb17d2b4",
+      "source": "Create videos with Video Studio"
+    },
+    "Deliver portrait and square video cuts": {
+      "hash": "227640c4b07804b4",
+      "source": "Deliver portrait and square video cuts"
+    },
+    "Ditto Desktop can now check stable updates and prepare a signed update for you to install when you're ready. Update checks verify the release before offering it.": {
+      "hash": "897c337c93bfff88",
+      "source": "Ditto Desktop can now check stable updates and prepare a signed update for you to install when you're ready. Update checks verify the release before offering it."
+    },
+    "Ditto Desktop can now connect its local harness to the relay and provide its supported capabilities to Ditto. The connection uses your authenticated account, and you can choose whether to enable it.": {
+      "hash": "ce6708257e095ab0",
+      "source": "Ditto Desktop can now connect its local harness to the relay and provide its supported capabilities to Ditto. The connection uses your authenticated account, and you can choose whether to enable it."
+    },
+    "Ditto Desktop is more resilient when importing browser data, controlling a local browser, or handing control of a live screen between sessions.": {
+      "hash": "b16fe047f6a60814",
+      "source": "Ditto Desktop is more resilient when importing browser data, controlling a local browser, or handing control of a live screen between sessions."
+    },
+    "Ditto Desktop now opens regular website links from chat in your browser, rather than silently blocking links to sites outside a fixed list. Unsafe link formats remain blocked.": {
+      "hash": "c4d7f711c3580abc",
+      "source": "Ditto Desktop now opens regular website links from chat in your browser, rather than silently blocking links to sites outside a fixed list. Unsafe link formats remain blocked."
+    },
+    "Ditto Desktop now recognizes the Computer Use helper's Screen Recording permission in macOS settings. Computer Use is also included in Mac desktop packages and uses its own permission identity.": {
+      "hash": "6773427a95af8979",
+      "source": "Ditto Desktop now recognizes the Computer Use helper's Screen Recording permission in macOS settings. Computer Use is also included in Mac desktop packages and uses its own permission identity."
+    },
+    "Ditto Desktop now uses a shorter window title, making it easier to identify the app at a glance.": {
+      "hash": "167cfd00a0d1e99e",
+      "source": "Ditto Desktop now uses a shorter window title, making it easier to identify the app at a glance."
+    },
+    "Ditto Desktop now uses X's current account lookup routes after browser sign-in, so a successful X sign-in is less likely to fail while Ditto identifies the connected account.": {
+      "hash": "f59b05da5399f272",
+      "source": "Ditto Desktop now uses X's current account lookup routes after browser sign-in, so a successful X sign-in is less likely to fail while Ditto identifies the connected account."
+    },
+    "Ditto Desktop now uses X's current posting operations and can refresh them when X changes its identifiers. Ditto sends longer posts through X's long-post flow, helping approved posts complete successfully.": {
+      "hash": "b0f3c232739be784",
+      "source": "Ditto Desktop now uses X's current posting operations and can refresh them when X changes its identifiers. Ditto sends longer posts through X's long-post flow, helping approved posts complete successfully."
+    },
+    "Ditto now avoids duplicate Codex conversation entries and can continue indexing an appended conversation from where it left off. Large histories take less work to refresh.": {
+      "hash": "e6e912d096d6165f",
+      "source": "Ditto now avoids duplicate Codex conversation entries and can continue indexing an appended conversation from where it left off. Large histories take less work to refresh."
+    },
+    "Ditto now restricts which sites can display its app pages inside another page, adding protection against misleading embedded views.": {
+      "hash": "766e8acafa0d9078",
+      "source": "Ditto now restricts which sites can display its app pages inside another page, adding protection against misleading embedded views."
+    },
+    "Fine-tune Video Studio scenes and audio": {
+      "hash": "acbf58784d7ea148",
+      "source": "Fine-tune Video Studio scenes and audio"
+    },
+    "Get a branded installer": {
+      "hash": "7f017d67ed86d7af",
+      "source": "Get a branded installer"
+    },
+    "Get clearer video build errors": {
+      "hash": "51eb38c27a97eb6d",
+      "source": "Get clearer video build errors"
+    },
+    "Google Messages can now continue syncing supported attachments when a conversation has no key available, and catalog lookups can use a background fallback.": {
+      "hash": "ef532cbbf65f81b8",
+      "source": "Google Messages can now continue syncing supported attachments when a conversation has no key available, and catalog lookups can use a background fallback."
+    },
+    "Google Messages sign-in in Ditto Desktop no longer shows Chrome's unsupported-flag notice, keeping the sign-in page easier to read.": {
+      "hash": "9f6b8477b154849e",
+      "source": "Google Messages sign-in in Ditto Desktop no longer shows Chrome's unsupported-flag notice, keeping the sign-in page easier to read."
+    },
+    "Google Messages sign-in now runs in an isolated browser window on Ditto Desktop. If the browser closes or fails to start, Ditto can distinguish the issue and retry when appropriate.": {
+      "hash": "25181059ea790c05",
+      "source": "Google Messages sign-in now runs in an isolated browser window on Ditto Desktop. If the browser closes or fails to start, Ditto can distinguish the issue and retry when appropriate."
+    },
+    "Handle browser and live-screen interruptions more reliably": {
+      "hash": "91462c12b0f75d03",
+      "source": "Handle browser and live-screen interruptions more reliably"
+    },
+    "Handle unsaved work before restarting": {
+      "hash": "0e5941ebb1b76173",
+      "source": "Handle unsaved work before restarting"
+    },
+    "Hide an irrelevant browser notice": {
+      "hash": "bf014ef9e75c6130",
+      "source": "Hide an irrelevant browser notice"
+    },
+    "Improve attachment and catalog syncing": {
+      "hash": "cfc8d4273d30f5b8",
+      "source": "Improve attachment and catalog syncing"
+    },
+    "Improve local computer sessions": {
+      "hash": "b713c84f3581e9fa",
+      "source": "Improve local computer sessions"
+    },
+    "Install Ditto Desktop on Mac": {
+      "hash": "e915571132302d0f",
+      "source": "Install Ditto Desktop on Mac"
+    },
+    "Keep Codex history in sync": {
+      "hash": "6bbd86c22d9a10a8",
+      "source": "Keep Codex history in sync"
+    },
+    "Keep desktop updates within reach": {
+      "hash": "289d8c267911515e",
+      "source": "Keep desktop updates within reach"
+    },
+    "Keep Google Messages content up to date": {
+      "hash": "25bfd62e432c0725",
+      "source": "Keep Google Messages content up to date"
+    },
+    "Keep recordings in the chosen simulator scenario": {
+      "hash": "ac275aaab0b08d92",
+      "source": "Keep recordings in the chosen simulator scenario"
+    },
+    "Keep the update control available as you navigate": {
+      "hash": "633809baa9118d18",
+      "source": "Keep the update control available as you navigate"
+    },
+    "Keep the window title concise": {
+      "hash": "a61901403edb8da7",
+      "source": "Keep the window title concise"
+    },
+    "Keep Video Studio work with the right account": {
+      "hash": "0a4992042104dff7",
+      "source": "Keep Video Studio work with the right account"
+    },
+    "Limit which sites can embed the app": {
+      "hash": "56e9ce5d12873198",
+      "source": "Limit which sites can embed the app"
+    },
+    "Load conversations in pages": {
+      "hash": "1a10ea302c4e2959",
+      "source": "Load conversations in pages"
+    },
+    "Make Google Messages sign-in clearer": {
+      "hash": "c4624864cde636bf",
+      "source": "Make Google Messages sign-in clearer"
+    },
+    "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs.": {
+      "hash": "b9f1583de4e0a5ce",
+      "source": "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs."
+    },
+    "Open links from chat": {
+      "hash": "25459d0559c415c2",
+      "source": "Open links from chat"
+    },
+    "Open sign-in windows for connected services": {
+      "hash": "fb37ddb04dd1c6fd",
+      "source": "Open sign-in windows for connected services"
+    },
+    "Open supported website links in your browser": {
+      "hash": "52b750e496371bae",
+      "source": "Open supported website links in your browser"
+    },
+    "Opt in to local harness capabilities": {
+      "hash": "02b672d883438340",
+      "source": "Opt in to local harness capabilities"
+    },
+    "Post to X from Ditto": {
+      "hash": "dfdf29053eae55fd",
+      "source": "Post to X from Ditto"
+    },
+    "Prepare videos for sharing": {
+      "hash": "81b4e73284d15574",
+      "source": "Prepare videos for sharing"
+    },
+    "Protect Ditto pages from unauthorized embedding": {
+      "hash": "2fbbb34bf0f29b95",
+      "source": "Protect Ditto pages from unauthorized embedding"
+    },
+    "Recognize the screen recording permission": {
+      "hash": "2be07a1563633c52",
+      "source": "Recognize the screen recording permission"
+    },
+    "Record file-upload interactions": {
+      "hash": "0ed52a21c8f17325",
+      "source": "Record file-upload interactions"
+    },
+    "Record scenes with more form controls": {
+      "hash": "24cdcffc9449d3d9",
+      "source": "Record scenes with more form controls"
+    },
+    "Refresh cuts after project changes": {
+      "hash": "6e5ef67e5c44ce33",
+      "source": "Refresh cuts after project changes"
+    },
+    "Refresh large histories more efficiently": {
+      "hash": "8213a36b39bac0bb",
+      "source": "Refresh large histories more efficiently"
+    },
+    "Restart Ditto Desktop to install updates": {
+      "hash": "edca7d29dca86a02",
+      "source": "Restart Ditto Desktop to install updates"
+    },
+    "Restart now asks before closing a page that warns about unsaved work and stops if you decline. If an update cannot restart as expected, Ditto reports the problem and can recover the app window.": {
+      "hash": "1fd2d02e9420c018",
+      "source": "Restart now asks before closing a page that warns about unsaved work and stops if you decline. If an update cannot restart as expected, Ditto reports the problem and can recover the app window."
+    },
+    "Reuse the enabled Computer Use helper": {
+      "hash": "65846fd9998423ac",
+      "source": "Reuse the enabled Computer Use helper"
+    },
+    "Send posts, replies, and reposts reliably": {
+      "hash": "69e3f516c476df43",
+      "source": "Send posts, replies, and reposts reliably"
+    },
+    "Set the length of a music bed": {
+      "hash": "f13b4b7840588433",
+      "source": "Set the length of a music bed"
+    },
+    "Set up Computer Use permissions": {
+      "hash": "d32fa01ea7b75a3a",
+      "source": "Set up Computer Use permissions"
+    },
+    "Share your screen with Computer Use Live": {
+      "hash": "fdda4dfc565bbd36",
+      "source": "Share your screen with Computer Use Live"
+    },
+    "Sign in through a dedicated desktop browser": {
+      "hash": "9d99448ab33d620f",
+      "source": "Sign in through a dedicated desktop browser"
+    },
+    "Stop work when your connected account changes": {
+      "hash": "ff2bd8429759541d",
+      "source": "Stop work when your connected account changes"
+    },
+    "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog.": {
+      "hash": "7469fe5b0a5c2236",
+      "source": "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog."
+    },
+    "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.": {
+      "hash": "d5bb92194a6a8c2e",
+      "source": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation."
+    },
+    "Update Ditto Desktop more easily": {
+      "hash": "f5b7a9c48de9d063",
+      "source": "Update Ditto Desktop more easily"
+    },
+    "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page.": {
+      "hash": "c5b9f4dfd3e2d19b",
+      "source": "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page."
+    },
+    "Video Studio now cancels active jobs when you sign out or switch the connected account. This prevents another account from receiving unfinished work through its connection.": {
+      "hash": "936d2632ae4bb913",
+      "source": "Video Studio now cancels active jobs when you sign out or switch the connected account. This prevents another account from receiving unfinished work through its connection."
+    },
+    "Video Studio scenes can now choose options from native menus and replace existing text in a field. New recordings and audio renders also trigger a fresh cut build, so previews reflect your latest project changes.": {
+      "hash": "602b94bbe4699cc2",
+      "source": "Video Studio scenes can now choose options from native menus and replace existing text in a field. New recordings and audio renders also trigger a fresh cut build, so previews reflect your latest project changes."
+    },
+    "When a video stage fails, its error now includes the last lines of the stage's output, helping explain what needs attention.": {
+      "hash": "b30f79aafd3f06b7",
+      "source": "When a video stage fails, its error now includes the last lines of the stage's output, helping explain what needs attention."
+    },
+    "When Video Studio is available, its video tools can work with a project on your Mac: prepare scenes, control and record a simulator, render narration, build a cut, and review its output.": {
+      "hash": "62bd56016d0be919",
+      "source": "When Video Studio is available, its video tools can work with a project on your Mac: prepare scenes, control and record a simulator, render narration, build a cut, and review its output."
+    },
+    "When Video Studio is available, reframe a cut for portrait or square formats with matching captions and cover images. You can also save post copy alongside the video in your Library.": {
+      "hash": "3578a218ddcc1bbb",
+      "source": "When Video Studio is available, reframe a cut for portrait or square formats with matching captions and cover images. You can also save post copy alongside the video in your Library."
+    },
+    "When Video Studio is available, you can list voices by provider and language, including Google Cloud Text-to-Speech for users with its required access configured. You can switch voice providers in a project without mixing providers within a cut.": {
+      "hash": "35832d24a06a7498",
+      "source": "When Video Studio is available, you can list voices by provider and language, including Google Cloud Text-to-Speech for users with its required access configured. You can switch voice providers in a project without mixing providers within a cut."
+    },
+    "Work with video projects from your desktop": {
+      "hash": "48724e7110caf22c",
+      "source": "Work with video projects from your desktop"
     }
   }
 }

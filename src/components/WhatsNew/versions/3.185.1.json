@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages more reliably",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign in through a dedicated desktop browser",
+          "description": "Google Messages sign-in now runs in an isolated browser window on Ditto Desktop. If the browser closes or fails to start, Ditto can distinguish the issue and retry when appropriate."
+        }
+      ]
+    }
+  ]
+}

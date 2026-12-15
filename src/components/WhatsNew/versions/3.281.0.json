@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Protect Ditto pages from unauthorized embedding",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Limit which sites can embed the app",
+          "description": "Ditto now restricts which sites can display its app pages inside another page, adding protection against misleading embedded views."
+        }
+      ]
+    }
+  ]
+}

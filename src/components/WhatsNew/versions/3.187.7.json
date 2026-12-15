@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect services from Ditto Desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open sign-in windows for connected services",
+          "description": "Connection and sign-in flows can now open the pop-up windows they need, including local sign-in pages used by some integrations."
+        }
+      ]
+    }
+  ]
+}

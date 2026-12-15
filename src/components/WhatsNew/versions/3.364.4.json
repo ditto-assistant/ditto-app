@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share your screen with Computer Use Live",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reuse the enabled Computer Use helper",
+          "description": "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable."
+        }
+      ]
+    }
+  ]
+}

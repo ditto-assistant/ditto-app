@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse longer conversation lists",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load conversations in pages",
+          "description": "Connected services can now return conversation lists in pages, making it possible to continue through longer lists instead of stopping after the first set."
+        }
+      ]
+    }
+  ]
+}

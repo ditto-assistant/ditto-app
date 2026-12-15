@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep desktop updates within reach",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the update control available as you navigate",
+          "description": "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog."
+        }
+      ]
+    }
+  ]
+}
