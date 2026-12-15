@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share computer-based chat connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose which accounts can use local chat connections",
+          "description": "When machine-level connectors are available, Discord, Google Messages, and Telegram sessions can stay on your computer as you switch Ditto accounts. Choose which accounts may use each connection, and signing out revokes that account’s access without signing out other accounts."
+        }
+      ]
+    }
+  ]
+}

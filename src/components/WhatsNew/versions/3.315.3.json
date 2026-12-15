@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See more of your memory map",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Fit the map around its controls",
+          "description": "The memory map now opens at a view that keeps its regions and labels clear of the on-screen controls. Reset view returns to an equally clear view, including on smaller screens."
+        }
+      ]
+    }
+  ]
+}

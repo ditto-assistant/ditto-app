@@ -156,6 +156,9 @@ describe("BrowserSettingsSection", () => {
     ))
 
     await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1))
+    expect(
+      view.getByText(/enables unattended local posting on that site/i)
+    ).toBeTruthy()
 
     await fireEvent.click(
       view.getByText("Advanced browser permissions and developer mode")

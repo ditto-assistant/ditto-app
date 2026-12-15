@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read memory subject notes clearly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show a clean note while subject details are processing",
+          "description": "When a subject is waiting for more context, its list, detail, map, and artifact views now show the first note without unrelated metadata. Editing still uses the full saved text."
+        }
+      ]
+    }
+  ]
+}

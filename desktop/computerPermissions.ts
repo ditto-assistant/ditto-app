@@ -19,6 +19,8 @@ export interface ComputerUseCapabilitiesSnapshot {
   accessibility: boolean
   screenRecording: boolean
   checkedAt: string
+  allowAutonomousLocalSocialWrites?: boolean
+  autonomousSocialOrigins?: string[]
 }
 
 export interface ComputerPermissionsStatus {

@@ -117,39 +117,60 @@ class DesktopDevices {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return url.toString();
   }
+  _sanitizeComputerUseCapabilities(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return null;
+    const rawOrigins = Array.isArray(snapshot.autonomousSocialOrigins)
+      ? snapshot.autonomousSocialOrigins
+      : [];
+    const seen = new Set();
+    const origins = [];
+    for (const entry of rawOrigins) {
+      if (typeof entry !== "string") continue;
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== "https:" || !parsed.host) continue;
+        const origin = `https://${parsed.host.toLowerCase()}`;
+        if (seen.has(origin)) continue;
+        seen.add(origin);
+        origins.push(origin);
+      } catch {
+        // Ignore malformed origins.
+      }
+    }
+    origins.sort();
+    const allowAutonomous =
+      snapshot.allowAutonomousLocalSocialWrites === true && origins.length > 0;
+    return {
+      accessibility: snapshot.accessibility === true,
+      screenRecording: snapshot.screenRecording === true,
+      ...(typeof snapshot.checkedAt === "string" && snapshot.checkedAt
+        ? { checkedAt: snapshot.checkedAt }
+        : {}),
+      ...(allowAutonomous
+        ? {
+            allowAutonomousLocalSocialWrites: true,
+            autonomousSocialOrigins: origins,
+          }
+        : {}),
+    };
+  }
   buildCapabilities() {
-    const computerUse =
-      this.computerUseCapabilities ?? this.getComputerUseCapabilities?.() ?? null;
+    const computerUse = this._sanitizeComputerUseCapabilities(
+      this.computerUseCapabilities ?? this.getComputerUseCapabilities?.() ?? null,
+    );
     return {
       harnesses: [],
       attachments: false,
       headless: false,
       teleport: true,
       ...(this.sessionStart ? this.sessionStart.capabilities() : {}),
-      ...(computerUse && typeof computerUse === "object"
-        ? {
-            computerUse: {
-              accessibility: computerUse.accessibility === true,
-              screenRecording: computerUse.screenRecording === true,
-              ...(typeof computerUse.checkedAt === "string" && computerUse.checkedAt
-                ? { checkedAt: computerUse.checkedAt }
-                : {}),
-            },
-          }
-        : {}),
+      ...(computerUse ? { computerUse } : {}),
     };
   }
   updateComputerUseCapabilities(snapshot) {
-    this.computerUseCapabilities =
-      snapshot && typeof snapshot === "object"
-        ? {
-            accessibility: snapshot.accessibility === true,
-            screenRecording: snapshot.screenRecording === true,
-            ...(typeof snapshot.checkedAt === "string" && snapshot.checkedAt
-              ? { checkedAt: snapshot.checkedAt }
-              : {}),
-          }
-        : null;
+    this.computerUseCapabilities = this._sanitizeComputerUseCapabilities(snapshot);
     if (this.state.online && this.socket) {
       this.pendingCapabilitiesSync = false;
       this.send({
