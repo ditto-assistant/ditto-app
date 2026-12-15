@@ -8,6 +8,10 @@ import {
 } from "@/lib/askUserQuestion"
 import { AskUserQuestionCard } from "./AskUserQuestionCard"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import {
+  formatDeduplicatedResultDetail,
+  parseDeduplicatedToolResult,
+} from "./toolResultDedup"
 import { TracePage, TraceText } from "./TraceNavigator"
 
 type Entry = {
@@ -64,6 +68,24 @@ export default function InferenceActivity(props: {
       entry.results[0]?.toolCallResponse?.output
     )
   }
+  const dedupedEntryCache = new WeakMap<
+    Entry,
+    ReturnType<typeof parseDeduplicatedToolResult>
+  >()
+  const dedupedEntry = (entry: Entry) => {
+    if (dedupedEntryCache.has(entry)) return dedupedEntryCache.get(entry)
+    for (const result of entry.results) {
+      const parsed = parseDeduplicatedToolResult(
+        result.toolCallResponse?.output || result.content
+      )
+      if (parsed) {
+        dedupedEntryCache.set(entry, parsed)
+        return parsed
+      }
+    }
+    dedupedEntryCache.set(entry, undefined)
+    return undefined
+  }
   const filtered = createMemo(() => {
     const query = search().trim().toLowerCase()
     return query
@@ -114,15 +136,24 @@ export default function InferenceActivity(props: {
                   </Show>
                 </span>
                 <Show when={entry.part.toolCall}>
-                  <span class="min-w-0 max-w-[55%] truncate text-muted-foreground">
+                  <span
+                    class="min-w-0 max-w-[55%] truncate text-muted-foreground"
+                    data-testid={
+                      dedupedEntry(entry)
+                        ? "trace-activity-dedup-badge"
+                        : undefined
+                    }
+                  >
                     {askUserExchange(entry)
                       ? summarizeAskUserQuestion(askUserExchange(entry)!) ||
                         "Asked you"
-                      : entry.results.length
-                        ? "Result saved"
-                        : props.streaming
-                          ? "Pending"
-                          : "No result"}
+                      : dedupedEntry(entry)
+                        ? "Reused earlier result"
+                        : entry.results.length
+                          ? "Result saved"
+                          : props.streaming
+                            ? "Pending"
+                            : "No result"}
                   </span>
                 </Show>
               </button>
@@ -175,24 +206,55 @@ export default function InferenceActivity(props: {
                     />
                     <h5 class="my-2 text-xs text-muted-foreground">Result</h5>
                     <For each={entry().results}>
-                      {(result) => (
-                        <Show
-                          when={result.type === "tool_result_image"}
-                          fallback={
-                            <TraceText
-                              value={
-                                result.toolCallResponse?.output ||
-                                result.content
-                              }
+                      {(result) => {
+                        const dedup = () =>
+                          parseDeduplicatedToolResult(
+                            result.toolCallResponse?.output || result.content
+                          )
+                        return (
+                          <Show
+                            when={result.type === "tool_result_image"}
+                            fallback={
+                              <Show
+                                when={dedup()}
+                                fallback={
+                                  <TraceText
+                                    value={
+                                      result.toolCallResponse?.output ||
+                                      result.content
+                                    }
+                                  />
+                                }
+                              >
+                                {(info) => (
+                                  <div
+                                    class="rounded border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                                    data-testid="trace-activity-dedup-detail"
+                                  >
+                                    <div class="font-medium text-foreground">
+                                      Reused earlier result
+                                    </div>
+                                    <Show
+                                      when={formatDeduplicatedResultDetail(
+                                        info()
+                                      )}
+                                    >
+                                      {(detail) => (
+                                        <div class="mt-0.5">{detail()}</div>
+                                      )}
+                                    </Show>
+                                  </div>
+                                )}
+                              </Show>
+                            }
+                          >
+                            <MessagePartsRenderer
+                              parts={[result]}
+                              keyPrefix="trace-result-image"
                             />
-                          }
-                        >
-                          <MessagePartsRenderer
-                            parts={[result]}
-                            keyPrefix="trace-result-image"
-                          />
-                        </Show>
-                      )}
+                          </Show>
+                        )
+                      }}
                     </For>
                     <Show when={!entry().results.length}>
                       <p class="text-xs text-muted-foreground">

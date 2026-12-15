@@ -30,7 +30,11 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
+import {
+  type DittoLinkKind,
+  parseDittoLink,
+  parseDittoLinkInCode,
+} from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { brandedConnectorsVersion } from "@/lib/brandedConnectors"
 import {
@@ -737,6 +741,21 @@ marked.use({
       </div>`
     },
     codespan({ text }: { text: string }) {
+      // A Ditto link the model put in backticks is still a link (FB-148).
+      const dittoLinkInCode = parseDittoLinkInCode(text)
+      if (dittoLinkInCode) {
+        const { link, label } = dittoLinkInCode
+        const linkText = label ?? dittoLinkLabels[link.kind]
+        if (dittoLinksDisabled) {
+          return `<span class="ditto-link-text">${renderLinkText(linkText)}</span>`
+        }
+        return renderDittoLinkButton({
+          kind: link.kind,
+          id: link.id,
+          agentId: link.agentId,
+          text: linkText,
+        })
+      }
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },

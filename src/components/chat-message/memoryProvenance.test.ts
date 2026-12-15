@@ -61,6 +61,62 @@ describe("memoryProvenance", () => {
     expect(badge?.label).toBe("Multi-hop")
   })
 
+  it("formats descriptive_echo, relationship_chain, and fuzzy_match in full and compact modes", () => {
+    const echoFull = getProvenanceBadge(
+      {
+        matchKind: "descriptive_echo",
+        bridgeTerm: "leaking shutoff valve under the sink",
+      },
+      t
+    )
+    expect(echoFull?.kind).toBe("descriptive_echo")
+    expect(echoFull?.label).toBe("Similar phrase · leaking shutoff valve u…")
+    expect(echoFull?.tooltip).toContain("leaking shutoff valve under the sink")
+
+    const echoCompact = getProvenanceBadge(
+      {
+        matchKind: "descriptive_echo",
+        bridgeTerm: "leaking shutoff valve under the sink",
+      },
+      t,
+      { compact: true }
+    )
+    expect(echoCompact?.label).toBe("Similar phrase")
+
+    const chainFull = getProvenanceBadge(
+      {
+        matchKind: "relationship_chain",
+        bridgeTerm: "Elena → Maya Chen",
+      },
+      t
+    )
+    expect(chainFull?.kind).toBe("relationship_chain")
+    expect(chainFull?.label).toBe("Relationship chain · Elena → Maya Chen")
+    expect(chainFull?.tooltip).toContain("Elena → Maya Chen")
+
+    const chainCompact = getProvenanceBadge(
+      { matchKind: "relationship_chain", bridgeTerm: "Elena → Maya Chen" },
+      t,
+      { compact: true }
+    )
+    expect(chainCompact?.label).toBe("Relationship chain")
+
+    const fuzzyFull = getProvenanceBadge(
+      { matchKind: "fuzzy_match", bridgeTerm: "3753" },
+      t
+    )
+    expect(fuzzyFull?.kind).toBe("fuzzy_match")
+    expect(fuzzyFull?.label).toBe("Fuzzy match · 3753")
+    expect(fuzzyFull?.tooltip).toContain("3753")
+
+    const fuzzyCompact = getProvenanceBadge(
+      { matchKind: "fuzzy_match", bridgeTerm: "3753" },
+      t,
+      { compact: true }
+    )
+    expect(fuzzyCompact?.label).toBe("Fuzzy match")
+  })
+
   it("shows Latest only when chronological trail context exists and mutes superseded/historical", () => {
     expect(
       getTemporalBadge({ temporalState: "current" }, false, t)
@@ -118,6 +174,21 @@ describe("memoryProvenance", () => {
           temporalState: "current",
         },
         {
+          pairID: "seed-echo",
+          matchKind: "descriptive_echo",
+          bridgeTerm: "leaking shutoff valve under the sink",
+        },
+        {
+          pairID: "seed-chain",
+          matchKind: "relationship_chain",
+          bridgeTerm: "Elena → Maya Chen",
+        },
+        {
+          pairID: "seed-fuzzy",
+          matchKind: "fuzzy_match",
+          bridgeTerm: "3753",
+        },
+        {
           pairID: "seed-future",
           matchKind: "future_kind_v9",
           temporalState: "future_state_v9",
@@ -138,8 +209,11 @@ describe("memoryProvenance", () => {
     expect(parsed.supersededBy).toBe("pair-2")
     expect(parsed.seedMemories?.[0].matchKind).toBe("date_backlink")
     expect(parsed.seedMemories?.[0].linkedDate).toBe("2026-03-14")
-    expect(parsed.seedMemories?.[1].matchKind).toBeUndefined()
-    expect(parsed.seedMemories?.[1].temporalState).toBeUndefined()
+    expect(parsed.seedMemories?.[1].matchKind).toBe("descriptive_echo")
+    expect(parsed.seedMemories?.[2].matchKind).toBe("relationship_chain")
+    expect(parsed.seedMemories?.[3].matchKind).toBe("fuzzy_match")
+    expect(parsed.seedMemories?.[4].matchKind).toBeUndefined()
+    expect(parsed.seedMemories?.[4].temporalState).toBeUndefined()
     expect(parsed.retrievalMetadata?.multiHopHits).toBe(2)
   })
 })

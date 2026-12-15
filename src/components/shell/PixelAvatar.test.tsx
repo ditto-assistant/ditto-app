@@ -236,6 +236,10 @@ describe("PixelAvatar", () => {
     const orb = root.querySelector('[data-testid="sidebar-memory-orb"]')
     expect(orb).not.toBeNull()
     expect(orb?.getAttribute("data-motion")).toBe("running")
+    // Mounting the idle animation must not copy a sprite into a new canvas.
+    expect(orb?.querySelector(".ditto-memory-orb-idle")?.tagName).toBe("SPAN")
+    expect(orb?.querySelector("canvas:not(.ditto-memory-orb-rec)")).toBeNull()
+    expect(orb?.querySelector("canvas.ditto-memory-orb-rec")).not.toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-well")).toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-rim")).toBeNull()
 
