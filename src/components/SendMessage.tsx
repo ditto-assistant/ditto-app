@@ -5795,7 +5795,8 @@ export default function SendMessage(props: SendMessageProps) {
           event.isComposing
         )
           return
-        if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
+        // A modal above the composer owns Escape (it closes first).
+        if (hasActiveModalRoot()) return
         event.preventDefault()
         event.stopPropagation()
         if (isMobileModelPickerOpen()) closeModelSwitch()
