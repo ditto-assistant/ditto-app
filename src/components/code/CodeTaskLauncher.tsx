@@ -21,6 +21,8 @@ import {
   machineDefaults,
   machineNeedsEndpoint,
   startableHarnesses,
+  startFingerprint,
+  startOutcomeIsDefinite,
 } from "./codingTaskLaunch"
 import type { JSX } from "@solidjs/web"
 
@@ -81,8 +83,20 @@ export function CodeTaskLauncher(): JSX.Element {
 
   const choiceFor = (hostId: string): MachineChoice => {
     const existing = choices()[hostId]
-    if (existing) return existing
     const host = ready().find((h) => h.id === hostId)
+    if (existing) {
+      // A choice made while endpoints were loading picks up the default.
+      const fallback = endpointSlugs()[0]
+      if (
+        !existing.endpoint &&
+        fallback &&
+        host &&
+        machineNeedsEndpoint(host)
+      ) {
+        return { ...existing, endpoint: fallback }
+      }
+      return existing
+    }
     const defaults = host ? machineDefaults(host) : { project: "", harness: "" }
     // A machine without a default Ditto endpoint starts on the first one.
     const endpoint =
@@ -120,8 +134,23 @@ export function CodeTaskLauncher(): JSX.Element {
     if (cloud()) out.push({ kind: "cloud" })
     return out
   })
+  // Selected machines that cannot be sent the task yet: Start waits rather
+  // than starting on the others and silently skipping these.
+  const missingEndpoint = createMemo(() =>
+    ready().filter((host) => {
+      const c = choiceFor(host.id)
+      return c.selected && machineNeedsEndpoint(host) && !c.endpoint
+    })
+  )
   const canStart = () =>
-    !busy() && prompt().trim().length > 0 && targets().length > 0
+    !busy() &&
+    prompt().trim().length > 0 &&
+    targets().length > 0 &&
+    missingEndpoint().length === 0
+
+  // One idempotency key per start, kept across retries until that start is
+  // known to have succeeded or been refused (a plain map, not reactive state).
+  const startKeys = new Map<string, string>()
 
   const openThread = async (threadId: string) => {
     await directory.query.refetch()
@@ -150,10 +179,32 @@ export function CodeTaskLauncher(): JSX.Element {
               ? { jobId: res.jobId }
               : { reason: res.reason }
           },
-          newRequestId,
+          requestIdFor: (target) => {
+            const fp = startFingerprint(target, prompt(), worktree())
+            let key = startKeys.get(fp)
+            if (!key) {
+              key = newRequestId()
+              startKeys.set(fp, key)
+            }
+            return key
+          },
         }
       )
       setResults(out)
+      for (const r of out) {
+        if (r.target.kind === "cloud") {
+          if (r.status === "started") setCloud(false)
+          continue
+        }
+        const fp = startFingerprint(r.target, prompt(), worktree())
+        if (r.status === "started") {
+          // A retry of the rest must not start this one again.
+          startKeys.delete(fp)
+          updateChoice(r.target.hostId, { selected: false })
+        } else if (startOutcomeIsDefinite(r.error)) {
+          startKeys.delete(fp)
+        }
+      }
       void queryClient.invalidateQueries({
         queryKey: ["remoteSessionDirectory"],
       })
@@ -331,15 +382,32 @@ export function CodeTaskLauncher(): JSX.Element {
                             "does not take coding tasks yet. In Ditto Desktop, turn on “Let Ditto start coding sessions on this computer” and add a project."
                           )
                         )
-                      : t(
-                          msg(
-                            "has no coding tool signed in (Claude Code or Codex)."
+                      : item.reason === "no_project"
+                        ? t(
+                            msg(
+                              "has no project Ditto may start sessions in. Add one in Ditto Desktop, or run heyditto host --project <folder>."
+                            )
                           )
-                        )}
+                        : t(
+                            msg(
+                              "has no coding tool signed in (Claude Code or Codex)."
+                            )
+                          )}
                 </li>
               )}
             </For>
           </ul>
+        </Show>
+
+        <Show when={missingEndpoint().length > 0}>
+          <p class="code-launcher-error" role="alert">
+            {t(
+              msg(
+                "{{names}} has no default Ditto endpoint, and you have none to pick yet. Create one in Settings → Endpoints, or run heyditto endpoints use <endpoint> on that computer."
+              ),
+              { names: missingEndpoint().map(hostLabel).join(", ") }
+            )}
+          </p>
         </Show>
 
         <div class="code-launcher-actions">

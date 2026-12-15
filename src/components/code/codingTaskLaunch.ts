@@ -4,6 +4,7 @@ import type {
   SessionHost,
 } from "@/api/sessionControl"
 import { formatGeneratedBranchName } from "@/lib/t3code/git"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 
 /**
  * Spawning one prompt onto several places at once: the person's own machines
@@ -32,8 +33,14 @@ export type CodingTaskLaunchResult =
       status: "started"
       threadId?: string
       jobId?: string
+      requestId?: string
     }
-  | { target: CodingTaskTarget; status: "failed"; error: unknown }
+  | {
+      target: CodingTaskTarget
+      status: "failed"
+      error: unknown
+      requestId?: string
+    }
 
 export interface CodingTaskLaunchDeps {
   startHost: (
@@ -44,7 +51,41 @@ export interface CodingTaskLaunchDeps {
   startCloud: (
     prompt: string
   ) => Promise<{ jobId: string } | { reason: string }>
-  newRequestId: () => string
+  /**
+   * The start's idempotency key. The caller keeps one per target and prompt
+   * until that start is known to have succeeded or been refused, so a retry
+   * after a lost response returns the session already started instead of a
+   * second one (see `startOutcomeIsDefinite`).
+   */
+  requestIdFor: (target: CodingTaskTarget & { kind: "machine" }) => string
+}
+
+/**
+ * Whether a failed start certainly did not leave a session running, so a
+ * retry may use a new key. A refusal (4xx other than a timeout) is decided
+ * before the start is admitted, and `launch_failed` is the machine's own
+ * answer. Anything else (network, 5xx, timeouts) may have started it.
+ */
+export function startOutcomeIsDefinite(error: unknown): boolean {
+  if (getErrorCode(error) === "launch_failed") return true
+  const status = getErrorStatus(error)
+  return status !== undefined && status >= 400 && status < 500 && status !== 408
+}
+
+/** Stable identity of one target's start, for keeping its key on retry. */
+export function startFingerprint(
+  target: CodingTaskTarget & { kind: "machine" },
+  prompt: string,
+  worktree: boolean
+): string {
+  return JSON.stringify([
+    target.hostId,
+    target.harness,
+    target.project,
+    target.endpoint ?? "",
+    worktree,
+    prompt.trim(),
+  ])
 }
 
 /** Machines a task can start on now, most capable first. */
@@ -67,9 +108,10 @@ export function launchableMachines(
  * Machines the person owns that cannot take a task yet, with why, so the
  * launcher can say what to turn on instead of hiding them.
  */
-export function blockedMachines(
-  hosts: readonly SessionHost[] | undefined
-): { host: SessionHost; reason: "offline" | "not_enabled" | "no_harness" }[] {
+export function blockedMachines(hosts: readonly SessionHost[] | undefined): {
+  host: SessionHost
+  reason: "offline" | "not_enabled" | "no_harness" | "no_project"
+}[] {
   const ready = new Set(launchableMachines(hosts).map((h) => h.id))
   return (hosts ?? [])
     .filter((host) => host.revoked !== true && !ready.has(host.id))
@@ -79,7 +121,9 @@ export function blockedMachines(
         ? ("offline" as const)
         : host.sessionStart !== true
           ? ("not_enabled" as const)
-          : ("no_harness" as const),
+          : startableHarnesses(host).length === 0
+            ? ("no_harness" as const)
+            : ("no_project" as const),
     }))
 }
 
@@ -117,15 +161,23 @@ const BRANCH_WORDS = 6
 
 /**
  * A worktree branch for the task, named the way T3 Code names generated
- * branches (`sanitizeBranchFragment` under a static prefix): `ditto/<words>`.
+ * branches (`sanitizeBranchFragment` under a static prefix), plus a token from
+ * the start's key: `ditto/<words>-<token>`. The token keeps two launches of the
+ * same prompt from colliding on one branch, and is stable across retries of
+ * one start (the backend requires a retried start to match the first).
  */
-export function worktreeBranchFor(prompt: string): string {
+export function worktreeBranchFor(prompt: string, requestId: string): string {
   const words = prompt.trim().split(/\s+/).slice(0, BRANCH_WORDS).join(" ")
-  return formatGeneratedBranchName(words, {
+  const token = requestId
+    .replace(/[^0-9a-f]/gi, "")
+    .slice(0, 6)
+    .toLowerCase()
+  const base = formatGeneratedBranchName(words, {
     mode: "static",
     prefix: "ditto",
     instructions: "",
   })
+  return token ? `${base}-${token}` : base
 }
 
 /** A short title for the session list: the prompt's first line, bounded. */
@@ -146,9 +198,9 @@ export async function launchCodingTasks(
 ): Promise<CodingTaskLaunchResult[]> {
   const text = prompt.trim()
   const title = taskTitleFor(text)
-  const branch = options.worktree ? worktreeBranchFor(text) : undefined
   return Promise.all(
     targets.map(async (target): Promise<CodingTaskLaunchResult> => {
+      let requestId: string | undefined
       try {
         if (target.kind === "cloud") {
           const res = await deps.startCloud(text)
@@ -157,18 +209,21 @@ export async function launchCodingTasks(
           }
           return { target, status: "started", jobId: res.jobId }
         }
+        requestId = deps.requestIdFor(target)
         const res = await deps.startHost(target.hostId, {
           harness: target.harness,
           project: target.project,
           prompt: text,
           title,
-          requestId: deps.newRequestId(),
-          ...(branch ? { worktree: branch } : {}),
+          requestId,
+          ...(options.worktree
+            ? { worktree: worktreeBranchFor(text, requestId) }
+            : {}),
           ...(target.endpoint ? { endpoint: target.endpoint } : {}),
         })
-        return { target, status: "started", threadId: res.threadId }
+        return { target, status: "started", threadId: res.threadId, requestId }
       } catch (error) {
-        return { target, status: "failed", error }
+        return { target, status: "failed", error, requestId }
       }
     })
   )

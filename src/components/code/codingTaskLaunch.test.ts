@@ -6,6 +6,8 @@ import {
   launchCodingTasks,
   machineDefaults,
   machineNeedsEndpoint,
+  startFingerprint,
+  startOutcomeIsDefinite,
   taskTitleFor,
   worktreeBranchFor,
 } from "./codingTaskLaunch"
@@ -38,13 +40,31 @@ describe("launchableMachines", () => {
       id: "e",
       inventory: { harnesses: [], projects: ["x"] },
     })
+    const noProject = host({
+      id: "g",
+      inventory: {
+        harnesses: [
+          { id: "codex", installed: true, startable: true, inference: [] },
+        ],
+        projects: [],
+      },
+    })
     const revoked = host({ id: "f", revoked: true })
-    const hosts = [ready, offline, disabled, noHarness, revoked, ready2]
+    const hosts = [
+      ready,
+      offline,
+      disabled,
+      noHarness,
+      noProject,
+      revoked,
+      ready2,
+    ]
     expect(launchableMachines(hosts).map((h) => h.id)).toEqual(["b", "a"])
     expect(blockedMachines(hosts).map((b) => [b.host.id, b.reason])).toEqual([
       ["c", "offline"],
       ["d", "not_enabled"],
       ["e", "no_harness"],
+      ["g", "no_project"],
     ])
   })
 })
@@ -76,11 +96,18 @@ describe("machineNeedsEndpoint", () => {
 })
 
 describe("worktreeBranchFor / taskTitleFor", () => {
-  it("names branches the T3 way under ditto/", () => {
-    expect(worktreeBranchFor("Fix the flaky Café test in CI please now")).toBe(
-      "ditto/fix-the-flaky-cafe-test-in"
+  it("names branches the T3 way under ditto/, unique per start", () => {
+    const id = "3f2a9c1e-0000-4000-8000-000000000000"
+    expect(
+      worktreeBranchFor("Fix the flaky Café test in CI please now", id)
+    ).toBe("ditto/fix-the-flaky-cafe-test-in-3f2a9c")
+    expect(worktreeBranchFor("   ", id)).toBe("ditto/update-3f2a9c")
+    expect(worktreeBranchFor("same prompt", id)).not.toBe(
+      worktreeBranchFor("same prompt", "aaaaaaaa-0000-4000-8000-000000000000")
     )
-    expect(worktreeBranchFor("   ")).toBe("ditto/update")
+    expect(worktreeBranchFor("x ".repeat(80), id).endsWith("-3f2a9c")).toBe(
+      true
+    )
   })
   it("titles a task from its first line", () => {
     expect(taskTitleFor("Fix login\nmore detail")).toBe("Fix login")
@@ -116,7 +143,7 @@ describe("launchCodingTasks", () => {
       ],
       "  Add a dark mode toggle  ",
       { worktree: true },
-      { startHost, startCloud, newRequestId: () => `req-${++n}` }
+      { startHost, startCloud, requestIdFor: () => `req-${++n}` }
     )
     expect(results.map((r) => r.status)).toEqual([
       "started",
@@ -131,7 +158,7 @@ describe("launchCodingTasks", () => {
       prompt: "Add a dark mode toggle",
       title: "Add a dark mode toggle",
       requestId: "req-1",
-      worktree: "ditto/add-a-dark-mode-toggle",
+      worktree: "ditto/add-a-dark-mode-toggle-e1",
     })
     expect(startCloud).toHaveBeenCalledWith("Add a dark mode toggle")
   })
@@ -161,7 +188,7 @@ describe("launchCodingTasks", () => {
       {
         startHost,
         startCloud: async () => ({ reason: "Open Code to start a task." }),
-        newRequestId: () => "r",
+        requestIdFor: () => "r",
       }
     )
     expect(startHost.mock.calls[0]![1]).not.toHaveProperty("worktree")
@@ -169,5 +196,77 @@ describe("launchCodingTasks", () => {
       endpoint: "local-subscriptions",
     })
     expect(results[1]).toMatchObject({ status: "failed" })
+  })
+})
+
+describe("start idempotency", () => {
+  it("treats only refusals and launch_failed as definite", () => {
+    const withCause = (cause: object) => new Error("x", { cause })
+    expect(startOutcomeIsDefinite(withCause({ status: 409 }))).toBe(true)
+    expect(startOutcomeIsDefinite(withCause({ status: 422 }))).toBe(true)
+    expect(
+      startOutcomeIsDefinite(withCause({ status: 502, code: "launch_failed" }))
+    ).toBe(true)
+    expect(startOutcomeIsDefinite(withCause({ status: 504 }))).toBe(false)
+    expect(startOutcomeIsDefinite(withCause({ status: 408 }))).toBe(false)
+    expect(startOutcomeIsDefinite(new TypeError("Failed to fetch"))).toBe(false)
+  })
+
+  it("keeps one key per target, prompt and options", () => {
+    const target = {
+      kind: "machine" as const,
+      hostId: "a",
+      name: "mini",
+      project: "p",
+      harness: "codex",
+    }
+    const fp = startFingerprint(target, " go ", true)
+    expect(startFingerprint(target, "go", true)).toBe(fp)
+    expect(startFingerprint(target, "go", false)).not.toBe(fp)
+    expect(startFingerprint({ ...target, project: "q" }, "go", true)).not.toBe(
+      fp
+    )
+  })
+
+  it("sends the same key and branch when a start is retried", async () => {
+    const seen: HostSessionStartRequest[] = []
+    const startHost = vi.fn(
+      async (hostId: string, request: HostSessionStartRequest) => {
+        seen.push(request)
+        if (seen.length === 1) throw new Error("x", { cause: { status: 504 } })
+        return { threadId: "t", sessionId: "s", hostId }
+      }
+    )
+    const keys = new Map<string, string>()
+    const target = {
+      kind: "machine" as const,
+      hostId: "a",
+      name: "mini",
+      project: "p",
+      harness: "codex",
+    }
+    const deps = {
+      startHost,
+      startCloud: async () => ({ jobId: "j" }),
+      requestIdFor: (t: typeof target) => {
+        const fp = startFingerprint(t, "go", true)
+        const key = keys.get(fp) ?? `key-${keys.size + 1}abcdef`
+        keys.set(fp, key)
+        return key
+      },
+    }
+    const first = await launchCodingTasks(
+      [target],
+      "go",
+      { worktree: true },
+      deps
+    )
+    expect(first[0]!.status).toBe("failed")
+    expect(startOutcomeIsDefinite((first[0] as { error: unknown }).error)).toBe(
+      false
+    )
+    await launchCodingTasks([target], "go", { worktree: true }, deps)
+    expect(seen[1]!.requestId).toBe(seen[0]!.requestId)
+    expect(seen[1]!.worktree).toBe(seen[0]!.worktree)
   })
 })
