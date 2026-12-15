@@ -65,6 +65,7 @@ describe("Computer Use and Live preload", () => {
       "captureScreen",
       "computerSessionStart",
       "computerSessionStop",
+      "computerVoice",
       "focusMainWindow",
       "frontmost",
       "liveClientContext",
@@ -96,6 +97,7 @@ describe("Computer Use and Live preload", () => {
     await computerLivePreload.overlayClose()
     await computerLivePreload.overlayUpdate({ state: "listening" })
     await computerLivePreload.focusMainWindow()
+    await computerLivePreload.computerVoice("offer")
     await computerLivePreload.computerSessionStart()
     await computerLivePreload.computerSessionStop("done")
     await computerLivePreload.captureScreen({ maxWidth: 1280 })

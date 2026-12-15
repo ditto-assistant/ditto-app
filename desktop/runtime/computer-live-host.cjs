@@ -10,7 +10,7 @@
 //   2. Desktop Computer Use (default deny, three gates in order):
 //      a. availability: the signed-in renderer reports `desktop_live_mode`.
 //      b. consent: Computer Use is off until the person presses Enable in the
-//         native setup window, after macOS Accessibility and Screen Recording
+//         native setup window or approves by voice for one Live call, after macOS Accessibility and Screen Recording
 //         are granted. Consent is never persisted across launches, revokes,
 //         sign-out, suspend, or lock-screen.
 //      c. active session: screen capture, frontmost-app context, and the 8
@@ -34,6 +34,7 @@ const OPERATIONS = Object.freeze([
   "overlay-update",
   "focus-main",
   "computer-session-start",
+  "computer-voice",
   "computer-session-stop",
   "computer-capture",
   "computer-frontmost",
@@ -188,6 +189,9 @@ function createComputerLiveHost({
   let overlayOpen = false
   let liveBridge = null
   let computerBridge = null
+  let voiceView = null
+  let voiceDeadline = 0
+  let voiceEpoch = 0
 
   const setMainBackgroundThrottling = (throttled) => {
     try {
@@ -236,14 +240,14 @@ function createComputerLiveHost({
     })
   }
   computer.onChange = (status) => {
-    if (!status.enabled) {
+    if (!status.enabled && (!status.running || computerBridge)) {
       stopComputerSession("computer-disabled")
       void live?.stop("computer-disabled")
     }
     reportPermissions(status)
     emit({ type: "computer-enabled", enabled: status.enabled === true })
   }
-  // The setup window is the only place consent is given. It sees the service
+  // Only setup can enable Computer Use beyond one call. It sees the service
   // through this view, so turning the flag off also refuses a window that was
   // already open.
   const unavailable = () =>
@@ -284,6 +288,8 @@ function createComputerLiveHost({
       diagnostics.record({ event: "aura-gone", reason })
       if (overlayOpen) {
         overlayOpen = false
+        if (voiceView || voiceDeadline) stopComputerSession("overlay-gone")
+        ++voiceEpoch
         setMainBackgroundThrottling(true)
         emit({ type: "overlay-gone", reason })
         if (live?.state === "idle") return
@@ -306,8 +312,46 @@ function createComputerLiveHost({
     },
   })
 
+  // Only the trusted main renderer can relay a completed Live consent exchange.
+  // The floating window must remain present so the user can stop control.
+  async function voiceConsent(step) {
+    if (
+      !signedIn ||
+      !overlayOpen ||
+      !aura.window ||
+      computer.enabled ||
+      computerBridge
+    )
+      return { ok: false, code: "computer-disabled" }
+    if (step === "offer") {
+      ++voiceEpoch
+      voiceDeadline = Date.now() + 30000
+      return { ok: true, value: true }
+    }
+    const pending = Date.now() < voiceDeadline
+    voiceDeadline = 0
+    const epoch = ++voiceEpoch
+    if (!pending || step !== "accept") return { ok: true, value: false }
+    const current = () =>
+      !closed &&
+      signedIn &&
+      available &&
+      overlayOpen &&
+      !!aura.window &&
+      epoch === voiceEpoch
+    try {
+      const view = await computer.prepareLiveCall(current)
+      if (!view.enabled || !current()) return { ok: true, value: false }
+      voiceView = view
+      return startComputerSession()
+    } catch {
+      if (current()) computerSetup.show()
+      return { ok: false, code: "computer-disabled" }
+    }
+  }
+
   function startComputerSession() {
-    if (!available || computer.enabled !== true) {
+    if (!available || (voiceView ?? computer).enabled !== true) {
       return { ok: false, code: "computer-disabled" }
     }
     if (computerBridge) return { ok: true, value: true }
@@ -317,7 +361,7 @@ function createComputerLiveHost({
     // the mirroring aura window.
     computerBridge = registerLiveBridge({
       ipcMain,
-      computer,
+      computer: voiceView ?? computer,
       getMainWindow,
       getAuraWindow: () => aura.window,
       getSession: async () => ({
@@ -335,6 +379,9 @@ function createComputerLiveHost({
   }
 
   function stopComputerSession(reason = "stopped") {
+    ++voiceEpoch
+    voiceDeadline = 0
+    voiceView = null
     const bridge = computerBridge
     computerBridge = null
     if (!bridge) return false
@@ -369,6 +416,8 @@ function createComputerLiveHost({
   function closeOverlay() {
     if (!overlayOpen) return false
     overlayOpen = false
+    if (voiceView || voiceDeadline) stopComputerSession("overlay-closed")
+    ++voiceEpoch
     setMainBackgroundThrottling(true)
     if (live.state === "idle") aura.close({ immediate: true })
     return true
@@ -557,10 +606,12 @@ function createComputerLiveHost({
         return { ok: true, value: true }
       case "live-toggle":
         return { ok: true, value: await toggleLive() }
+      case "computer-voice":
+        return voiceConsent(args[0])
       case "computer-session-start":
         return startComputerSession()
       case "computer-capture": {
-        if (!computerBridge || computer.enabled !== true)
+        if (!computerBridge || (voiceView ?? computer).enabled !== true)
           return { ok: false, code: "computer-disabled" }
         const opts =
           args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
@@ -569,12 +620,12 @@ function createComputerLiveHost({
         return { ok: true, value: await computerBridge.capture(opts) }
       }
       case "computer-frontmost": {
-        if (!computerBridge || computer.enabled !== true)
+        if (!computerBridge || (voiceView ?? computer).enabled !== true)
           return { ok: false, code: "computer-disabled" }
         return { ok: true, value: await computerBridge.frontmost() }
       }
       case "computer-tool": {
-        if (!computerBridge || computer.enabled !== true)
+        if (!computerBridge || (voiceView ?? computer).enabled !== true)
           return { ok: false, code: "computer-disabled" }
         const [name, toolArgs] = args
         if (typeof name !== "string" || !DESKTOP_TOOLS.has(name))

@@ -374,7 +374,8 @@ class ComputerService {
     }
   }
 
-  async enable() {
+  async prepareControl() {
+    const generation = this.generation;
     if (this.localPolicy?.status().localStopped) {
       throw new Error(
         "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
@@ -405,6 +406,24 @@ class ComputerService {
       ).catch(() => {});
       throw error;
     }
+    if (generation !== this.generation || this.localPolicy?.status().localStopped)
+      throw new Error("Computer Use was stopped.");
+  }
+
+  // Only the unified Live bridge receives this revocable view. Ordinary chat,
+  // remote sessions and future calls still see enabled=false.
+  async prepareLiveCall(current) {
+    const generation = this.generation;
+    await this.prepareControl();
+    const active = () => generation === this.generation && !!this.runtime && current();
+    return {
+      get enabled() { return active(); },
+      createSession: () => this.createSession({}, active),
+    };
+  }
+
+  async enable() {
+    await this.prepareControl();
     this.enabled = true;
     this.onChange(await this.status());
     return this.status();
@@ -720,12 +739,12 @@ class ComputerService {
     };
   }
 
-  async createSession({ onInput, canAct = () => true } = {}) {
+  async createSession({ onInput, canAct = () => true } = {}, authorized = () => this.enabled) {
     if (this.localPolicy?.status().localStopped)
       throw new Error(
         "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
       );
-    if (!this.enabled) throw new Error("Enable Computer Use in Ditto Desktop first.");
+    if (!authorized()) throw new Error("Enable Computer Use in Ditto Desktop first.");
     const generation = this.generation;
     const id = randomUUID();
     const { socket } = await this.request(
@@ -749,7 +768,7 @@ class ComputerService {
     });
     const refused = (text) => ({ isError: true, content: [{ type: "text", text }] });
     const check = () => {
-      if (closed || generation !== this.generation || !this.enabled)
+      if (closed || generation !== this.generation || !authorized())
         throw new Error("This computer-use session has ended.");
     };
     const session = {

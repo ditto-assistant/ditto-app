@@ -105,6 +105,8 @@ export const computerLivePreload = Object.freeze({
   overlayClose: () => invoke("overlay-close"),
   overlayUpdate: (snapshot: unknown) => invoke("overlay-update", snapshot),
   focusMainWindow: () => invoke("focus-main"),
+  computerVoice: (step: "offer" | "accept" | "cancel") =>
+    invoke("computer-voice", step),
   computerSessionStart: () => invoke("computer-session-start"),
   computerSessionStop: (reason?: string) =>
     invoke(

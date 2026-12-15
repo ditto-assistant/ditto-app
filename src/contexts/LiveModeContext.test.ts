@@ -4789,6 +4789,7 @@ describe("live session lifecycle", () => {
   })
 
   it("attaches desktop Computer Use on Ditto Desktop, runs client_tool_call, handles chat.emote, and upgrades/downgrades mid-call", async () => {
+    const voice = vi.fn(async () => ({ ok: true as const, value: true }))
     resetChatEmotes()
     const started = vi.fn(async () => ({ ok: true as const, value: true }))
     const stopped = vi.fn(async () => ({ ok: true as const, value: true }))
@@ -4836,6 +4837,7 @@ describe("live session lifecycle", () => {
         liveStatus: async () => ({ ok: true, value: { active: false } }),
         liveStop: async () => ({ ok: true, value: true }),
         liveTokenReply: async () => ({ ok: true, value: true }),
+        computerVoice: voice,
         computerSessionStart: started,
         computerSessionStop: stopped,
         captureScreen,
@@ -4929,6 +4931,29 @@ describe("live session lifecycle", () => {
       await live().toggleDesktopComputer()
       expect(toast.error).toHaveBeenCalled()
 
+      const voiceSocket = webSockets[1]
+      voiceSocket.readyState = MockWebSocket.OPEN
+      voiceSocket.onopen?.()
+      const send = (type: string) =>
+        voiceSocket.onmessage?.({
+          data: JSON.stringify({ type }),
+        } as MessageEvent)
+      expect(
+        new URL(voiceSocket.url).searchParams.get("client_caps")
+      ).toContain("desktop_offer")
+      send("session_started")
+      flush()
+      send("desktop_offer_accepted")
+      expect(voice).not.toHaveBeenCalled()
+      send("desktop_offer")
+      await vi.waitFor(() => expect(voice).toHaveBeenCalledWith("offer"))
+      send("desktop_offer_accepted")
+      await vi.waitFor(() => expect(webSockets).toHaveLength(3))
+      expect(voice).toHaveBeenCalledWith("accept")
+      expect(new URL(webSockets[2].url).searchParams.get("client")).toBe(
+        "ditto-desktop"
+      )
+      expect(live().desktopComputerActive()).toBe(true)
       live().stopLiveMode()
       flush()
     } finally {

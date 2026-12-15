@@ -817,6 +817,9 @@ export interface DittoDesktopComputerLiveAPI {
     snapshot: DesktopLiveMirrorSnapshot
   ): Promise<DesktopComputerLiveResult<boolean>>
   focusMainWindow?(): Promise<DesktopComputerLiveResult<boolean>>
+  computerVoice?(
+    step: "offer" | "accept" | "cancel"
+  ): Promise<DesktopComputerLiveResult<boolean>>
   computerSessionStart?(): Promise<DesktopComputerLiveResult<boolean>>
   computerSessionStop?(
     reason?: string
