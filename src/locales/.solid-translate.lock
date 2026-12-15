@@ -74373,6 +74373,170 @@
     "Use the permission panel tile or close button": {
       "hash": "b9d482378d39e987",
       "source": "Use the permission panel tile or close button"
+    },
+    "Browse more desktop conversations": {
+      "source": "Browse more desktop conversations",
+      "hash": "e7dc05df727514d0"
+    },
+    "Check connection status without opening Chrome": {
+      "source": "Check connection status without opening Chrome",
+      "hash": "c8a9684c75f3f0a3"
+    },
+    "Check your LinkedIn connection": {
+      "source": "Check your LinkedIn connection",
+      "hash": "392746591c9e789a"
+    },
+    "Connect Google Messages on Desktop": {
+      "source": "Connect Google Messages on Desktop",
+      "hash": "ecd90c150dddc473"
+    },
+    "Connect to Slack and companion apps more reliably": {
+      "source": "Connect to Slack and companion apps more reliably",
+      "hash": "18bb49e8ea4f0e1d"
+    },
+    "Desktop connectors can now retrieve conversations in pages, making it possible to continue through longer conversation lists instead of stopping at the first batch.": {
+      "source": "Desktop connectors can now retrieve conversations in pages, making it possible to continue through longer conversation lists instead of stopping at the first batch.",
+      "hash": "7d64ef7ed1318500"
+    },
+    "Ditto can now recognize your Instagram account when Instagram uses its compact layout. It checks the account on Instagram's home page, helping connection and publishing confirm the right account.": {
+      "source": "Ditto can now recognize your Instagram account when Instagram uses its compact layout. It checks the account on Instagram's home page, helping connection and publishing confirm the right account.",
+      "hash": "186649c8eb247960"
+    },
+    "Ditto Desktop can now identify your X account using additional profile checks when X's older account lookup is unavailable. It confirms the account before completing the connection.": {
+      "source": "Ditto Desktop can now identify your X account using additional profile checks when X's older account lookup is unavailable. It confirms the account before completing the connection.",
+      "hash": "6a501f9087f27707"
+    },
+    "Ditto Desktop launches companion apps more reliably on Windows and gives clearer guidance when it cannot access a Slack folder. Windows installation and update handling also work more reliably.": {
+      "source": "Ditto Desktop launches companion apps more reliably on Windows and gives clearer guidance when it cannot access a Slack folder. Windows installation and update handling also work more reliably.",
+      "hash": "ec4d5de17bc8cb9c"
+    },
+    "Ditto Desktop now closes Google Messages bridge downloads cleanly when a download fails or reaches its limit. This helps prevent incomplete downloads from disrupting a later connection attempt.": {
+      "source": "Ditto Desktop now closes Google Messages bridge downloads cleanly when a download fails or reaches its limit. This helps prevent incomplete downloads from disrupting a later connection attempt.",
+      "hash": "c05ccfc3970ec3d7"
+    },
+    "Ditto Desktop now verifies the Google Messages bridge download before installing it and checks it again before launch. This helps protect your local connection from altered or incomplete bridge files.": {
+      "source": "Ditto Desktop now verifies the Google Messages bridge download before installing it and checks it again before launch. This helps protect your local connection from altered or incomplete bridge files.",
+      "hash": "bb5a176f754b6b74"
+    },
+    "Ditto now completes Google Messages pairing in a private browser window. The flow waits for sign-in to finish before it treats the window as closed, making the connection flow clearer.": {
+      "source": "Ditto now completes Google Messages pairing in a private browser window. The flow waits for sign-in to finish before it treats the window as closed, making the connection flow clearer.",
+      "hash": "b1d21017e706f60f"
+    },
+    "Finish connecting after X changes its sign-in pages": {
+      "source": "Finish connecting after X changes its sign-in pages",
+      "hash": "26640a385822364c"
+    },
+    "Handle bridge downloads more reliably": {
+      "source": "Handle bridge downloads more reliably",
+      "hash": "114defdad7e68d47"
+    },
+    "Install updates when a page has unsaved work": {
+      "source": "Install updates when a page has unsaved work",
+      "hash": "604a301a91f638d1"
+    },
+    "LinkedIn status checks in Ditto Desktop no longer open Chrome. Ditto checks for a live LinkedIn session only when you explicitly start a machine-level connection that still needs approval.": {
+      "source": "LinkedIn status checks in Ditto Desktop no longer open Chrome. Ditto checks for a live LinkedIn session only when you explicitly start a machine-level connection that still needs approval.",
+      "hash": "3b1a358364b3e659"
+    },
+    "Load conversations in pages": {
+      "source": "Load conversations in pages",
+      "hash": "1a10ea302c4e2959"
+    },
+    "Pair in a private browser window": {
+      "source": "Pair in a private browser window",
+      "hash": "9f5564f934f8ce68"
+    },
+    "Post to X from Desktop": {
+      "source": "Post to X from Desktop",
+      "hash": "51944ee26208bf70"
+    },
+    "Protect Google Messages connections": {
+      "source": "Protect Google Messages connections",
+      "hash": "b322c715fbdaa528"
+    },
+    "Recognize your account in Instagram's compact layout": {
+      "source": "Recognize your account in Instagram's compact layout",
+      "hash": "92197400f3826e20"
+    },
+    "Restart Ditto Desktop after an update": {
+      "source": "Restart Ditto Desktop after an update",
+      "hash": "4a358523bde47c8d"
+    },
+    "Restart now handles pages that ask before closing. Ditto checks with you before closing a page with unsaved work and reports when it cannot start the update, so the restart does not silently do nothing.": {
+      "source": "Restart now handles pages that ask before closing. Ditto checks with you before closing a page with unsaved work and reports when it cannot start the update, so the restart does not silently do nothing.",
+      "hash": "7f4df1cce4d76df9"
+    },
+    "Send approved posts and replies reliably": {
+      "source": "Send approved posts and replies reliably",
+      "hash": "ab84b4ec27beb826"
+    },
+    "Use a local browser in Ditto Desktop": {
+      "source": "Use a local browser in Ditto Desktop",
+      "hash": "bd411b955d24120c"
+    },
+    "Use desktop connections on Windows": {
+      "source": "Use desktop connections on Windows",
+      "hash": "8661872960ebfb76"
+    },
+    "Use more social sites on Desktop": {
+      "source": "Use more social sites on Desktop",
+      "hash": "154d93d8264737df"
+    },
+    "Verify the bridge before it runs": {
+      "source": "Verify the bridge before it runs",
+      "hash": "6b9e75bc317d49a1"
+    },
+    "When browser actions are available in your setup, Ditto Desktop can use its local browser runtime and supported site skills to interact with websites on your computer.": {
+      "source": "When browser actions are available in your setup, Ditto Desktop can use its local browser runtime and supported site skills to interact with websites on your computer.",
+      "hash": "82410bdc7b575139"
+    },
+    "When browser-based social actions are available in your setup, Ditto Desktop can work with X and YouTube Studio. Instagram account checks and sharing now catch more problems before Ditto reports an action as complete.": {
+      "source": "When browser-based social actions are available in your setup, Ditto Desktop can work with X and YouTube Studio. Instagram account checks and sharing now catch more problems before Ditto reports an action as complete.",
+      "hash": "055a4ad786c3c86b"
+    },
+    "Work with Instagram, X, and YouTube Studio": {
+      "source": "Work with Instagram, X, and YouTube Studio",
+      "hash": "e77df83bf02eed97"
+    },
+    "Work with supported websites from Desktop": {
+      "source": "Work with supported websites from Desktop",
+      "hash": "286a767bc692584c"
+    },
+    "X now accepts approved posts, replies, quotes, and reposts from Ditto Desktop. Ditto uses X's current posting actions, routes longer posts through X's long-post flow, and refreshes the actions when X updates them.": {
+      "source": "X now accepts approved posts, replies, quotes, and reposts from Ditto Desktop. Ditto uses X's current posting actions, routes longer posts through X's long-post flow, and refreshes the actions when X updates them.",
+      "hash": "338c45e791d14acf"
+    },
+    "Connect the Ditto Companion securely": {
+      "hash": "5982e0b482f14eb1",
+      "source": "Connect the Ditto Companion securely"
+    },
+    "Control your Mac from a phone": {
+      "hash": "8e99fea08aa15447",
+      "source": "Control your Mac from a phone"
+    },
+    "Ditto Desktop now checks the Companion connection against the published extension, and Ditto pages allow that extension to connect. This helps keep browser control tied to the intended Companion.": {
+      "hash": "6cb8701c89cb055b",
+      "source": "Ditto Desktop now checks the Companion connection against the published extension, and Ditto pages allow that extension to connect. This helps keep browser control tied to the intended Companion."
+    },
+    "Google Messages pairing now uses the account cookies expected by the connection, helping avoid sign-in failures when Google provides cookies for different services.": {
+      "hash": "93abff2a283b2183",
+      "source": "Google Messages pairing now uses the account cookies expected by the connection, helping avoid sign-in failures when Google provides cookies for different services."
+    },
+    "The live Mac view now lets you zoom in on a phone and direct taps and gestures to the window you can see. Scrolling follows the visible area, making it easier to use your Mac from a smaller screen.": {
+      "hash": "b3270033aca82d0c",
+      "source": "The live Mac view now lets you zoom in on a phone and direct taps and gestures to the window you can see. Scrolling follows the visible area, making it easier to use your Mac from a smaller screen."
+    },
+    "Use the right sign-in details for pairing": {
+      "hash": "19c02d43f5b96d9a",
+      "source": "Use the right sign-in details for pairing"
+    },
+    "Verify the Companion extension": {
+      "hash": "e8dfd2165add20e3",
+      "source": "Verify the Companion extension"
+    },
+    "Zoom and interact with visible windows": {
+      "hash": "6d581fe1cee82b0e",
+      "source": "Zoom and interact with visible windows"
     }
   }
 }
