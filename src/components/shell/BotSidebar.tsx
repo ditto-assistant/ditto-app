@@ -149,6 +149,19 @@ function writeCollapsed(ids: ReadonlySet<string>): void {
   }
 }
 
+function WorkingLabel(props: { name: string }) {
+  const t = useT()
+  return (
+    <span
+      class="bot-row__working"
+      aria-label={t(msg("{{name}} is thinking…"), { name: props.name })}
+    >
+      <span class="bot-row__live" />
+      <T>Working</T>
+    </span>
+  )
+}
+
 /** Recent threads shown under Ditto and under every other agent. */
 const MAIN_RECENT_LIMIT = 5
 const AGENT_RECENT_LIMIT = 3
@@ -1146,20 +1159,17 @@ export default function BotSidebar(props: {
                           </span>
                         </Show>
                       </span>
-                      <Show when={lastMessageTime(main())}>
+                      <Show
+                        when={!isWorking(main()) && lastMessageTime(main())}
+                      >
                         <span class="bot-row__time">
                           {lastMessageTime(main())}
                         </span>
                       </Show>
                       <NeedsYou agent={main()} />
                       <UnreadCount agent={main()} />
-                      <Show when={isThreadStreaming(mainThreadOf(main()))}>
-                        <span
-                          class="bot-row__live"
-                          aria-label={t(msg("{{name}} is thinking…"), {
-                            name: thinkingNameForAgent(main()),
-                          })}
-                        />
+                      <Show when={isWorking(main())}>
+                        <WorkingLabel name={thinkingNameForAgent(main())} />
                       </Show>
                     </button>
                     <Show when={!props.mobile}>
@@ -1514,26 +1524,21 @@ export default function BotSidebar(props: {
                                     </span>
                                   </Show>
                                 </span>
-                                <Show when={lastMessageTime(agent())}>
+                                <Show
+                                  when={
+                                    !isWorking(agent()) &&
+                                    lastMessageTime(agent())
+                                  }
+                                >
                                   <span class="bot-row__time">
                                     {lastMessageTime(agent())}
                                   </span>
                                 </Show>
                                 <NeedsYou agent={agent()} />
                                 <UnreadCount agent={agent()} />
-                                <Show
-                                  when={isThreadStreaming(
-                                    mainThreadOf(agent())
-                                  )}
-                                >
-                                  <span
-                                    class="bot-row__live"
-                                    aria-label={t(
-                                      msg("{{name}} is thinking…"),
-                                      {
-                                        name: thinkingNameForAgent(agent()),
-                                      }
-                                    )}
+                                <Show when={isWorking(agent())}>
+                                  <WorkingLabel
+                                    name={thinkingNameForAgent(agent())}
                                   />
                                 </Show>
                               </button>
@@ -1705,12 +1710,7 @@ export default function BotSidebar(props: {
                               <Show
                                 when={isThreadStreaming(shared().mainThreadId)}
                               >
-                                <span
-                                  class="bot-row__live"
-                                  aria-label={t(msg("{{name}} is thinking…"), {
-                                    name: shared().name,
-                                  })}
-                                />
+                                <WorkingLabel name={shared().name} />
                               </Show>
                             </button>
                           </div>

@@ -119,6 +119,7 @@
   transform: translate(11px, -6px) rotate(-10deg) scaleX(0.9);
 }
 
+.pixel-companion-idle .pixel-avatar__face,
 .pixel-avatar[data-pixel-face="calm"]:not(.pixel-avatar--departed)
   .pixel-avatar__face:not([data-readers]) {
   animation: pixel-av-look 13.7s cubic-bezier(0.32, 0, 0.2, 1)
@@ -165,6 +166,13 @@
     .app-avatar img
   ) {
   transform: translateY(-2px) rotate(-2.5deg) scale(1.04);
+}
+
+/* The steady halo remains visible with reduced motion. */
+.pixel-avatar--working:not(.pixel-avatar--departed) .pixel-avatar__svg {
+  filter: drop-shadow(
+    0 0 5px color-mix(in srgb, var(--px-accent) 55%, transparent)
+  );
 }
 
 /* Working motion: gentle rhythmic bob. */

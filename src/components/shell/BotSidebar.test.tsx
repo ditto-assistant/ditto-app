@@ -820,7 +820,7 @@ describe("BotSidebar", () => {
   })
   afterEach(cleanup)
 
-  it("animates every working agent at once and leaves idle ones still", () => {
+  it("marks every working agent, including side threads, without marking idle agents", () => {
     mocks.agents = () => [
       agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
       ...["a1", "a2", "a3", "a4", "a5", "idle1", "idle2"].map((id) =>
@@ -845,6 +845,8 @@ describe("BotSidebar", () => {
     expect(working).toHaveLength(6)
     const animated = document.querySelectorAll(".pixel-avatar--working")
     expect(animated).toHaveLength(6)
+    expect(screen.getAllByText("Working")).toHaveLength(6)
+    expect(screen.getByLabelText("Agent a4 is thinking…")).toBeInTheDocument()
     // The live mark names who is thinking (DITTO-1996), not "Replying".
     expect(screen.getByLabelText("Ditto is thinking…")).toBeInTheDocument()
     expect(screen.getByLabelText("Agent a1 is thinking…")).toBeInTheDocument()

@@ -4458,8 +4458,7 @@ export default function SendMessage(props: SendMessageProps) {
         color: mainLook.color,
         shape: mainLook.shape,
         tint: mainPalette.accent,
-        rimColor: mainLook.color === "tide" ? "#B9F6F8" : mainPalette.rim,
-        coreColor: mainPalette.core,
+        headColor: mainPalette.compactTop,
       }
     }
     const look = pixelLookFor({
@@ -4479,8 +4478,7 @@ export default function SendMessage(props: SendMessageProps) {
       color: look.color,
       shape: look.shape,
       tint: palette.accent,
-      rimColor: palette.rim,
-      coreColor: palette.core,
+      headColor: palette.compactTop,
     }
   })
   const composerActionPalette = createMemo(() =>
@@ -11162,8 +11160,7 @@ export default function SendMessage(props: SendMessageProps) {
               agentKey={activePixelStage().agentKey}
               shape={activePixelStage().shape}
               tint={activePixelStage().tint}
-              rimColor={activePixelStage().rimColor}
-              coreColor={activePixelStage().coreColor}
+              headColor={activePixelStage().headColor}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}
               isStreaming={pixelEmoteStreaming()}

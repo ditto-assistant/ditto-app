@@ -160,11 +160,6 @@
   opacity: 1;
 }
 
-.pixel-companion-ledge.is-zoot-flash {
-  opacity: 1;
-  transform: scaleX(1.18);
-}
-
 @media (max-width: 767px) {
   .pixel-companion-ledge {
     --px-w: 84px;
