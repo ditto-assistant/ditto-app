@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
       kgID: string | undefined
       companyID?: string
       companySlug?: string
+      canWrite?: boolean
       canAdminister?: boolean
     }
   >(),
@@ -503,6 +504,67 @@ describe("FilePreview", () => {
       document.querySelector(tag === "video" ? "audio" : "video")
     ).toBeNull()
   })
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    "checks Space audio trash access (admin %s, write %s)",
+    async (admin, write, allowed) => {
+      const kg = "app_course_owner"
+      mocks.activeKgIDAccessor.mockReturnValue(kg)
+      mocks.activeGraphAccessor.mockReturnValue({
+        ready: true,
+        kgID: kg,
+        canAdminister: admin,
+        canWrite: write,
+      })
+      const file = {
+        ...artifact,
+        kgId: kg,
+        revision: 3,
+        title: "Lesson",
+        path: "course/lesson.mp3",
+        artifactType: "attachment",
+        fileType: "mp3",
+        contentType: "audio/mpeg",
+        editable: false,
+        downloadURL: "",
+        previewURL: "",
+        fileURL: "",
+      }
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /more file actions/i })
+      )
+      const action = screen.queryByRole("menuitem", { name: "Delete" })
+      if (!allowed) {
+        expect(action).toBeNull()
+        return
+      }
+      await fireEvent.click(action!)
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Move to Trash" })
+      )
+      expect(mocks.remove).toHaveBeenCalledWith({
+        agentId: file.agentId,
+        artifactId: file.id,
+        kg,
+        retention: { uid: "user-1", revision: 3 },
+      })
+    }
+  )
 
   it("hides Download and Open in new tab actions for non-admin Space viewers on audio artifacts", async () => {
     mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
