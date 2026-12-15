@@ -74957,6 +74957,18 @@
     "X": {
       "hash": "4b68ab3847feda7d",
       "source": "X"
+    },
+    "Keep message previews in view": {
+      "hash": "6eecb0b76a765896",
+      "source": "Keep message previews in view"
+    },
+    "Mobile home updates": {
+      "hash": "53de0ca77cc636fa",
+      "source": "Mobile home updates"
+    },
+    "On mobile, the time now sits beside the agent name, with unread and Needs you badges stacked below. This gives message previews more room and keeps the row easier to scan.": {
+      "hash": "0b2d9eb98c8730ff",
+      "source": "On mobile, the time now sits beside the agent name, with unread and Needs you badges stacked below. This gives message previews more room and keeps the row easier to scan."
     }
   }
 }
