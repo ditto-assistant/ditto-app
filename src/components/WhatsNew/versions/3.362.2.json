@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Check your LinkedIn connection",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Check connection status without opening Chrome",
+          "description": "LinkedIn status checks in Ditto Desktop no longer open Chrome. Ditto checks for a live LinkedIn session only when you explicitly start a machine-level connection that still needs approval."
+        }
+      ]
+    }
+  ]
+}

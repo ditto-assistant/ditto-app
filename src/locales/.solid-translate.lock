@@ -73886,6 +73886,10 @@
       "hash": "bc535396fd844423",
       "source": "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update."
     },
+    "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": {
+      "source": "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.",
+      "hash": "5d4c2677ae1acf14"
+    },
     "A tidier desktop window": {
       "source": "A tidier desktop window",
       "hash": "41c80f0af789b4dd"
@@ -73902,6 +73906,10 @@
       "source": "Build and edit Video Studio projects",
       "hash": "91fcd3c3c21a61fe"
     },
+    "Build more complete Video Studio scenes": {
+      "source": "Build more complete Video Studio scenes",
+      "hash": "337d7988f203530f"
+    },
     "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually.": {
       "source": "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually.",
       "hash": "bd0b4aedd349f29e"
@@ -73917,6 +73925,10 @@
     "Computer": {
       "source": "Computer",
       "hash": "76ed42d22129dc35"
+    },
+    "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable.": {
+      "source": "Computer Use Live on Mac now streams the display through the Computer Use helper that's already enabled. Ditto also distinguishes when macOS revokes screen permission from when a helper probe is unavailable.",
+      "hash": "8fb752a7091a445e"
     },
     "Connect Google Messages more reliably": {
       "source": "Connect Google Messages more reliably",
@@ -74010,6 +74022,10 @@
       "source": "Fuzzy match · {{term}}",
       "hash": "af3818c102589e66"
     },
+    "Get a branded installer": {
+      "source": "Get a branded installer",
+      "hash": "7f017d67ed86d7af"
+    },
     "Get clearer video build errors": {
       "source": "Get clearer video build errors",
       "hash": "51eb38c27a97eb6d"
@@ -74045,6 +74061,10 @@
     "Improve local computer sessions": {
       "source": "Improve local computer sessions",
       "hash": "b713c84f3581e9fa"
+    },
+    "Install Ditto Desktop on Mac": {
+      "source": "Install Ditto Desktop on Mac",
+      "hash": "e915571132302d0f"
     },
     "Keep Codex history in sync": {
       "source": "Keep Codex history in sync",
@@ -74086,10 +74106,6 @@
       "source": "Make Google Messages sign-in clearer",
       "hash": "c4624864cde636bf"
     },
-    "Manage Computer Use permissions more easily": {
-      "source": "Manage Computer Use permissions more easily",
-      "hash": "98bb79a58a1881b0"
-    },
     "Matched despite a spelling or spoken-code variation in the query": {
       "source": "Matched despite a spelling or spoken-code variation in the query",
       "hash": "3a22101728466e63"
@@ -74101,6 +74117,10 @@
     "Memory matches can now indicate a similar phrase, a relationship chain, or a fuzzy match, while direct recalls stay uncluttered. When a tool reuses a result from earlier in the same turn, chat shows a compact indicator instead of repeating the full result.": {
       "source": "Memory matches can now indicate a similar phrase, a relationship chain, or a fuzzy match, while direct recalls stay uncluttered. When a tool reuses a result from earlier in the same turn, chat shows a compact indicator instead of repeating the full result.",
       "hash": "57fc577e0fce221f"
+    },
+    "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs.": {
+      "source": "New recordings and audio renders now start a fresh cut build, so Video Studio no longer returns a finished cut made from older project inputs.",
+      "hash": "b9f1583de4e0a5ce"
     },
     "Nothing was approved, so the CLI is not signed in. You can close this tab.": {
       "source": "Nothing was approved, so the CLI is not signed in. You can close this tab.",
@@ -74142,9 +74162,17 @@
       "source": "Recognize the screen recording permission",
       "hash": "2be07a1563633c52"
     },
+    "Record file-upload interactions": {
+      "source": "Record file-upload interactions",
+      "hash": "0ed52a21c8f17325"
+    },
     "Record scenes with more form controls": {
       "source": "Record scenes with more form controls",
       "hash": "24cdcffc9449d3d9"
+    },
+    "Refresh cuts after project changes": {
+      "source": "Refresh cuts after project changes",
+      "hash": "6e5ef67e5c44ce33"
     },
     "Refresh large histories more efficiently": {
       "source": "Refresh large histories more efficiently",
@@ -74165,6 +74193,10 @@
     "Resolved through a relationship chain ({{term}})": {
       "source": "Resolved through a relationship chain ({{term}})",
       "hash": "ffa44b9ffe68b8c3"
+    },
+    "Reuse the enabled Computer Use helper": {
+      "source": "Reuse the enabled Computer Use helper",
+      "hash": "65846fd9998423ac"
     },
     "Reused earlier result": {
       "source": "Reused earlier result",
@@ -74189,6 +74221,10 @@
     "Set up Computer Use permissions": {
       "source": "Set up Computer Use permissions",
       "hash": "d32fa01ea7b75a3a"
+    },
+    "Share your screen with Computer Use Live": {
+      "source": "Share your screen with Computer Use Live",
+      "hash": "fdda4dfc565bbd36"
     },
     "Sign in on the Ditto auth page to review a CLI sign-in request, compare its code with your terminal, and choose which requested permissions to approve. You can also cancel without granting access.": {
       "source": "Sign in on the Ditto auth page to review a CLI sign-in request, compare its code with your terminal, and choose which requested permissions to approve. You can also cancel without granting access.",
@@ -74234,13 +74270,13 @@
       "source": "The app name and computer shown above are self-reported and unverified. Approve only if you requested this code yourself.",
       "hash": "a22f77ae3cca4286"
     },
-    "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel.": {
-      "source": "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel.",
-      "hash": "5c2d38a83613c289"
-    },
     "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog.": {
       "source": "The desktop update button now stays connected while you move between routes, so update actions continue to use the in-app flow instead of unexpectedly falling back to a system dialog.",
       "hash": "7469fe5b0a5c2236"
+    },
+    "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.": {
+      "source": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.",
+      "hash": "d5bb92194a6a8c2e"
     },
     "This sign-in also asks to:": {
       "source": "This sign-in also asks to:",
@@ -74286,10 +74322,6 @@
       "source": "Update Ditto Desktop more easily",
       "hash": "f5b7a9c48de9d063"
     },
-    "Use the permission panel tile or close button": {
-      "source": "Use the permission panel tile or close button",
-      "hash": "b9d482378d39e987"
-    },
     "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page.": {
       "source": "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page.",
       "hash": "c5b9f4dfd3e2d19b"
@@ -74330,37 +74362,149 @@
       "source": "You're signed in. Return to your terminal.",
       "hash": "78b858c777fc221f"
     },
-    "Audit feature flags in video cuts": {
-      "hash": "9adc5b2c15918f7a",
-      "source": "Audit feature flags in video cuts"
+    "Manage Computer Use permissions more easily": {
+      "hash": "98bb79a58a1881b0",
+      "source": "Manage Computer Use permissions more easily"
     },
-    "Record and review Video Studio projects": {
-      "hash": "f8b3afaa320360fe",
-      "source": "Record and review Video Studio projects"
+    "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel.": {
+      "hash": "5c2d38a83613c289",
+      "source": "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel."
     },
-    "Record scenes with uploads and starting routes": {
-      "hash": "34be9ebe28b50df8",
-      "source": "Record scenes with uploads and starting routes"
+    "Use the permission panel tile or close button": {
+      "hash": "b9d482378d39e987",
+      "source": "Use the permission panel tile or close button"
     },
-    "Share your screen with Computer Use": {
-      "hash": "cf5030c4c8039427",
-      "source": "Share your screen with Computer Use"
+    "Browse more desktop conversations": {
+      "hash": "e7dc05df727514d0",
+      "source": "Browse more desktop conversations"
     },
-    "Use Computer Use for live screen sharing": {
-      "hash": "fe756e70e25c5ddc",
-      "source": "Use Computer Use for live screen sharing"
+    "Check connection status without opening Chrome": {
+      "hash": "c8a9684c75f3f0a3",
+      "source": "Check connection status without opening Chrome"
     },
-    "Video projects can record the feature flags shown in each scene and add a Beta label when needed. Video quality checks can flag non-GA features that are not covered by a label or a recorded override.": {
-      "hash": "e000a0a146e57f91",
-      "source": "Video projects can record the feature flags shown in each scene and add a Beta label when needed. Video quality checks can flag non-GA features that are not covered by a label or a recorded override."
+    "Check your LinkedIn connection": {
+      "hash": "392746591c9e789a",
+      "source": "Check your LinkedIn connection"
     },
-    "When Video Studio is available, scene recordings can now interact with file-upload controls, and a project can open a chosen route before recording begins. New recordings and audio changes also trigger a fresh cut build, so the result reflects the latest project inputs.": {
-      "hash": "9d9fa032724b85fc",
-      "source": "When Video Studio is available, scene recordings can now interact with file-upload controls, and a project can open a chosen route before recording begins. New recordings and audio changes also trigger a fresh cut build, so the result reflects the latest project inputs."
+    "Connect Google Messages on Desktop": {
+      "hash": "ecd90c150dddc473",
+      "source": "Connect Google Messages on Desktop"
     },
-    "When you enable Computer Use, Ditto Desktop can use its helper to capture and stream your Mac display for live sessions.": {
-      "hash": "b54cad21234b34dc",
-      "source": "When you enable Computer Use, Ditto Desktop can use its helper to capture and stream your Mac display for live sessions."
+    "Connect to Slack and companion apps more reliably": {
+      "hash": "18bb49e8ea4f0e1d",
+      "source": "Connect to Slack and companion apps more reliably"
+    },
+    "Desktop connectors can now retrieve conversations in pages, making it possible to continue through longer conversation lists instead of stopping at the first batch.": {
+      "hash": "7d64ef7ed1318500",
+      "source": "Desktop connectors can now retrieve conversations in pages, making it possible to continue through longer conversation lists instead of stopping at the first batch."
+    },
+    "Ditto can now recognize your Instagram account when Instagram uses its compact layout. It checks the account on Instagram's home page, helping connection and publishing confirm the right account.": {
+      "hash": "186649c8eb247960",
+      "source": "Ditto can now recognize your Instagram account when Instagram uses its compact layout. It checks the account on Instagram's home page, helping connection and publishing confirm the right account."
+    },
+    "Ditto Desktop can now identify your X account using additional profile checks when X's older account lookup is unavailable. It confirms the account before completing the connection.": {
+      "hash": "6a501f9087f27707",
+      "source": "Ditto Desktop can now identify your X account using additional profile checks when X's older account lookup is unavailable. It confirms the account before completing the connection."
+    },
+    "Ditto Desktop launches companion apps more reliably on Windows and gives clearer guidance when it cannot access a Slack folder. Windows installation and update handling also work more reliably.": {
+      "hash": "ec4d5de17bc8cb9c",
+      "source": "Ditto Desktop launches companion apps more reliably on Windows and gives clearer guidance when it cannot access a Slack folder. Windows installation and update handling also work more reliably."
+    },
+    "Ditto Desktop now closes Google Messages bridge downloads cleanly when a download fails or reaches its limit. This helps prevent incomplete downloads from disrupting a later connection attempt.": {
+      "hash": "c05ccfc3970ec3d7",
+      "source": "Ditto Desktop now closes Google Messages bridge downloads cleanly when a download fails or reaches its limit. This helps prevent incomplete downloads from disrupting a later connection attempt."
+    },
+    "Ditto Desktop now verifies the Google Messages bridge download before installing it and checks it again before launch. This helps protect your local connection from altered or incomplete bridge files.": {
+      "hash": "bb5a176f754b6b74",
+      "source": "Ditto Desktop now verifies the Google Messages bridge download before installing it and checks it again before launch. This helps protect your local connection from altered or incomplete bridge files."
+    },
+    "Ditto now completes Google Messages pairing in a private browser window. The flow waits for sign-in to finish before it treats the window as closed, making the connection flow clearer.": {
+      "hash": "b1d21017e706f60f",
+      "source": "Ditto now completes Google Messages pairing in a private browser window. The flow waits for sign-in to finish before it treats the window as closed, making the connection flow clearer."
+    },
+    "Finish connecting after X changes its sign-in pages": {
+      "hash": "26640a385822364c",
+      "source": "Finish connecting after X changes its sign-in pages"
+    },
+    "Handle bridge downloads more reliably": {
+      "hash": "114defdad7e68d47",
+      "source": "Handle bridge downloads more reliably"
+    },
+    "Install updates when a page has unsaved work": {
+      "hash": "604a301a91f638d1",
+      "source": "Install updates when a page has unsaved work"
+    },
+    "LinkedIn status checks in Ditto Desktop no longer open Chrome. Ditto checks for a live LinkedIn session only when you explicitly start a machine-level connection that still needs approval.": {
+      "hash": "3b1a358364b3e659",
+      "source": "LinkedIn status checks in Ditto Desktop no longer open Chrome. Ditto checks for a live LinkedIn session only when you explicitly start a machine-level connection that still needs approval."
+    },
+    "Load conversations in pages": {
+      "hash": "1a10ea302c4e2959",
+      "source": "Load conversations in pages"
+    },
+    "Pair in a private browser window": {
+      "hash": "9f5564f934f8ce68",
+      "source": "Pair in a private browser window"
+    },
+    "Post to X from Desktop": {
+      "hash": "51944ee26208bf70",
+      "source": "Post to X from Desktop"
+    },
+    "Protect Google Messages connections": {
+      "hash": "b322c715fbdaa528",
+      "source": "Protect Google Messages connections"
+    },
+    "Recognize your account in Instagram's compact layout": {
+      "hash": "92197400f3826e20",
+      "source": "Recognize your account in Instagram's compact layout"
+    },
+    "Restart Ditto Desktop after an update": {
+      "hash": "4a358523bde47c8d",
+      "source": "Restart Ditto Desktop after an update"
+    },
+    "Restart now handles pages that ask before closing. Ditto checks with you before closing a page with unsaved work and reports when it cannot start the update, so the restart does not silently do nothing.": {
+      "hash": "7f4df1cce4d76df9",
+      "source": "Restart now handles pages that ask before closing. Ditto checks with you before closing a page with unsaved work and reports when it cannot start the update, so the restart does not silently do nothing."
+    },
+    "Send approved posts and replies reliably": {
+      "hash": "ab84b4ec27beb826",
+      "source": "Send approved posts and replies reliably"
+    },
+    "Use a local browser in Ditto Desktop": {
+      "hash": "bd411b955d24120c",
+      "source": "Use a local browser in Ditto Desktop"
+    },
+    "Use desktop connections on Windows": {
+      "hash": "8661872960ebfb76",
+      "source": "Use desktop connections on Windows"
+    },
+    "Use more social sites on Desktop": {
+      "hash": "154d93d8264737df",
+      "source": "Use more social sites on Desktop"
+    },
+    "Verify the bridge before it runs": {
+      "hash": "6b9e75bc317d49a1",
+      "source": "Verify the bridge before it runs"
+    },
+    "When browser actions are available in your setup, Ditto Desktop can use its local browser runtime and supported site skills to interact with websites on your computer.": {
+      "hash": "82410bdc7b575139",
+      "source": "When browser actions are available in your setup, Ditto Desktop can use its local browser runtime and supported site skills to interact with websites on your computer."
+    },
+    "When browser-based social actions are available in your setup, Ditto Desktop can work with X and YouTube Studio. Instagram account checks and sharing now catch more problems before Ditto reports an action as complete.": {
+      "hash": "055a4ad786c3c86b",
+      "source": "When browser-based social actions are available in your setup, Ditto Desktop can work with X and YouTube Studio. Instagram account checks and sharing now catch more problems before Ditto reports an action as complete."
+    },
+    "Work with Instagram, X, and YouTube Studio": {
+      "hash": "e77df83bf02eed97",
+      "source": "Work with Instagram, X, and YouTube Studio"
+    },
+    "Work with supported websites from Desktop": {
+      "hash": "286a767bc692584c",
+      "source": "Work with supported websites from Desktop"
+    },
+    "X now accepts approved posts, replies, quotes, and reposts from Ditto Desktop. Ditto uses X's current posting actions, routes longer posts through X's long-post flow, and refreshes the actions when X updates them.": {
+      "hash": "338c45e791d14acf",
+      "source": "X now accepts approved posts, replies, quotes, and reposts from Ditto Desktop. Ditto uses X's current posting actions, routes longer posts through X's long-post flow, and refreshes the actions when X updates them."
     }
   }
 }
