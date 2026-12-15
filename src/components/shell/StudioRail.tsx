@@ -15,9 +15,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useFeature } from "@/hooks/useFeatures"
+import { notifyError } from "@/lib/errors"
 import {
+  cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -180,6 +184,7 @@ function RailAgents(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const threads = useThreads()
+  const queryClient = tryUseQueryClient()
   const isStudent = () => !!props.student
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
@@ -226,9 +231,15 @@ function RailAgents(props: {
     if (isStudent() && active) {
       const priv = findStudentPrivateSessionForAgent(
         agent.id,
-        threads.sessions()
+        threads.sessions(),
+        agent.kgId
       )
-      if (priv?.id === active) return true
+      if (
+        priv?.id === active ||
+        cachedStudentPrivateThreadId(agent.kgId, agent.id) === active
+      ) {
+        return true
+      }
     }
     return agent.kind === "main"
       ? isMainAgentActiveThread(agent, active)
@@ -240,7 +251,8 @@ function RailAgents(props: {
       const kg = agent.kgId
       const existing = findStudentPrivateSessionForAgent(
         agent.id,
-        threads.sessions()
+        threads.sessions(),
+        kg
       )
       if (existing) {
         threads.registerThreadMetadata(existing, [agent])
@@ -249,8 +261,15 @@ function RailAgents(props: {
       }
       if (kg) {
         void ensureStudentPrivateThread(kg, agent.id).then((res) => {
-          if (!res.ok) return
+          if (!res.ok) {
+            notifyError(res.err, t, {
+              operation: t(msg("Couldn't open this chat")),
+              where: "Sidebar",
+            })
+            return
+          }
           threads.registerThreadMetadata(res.ok, [agent])
+          invalidateStudentPrivateThreadQueries(queryClient, agent.id)
           surfaces.openThread(res.ok.id)
         })
         return

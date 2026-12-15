@@ -33,7 +33,17 @@ const mocks = vi.hoisted(() => ({
   openQuickSearch: vi.fn(),
   registerThreadMetadata: vi.fn(),
   createChatAgentThread: vi.fn(),
+  invalidateQueries: vi.fn(),
+  notifyError: vi.fn(),
 }))
+
+vi.mock("@/lib/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/errors")>()
+  return {
+    ...actual,
+    notifyError: mocks.notifyError,
+  }
+})
 
 vi.mock("@/api/chatAgents", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/chatAgents")>()
@@ -147,7 +157,10 @@ vi.mock("@/hooks/useStartFeedbackReport", () => ({
 
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
-  useQueryClient: () => ({ getQueryData: () => undefined }),
+  useQueryClient: () => ({
+    getQueryData: () => undefined,
+    invalidateQueries: mocks.invalidateQueries,
+  }),
   useQuery: () => ({ isSuccess: false, data: undefined }),
 }))
 
@@ -231,6 +244,8 @@ describe("Student Space UI and private thread routing", () => {
     mocks.openSettings.mockReset()
     mocks.registerThreadMetadata.mockReset()
     mocks.createChatAgentThread.mockReset()
+    mocks.invalidateQueries.mockReset()
+    mocks.notifyError.mockReset()
   })
 
   afterEach(() => {
@@ -313,7 +328,45 @@ describe("Student Space UI and private thread routing", () => {
       )
       expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
     })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["sessions"],
+    })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chatAgents"],
+    })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chatAgentThreads", "coach-agent-1"],
+    })
     expect(mocks.openThread).not.toHaveBeenCalledWith("coach-shared-main")
+  })
+
+  it("surfaces errors via notifyError when student private thread creation fails on StudioRail", async () => {
+    mocks.createChatAgentThread.mockResolvedValue({
+      err: new Error("network failed"),
+    })
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          student
+          account={<button type="button">Account</button>}
+          settingsNav={() => <nav />}
+        />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }))
+    await waitFor(() => {
+      expect(mocks.notifyError).toHaveBeenCalled()
+    })
+    expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
   it("auto-redirects a student landing on a shared main thread to their private thread", async () => {

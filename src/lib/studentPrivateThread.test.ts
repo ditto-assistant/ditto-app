@@ -1,13 +1,17 @@
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import {
   activeGraphIsStudent,
+  cachedStudentPrivateThreadId,
   clearStudentPrivateThreadCache,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
+  isActiveStudentSpaceKg,
   isStudentSharedThreadId,
   pickStudentTargetAgent,
+  syncActiveStudentSpaceKgID,
 } from "./studentPrivateThread"
 
 const apiMocks = vi.hoisted(() => ({
@@ -53,9 +57,16 @@ const privateSession: Session = {
   updatedAt: "2026-12-15T10:00:00Z",
 }
 
+const otherSpacePrivateSession: Session = {
+  ...privateSession,
+  id: "other-space-priv-1",
+  kgID: "app_other-course_owner",
+}
+
 describe("studentPrivateThread", () => {
   beforeEach(() => {
     clearStudentPrivateThreadCache()
+    syncActiveStudentSpaceKgID(null)
     apiMocks.createChatAgentThread.mockReset()
   })
 
@@ -66,19 +77,73 @@ describe("studentPrivateThread", () => {
     expect(activeGraphIsStudent(undefined)).toBe(false)
   })
 
-  it("classifies null, main, and shared agent mainThreadId as shared targets, but never a student private thread", () => {
+  it("classifies shared targets and fails closed while directory is empty or pending", () => {
     const agents = [mainAgent, coachAgent]
-    expect(isStudentSharedThreadId(null, agents, [])).toBe(true)
-    expect(isStudentSharedThreadId("main", agents, [])).toBe(true)
     expect(
-      isStudentSharedThreadId("main:app_test-course_owner", agents, [])
+      isStudentSharedThreadId(null, agents, [], "app_test-course_owner")
     ).toBe(true)
-    expect(isStudentSharedThreadId("coach-shared-main", agents, [])).toBe(true)
-    expect(isStudentSharedThreadId("agent-coach", agents, [])).toBe(true)
     expect(
-      isStudentSharedThreadId("student-priv-1", agents, [privateSession])
+      isStudentSharedThreadId("main", agents, [], "app_test-course_owner")
+    ).toBe(true)
+    expect(
+      isStudentSharedThreadId(
+        "main:app_test-course_owner",
+        agents,
+        [],
+        "app_test-course_owner"
+      )
+    ).toBe(true)
+    expect(
+      isStudentSharedThreadId(
+        "coach-shared-main",
+        agents,
+        [],
+        "app_test-course_owner"
+      )
+    ).toBe(true)
+    expect(
+      isStudentSharedThreadId(
+        "agent-coach",
+        agents,
+        [],
+        "app_test-course_owner"
+      )
+    ).toBe(true)
+    // Deep-linked shared thread while directory has not populated yet fails closed.
+    expect(
+      isStudentSharedThreadId(
+        "coach-shared-main",
+        [],
+        [],
+        "app_test-course_owner"
+      )
+    ).toBe(true)
+    expect(
+      isStudentSharedThreadId(
+        "unknown-thread",
+        agents,
+        [],
+        "app_test-course_owner",
+        true
+      )
+    ).toBe(true)
+    // Known private session in the active Space is allowed immediately.
+    expect(
+      isStudentSharedThreadId(
+        "student-priv-1",
+        agents,
+        [privateSession],
+        "app_test-course_owner"
+      )
     ).toBe(false)
-    expect(isStudentSharedThreadId("student-priv-1", agents, [])).toBe(false)
+    expect(
+      isStudentSharedThreadId(
+        "student-priv-1",
+        agents,
+        [],
+        "app_test-course_owner"
+      )
+    ).toBe(false)
   })
 
   it("prefers Course Coach when landing on Space root and matches direct agent IDs", () => {
@@ -90,14 +155,38 @@ describe("studentPrivateThread", () => {
     ).toBe("agent-coach")
   })
 
-  it("finds an existing active private session for an agent", () => {
+  it("scopes private session lookup strictly to the active Space kgID", () => {
+    const mixed = [otherSpacePrivateSession, privateSession]
     expect(
-      findStudentPrivateSessionForAgent("agent-coach", [privateSession])?.id
+      findStudentPrivateSessionForAgent(
+        "agent-coach",
+        mixed,
+        "app_test-course_owner"
+      )?.id
     ).toBe("student-priv-1")
     expect(
-      findStudentPrivateSessionForAgent("agent-coach", [
-        { ...privateSession, status: "archived" },
-      ])
+      findStudentPrivateSessionForAgent(
+        "agent-coach",
+        mixed,
+        "app_other-course_owner"
+      )?.id
+    ).toBe("other-space-priv-1")
+    expect(
+      findStudentPrivateSessionForAgent(
+        "agent-coach",
+        mixed,
+        "app_third-course_owner"
+      )
+    ).toBeUndefined()
+    expect(
+      findStudentPrivateSessionForAgent("agent-coach", mixed, undefined)
+    ).toBeUndefined()
+    expect(
+      findStudentPrivateSessionForAgent(
+        "agent-coach",
+        [{ ...privateSession, status: "archived" }],
+        "app_test-course_owner"
+      )
     ).toBeUndefined()
   })
 
@@ -122,5 +211,17 @@ describe("studentPrivateThread", () => {
     expect(a.ok?.id).toBe("student-priv-1")
     expect(b.ok?.id).toBe("student-priv-1")
     expect(c.ok?.id).toBe("student-priv-1")
+    expect(
+      cachedStudentPrivateThreadId("app_test-course_owner", "agent-coach")
+    ).toBe("student-priv-1")
+  })
+
+  it("preserves active student Space ID across clearStudentPrivateThreadCache", () => {
+    syncActiveStudentSpaceKgID("app_test-course_owner")
+    flush()
+    expect(isActiveStudentSpaceKg("app_test-course_owner")).toBe(true)
+    clearStudentPrivateThreadCache()
+    flush()
+    expect(isActiveStudentSpaceKg("app_test-course_owner")).toBe(true)
   })
 })

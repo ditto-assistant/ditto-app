@@ -61,7 +61,9 @@ export function usePromptStorage(): PromptStorageData {
     isStudentSharedThreadId(
       activeThreadId(),
       threads.sidebarAgents?.() ?? [],
-      threads.sessions?.() ?? []
+      threads.sessions?.() ?? [],
+      activeGraph().kgID,
+      threads.isPending?.() ?? false
     )
   const draft = useComposerDraft({
     agentID: agentId,

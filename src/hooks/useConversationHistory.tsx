@@ -1950,7 +1950,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           isStudentSharedThreadId(
             activeThreadId(),
             threadsCtx.sidebarAgents?.() ?? [],
-            threadsCtx.sessions?.() ?? []
+            threadsCtx.sessions?.() ?? [],
+            activeKgID(),
+            threadsCtx.isPending?.() ?? false
           )
         ),
       // While the chat socket is OPEN every durable change to a thread (this

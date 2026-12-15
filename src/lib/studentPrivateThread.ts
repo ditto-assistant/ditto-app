@@ -1,3 +1,4 @@
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { type ChatAgent, createChatAgentThread } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
@@ -7,6 +8,7 @@ import type { Result } from "@/types/common"
 const [activeStudentSpaceKgID, setActiveStudentSpaceKgID] = createSignal<
   string | null
 >(null)
+const [privateCacheVersion, setPrivateCacheVersion] = createSignal(0)
 
 export function syncActiveStudentSpaceKgID(kgID: string | null): void {
   setActiveStudentSpaceKgID(kgID)
@@ -29,14 +31,19 @@ export function activeGraphIsStudent(
 }
 
 /**
- * Returns the student's existing active private thread for an agent, if loaded.
+ * Returns the student's existing active private thread for an agent in the
+ * active Space (`kgID`), if loaded. Never matches a private session from a
+ * different Space.
  */
 export function findStudentPrivateSessionForAgent(
   agentId: string,
-  sessions: readonly Session[]
+  sessions: readonly Session[],
+  kgID: string | undefined
 ): Session | undefined {
+  if (!kgID) return undefined
   return sessions.find(
     (session) =>
+      session.kgID === kgID &&
       session.agentId === agentId &&
       session.visibility === "private" &&
       session.status !== "deleted" &&
@@ -44,29 +51,81 @@ export function findStudentPrivateSessionForAgent(
   )
 }
 
+const resolvedPrivateThreads = new Map<string, Session>()
+const inFlightPrivateThreads = new Map<string, Promise<Result<Session>>>()
+
+function cacheKey(kgID: string, agentId: string): string {
+  return `${kgID}\0${agentId}`
+}
+
+/**
+ * Reactive lookup for a student's cached private thread ID for `(kgID, agentId)`
+ * so sidebar/rail active indicators update immediately on creation before
+ * background query invalidations settle.
+ */
+export function cachedStudentPrivateThreadId(
+  kgID: string | undefined,
+  agentId: string
+): string | undefined {
+  privateCacheVersion()
+  if (!kgID) return undefined
+  return resolvedPrivateThreads.get(cacheKey(kgID, agentId))?.id
+}
+
+function isKnownCachedStudentPrivateThread(
+  kgID: string | undefined,
+  threadId: string
+): boolean {
+  privateCacheVersion()
+  if (!kgID) return false
+  const prefix = `${kgID}\0`
+  for (const [key, session] of resolvedPrivateThreads) {
+    if (key.startsWith(prefix) && session.id === threadId) return true
+  }
+  return false
+}
+
 /**
  * True when `threadId` addresses a shared Space thread (or an unresolved Space
- * Main / null landing target) that a student must never view or post into.
+ * Main / null / unverified deep-link target while directory data is still
+ * loading) that a student must never view or post into.
  *
  * When a student reloads directly on their own private thread URL
- * (`/chat/<privateId>?graph=<org>/<space>`), `privateId` does not match any
- * agent's shared `mainThreadId` or `id`, so this returns `false` and the
- * private thread loads without extra redirects.
+ * (`/chat/<privateId>?graph=<org>/<space>`), once the thread directory has
+ * settled `privateId` either matches a loaded `visibility === "private"`
+ * session (or cached private thread) or does not match any shared agent ID, so
+ * this returns `false` and the private thread loads without extra redirects.
  */
 export function isStudentSharedThreadId(
   threadId: string | null | undefined,
   agents: readonly ChatAgent[],
-  sessions: readonly Session[]
+  sessions: readonly Session[],
+  kgID?: string,
+  directoryPending = false
 ): boolean {
   if (!threadId || threadId === "main" || threadId.startsWith("main:")) {
     return true
   }
-  const known = sessions.find((session) => session.id === threadId)
+  const known = sessions.find(
+    (session) => session.id === threadId && (!kgID || session.kgID === kgID)
+  )
   if (known?.visibility === "private") return false
   if (known?.visibility === "space") return true
-  return agents.some(
-    (agent) => agent.mainThreadId === threadId || agent.id === threadId
-  )
+  if (isKnownCachedStudentPrivateThread(kgID, threadId)) return false
+  if (
+    agents.some(
+      (agent) => agent.mainThreadId === threadId || agent.id === threadId
+    )
+  ) {
+    return true
+  }
+  // Fail closed while the Space directory is still loading (or before any
+  // agents/sessions for this Space have populated) so a deep-linked shared
+  // main thread cannot fire a 403 feed/draft request before classification.
+  if (directoryPending || (agents.length === 0 && sessions.length === 0)) {
+    return true
+  }
+  return false
 }
 
 function isCourseCoachAgent(agent: ChatAgent): boolean {
@@ -96,13 +155,6 @@ export function pickStudentTargetAgent(
   )
 }
 
-const resolvedPrivateThreads = new Map<string, Session>()
-const inFlightPrivateThreads = new Map<string, Promise<Result<Session>>>()
-
-function cacheKey(kgID: string, agentId: string): string {
-  return `${kgID}\0${agentId}`
-}
-
 /**
  * Resolve (create or reuse) the student's private per-member thread for a Space
  * agent. Deduplicates concurrent callers and caches the resolved session per
@@ -121,6 +173,7 @@ export function ensureStudentPrivateThread(
     .then((result) => {
       if (result.ok) {
         resolvedPrivateThreads.set(key, result.ok)
+        setPrivateCacheVersion((v) => v + 1)
       }
       return result
     })
@@ -131,8 +184,34 @@ export function ensureStudentPrivateThread(
   return request
 }
 
+export function tryUseQueryClient(): QueryClient | undefined {
+  try {
+    return useQueryClient()
+  } catch {
+    return undefined
+  }
+}
+
+export function invalidateStudentPrivateThreadQueries(
+  queryClient: Pick<QueryClient, "invalidateQueries"> | undefined,
+  agentId: string
+): void {
+  if (!queryClient?.invalidateQueries) return
+  void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+  void queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+  void queryClient.invalidateQueries({
+    queryKey: ["chatAgentThreads", agentId],
+  })
+}
+
+/**
+ * Clears cached private-thread promises/sessions on account switch. Does NOT
+ * touch `activeStudentSpaceKgID`, whose lifecycle is owned exclusively by
+ * `syncActiveStudentSpaceKgID` in `useActiveGraph` so re-authenticating into
+ * the same student Space never disables the shared-thread guard.
+ */
 export function clearStudentPrivateThreadCache(): void {
   resolvedPrivateThreads.clear()
   inFlightPrivateThreads.clear()
-  setActiveStudentSpaceKgID(null)
+  setPrivateCacheVersion((v) => v + 1)
 }

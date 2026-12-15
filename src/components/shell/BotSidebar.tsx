@@ -28,10 +28,14 @@ import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { notifyError } from "@/lib/errors"
 import {
   activeGraphIsStudent,
+  cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import {
@@ -542,6 +546,7 @@ export default function BotSidebar(props: {
 
   const kgID = useActiveGraphKgID()
   const activeGraph = useActiveGraphState()
+  const queryClient = tryUseQueryClient()
   const isStudent = () => activeGraphIsStudent(activeGraph())
   const sectionDeleteConfirm = useInlineActionConfirm(
     () => kgID() || "personal"
@@ -718,11 +723,18 @@ export default function BotSidebar(props: {
     if (!onChat()) return false
     const active = threads.activeThreadId()
     if (isStudent() && active) {
+      const currentKg = kgID()
       const priv = findStudentPrivateSessionForAgent(
         agent.id,
-        threads.sessions()
+        threads.sessions(),
+        currentKg
       )
-      if (priv?.id === active) return true
+      if (
+        priv?.id === active ||
+        cachedStudentPrivateThreadId(currentKg, agent.id) === active
+      ) {
+        return true
+      }
     }
     return agent.kind === "main"
       ? isMainAgentActiveThread(agent, active)
@@ -759,7 +771,8 @@ export default function BotSidebar(props: {
         const currentKg = kgID()
         const existing = findStudentPrivateSessionForAgent(
           agent.id,
-          threads.sessions()
+          threads.sessions(),
+          currentKg
         )
         if (existing) {
           threads.registerThreadMetadata(existing, [agent])
@@ -772,8 +785,15 @@ export default function BotSidebar(props: {
         }
         if (currentKg) {
           void ensureStudentPrivateThread(currentKg, agent.id).then((res) => {
-            if (!res.ok) return
+            if (!res.ok) {
+              notifyError(res.err, t, {
+                operation: t(msg("Couldn't open this chat")),
+                where: "Sidebar",
+              })
+              return
+            }
             threads.registerThreadMetadata(res.ok, [agent])
+            invalidateStudentPrivateThreadQueries(queryClient, agent.id)
             surfaces.openThread(res.ok.id)
             props.onNavigate?.()
             if (switchingAgent && focusComposerOnAgentSwitch()) {

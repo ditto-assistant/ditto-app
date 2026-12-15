@@ -7027,7 +7027,8 @@ export default function SendMessage(props: SendMessageProps) {
         isStudentSharedThreadId(
           targetThreadId,
           sidebarAgents(),
-          threadSessions()
+          threadSessions(),
+          target.kgID
         )
       ) {
         const studentAgent = pickStudentTargetAgent(
@@ -7045,7 +7046,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
         const existingPrivate = findStudentPrivateSessionForAgent(
           studentAgent.id,
-          threadSessions()
+          threadSessions(),
+          target.kgID
         )
         if (existingPrivate) {
           targetThreadId = existingPrivate.id
@@ -7060,6 +7062,18 @@ export default function SendMessage(props: SendMessageProps) {
             !sameSubmissionAccount() ||
             !chatableActiveGraphTargetMatches(target, activeGraph())
           ) {
+            if (
+              !composerRevisions.owns(
+                submissionRevision,
+                observeComposerRevision()
+              )
+            ) {
+              retainFailedSubmission(
+                submissionRevision,
+                submittedDraft,
+                submittedMentions
+              )
+            }
             return {
               status: "blocked",
               reason: "The chat target changed before the message was sent.",
@@ -7070,6 +7084,18 @@ export default function SendMessage(props: SendMessageProps) {
               operation: t(msg("Couldn't start your private chat")),
               where: "Chat composer",
             })
+            if (
+              !composerRevisions.owns(
+                submissionRevision,
+                observeComposerRevision()
+              )
+            ) {
+              retainFailedSubmission(
+                submissionRevision,
+                submittedDraft,
+                submittedMentions
+              )
+            }
             return {
               status: "blocked",
               reason: "Couldn't start your private chat.",
@@ -10180,7 +10206,8 @@ export default function SendMessage(props: SendMessageProps) {
         isStudentSharedThreadId(
           activeThreadId(),
           sidebarAgents(),
-          threadSessions()
+          threadSessions(),
+          activeGraph().kgID
         )) ||
       temporaryComposerActive() ||
       codeChromeActive() ||

@@ -10,8 +10,10 @@ import {
   clearStudentPrivateThreadCache,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
+  invalidateStudentPrivateThreadQueries,
   isStudentSharedThreadId,
   pickStudentTargetAgent,
+  tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 
 /**
@@ -28,6 +30,7 @@ export function useStudentSpaceThreadRedirect(): void {
   const activeGraph = useActiveGraphState()
   const threads = useThreads()
   const surfaces = useSurfaceCoordinator()
+  const queryClient = tryUseQueryClient()
 
   createEffect(
     () => auth.user()?.uid,
@@ -58,7 +61,15 @@ export function useStudentSpaceThreadRedirect(): void {
       if (surface !== "chat" && surface !== "new-chat") {
         return
       }
-      if (!isStudentSharedThreadId(activeThreadId, agents, sessions)) {
+      if (
+        !isStudentSharedThreadId(
+          activeThreadId,
+          agents,
+          sessions,
+          graph.kgID,
+          threads.isPending?.() ?? false
+        )
+      ) {
         return
       }
       const targetAgent = pickStudentTargetAgent(activeThreadId, agents)
@@ -66,7 +77,8 @@ export function useStudentSpaceThreadRedirect(): void {
 
       const existing = findStudentPrivateSessionForAgent(
         targetAgent.id,
-        sessions
+        sessions,
+        graph.kgID
       )
       if (existing) {
         if (activeThreadId !== existing.id) {
@@ -94,6 +106,7 @@ export function useStudentSpaceThreadRedirect(): void {
           return
         }
         threads.registerThreadMetadata(res.ok, [targetAgent])
+        invalidateStudentPrivateThreadQueries(queryClient, targetAgent.id)
         surfaces.openThread(res.ok.id)
       })
     }
