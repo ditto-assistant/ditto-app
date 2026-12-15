@@ -13,6 +13,8 @@ import {
   createUniqueId,
   For,
   Loading,
+  onCleanup,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
@@ -1115,6 +1117,44 @@ const DrawerLoadingStatus: Component<{ visible: boolean }> = (props) => {
   )
 }
 
+/** The bell (or the compact header's menu trigger) that opens notifications. */
+function notificationsTrigger(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>(
+      '.shell-header[data-compact-agent-header="true"] .mobile-agent-menu-trigger'
+    ) ?? document.querySelector<HTMLElement>("button.card-indicator-toggle")
+  )
+}
+
+/** Focus fell out of the page: nothing, the body, or a now-inert drawer. */
+function focusWasDropped(): boolean {
+  const active = document.activeElement
+  return !active || active === document.body || !!active.closest("[inert]")
+}
+
+// "View all" closes the drawer (making its button inert) and opens the full
+// notifications view, which may mount a beat later behind a Loading boundary.
+// Hand keyboard focus to the view's selected tab once it exists (DITTO-4020).
+let surfaceFocusPending = false
+function focusPendingSurface(): void {
+  if (!surfaceFocusPending) return
+  // The view was left (possibly before it ever mounted): drop the request.
+  if (untrack(cardSurfaceView) !== "cards") {
+    surfaceFocusPending = false
+    return
+  }
+  const tab = document.querySelector<HTMLElement>(
+    '#v2-attention-card-surface [role="tab"][aria-selected="true"]'
+  )
+  if (!tab) return
+  surfaceFocusPending = false
+  if (focusWasDropped()) tab.focus({ preventScroll: true })
+}
+function requestSurfaceFocus(): void {
+  surfaceFocusPending = true
+  requestAnimationFrame(focusPendingSurface)
+}
+
 /**
  * Notifications expand from the shell header, sharing its card and theme.
  * "View all" opens the full-screen notification surface.
@@ -1137,10 +1177,7 @@ export const NotificationsPopover: Component<{
   // there on the first frame of the open animation.
   const bodyReady = createRetainedOpen(active)
   const closeAndRestoreFocus = () => {
-    const trigger =
-      document.querySelector<HTMLElement>(
-        '.shell-header[data-compact-agent-header="true"] .mobile-agent-menu-trigger'
-      ) ?? document.querySelector<HTMLElement>(".card-indicator-toggle")
+    const trigger = notificationsTrigger()
     // Cancel a queued opening focus before handing focus back to the bell.
     focusRevision += 1
     toggleNotificationsPopover(false)
@@ -1227,6 +1264,7 @@ export const NotificationsPopover: Component<{
             onClick={() => {
               toggleNotificationsPopover(false)
               showCards()
+              requestSurfaceFocus()
             }}
           >
             View all
@@ -1257,6 +1295,25 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
 ) => {
   const t = useT()
   const [tab, setTab] = createSignal<"needs" | "all">("all")
+  // Mounting late (behind Loading) still picks up a pending "View all" focus.
+  onSettled(() => {
+    requestAnimationFrame(focusPendingSurface)
+  })
+  // Leaving the cards view before the tab appeared cancels the request, so a
+  // later, unrelated mount of this view cannot take focus for it.
+  onCleanup(() => {
+    if (untrack(cardSurfaceView) !== "cards") surfaceFocusPending = false
+  })
+  // Done unmounts this view and its button, so focus would fall to the body.
+  // Return it to the bell that opens notifications.
+  const done = () => {
+    surfaceFocusPending = false
+    props.onDone?.()
+    requestAnimationFrame(() => {
+      if (focusWasDropped())
+        notificationsTrigger()?.focus({ preventScroll: true })
+    })
+  }
   return (
     <section
       id="v2-attention-card-surface"
@@ -1266,11 +1323,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
       <header class="notifications-header is-surface">
         <h2>{t(msg("Notifications"))}</h2>
         <Show when={cardSurfaceView() === "cards" && props.onDone}>
-          <button
-            type="button"
-            class="notifications-view-all"
-            onClick={() => props.onDone?.()}
-          >
+          <button type="button" class="notifications-view-all" onClick={done}>
             {t(msg("Done"))}
           </button>
         </Show>
