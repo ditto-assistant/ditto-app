@@ -173,6 +173,16 @@ describe("PixelCompanion", () => {
       expect(
         companion.querySelector(".pixel-companion-expression path[d]")
       ).not.toBeNull()
+      const eyes = companion.querySelector(".pxeyeopen")
+      if (mood === "flat" || mood === "stern") expect(eyes).not.toBeNull()
+      if (eyes) {
+        expect(eyes.querySelectorAll("path")).toHaveLength(1)
+        expect(eyes.querySelector("path")).toHaveAttribute(
+          "fill",
+          "currentColor"
+        )
+        expect(eyes.querySelector("path")?.getAttribute("d")).toBeTruthy()
+      }
     }
   })
 

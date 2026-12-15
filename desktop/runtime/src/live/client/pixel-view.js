@@ -172,12 +172,13 @@ export function buildPixelSvgMarkup(vals, { shape = "round", rimColor = DEFAULT_
         <path d="${esc(vals.f.cheeks)}" fill="${mouth}" opacity="0.35"/>
         <g filter="url(#${uid}-glow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
           <g class="${esc(vals.f.browAnim)}"><path d="${esc(vals.f.brows)}" stroke="${rim}" stroke-width="${esc(vals.browWidth)}" stroke-opacity="${esc(vals.browOpacity)}"/></g>
-          <g class="${esc(vals.eyeCls)}" style="animation-delay:${esc(vals.animDelay)}">
-            <path d="${esc(vals.f.eyesFill)}" stroke="#FFFFFF" stroke-width="2.4"/>
-            <g class="${esc(vals.f.pupilAnim)}"><path d="${esc(vals.f.pupils)}" fill="#FFFFFF" stroke="none"/></g>
+          <g class="${esc(vals.f.eyeAnim)}">
+            <g class="${esc(vals.eyeCls)}" style="animation-delay:${esc(vals.animDelay)}">
+              <path d="${esc(vals.f.eyesFill)}" stroke="#FFFFFF" stroke-width="2.4"/>
+            </g>
+            <path class="${esc(vals.shutCls)}" style="animation-delay:${esc(vals.animDelay)}" d="${esc(vals.f.eyesShut)}" stroke="#FFFFFF" stroke-width="2.4"/>
+            <path d="${esc(vals.f.eyesStroke)}" stroke="#FFFFFF" stroke-width="2.6"/>
           </g>
-          <path class="${esc(vals.shutCls)}" style="animation-delay:${esc(vals.animDelay)}" d="${esc(vals.f.eyesShut)}" stroke="#FFFFFF" stroke-width="2.4"/>
-          <path d="${esc(vals.f.eyesStroke)}" stroke="#FFFFFF" stroke-width="2.6"/>
           <path d="${esc(vals.f.bags)}" stroke="#B9F6F8" stroke-width="1.6" stroke-opacity="0.5"/>
           <path d="${esc(vals.f.mouthStroke)}" stroke="${mouth}" stroke-width="2.6" transform="translate(0 5)"/>
           <path d="${esc(vals.f.mouthFill)}" stroke="${mouth}" stroke-width="2.4" transform="translate(0 5)"/>

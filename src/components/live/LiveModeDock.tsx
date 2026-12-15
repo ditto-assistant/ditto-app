@@ -489,35 +489,30 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
                           stroke-opacity={vals().browOpacity}
                         />
                       </g>
-                      <g
-                        class={vals().eyeCls}
-                        style={{ "animation-delay": vals().animDelay }}
-                      >
+                      <g class={vals().f.eyeAnim}>
+                        <g
+                          class={vals().eyeCls}
+                          style={{ "animation-delay": vals().animDelay }}
+                        >
+                          <path
+                            d={vals().f.eyesFill}
+                            stroke="#FFFFFF"
+                            stroke-width="2.4"
+                          />
+                        </g>
                         <path
-                          d={vals().f.eyesFill}
+                          class={vals().shutCls}
+                          style={{ "animation-delay": vals().animDelay }}
+                          d={vals().f.eyesShut}
                           stroke="#FFFFFF"
                           stroke-width="2.4"
                         />
-                        <g class={vals().f.pupilAnim}>
-                          <path
-                            d={vals().f.pupils}
-                            fill="#FFFFFF"
-                            stroke="none"
-                          />
-                        </g>
+                        <path
+                          d={vals().f.eyesStroke}
+                          stroke="#FFFFFF"
+                          stroke-width="2.6"
+                        />
                       </g>
-                      <path
-                        class={vals().shutCls}
-                        style={{ "animation-delay": vals().animDelay }}
-                        d={vals().f.eyesShut}
-                        stroke="#FFFFFF"
-                        stroke-width="2.4"
-                      />
-                      <path
-                        d={vals().f.eyesStroke}
-                        stroke="#FFFFFF"
-                        stroke-width="2.6"
-                      />
                       <path
                         d={vals().f.bags}
                         stroke="#B9F6F8"

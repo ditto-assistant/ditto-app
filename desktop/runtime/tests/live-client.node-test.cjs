@@ -1054,6 +1054,11 @@ test("shared pixel-engine computes every emotion and head shape and builds float
     });
     assert.ok(vals.gridFront.length > 0, mood);
     assert.ok(vals.f.label.length > 0, mood);
+    assert.equal("pupils" in vals.f, false, mood);
+    if (mood === "flat") assert.ok(vals.f.eyesFill && vals.f.eyesShut);
+    if (mood === "focused" || mood === "content") {
+      assert.equal(vals.f.eyeAnim, "pxscan");
+    }
   }
 
   const focused = computePixelRenderVals({
