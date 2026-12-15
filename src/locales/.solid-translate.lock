@@ -74845,6 +74845,118 @@
     "No agent is available to chat with in this Space yet.": {
       "hash": "4b4ee5a8f56fb132",
       "source": "No agent is available to chat with in this Space yet."
+    },
+    "Assembled in chronological order for {{entity}} to capture updates or departures": {
+      "hash": "875f4deb8f0e3c6e",
+      "source": "Assembled in chronological order for {{entity}} to capture updates or departures"
+    },
+    "Assembled in chronological order to capture updates or departures": {
+      "hash": "93fe693130fc11c6",
+      "source": "Assembled in chronological order to capture updates or departures"
+    },
+    "Calendar": {
+      "hash": "d5d0a30b517e3bea",
+      "source": "Calendar"
+    },
+    "Code execution": {
+      "hash": "74941d0555f8ac30",
+      "source": "Code execution"
+    },
+    "Entity timeline": {
+      "hash": "303a6fbdbc4f1406",
+      "source": "Entity timeline"
+    },
+    "Excluded from this turn per your instruction": {
+      "hash": "1ef5938a03dd3b1b",
+      "source": "Excluded from this turn per your instruction"
+    },
+    "External & web tools": {
+      "hash": "695425dd734b2b9d",
+      "source": "External & web tools"
+    },
+    "Gmail": {
+      "hash": "d19a15c70437ed6e",
+      "source": "Gmail"
+    },
+    "Google Messages": {
+      "hash": "0fdf5c8ab03450a8",
+      "source": "Google Messages"
+    },
+    "Memory results and Deep Search now identify when a match comes from an entity timeline, so you can see why Ditto recalled that detail.": {
+      "hash": "1bebc85fcc056055",
+      "source": "Memory results and Deep Search now identify when a match comes from an entity timeline, so you can see why Ditto recalled that detail."
+    },
+    "Memory search": {
+      "hash": "30c32f523db2fd9d",
+      "source": "Memory search"
+    },
+    "More context in chat": {
+      "hash": "b4b4a10c00371051",
+      "source": "More context in chat"
+    },
+    "Paused tools for this turn": {
+      "hash": "030ae26c6e3cab8e",
+      "source": "Paused tools for this turn"
+    },
+    "Posting to X": {
+      "hash": "de08e0a6b65869f0",
+      "source": "Posting to X"
+    },
+    "Removed tools ({{count}}): {{tools}}": {
+      "hash": "6469876fda737af1",
+      "source": "Removed tools ({{count}}): {{tools}}"
+    },
+    "See tools you turned off for a turn": {
+      "hash": "b38f56ca23aff51f",
+      "source": "See tools you turned off for a turn"
+    },
+    "Sending email": {
+      "hash": "c2bfbc97d9aa623f",
+      "source": "Sending email"
+    },
+    "Sending messages": {
+      "hash": "fd307ed0b93310ae",
+      "source": "Sending messages"
+    },
+    "Sending Slack messages": {
+      "hash": "2cd8458c42271a70",
+      "source": "Sending Slack messages"
+    },
+    "Sending via {{app}}": {
+      "hash": "8eff5b5356a05025",
+      "source": "Sending via {{app}}"
+    },
+    "Skipped for this turn: {{items}}": {
+      "hash": "b49f397551fcef2f",
+      "source": "Skipped for this turn: {{items}}"
+    },
+    "Skipped for this turn: {{items}} +{{count}}": {
+      "hash": "a17816793b80ffe0",
+      "source": "Skipped for this turn: {{items}} +{{count}}"
+    },
+    "Slack": {
+      "hash": "b27fb38ba323745c",
+      "source": "Slack"
+    },
+    "Timeline · {{entity}}": {
+      "hash": "cab43652c9ad08ea",
+      "source": "Timeline · {{entity}}"
+    },
+    "Understand memory timelines": {
+      "hash": "04a71b91861066d0",
+      "source": "Understand memory timelines"
+    },
+    "Web search": {
+      "hash": "7711faa74a10416c",
+      "source": "Web search"
+    },
+    "When you revoke tools for a turn, chat lists the tools Ditto left out. Turns without revoked tools look the same.": {
+      "hash": "1dd93f95c75e693f",
+      "source": "When you revoke tools for a turn, chat lists the tools Ditto left out. Turns without revoked tools look the same."
+    },
+    "X": {
+      "hash": "4b68ab3847feda7d",
+      "source": "X"
     }
   }
 }
