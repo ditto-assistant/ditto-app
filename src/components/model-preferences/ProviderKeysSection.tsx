@@ -109,6 +109,8 @@ export const ProviderKeysSection: Component<{
         focusProvider={target() ?? activeSetup()?.provider}
         onProviderFocused={() => setTarget(undefined)}
         onProviderReady={(provider) => {
+          setTarget(undefined)
+          setOverriddenJob(undefined)
           const uid = user()?.uid
           const kgID = activeKgID()
           if (
