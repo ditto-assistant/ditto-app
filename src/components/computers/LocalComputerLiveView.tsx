@@ -508,25 +508,13 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 clearStartupTimer()
                 setStreamState("permissions_needed")
                 setPermissionCode(code)
+                // Older hosts may name the main app. Use the local helper instructions for known permission codes.
                 setStatusMessage(
-                  message ||
-                    (code === "accessibility_missing"
-                      ? t(
-                          msg(
-                            "Accessibility permission is turned off on this Mac."
-                          )
-                        )
-                      : code === "permissions_missing"
-                        ? t(
-                            msg(
-                              "Screen Recording and Accessibility permissions are turned off on this Mac."
-                            )
-                          )
-                        : t(
-                            msg(
-                              "Screen Recording permission is turned off on this Mac."
-                            )
-                          ))
+                  code === "accessibility_missing" ||
+                    code === "permissions_missing" ||
+                    code === "screen_recording_missing"
+                    ? ""
+                    : message
                 )
               } else if (status === "offline") {
                 clearStartupTimer()
@@ -1234,18 +1222,18 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 (permissionCode() === "accessibility_missing"
                   ? t(
                       msg(
-                        "Enable Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                        "Enable Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                       )
                     )
                   : permissionCode() === "permissions_missing"
                     ? t(
                         msg(
-                          "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording and Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                         )
                       )
                     : t(
                         msg(
-                          "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security."
+                          "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
                         )
                       ))}
             </p>

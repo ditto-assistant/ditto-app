@@ -58498,6 +58498,10 @@
       "hash": "489794ebf1787753",
       "source": "The summary shown when you return now includes its date, so you can tell when it was prepared."
     },
+    "Turn on Ditto Computer Use in both lists. If you also see Ditto, leave that row unchanged. If Ditto Computer Use is missing, drag it from the floating panel into the list.": {
+      "hash": "98f78c2e4b9aac69",
+      "source": "Turn on Ditto Computer Use in both lists. If you also see Ditto, leave that row unchanged. If Ditto Computer Use is missing, drag it from the floating panel into the list."
+    },
     "Turn on TEE-only mode": {
       "hash": "62ef88469850acb8",
       "source": "Turn on TEE-only mode"
@@ -63550,6 +63554,10 @@
       "source": "Edit messages before sending from chat apps",
       "hash": "d2bf5702757b65e6"
     },
+    "Enable Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security.": {
+      "hash": "6d51c91e9dfe6c42",
+      "source": "Enable Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
+    },
     "Enable Accessibility for Ditto on this Mac in System Settings → Privacy & Security.": {
       "source": "Enable Accessibility for Ditto on this Mac in System Settings → Privacy & Security.",
       "hash": "a04ec35f988f8034"
@@ -63562,9 +63570,17 @@
       "source": "Enable on this phone",
       "hash": "f012a2070a7cdce8"
     },
+    "Enable Screen Recording and Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security.": {
+      "hash": "ecd29271ca5e1944",
+      "source": "Enable Screen Recording and Accessibility for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
+    },
     "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security.": {
       "source": "Enable Screen Recording and Accessibility for Ditto on this Mac in System Settings → Privacy & Security.",
       "hash": "5262fd7c5c2a0424"
+    },
+    "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security.": {
+      "hash": "3ba9a87072410bbc",
+      "source": "Enable Screen Recording for Ditto Computer Use on this Mac in System Settings → Privacy & Security."
     },
     "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security.": {
       "source": "Enable Screen Recording for Ditto on this Mac in System Settings → Privacy & Security.",

@@ -293,6 +293,10 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice.textContent).not.toContain("Re-enable Ditto in")
     expect(screen.getByTestId("live-view-take-over")).toBeVisible()
     ws.emitMessage({
       type: "ready",
@@ -327,7 +331,7 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Accessibility permission needed")
     expect(notice).toHaveTextContent(
-      "Accessibility permission is turned off on this Mac."
+      "Enable Accessibility for Ditto Computer Use"
     )
     expect(notice.textContent).not.toContain("Screen Recording")
   })
@@ -538,6 +542,10 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(notice).toHaveTextContent(
+      "Enable Screen Recording for Ditto Computer Use"
+    )
+    expect(notice.textContent).not.toContain("Re-enable Ditto in")
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
 
@@ -570,7 +578,7 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Accessibility permission needed")
     expect(notice).toHaveTextContent(
-      "Accessibility permission is turned off on this Mac."
+      "Enable Accessibility for Ditto Computer Use"
     )
     expect(notice.textContent).not.toContain("Screen Recording")
     expect(FakeWebSocket.instances).toHaveLength(0)
@@ -605,7 +613,7 @@ describe("LocalComputerLiveView", () => {
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Permissions needed")
     expect(notice).toHaveTextContent(
-      "Screen Recording and Accessibility permissions are turned off on this Mac."
+      "Enable Screen Recording and Accessibility for Ditto Computer Use"
     )
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
