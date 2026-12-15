@@ -74777,6 +74777,18 @@
     "The full Notifications view now closes when you navigate to another page, so it no longer covers the page you chose.": {
       "hash": "5de2f2bfc66d2a0f",
       "source": "The full Notifications view now closes when you navigate to another page, so it no longer covers the page you chose."
+    },
+    "Keep Scout's expressions clear": {
+      "hash": "0f05293dbe3af320",
+      "source": "Keep Scout's expressions clear"
+    },
+    "Keep Scout's eyes solid during reactions": {
+      "hash": "994eddcc9ca3400a",
+      "source": "Keep Scout's eyes solid during reactions"
+    },
+    "Scout's eyes now stay solid while it reacts, keeping its expression clear.": {
+      "hash": "78b83870820848f4",
+      "source": "Scout's eyes now stay solid while it reacts, keeping its expression clear."
     }
   }
 }
