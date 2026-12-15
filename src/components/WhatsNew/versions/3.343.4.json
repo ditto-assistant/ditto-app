@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep pull request reviews moving",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Prioritize requested review evidence",
+          "description": "The pull request inbox now prioritizes the evidence you asked to see and stays responsive while it loads. This makes it easier to continue a review without losing your place."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay oriented while reviewing pull requests",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep review status and queue in view",
+          "description": "Pull request review conversations now recover more gracefully and keep the verdict and your review queue easier to find as you move between them."
+        }
+      ]
+    }
+  ]
+}

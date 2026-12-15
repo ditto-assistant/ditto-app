@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand who’s using a shared Space",
+      "features": [
+        {
+          "type": "new",
+          "title": "See Space adoption in sharing settings",
+          "description": "Sharing settings now show subscription cohorts for your Space, giving you a clearer picture of its adoption."
+        }
+      ]
+    }
+  ]
+}
