@@ -969,10 +969,11 @@ test("ChannelRelay omits send_attachments for LinkedIn-only relay and rejects Li
   })
   const linkPromise = relay.link("uid-li", fakeJwt("uid-li"), "http://127.0.0.1:8080")
   const socket = FakeWebSocket.instances[0]
+  const presencePromise = socket.waitFor((m) => m.type === "presence")
   socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
   await linkPromise
 
-  const presence = socket.sent.find((m) => m.type === "presence")
+  const presence = await presencePromise
   assert.deepEqual(presence.capabilities, [])
 
   const reqId = crypto.randomUUID()
