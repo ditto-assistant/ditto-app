@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review your pull requests in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open a personal pull request inbox",
+          "description": "See your pull requests in a dedicated inbox, open their conversations, and follow review status from Ditto. Pull request details are also easier to find from the chat header and sidebar."
+        }
+      ]
+    }
+  ]
+}

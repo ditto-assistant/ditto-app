@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring chat history into Main",
+      "features": [
+        {
+          "type": "new",
+          "title": "Preview and confirm a history import in chat",
+          "description": "Paste or select supported chat history to review it before importing into Main. Ditto keeps turns and attachments together where possible, and gives you a chance to recover if an import is incomplete or needs attention."
+        }
+      ]
+    }
+  ]
+}

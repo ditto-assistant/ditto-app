@@ -72649,6 +72649,358 @@
     "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet.": {
       "hash": "0b993ac6d0d9bbae",
       "source": "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet."
+    },
+    "A workflow you have just saved no longer briefly appears as deleted while its updated list is loading.": {
+      "hash": "d5ee49763c1da44c",
+      "source": "A workflow you have just saved no longer briefly appears as deleted while its updated list is loading."
+    },
+    "An update from an earlier reaction can no longer make a later tap look successful when it failed. Your reaction stays accurate when requests arrive out of order.": {
+      "hash": "20f47f6372b9ae34",
+      "source": "An update from an earlier reaction can no longer make a later tap look successful when it failed. Your reaction stays accurate when requests arrive out of order."
+    },
+    "Answer a workflow's questions directly from its chat card or from Needs you. Follow the run's status and revisit its conversation to see recorded decisions and responses.": {
+      "hash": "7bb368f8425aaa0e",
+      "source": "Answer a workflow's questions directly from its chat card or from Needs you. Follow the run's status and revisit its conversation to see recorded decisions and responses."
+    },
+    "Answer workflow questions in chat": {
+      "hash": "daa0b58f29159a51",
+      "source": "Answer workflow questions in chat"
+    },
+    "Answer workflow questions where you work": {
+      "hash": "06e0cd597f702685",
+      "source": "Answer workflow questions where you work"
+    },
+    "Approve an organization workflow for each Desktop device": {
+      "hash": "308cca968d500f5c",
+      "source": "Approve an organization workflow for each Desktop device"
+    },
+    "Approve workflow access on your devices": {
+      "hash": "2e8ee2cef41a3540",
+      "source": "Approve workflow access on your devices"
+    },
+    "Attach images from Ditto to an Instagram post": {
+      "hash": "7cff210a32b3fe08",
+      "source": "Attach images from Ditto to an Instagram post"
+    },
+    "Bring chat history into Main": {
+      "hash": "11e6119efd84e671",
+      "source": "Bring chat history into Main"
+    },
+    "Bring skills into Main": {
+      "hash": "c7e22e9dd64741d1",
+      "source": "Bring skills into Main"
+    },
+    "Browse conversation files and links together": {
+      "hash": "d670c19e850c16c2",
+      "source": "Browse conversation files and links together"
+    },
+    "Campaign information collected during signup now stays with the correct account when you switch accounts or continue in another browser tab.": {
+      "hash": "7f1b95951e156ee7",
+      "source": "Campaign information collected during signup now stays with the correct account when you switch accounts or continue in another browser tab."
+    },
+    "Chats now recover more reliably when a connector is connecting, polling, or reconnecting. The composer no longer stays stuck on a typing message after a reply has finished.": {
+      "hash": "c701e90eae5aab5b",
+      "source": "Chats now recover more reliably when a connector is connecting, polling, or reconnecting. The composer no longer stays stuck on a typing message after a reply has finished."
+    },
+    "Choose what an app can share": {
+      "hash": "d3034041a33d752f",
+      "source": "Choose what an app can share"
+    },
+    "Choose whether Pixel appears in chat": {
+      "hash": "0f45dfc90be13280",
+      "source": "Choose whether Pixel appears in chat"
+    },
+    "Clear lingering typing and loading indicators": {
+      "hash": "31c2db6f17edb443",
+      "source": "Clear lingering typing and loading indicators"
+    },
+    "Confirm actions as you work": {
+      "hash": "531dd1057949a499",
+      "source": "Confirm actions as you work"
+    },
+    "Confirm sensitive actions inline": {
+      "hash": "b2aa553827829be9",
+      "source": "Confirm sensitive actions inline"
+    },
+    "Continue to your plan after signup": {
+      "hash": "d96d8d6ffc6bba47",
+      "source": "Continue to your plan after signup"
+    },
+    "Conversation details now group shared files and links in one place, making it easier to return to something from the chat. The details pane now stays alongside the conversation.": {
+      "hash": "2009239b084b72df",
+      "source": "Conversation details now group shared files and links in one place, making it easier to return to something from the chat. The details pane now stays alongside the conversation."
+    },
+    "Discuss files with your team and Ditto": {
+      "hash": "3708d51bfabd914e",
+      "source": "Discuss files with your team and Ditto"
+    },
+    "Ditto Desktop lets you approve access to an organization workflow on the device where you use it, so you can approve each device independently.": {
+      "hash": "729ebfb3ae77e56f",
+      "source": "Ditto Desktop lets you approve access to an organization workflow on the device where you use it, so you can approve each device independently."
+    },
+    "Ditto no longer sends app or Desktop analytics to Plausible, a third-party analytics service.": {
+      "hash": "66361cf5cd9cc9a7",
+      "source": "Ditto no longer sends app or Desktop analytics to Plausible, a third-party analytics service."
+    },
+    "Find shared items in chat details": {
+      "hash": "6afa950d38507580",
+      "source": "Find shared items in chat details"
+    },
+    "Finish signup after a reload": {
+      "hash": "9c7de2a7a53f1615",
+      "source": "Finish signup after a reload"
+    },
+    "Float chat over Chrome on macOS": {
+      "hash": "441f8e02a76bba56",
+      "source": "Float chat over Chrome on macOS"
+    },
+    "Get help when phone verification fails": {
+      "hash": "1e5699284424c636",
+      "source": "Get help when phone verification fails"
+    },
+    "Google Messages now explains when phone verification fails and offers a way to continue on the web. Supported phones can also use optional QR pairing.": {
+      "hash": "2ed712c90a708529",
+      "source": "Google Messages now explains when phone verification fails and offers a way to continue on the web. Supported phones can also use optional QR pairing."
+    },
+    "Google Messages pairing now handles delayed sign-in details and clearer phone errors, making it easier to recover and review a message before you send it.": {
+      "hash": "72e438756e756638",
+      "source": "Google Messages pairing now handles delayed sign-in details and clearer phone errors, making it easier to recover and review a message before you send it."
+    },
+    "Hide Pixel with one click": {
+      "hash": "a7b7046e89c4feb7",
+      "source": "Hide Pixel with one click"
+    },
+    "If signup interrupts a paid plan review, Ditto now brings you back to the plan details so you can continue. Free chat connections also no longer show starter-pack upgrade prompts.": {
+      "hash": "b31d3279aa316f0b",
+      "source": "If signup interrupts a paid plan review, Ditto now brings you back to the plan details so you can continue. Free chat connections also no longer show starter-pack upgrade prompts."
+    },
+    "If signup reloads before it finishes, campaign attribution now remains available to complete the onboarding profile.": {
+      "hash": "963202659b8efb2b",
+      "source": "If signup reloads before it finishes, campaign attribution now remains available to complete the onboarding profile."
+    },
+    "If workflow creation stops unexpectedly, chat explains what happened and offers a retry action so you can continue without starting over.": {
+      "hash": "ef7dc3d15e1c4d9f",
+      "source": "If workflow creation stops unexpectedly, chat explains what happened and offers a retry action so you can continue without starting over."
+    },
+    "In Discord chats connected through Desktop, adding or removing one of your reactions now keeps the others visible and displays custom reactions correctly.": {
+      "hash": "c6f10214b6ed9b7d",
+      "source": "In Discord chats connected through Desktop, adding or removing one of your reactions now keeps the others visible and displays custom reactions correctly."
+    },
+    "In Ditto Desktop, keep a live chat in front of Chrome while you browse. The chat stays ready for input without obscuring the browser controls.": {
+      "hash": "a28ca5e11bb0d668",
+      "source": "In Ditto Desktop, keep a live chat in front of Chrome while you browse. The chat stays ready for input without obscuring the browser controls."
+    },
+    "Keep app analytics first-party": {
+      "hash": "f403b2f01ed5380f",
+      "source": "Keep app analytics first-party"
+    },
+    "Keep campaign details while signup completes": {
+      "hash": "9fe8889e4f2e8a57",
+      "source": "Keep campaign details while signup completes"
+    },
+    "Keep chat close while you browse": {
+      "hash": "1a595fc5c95b7494",
+      "source": "Keep chat close while you browse"
+    },
+    "Keep Google sign-in easy to reach": {
+      "hash": "92b3639bda69caa0",
+      "source": "Keep Google sign-in easy to reach"
+    },
+    "Keep multiple Discord reactions in sync": {
+      "hash": "4d5f1303cb283f7d",
+      "source": "Keep multiple Discord reactions in sync"
+    },
+    "Keep saved workflows from appearing deleted": {
+      "hash": "c0d7d4cbce3b17c5",
+      "source": "Keep saved workflows from appearing deleted"
+    },
+    "Keep sign-in as the primary pairing option": {
+      "hash": "a513923f593df5e7",
+      "source": "Keep sign-in as the primary pairing option"
+    },
+    "Keep signup attribution with your account": {
+      "hash": "b93e30e2abd653b8",
+      "source": "Keep signup attribution with your account"
+    },
+    "Keep signup details through consent": {
+      "hash": "33bebe2ead555baa",
+      "source": "Keep signup details through consent"
+    },
+    "Keep workflow ownership with your proposal": {
+      "hash": "5ed1e8b5536bb97f",
+      "source": "Keep workflow ownership with your proposal"
+    },
+    "Move through questions without leaving the conversation": {
+      "hash": "0f69de8d6f634543",
+      "source": "Move through questions without leaving the conversation"
+    },
+    "Open a file discussion in a Space to talk about its contents with teammates and Ditto. Compare selected files, restore earlier versions, and manage deleted files from Space Trash.": {
+      "hash": "eb078cd46f59b40b",
+      "source": "Open a file discussion in a Space to talk about its contents with teammates and Ditto. Compare selected files, restore earlier versions, and manage deleted files from Space Trash."
+    },
+    "Open a personal pull request inbox": {
+      "hash": "8f833a2fb0db57c8",
+      "source": "Open a personal pull request inbox"
+    },
+    "Open the Ditto Companion in Chrome": {
+      "hash": "730688f4fcdd6898",
+      "source": "Open the Ditto Companion in Chrome"
+    },
+    "Paste or select supported chat history to review it before importing into Main. Ditto keeps turns and attachments together where possible, and gives you a chance to recover if an import is incomplete or needs attention.": {
+      "hash": "0c456d5011de4d39",
+      "source": "Paste or select supported chat history to review it before importing into Main. Ditto keeps turns and attachments together where possible, and gives you a chance to recover if an import is incomplete or needs attention."
+    },
+    "Preserve campaign attribution when storage is unavailable": {
+      "hash": "9d997c5fc8177bec",
+      "source": "Preserve campaign attribution when storage is unavailable"
+    },
+    "Prevent campaign details from crossing accounts": {
+      "hash": "e2e5e03c71f4f94d",
+      "source": "Prevent campaign details from crossing accounts"
+    },
+    "Preview a personal page and check its verified URL and access before you send a message. Ditto distinguishes unlisted copies in Files and helps you recover when it cannot verify a page link.": {
+      "hash": "7f06f82be32faa61",
+      "source": "Preview a personal page and check its verified URL and access before you send a message. Ditto distinguishes unlisted copies in Files and helps you recover when it cannot verify a page link."
+    },
+    "Preview and confirm a history import in chat": {
+      "hash": "a35c8a3af0c2f400",
+      "source": "Preview and confirm a history import in chat"
+    },
+    "React to connector messages": {
+      "hash": "a5a97fac5c73bb19",
+      "source": "React to connector messages"
+    },
+    "Recover and share Space files with confidence": {
+      "hash": "7b297a5ad3ee652a",
+      "source": "Recover and share Space files with confidence"
+    },
+    "Recover Google Messages access": {
+      "hash": "55ab09bb49c8780d",
+      "source": "Recover Google Messages access"
+    },
+    "Recover Google Messages pairing": {
+      "hash": "1cd860f1bc6de61b",
+      "source": "Recover Google Messages pairing"
+    },
+    "Respond to workflow requests in chat or Needs you": {
+      "hash": "abbe08b19d047b88",
+      "source": "Respond to workflow requests in chat or Needs you"
+    },
+    "Resume interrupted workflow setup": {
+      "hash": "27732ae14b732dc2",
+      "source": "Resume interrupted workflow setup"
+    },
+    "Resume plan review when you return": {
+      "hash": "500a639b545d8079",
+      "source": "Resume plan review when you return"
+    },
+    "Retry workflow authoring from chat": {
+      "hash": "582d8b2f41d8b2cc",
+      "source": "Retry workflow authoring from chat"
+    },
+    "Review an Instagram post in Ditto Desktop and attach images from your Ditto artifacts without choosing each file manually. If a problem happens before sharing, you can retry the post.": {
+      "hash": "7a96a3a6dc744b57",
+      "source": "Review an Instagram post in Ditto Desktop and attach images from your Ditto artifacts without choosing each file manually. If a problem happens before sharing, you can retry the post."
+    },
+    "Review personal page links before sharing": {
+      "hash": "2628841f01bdbf42",
+      "source": "Review personal page links before sharing"
+    },
+    "Review recovery prompts against the latest file version, and keep private notes protected from accidental publication.": {
+      "hash": "c14661bab98c4cd7",
+      "source": "Review recovery prompts against the latest file version, and keep private notes protected from accidental publication."
+    },
+    "Review skill imports in chat": {
+      "hash": "cc308ea20e0a2849",
+      "source": "Review skill imports in chat"
+    },
+    "Review your pull requests in chat": {
+      "hash": "3bcc7aef9b826854",
+      "source": "Review your pull requests in chat"
+    },
+    "Save the workflow owner from its approval card": {
+      "hash": "23d23c2ca28d8312",
+      "source": "Save the workflow owner from its approval card"
+    },
+    "See accurate workflow status": {
+      "hash": "4baa8a1b3b179ed1",
+      "source": "See accurate workflow status"
+    },
+    "See your pull requests in a dedicated inbox, open their conversations, and follow review status from Ditto. Pull request details are also easier to find from the chat header and sidebar.": {
+      "hash": "a9d8b29a5f7a47ae",
+      "source": "See your pull requests in a dedicated inbox, open their conversations, and follow review status from Ditto. Pull request details are also easier to find from the chat header and sidebar."
+    },
+    "Select accounts for reports that only view data": {
+      "hash": "a0bf7e97f24bb9c9",
+      "source": "Select accounts for reports that only view data"
+    },
+    "Select the X on Pixel to hide it on this device, and use Undo to bring it back. You can also show or hide Pixel in Settings under General → Appearance.": {
+      "hash": "9df42381807feefd",
+      "source": "Select the X on Pixel to hide it on this device, and use Undo to bring it back. You can also show or hide Pixel in Settings under General → Appearance."
+    },
+    "Send Instagram posts with Ditto": {
+      "hash": "0970f843ae17a147",
+      "source": "Send Instagram posts with Ditto"
+    },
+    "Send messages with a clear review step": {
+      "hash": "5eeb0a479111e502",
+      "source": "Send messages with a clear review step"
+    },
+    "Sensitive actions can now ask for confirmation right where you selected them, without an extra dialog. Archiving a conversation takes effect immediately, with clearer feedback as it happens.": {
+      "hash": "e21ad311e7f55e27",
+      "source": "Sensitive actions can now ask for confirmation right where you selected them, without an extra dialog. Archiving a conversation takes effect immediately, with clearer feedback as it happens."
+    },
+    "Show only confirmed reaction updates": {
+      "hash": "392e9414bf2ea8f5",
+      "source": "Show only confirmed reaction updates"
+    },
+    "Signup now retains the first campaign details through the consent step, even when your browser blocks storage or the device clock shifts slightly.": {
+      "hash": "333afb5d7b81dc72",
+      "source": "Signup now retains the first campaign details through the consent step, even when your browser blocks storage or the device clock shifts slightly."
+    },
+    "Stay in control while chats reconnect": {
+      "hash": "d0510a5492d8881b",
+      "source": "Stay in control while chats reconnect"
+    },
+    "Stop sending app analytics to Plausible": {
+      "hash": "ff7d5587993f5faa",
+      "source": "Stop sending app analytics to Plausible"
+    },
+    "The HeyDitto Companion is available with the app release, giving you a Chrome sidebar for Ditto. Sign in with your Ditto account to use the same session in the app and companion.": {
+      "hash": "8c77cf62b7bbd102",
+      "source": "The HeyDitto Companion is available with the app release, giving you a Chrome sidebar for Ditto. Sign in with your Ditto account to use the same session in the app and companion."
+    },
+    "Trust the reaction you just chose": {
+      "hash": "681356e3a5098938",
+      "source": "Trust the reaction you just chose"
+    },
+    "Use Ditto alongside Chrome": {
+      "hash": "44effafb6d973331",
+      "source": "Use Ditto alongside Chrome"
+    },
+    "When a skill is imported, Main shows a receipt in the conversation so you can review the result and undo the import when available.": {
+      "hash": "b8da06b7914bd720",
+      "source": "When a skill is imported, Main shows a receipt in the conversation so you can review the result and undo the import when available."
+    },
+    "When a workflow needs several answers, you can page through its questions inline and see the right prompt as each answer is recorded.": {
+      "hash": "f67380dbfa820928",
+      "source": "When a workflow needs several answers, you can page through its questions inline and see the right prompt as each answer is recorded."
+    },
+    "When an app asks to use accounts for a report that only views data, choose which eligible accounts to share. Review the request and its charges before consenting, and manage or revoke account access from your connections.": {
+      "hash": "ada627080aab1f62",
+      "source": "When an app asks to use accounts for a report that only views data, choose which eligible accounts to share. Review the request and its charges before consenting, and manage or revoke account access from your connections."
+    },
+    "When Google Messages pairing runs into an error, Google sign-in remains the main option so you can keep trying to connect your account.": {
+      "hash": "6386602a7dafef86",
+      "source": "When Google Messages pairing runs into an error, Google sign-in remains the main option so you can keep trying to connect your account."
+    },
+    "Work with files together in Spaces": {
+      "hash": "9b3d31939e5ca5a9",
+      "source": "Work with files together in Spaces"
+    },
+    "Workflow proposals now keep and display their owner when you review and save them, making it clearer who a workflow belongs to.": {
+      "hash": "9e9ae7c15428751a",
+      "source": "Workflow proposals now keep and display their owner when you review and save them, making it clearer who a workflow belongs to."
     }
   }
 }
