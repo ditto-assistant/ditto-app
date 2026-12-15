@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Approve workflow access on your devices",
+      "features": [
+        {
+          "type": "new",
+          "title": "Approve an organization workflow for each Desktop device",
+          "description": "Ditto Desktop lets you approve access to an organization workflow on the device where you use it, so you can approve each device independently."
+        }
+      ]
+    }
+  ]
+}

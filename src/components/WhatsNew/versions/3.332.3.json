@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Continue to your plan after signup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Resume plan review when you return",
+          "description": "If signup interrupts a paid plan review, Ditto now brings you back to the plan details so you can continue. Free chat connections also no longer show starter-pack upgrade prompts."
+        }
+      ]
+    }
+  ]
+}
