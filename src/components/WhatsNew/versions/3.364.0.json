@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose when social posts need approval",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set posting approvals for each site",
+          "description": "Browser settings now let you choose whether social posts need your approval before publishing on each site. You can opt in separately for individual sites."
+        }
+      ]
+    }
+  ]
+}

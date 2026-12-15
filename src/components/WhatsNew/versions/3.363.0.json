@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Computer Use more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add Ditto to macOS permission lists",
+          "description": "You can now drag the Computer Use helper into macOS permission lists when setting up screen access. This makes it easier to grant the permissions Ditto Desktop needs for Computer Use."
+        }
+      ]
+    }
+  ]
+}
