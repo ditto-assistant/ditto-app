@@ -23,7 +23,7 @@ export function agentHue(id: string): number {
 /**
  * One bot's face, used wherever a bot is listed or addressed. External MCP /
  * connector clients keep their brand logo, while Main Ditto and every Ditto
- * agent render as a holographic Pixel variant (colour, head shape, and prop)
+ * agent render as a matte Pixel variant (colour, head shape, and prop)
  * with live working & emotive animations.
  */
 export default function AgentAvatar(props: {

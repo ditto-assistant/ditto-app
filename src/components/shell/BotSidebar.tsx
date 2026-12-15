@@ -1121,7 +1121,7 @@ export default function BotSidebar(props: {
                     >
                       <AgentAvatar
                         agent={main()}
-                        size={40}
+                        size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
                         active={isShownActive(main())}
                         departed={isDeparted(main())}
@@ -1495,7 +1495,7 @@ export default function BotSidebar(props: {
                               >
                                 <AgentAvatar
                                   agent={agent()}
-                                  size={36}
+                                  size={props.mobile ? 44 : 36}
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
                                   departed={isDeparted(agent())}

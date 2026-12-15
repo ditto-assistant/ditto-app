@@ -93,17 +93,17 @@
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-/* Ditto, pinned at the top as a card. */
+/* Ditto, pinned above the inbox. */
 .studio-sidebar.is-mobile-home .bot-primary__sticky {
   margin: 0;
-  padding: 8px 14px 4px;
+  padding: 4px 0;
   background: var(--app-canvas);
 }
 /* Home is an inbox, not a pane beside an open chat: no row is "current". */
 .studio-sidebar.is-mobile-home .bot-primary__card[aria-current="page"],
 .studio-sidebar.is-mobile-home .bot-primary__card[aria-current="page"]:hover {
-  border-color: var(--app-line);
-  background: var(--app-surface);
+  border-color: transparent;
+  background: transparent;
   box-shadow: none;
 }
 .studio-sidebar.is-mobile-home .bot-row__line:has(> [aria-current="page"]),
@@ -161,18 +161,12 @@
 }
 
 .studio-sidebar.is-mobile-home .bot-primary__card {
-  min-height: 80px;
-  padding: 12px 14px;
-  gap: 14px;
-  border: 1px solid var(--app-line);
-  border-radius: 20px;
-  background: var(--app-surface);
+  min-height: 76px;
+  padding: 10px 14px;
+  gap: 12px;
+  border: 0;
+  background: transparent;
   box-shadow: none;
-}
-.studio-sidebar.is-mobile-home .bot-primary__card .agent-avatar,
-.studio-sidebar.is-mobile-home .bot-primary__card > :first-child {
-  width: 52px;
-  height: 52px;
 }
 .studio-sidebar.is-mobile-home .bot-primary__copy {
   display: flex;
@@ -182,21 +176,16 @@
   gap: 2px;
 }
 .studio-sidebar.is-mobile-home .bot-primary__name {
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 600;
 }
 
 /* Agent and chat app rows: a messaging app's chat list. */
 .studio-sidebar.is-mobile-home .bot-row__open {
   min-height: 68px;
-  padding: 10px 20px;
-  gap: 14px;
+  padding: 10px 14px;
+  gap: 12px;
   border-radius: 0;
-}
-.studio-sidebar.is-mobile-home .bot-row__open .agent-avatar,
-.studio-sidebar.is-mobile-home .bot-row__open > :first-child {
-  width: 48px;
-  height: 48px;
 }
 /* Compact home-screen app tiles on phone home (48px touch targets). */
 .studio-sidebar.is-mobile-home .bot-chat-apps {
@@ -204,15 +193,15 @@
   padding: 4px 0 6px;
 }
 .studio-sidebar.is-mobile-home .bot-apps-head {
-  padding: 6px 12px 2px 20px;
+  padding: 0 10px 2px 18px;
 }
 .studio-sidebar.is-mobile-home .bot-apps-head .bot-heading {
   padding: 0;
 }
 .studio-sidebar.is-mobile-home .bot-apps-grid {
   grid-template-columns: repeat(auto-fill, 48px);
-  gap: 10px 12px;
-  padding: 4px 18px 8px;
+  gap: 8px;
+  padding: 4px 14px;
 }
 .studio-sidebar.is-mobile-home .bot-apps-grid[data-labels="shown"] {
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
@@ -284,12 +273,13 @@
   opacity: 0.8;
 }
 .studio-sidebar.is-mobile-home .bot-heading {
-  padding: 18px 20px 6px;
-  color: var(--app-muted);
-  font-size: 13px;
+  margin: 0;
+  padding: 10px 14px 4px 18px;
+  color: var(--app-ink);
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .mobile-home__connect {
