@@ -39,6 +39,12 @@ import {
   buildMemoryResultPreview,
   formatMemoryDate,
 } from "./memory-result-preview"
+import {
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "./memoryProvenance"
+import type { MemoryMatchKind, MemoryTemporalState } from "@/types/memory"
 
 export interface SeedMemory {
   pairID: string
@@ -75,6 +81,12 @@ export interface SeedMemory {
   // those sentinels — it can never carry HTML into the DOM.
   lexicalSnippet?: string
   lexicalTerms?: number
+  // Multi-hop retrieval provenance & chronological trail state (optional)
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
 }
 
 export interface RetrievalInfo {
@@ -101,6 +113,7 @@ export interface RetrievalInfo {
   hybrid?: boolean
   // How many of the recalled memories the keyword arm surfaced.
   lexicalHits?: number
+  multiHopHits?: number
 }
 
 interface SeedMemoriesDisplayProps {
@@ -131,6 +144,11 @@ interface MemoryNodeData {
   lexicalRank?: number
   lexicalSnippet?: string
   lexicalTerms?: number
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
   children: string[]
 }
 
@@ -144,6 +162,7 @@ interface MemoryNodeProps {
   onViewMemory: (pairID: string) => void
   showScores: boolean
   isV2: boolean
+  hasTrailContext: boolean
   retrieval?: RetrievalInfo
 }
 
@@ -492,12 +511,26 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
     if (!n || !props.isV2) return []
     return memoryReasonTags(n, props.retrieval)
   })
+  const provenanceBadge = createMemo(() => {
+    const n = node()
+    return n ? getProvenanceBadge(n, t) : undefined
+  })
+  const temporalBadge = createMemo(() => {
+    const n = node()
+    return n ? getTemporalBadge(n, props.hasTrailContext, t) : undefined
+  })
 
   return (
     <Show when={node()}>
       {(nodeData) => (
         <div class={props.depth > 0 ? "ml-4 mt-2" : ""}>
-          <div class="flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors overflow-hidden">
+          <div
+            class={
+              temporalBadge()?.muted
+                ? "flex items-start gap-2 p-2 bg-background/40 rounded border border-border/50 hover:bg-background/70 transition-colors overflow-hidden opacity-80"
+                : "flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors overflow-hidden"
+            }
+          >
             <Show when={hasChildren()}>
               <button
                 onClick={() => props.onToggleExpansion(props.pairID)}
@@ -568,6 +601,34 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                           vectorRank={nodeData().vectorRank}
                           lexicalRank={nodeData().lexicalRank}
                         />
+                      )}
+                    </Show>
+                    <Show when={provenanceBadge()}>
+                      {(badge) => (
+                        <span
+                          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
+                          title={badge().tooltip}
+                          data-testid="seed-memory-provenance"
+                        >
+                          <Link2 size={10} />
+                          {badge().label}
+                        </span>
+                      )}
+                    </Show>
+                    <Show when={temporalBadge()}>
+                      {(badge) => (
+                        <span
+                          class={
+                            badge().muted
+                              ? "shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                              : "shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-100/60 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
+                          }
+                          title={badge().tooltip}
+                          data-testid="seed-memory-temporal"
+                        >
+                          <Clock size={10} />
+                          {badge().label}
+                        </span>
                       )}
                     </Show>
                   </div>
@@ -671,6 +732,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     onViewMemory={props.onViewMemory}
                     showScores={props.showScores}
                     isV2={props.isV2}
+                    hasTrailContext={props.hasTrailContext}
                     retrieval={props.retrieval}
                   />
                 )}
@@ -705,6 +767,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   )
 
   const isV2 = createMemo(() => props.retrieval?.variant === "v2")
+  const hasTrailContext = createMemo(() =>
+    hasChronologicalTrailContext(props.memories)
+  )
 
   // Grouped weights: collapse 7 v2 weights into 3 categories
   const groupedWeights = createMemo(() => {
@@ -756,6 +821,11 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         lexicalRank: mem.lexicalRank,
         lexicalSnippet: mem.lexicalSnippet,
         lexicalTerms: mem.lexicalTerms,
+        matchKind: mem.matchKind,
+        bridgeTerm: mem.bridgeTerm,
+        linkedDate: mem.linkedDate,
+        temporalState: mem.temporalState,
+        supersededBy: mem.supersededBy,
         children: [],
       })
     })
@@ -940,6 +1010,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     onViewMemory={viewMemory}
                     showScores={hasScores()}
                     isV2={isV2()}
+                    hasTrailContext={hasTrailContext()}
                     retrieval={props.retrieval}
                   />
                 )}

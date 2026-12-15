@@ -164,4 +164,55 @@ describe("RecalledMemories", () => {
         ?.memories
     ).toEqual([{ pairID: "kept", preview: "User: hi" }])
   })
+
+  it("renders subtle provenance and chronological cues without cluttering direct memories", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "direct-only",
+            preview: "Plain direct memory",
+            matchKind: "direct",
+          },
+          {
+            pairID: "bridged-current",
+            preview: "Cedarpoint Clinic moved to Maple Ave",
+            matchKind: "entity_bridge",
+            bridgeTerm: "Cedarpoint Clinic",
+            temporalState: "current",
+          },
+          {
+            pairID: "date-superseded",
+            preview: "Old clinic address on Oak St",
+            matchKind: "date_backlink",
+            linkedDate: "2026-03-14",
+            temporalState: "superseded",
+            supersededBy: "bridged-current",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(3)
+
+    // Direct memory carries no extra badge clutter.
+    expect(pills[0]).not.toHaveAttribute("data-match-kind")
+    expect(pills[0]).not.toHaveAttribute("data-temporal-state")
+    expect(pills[0]).not.toHaveClass("chat-memory-card-pill--muted")
+
+    // Bridged current memory shows entity link and Latest cue.
+    expect(pills[1]).toHaveAttribute("data-match-kind", "entity_bridge")
+    expect(pills[1]).toHaveTextContent("Linked via Cedarpoint Clinic")
+    expect(pills[1]).toHaveTextContent("Latest")
+
+    // Superseded date-linked memory shows Date link + muted Updated later cue.
+    expect(pills[2]).toHaveAttribute("data-match-kind", "date_backlink")
+    expect(pills[2]).toHaveAttribute("data-temporal-state", "superseded")
+    expect(pills[2]).toHaveClass("chat-memory-card-pill--muted")
+    expect(pills[2]).toHaveTextContent("Date link")
+    expect(pills[2]).toHaveTextContent("Updated later")
+  })
 })

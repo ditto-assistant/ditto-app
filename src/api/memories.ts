@@ -77,6 +77,16 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
   })
   .passthrough()
 
+const MemoryMatchKindSchema = z
+  .enum(["direct", "entity_bridge", "graph_hop", "date_backlink"])
+  .optional()
+  .catch(undefined)
+
+const MemoryTemporalStateSchema = z
+  .enum(["current", "historical", "superseded", "rival"])
+  .optional()
+  .catch(undefined)
+
 // ============================================================================
 // V3 Memories API
 // ============================================================================
@@ -119,6 +129,11 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   lexicalSnippet: z.string().optional(),
   lexicalRank: z.number().optional(),
   lexicalTerms: z.number().optional(),
+  matchKind: MemoryMatchKindSchema,
+  bridgeTerm: z.string().optional(),
+  linkedDate: z.string().optional(),
+  temporalState: MemoryTemporalStateSchema,
+  supersededBy: z.string().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -150,6 +165,11 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         lexicalRank: z.number().optional(),
         lexicalSnippet: z.string().optional(),
         lexicalTerms: z.number().optional(),
+        matchKind: MemoryMatchKindSchema,
+        bridgeTerm: z.string().optional(),
+        linkedDate: z.string().optional(),
+        temporalState: MemoryTemporalStateSchema,
+        supersededBy: z.string().optional(),
       })
     )
     .optional(),
@@ -171,6 +191,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       reranked: z.boolean().optional(),
       hybrid: z.boolean().optional(),
       lexicalHits: z.number().optional(),
+      multiHopHits: z.number().optional(),
     })
     .optional(),
   tokenUsage: z

@@ -4,6 +4,11 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import {
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "@/components/chat-message/memoryProvenance"
 import { conversationContext } from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -237,6 +242,9 @@ export function ConversationMemories() {
   const history = useConversationHistory()
   const memories = useMemoryViewer()
   const context = createMemo(() => conversationContext(history.messages()))
+  const hasTrailContext = createMemo(() =>
+    hasChronologicalTrailContext(context().recalled)
+  )
   return (
     <div class="conversation-context context-memories">
       <Show when={context().recalled.length > 0}>
@@ -247,60 +255,73 @@ export function ConversationMemories() {
             </span>
           </summary>
           <For each={context().recalled}>
-            {(memory) => (
-              <button
-                class="context-recall"
-                type="button"
-                aria-label={
-                  [
-                    memory.title ||
-                      (!memory.preview && !memory.source
-                        ? t(msg("Open memory"))
-                        : undefined),
-                    memory.source,
-                    memory.date?.split(/[T ]/)[0],
-                    memory.preview,
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || undefined
-                }
-                onClick={() => memories.viewMemory(memory.id)}
-              >
-                <span class="context-recall__icon" aria-hidden="true">
-                  <Show when={memory.source} fallback={<Brain size={18} />}>
-                    <ConnectorLogo
-                      provider={memory.source?.toLowerCase()}
-                      size={19}
-                    />
-                  </Show>
-                </span>
-                <span class="context-recall__content">
-                  <Show when={memory.title || memory.source}>
-                    <strong>{memory.title || memory.source}</strong>
-                  </Show>
-                  <Show when={memory.preview}>
-                    <span class="context-recall__excerpt">
-                      {memory.preview}
-                    </span>
-                  </Show>
-                  <Show when={memory.source || memory.date}>
-                    <small>
-                      {[memory.source, memory.date?.split(/[T ]/)[0]]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
-                  </Show>
-                  <Show
-                    when={!memory.preview && !memory.title && !memory.source}
-                  >
-                    <span>
-                      <T>Open memory</T>
-                    </span>
-                  </Show>
-                </span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </button>
-            )}
+            {(memory) => {
+              const provenance = () =>
+                getProvenanceBadge(memory, t, { compact: true })
+              const temporal = () =>
+                getTemporalBadge(memory, hasTrailContext(), t)
+              const metaLine = () =>
+                [
+                  memory.source,
+                  memory.date?.split(/[T ]/)[0],
+                  provenance()?.label,
+                  temporal()?.label,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              return (
+                <button
+                  class="context-recall"
+                  type="button"
+                  aria-label={
+                    [
+                      memory.title ||
+                        (!memory.preview && !memory.source
+                          ? t(msg("Open memory"))
+                          : undefined),
+                      memory.source,
+                      memory.date?.split(/[T ]/)[0],
+                      provenance()?.label,
+                      temporal()?.label,
+                      memory.preview,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || undefined
+                  }
+                  onClick={() => memories.viewMemory(memory.id)}
+                >
+                  <span class="context-recall__icon" aria-hidden="true">
+                    <Show when={memory.source} fallback={<Brain size={18} />}>
+                      <ConnectorLogo
+                        provider={memory.source?.toLowerCase()}
+                        size={19}
+                      />
+                    </Show>
+                  </span>
+                  <span class="context-recall__content">
+                    <Show when={memory.title || memory.source}>
+                      <strong>{memory.title || memory.source}</strong>
+                    </Show>
+                    <Show when={memory.preview}>
+                      <span class="context-recall__excerpt">
+                        {memory.preview}
+                      </span>
+                    </Show>
+                    <Show when={metaLine()}>
+                      <small>{metaLine()}</small>
+                    </Show>
+                    <Show
+                      when={!memory.preview && !memory.title && !memory.source}
+                    >
+                      <span>
+                        <T>Open memory</T>
+                      </span>
+                    </Show>
+                  </span>
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              )
+            }}
           </For>
         </details>
       </Show>

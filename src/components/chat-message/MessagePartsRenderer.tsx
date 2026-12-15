@@ -4201,6 +4201,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             lexicalScore?: number
             vectorRank?: number
             lexicalRank?: number
+            matchKind?:
+              | "direct"
+              | "entity_bridge"
+              | "graph_hop"
+              | "date_backlink"
+            bridgeTerm?: string
+            linkedDate?: string
+            temporalState?: "current" | "historical" | "superseded" | "rival"
+            supersededBy?: string
           }>
           retrieval?: {
             w1Similarity: number
@@ -4210,6 +4219,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             reranked?: boolean
             hybrid?: boolean
             lexicalHits?: number
+            multiHopHits?: number
           }
         }
         try {

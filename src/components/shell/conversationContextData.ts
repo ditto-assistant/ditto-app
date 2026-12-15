@@ -26,6 +26,11 @@ export interface ConversationRecall {
   title?: string
   /** Original timestamp, without inferring a timezone for connector headers. */
   date?: string
+  matchKind?: NonNullable<Memory["seedMemories"]>[number]["matchKind"]
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: NonNullable<Memory["seedMemories"]>[number]["temporalState"]
+  supersededBy?: string
 }
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -95,7 +100,14 @@ function recallSummary(
       date ??= parsed.timestamp
     }
   }
-  const metadata = date ? { date } : {}
+  const provenance = {
+    ...(memory.matchKind ? { matchKind: memory.matchKind } : {}),
+    ...(memory.bridgeTerm ? { bridgeTerm: memory.bridgeTerm } : {}),
+    ...(memory.linkedDate ? { linkedDate: memory.linkedDate } : {}),
+    ...(memory.temporalState ? { temporalState: memory.temporalState } : {}),
+    ...(memory.supersededBy ? { supersededBy: memory.supersededBy } : {}),
+  }
+  const metadata = { ...(date ? { date } : {}), ...provenance }
   if (!platform || !header) {
     return {
       id: memory.pairID,
