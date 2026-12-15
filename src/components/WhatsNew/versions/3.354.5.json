@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get saved pull request answers more efficiently",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reuse evidence while answers load",
+          "description": "When saved answers need the same pull request evidence, Ditto can share that work instead of fetching it repeatedly, helping reviews load more efficiently."
+        }
+      ]
+    }
+  ]
+}

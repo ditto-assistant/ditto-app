@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Catch up on chat while you’re away",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review pending approvals and replies",
+          "description": "Away summaries can now include persistent cards for actions waiting on you, such as tool approvals and replies, with job details to help you decide what to do next."
+        }
+      ]
+    }
+  ]
+}

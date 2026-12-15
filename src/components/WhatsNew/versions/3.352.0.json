@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring your Crew plan into chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Continue your team plan from sign-up",
+          "description": "Your Crew quiz selections can now carry into a suggested setup action in Main chat. Review the plan and choose whether to continue, with safeguards against duplicate setup attempts."
+        }
+      ]
+    }
+  ]
+}

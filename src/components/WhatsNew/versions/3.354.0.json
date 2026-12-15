@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Write with prompt suggestions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Accept a completion with Space",
+          "description": "Press Space to accept an inline prompt suggestion and continue writing. You can control prompt autocomplete in Preferences."
+        }
+      ]
+    }
+  ]
+}
