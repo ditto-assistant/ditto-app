@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save logins from chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add a login for the website your agent names",
+          "description": "When an agent asks you to save a login, an inline form lets you add it to your vault without leaving chat. Check the website shown on the form, add a verification-code setup key when needed, and save multiple accounts for the same site."
+        }
+      ]
+    }
+  ]
+}

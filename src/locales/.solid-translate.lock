@@ -72265,6 +72265,390 @@
     "When you scroll up through chat history, Pixel now hides while the Jump to latest control is visible. Pixel returns when you reach the latest messages or focus the composer.": {
       "hash": "1537e361d18d45f3",
       "source": "When you scroll up through chat history, Pixel now hides while the Jump to latest control is visible. Pixel returns when you reach the latest messages or focus the composer."
+    },
+    "A chat turn replayed after reconnecting now finishes correctly, even while Settings is open. Ditto no longer stays stuck showing that it is typing when the response has already arrived.": {
+      "hash": "247f8afbc04062c7",
+      "source": "A chat turn replayed after reconnecting now finishes correctly, even while Settings is open. Ditto no longer stays stuck showing that it is typing when the response has already arrived."
+    },
+    "Add a decision step to a workflow, define the answer fields, and direct later steps along branches based on those answers. Workflow runs now explain when a decision found nothing to do, and show warnings when a workflow needs attention.": {
+      "hash": "2f39ea3198ad1019",
+      "source": "Add a decision step to a workflow, define the answer fields, and direct later steps along branches based on those answers. Workflow runs now explain when a decision found nothing to do, and show warnings when a workflow needs attention."
+    },
+    "Add a login for the website your agent names": {
+      "hash": "3c735c9539182625",
+      "source": "Add a login for the website your agent names"
+    },
+    "After you reset profile changes, keyboard focus now moves to the first name field in the refreshed form so you can continue editing.": {
+      "hash": "63b2644bd87c319d",
+      "source": "After you reset profile changes, keyboard focus now moves to the first name field in the refreshed form so you can continue editing."
+    },
+    "Ask a question and branch on the answer": {
+      "hash": "2a69de09e3771981",
+      "source": "Ask a question and branch on the answer"
+    },
+    "Avoid repeat alerts for requests already in your chat history": {
+      "hash": "daee2dd1736ef185",
+      "source": "Avoid repeat alerts for requests already in your chat history"
+    },
+    "Build workflows with decisions": {
+      "hash": "c0cca7fd6659341e",
+      "source": "Build workflows with decisions"
+    },
+    "Chat details now show an agent's own avatar when available. Mute and snooze controls are easier to read, and their labels make clear whether the chat is muted.": {
+      "hash": "7685a93873cea2a6",
+      "source": "Chat details now show an agent's own avatar when available. Mute and snooze controls are easier to read, and their labels make clear whether the chat is muted."
+    },
+    "Check your export estimate": {
+      "hash": "a3f88c4b1e62d95b",
+      "source": "Check your export estimate"
+    },
+    "Choose how much permission a session can use on this computer, from asking first to allowing file edits or skipping permission checks. Desktop enforces your chosen limit when a session starts.": {
+      "hash": "7857b6a4e1dea3ef",
+      "source": "Choose how much permission a session can use on this computer, from asking first to allowing file edits or skipping permission checks. Desktop enforces your chosen limit when a session starts."
+    },
+    "Choose where chats come from": {
+      "hash": "398a427c0894ae86",
+      "source": "Choose where chats come from"
+    },
+    "Choose which accounts can use local chat connections": {
+      "hash": "f2877e3618cb60f7",
+      "source": "Choose which accounts can use local chat connections"
+    },
+    "Complete Instagram sign-in in your browser": {
+      "hash": "902203a8a5039659",
+      "source": "Complete Instagram sign-in in your browser"
+    },
+    "Configure agents from chat details": {
+      "hash": "85aa44fc4428a64e",
+      "source": "Configure agents from chat details"
+    },
+    "Connect Instagram on Desktop": {
+      "hash": "177f2139aa047049",
+      "source": "Connect Instagram on Desktop"
+    },
+    "Ditto keeps a copy of each recording on your device while it delivers the text, so a reload, navigation, or transcription problem is less likely to lose your audio. If Ditto leaves a recording for recovery, restore it to transcribe again or discard it.": {
+      "hash": "a79d1f2b950d836f",
+      "source": "Ditto keeps a copy of each recording on your device while it delivers the text, so a reload, navigation, or transcription problem is less likely to lose your audio. If Ditto leaves a recording for recovery, restore it to transcribe again or discard it."
+    },
+    "Explore links in chat": {
+      "hash": "82bbe6a57b9a052b",
+      "source": "Explore links in chat"
+    },
+    "Feedback status notifications have their own icon, and you can turn them on or off in notification settings. Open Feedback settings from a notification to go directly to the report.": {
+      "hash": "f84936f4ed30d2d8",
+      "source": "Feedback status notifications have their own icon, and you can turn them on or off in notification settings. Open Feedback settings from a notification to go directly to the report."
+    },
+    "Finish turns that arrive after reconnecting": {
+      "hash": "88c91bd7b50f2b35",
+      "source": "Finish turns that arrive after reconnecting"
+    },
+    "Fit the map around its controls": {
+      "hash": "fe2fe6e63c834b6b",
+      "source": "Fit the map around its controls"
+    },
+    "Follow feedback updates": {
+      "hash": "6aca06ab9e960ef7",
+      "source": "Follow feedback updates"
+    },
+    "Hear which agent you're messaging": {
+      "hash": "2d8abb63c67f7fa3",
+      "source": "Hear which agent you're messaging"
+    },
+    "If a new response begins before the previous one finishes appearing, the earlier response now keeps its tool activity, cards, and reasoning instead of losing them until a refresh.": {
+      "hash": "c5cf2c113c4eea28",
+      "source": "If a new response begins before the previous one finishes appearing, the earlier response now keeps its tool activity, cards, and reasoning instead of losing them until a refresh."
+    },
+    "If transcription returns no words, the recorder stays open with your audio. When transcription returns uncertain text, review it before sending, keep the text, retry, or attach the recording as audio.": {
+      "hash": "0cfb01b45d90ef20",
+      "source": "If transcription returns no words, the recorder stays open with your audio. When transcription returns uncertain text, review it before sending, keep the text, retry, or attach the recording as audio."
+    },
+    "If you cannot open a chat from its link, its notice stays visible while notifications load. A link to a memory topic that does not exist now shows a Page not found message instead of silently opening the memory list.": {
+      "hash": "30bf19f726691317",
+      "source": "If you cannot open a chat from its link, its notice stays visible while notifications load. A link to a memory topic that does not exist now shows a Page not found message instead of silently opening the memory list."
+    },
+    "If you follow a link to a conversation you cannot access, Ditto now returns you to the main chat instead of showing an error page. The missing-chat notice remains clear without creating duplicate alerts.": {
+      "hash": "29ead257abfb07a0",
+      "source": "If you follow a link to a conversation you cannot access, Ditto now returns you to the main chat instead of showing an error page. The missing-chat notice remains clear without creating duplicate alerts."
+    },
+    "Instagram sign-in in Ditto Desktop now recognizes your existing browser session and can open the sign-in page reliably, so you can finish connecting your account.": {
+      "hash": "60ff1e63e865b1d7",
+      "source": "Instagram sign-in in Ditto Desktop now recognizes your existing browser session and can open the sign-in page reliably, so you can finish connecting your account."
+    },
+    "Keep chat turns up to date": {
+      "hash": "50525b4343d161f2",
+      "source": "Keep chat turns up to date"
+    },
+    "Keep live chat responses complete": {
+      "hash": "44fc8cff0d719596",
+      "source": "Keep live chat responses complete"
+    },
+    "Keep long messages inside the dialog": {
+      "hash": "331da7e0bc425876",
+      "source": "Keep long messages inside the dialog"
+    },
+    "Keep Main Ditto available when a chat link fails": {
+      "hash": "a97e16ec6b4626c4",
+      "source": "Keep Main Ditto available when a chat link fails"
+    },
+    "Keep notifications useful": {
+      "hash": "bcc758d1f7e35b58",
+      "source": "Keep notifications useful"
+    },
+    "Keep your dictation recording": {
+      "hash": "d2fdfc1ced6e48cf",
+      "source": "Keep your dictation recording"
+    },
+    "Keep your place in Account settings": {
+      "hash": "6545ab8172339aec",
+      "source": "Keep your place in Account settings"
+    },
+    "Let Instagram publish a scheduled post": {
+      "hash": "737b3bbdf46a7eb0",
+      "source": "Let Instagram publish a scheduled post"
+    },
+    "Links in chat now appear inline with the site's icon. Hover, focus, or long-press a link to open its preview and copy it; links on their own line keep their full preview card.": {
+      "hash": "07b19c7d8f4c7a04",
+      "source": "Links in chat now appear inline with the site's icon. Hover, focus, or long-press a link to open its preview and copy it; links on their own line keep their full preview card."
+    },
+    "Long links, code, and tables in message dialogs now wrap or scroll within their own area. The dialog stays within the screen instead of becoming wider than the page.": {
+      "hash": "7982759b6cd8ea4d",
+      "source": "Long links, code, and tables in message dialogs now wrap or scroll within their own area. The dialog stays within the screen instead of becoming wider than the page."
+    },
+    "Manage chat sending permissions": {
+      "hash": "aad5c5daffdacb03",
+      "source": "Manage chat sending permissions"
+    },
+    "Mention an X account connected on this computer": {
+      "hash": "7df84790fbd96415",
+      "source": "Mention an X account connected on this computer"
+    },
+    "Navigate dialogs more easily": {
+      "hash": "a4aae1f2b75f0080",
+      "source": "Navigate dialogs more easily"
+    },
+    "Notifications for requests waiting on your response now use an alert icon, making them easier to distinguish from completed updates and errors.": {
+      "hash": "50504ad866d04742",
+      "source": "Notifications for requests waiting on your response now use an alert icon, making them easier to distinguish from completed updates and errors."
+    },
+    "On phones, keyboard focus now returns to the app menu after you close the New agent dialog, so you can continue navigating without losing your place.": {
+      "hash": "2c91f7d40355f921",
+      "source": "On phones, keyboard focus now returns to the app menu after you close the New agent dialog, so you can continue navigating without losing your place."
+    },
+    "Open a feedback report from its notification": {
+      "hash": "cecab3f0b02a886f",
+      "source": "Open a feedback report from its notification"
+    },
+    "Open an ingesting subject from the Library": {
+      "hash": "70e35ceceab9f875",
+      "source": "Open an ingesting subject from the Library"
+    },
+    "Open links to the right page": {
+      "hash": "e460108fc197a514",
+      "source": "Open links to the right page"
+    },
+    "Open memories that are still processing": {
+      "hash": "c17c993b93c012fb",
+      "source": "Open memories that are still processing"
+    },
+    "Open the right page from a link": {
+      "hash": "2f44a222863f9fa8",
+      "source": "Open the right page from a link"
+    },
+    "Opening an agent's editor from chat details now uses the agent wording shown when you create or edit an agent elsewhere.": {
+      "hash": "322172ce57e8c452",
+      "source": "Opening an agent's editor from chat details now uses the agent wording shown when you create or edit an agent elsewhere."
+    },
+    "Permission-change cards explain what each setting means, and Ditto shows why an app's permission level may prevent an always-allow approval.": {
+      "hash": "9cda54d46f7e3207",
+      "source": "Permission-change cards explain what each setting means, and Ditto shows why an app's permission level may prevent an always-allow approval."
+    },
+    "Preview links without leaving the conversation": {
+      "hash": "1710cdc874acda29",
+      "source": "Preview links without leaving the conversation"
+    },
+    "Read chat dialogs without sideways scrolling": {
+      "hash": "1995aa125618bcad",
+      "source": "Read chat dialogs without sideways scrolling"
+    },
+    "Read memory subject notes clearly": {
+      "hash": "1481ac474ea708c9",
+      "source": "Read memory subject notes clearly"
+    },
+    "Recognize agents in chat details": {
+      "hash": "212a2cd3c099534d",
+      "source": "Recognize agents in chat details"
+    },
+    "Recording recovery stays in sync across your open tabs, and Ditto offers a recording for recovery only after it stops.": {
+      "hash": "d31835825a7cba95",
+      "source": "Recording recovery stays in sync across your open tabs, and Ditto offers a recording for recovery only after it stops."
+    },
+    "Recover voice recordings": {
+      "hash": "da6a31d167255e3f",
+      "source": "Recover voice recordings"
+    },
+    "Requests that were already waiting when you opened a conversation still appear in your notification list, but no longer trigger the same toast again every time the conversation loads.": {
+      "hash": "b6d74f0690f1a12f",
+      "source": "Requests that were already waiting when you opened a conversation still appear in your notification list, but no longer trigger the same toast again every time the conversation loads."
+    },
+    "Restore a recording if dictation stops unexpectedly": {
+      "hash": "a42706bcd9dc9eb1",
+      "source": "Restore a recording if dictation stops unexpectedly"
+    },
+    "Resume recordings across tabs": {
+      "hash": "475a6213d6258ecb",
+      "source": "Resume recordings across tabs"
+    },
+    "Return to chat after a missing link": {
+      "hash": "7f4e5681162524e3",
+      "source": "Return to chat after a missing link"
+    },
+    "Return to the app menu after closing New agent": {
+      "hash": "fa50cceeb90da717",
+      "source": "Return to the app menu after closing New agent"
+    },
+    "Return to the profile form after resetting changes": {
+      "hash": "2f68a7de9ea19855",
+      "source": "Return to the profile form after resetting changes"
+    },
+    "Review and change an app's sending level": {
+      "hash": "ad90b38ed6a206da",
+      "source": "Review and change an app's sending level"
+    },
+    "Review uncertain transcripts before sending": {
+      "hash": "b595ba7ab94ade38",
+      "source": "Review uncertain transcripts before sending"
+    },
+    "Save logins from chat": {
+      "hash": "c76708018d97ba4c",
+      "source": "Save logins from chat"
+    },
+    "Schedule Instagram posts from Desktop": {
+      "hash": "8cf34216433e0861",
+      "source": "Schedule Instagram posts from Desktop"
+    },
+    "See a clear message when a chat or memory page is missing": {
+      "hash": "5e43f512d31302d1",
+      "source": "See a clear message when a chat or memory page is missing"
+    },
+    "See clear agent wording in the editor": {
+      "hash": "9154fc499d04c5b7",
+      "source": "See clear agent wording in the editor"
+    },
+    "See more of your memory map": {
+      "hash": "22bcf8a64cc83347",
+      "source": "See more of your memory map"
+    },
+    "See the active chats mode at a glance": {
+      "hash": "526add9abd5445fb",
+      "source": "See the active chats mode at a glance"
+    },
+    "See the agent's avatar and clearer chat controls": {
+      "hash": "0be65090a0dfd863",
+      "source": "See the agent's avatar and clearer chat controls"
+    },
+    "See when Ditto needs you": {
+      "hash": "cf1e970ba0e10f61",
+      "source": "See when Ditto needs you"
+    },
+    "Set a permission limit for local sessions": {
+      "hash": "9f1e6a6bb535d533",
+      "source": "Set a permission limit for local sessions"
+    },
+    "Share computer-based chat connections": {
+      "hash": "a337d27f122508ce",
+      "source": "Share computer-based chat connections"
+    },
+    "Show a clean note while subject details are processing": {
+      "hash": "2822ae68486e678c",
+      "source": "Show a clean note while subject details are processing"
+    },
+    "Show cards and details when a new turn starts": {
+      "hash": "dbba5f4bae2f3d7b",
+      "source": "Show cards and details when a new turn starts"
+    },
+    "Show the linked page while your account loads": {
+      "hash": "b4a6ed4aed0c1ac9",
+      "source": "Show the linked page while your account loads"
+    },
+    "Start coding sessions from Ditto Desktop": {
+      "hash": "9bc687070a44aa78",
+      "source": "Start coding sessions from Ditto Desktop"
+    },
+    "Tell pending requests from completed updates": {
+      "hash": "49f0a99336481658",
+      "source": "Tell pending requests from completed updates"
+    },
+    "The chat composer now names the agent in its accessible label, matching the message prompt shown on screen.": {
+      "hash": "85b6ef50130020f3",
+      "source": "The chat composer now names the agent in its accessible label, matching the message prompt shown on screen."
+    },
+    "The composer menu now clearly marks which chats-in-other-Spaces mode is selected and closes after you choose another mode. If you haven't connected any chats, it shows a helpful note instead of empty choices.": {
+      "hash": "d8b46e9b11972f30",
+      "source": "The composer menu now clearly marks which chats-in-other-Spaces mode is selected and closes after you choose another mode. If you haven't connected any chats, it shows a helpful note instead of empty choices."
+    },
+    "The Export & backup settings card keeps loading while Ditto restores your account or workspace. It shows an unavailable message only if the estimate request fails.": {
+      "hash": "c82ad87fafda1b93",
+      "source": "The Export & backup settings card keeps loading while Ditto restores your account or workspace. It shows an unavailable message only if the estimate request fails."
+    },
+    "The memory map now opens at a view that keeps its regions and labels clear of the on-screen controls. Reset view returns to an equally clear view, including on smaller screens.": {
+      "hash": "cbbe5edfac64e73b",
+      "source": "The memory map now opens at a view that keeps its regions and labels clear of the on-screen controls. Reset view returns to an equally clear view, including on smaller screens."
+    },
+    "Understand approval choices": {
+      "hash": "b989817634732cf3",
+      "source": "Understand approval choices"
+    },
+    "Use coding tools available on your computer": {
+      "hash": "bb798583d41ccebf",
+      "source": "Use coding tools available on your computer"
+    },
+    "Use the composer with confidence": {
+      "hash": "209b3c9d3cb849df",
+      "source": "Use the composer with confidence"
+    },
+    "Use your local X account in chat": {
+      "hash": "a7e13587dc78eb95",
+      "source": "Use your local X account in chat"
+    },
+    "Wait for the estimate to load before showing an error": {
+      "hash": "241df6b3260bc4f9",
+      "source": "Wait for the estimate to load before showing an error"
+    },
+    "When a subject is waiting for more context, its list, detail, map, and artifact views now show the first note without unrelated metadata. Editing still uses the full saved text.": {
+      "hash": "22309477c9f39273",
+      "source": "When a subject is waiting for more context, its list, detail, map, and artifact views now show the first note without unrelated metadata. Editing still uses the full saved text."
+    },
+    "When an agent asks you to save a login, an inline form lets you add it to your vault without leaving chat. Check the website shown on the form, add a verification-code setup key when needed, and save multiple accounts for the same site.": {
+      "hash": "6196d7d641d889db",
+      "source": "When an agent asks you to save a login, an inline form lets you add it to your vault without leaving chat. Check the website shown on the form, add a verification-code setup key when needed, and save multiple accounts for the same site."
+    },
+    "When chat sending permissions are available, Settings shows each app's permission level, allowed chats, automation account, and change history. Propose a change for review in chat, and approve it before the permission takes effect.": {
+      "hash": "05b953ba3a8862ed",
+      "source": "When chat sending permissions are available, Settings shows each app's permission level, allowed chats, automation account, and change history. Propose a change for review in chat, and approve it before the permission takes effect."
+    },
+    "When Instagram scheduling is available in Ditto Desktop, you can ask Instagram to publish eligible posts even while your computer is off. If Instagram cannot hold a post, Ditto keeps it scheduled on your computer; posts that require Touch ID at publish time stay on the device.": {
+      "hash": "e7fc7f6df93c6887",
+      "source": "When Instagram scheduling is available in Ditto Desktop, you can ask Instagram to publish eligible posts even while your computer is off. If Instagram cannot hold a post, Ditto keeps it scheduled on your computer; posts that require Touch ID at publish time stay on the device."
+    },
+    "When local X accounts are available, chat can show the X account you connected in Ditto Desktop alongside accounts connected online. Your local sign-in stays on the computer, and posts, replies, and direct messages still require your approval.": {
+      "hash": "8c272768a2b462d5",
+      "source": "When local X accounts are available, chat can show the X account you connected in Ditto Desktop alongside accounts connected online. Your local sign-in stays on the computer, and posts, replies, and direct messages still require your approval."
+    },
+    "When machine-level connectors are available, Discord, Google Messages, and Telegram sessions can stay on your computer as you switch Ditto accounts. Choose which accounts may use each connection, and signing out revokes that account’s access without signing out other accounts.": {
+      "hash": "0aebcb610804823d",
+      "source": "When machine-level connectors are available, Discord, Google Messages, and Telegram sessions can stay on your computer as you switch Ditto accounts. Choose which accounts may use each connection, and signing out revokes that account’s access without signing out other accounts."
+    },
+    "When you enable session starts, Ditto Desktop can start coding sessions using supported tools and subscriptions on this computer. Choose which harnesses to share, review recent sessions in Settings, and stop a session when you are done.": {
+      "hash": "2c208e88d46f46b7",
+      "source": "When you enable session starts, Ditto Desktop can start coding sessions using supported tools and subscriptions on this computer. Choose which harnesses to share, review recent sessions in Settings, and stop a session when you are done."
+    },
+    "When you open a direct link to a page such as Settings, Files, or Memories, Ditto now shows that page while restoring your sign-in instead of briefly displaying the main chat.": {
+      "hash": "66fbd776b1e36219",
+      "source": "When you open a direct link to a page such as Settings, Files, or Memories, Ditto now shows that page while restoring your sign-in instead of briefly displaying the main chat."
+    },
+    "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet.": {
+      "hash": "0b993ac6d0d9bbae",
+      "source": "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet."
     }
   }
 }

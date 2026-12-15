@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep notifications useful",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeat alerts for requests already in your chat history",
+          "description": "Requests that were already waiting when you opened a conversation still appear in your notification list, but no longer trigger the same toast again every time the conversation loads."
+        }
+      ]
+    }
+  ]
+}
