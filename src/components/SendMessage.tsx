@@ -199,6 +199,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
+import CourseBillingNotice from "@/components/CourseBillingNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
@@ -12471,6 +12472,9 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 </>
 
+                <Show when={activeGraphIsStudent(activeGraph())}>
+                  <CourseBillingNotice kgID={activeKgID()} />
+                </Show>
                 <Show when={!isVoiceRecording()}>
                   <DictationRecoveryNotice
                     uid={authUser()?.uid}
