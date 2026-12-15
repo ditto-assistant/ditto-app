@@ -17,6 +17,7 @@ const mockTrack = vi.fn()
 const mockFocusMainInput = vi.fn()
 const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
+const mockRequestConfirmation = vi.fn()
 let mockEditingSession: Session | null = null
 let mockActiveThreadId: string | null = "main"
 let mockKgID: string | undefined = ""
@@ -122,6 +123,13 @@ vi.mock("@/hooks/useModal", () => ({
   useModal: () => ({
     createCloseHandler: mockCreateCloseHandler,
     getModalState: () => ({ openingContext: mockOpeningContext }),
+  }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    requestConfirmation: (...args: unknown[]) =>
+      mockRequestConfirmation(...args),
   }),
 }))
 
@@ -449,6 +457,7 @@ describe("NewThreadModal", () => {
     mockOpeningContext = undefined
     mockFetch.mockReset()
     mockToolsEnabled.mockReset()
+    mockRequestConfirmation.mockReset().mockResolvedValue(true)
     vi.mocked(toast.success).mockClear()
     vi.mocked(toast.error).mockClear()
     mockSearchState.search.mockClear()
@@ -633,9 +642,10 @@ describe("NewThreadModal", () => {
     fireEvent.keyDown(input, { key: "Enter" })
     flush()
 
-    // While saving, backdrop/header/Escape dismissal must not close or clear state.
+    // While saving, backdrop/header/Escape dismissal must not close or prompt.
     fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
     flush()
+    expect(mockRequestConfirmation).not.toHaveBeenCalled()
     expect(closeHandler).not.toHaveBeenCalled()
     expect(mockSetEditingSession).not.toHaveBeenCalled()
 
@@ -644,9 +654,12 @@ describe("NewThreadModal", () => {
     await Promise.resolve()
     flush()
 
-    // Once settled, dismissal works normally again.
+    // Once settled, dismissal asks to discard the unsaved rename and closes on confirm.
     fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
     flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
     expect(closeHandler).toHaveBeenCalledTimes(1)
     expect(mockSetEditingSession).toHaveBeenCalledWith(null)
   })
@@ -1726,5 +1739,104 @@ describe("NewThreadModal", () => {
       optFailId,
       optFailId
     )
+  })
+
+  it("closes immediately when clean and confirms before discarding unsaved agent edits (DITTO-4030)", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeHandler)
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ description: "Initial description" })
+
+    const first = render(() => <NewThreadModal />)
+
+    // Clean form closes immediately without a discard prompt.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).not.toHaveBeenCalled()
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
+    first.unmount()
+
+    closeHandler.mockClear()
+    mockSetEditingSession.mockClear()
+    mockRequestConfirmation.mockReset()
+    let resolveConfirm!: (confirmed: boolean) => void
+    mockRequestConfirmation.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveConfirm = resolve
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    const description = screen.getByRole("textbox", { name: "Description" })
+    fireEvent.input(description, { target: { value: "escape-test" } })
+    flush()
+
+    // Dirty dismiss opens one discard confirmation; repeated dismiss does not stack.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(mockRequestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        drawerPriority: true,
+        title: "Discard unsaved changes?",
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep editing",
+        variant: "destructive",
+      })
+    )
+    expect(closeHandler).not.toHaveBeenCalled()
+
+    // Choosing "Keep editing" keeps the dialog open with edits intact.
+    resolveConfirm(false)
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+    expect(closeHandler).not.toHaveBeenCalled()
+    expect(description).toHaveValue("escape-test")
+
+    // Reverting to the saved value makes the form clean again.
+    fireEvent.input(description, { target: { value: "Initial description" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+  })
+
+  it("prompts before discarding unsubmitted note draft text or closing via Cancel (DITTO-4030)", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeHandler)
+    mockEditingSession = editableAgent()
+    mockRequestConfirmation
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+
+    render(() => <NewThreadModal />)
+    const noteInput = screen.getByRole("textbox", {
+      name: "Add a note or instruction",
+    })
+    fireEvent.input(noteInput, {
+      target: { value: "Remember quarterly goals" },
+    })
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(closeHandler).not.toHaveBeenCalled()
+    expect(noteInput).toHaveValue("Remember quarterly goals")
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(2)
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
   })
 })

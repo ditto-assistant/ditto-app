@@ -28,6 +28,7 @@ import {
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
+import { isPunctuationOnlyCatalogQuery } from "@/components/apps/catalogPresentation"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
@@ -103,7 +104,10 @@ export function useComposioApps(
       // A concrete first page prevents Solid Query's data getter from
       // suspending the composer when lazy mention discovery is enabled.
       placeholderData: () => EMPTY_COMPOSIO_APPS_PAGE,
-      enabled: !!userId && current.enabled !== false,
+      enabled:
+        !!userId &&
+        current.enabled !== false &&
+        !isPunctuationOnlyCatalogQuery(queryText),
       // The catalog is persisted, so a reload restores it with its original
       // fetch time. Connection state changes in another window, so a restored
       // copy older than this is revalidated rather than shown as current.

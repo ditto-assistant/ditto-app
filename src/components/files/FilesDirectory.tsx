@@ -307,7 +307,6 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [category, setCategory] = createSignal<FileCategory>("recents")
   const [agentFilter, setAgentFilter] = createSignal<string | null>(null)
   const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
-  const [sort, setSort] = createSignal<FileSort>("date")
   const [selectedArtifact, setSelectedArtifact] =
     createSignal<AgentArtifact | null>(null)
   const [previewTarget, setPreviewTarget] =
@@ -364,13 +363,22 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   >(new Set())
   const [libraryPreferences, setLibraryPreferences] =
     createSignal<LibraryPreferences>(readLibraryPreferences())
-  const saveLibraryPreferences = (next: LibraryPreferences): void => {
-    if (!writeLibraryPreferences(next)) {
+  const updateLibraryPreferences = (
+    update: (current: LibraryPreferences) => LibraryPreferences
+  ): void => {
+    let saved = true
+    setLibraryPreferences((current) => {
+      const next = update(current)
+      saved = writeLibraryPreferences(next)
+      return next
+    })
+    if (!saved) {
       toast.error("Could not save your Library view on this device.")
     }
-    // The choice still applies for this session even if storage refused it.
-    setLibraryPreferences(next)
   }
+  const sort = (): FileSort => libraryPreferences().sort ?? "date"
+  const selectSort = (nextSort: FileSort): void =>
+    updateLibraryPreferences((current) => ({ ...current, sort: nextSort }))
   const toggleTypeFilter = (type: LibraryTypeFilter): void => {
     const next = new Set(typeFilter())
     if (next.has(type)) next.delete(type)
@@ -1630,7 +1638,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         // applies until one is made on this device.
         layout: () => libraryPreferences().layout ?? preferences().layout,
         selectLayout: (layout) =>
-          saveLibraryPreferences({ ...libraryPreferences(), layout }),
+          updateLibraryPreferences((current) => ({ ...current, layout })),
         starredOnly,
         setStarredOnly,
         isStarred,
@@ -1673,7 +1681,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         selectCategory,
         selectAgentFilter: setAgentFilter,
         selectSourceFilter: setSourceFilter,
-        selectSort: setSort,
+        selectSort,
         recentAccessedAt,
         openArtifact,
         openArtifactById,
@@ -1722,7 +1730,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         },
         showHidden: () => libraryPreferences().showHidden,
         setShowHidden: (showHidden) =>
-          saveLibraryPreferences({ ...libraryPreferences(), showHidden }),
+          updateLibraryPreferences((current) => ({ ...current, showHidden })),
       }}
     >
       {props.children}
