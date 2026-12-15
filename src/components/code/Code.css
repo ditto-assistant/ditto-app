@@ -2255,3 +2255,123 @@ body:has(.code-start .personal-prs[data-focused])
 .personal-prs-filter-input::-webkit-search-cancel-button {
   display: none;
 }
+
+/* "Start on your machines" (CodeTaskLauncher, FlagRemoteCodingTasks). */
+.code-launcher {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: var(--app-surface);
+}
+.code-launcher-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.code-launcher-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.code-launcher-prompt {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.code-launcher-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.code-launcher-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+}
+.code-launcher-target[data-selected="true"] {
+  border-color: var(--app-ink);
+}
+.code-launcher-target select {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.code-launcher-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.code-launcher-check input {
+  width: 18px;
+  height: 18px;
+}
+.code-launcher-name {
+  font-weight: 600;
+}
+.code-launcher-target .code-launcher-check {
+  flex: 1 1 160px;
+}
+.code-launcher-hint,
+.code-launcher-blocked {
+  color: var(--app-muted);
+  font-size: 0.85rem;
+}
+.code-launcher-blocked {
+  margin: 0;
+  padding-left: 18px;
+}
+.code-launcher-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.code-launcher-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+.code-launcher-results li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.code-launcher-error {
+  color: var(--app-danger);
+}
+.code-launcher-open {
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

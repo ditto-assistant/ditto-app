@@ -46,6 +46,36 @@ export const SessionHostSchema = z.object({
   strictApprovalMode: z.boolean().optional(),
   auditScreenshotsEnabled: z.boolean().optional(),
   lastSeenAt: z.string().nullish(),
+  /** The host accepts `POST /api/v5/hosts/{id}/sessions` right now. */
+  sessionStart: z.boolean().optional(),
+  /** What the host can run (host protocol v1.2); stale while offline. */
+  inventory: z
+    .object({
+      harnesses: z
+        .array(
+          z.object({
+            id: z.string(),
+            installed: z.boolean().catch(false),
+            startable: z.boolean().catch(false),
+            signedIn: z.boolean().nullish(),
+            inference: z.array(z.string()).catch([]),
+          })
+        )
+        .catch([]),
+      projects: z.array(z.string()).catch([]),
+      defaultInference: z.string().optional(),
+      /** Ditto Router readiness; `endpoint` is the machine's default slug. */
+      router: z
+        .object({
+          available: z.boolean().catch(false),
+          endpoint: z.string().optional(),
+        })
+        .optional()
+        .catch(undefined),
+      stale: z.boolean().optional(),
+    })
+    .nullish()
+    .catch(null),
 })
 export type SessionHost = z.infer<typeof SessionHostSchema>
 
@@ -441,4 +471,46 @@ export function placementLabel(control: SessionControl | undefined): string {
     default:
       return ""
   }
+}
+
+export const HostSessionStartResultSchema = z.object({
+  threadId: z.string(),
+  sessionId: z.string(),
+  hostId: z.string(),
+  turnId: z.string().optional(),
+  requestId: z.string().optional(),
+})
+export type HostSessionStartResult = z.infer<
+  typeof HostSessionStartResultSchema
+>
+
+export interface HostSessionStartRequest {
+  harness: string
+  project: string
+  prompt: string
+  model?: string
+  title?: string
+  /** A branch name, or `true` for a generated one. */
+  worktree?: string | true
+  /** Ditto endpoint slug; required when the machine has no default one. */
+  endpoint?: string
+  /** Idempotency key: the same id returns the same session. */
+  requestId: string
+}
+
+/**
+ * Start a coding session on one of the caller's own machines:
+ * `POST /api/v5/hosts/{hostId}/sessions`. Resolves once the session announced
+ * itself and received the prompt as its first turn. The machine still checks
+ * its own opt-in, project list and permission cap.
+ */
+export async function startHostSession(
+  hostId: string,
+  request: HostSessionStartRequest
+): Promise<HostSessionStartResult> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/${encodeURIComponent(hostId)}/sessions`,
+    HostSessionStartResultSchema,
+    { method: "POST", body: request }
+  )
 }

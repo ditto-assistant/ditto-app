@@ -45,6 +45,10 @@ export const FLAG_CODE_ROUTER_TASKS = "code_router_tasks"
 // A code task's thread takes follow-ups through the chat queue (they run on
 // the task's VM); until then the app holds replies there.
 export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
+// Code's launcher spawns coding tasks onto the person's own machines (Ditto
+// Desktop / heyditto host) and Ditto Cloud at once (backend
+// FlagRemoteCodingTasks; also gates the start_coding_task MCP tools).
+export const FLAG_REMOTE_CODING_TASKS = "remote_coding_tasks"
 
 // Gates chat placement: a message sent from Home goes into the existing chat it
 // most plausibly continues, or Main chat. It changes where a message lands, so

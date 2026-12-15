@@ -1,0 +1,417 @@
+import { createMemo, createSignal, For, Show } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { startHostSession } from "@/api/sessionControl"
+import { Button } from "@/components/ui/button"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { useRemoteSessionsDirectory } from "@/hooks/useRemoteSessionsDirectory"
+import { useInferenceEndpoints } from "@/hooks/useInferenceEndpoints"
+import { useHosts } from "@/hooks/useSessionControl"
+import { msg, T, useT } from "@/i18n"
+import { toUserFacingError } from "@/lib/errors/userFacingError"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import { queryData } from "@/lib/queryData"
+import { startCodeTaskFromComposer } from "./codeComposer"
+import {
+  blockedMachines,
+  type CodingTaskLaunchResult,
+  type CodingTaskTarget,
+  hostLabel,
+  launchableMachines,
+  launchCodingTasks,
+  machineDefaults,
+  machineNeedsEndpoint,
+  startableHarnesses,
+} from "./codingTaskLaunch"
+import type { JSX } from "@solidjs/web"
+
+type MachineChoice = {
+  selected: boolean
+  project: string
+  harness: string
+  endpoint: string
+}
+
+const HARNESS_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  grok: "Grok",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+}
+
+function harnessName(id: string): string {
+  return HARNESS_NAMES[id] ?? id
+}
+
+function newRequestId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+}
+
+/**
+ * "Start on your machines": one prompt, spawned at once onto any of the
+ * person's own computers that accept coding sessions (Ditto Desktop's "Let
+ * Ditto start coding sessions on this computer", or `heyditto host`) and,
+ * optionally, Ditto Cloud. Each machine runs the prompt in its own session
+ * (default permission mode: the harness asks before it acts, and the question
+ * shows up in the session's thread here). Behind FlagRemoteCodingTasks.
+ */
+export function CodeTaskLauncher(): JSX.Element {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const hostsState = useHosts()
+  const directory = useRemoteSessionsDirectory()
+
+  const ready = createMemo(() => launchableMachines(hostsState.hosts()))
+  const blocked = createMemo(() => blockedMachines(hostsState.hosts()))
+  const endpointsQuery = useInferenceEndpoints()
+  // Plain slugs, never the query's live rows.
+  const endpointSlugs = createMemo(() =>
+    endpointsQuery.isSuccess
+      ? (queryData(endpointsQuery)?.endpoints ?? []).map((e) => e.slug)
+      : []
+  )
+
+  const [prompt, setPrompt] = createSignal("")
+  const [choices, setChoices] = createSignal<Record<string, MachineChoice>>({})
+  const [cloud, setCloud] = createSignal(false)
+  const [worktree, setWorktree] = createSignal(true)
+  const [busy, setBusy] = createSignal(false)
+  const [results, setResults] = createSignal<CodingTaskLaunchResult[]>([])
+
+  const choiceFor = (hostId: string): MachineChoice => {
+    const existing = choices()[hostId]
+    if (existing) return existing
+    const host = ready().find((h) => h.id === hostId)
+    const defaults = host ? machineDefaults(host) : { project: "", harness: "" }
+    // A machine without a default Ditto endpoint starts on the first one.
+    const endpoint =
+      host && machineNeedsEndpoint(host) ? (endpointSlugs()[0] ?? "") : ""
+    // The only ready machine starts selected: the common case is one Mac.
+    return { selected: ready().length === 1, endpoint, ...defaults }
+  }
+  const updateChoice = (hostId: string, patch: Partial<MachineChoice>) =>
+    setChoices((prev) => ({
+      ...prev,
+      [hostId]: { ...choiceFor(hostId), ...patch },
+    }))
+
+  const targets = createMemo<CodingTaskTarget[]>(() => {
+    const out: CodingTaskTarget[] = []
+    for (const host of ready()) {
+      const c = choiceFor(host.id)
+      const needsEndpoint = machineNeedsEndpoint(host)
+      if (
+        c.selected &&
+        c.project &&
+        c.harness &&
+        (!needsEndpoint || c.endpoint)
+      ) {
+        out.push({
+          kind: "machine",
+          hostId: host.id,
+          name: hostLabel(host),
+          project: c.project,
+          harness: c.harness,
+          ...(needsEndpoint ? { endpoint: c.endpoint } : {}),
+        })
+      }
+    }
+    if (cloud()) out.push({ kind: "cloud" })
+    return out
+  })
+  const canStart = () =>
+    !busy() && prompt().trim().length > 0 && targets().length > 0
+
+  const openThread = async (threadId: string) => {
+    await directory.query.refetch()
+    const row = directory.rows().find((r) => r.threadId === threadId)
+    if (row) directory.openRow(row)
+  }
+
+  const start = async () => {
+    if (!canStart()) return
+    setBusy(true)
+    setResults([])
+    try {
+      const out = await launchCodingTasks(
+        targets(),
+        prompt(),
+        { worktree: worktree() },
+        {
+          startHost: startHostSession,
+          startCloud: async (text) => {
+            const res = await startCodeTaskFromComposer({
+              prompt: text,
+              displayPrompt: text,
+              contextMentions: [],
+            })
+            return res.status === "started"
+              ? { jobId: res.jobId }
+              : { reason: res.reason }
+          },
+          newRequestId,
+        }
+      )
+      setResults(out)
+      void queryClient.invalidateQueries({
+        queryKey: ["remoteSessionDirectory"],
+      })
+      if (out.every((r) => r.status === "started")) setPrompt("")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resultLabel = (r: CodingTaskLaunchResult) =>
+    r.target.kind === "cloud" ? t(msg("Ditto Cloud")) : r.target.name
+
+  const visible = () => ready().length > 0 || blocked().length > 0
+
+  return (
+    <Show when={visible()}>
+      <section
+        class="code-launcher"
+        aria-label={t(msg("Start a coding task on your machines"))}
+        data-testid="code-task-launcher"
+      >
+        <div class="code-launcher-head">
+          <h2>
+            <T>Start on your machines</T>
+          </h2>
+          <button
+            type="button"
+            class="code-remote-strip-manage"
+            onClick={() =>
+              requestSettings(
+                isLocalComputerSettingsVisible()
+                  ? "local-computer"
+                  : "ditto-code"
+              )
+            }
+          >
+            <T>Devices</T>
+          </button>
+        </div>
+
+        <textarea
+          class="code-launcher-prompt"
+          rows={3}
+          placeholder={t(
+            msg("Describe the task. It runs on each place you pick.")
+          )}
+          aria-label={t(msg("Task"))}
+          value={prompt()}
+          onInput={(e) => setPrompt(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              void start()
+            }
+          }}
+        />
+
+        <div
+          class="code-launcher-targets"
+          role="group"
+          aria-label={t(msg("Where to run it"))}
+        >
+          <For each={ready()}>
+            {(host) => {
+              const choice = () => choiceFor(host.id)
+              return (
+                <div
+                  class="code-launcher-target"
+                  data-host-id={host.id}
+                  data-selected={choice().selected ? "true" : "false"}
+                >
+                  <label class="code-launcher-check">
+                    <input
+                      type="checkbox"
+                      checked={choice().selected}
+                      onChange={(e) =>
+                        updateChoice(host.id, {
+                          selected: e.currentTarget.checked,
+                        })
+                      }
+                    />
+                    <span
+                      class="code-status-dot code-remote-dot"
+                      data-online="true"
+                      aria-hidden="true"
+                    />
+                    <span class="code-launcher-name">{hostLabel(host)}</span>
+                  </label>
+                  <select
+                    aria-label={t(msg("Project on {{name}}"), {
+                      name: hostLabel(host),
+                    })}
+                    value={choice().project}
+                    onChange={(e) =>
+                      updateChoice(host.id, { project: e.currentTarget.value })
+                    }
+                  >
+                    <For each={host.inventory?.projects ?? []}>
+                      {(project) => <option value={project}>{project}</option>}
+                    </For>
+                  </select>
+                  <select
+                    aria-label={t(msg("Coding tool on {{name}}"), {
+                      name: hostLabel(host),
+                    })}
+                    value={choice().harness}
+                    onChange={(e) =>
+                      updateChoice(host.id, { harness: e.currentTarget.value })
+                    }
+                  >
+                    <For each={startableHarnesses(host)}>
+                      {(id) => <option value={id}>{harnessName(id)}</option>}
+                    </For>
+                  </select>
+                  <Show when={machineNeedsEndpoint(host)}>
+                    <select
+                      aria-label={t(msg("Ditto endpoint on {{name}}"), {
+                        name: hostLabel(host),
+                      })}
+                      title={t(
+                        msg(
+                          "This computer has no default Ditto endpoint, so pick the one the session runs against."
+                        )
+                      )}
+                      value={choice().endpoint}
+                      onChange={(e) =>
+                        updateChoice(host.id, {
+                          endpoint: e.currentTarget.value,
+                        })
+                      }
+                    >
+                      <For each={endpointSlugs()}>
+                        {(slug) => <option value={slug}>{slug}</option>}
+                      </For>
+                    </select>
+                  </Show>
+                </div>
+              )
+            }}
+          </For>
+          <div
+            class="code-launcher-target"
+            data-selected={cloud() ? "true" : "false"}
+          >
+            <label class="code-launcher-check">
+              <input
+                type="checkbox"
+                checked={cloud()}
+                onChange={(e) => setCloud(e.currentTarget.checked)}
+              />
+              <span class="code-launcher-name">
+                <T>Ditto Cloud</T>
+              </span>
+            </label>
+            <span class="code-launcher-hint">
+              <T>
+                Uses the repository picked in the composer, and asks you to
+                approve.
+              </T>
+            </span>
+          </div>
+        </div>
+
+        <Show when={blocked().length > 0}>
+          <ul class="code-launcher-blocked">
+            <For each={blocked()}>
+              {(item) => (
+                <li data-host-id={item.host.id}>
+                  <span class="code-launcher-name">{hostLabel(item.host)}</span>{" "}
+                  {item.reason === "offline"
+                    ? t(msg("is offline."))
+                    : item.reason === "not_enabled"
+                      ? t(
+                          msg(
+                            "does not take coding tasks yet. In Ditto Desktop, turn on “Let Ditto start coding sessions on this computer” and add a project."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "has no coding tool signed in (Claude Code or Codex)."
+                          )
+                        )}
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+
+        <div class="code-launcher-actions">
+          <label class="code-launcher-check">
+            <input
+              type="checkbox"
+              checked={worktree()}
+              onChange={(e) => setWorktree(e.currentTarget.checked)}
+            />
+            <span>
+              <T>New git worktree on each machine</T>
+            </span>
+          </label>
+          <Button
+            type="button"
+            disabled={!canStart()}
+            onClick={() => void start()}
+            data-testid="code-task-launcher-start"
+          >
+            {busy()
+              ? t(msg("Starting…"))
+              : targets().length > 1
+                ? t(msg("Start on {{count}}"), { count: targets().length })
+                : t(msg("Start"))}
+          </Button>
+        </div>
+
+        <Show when={results().length > 0}>
+          <ul class="code-launcher-results" aria-live="polite">
+            <For each={results()}>
+              {(r) => (
+                <li data-status={r.status}>
+                  <span class="code-launcher-name">{resultLabel(r)}</span>
+                  <Show
+                    when={r.status === "started" ? r : undefined}
+                    fallback={
+                      <span class="code-launcher-error">
+                        {r.status === "failed"
+                          ? toUserFacingError(r.error, t, {
+                              operation: t(msg("Couldn't start there")),
+                            }).message
+                          : ""}
+                      </span>
+                    }
+                  >
+                    {(ok) => (
+                      <Show
+                        when={ok().threadId}
+                        fallback={
+                          <span>
+                            <T>Waiting for your approval in Your tasks.</T>
+                          </span>
+                        }
+                      >
+                        {(threadId) => (
+                          <button
+                            type="button"
+                            class="code-launcher-open"
+                            onClick={() => void openThread(threadId())}
+                          >
+                            <T>Started · Open</T>
+                          </button>
+                        )}
+                      </Show>
+                    )}
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+      </section>
+    </Show>
+  )
+}
