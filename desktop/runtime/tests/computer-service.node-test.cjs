@@ -646,6 +646,8 @@ test("pointing permits only validated markers and never dispatches input", async
   const session = await f.service.createSession();
   const point = { x: 50, y: 40 };
   assert.equal((await session.call("computer_highlight", point)).isError, true);
+  await session.call("computer_press_key", { pid: 42, key: "down" });
+  assert.equal(f.requests.filter((r) => r.name === "press_key").length, 1);
   await session.call("computer_get_desktop_state");
   assert.equal((await session.call("computer_highlight", { ...point, pid: 42 })).isError, true);
   await session.call("computer_highlight", point);

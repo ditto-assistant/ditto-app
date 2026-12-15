@@ -55,7 +55,10 @@ jobs:
             git commit -m "chore(desktop): pin cmux-cua $VERSION"
             git push origin "$branch"
           fi
-          if [[ -z "$(gh pr list --head "$branch" --state all --json number --jq '.[0].number // empty')" ]]; then
+          # Only an open proposal suppresses a new PR. A closed proposal can
+          # be retried without force-pushing over any reviewer edits.
+          open_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$open_pr" ]]; then
             gh pr create --head "$branch" --base main \
               --title "chore(desktop): pin cmux-cua $VERSION" \
               --body "Review https://github.com/manaflow-ai/cmux-cua/releases/tag/cmux-cua-v$VERSION and verify the checksum-enforced macOS sidecar build, permissions, takeover and input before merging."

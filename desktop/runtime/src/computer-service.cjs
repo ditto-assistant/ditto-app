@@ -778,7 +778,6 @@ class ComputerService {
           const action = !tool.annotations.readOnlyHint;
           const marker = name === "computer_highlight";
           if (marker) {
-            pointing = true;
             if (!desktopSeen || !Number.isSafeInteger(args.x) || !Number.isSafeInteger(args.y) ||
                 Object.keys(args).some((k) => k !== "x" && k !== "y"))
               return refused("Inspect the desktop first and supply only global x and y.");
@@ -829,6 +828,7 @@ class ComputerService {
               this.ring.kill();
               return refused("Highlight cancelled.");
             }
+            pointing = true;
             this.localPolicy?.appendLog({ toolName: name, decision: "granted", outcome: "succeeded", args });
             return { content: [{ type: "text", text: "Highlighted for four seconds." }] };
           }
