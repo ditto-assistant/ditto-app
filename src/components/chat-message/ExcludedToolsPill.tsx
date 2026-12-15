@@ -146,7 +146,7 @@ export function ExcludedToolsPill(props: ExcludedToolsPillProps) {
           type="button"
           class="inline-flex min-h-8 max-w-full items-center gap-1.5 self-start rounded-full border border-border/70 bg-muted/45 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/75 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           aria-expanded={expanded() ? "true" : "false"}
-          aria-controls={panelId}
+          aria-controls={expanded() && hasDetails() ? panelId : undefined}
           data-testid="excluded-tools-trigger"
           onClick={() => setExpanded((v) => !v)}
         >

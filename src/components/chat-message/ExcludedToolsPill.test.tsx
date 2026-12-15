@@ -25,18 +25,21 @@ describe("ExcludedToolsPill", () => {
     const trigger = screen.getByTestId("excluded-tools-trigger")
     expect(trigger).toHaveTextContent("Skipped for this turn: Web search")
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).not.toHaveAttribute("aria-controls")
     expect(screen.queryByTestId("excluded-tools-details")).toBeNull()
 
     fireEvent.click(trigger)
     flush()
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     const details = screen.getByTestId("excluded-tools-details")
+    expect(trigger).toHaveAttribute("aria-controls", details.id)
     expect(details).toHaveTextContent("Web search")
     expect(details).toHaveTextContent("read_links, search_web")
 
     fireEvent.click(trigger)
     flush()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).not.toHaveAttribute("aria-controls")
     expect(screen.queryByTestId("excluded-tools-details")).toBeNull()
   })
 
