@@ -1375,11 +1375,18 @@ describe("Login", () => {
       expect(readLanding("link-user")).toBeNull()
     })
 
-    it.each([paid, "/onboarding?landing=home"])(
+    it.each([
+      paid,
+      "/onboarding?landing=home",
+      "/onboarding?landing=crew-private-b1&utm_source=x&utm_medium=paid_social&utm_campaign=dec26_crew&utm_content=xad-16k-s2&intent=crew-v4-four-support-1-gsm-weekly",
+      paid + "&intent=crew-v4-two-support-email",
+    ])(
       "carries a Crew plan through email signup to the verified owner %s",
       async (destination) => {
         mocks.searchParams = {
-          redirect: destination + "&intent=crew-v3-support-notes",
+          redirect: destination.includes("&intent=crew-v4")
+            ? destination
+            : destination + "&intent=crew-v3-support-notes",
         }
         mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
         rememberSentLink("new@example.com")
