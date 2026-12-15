@@ -225,6 +225,8 @@ describe("PixelAvatar", () => {
     expect(root.classList.contains("pixel-avatar--working")).toBe(false)
     expect(root.classList.contains("pixel-avatar--active")).toBe(false)
     expect(root.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(root.querySelector(".pixel-avatar__burrow")).toBeNull()
+    expect(root.querySelector("clipPath")).toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-well")).toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-rim")).toBeNull()
 
@@ -248,6 +250,8 @@ describe("PixelAvatar", () => {
     expect(orb?.querySelector(".ditto-memory-orb-idle")?.tagName).toBe("SPAN")
     expect(orb?.querySelector("canvas:not(.ditto-memory-orb-rec)")).toBeNull()
     expect(orb?.querySelector("canvas.ditto-memory-orb-rec")).not.toBeNull()
+    expect(root.querySelector(".pixel-avatar__burrow")).not.toBeNull()
+    expect(root.querySelector("clipPath")).not.toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-well")).toBeNull()
     expect(root.querySelector(".pixel-avatar__burrow-rim")).toBeNull()
 
@@ -275,6 +279,8 @@ describe("PixelAvatar", () => {
     flush()
     expect(root.classList.contains("pixel-avatar--rising")).toBe(false)
     expect(root.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(root.querySelector(".pixel-avatar__burrow")).toBeNull()
+    expect(root.querySelector("clipPath")).toBeNull()
 
     vi.useRealTimers()
   })

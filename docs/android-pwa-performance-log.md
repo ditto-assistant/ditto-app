@@ -132,3 +132,50 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` still rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Desktop hidden-view audit**: Not re-run in this iteration (focused on Android PWA mobile flows).
+
+---
+
+## Run 4 (2026-12-15)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`large`, 8 vCPU / 16 GB), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe script**: `scripts/tests/android-pwa-perf-probe.ts`
+
+### Baseline Numbers (3-run medians)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 447.29 (range 277.66 to 466.62) |                   2 | 173 (range 140 to 206) |                    n/a |                                                n/a |
+| Agent switching                    | 289.04 (range 272.29 to 303.74) |                   1 | 138 (range 124 to 144) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 325.80 (range 320.52 to 339.52) |                   1 | 259 (range 257 to 286) |                    n/a |                                                n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |   81 (range 80 to 121) | 1.2 (range 0.8 to 1.8) | key-to-paint p50 23.7 ms, p95 63.0 ms, max 80.3 ms |
+
+### Hotspot Investigated
+
+- **Target**: New-agent button click (`447.29 ms` median click-to-visible, `173 ms` median max long task, `230 ms` median total long task time) and `PixelAvatar` SVG DOM weight across the mobile sidebar and `PixelAvatarPicker`.
+- **Root cause**: Every mounted `PixelAvatar` (`src/components/shell/PixelAvatar.tsx`) unconditionally rendered five SVG burrow-transition nodes (`<defs>`, `<clipPath>`, `<rect>`, `<g class="pixel-avatar__burrow">`, `<ellipse class="pixel-avatar__burrow-ripple">`) even when idle (`!props.departed && burrowAnim() === "idle"`). Because `NewAgentSheet` / `NewThreadModal` mount 8 `PixelAvatar` instances inside `PixelAvatarPicker` and the mobile sidebar mounts one per agent row, these unused `<defs>` and `<clipPath>` subtrees inflated DOM and style recalculation work on modal open and drawer transitions.
+
+### Experiment 4 (Kept)
+
+- **Change**: In `src/components/shell/PixelAvatar.tsx`, wrap the burrow `<defs><clipPath>` and `<g class="pixel-avatar__burrow">` ripple subtree in `<Show when={props.departed || burrowAnim() !== "idle"}>` so idle avatars omit those 5 SVG nodes while departed/diving/rising avatars keep identical burrow-clip and portal-ripple behavior. Added assertions in `src/components/shell/PixelAvatar.test.tsx` verifying that the burrow clipPath and ripple mount only while departed/animating and unmount once rising completes.
+- **Re-measure (3-run medians, same `bx_sanh3zg3` sandbox)**:
+  - New-agent button: click-to-visible `447.29 ms` -> `331.17 ms` (range `316.50` to `332.50 ms`, `-116.12 ms` / `-26.0%`), long task max `173 ms` -> `151 ms` (range `148` to `151 ms`, `-22 ms` / `-12.7%`), long task total `230 ms` -> `201 ms` (range `151` to `206 ms`, `-29 ms` / `-12.6%`).
+  - Agent switching: click-to-visible `289.04 ms` -> `268.36 ms` (range `249.42` to `328.37 ms`, `-20.68 ms` / `-7.2%`), long task max `138 ms` -> `129 ms` (`-9 ms`).
+  - Thread open (`sim-history-long`): click-to-visible `325.80 ms` -> `312.00 ms` (range `283.91` to `348.37 ms`, `-13.80 ms` / `-4.2%`), long task max `259 ms` -> `250 ms` (`-9 ms`).
+  - Scroll in long thread (5 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `23.7 ms` -> `22.9 ms`, p95 `63.0 ms` -> `56.7 ms` (`-6.3 ms` / `-10.0%`), max `80.3 ms` -> `67.2 ms` (`-13.1 ms` / `-16.3%`), input delay p95 `1.9 ms`, `2` long tasks (max `74 ms`, down from `81 ms`).
+- **Validation (Boat `bx_sanh3zg3`)**:
+  - `bunx vitest run src/components/shell/PixelAvatar.test.tsx src/components/threads/NewThreadModal.test.tsx` (2 files, 52/52 tests passed)
+  - `bun run format:check` (passed)
+  - `bun run lint` (`0` warnings, `0` errors)
+  - `bun run typecheck` (passed)
+- **Decision**: **Kept**. Measurable improvement across new-agent button click-to-visible (`-26.0%`), new-agent max long task (`-12.7%`), agent switching (`-7.2%`), thread open (`-4.2%`), and composer typing p95 (`-10.0%`), with zero visual or behavioral change.
+- **Next hypotheses**:
+  1. **Shared `IntersectionObserver` in `createOnScreen` (`src/components/shell/PaperAvatar.tsx`)**: Replace per-avatar `IntersectionObserver` instances with a single shared observer (while keeping compatibility with unit test stubs that pass entries without `target`).
+  2. **Desktop hidden-view audit**: Re-run `scripts/tests/simulator-hidden-views-audit.ts` and profile the Code-to-Chat 99 ms long task / 151 style recalculations and Settings open 3 long tasks.
+
+### Limitations / Not Measured in Run 4
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Desktop hidden-view audit**: Not re-run in this iteration (focused on Android PWA mobile flows).
