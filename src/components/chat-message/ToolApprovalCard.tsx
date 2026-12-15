@@ -208,6 +208,9 @@ const HIGHLIGHT_FIELDS = [
   "cc",
   "bcc",
   "subject",
+  "task",
+  "project",
+  "prompt",
   "summary",
   "title",
   "name",
@@ -226,6 +229,9 @@ const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
   cc: msg("Cc"),
   bcc: msg("Bcc"),
   subject: msg("Subject"),
+  task: msg("Task"),
+  project: msg("Project"),
+  prompt: msg("Prompt"),
   summary: msg("Title"),
   title: msg("Title"),
   name: msg("Name"),
@@ -399,6 +405,7 @@ const ApprovalRowValue: Component<{ value: string }> = (props) => {
 
 export const ToolApprovalCard: Component<{
   proposal: ToolApprovalProposal
+  fromDigest?: boolean
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
@@ -824,6 +831,11 @@ export const ToolApprovalCard: Component<{
     }
     const current = args()
     const known = HIGHLIGHT_FIELDS.flatMap((key) => {
+      if (
+        (key === "task" || key === "project" || key === "prompt") &&
+        !props.fromDigest
+      )
+        return []
       const value = displayValue(current[key])
       return value ? [{ key, label: t(FIELD_LABELS[key]), value }] : []
     })
@@ -1888,10 +1900,17 @@ export const ToolApprovalCard: Component<{
                               <Show
                                 when={isSend()}
                                 fallback={
-                                  <T>
-                                    Ditto is waiting for your answer and
-                                    continues once you decide.
-                                  </T>
+                                  <Show
+                                    when={props.fromDigest}
+                                    fallback={
+                                      <T>
+                                        Ditto is waiting for your answer and
+                                        continues once you decide.
+                                      </T>
+                                    }
+                                  >
+                                    <T>Review this request before deciding.</T>
+                                  </Show>
                                 }
                               >
                                 <T>Ready for you to review and send.</T>

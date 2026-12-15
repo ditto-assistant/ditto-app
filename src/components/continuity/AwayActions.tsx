@@ -6,7 +6,6 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { dismissAwayDigest } from "@/lib/awayDigest"
 import { msg, useAppLocale } from "@/i18n"
 
 const actionSchema = z.object({
@@ -83,7 +82,6 @@ export default function AwayActions(props: {
       if (whole) {
         next.dismissed = choice === "dismiss"
         props.onCollapse(next.dismissed)
-        if (next.dismissed) dismissAwayDigest(pair)
       } else if (item) {
         next.actions[i] = {
           ...item,
@@ -228,6 +226,7 @@ export default function AwayActions(props: {
               >
                 <Loading fallback={<p>{t(msg("Checking approval…"))}</p>}>
                   <ToolApprovalCard
+                    fromDigest
                     proposal={{
                       kind: "tool_approval_proposal",
                       spec: { approvalId: item.id, toolName: "" },

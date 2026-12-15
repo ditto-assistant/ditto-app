@@ -1963,6 +1963,11 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                       provider: "Telegram",
                       label: "Launch crew",
                     },
+                    {
+                      kind: "job",
+                      id: "sim-job-001",
+                      label: "Agent task updates",
+                    },
                   ].map((item, i) => ({
                     ...item,
                     state:

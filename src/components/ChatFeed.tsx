@@ -463,6 +463,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
   // it can never suspend the shell).
+  const awayActionsEnabled = useFeature(FLAG_AWAY_DIGEST)
   const workflowFromChatEnabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
   const workflowSuggestionsEnabled = useFeature(
     FLAG_WORKFLOW_INLINE_SUGGESTIONS
@@ -2762,6 +2763,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                   workflowFromChatEnabled() &&
                                   workflowSuggestionsEnabled()
                                 }
+                                awayActionsEnabled={awayActionsEnabled()}
                                 collapseCrossAgentMessages={collapseCrossAgentMessagesEnabled()}
                                 hostAgentId={activeHostAgentId()}
                                 sessionId={activeAgentID()}
@@ -3054,6 +3056,7 @@ interface MessagesListProps {
    */
   workflowSuggestions: boolean
   /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  awayActionsEnabled?: boolean
   collapseCrossAgentMessages?: boolean
   /** Owning agent id of the currently viewed thread. */
   hostAgentId?: string
@@ -3187,6 +3190,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         canModerate={props.canModerate}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
+        awayActionsEnabled={props.awayActionsEnabled}
         collapseCrossAgentMessages={props.collapseCrossAgentMessages}
         hostAgentId={props.hostAgentId}
         sessionId={props.sessionId}
@@ -3265,6 +3269,7 @@ interface ServerMessagesProps {
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  awayActionsEnabled?: boolean
   collapseCrossAgentMessages?: boolean
   /** Owning agent id of the currently viewed thread. */
   hostAgentId?: string
@@ -3308,6 +3313,7 @@ interface MessageRowProps {
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  awayActionsEnabled?: boolean
   collapseCrossAgentMessages?: boolean
   /** Owning agent id of the currently viewed thread. */
   hostAgentId?: string
@@ -3422,15 +3428,12 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const awayDigest = createMemo(
     () => props.message.messageOrigin === AWAY_DIGEST_ORIGIN
   )
-  const actionsEnabled = awayDigest()
-    ? useFeature(FLAG_AWAY_DIGEST)
-    : () => false
   const snapshot = createMemo(() => {
     if (
       !awayDigest() ||
       props.kgID ||
       !props.actorUID ||
-      !actionsEnabled() ||
+      !props.awayActionsEnabled ||
       (props.message.authorUID && props.message.authorUID !== props.actorUID)
     )
       return
@@ -4224,6 +4227,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       canModerate={props.canModerate}
                       workflowFromChat={props.workflowFromChat}
                       workflowSuggestions={props.workflowSuggestions}
+                      awayActionsEnabled={props.awayActionsEnabled}
                       collapseCrossAgentMessages={
                         props.collapseCrossAgentMessages
                       }
