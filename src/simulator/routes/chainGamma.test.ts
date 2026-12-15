@@ -224,4 +224,46 @@ describe("simulator Pay with TAO", () => {
       CREDIT_RATE_LIMIT_FLOOR_MS,
     ])
   })
+
+  it("does not advance account credit or scan block when a credit step matches no key", async () => {
+    const alice = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+    const bob = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    setChainGammaSimulatorState({
+      lastScanBlock: 5_120_000,
+      keys: [
+        {
+          id: "k1",
+          address: alice,
+          cryptoType: "ed25519",
+          createdAt: "2026-12-15T14:00:00Z",
+          creditedGamma: "0",
+          creditedUnits: "0",
+          uncreditedGamma: "0",
+          uncreditedUnits: "0",
+          deposit: null,
+        },
+        {
+          id: "k2",
+          address: bob,
+          cryptoType: "ed25519",
+          createdAt: "2026-12-15T14:00:00Z",
+          creditedGamma: "0",
+          creditedUnits: "0",
+          uncreditedGamma: "0",
+          uncreditedUnits: "0",
+          deposit: null,
+        },
+      ],
+    })
+    // Omitted keyAddress with multiple keys matches neither key.
+    setChainGammaRefreshScript([
+      { creditUnits: 1_000_000_000n, block: 9_999_999 },
+    ])
+
+    const refreshed = await refreshChainGamma()
+    expect(refreshed?.creditedUnits).toBe("0")
+    expect(refreshed?.creditedGamma).toBe("0")
+    expect(refreshed?.lastScanBlock).toBe(5_120_000)
+    expect(refreshed?.keys.every((k) => k.creditedUnits === "0")).toBe(true)
+  })
 })

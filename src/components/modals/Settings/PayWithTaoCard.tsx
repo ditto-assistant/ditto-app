@@ -308,104 +308,116 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   // After the active crediting wait expires without credit landing yet, keep
   // refreshing quietly while the card stays open so the balance updates as
-  // soon as the backend catches up.
-  createEffect(
-    () => {
-      const owner = uid()
-      const spend = finalizedSpend()
-      const isBusy = busy()
-      const currentDeps = deps()
-      if (!owner || !spend || spend.credited || isBusy) return null
-      return { owner, spend, currentDeps }
-    },
-    (active) => {
-      if (!active) return
-      const { owner, spend, currentDeps } = active
-      const controller = new AbortController()
-      const { signal } = controller
-      const now = currentDeps.now ?? Date.now
-      const sleep = currentDeps.sleep ?? sleepAbortable
-      const pollMs = currentDeps.backgroundPollMs ?? BACKGROUND_CREDIT_POLL_MS
-      let rateLimitStreak = 0
-      let waitedMs = 0
+  // soon as the backend catches up. Memoized on the spend identity rather than
+  // the spend object so metadata updates (such as depositSeenCleared) never
+  // tear down an in-flight wait or reset accumulated 429 backoff.
+  const backgroundPollKey = createMemo(() => {
+    const owner = uid()
+    const spend = finalizedSpend()
+    const isBusy = busy()
+    if (!owner || !spend || spend.credited || isBusy) return null
+    return `${owner}:${spend.keyAddress}:${spend.finalizedAt}`
+  })
+  createEffect(backgroundPollKey, (pollKey) => {
+    if (!pollKey) return
+    const owner = untrack(uid)
+    const initialSpend = untrack(finalizedSpend)
+    const currentDeps = untrack(deps)
+    if (!owner || !initialSpend || initialSpend.credited) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const now = currentDeps.now ?? Date.now
+    const sleep = currentDeps.sleep ?? sleepAbortable
+    const pollMs = currentDeps.backgroundPollMs ?? BACKGROUND_CREDIT_POLL_MS
+    let rateLimitStreak = 0
+    let waitedMs = 0
 
-      const poll = async () => {
-        let delayMs = pollMs
-        while (!signal.aborted) {
-          const elapsed = Math.max(now() - spend.finalizedAt, waitedMs)
-          if (elapsed >= FINALIZED_SPEND_TTL_MS) return
-          await sleep(delayMs, signal)
-          waitedMs += delayMs
+    const poll = async () => {
+      let delayMs = pollMs
+      while (!signal.aborted) {
+        const activeSpend = untrack(finalizedSpend)
+        if (
+          !activeSpend ||
+          activeSpend.credited ||
+          activeSpend.finalizedAt !== initialSpend.finalizedAt ||
+          !sameWalletKey(activeSpend.keyAddress, initialSpend.keyAddress)
+        ) {
+          return
+        }
+        const elapsed = Math.max(now() - activeSpend.finalizedAt, waitedMs)
+        if (elapsed >= FINALIZED_SPEND_TTL_MS) return
+        await sleep(delayMs, signal)
+        waitedMs += delayMs
+        if (signal.aborted) return
+        try {
+          const next = await currentDeps.refresh()
+          rateLimitStreak = 0
           if (signal.aborted) return
-          try {
-            const next = await currentDeps.refresh()
-            rateLimitStreak = 0
-            if (signal.aborted) return
-            if (next === null) return
-            const evaluation = evaluateSpendCredit(next, spend)
-            if (evaluation.credited) {
-              const stillStale = isStaleFinalizedDeposit(
-                linkedKeyFor(next, { address: spend.keyAddress }),
-                spend,
-                now()
-              )
-              const updated: FinalizedSpend = {
-                ...spend,
-                credited: true,
-                depositSeenCleared:
-                  spend.depositSeenCleared === true ||
-                  evaluation.depositCleared,
-              }
-              recordFinalizedSpend(
-                owner,
-                updated.depositSeenCleared || !stillStale ? null : updated
-              )
-              setPhase("done")
-              setLastResult((prev) =>
-                prev && !prev.credited
-                  ? {
-                      ...prev,
-                      status: next,
-                      credited: true,
-                      creditedUnits: evaluation.creditedUnits,
-                      finalizedSpend: updated,
-                    }
-                  : {
-                      status: next,
-                      spentUnits: spend.spentUnits,
-                      credited: true,
-                      creditedUnits: evaluation.creditedUnits,
-                      paymentKeyAddress: spend.keyAddress,
-                      finalizedSpend: updated,
-                    }
-              )
-              adoptStatus(next, owner)
-              return
-            }
-            if (evaluation.depositCleared && !spend.depositSeenCleared) {
-              recordFinalizedSpend(owner, {
-                ...spend,
-                depositSeenCleared: true,
-              })
-            }
-            client.setQueryData([CHAIN_GAMMA_STATUS_QUERY_KEY, owner], next)
-            delayMs = pollMs
-          } catch (error) {
-            if (signal.aborted || isTerminalPollError(error)) return
-            const next = nextRefreshDelayAfterError(
-              error,
-              pollMs,
-              rateLimitStreak
+          if (next === null) return
+          const latestSpend = untrack(finalizedSpend) ?? activeSpend
+          const evaluation = evaluateSpendCredit(next, latestSpend)
+          if (evaluation.credited) {
+            const stillStale = isStaleFinalizedDeposit(
+              linkedKeyFor(next, { address: latestSpend.keyAddress }),
+              latestSpend,
+              now()
             )
-            delayMs = next.delayMs
-            rateLimitStreak = next.rateLimitStreak
+            const updated: FinalizedSpend = {
+              ...latestSpend,
+              credited: true,
+              depositSeenCleared:
+                latestSpend.depositSeenCleared === true ||
+                evaluation.depositCleared,
+            }
+            recordFinalizedSpend(
+              owner,
+              updated.depositSeenCleared || !stillStale ? null : updated
+            )
+            setPhase("done")
+            setLastResult((prev) =>
+              prev && !prev.credited
+                ? {
+                    ...prev,
+                    status: next,
+                    credited: true,
+                    creditedUnits: evaluation.creditedUnits,
+                    finalizedSpend: updated,
+                  }
+                : {
+                    status: next,
+                    spentUnits: latestSpend.spentUnits,
+                    credited: true,
+                    creditedUnits: evaluation.creditedUnits,
+                    paymentKeyAddress: latestSpend.keyAddress,
+                    finalizedSpend: updated,
+                  }
+            )
+            adoptStatus(next, owner)
+            return
           }
+          if (evaluation.depositCleared && !latestSpend.depositSeenCleared) {
+            recordFinalizedSpend(owner, {
+              ...latestSpend,
+              depositSeenCleared: true,
+            })
+          }
+          client.setQueryData([CHAIN_GAMMA_STATUS_QUERY_KEY, owner], next)
+          delayMs = pollMs
+        } catch (error) {
+          if (signal.aborted || isTerminalPollError(error)) return
+          const next = nextRefreshDelayAfterError(
+            error,
+            pollMs,
+            rateLimitStreak
+          )
+          delayMs = next.delayMs
+          rateLimitStreak = next.rateLimitStreak
         }
       }
-      void poll()
-      return () => controller.abort()
     }
-  )
+    void poll()
+    return () => controller.abort()
+  })
 
   // What the payment uses: TAO, or $DITTO (SN118 alpha) already staked.
   // Both count 1e9 units per coin, so one amount field serves both.

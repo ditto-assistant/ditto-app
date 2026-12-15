@@ -987,4 +987,116 @@ describe("PayWithTaoCard", () => {
     expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
     client.unmount()
   })
+
+  it("preserves accumulated 429 backoff when a status update marks the deposit cleared", async () => {
+    const spent = 2_180_899_698n
+    const lagging = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          deposit: {
+            coldkey: BOB,
+            balanceGamma: "2.180899698",
+            balanceUnits: spent.toString(),
+            spendableGamma: "2.180899698",
+            spendableUnits: spent.toString(),
+          },
+        },
+      ],
+    })
+    const clearedUncredited = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          uncreditedGamma: "2.180899698",
+          uncreditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+    const credited = status({
+      creditedGamma: "2.180899698",
+      creditedUnits: spent.toString(),
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "2.180899698",
+          creditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+
+    api.fetchChainGammaStatus.mockResolvedValue(lagging)
+    const backgroundDelays: number[] = []
+    let releaseSleep: (() => void) | null = null
+    let abortedCount = 0
+    let backgroundCalls = 0
+    let inBackground = false
+
+    const { deps } = fakeDeps({
+      depositAfterMint: spent,
+      creditWaitMs: 0,
+      backgroundPollMs: 4_000,
+      refresh: async () => {
+        if (!inBackground) return lagging
+        backgroundCalls++
+        if (backgroundCalls <= 2) {
+          throw Object.assign(new Error("429"), { status: 429 })
+        }
+        return credited
+      },
+      sleep: async (ms: number, signal?: AbortSignal) => {
+        backgroundDelays.push(ms)
+        await new Promise<void>((resolve) => {
+          const onAbort = () => {
+            abortedCount++
+            resolve()
+          }
+          signal?.addEventListener("abort", onAbort, { once: true })
+          releaseSleep = () => {
+            signal?.removeEventListener("abort", onAbort)
+            resolve()
+          }
+        })
+      },
+    })
+
+    const client = renderCard({ deps, desktop: false })
+    fireEvent.click(await screen.findByRole("button", { name: "Finish" }))
+    expect(
+      await screen.findByText("Paid. Your credit will appear shortly.")
+    ).toBeInTheDocument()
+
+    // Background poll starts with base 4 s wait -> first 429 escalates to 5 s.
+    inBackground = true
+    await waitFor(() => expect(backgroundDelays).toEqual([4_000]))
+    releaseSleep!()
+    await waitFor(() => expect(backgroundDelays).toEqual([4_000, 5_000]))
+
+    // While waiting on the 5 s backoff, a status update marks depositSeenCleared.
+    // The background poll must NOT abort/restart or lose its 429 streak.
+    client.setQueryData(["chainGammaStatus", "user-1"], clearedUncredited)
+    flush()
+    await new Promise<void>((resolve) => queueMicrotask(resolve))
+    expect(abortedCount).toBe(0)
+    expect(backgroundDelays).toEqual([4_000, 5_000])
+
+    // Next 429 continues the streak (10 s, not reset back to 5 s).
+    releaseSleep!()
+    await waitFor(() =>
+      expect(backgroundDelays).toEqual([4_000, 5_000, 10_000])
+    )
+    releaseSleep!()
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+    client.unmount()
+  })
 })

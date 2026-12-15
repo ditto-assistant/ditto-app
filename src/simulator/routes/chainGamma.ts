@@ -104,13 +104,13 @@ function applyCreditStep(step: {
   keyAddress?: string
   block?: number
 }) {
+  const matchesKey = (key: ChainGammaStatus["keys"][number]) =>
+    step.keyAddress ? key.address === step.keyAddress : keys.length === 1
+  if (!keys.some(matchesKey)) return
   creditedUnits += step.creditUnits
   lastScanBlock = step.block ?? (lastScanBlock ?? DEFAULT_SCAN_BLOCK) + 10
   keys = keys.map((key) => {
-    const matches = step.keyAddress
-      ? key.address === step.keyAddress
-      : keys.length === 1
-    if (!matches) return key
+    if (!matchesKey(key)) return key
     const nextKeyCredited = BigInt(key.creditedUnits) + step.creditUnits
     const remainingBalance = key.deposit
       ? BigInt(key.deposit.balanceUnits) - step.creditUnits
