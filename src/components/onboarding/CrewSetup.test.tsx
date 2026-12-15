@@ -151,3 +151,39 @@ it("keeps the Crew plan without saving campaign data under GPC", () => {
     vi.unstubAllGlobals()
   }
 })
+
+it("preserves a world plan through attribution cleanup and only submits on approval", async () => {
+  clearCrew("u1")
+  const plan = "crew-v4-four-sales-0-gsm-weekly"
+  rememberLanding("u1", { intent: plan, utm_campaign: "dec26_crew" })
+  forgetLanding("u1")
+  const handler = vi.fn(async () => ({ status: "queued" as const }))
+  stop = onLivePromptRequest(handler)
+  render(() => <CrewSetup uid="u1" />)
+  expect(pendingCrew("u1")?.source).toBe("Gmail, Slack, Google Messages")
+  expect(handler).not.toHaveBeenCalled()
+  await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
+  await waitFor(() => expect(pendingCrew("u1")).toBeNull())
+  expect(handler).toHaveBeenCalledOnce()
+  expect(handler).toHaveBeenCalledWith(
+    expect.objectContaining({
+      text: expect.stringContaining("every monday morning"),
+    }),
+    expect.anything()
+  )
+})
+it("refuses invented instructions, unknown modes and noncanonical selections", () => {
+  for (const tail of [
+    "constructor-0-g-once",
+    "daily-0-g-send",
+    "sales-0-gg-daily",
+    "code-0-sg-daily",
+    "support-3-c-once",
+    "billing-2-m-weekly-send",
+  ]) {
+    expect(crewPlan("crew-v4-four-" + tail)).toBeNull()
+  }
+  expect(crewPlan("crew-v4-four-billing-1-c-once")?.request).toContain(
+    "Verify payment"
+  )
+})

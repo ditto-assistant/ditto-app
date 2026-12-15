@@ -1,3 +1,4 @@
+import { apps, jobs, modes } from "./crewCatalog"
 import { createSignal, untrack } from "solid-js"
 
 // Match landing-astro CrewQuiz. Never render or submit arbitrary link text.
@@ -25,9 +26,13 @@ const sources = [
 ] as const
 
 export function crewPlan(intent?: string) {
+  if (intent?.startsWith("crew-v4-four-")) return worldPlan(intent)
   for (const [goal, team, task] of teams) {
     for (const [channel, source] of sources) {
-      if (intent === `crew-v3-${goal}-${channel}`) {
+      if (
+        intent === `crew-v3-${goal}-${channel}` ||
+        intent === `crew-v4-two-${goal}-${channel}`
+      ) {
         return {
           intent,
           team,
@@ -88,4 +93,40 @@ export function clearCrew(uid: string) {
     /* Tab memory only. */
   }
   refresh((n) => n + 1)
+}
+
+// Decode only canonical choices. A URL never supplies text, tools or permissions.
+function worldPlan(intent: string) {
+  const match = /^crew-v4-four-([a-z]+)-([012])-([gsmchn]{1,6})-([a-z]+)$/.exec(
+    intent
+  )
+  if (!match || match[0] !== intent) return null
+  const [, goal, index, channels, cadence] = match
+  if (!Object.hasOwn(jobs, goal) || !Object.hasOwn(modes, cadence)) return null
+  const chosen = (Object.keys(apps) as (keyof typeof apps)[]).filter((key) =>
+    channels.includes(key)
+  )
+  if (chosen.join("") !== channels) return null
+  const job = jobs[goal as keyof typeof jobs]
+  const [title, first, second] = job.outcomes[Number(index)]
+  const source = chosen.map((key) => apps[key]).join(", ")
+  const team = job.team.join(" + ")
+  const timing =
+    cadence === "once"
+      ? "Prepare a single run only."
+      : `Propose a recurring workflow for ${modes[cadence as keyof typeof modes].toLowerCase()}. Confirm the time and time zone before scheduling. On later runs show only changes and unresolved items.`
+  const request = [
+    `Set up my ${team} team. Goal: ${title}.`,
+    `Use only these sources: ${source}. Ask which accounts and scope I approve. If a source is unavailable, ask for the missing context.`,
+    `1. ${job.team[0]}: ${first} Include source links and dates where available.`,
+    `2. ${job.team[1]}: ${second} Use the first agent’s findings. Separate confirmed facts from gaps.`,
+    goal === "billing"
+      ? "Verify payment status with me before drafting a reminder."
+      : "",
+    timing,
+    "Show me a preview with next steps. Ask before connecting, scheduling, sending or making changes.",
+  ]
+    .filter(Boolean)
+    .join(" ")
+  return { intent, team, source, request }
 }
