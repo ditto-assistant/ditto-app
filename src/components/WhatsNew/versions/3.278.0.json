@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Record and review Video Studio projects",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Record scenes with uploads and starting routes",
+          "description": "When Video Studio is available, scene recordings can now interact with file-upload controls, and a project can open a chosen route before recording begins. New recordings and audio changes also trigger a fresh cut build, so the result reflects the latest project inputs."
+        },
+        {
+          "type": "new",
+          "title": "Audit feature flags in video cuts",
+          "description": "Video projects can record the feature flags shown in each scene and add a Beta label when needed. Video quality checks can flag non-GA features that are not covered by a label or a recorded override."
+        }
+      ]
+    }
+  ]
+}

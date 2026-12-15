@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share your screen with Computer Use",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use Computer Use for live screen sharing",
+          "description": "When you enable Computer Use, Ditto Desktop can use its helper to capture and stream your Mac display for live sessions."
+        }
+      ]
+    }
+  ]
+}
