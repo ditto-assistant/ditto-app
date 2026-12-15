@@ -348,6 +348,7 @@ import {
   setCardReceiptScope,
   setCardSurfaceScope,
   showChat,
+  useCloseCardsOnNavigation,
 } from "@/components/files/cardSurfaceState"
 import {
   canOwnAttentionDeckSlot,
@@ -1197,6 +1198,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !connectorChatSession() ||
       (connectorDecision() === "native" && !!connectorDittoSession()),
   }))
+
+  useCloseCardsOnNavigation()
 
   const returnToRegularConversation = (): void => {
     const target = showChat()
