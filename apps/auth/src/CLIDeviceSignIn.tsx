@@ -1,16 +1,74 @@
 import { For, Match, Show, Switch } from "solid-js"
-import { Lock, SquareTerminal } from "lucide-solid"
+import { Lock, ShieldAlert, SquareTerminal, TriangleAlert } from "lucide-solid"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { msg, T, useT, Var } from "@/i18n"
-import type { AuthPageData } from "./contracts"
+import type {
+  AuthDevicePermission,
+  AuthDevicePermissionRisk,
+  AuthPageData,
+} from "./contracts"
+import { devicePermissionGroupID } from "./consentForms"
 import { ConsentPublicError, ConsentRequestFields } from "./consentElements"
 
+interface PermissionGroup {
+  id: string
+  title: string
+  permissions: AuthDevicePermission[]
+}
+
+const DEFAULT_GROUP_TITLES: Record<string, string> = {
+  files: "Files",
+  memories: "Memories",
+  spaces: "Spaces & Organizations",
+  agents: "Agents & Conversations",
+  endpoints: "Endpoints & Keys",
+  inference: "Inference & Compute",
+  connectors: "Messaging & Connectors",
+  automations: "Automations",
+  billing: "Billing & Spending",
+}
+
+function fallbackGroupTitle(groupID: string): string {
+  const known = DEFAULT_GROUP_TITLES[groupID]
+  if (known) return known
+  return groupID.charAt(0).toUpperCase() + groupID.slice(1).replaceAll("_", " ")
+}
+
+function groupPermissions(
+  permissions: AuthDevicePermission[]
+): PermissionGroup[] {
+  const groups: PermissionGroup[] = []
+  const byID = new Map<string, PermissionGroup>()
+  for (const permission of permissions) {
+    const id = devicePermissionGroupID(permission)
+    let group = byID.get(id)
+    if (!group) {
+      group = {
+        id,
+        title: permission.groupTitle?.trim() || fallbackGroupTitle(id),
+        permissions: [],
+      }
+      byID.set(id, group)
+      groups.push(group)
+    }
+    group.permissions.push(permission)
+  }
+  return groups
+}
+
+function permissionRisk(
+  permission: AuthDevicePermission
+): AuthDevicePermissionRisk {
+  return permission.risk ?? "standard"
+}
+
 /**
- * The heyditto CLI's device sign-in on auth.heyditto.ai (DITTO-3976).
+ * The heyditto CLI's device sign-in on auth.heyditto.ai (DITTO-3976, DITTO-4008).
  * `heyditto login` opens /device?code=XXXX-XXXX; the person compares the code
- * with their terminal, picks which extra permissions to grant (none by
- * default), and approves. Other intents approve in the app's /device.
+ * with their terminal, picks which extra permissions to grant across scope
+ * groups (none ticked by default), and approves. Other intents approve in the
+ * app's /device.
  */
 export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
   const t = useT()
@@ -34,7 +92,7 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
     <Card class="mx-auto w-full max-w-lg" data-testid="auth-cli-device">
       <CardHeader class="text-center">
         <div class="mb-3 flex justify-center">
-          <SquareTerminal class="h-12 w-12 text-primary" aria-hidden="true" />
+          <SquareTerminal class="h-10 w-10 text-primary" aria-hidden="true" />
         </div>
         <CardTitle>
           <h1 class="auth-title">
@@ -130,166 +188,300 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
             </p>
           </Match>
           <Match when={context()?.status === "pending" && context()}>
-            {(pending) => (
-              <form
-                method="post"
-                action="/auth/device/approve"
-                class="space-y-4"
-              >
-                <ConsentRequestFields page={props.page} />
-                <p class="text-center text-sm text-muted-foreground">
-                  <Show
-                    when={pending().hostname}
-                    fallback={
+            {(pending) => {
+              const groups = () => groupPermissions(pending().permissions)
+              const totalCount = () => pending().permissions.length
+              return (
+                <form
+                  method="post"
+                  action="/auth/device/approve"
+                  class="space-y-4"
+                  data-cli-device-form="true"
+                >
+                  <ConsentRequestFields page={props.page} />
+                  <p class="text-center text-sm text-muted-foreground">
+                    <Show
+                      when={pending().hostname}
+                      fallback={
+                        <T>
+                          Confirm the code shown in your terminal to sign the
+                          CLI in to Ditto.
+                        </T>
+                      }
+                    >
                       <T>
-                        Confirm the code shown in your terminal to sign the CLI
-                        in to Ditto.
+                        Confirm the code from <Var>{pending().hostname}</Var> to
+                        sign the CLI in to Ditto.
                       </T>
+                    </Show>
+                  </p>
+                  <p
+                    class="text-center font-mono text-3xl font-semibold tracking-[0.2em]"
+                    data-testid="auth-cli-device-code"
+                  >
+                    <span aria-hidden="true">{device()?.userCode}</span>
+                    <span class="sr-only">
+                      {t(msg("Sign-in code {{code}}"), {
+                        code: (device()?.userCode ?? "").split("").join(" "),
+                      })}
+                    </span>
+                  </p>
+                  <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-border p-3 text-sm">
+                    <dt class="text-muted-foreground">
+                      <T>App</T>
+                    </dt>
+                    <dd class="min-w-0 break-words">{clientLabel()}</dd>
+                    <Show when={pending().hostname}>
+                      <dt class="text-muted-foreground">
+                        <T>Computer</T>
+                      </dt>
+                      <dd class="min-w-0 break-words">{pending().hostname}</dd>
+                    </Show>
+                    <Show when={account()}>
+                      <dt class="text-muted-foreground">
+                        <T>Account</T>
+                      </dt>
+                      <dd class="min-w-0 break-words">{account()}</dd>
+                    </Show>
+                  </dl>
+                  <Show
+                    when={
+                      pending().clientUnverified || pending().networkMismatch
                     }
                   >
-                    <T>
-                      Confirm the code from <Var>{pending().hostname}</Var> to
-                      sign the CLI in to Ditto.
-                    </T>
-                  </Show>
-                </p>
-                <p
-                  class="text-center font-mono text-3xl font-semibold tracking-[0.2em]"
-                  data-testid="auth-cli-device-code"
-                >
-                  <span aria-hidden="true">{device()?.userCode}</span>
-                  <span class="sr-only">
-                    {t(msg("Sign-in code {{code}}"), {
-                      code: (device()?.userCode ?? "").split("").join(" "),
-                    })}
-                  </span>
-                </p>
-                <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-border p-3 text-sm">
-                  <dt class="text-muted-foreground">
-                    <T>App</T>
-                  </dt>
-                  <dd class="min-w-0 break-words">{clientLabel()}</dd>
-                  <Show when={pending().hostname}>
-                    <dt class="text-muted-foreground">
-                      <T>Computer</T>
-                    </dt>
-                    <dd class="min-w-0 break-words">{pending().hostname}</dd>
-                  </Show>
-                  <Show when={account()}>
-                    <dt class="text-muted-foreground">
-                      <T>Account</T>
-                    </dt>
-                    <dd class="min-w-0 break-words">{account()}</dd>
-                  </Show>
-                </dl>
-                <Show
-                  when={pending().clientUnverified || pending().networkMismatch}
-                >
-                  <div
-                    class="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
-                    data-testid="auth-cli-device-unverified"
-                  >
-                    <Lock
-                      class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
-                      aria-hidden="true"
-                    />
-                    <p>
-                      <Show
-                        when={pending().networkMismatch}
-                        fallback={
+                    <div
+                      class="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+                      data-testid="auth-cli-device-unverified"
+                    >
+                      <Lock
+                        class="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                        aria-hidden="true"
+                      />
+                      <p>
+                        <Show
+                          when={pending().networkMismatch}
+                          fallback={
+                            <T>
+                              The app name and computer shown above are
+                              self-reported and unverified. Approve only if you
+                              requested this code yourself.
+                            </T>
+                          }
+                        >
                           <T>
-                            The app name and computer shown above are
-                            self-reported and unverified. Approve only if you
-                            requested this code yourself.
+                            This sign-in code was requested from a different
+                            network than your browser, and the app name and
+                            computer are unverified. Do not approve if someone
+                            sent you this link.
                           </T>
-                        }
-                      >
+                        </Show>
+                      </p>
+                    </div>
+                  </Show>
+                  <Show when={keyAccess()}>
+                    <div
+                      class="flex gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground"
+                      data-testid="auth-cli-device-key-access"
+                    >
+                      <Lock
+                        class="mt-0.5 h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <p>
                         <T>
-                          This sign-in code was requested from a different
-                          network than your browser, and the app name and
-                          computer are unverified. Do not approve if someone
-                          sent you this link.
+                          This sign-in can also save, replace, turn off and
+                          remove the AI provider keys in your Ditto account (GM,
+                          OpenRouter, OpenAI and others). It can't read them
+                          back. Approve only if you started it.
                         </T>
-                      </Show>
-                    </p>
+                      </p>
+                    </div>
+                  </Show>
+                  <Show when={totalCount() > 0}>
+                    <section
+                      class="space-y-3 pt-1"
+                      aria-labelledby="cli-device-permissions-heading"
+                      data-testid="auth-cli-device-permissions"
+                    >
+                      <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <h2
+                          id="cli-device-permissions-heading"
+                          class="text-sm font-semibold text-foreground"
+                        >
+                          <T>This sign-in also asks to:</T>
+                        </h2>
+                        <span
+                          class="text-xs tabular-nums text-muted-foreground"
+                          data-permission-summary="true"
+                          data-permission-total={String(totalCount())}
+                          data-permission-summary-template={t(
+                            msg("{{checked}} of {{total}} allowed"),
+                            {
+                              checked: "__CHECKED__",
+                              total: "__TOTAL__",
+                            }
+                          )}
+                        >
+                          {t(msg("{{checked}} of {{total}} allowed"), {
+                            checked: "0",
+                            total: String(totalCount()),
+                          })}
+                        </span>
+                      </div>
+                      <div class="space-y-3">
+                        <For each={groups()}>
+                          {(group) => (
+                            <div
+                              role="group"
+                              aria-labelledby={`cli-perm-group-${group.id}`}
+                              class="auth-perm-group"
+                              data-testid={`auth-cli-perm-group-${group.id}`}
+                              data-permission-group-container={group.id}
+                            >
+                              <div class="auth-perm-group-header">
+                                <div class="min-w-0">
+                                  <h3
+                                    id={`cli-perm-group-${group.id}`}
+                                    class="text-sm font-semibold text-foreground"
+                                  >
+                                    {group.title}
+                                  </h3>
+                                  <p
+                                    class="text-xs tabular-nums text-muted-foreground"
+                                    data-permission-group-count={group.id}
+                                    data-permission-group-total={String(
+                                      group.permissions.length
+                                    )}
+                                    data-permission-group-template={t(
+                                      msg("{{checked}} of {{total}} selected"),
+                                      {
+                                        checked: "__CHECKED__",
+                                        total: "__TOTAL__",
+                                      }
+                                    )}
+                                  >
+                                    {t(
+                                      msg("{{checked}} of {{total}} selected"),
+                                      {
+                                        checked: "0",
+                                        total: String(group.permissions.length),
+                                      }
+                                    )}
+                                  </p>
+                                </div>
+                                <Show when={group.permissions.length > 1}>
+                                  <label class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground hover:bg-muted/60 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
+                                    <input
+                                      type="checkbox"
+                                      name="permission_group_all"
+                                      value={group.id}
+                                      data-permission-group-all={group.id}
+                                      class="h-4 w-4 shrink-0 accent-primary"
+                                    />
+                                    <span>
+                                      <T>Allow all</T>
+                                    </span>
+                                  </label>
+                                </Show>
+                              </div>
+                              <div>
+                                <For each={group.permissions}>
+                                  {(permission) => {
+                                    const risk = () =>
+                                      permissionRisk(permission)
+                                    return (
+                                      <label
+                                        class="auth-perm-row"
+                                        data-risk={risk()}
+                                        data-testid={`auth-cli-perm-${permission.id}`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          name="permission"
+                                          value={permission.id}
+                                          data-permission-group={group.id}
+                                          class="mt-px h-4 w-4 shrink-0 accent-primary"
+                                        />
+                                        <span class="min-w-0 flex-1 space-y-1">
+                                          <span class="flex flex-wrap items-center gap-2">
+                                            <span class="text-sm font-medium text-foreground">
+                                              {permission.title ||
+                                                permission.id}
+                                            </span>
+                                            <Show when={risk() === "sensitive"}>
+                                              <span
+                                                class="auth-perm-badge"
+                                                data-risk="sensitive"
+                                              >
+                                                <TriangleAlert
+                                                  class="h-3 w-3 shrink-0"
+                                                  aria-hidden="true"
+                                                />
+                                                <T>Sensitive</T>
+                                              </span>
+                                            </Show>
+                                            <Show when={risk() === "high"}>
+                                              <span
+                                                class="auth-perm-badge"
+                                                data-risk="high"
+                                              >
+                                                <ShieldAlert
+                                                  class="h-3 w-3 shrink-0"
+                                                  aria-hidden="true"
+                                                />
+                                                <T>High impact</T>
+                                              </span>
+                                            </Show>
+                                          </span>
+                                          <Show when={permission.description}>
+                                            <span class="block text-xs leading-relaxed text-muted-foreground">
+                                              {permission.description}
+                                            </span>
+                                          </Show>
+                                        </span>
+                                      </label>
+                                    )
+                                  }}
+                                </For>
+                              </div>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          Tick only what you want to allow. The CLI signs in
+                          without the rest.
+                        </T>
+                      </p>
+                    </section>
+                  </Show>
+                  <div class="flex flex-col gap-2.5 pt-1 sm:flex-row sm:gap-3">
+                    <Button
+                      type="submit"
+                      class="min-h-11 w-full font-semibold sm:flex-1"
+                    >
+                      <T>Approve</T>
+                    </Button>
+                    <Button
+                      type="submit"
+                      formaction="/auth/device/cancel"
+                      formnovalidate
+                      variant="outline"
+                      class="min-h-11 w-full sm:flex-1"
+                    >
+                      <T>Cancel</T>
+                    </Button>
                   </div>
-                </Show>
-                <Show when={keyAccess()}>
-                  <div
-                    class="flex gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground"
-                    data-testid="auth-cli-device-key-access"
-                  >
-                    <Lock class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <p>
-                      <T>
-                        This sign-in can also save, replace, turn off and remove
-                        the AI provider keys in your Ditto account (GM,
-                        OpenRouter, OpenAI and others). It can't read them back.
-                        Approve only if you started it.
-                      </T>
-                    </p>
-                  </div>
-                </Show>
-                <Show when={pending().permissions.length > 0}>
-                  <fieldset
-                    class="space-y-3"
-                    data-testid="auth-cli-device-permissions"
-                  >
-                    <legend class="mb-2 text-sm font-medium">
-                      <T>This sign-in also asks to:</T>
-                    </legend>
-                    <For each={pending().permissions}>
-                      {(permission) => (
-                        <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-border p-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
-                          <input
-                            type="checkbox"
-                            name="permission"
-                            value={permission.id}
-                            class="mt-1 h-4 w-4 shrink-0 accent-primary"
-                          />
-                          <span class="min-w-0 space-y-1">
-                            <span class="block text-sm font-medium">
-                              {permission.title || permission.id}
-                            </span>
-                            <Show when={permission.description}>
-                              <span class="block text-xs text-muted-foreground">
-                                {permission.description}
-                              </span>
-                            </Show>
-                          </span>
-                        </label>
-                      )}
-                    </For>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        Tick only what you want to allow. The CLI signs in
-                        without the rest.
-                      </T>
-                    </p>
-                  </fieldset>
-                </Show>
-                <div class="flex gap-3">
-                  <Button type="submit" class="min-h-11 flex-1 font-semibold">
-                    <T>Approve</T>
-                  </Button>
-                  <Button
-                    type="submit"
-                    formaction="/auth/device/cancel"
-                    formnovalidate
-                    variant="outline"
-                    class="min-h-11 flex-1"
-                  >
-                    <T>Cancel</T>
-                  </Button>
-                </div>
-                <p class="auth-muted text-center text-xs">
-                  <T>
-                    If you didn't just run heyditto login, cancel and close this
-                    tab.
-                  </T>
-                </p>
-              </form>
-            )}
+                  <p class="auth-muted text-center text-xs">
+                    <T>
+                      If you didn't just run heyditto login, cancel and close
+                      this tab.
+                    </T>
+                  </p>
+                </form>
+              )
+            }}
           </Match>
         </Switch>
       </CardContent>

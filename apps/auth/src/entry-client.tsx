@@ -700,6 +700,103 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
 )) {
   wireAuthLoginForm(form)
 }
+// Progressive enhancement for grouped CLI permission checkboxes on /device
+// (DITTO-4008). Without JS, native FormData still posts `permission_group_all`
+// and `permission` directly; with JS, group "Allow all" toggles sync the group's
+// individual checkboxes, indeterminate states, and counts immediately.
+export function wireCLIDevicePermissionForm(form: HTMLFormElement): void {
+  const itemBoxes = [
+    ...form.querySelectorAll<HTMLInputElement>(
+      "input[type='checkbox'][name='permission'][data-permission-group]"
+    ),
+  ]
+  if (itemBoxes.length === 0) return
+  const groupAllBoxes = [
+    ...form.querySelectorAll<HTMLInputElement>(
+      "input[type='checkbox'][name='permission_group_all'][data-permission-group-all]"
+    ),
+  ]
+  const summary = form.querySelector<HTMLElement>("[data-permission-summary]")
+  const groupCounters = [
+    ...form.querySelectorAll<HTMLElement>("[data-permission-group-count]"),
+  ]
+  const total = itemBoxes.length
+
+  const formatCount = (
+    template: string | undefined,
+    fallback: string,
+    checked: number,
+    countTotal: number
+  ) =>
+    (template || fallback)
+      .replace("__CHECKED__", String(checked))
+      .replace("__TOTAL__", String(countTotal))
+
+  const sync = () => {
+    let totalChecked = 0
+    const byGroup = new Map<string, { checked: number; total: number }>()
+    for (const box of itemBoxes) {
+      const group = box.dataset.permissionGroup || ""
+      const entry = byGroup.get(group) ?? { checked: 0, total: 0 }
+      entry.total += 1
+      if (box.checked) {
+        entry.checked += 1
+        totalChecked += 1
+      }
+      byGroup.set(group, entry)
+    }
+    for (const allBox of groupAllBoxes) {
+      const group = allBox.dataset.permissionGroupAll || ""
+      const stats = byGroup.get(group) ?? { checked: 0, total: 0 }
+      allBox.checked = stats.total > 0 && stats.checked === stats.total
+      allBox.indeterminate = stats.checked > 0 && stats.checked < stats.total
+    }
+    for (const counter of groupCounters) {
+      const group = counter.dataset.permissionGroupCount || ""
+      const stats = byGroup.get(group)
+      if (stats) {
+        counter.textContent = formatCount(
+          counter.dataset.permissionGroupTemplate,
+          "__CHECKED__ of __TOTAL__ selected",
+          stats.checked,
+          stats.total
+        )
+      }
+    }
+    if (summary) {
+      summary.textContent = formatCount(
+        summary.dataset.permissionSummaryTemplate,
+        "__CHECKED__ of __TOTAL__ allowed",
+        totalChecked,
+        total
+      )
+    }
+  }
+
+  for (const allBox of groupAllBoxes) {
+    allBox.addEventListener("change", () => {
+      const group = allBox.dataset.permissionGroupAll || ""
+      const next = allBox.checked
+      for (const box of itemBoxes) {
+        if (box.dataset.permissionGroup === group) box.checked = next
+      }
+      sync()
+    })
+  }
+  for (const box of itemBoxes) {
+    box.addEventListener("change", sync)
+  }
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) sync()
+  })
+  sync()
+}
+
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-cli-device-form='true']"
+)) {
+  wireCLIDevicePermissionForm(form)
+}
 // Prevent accidental repeated decisions without disabling fields before the
 // browser captures native FormData. No values or checked states are rewritten.
 document.addEventListener("submit", (event) => {

@@ -85,7 +85,9 @@ export default function App(props: { page: AuthPageData }) {
           data-width={
             !props.page.result &&
             !login() &&
-            (props.page.oauth || props.page.appConsent !== undefined)
+            (props.page.oauth ||
+              props.page.appConsent !== undefined ||
+              (props.page.device?.context?.permissions.length ?? 0) > 0)
               ? "wide"
               : undefined
           }

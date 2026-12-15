@@ -61,11 +61,17 @@ export type AuthLoginContext =
   | { kind: "signup" }
   | { kind: "app_signin" }
 
+/** Blast radius of a CLI scope, used to distinguish sensitive actions in the UI. */
+export type AuthDevicePermissionRisk = "standard" | "sensitive" | "high"
+
 /** One extra permission a CLI sign-in asks for (for example `files:trash`). */
 export interface AuthDevicePermission {
   id: string
+  group?: string
+  groupTitle?: string
   title: string
   description: string
+  risk?: AuthDevicePermissionRisk
 }
 
 /** What the backend stored when the CLI requested the device code. */

@@ -377,10 +377,22 @@ export function parseAppConsentForm(
     : null
 }
 
+/** Group key for a CLI device permission, falling back to its id prefix. */
+export function devicePermissionGroupID(entry: {
+  id: string
+  group?: string
+}): string {
+  const explicit = entry.group?.trim().toLowerCase()
+  if (explicit) return explicit
+  const colon = entry.id.indexOf(":")
+  return colon > 0 ? entry.id.slice(0, colon).toLowerCase() : "other"
+}
+
 /**
- * The extra permissions a CLI sign-in may carry: exactly the ticked boxes,
- * each one the CLI asked for, at most once (DITTO-3976). The backend refuses
- * anything else too (`device_permissions_invalid`).
+ * The extra permissions a CLI sign-in may carry: exactly the ticked boxes
+ * (plus any group whose "Allow all" checkbox was ticked for no-JS submission),
+ * each one the CLI asked for, deduplicated in catalog order (DITTO-3976,
+ * DITTO-4008). The backend refuses anything else too (`device_permissions_invalid`).
  */
 export function parseDevicePermissionsForm(
   form: FormData,
@@ -390,10 +402,29 @@ export function parseDevicePermissionsForm(
   if (!page.session?.canAccess || !device || device.status !== "pending")
     return null
   const requested = new Set(device.permissions.map((entry) => entry.id))
+  const requestedGroups = new Set(
+    device.permissions.map((entry) => devicePermissionGroupID(entry))
+  )
   const selected = strings(form, "permission")
-  return selected &&
-    new Set(selected).size === selected.length &&
-    selected.every((id) => requested.has(id))
-    ? selected
-    : null
+  const allGroups = strings(form, "permission_group_all")
+  if (
+    !selected ||
+    !allGroups ||
+    new Set(selected).size !== selected.length ||
+    new Set(allGroups).size !== allGroups.length ||
+    selected.some((id) => !requested.has(id)) ||
+    allGroups.some((group) => !requestedGroups.has(group))
+  )
+    return null
+  const picked = new Set(selected)
+  if (allGroups.length > 0) {
+    const allowedGroups = new Set(allGroups)
+    for (const entry of device.permissions) {
+      if (allowedGroups.has(devicePermissionGroupID(entry)))
+        picked.add(entry.id)
+    }
+  }
+  return device.permissions
+    .map((entry) => entry.id)
+    .filter((id) => picked.has(id))
 }
