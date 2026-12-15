@@ -97,9 +97,12 @@ test("LinkedInChannel login, read, idempotent send, uncertain fence, and disconn
     onEvent: (ev) => events.push(ev),
   })
 
+  // A session probe would launch Chrome even if the user closed it.
+  driver.probeSession = async () => assert.fail("status must not launch Chrome")
   // Before login: disconnected
   const before = await channel.status()
   assert.equal(before.connected, false)
+  assert.equal(before.configured, false)
   assert.equal(before.storageBackend, "local_chrome_profile")
 
   // Human login connects and writes non-secret metadata only
@@ -191,6 +194,9 @@ test("LinkedInChannel preserves connectedAt across status polls and never prunes
   let currentAccount = { signedIn: true, accountId: "li-a", displayName: "Alice", handle: "alice" }
   const driver = makeFakeDriver({
     async probeSession() {
+      assert.fail("polling a saved account must not reopen Chrome")
+    },
+    async openHumanLogin() {
       return currentAccount
     },
   })
@@ -200,6 +206,7 @@ test("LinkedInChannel preserves connectedAt across status polls and never prunes
     now: () => clock,
   })
 
+  await channel.startLogin()
   const s1 = await channel.status()
   assert.equal(s1.accounts[0].connectedAt, "2026-12-14T10:00:00.000Z")
 
@@ -210,6 +217,8 @@ test("LinkedInChannel preserves connectedAt across status polls and never prunes
 
   // Different account gets a fresh connectedAt timestamp.
   currentAccount = { signedIn: true, accountId: "li-b", displayName: "Bob", handle: "bob" }
+  assert.equal((await channel.status()).accounts[0].accountId, "li-a")
+  await channel.startLogin()
   const s3 = await channel.status()
   assert.equal(s3.accounts[0].connectedAt, "2026-12-14T10:01:00.000Z")
 

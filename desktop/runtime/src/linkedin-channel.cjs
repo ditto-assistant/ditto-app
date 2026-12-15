@@ -204,41 +204,28 @@ class LinkedInChannel {
 
   async status() {
     const meta = this.readAccountMetadata()
-    if (!this.driver) {
-      return {
-        connected: Boolean(meta),
-        configured: Boolean(meta),
-        loginPending: this.loginPending,
-        storageBackend: "local_chrome_profile",
-        accounts: meta ? [meta] : [],
-        detail: meta
-          ? "LinkedIn session is stored only in Ditto Desktop's local Chrome profile."
-          : "Sign into LinkedIn in Ditto Desktop's local Chrome profile to enable private on-demand DMs.",
-      }
-    }
-    const probe = await this.driver.probeSession()
-    if (!probe || !probe.signedIn) {
-      return {
-        connected: false,
-        configured: true,
-        loginPending: this.loginPending,
-        storageBackend: "local_chrome_profile",
-        accounts: [],
-        detail: "Not signed into LinkedIn in Ditto Desktop.",
-      }
-    }
-    const saved = this.writeAccountMetadata({
-      accountId: probe.accountId || meta?.accountId || deriveLinkedInAccountId(probe.handle || probe.displayName),
-      displayName: probe.displayName || probe.handle || "LinkedIn",
-      handle: probe.handle || "",
-    })
+    // Background polls must never launch Chrome or navigate a user's tab.
+    // Report the last explicit connection. On-demand operations check the live session.
     return {
-      connected: true,
-      configured: true,
-      loginPending: false,
+      connected: Boolean(meta),
+      configured: Boolean(meta),
+      loginPending: this.loginPending,
       storageBackend: "local_chrome_profile",
-      accounts: [saved],
+      accounts: meta ? [meta] : [],
+      detail: meta
+        ? "LinkedIn session is stored only in Ditto Desktop's local Chrome profile."
+        : "Sign into LinkedIn in Ditto Desktop's local Chrome profile to enable private on-demand DMs.",
     }
+  }
+
+  // Only an explicit login may check whether a saved session has expired.
+  async confirmSignedOutForLogin() {
+    if (!this.driver || this.loginPending) return false
+    const probe = await this.driver.probeSession()
+    if (probe?.signedIn !== false || !probe.currentUrl) return false
+    const url = new URL(assertAllowedLinkedInUrl(probe.currentUrl))
+    // A challenge or a partially loaded page is not proof of sign-out.
+    return /^\/(?:login|uas\/login|authwall)\/?$/.test(url.pathname) && !this.loginPending
   }
 
   async startLogin(options = {}) {

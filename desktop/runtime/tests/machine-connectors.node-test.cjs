@@ -132,7 +132,7 @@ function fakeAccess({ enabled = true, active = ACCOUNT_A } = {}) {
   }
 }
 
-function setup(t, { enabled = true } = {}) {
+function setup(t, { enabled = true, linkedinDeps } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-machine-connectors-"))
   const bin = path.join(root, "bin")
   fs.mkdirSync(bin)
@@ -150,6 +150,7 @@ function setup(t, { enabled = true } = {}) {
     binaryDir: bin,
     allowLocal: true,
     googleMessages: gm,
+    linkedinDeps,
     Relay: TestRelay,
     connectorAccess: access,
     emit: (event) => events.push(event),
@@ -568,4 +569,35 @@ test("one login call per service: an overlapping or failing call cannot release 
   gm.startLogin = async () => ({ loginPending: true })
   await host.callAs(ACCOUNT_B, "login", "googlemessages")
   assert.equal(host.pendingLoginUid.get("googlemessages"), ACCOUNT_B)
+})
+
+test("LinkedIn checks a saved connection only on explicit machine login", async (t) => {
+  let probes = 0
+  let session = { signedIn: true }
+  const driver = {
+    async probeSession() {
+      probes++
+      return session
+    },
+    async openHumanLogin() {
+      return { signedIn: true, accountId: "new", displayName: "New" }
+    },
+  }
+  const { host, access } = setup(t, { linkedinDeps: { driver } })
+  access.grant("linkedin", ACCOUNT_A)
+  // The shared Chrome profile can already be signed in before metadata exists.
+  await assert.rejects(host.callAs(ACCOUNT_B, "login", "linkedin"), /not shared/)
+  host.channels.linkedin.writeAccountMetadata({ accountId: "old", displayName: "Old" })
+  const status = await host.callAs(ACCOUNT_B, "status", "linkedin")
+  assert.deepEqual(status.accounts, [])
+  assert.equal(status.connected, false)
+  assert.equal(probes, 1)
+  await assert.rejects(host.callAs(ACCOUNT_B, "login", "linkedin"), /not shared/)
+  session = { signedIn: false }
+  await assert.rejects(host.callAs(ACCOUNT_B, "login", "linkedin"), /not shared/)
+  session = { signedIn: false, onLoginOrChallenge: true, currentUrl: "https://www.linkedin.com/login" }
+  const login = await host.callAs(ACCOUNT_B, "login", "linkedin")
+  assert.equal(login.accounts[0].accountId, "new")
+  assert.equal(probes, 4)
+  assert.equal(access.isGranted("linkedin", ACCOUNT_B), true)
 })
