@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { MemorySchema } from "@/api/memories"
 import {
+  getCorrectionBadge,
   getProvenanceBadge,
   getTemporalBadge,
   hasChronologicalTrailContext,
@@ -215,5 +216,94 @@ describe("memoryProvenance", () => {
     expect(parsed.seedMemories?.[4].matchKind).toBeUndefined()
     expect(parsed.seedMemories?.[4].temporalState).toBeUndefined()
     expect(parsed.retrievalMetadata?.multiHopHits).toBe(2)
+  })
+
+  it("returns explicit exact-target correction cues without cluttering unlinked notes", () => {
+    expect(getCorrectionBadge({}, t)).toBeUndefined()
+    expect(
+      getCorrectionBadge({ temporalState: "superseded" }, t)
+    ).toBeUndefined()
+
+    const corrects = getCorrectionBadge({ correctsMemoryID: "orig-1" }, t)
+    expect(corrects?.kind).toBe("corrects")
+    expect(corrects?.label).toBe("Corrects earlier note")
+    expect(corrects?.muted).toBe(false)
+    expect(corrects?.targetPairID).toBe("orig-1")
+
+    const correctedBy = getCorrectionBadge({ correctedByMemoryID: "corr-2" }, t)
+    expect(correctedBy?.kind).toBe("corrected_by")
+    expect(correctedBy?.label).toBe("Corrected by later note")
+    expect(correctedBy?.muted).toBe(true)
+    expect(correctedBy?.targetPairID).toBe("corr-2")
+
+    // Temporal badge surfaces explicit correction copy in place of generic supersession.
+    const temporalCorr = getTemporalBadge(
+      { temporalState: "current", correctsMemoryID: "orig-1" },
+      true,
+      t
+    )
+    expect(temporalCorr?.label).toBe("Corrects earlier note")
+    expect(temporalCorr?.correctionLink).toBe("corrects")
+    expect(temporalCorr?.muted).toBe(false)
+
+    const temporalSup = getTemporalBadge(
+      {
+        temporalState: "superseded",
+        supersededBy: "corr-2",
+        correctedByMemoryID: "corr-2",
+      },
+      true,
+      t
+    )
+    expect(temporalSup?.label).toBe("Corrected by later note")
+    expect(temporalSup?.correctionLink).toBe("corrected_by")
+    expect(temporalSup?.muted).toBe(true)
+
+    // A stale correction (correctsMemoryID combined with superseded/historical)
+    // must keep its muted stale state instead of showing current-style copy.
+    const staleSuperseded = getTemporalBadge(
+      { temporalState: "superseded", correctsMemoryID: "orig-1" },
+      true,
+      t
+    )
+    expect(staleSuperseded?.state).toBe("superseded")
+    expect(staleSuperseded?.label).toBe("Updated later")
+    expect(staleSuperseded?.muted).toBe(true)
+    expect(staleSuperseded?.correctionLink).toBeUndefined()
+
+    const staleHistorical = getTemporalBadge(
+      { temporalState: "historical", correctsMemoryID: "orig-1" },
+      true,
+      t
+    )
+    expect(staleHistorical?.state).toBe("historical")
+    expect(staleHistorical?.label).toBe("Earlier")
+    expect(staleHistorical?.muted).toBe(true)
+    expect(staleHistorical?.correctionLink).toBeUndefined()
+
+    expect(hasChronologicalTrailContext([{ correctsMemoryID: "orig-1" }])).toBe(
+      true
+    )
+
+    const parsed = MemorySchema.parse({
+      id: "corr-pair",
+      timestamp: "2026-05-02T12:00:00Z",
+      correctsMemoryID: "orig-1",
+      seedMemories: [
+        {
+          pairID: "orig-1",
+          correctedByMemoryID: "corr-pair",
+          temporalState: "superseded",
+        },
+        {
+          pairID: "corr-pair",
+          correctsMemoryID: "orig-1",
+          temporalState: "current",
+        },
+      ],
+    })
+    expect(parsed.correctsMemoryID).toBe("orig-1")
+    expect(parsed.seedMemories?.[0].correctedByMemoryID).toBe("corr-pair")
+    expect(parsed.seedMemories?.[1].correctsMemoryID).toBe("orig-1")
   })
 })

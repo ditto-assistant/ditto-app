@@ -31,6 +31,8 @@ export interface ConversationRecall {
   linkedDate?: string
   temporalState?: NonNullable<Memory["seedMemories"]>[number]["temporalState"]
   supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
 }
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -106,6 +108,12 @@ function recallSummary(
     ...(memory.linkedDate ? { linkedDate: memory.linkedDate } : {}),
     ...(memory.temporalState ? { temporalState: memory.temporalState } : {}),
     ...(memory.supersededBy ? { supersededBy: memory.supersededBy } : {}),
+    ...(memory.correctsMemoryID
+      ? { correctsMemoryID: memory.correctsMemoryID }
+      : {}),
+    ...(memory.correctedByMemoryID
+      ? { correctedByMemoryID: memory.correctedByMemoryID }
+      : {}),
   }
   const metadata = { ...(date ? { date } : {}), ...provenance }
   if (!platform || !header) {

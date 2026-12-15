@@ -4253,10 +4253,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               | "entity_bridge"
               | "graph_hop"
               | "date_backlink"
+              | "descriptive_echo"
+              | "relationship_chain"
+              | "fuzzy_match"
             bridgeTerm?: string
             linkedDate?: string
             temporalState?: "current" | "historical" | "superseded" | "rival"
             supersededBy?: string
+            correctsMemoryID?: string
+            correctedByMemoryID?: string
           }>
           retrieval?: {
             w1Similarity: number

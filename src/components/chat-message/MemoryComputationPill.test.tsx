@@ -76,4 +76,56 @@ describe("MemoryComputationPill", () => {
       "Verified across 1 memory"
     )
   })
+
+  it("renders tailored collapsible verification cues for list completeness and temporal state replay", () => {
+    render(() => (
+      <MemoryComputationPill
+        computation={{
+          memoriesAnalyzed: 5,
+          summary:
+            "Verified list completeness across 5 retrieved memories (1 additional candidate(s) reviewed)",
+          operation: "list_completeness",
+          details: [
+            "Checked 1 uncited retrieved candidate(s) sharing 3 anchor cue(s) with 2 cited memories",
+          ],
+          durationMs: 4,
+          verified: true,
+        }}
+      />
+    ))
+
+    const trigger = screen.getByTestId("memory-computation-trigger")
+    expect(trigger).toHaveTextContent("List verified across 5 memories")
+    fireEvent.click(trigger)
+    flush()
+    const details = screen.getByTestId("memory-computation-details")
+    expect(details).toHaveTextContent("List completeness check")
+    expect(details).toHaveTextContent("1 uncited retrieved candidate")
+
+    cleanup()
+
+    render(() => (
+      <MemoryComputationPill
+        computation={{
+          memoriesAnalyzed: 4,
+          summary: "Replayed 4 event(s) as of 2026-03-15: 2 active, 2 removed",
+          operation: "event_state_replay",
+          details: [
+            "As-of cutoff: through 2026-03-15 (1 later event(s) excluded)",
+            "Active items (2): Standing Desk ($450), Monitor Arm ($120)",
+          ],
+          durationMs: 3,
+          verified: true,
+        }}
+      />
+    ))
+
+    const replayTrigger = screen.getByTestId("memory-computation-trigger")
+    expect(replayTrigger).toHaveTextContent("State replayed across 4 memories")
+    fireEvent.click(replayTrigger)
+    flush()
+    const replayDetails = screen.getByTestId("memory-computation-details")
+    expect(replayDetails).toHaveTextContent("Temporal state replay")
+    expect(replayDetails).toHaveTextContent("Standing Desk ($450)")
+  })
 })

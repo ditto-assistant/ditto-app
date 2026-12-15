@@ -87,6 +87,8 @@ export interface SeedMemory {
   linkedDate?: string
   temporalState?: MemoryTemporalState
   supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
 }
 
 export interface RetrievalInfo {
@@ -149,6 +151,8 @@ interface MemoryNodeData {
   linkedDate?: string
   temporalState?: MemoryTemporalState
   supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
   children: string[]
 }
 
@@ -625,6 +629,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                           }
                           title={badge().tooltip}
                           data-testid="seed-memory-temporal"
+                          data-correction-link={badge().correctionLink}
                         >
                           <Clock size={10} />
                           {badge().label}
@@ -826,6 +831,8 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         linkedDate: mem.linkedDate,
         temporalState: mem.temporalState,
         supersededBy: mem.supersededBy,
+        correctsMemoryID: mem.correctsMemoryID,
+        correctedByMemoryID: mem.correctedByMemoryID,
         children: [],
       })
     })

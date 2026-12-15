@@ -186,8 +186,11 @@ export default function RecalledMemories(props: {
                           provenance() ? memory().matchKind : undefined
                         }
                         data-temporal-state={
-                          temporal() ? memory().temporalState : undefined
+                          temporal()
+                            ? (memory().temporalState ?? temporal()?.state)
+                            : undefined
                         }
+                        data-correction-link={temporal()?.correctionLink}
                         title={
                           [provenance()?.tooltip, temporal()?.tooltip]
                             .filter(Boolean)

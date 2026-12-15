@@ -9,6 +9,16 @@ export interface MemoryProvenanceFields {
   linkedDate?: string
   temporalState?: MemoryTemporalState | string
   supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
+}
+
+export interface CorrectionBadgeInfo {
+  kind: "corrects" | "corrected_by"
+  label: string
+  tooltip: string
+  targetPairID: string
+  muted: boolean
 }
 
 export interface ProvenanceBadgeInfo {
@@ -28,6 +38,7 @@ export interface TemporalBadgeInfo {
   label: string
   tooltip: string
   muted: boolean
+  correctionLink?: "corrects" | "corrected_by"
 }
 
 const MAX_BRIDGE_TERM_CHARS = 24
@@ -192,8 +203,49 @@ export function getProvenanceBadge(
 }
 
 /**
- * True when any item in a recall set has earlier/superseded/rival state,
- * making a "Latest" badge on the current item informative rather than noisy.
+ * Returns explicit addressed-correction badge metadata when a memory is
+ * deterministically bound to an earlier or later exact-target memory, or
+ * undefined when no explicit correction link is present.
+ */
+export function getCorrectionBadge(
+  item: MemoryProvenanceFields,
+  t: TranslateFn
+): CorrectionBadgeInfo | undefined {
+  const correctedBy = item.correctedByMemoryID?.trim()
+  if (correctedBy) {
+    return {
+      kind: "corrected_by",
+      label: t(msg("Corrected by later note")),
+      tooltip: t(
+        msg(
+          "Explicitly corrected by a later addressed update under this exact name"
+        )
+      ),
+      targetPairID: correctedBy,
+      muted: true,
+    }
+  }
+
+  const corrects = item.correctsMemoryID?.trim()
+  if (corrects) {
+    return {
+      kind: "corrects",
+      label: t(msg("Corrects earlier note")),
+      tooltip: t(
+        msg("Explicitly corrects an earlier memory under the same exact name")
+      ),
+      targetPairID: corrects,
+      muted: false,
+    }
+  }
+
+  return undefined
+}
+
+/**
+ * True when any item in a recall set has earlier/superseded/rival state or an
+ * explicit addressed correction link, making a "Latest" badge on the current
+ * item informative rather than noisy.
  */
 export function hasChronologicalTrailContext(
   items: readonly MemoryProvenanceFields[]
@@ -202,19 +254,38 @@ export function hasChronologicalTrailContext(
     (item) =>
       item.temporalState === "superseded" ||
       item.temporalState === "historical" ||
-      item.temporalState === "rival"
+      item.temporalState === "rival" ||
+      Boolean(item.correctsMemoryID?.trim()) ||
+      Boolean(item.correctedByMemoryID?.trim())
   )
 }
 
 /**
  * Returns subtle chronological state badge copy, or undefined when the memory
- * is standalone or has no temporal trail metadata.
+ * is standalone or has no temporal trail metadata. Explicit exact-target
+ * correction links surface "Corrects earlier note" / "Corrected by later note"
+ * in place of generic supersession copy so the UI stays uncluttered.
  */
 export function getTemporalBadge(
   item: MemoryProvenanceFields,
   hasTrailContext: boolean,
   t: TranslateFn
 ): TemporalBadgeInfo | undefined {
+  const correction = getCorrectionBadge(item, t)
+  if (correction) {
+    const stale =
+      item.temporalState === "superseded" || item.temporalState === "historical"
+    if (!stale || correction.kind === "corrected_by") {
+      return {
+        state: correction.kind === "corrected_by" ? "superseded" : "current",
+        label: correction.label,
+        tooltip: correction.tooltip,
+        muted: correction.muted,
+        correctionLink: correction.kind,
+      }
+    }
+  }
+
   const state = item.temporalState
   if (!state) return undefined
 

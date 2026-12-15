@@ -61,4 +61,39 @@ describe("SeedMemoriesDisplay provenance and chronological badges", () => {
     expect(temporalBadges[0]).toHaveTextContent("Latest")
     expect(temporalBadges[1]).toHaveTextContent("Updated later")
   })
+
+  it("renders exact-target correction link badges without cluttering unlinked notes", async () => {
+    render(() => (
+      <SeedMemoriesDisplay
+        memories={[
+          {
+            pairID: "corr-note",
+            preview: "Correction on Maya Lin: extension is 4412",
+            temporalState: "current",
+            correctsMemoryID: "orig-note",
+          },
+          {
+            pairID: "orig-note",
+            preview: "Maya Lin extension is 4410",
+            temporalState: "superseded",
+            supersededBy: "corr-note",
+            correctedByMemoryID: "corr-note",
+          },
+          {
+            pairID: "plain-note",
+            preview: "Unrelated note",
+          },
+        ]}
+      />
+    ))
+
+    await fireEvent.click(screen.getByText(/Recalled Memories/))
+
+    const badges = screen.getAllByTestId("seed-memory-temporal")
+    expect(badges).toHaveLength(2)
+    expect(badges[0]).toHaveTextContent("Corrects earlier note")
+    expect(badges[0]).toHaveAttribute("data-correction-link", "corrects")
+    expect(badges[1]).toHaveTextContent("Corrected by later note")
+    expect(badges[1]).toHaveAttribute("data-correction-link", "corrected_by")
+  })
 })
