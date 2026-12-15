@@ -3,7 +3,11 @@ import { consumeWorkflowTarget } from "@/components/workflows/workflowNavigation
 import { render } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { useNotificationTapRouter } from "./useNotificationTapRouter"
+import {
+  isRedactedPush,
+  parseNotification,
+  useNotificationTapRouter,
+} from "./useNotificationTapRouter"
 
 type GraphsStatus = "pending" | "success" | "error"
 
@@ -232,3 +236,63 @@ it.each(["", "  ", "/chat/main"])(
     expect(mocks.requestThread).not.toHaveBeenCalled()
   }
 )
+
+// backend#2833 redacts device pushes: the visible title and body become
+// generic copy and `data` keeps identifiers only, plus `schemaVersion: "2"`.
+describe("parsing a redacted push (#2928)", () => {
+  const redactedShare = {
+    notificationId: "n-share",
+    type: "file_shared",
+    actorUid: "ada-uid",
+    artifactId: "artifact-1",
+    schemaVersion: "2",
+  }
+
+  it("does not put the generic copy in the sender or file slots", () => {
+    const parsed = parseNotification(
+      "fcm-1",
+      "A file was shared with you",
+      "Open Ditto to see it.",
+      redactedShare
+    )
+
+    expect(parsed.success).toBe(true)
+    expect(parsed.data).toMatchObject({
+      notificationId: "n-share",
+      type: "file_shared",
+      actorName: "",
+      title: "",
+      body: "",
+      artifactId: "artifact-1",
+    })
+  })
+
+  it("still falls back to the notification text for a legacy push", () => {
+    const { schemaVersion: _version, ...legacy } = redactedShare
+    const parsed = parseNotification(
+      "fcm-1",
+      "Ada shared a file",
+      "Project notes",
+      legacy
+    )
+
+    expect(parsed.data).toMatchObject({
+      actorName: "Ada shared a file",
+      title: "Project notes",
+      body: "Project notes",
+    })
+  })
+
+  it.each([
+    [{ schemaVersion: "2" }, true],
+    [{ schema_version: "3" }, true],
+    [{ schemaVersion: "1" }, false],
+    [{ schemaVersion: "" }, false],
+    [{ schemaVersion: "v2" }, false],
+    [{ schemaVersion: 2 }, true],
+    [{}, false],
+    [null, false],
+  ])("isRedactedPush(%j) is %s", (data, expected) => {
+    expect(isRedactedPush(data)).toBe(expected)
+  })
+})

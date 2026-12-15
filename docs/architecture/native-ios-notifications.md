@@ -155,6 +155,39 @@ Use the same durable `notificationId` for websocket and FCM delivery. The app
 deduplicates those channels using that id. Invalid/unregistered FCM responses
 should revoke the stored device token.
 
+### Redacted payload (`schemaVersion: "2"`)
+
+With the backend's `native_push_content` kill switch off, a push carries no
+text a person wrote. The visible notification is generic copy, and `data` keeps
+identifiers only, plus `schemaVersion`:
+
+```json
+{
+  "notification": {
+    "title": "A file was shared with you",
+    "body": "Open Ditto to see it."
+  },
+  "data": {
+    "schemaVersion": "2",
+    "notificationId": "NOTIFICATION_ID",
+    "type": "file_shared",
+    "actorUid": "ACTOR_UID",
+    "artifactId": "ARTIFACT_ID",
+    "agentId": "AGENT_ID",
+    "kgId": "app_123_owner",
+    "createdAt": "2026-08-11T18:00:00Z"
+  }
+}
+```
+
+The app treats any `schemaVersion` of 2 or more as redacted
+(`isRedactedPush`). It never reads the sender, title or body from such a push or
+from its generic copy. In the foreground it refetches the inbox and presents the
+row with the same `notificationId` (`refreshInboxNotification`), falling back
+to the generic copy only when that row is not in the newest page. The websocket
+frame for the same id still carries the full text, and whichever of the two
+lands second is dropped by the id dedupe.
+
 Generic agent-job notifications may include `jobId` and `kgId`; tapping them
 opens the existing Agents task surface.
 

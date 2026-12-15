@@ -4,6 +4,8 @@ import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDev
 import { render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nativeNotificationPermission } from "@/lib/nativeNotificationPermission"
+import { NotificationSchema } from "@/api/notifications"
+import { handleIncomingNotification } from "@/hooks/useNotifications"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
   getNotification,
@@ -25,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   registerDevice: vi.fn(),
   listeners: new Map<string, (event: any) => void>(),
   markRead: vi.fn(),
+  refreshInboxNotification: vi.fn(),
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
@@ -67,6 +70,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
 }))
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: vi.fn(),
+  refreshInboxNotification: mocks.refreshInboxNotification,
 }))
 vi.mock("@/api/notifications", async (importActual) => ({
   ...(await importActual<typeof import("@/api/notifications")>()),
@@ -89,6 +93,7 @@ beforeEach(() => {
   mocks.getToken.mockResolvedValue({ token: "same-token" })
   mocks.registerDevice.mockResolvedValue(undefined)
   mocks.markRead.mockResolvedValue(undefined)
+  mocks.refreshInboxNotification.mockResolvedValue(undefined)
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetNotificationsForTest()
@@ -275,5 +280,79 @@ describe("native permission changes in device settings", () => {
     resolveToken({ token: "late-token" })
     await Promise.resolve()
     expect(mocks.registerDevice).not.toHaveBeenCalled()
+  })
+})
+
+// backend#2833: a redacted push says "A file was shared with you" / "Open Ditto
+// to see it." and carries identifiers only. Its text must come from the inbox.
+describe("redacted foreground pushes (#2928)", () => {
+  function receiveRedacted(id: string, type: string, extra = {}) {
+    mocks.listeners.get("notificationReceived")!({
+      notification: {
+        id: `fcm-${id}`,
+        title: "A file was shared with you",
+        body: "Open Ditto to see it.",
+        data: { notificationId: id, type, schemaVersion: "2", ...extra },
+      },
+    })
+  }
+
+  it("hands a share to the in-app flow with its sender from the inbox row", async () => {
+    const row = NotificationSchema.parse({
+      notificationId: "n-share",
+      type: "file_shared",
+      actorName: "Ada",
+      title: "Project notes",
+      artifactId: "artifact-1",
+    })
+    mocks.refreshInboxNotification.mockResolvedValue(row)
+    await mount()
+
+    receiveRedacted("n-share", "file_shared", { artifactId: "artifact-1" })
+
+    await waitFor(() =>
+      expect(handleIncomingNotification).toHaveBeenCalledWith(row)
+    )
+    expect(mocks.refreshInboxNotification).toHaveBeenCalledWith("n-share")
+    expect(handleIncomingNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it("never seeds the share flow from the generic copy when the row is missing", async () => {
+    await mount()
+
+    receiveRedacted("n-missing", "file_shared")
+
+    await waitFor(() =>
+      expect(notificationPeekQueue()).toEqual(["srv:n-missing"])
+    )
+    expect(handleIncomingNotification).not.toHaveBeenCalled()
+    // The generic copy is still true, so it is what the toast says.
+    expect(getNotification("srv:n-missing")).toMatchObject({
+      title: "A file was shared with you",
+    })
+  })
+
+  it("shows the inbox row's text instead of the generic copy", async () => {
+    mocks.refreshInboxNotification.mockResolvedValue(
+      NotificationSchema.parse({
+        notificationId: "n-done",
+        type: "agent_job_completed",
+        kind: "agent_job_completed",
+        title: "Research suppliers finished",
+        body: "Three quotes are ready.",
+      })
+    )
+    await mount()
+
+    receiveRedacted("n-done", "agent_job_completed", {
+      kind: "agent_job_completed",
+    })
+
+    await waitFor(() =>
+      expect(getNotification("srv:n-done")).toMatchObject({
+        title: "Research suppliers finished",
+        body: "Three quotes are ready.",
+      })
+    )
   })
 })
