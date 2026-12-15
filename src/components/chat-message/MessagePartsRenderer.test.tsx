@@ -3644,6 +3644,36 @@ it.each([
   }
 )
 
+it("labels a presented PDF thumbnail and opens the original file", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  render(() => (
+    <MessagePartsRenderer
+      keyPrefix="presented-pdf"
+      compactAssistant
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://example.com/thumbnail.png",
+          toolCallResponse: {
+            id: "present-pdf",
+            output: JSON.stringify({
+              title: "Report",
+              pdfPreview: true,
+              artifactId,
+              agentId: "main",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+  expect(screen.getByRole("button", { name: "Report PDF" })).toBeVisible()
+  expect(screen.queryByText("Image generation completed")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Report" }))
+  flush()
+  expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, "main")
+})
+
 it("places generated-image artifact actions in the message utility row", () => {
   const artifactId = "11111111-1111-4111-8111-111111111111"
   const { container } = render(() => (

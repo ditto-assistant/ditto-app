@@ -5015,6 +5015,33 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).toBeNull()
   })
 
+  it.each([
+    ["application/pdf", "Report", true],
+    ["", "Report.PDF", true],
+    ["image/png", "Landscape", false],
+  ] as const)(
+    "identifies a presented preview for %s %s",
+    (contentType, title, pdfPreview) => {
+      const get = renderProvider()
+      get().startRemoteStream("main", "Show my file")
+      flush()
+      get().presentRemoteArtifact("main", {
+        toolCallID: "show-file",
+        previewURL: "https://example.com/thumb.png",
+        artifact: { id: "file-id", agentId: "main", contentType, title },
+      })
+      flush()
+      const part = get()
+        .streamingAssistant()!
+        .output.find((item) => item.type === "tool_result_image")
+      expect(JSON.parse(part!.toolCallResponse!.output)).toMatchObject({
+        pdfPreview,
+        artifactId: "file-id",
+        agentId: "main",
+      })
+    }
+  )
+
   it("renders remote tool progress, results, and progressive images", () => {
     const get = renderProvider()
     get().startRemoteStream("main", "Make an image")
