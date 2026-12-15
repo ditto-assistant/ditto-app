@@ -174,6 +174,8 @@ export interface Memory {
     linkedDate?: string
     temporalState?: MemoryTemporalState
     supersededBy?: string
+    correctsMemoryID?: string
+    correctedByMemoryID?: string
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -220,6 +222,8 @@ export interface Memory {
   linkedDate?: string
   temporalState?: MemoryTemporalState
   supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number

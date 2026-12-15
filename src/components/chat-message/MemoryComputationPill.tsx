@@ -2,7 +2,7 @@ import { CheckCircle2, ChevronDown } from "@/components/shell/AppIcons"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 
 import type { MemoryComputationSummary } from "@/api/LLM"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 interface MemoryComputationPillProps {
@@ -29,10 +29,28 @@ export function MemoryComputationPill(props: MemoryComputationPillProps) {
   })
 
   const label = createMemo(() => {
-    const count = verified()?.memoriesAnalyzed ?? 0
+    const comp = verified()
+    const count = comp?.memoriesAnalyzed ?? 0
+    if (comp?.operation === "list_completeness") {
+      return count === 1
+        ? t(msg("List verified across 1 memory"))
+        : t(msg("List verified across {{count}} memories"), { count })
+    }
+    if (comp?.operation === "event_state_replay") {
+      return count === 1
+        ? t(msg("State replayed across 1 memory"))
+        : t(msg("State replayed across {{count}} memories"), { count })
+    }
     return count === 1
       ? t(msg("Verified across 1 memory"))
       : t(msg("Verified across {{count}} memories"), { count })
+  })
+
+  const checkKindLabel = createMemo(() => {
+    const op = verified()?.operation
+    if (op === "list_completeness") return t(msg("List completeness check"))
+    if (op === "event_state_replay") return t(msg("Temporal state replay"))
+    return t(msg("Deterministic check"))
   })
 
   return (
@@ -45,6 +63,7 @@ export function MemoryComputationPill(props: MemoryComputationPillProps) {
           )}
           data-testid="memory-computation-pill"
           data-expanded={expanded() ? "true" : "false"}
+          data-operation={comp().operation || undefined}
         >
           <button
             type="button"
@@ -80,9 +99,7 @@ export function MemoryComputationPill(props: MemoryComputationPillProps) {
                 </ul>
               </Show>
               <div class="mt-1.5 flex flex-wrap items-center gap-x-2 text-[10px] text-muted-foreground/75 tabular-nums">
-                <span>
-                  <T>Deterministic check</T>
-                </span>
+                <span>{checkKindLabel()}</span>
                 <Show when={comp().operation}>
                   {(op) => <span>· {op().replaceAll("_", " ")}</span>}
                 </Show>

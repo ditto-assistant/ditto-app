@@ -142,6 +142,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   linkedDate: z.string().optional(),
   temporalState: MemoryTemporalStateSchema,
   supersededBy: z.string().optional(),
+  correctsMemoryID: z.string().optional(),
+  correctedByMemoryID: z.string().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -178,6 +180,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         linkedDate: z.string().optional(),
         temporalState: MemoryTemporalStateSchema,
         supersededBy: z.string().optional(),
+        correctsMemoryID: z.string().optional(),
+        correctedByMemoryID: z.string().optional(),
       })
     )
     .optional(),

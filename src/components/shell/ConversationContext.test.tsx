@@ -107,6 +107,31 @@ describe("compact conversation details", () => {
     expect(screen.getByText("Open memory")).toBeVisible()
     expect(screen.getByText("Date link · Updated later")).toBeVisible()
   })
+  it("shows explicit addressed correction links in the recalled memories drawer", async () => {
+    mocks.messages = [
+      message({
+        seedMemories: [
+          {
+            pairID: "corr-2",
+            preview: "Correction on Maya Lin: based in Austin",
+            temporalState: "current",
+            correctsMemoryID: "orig-2",
+          },
+          {
+            pairID: "orig-2",
+            preview: "Maya Lin is based in Denver",
+            temporalState: "superseded",
+            correctedByMemoryID: "corr-2",
+          },
+        ],
+      }),
+    ]
+    const memories = render(() => <ConversationMemories />)
+    const summary = memories.container.querySelector("summary")!
+    await fireEvent.click(summary)
+    expect(screen.getByText("Corrects earlier note")).toBeVisible()
+    expect(screen.getByText("Corrected by later note")).toBeVisible()
+  })
   it("groups actual files and links and preserves their destinations", async () => {
     mocks.messages = [
       message({

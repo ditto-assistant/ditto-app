@@ -256,4 +256,46 @@ describe("RecalledMemories", () => {
     expect(pills[2]).toHaveAttribute("data-match-kind", "fuzzy_match")
     expect(pills[2]).toHaveTextContent("Fuzzy match")
   })
+
+  it("renders Corrects earlier note and Corrected by later note cues cleanly", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "corr-1",
+            preview: "Correction on Jon Smyth: works in Austin",
+            temporalState: "current",
+            correctsMemoryID: "orig-1",
+          },
+          {
+            pairID: "orig-1",
+            preview: "Jon Smyth works in Denver",
+            temporalState: "superseded",
+            supersededBy: "corr-1",
+            correctedByMemoryID: "corr-1",
+          },
+          {
+            pairID: "neighbor-1",
+            preview: "Jon Smith works in Boston",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(3)
+
+    expect(pills[0]).toHaveAttribute("data-correction-link", "corrects")
+    expect(pills[0]).toHaveTextContent("Corrects earlier note")
+    expect(pills[0]).not.toHaveClass("chat-memory-card-pill--muted")
+
+    expect(pills[1]).toHaveAttribute("data-correction-link", "corrected_by")
+    expect(pills[1]).toHaveTextContent("Corrected by later note")
+    expect(pills[1]).toHaveClass("chat-memory-card-pill--muted")
+
+    expect(pills[2]).not.toHaveAttribute("data-correction-link")
+    expect(pills[2]).not.toHaveAttribute("data-temporal-state")
+  })
 })
