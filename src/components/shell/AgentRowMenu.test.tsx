@@ -120,7 +120,7 @@ describe("AgentRowMenu", () => {
       <AgentRowMenu agentId="research" agentName="Research" newThread={false} />
     ))
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Research" })
+      screen.getByRole("button", { name: "Agent actions for Research" })
     )
     flush()
     expect(
@@ -134,7 +134,7 @@ describe("AgentRowMenu", () => {
       <AgentRowMenu agentId="research" agentName="Research" sectionId="work" />
     ))
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Research" })
+      screen.getByRole("button", { name: "Agent actions for Research" })
     )
     flush()
     expect(
@@ -157,7 +157,10 @@ describe("AgentRowMenu", () => {
       ))
       fireEvent.click(
         screen.getByRole("button", {
-          name: "Ditto actions for Selected Ditto",
+          name:
+            agentId === "main"
+              ? "Actions for Selected Ditto"
+              : "Agent actions for Selected Ditto",
         })
       )
       flush()
@@ -186,7 +189,7 @@ describe("AgentRowMenu", () => {
     expect(mocks.activeGraphHooks).not.toHaveBeenCalled()
     expect(mocks.surfaceHooks).not.toHaveBeenCalled()
 
-    const opsBtn = screen.getByRole("button", { name: "Ditto actions for Ops" })
+    const opsBtn = screen.getByRole("button", { name: "Agent actions for Ops" })
     expect(opsBtn).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(opsBtn)
     flush()
@@ -216,7 +219,7 @@ describe("AgentRowMenu", () => {
     ))
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Research" })
+      screen.getByRole("button", { name: "Agent actions for Research" })
     )
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit agent" }))
@@ -250,7 +253,7 @@ describe("AgentRowMenu", () => {
     ))
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Research" })
+      screen.getByRole("button", { name: "Agent actions for Research" })
     )
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit agent" }))
@@ -309,7 +312,7 @@ describe("AgentRowMenu", () => {
 
     // Custom agent shows Move to another Space… and opens move modal.
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Research" })
+      screen.getByRole("button", { name: "Agent actions for Research" })
     )
     flush()
     fireEvent.click(
@@ -330,7 +333,7 @@ describe("AgentRowMenu", () => {
       />
     ))
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Space Main" })
+      screen.getByRole("button", { name: "Actions for Space Main" })
     )
     flush()
     expect(
@@ -351,7 +354,7 @@ describe("AgentRowMenu", () => {
       />
     ))
     fireEvent.click(
-      screen.getByRole("button", { name: "Ditto actions for Research" })
+      screen.getByRole("button", { name: "Agent actions for Research" })
     )
     flush()
     expect(

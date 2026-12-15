@@ -77,7 +77,7 @@ vi.mock("./ChatContactsSidebar", () => ({
 }))
 vi.mock("./AgentRowMenu", () => ({
   default: (props: { agentName: string }) => (
-    <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
+    <button aria-label={`Agent actions for ${props.agentName}`}>Actions</button>
   ),
 }))
 vi.mock("@/hooks/useModal", () => ({

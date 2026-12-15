@@ -838,7 +838,9 @@ export function useSidebarContextMenus() {
     ]
 
     openEntries(event, entries, {
-      ariaLabel: t(msg("Ditto actions for {{name}}"), { name }),
+      ariaLabel: isMain
+        ? t(msg("Actions for {{name}}"), { name })
+        : t(msg("Agent actions for {{name}}"), { name }),
     })
   }
 

@@ -8,6 +8,12 @@ import { chromium } from "playwright"
 import { readComposerValue } from "./composerLocator"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
+
+/** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
+const agentActionsName = (name: string) =>
+  new RegExp(
+    `^(?:Agent actions|Actions) for ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+  )
 const output = resolve(process.env.QA_OUTPUT ?? ".tmp/skills-qa")
 await mkdir(output, { recursive: true })
 const browser = await chromium.launch({ headless: true })
@@ -30,7 +36,7 @@ function check(value: unknown, message: string): asserts value {
 }
 const button = (name: string) => page.getByRole("button", { name, exact: true })
 async function skills(name = "Main Ditto") {
-  await button(`Ditto actions for ${name}`).click()
+  await page.getByRole("button", { name: agentActionsName(name) }).click()
   await page.getByRole("menuitem", { name: "Skills…", exact: true }).click()
   await page.getByRole("dialog", { name: `Skills · ${name}` }).waitFor()
 }

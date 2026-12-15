@@ -51,6 +51,12 @@ import {
 } from "./simulator-agent-chats"
 import { tmpdir } from "node:os"
 
+/** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
+const agentActionsName = (name: string) =>
+  new RegExp(
+    `^(?:Agent actions|Actions) for ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+  )
+
 declare global {
   interface Window {
     /**
@@ -849,7 +855,7 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
   // An agent's history is "All chats" in its ··· menu.
   await scope
     .getByRole("list", { name: "Agents", exact: true })
-    .getByRole("button", { name: `Ditto actions for ${agent}`, exact: true })
+    .getByRole("button", { name: agentActionsName(agent) })
     .click()
   await scope
     .page()
