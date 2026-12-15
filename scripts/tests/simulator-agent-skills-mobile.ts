@@ -31,7 +31,7 @@ try {
     .getByRole("button", { name: /^(Open navigation|Open app menu)$/ })
     .click()
   await page
-    .getByRole("button", { name: "Ditto actions for Main Ditto", exact: true })
+    .getByRole("button", { name: "Actions for Main Ditto", exact: true })
     .click()
   await page.getByRole("menuitem", { name: "Skills…", exact: true }).click()
   await page.getByText("Import a SKILL.md", { exact: true }).click()

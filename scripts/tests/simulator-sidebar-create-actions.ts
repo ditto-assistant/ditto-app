@@ -2,6 +2,12 @@ import { expect } from "playwright/test"
 import type { Page } from "playwright"
 import { openMobileAppMenu } from "./simulator-agent-chats"
 
+/** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
+const agentActionsName = (name: string) =>
+  new RegExp(
+    `^(?:Agent actions|Actions) for ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+  )
+
 /**
  * Agents-only pane (DITTO-1753): configure an agent from its history, create
  * one from the list heading, start a chat with it and find that chat under
@@ -22,9 +28,7 @@ export async function runSidebarCreateActions(page: Page) {
   const drillInto = async (name: string) => {
     await openSidebar()
     // An agent's history is "All chats" in its ··· menu.
-    await bots
-      .getByRole("button", { name: `Ditto actions for ${name}`, exact: true })
-      .click()
+    await bots.getByRole("button", { name: agentActionsName(name) }).click()
     await page.getByRole("menuitem", { name: "All chats", exact: true }).click()
     const lane = page.getByRole("region", { name, exact: true })
     await expect(lane).toBeVisible()
@@ -35,7 +39,7 @@ export async function runSidebarCreateActions(page: Page) {
   const research = await drillInto("Research agent")
   await research
     .getByRole("button", {
-      name: "Ditto actions for Research agent",
+      name: "Agent actions for Research agent",
       exact: true,
     })
     .click()

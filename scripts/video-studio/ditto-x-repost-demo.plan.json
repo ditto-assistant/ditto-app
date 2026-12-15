@@ -148,7 +148,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Ditto actions for Ditto"
+            "name": "Actions for Ditto"
           },
           "ms": 700
         },

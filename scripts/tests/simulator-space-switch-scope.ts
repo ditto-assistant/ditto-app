@@ -32,6 +32,12 @@
  */
 import { type Browser, chromium, type Page } from "playwright"
 
+/** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
+const agentActionsName = (name: string) =>
+  new RegExp(
+    `^(?:Agent actions|Actions) for ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+  )
+
 const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173").replace(
   /\/$/,
   ""
@@ -217,7 +223,7 @@ async function drillIn(page: Page, space: Space) {
   // The ditto space's own agent; elsewhere the space's Ditto (Main).
   const name = space.marker ?? "Ditto"
   await page
-    .getByRole("button", { name: `Ditto actions for ${name}`, exact: true })
+    .getByRole("button", { name: agentActionsName(name) })
     .first()
     .click()
   await page.getByRole("menuitem", { name: "All chats" }).click()
