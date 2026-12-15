@@ -1024,7 +1024,10 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
 
 const computerKillSwitch = registerComputerKillSwitch({
   getLocalPolicy: getSharedComputerLocalPolicy,
-  onPolicyChange: () => {
+  onPolicyChange: (policy) => {
+    if (app.isReady() && policy.localStopped !== menuStopped) {
+      createAppMenu(desktopUpdater?.check)
+    }
     localBrowserHandle.syncCompanionPolicyState()
   },
   stopComputerRuntime: async (reason) => {
@@ -1965,13 +1968,29 @@ function sendDesktopCommand(command: DesktopCommand): void {
   focusedWindow.webContents.send("desktop:command", command)
 }
 
+let menuStopped = false
 function createAppMenu(onCheckUpdates?: () => void): void {
+  menuStopped =
+    process.platform === "darwin" && computerKillSwitch.getStatus().localStopped
   const template = buildDesktopMenuTemplate({
     appName: app.name,
     isMac: process.platform === "darwin",
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
     onCheckUpdates,
+    onResumeLocalComputer: menuStopped
+      ? () => {
+          try {
+            computerKillSwitch.resumeLocally()
+          } catch (error) {
+            logDesktopError("App-menu resume failed", error)
+            dialog.showErrorBox(
+              "Could not resume",
+              "Try again in Ditto settings."
+            )
+          }
+        }
+      : undefined,
     onStopLocalComputer: () => {
       void computerKillSwitch.triggerLocalStop("app_menu").catch((error) => {
         logDesktopError("App-menu STOP local computer failed", error)

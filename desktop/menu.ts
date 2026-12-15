@@ -9,6 +9,7 @@ interface DesktopMenuOptions {
   onCommand: (command: DesktopCommand) => void
   onOpenDocs: () => void
   onCheckUpdates?: () => void
+  onResumeLocalComputer?: () => void
   onStopLocalComputer?: () => void
 }
 
@@ -31,6 +32,7 @@ export function buildDesktopMenuTemplate({
   onCommand,
   onOpenDocs,
   onCheckUpdates,
+  onResumeLocalComputer,
   onStopLocalComputer,
 }: DesktopMenuOptions): MenuItemConstructorOptions[] {
   return [
@@ -49,12 +51,14 @@ export function buildDesktopMenuTemplate({
                 click: () => onCommand("settings"),
                 label: "Settings",
               },
-              ...(onStopLocalComputer
+              ...(onStopLocalComputer || onResumeLocalComputer
                 ? [
                     { type: "separator" as const },
                     {
-                      click: onStopLocalComputer,
-                      label: "STOP Local Computer Control",
+                      click: onResumeLocalComputer ?? onStopLocalComputer,
+                      label: onResumeLocalComputer
+                        ? "Resume on this Mac"
+                        : "STOP Local Computer Control",
                     },
                   ]
                 : []),

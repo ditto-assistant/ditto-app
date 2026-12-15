@@ -149,6 +149,32 @@ describe("LocalComputerLiveView", () => {
       originalWebSocket
   })
 
+  it("explains local resume without claiming control while disconnected", async () => {
+    render(() => (
+      <LocalComputerLiveView computerId="host:11111111-1111-4111-8111-111111111111" />
+    ))
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1))
+    const ws = FakeWebSocket.instances[0]!
+    ws.emitOpen()
+    ws.emitMessage({
+      type: "ready",
+      controlState: "human",
+      relayConnected: false,
+    })
+    expect(await screen.findByText(/Resume on this Mac/)).toBeInTheDocument()
+    expect(screen.queryByText("You have control")).toBeNull()
+    expect(screen.queryByTestId("live-view-hand-back")).toBeNull()
+    // A different API replica may own the relay. A real frame supersedes ready.
+    ws.emitMessage({
+      type: "live.frame",
+      seq: 1,
+      data: "ZmFrZQ==",
+      width: 800,
+      height: 600,
+    })
+    expect(await screen.findByText("You have control")).toBeInTheDocument()
+  })
+
   it("authenticates over first-frame WS token, renders frames with ack, and handles Take over / Hand back", async () => {
     render(() => (
       <LocalComputerLiveView
@@ -267,6 +293,17 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(screen.getByTestId("live-view-take-over")).toBeVisible()
+    ws.emitMessage({
+      type: "ready",
+      controlState: "paused",
+      relayConnected: true,
+    })
+    expect(await screen.findByTestId("live-view-resume")).toBeVisible()
+    await fireEvent.click(screen.getByTestId("live-view-take-over"))
+    expect(await screen.findByTestId("live-view-hand-back")).toBeVisible()
+    expect(screen.getByTestId("live-view-keyboard-toggle")).toBeDisabled()
+    expect(screen.queryByText("You have control")).toBeNull()
   })
 
   it("shows Accessibility permissions_needed heading and fallback copy on live.status accessibility_missing", async () => {

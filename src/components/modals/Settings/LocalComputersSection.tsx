@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { Laptop, ShieldAlert } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, For, lazy, Loading, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import {
   approveHostEnrollment,
@@ -18,6 +18,7 @@ import { Check, Edit3, X } from "@/components/shell/AppIcons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeature } from "@/hooks/useFeatures"
@@ -26,6 +27,11 @@ import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const LiveView = lazy(async () => ({
+  default: (await import("@/components/computers/LocalComputerLiveView"))
+    .LocalComputerLiveView,
+}))
 
 const HOSTS_QUERY_KEY = "localComputersHosts"
 const ENROLLMENTS_QUERY_KEY = "localComputersEnrollments"
@@ -105,12 +111,20 @@ function LocalComputersCard() {
     staleTime: 10_000,
   })
 
+  const [viewingId, setViewingId] = createSignal<string>()
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [fallbackCode, setFallbackCode] = createSignal("")
   const [editingHostId, setEditingHostId] = createSignal<string | null>(null)
   const [editingName, setEditingName] = createSignal("")
 
   const hosts = () => queryData(hostsQuery)?.hosts ?? []
+  const canView = (host: Host) =>
+    host.enrolled &&
+    host.computerEnabled &&
+    !host.revoked &&
+    host.platform === "darwin"
+  const viewing = () =>
+    hosts().find((host) => host.id === viewingId() && canView(host))
   const enrollments = () => queryData(enrollmentsQuery)?.enrollments ?? []
 
   const refresh = async () => {
@@ -497,6 +511,19 @@ function LocalComputersCard() {
                         >
                           <Edit3 class="h-3.5 w-3.5" />
                         </Button>
+                        <Show when={canView(host)}>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busyId() !== null}
+                            aria-label={t(msg("View {{name}} live"), {
+                              name: host.displayName || host.name,
+                            })}
+                            onClick={() => setViewingId(host.id)}
+                          >
+                            <T>View live</T>
+                          </Button>
+                        </Show>
                         <Show when={host.enrolled}>
                           <Button
                             type="button"
@@ -530,6 +557,34 @@ function LocalComputersCard() {
               }}
             </For>
           </div>
+        </Show>
+        <Show when={viewing()}>
+          {(host) => (
+            <Dialog
+              open={true}
+              onOpenChange={(open) => {
+                if (!open) setViewingId(undefined)
+              }}
+            >
+              <DialogContent class="flex h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none">
+                <DialogTitle class="truncate px-4 py-3 pr-14">
+                  {host().displayName || host().name}
+                </DialogTitle>
+                <Loading
+                  fallback={
+                    <p class="p-4">
+                      <T>Opening live view…</T>
+                    </p>
+                  }
+                >
+                  <LiveView
+                    computerId={`host:${host().id}`}
+                    computerName={host().displayName || host().name}
+                  />
+                </Loading>
+              </DialogContent>
+            </Dialog>
+          )}
         </Show>
       </CardContent>
     </Card>

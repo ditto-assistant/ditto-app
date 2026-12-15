@@ -48,6 +48,9 @@ export default function DesktopComputerRelayController() {
       let disposed = false
       let connecting = false
       let reconnect = false
+      let stoppedLocally = false
+      let policyRevision = 0
+      let latestPolicyStopped = false
       let blockedByTerminalState = false
       let pausedBySuspend = false
       let relayConnected = false
@@ -130,6 +133,7 @@ export default function DesktopComputerRelayController() {
           // always start with a full lifetime rather than a nearly-expired token.
           const token = await user!.getIdToken(true)
           if (disposed || auth.user()?.uid !== user!.uid || !flag()) return
+          const linkRevision = policyRevision
           const res = await api!.link(user!.uid, token, base)
           if (res && res.ok && res.value) {
             const stale =
@@ -144,10 +148,23 @@ export default function DesktopComputerRelayController() {
               res.value.replaced ||
               res.value.revoked ||
               res.value.authFailed ||
-              res.value.disabled ||
-              res.value.localStopped
+              res.value.disabled
             )
-            if (!stale && terminal) {
+            // A local resume can race the reply from a link attempted during
+            // STOP. Retry through main, which rechecks current local consent.
+            if (
+              !stale &&
+              !terminal &&
+              res.value.localStopped &&
+              linkRevision !== policyRevision &&
+              !latestPolicyStopped &&
+              !blockedByTerminalState
+            ) {
+              reconnect = true
+              return
+            }
+            if (!stale && (terminal || res.value.localStopped)) {
+              stoppedLocally = !terminal && Boolean(res.value.localStopped)
               blockedByTerminalState = true
               pausedBySuspend = false
               relayConnected = false
@@ -177,6 +194,7 @@ export default function DesktopComputerRelayController() {
               res.code === "invalid-operation" ||
               res.code === "closed")
           ) {
+            stoppedLocally = false
             blockedByTerminalState = true
             relayConnected = false
             clearRetryTimer()
@@ -208,13 +226,13 @@ export default function DesktopComputerRelayController() {
           if (status.seq < lastStatusSeq) return
           lastStatusSeq = status.seq
         }
-        if (
+        const terminal =
           status.replaced ||
           status.revoked ||
           status.authFailed ||
-          status.disabled ||
-          status.localStopped
-        ) {
+          status.disabled
+        if (terminal || status.localStopped) {
+          stoppedLocally = !terminal && Boolean(status.localStopped)
           blockedByTerminalState = true
           pausedBySuspend = false
           relayConnected = false
@@ -231,6 +249,7 @@ export default function DesktopComputerRelayController() {
         }
         pausedBySuspend = false
         if (status.connected) {
+          stoppedLocally = false
           blockedByTerminalState = false
           relayConnected = true
           clearRetryTimer()
@@ -245,6 +264,7 @@ export default function DesktopComputerRelayController() {
         relayConnected = false
         clearStableResetTimer()
         if (status.enabled && status.state === "disconnected") {
+          stoppedLocally = false
           blockedByTerminalState = false
           scheduleReconnect(false)
         }
@@ -277,6 +297,21 @@ export default function DesktopComputerRelayController() {
           }
         })()
       })
+
+      // STOP is sticky. Only a local policy event can release this block.
+      // Re-enter normal linking with fresh credentials and existing consent.
+      const offPolicy = window.dittoDesktop?.computerLocalPolicy?.onStatus(
+        (policy) => {
+          if (disposed) return
+          policyRevision++
+          latestPolicyStopped = policy.localStopped
+          if (policy.localStopped || !stoppedLocally) return
+          stoppedLocally = false
+          blockedByTerminalState = false
+          backoffMs = INITIAL_BACKOFF_MS
+          scheduleReconnect(true)
+        }
+      )
 
       const onOnline = () => {
         if (disposed || blockedByTerminalState || pausedBySuspend) return
@@ -339,6 +374,7 @@ export default function DesktopComputerRelayController() {
         window.removeEventListener("online", onOnline)
         window.removeEventListener("offline", onOffline)
         off()
+        offPolicy?.()
         offTokenRequest?.()
         void api!.unlink?.()?.catch(() => {})
       }
