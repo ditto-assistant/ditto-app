@@ -310,7 +310,10 @@ function sentence(s: string): string {
 export function toolActionTitle(name: string, t: TranslateFn): string {
   const tool = connectedTool(name)
   if (tool?.verb === "use" && tool.action) {
-    return `${tool.appName} · ${sentence(tool.action.replace(/[_-]+/g, " "))}`
+    return t(msg("{{app}} · {{action}}"), {
+      app: tool.appName,
+      action: sentence(tool.action.replace(/[_-]+/g, " ")),
+    })
   }
   return sentence(toolAction(name, t))
 }

@@ -13,6 +13,7 @@ import {
 } from "@/api/connectors"
 import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH, FLAG_DISCORD } from "@/api/features"
 import { connectorProjectionRevision } from "@/api/chatSocket"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useCachedFeature, useFeature } from "@/hooks/useFeatures"
@@ -32,6 +33,14 @@ import {
   usesNativeConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
+
+// A remount should not fan out into another sidebar refresh for identical
+// connections. Bound the reuse window so a missed import can still recover.
+const recentRefresh = new WeakMap<
+  ReturnType<typeof useQueryClient>,
+  { uid: string; signature: string; at: number }
+>()
+const REFRESH_WINDOW_MS = 30_000
 
 // Apps whose Ditto bot lives inside the chat app itself, in the order they
 // appear. Everything else comes from the connector catalog, so a new
@@ -63,6 +72,7 @@ export function useChatApps(
 ) {
   const t = useT()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const resourceBilling = useResourceBilling()
   const requiresPaidPlan = () =>
     flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
@@ -121,21 +131,42 @@ export function useChatApps(
   // set or sync state of live connectors changes, including the initial Apps
   // load for an already-paired account whose persisted sessions cache predates
   // the import. A signature guard keeps diagnostics polling from repeatedly
-  // invalidating an unchanged sidebar.
-  let lastSessionsRefreshSignature = ""
+  // invalidating an unchanged sidebar, even after the remount window ends.
+  let observed: { uid: string; signature: string } | undefined
   createEffect(
-    () =>
-      connections()
+    () => ({
+      uid: user()?.uid,
+      signature: connections()
         .filter((connection) => connection.status !== "disconnected")
-        .map(
-          (connection) =>
-            `${connection.id}:${connection.status}:${connection.messageCount}:${connection.lastSyncedAt ?? ""}`
+        .map((connection) =>
+          JSON.stringify([
+            connection.id,
+            connection.graphId,
+            connection.status,
+            connection.messageCount,
+            connection.lastSyncedAt,
+          ])
         )
         .sort()
         .join("|"),
-    (signature) => {
-      if (!signature || signature === lastSessionsRefreshSignature) return
-      lastSessionsRefreshSignature = signature
+    }),
+    ({ uid, signature }) => {
+      if (!uid || !signature) {
+        observed = undefined
+        return
+      }
+      if (observed?.uid === uid && observed.signature === signature) return
+      observed = { uid, signature }
+      const previous = recentRefresh.get(queryClient)
+      const at = Date.now()
+      if (
+        previous?.uid === uid &&
+        previous.signature === signature &&
+        at >= previous.at &&
+        at - previous.at < REFRESH_WINDOW_MS
+      )
+        return
+      recentRefresh.set(queryClient, { uid, signature, at })
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     }
   )

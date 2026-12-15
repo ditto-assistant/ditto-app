@@ -32,8 +32,14 @@ export const ProviderKeysSection: Component<{
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const [target, setTarget] = createSignal<string>()
+  // An explicit provider takes precedence over an older pending task.
+  // Consuming the hint must not immediately switch the editor back.
+  const [overriddenJob, setOverriddenJob] = createSignal<string>()
   let disclosure: HTMLDetailsElement | undefined
   const setup = () => harnessSetupFor(user()?.uid, activeKgID())
+
+  const activeSetup = () =>
+    setup()?.jobId === overriddenJob() ? undefined : setup()
 
   // Requests only ever open the disclosure; closing it stays the person's call.
   createEffect(
@@ -56,7 +62,9 @@ export const ProviderKeysSection: Component<{
       element.querySelector<HTMLElement>("summary")?.focus({
         preventScroll: true,
       })
-      setTarget(finishProviderKeysReveal())
+      const provider = finishProviderKeysReveal()
+      setOverriddenJob(provider ? setup()?.jobId : undefined)
+      setTarget(provider)
     })
   })
 
@@ -73,7 +81,7 @@ export const ProviderKeysSection: Component<{
       <summary class="billing-disclosure">
         <T>Your model provider keys</T>
       </summary>
-      <Show when={!setup()}>
+      <Show when={!activeSetup()}>
         <p class="mb-3 text-sm text-muted-foreground">
           <T>
             Anything that runs on your own key is free in Ditto: no credits and
@@ -84,7 +92,7 @@ export const ProviderKeysSection: Component<{
           </T>
         </p>
       </Show>
-      <Show when={setup()}>
+      <Show when={activeSetup()}>
         {(request) => (
           <p class="mb-3 text-sm text-foreground" role="status">
             <T>
@@ -98,7 +106,7 @@ export const ProviderKeysSection: Component<{
       </Show>
       <APIKeysTabContent
         embedded
-        focusProvider={setup()?.provider ?? target()}
+        focusProvider={target() ?? activeSetup()?.provider}
         onProviderFocused={() => setTarget(undefined)}
         onProviderReady={(provider) => {
           const uid = user()?.uid

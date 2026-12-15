@@ -80,6 +80,26 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
     }
   )
 
+  it("honors an explicit choice over an older pending task", async () => {
+    beginHarnessSetup({
+      userId: "keys-user",
+      kgID: "main",
+      jobId: "job-1",
+      harness: "claude-code",
+      provider: "anthropic",
+    })
+    openProviderKeys("cursor")
+    flush()
+    render(() => <ProviderKeysSection />)
+    await waitFor(() =>
+      expect(screen.getByText("API keys content")).toHaveAttribute(
+        "data-focus",
+        "cursor"
+      )
+    )
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
   it("takes a coding task's execution-key setup and focuses its provider", () => {
     beginHarnessSetup({
       userId: "keys-user",

@@ -41,6 +41,16 @@ return tools.github.list_pull_requests({})`
     )
   })
 
+  it("lets translated connected titles put the action first", () => {
+    const translated = ((s: string, vars?: Record<string, string>) =>
+      s === "{{app}} · {{action}}"
+        ? [vars?.action, vars?.app].join(" / ")
+        : s) as typeof t
+    expect(toolActionTitle("my_app__sync_files", translated)).toBe(
+      "Sync files / My app"
+    )
+  })
+
   it("says what a connected-app tool does, in plain words", () => {
     expect(toolAction("slack__send_message", t)).toBe("posts to Slack")
     expect(toolAction("slack__slack_chat_post_message", t)).toBe(

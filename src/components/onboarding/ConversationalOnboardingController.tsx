@@ -109,8 +109,7 @@ export default function ConversationalOnboardingController(props: {
     if (tab === "models" && untrack(inboxFirst) && untrack(keysInSetup)) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
-      finishProviderKeysReveal()
-      openSetupAside("provider-keys")
+      openSetupAside("provider-keys", finishProviderKeysReveal())
       return
     }
     toast(t(msg("Settings opens once setup is done.")), { id: heldNotice })
