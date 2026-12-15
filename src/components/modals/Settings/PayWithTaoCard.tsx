@@ -10,6 +10,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { createBittensorChallenge } from "@/api/bittensorAuth"
 import {
@@ -49,12 +50,21 @@ import {
   btcliSpendCommand,
 } from "@/lib/chainGamma/btcli"
 import {
+  BACKGROUND_CREDIT_POLL_MS,
+  clearFinalizedSpend,
   createQuoter,
   defaultPaymentDeps,
   endpointOf,
+  evaluateSpendCredit,
+  FINALIZED_SPEND_TTL_MS,
+  type FinalizedSpend,
   finishPendingDeposit,
+  isStaleFinalizedDeposit,
   linkedKeyFor,
+  loadFinalizedSpend,
+  nextRefreshDelayAfterError,
   paymentBlock,
+  type PaymentCallbacks,
   type PaymentDeps,
   paymentKeyHotkeys,
   type PaymentPhase,
@@ -62,6 +72,8 @@ import {
   payWithStake,
   payWithTao,
   pendingDeposit,
+  saveFinalizedSpend,
+  sleepAbortable,
 } from "@/lib/chainGamma/payment"
 import {
   formatCoinUnits,
@@ -77,7 +89,7 @@ import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
 import { isCryptoPurchaseSurface, isDesktopApp } from "@/lib/platform"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
-import { getErrorCode } from "@/types/errors"
+import { getErrorCode, isTerminalPollError } from "@/types/errors"
 
 const CHAIN_GAMMA_STATUS_QUERY_KEY = "chainGammaStatus"
 
@@ -127,8 +139,10 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     retry: false,
   }))
   const status = (): ChainGammaStatus | null | undefined => queryData(query)
-  const adoptStatus = (next: ChainGammaStatus | null) => {
-    const owner = uid()
+  const adoptStatus = (
+    next: ChainGammaStatus | null,
+    owner: string | undefined = untrack(uid)
+  ) => {
     if (!owner) return
     if (next) client.setQueryData([CHAIN_GAMMA_STATUS_QUERY_KEY, owner], next)
     else
@@ -138,13 +152,41 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     void invalidateBillingQueries(client, owner)
   }
 
+  const [phase, setPhase] = createSignal<PaymentPhase | null>(null)
+  const [busy, setBusy] = createSignal(false)
+  const [confirming, setConfirming] = createSignal<string | null>(null)
+  const [removing, setRemoving] = createSignal<string | null>(null)
+  const [lastResult, setLastResult] = createSignal<PaymentResult | null>(null)
+  const [finalizedSpend, setFinalizedSpend] =
+    createSignal<FinalizedSpend | null>(null)
+
+  const recordFinalizedSpend = (owner: string, next: FinalizedSpend | null) => {
+    if (next) saveFinalizedSpend(owner, next)
+    else clearFinalizedSpend(owner)
+    if (untrack(uid) === owner) setFinalizedSpend(next ? { ...next } : null)
+  }
+
+  let activeRunController: AbortController | null = null
+  onCleanup(() => {
+    activeRunController?.abort()
+    activeRunController = null
+  })
+
   // This browser's payment key, read once per account (never created here).
   const [localAddress, setLocalAddress] = createSignal<string | null>(null)
   createEffect(uid, (owner) => {
+    activeRunController?.abort()
+    activeRunController = null
+    setBusy(false)
     setLocalAddress(null)
+    setPhase(null)
+    setLastResult(null)
+    const currentDeps = untrack(deps)
+    const now = currentDeps.now ?? Date.now
+    setFinalizedSpend(owner ? loadFinalizedSpend(owner, now()) : null)
     if (!owner) return
     let live = true
-    deps()
+    currentDeps
       .loadKey(owner)
       .then((key) => {
         if (live) setLocalAddress(key?.address ?? null)
@@ -165,7 +207,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   }
   const pending = () => {
     const current = status()
-    return current ? pendingDeposit(current, local()) : undefined
+    if (!current) return undefined
+    const waiting = pendingDeposit(current, local())
+    const now = deps().now ?? Date.now
+    return isStaleFinalizedDeposit(waiting, finalizedSpend(), now())
+      ? undefined
+      : waiting
   }
 
   // Linked keys holding gamma that this browser cannot sign for (cleared
@@ -174,16 +221,191 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     const current = status()
     if (!current) return []
     const mine = linkedKeyFor(current, local())?.id
+    const spend = finalizedSpend()
+    const now = deps().now ?? Date.now
     return current.keys.filter(
-      (key) => key.id !== mine && unitsOf(key.deposit?.balanceUnits) > 0n
+      (key) =>
+        key.id !== mine &&
+        unitsOf(key.deposit?.balanceUnits) > 0n &&
+        !isStaleFinalizedDeposit(key, spend, now())
     )
   }
 
-  const [phase, setPhase] = createSignal<PaymentPhase | null>(null)
-  const [busy, setBusy] = createSignal(false)
-  const [confirming, setConfirming] = createSignal<string | null>(null)
-  const [removing, setRemoving] = createSignal<string | null>(null)
-  const [lastResult, setLastResult] = createSignal<PaymentResult | null>(null)
+  // Reconcile a session finalized spend against any status update (such as
+  // reopening Settings after the background scan credited it).
+  createEffect(
+    () => {
+      const owner = uid()
+      const current = status()
+      const spend = finalizedSpend()
+      const isBusy = busy()
+      const currentDeps = deps()
+      if (!owner || !current || !spend || isBusy) return null
+      const now = currentDeps.now ?? Date.now
+      const evaluation = evaluateSpendCredit(current, spend)
+      const stillStale = isStaleFinalizedDeposit(
+        linkedKeyFor(current, { address: spend.keyAddress }),
+        spend,
+        now()
+      )
+      return {
+        owner,
+        spend,
+        evaluation,
+        stillStale,
+        expired: now() - spend.finalizedAt > FINALIZED_SPEND_TTL_MS,
+      }
+    },
+    (reconcile) => {
+      if (!reconcile) return
+      const { owner, spend, evaluation, stillStale, expired } = reconcile
+      const depositCleared =
+        spend.depositSeenCleared === true || evaluation.depositCleared
+      const credited = spend.credited === true || evaluation.credited
+      if (credited && (depositCleared || !stillStale)) {
+        recordFinalizedSpend(owner, null)
+        if (!spend.credited) {
+          setLastResult((prev) =>
+            prev && !prev.credited
+              ? {
+                  ...prev,
+                  credited: true,
+                  creditedUnits: evaluation.creditedUnits,
+                }
+              : prev
+          )
+          void invalidateBillingQueries(client, owner)
+        }
+        return
+      }
+      if (credited && !spend.credited) {
+        recordFinalizedSpend(owner, {
+          ...spend,
+          credited: true,
+          depositSeenCleared: depositCleared,
+        })
+        setLastResult((prev) =>
+          prev && !prev.credited
+            ? {
+                ...prev,
+                credited: true,
+                creditedUnits: evaluation.creditedUnits,
+              }
+            : prev
+        )
+        void invalidateBillingQueries(client, owner)
+        return
+      }
+      if (depositCleared && !spend.depositSeenCleared) {
+        recordFinalizedSpend(owner, { ...spend, depositSeenCleared: true })
+        return
+      }
+      if (expired) {
+        recordFinalizedSpend(owner, null)
+      }
+    }
+  )
+
+  // After the active crediting wait expires without credit landing yet, keep
+  // refreshing quietly while the card stays open so the balance updates as
+  // soon as the backend catches up.
+  createEffect(
+    () => {
+      const owner = uid()
+      const spend = finalizedSpend()
+      const isBusy = busy()
+      const currentDeps = deps()
+      if (!owner || !spend || spend.credited || isBusy) return null
+      return { owner, spend, currentDeps }
+    },
+    (active) => {
+      if (!active) return
+      const { owner, spend, currentDeps } = active
+      const controller = new AbortController()
+      const { signal } = controller
+      const now = currentDeps.now ?? Date.now
+      const sleep = currentDeps.sleep ?? sleepAbortable
+      const pollMs = currentDeps.backgroundPollMs ?? BACKGROUND_CREDIT_POLL_MS
+      let rateLimitStreak = 0
+      let waitedMs = 0
+
+      const poll = async () => {
+        let delayMs = pollMs
+        while (!signal.aborted) {
+          const elapsed = Math.max(now() - spend.finalizedAt, waitedMs)
+          if (elapsed >= FINALIZED_SPEND_TTL_MS) return
+          await sleep(delayMs, signal)
+          waitedMs += delayMs
+          if (signal.aborted) return
+          try {
+            const next = await currentDeps.refresh()
+            rateLimitStreak = 0
+            if (signal.aborted) return
+            if (next === null) return
+            const evaluation = evaluateSpendCredit(next, spend)
+            if (evaluation.credited) {
+              const stillStale = isStaleFinalizedDeposit(
+                linkedKeyFor(next, { address: spend.keyAddress }),
+                spend,
+                now()
+              )
+              const updated: FinalizedSpend = {
+                ...spend,
+                credited: true,
+                depositSeenCleared:
+                  spend.depositSeenCleared === true ||
+                  evaluation.depositCleared,
+              }
+              recordFinalizedSpend(
+                owner,
+                updated.depositSeenCleared || !stillStale ? null : updated
+              )
+              setPhase("done")
+              setLastResult((prev) =>
+                prev && !prev.credited
+                  ? {
+                      ...prev,
+                      status: next,
+                      credited: true,
+                      creditedUnits: evaluation.creditedUnits,
+                      finalizedSpend: updated,
+                    }
+                  : {
+                      status: next,
+                      spentUnits: spend.spentUnits,
+                      credited: true,
+                      creditedUnits: evaluation.creditedUnits,
+                      paymentKeyAddress: spend.keyAddress,
+                      finalizedSpend: updated,
+                    }
+              )
+              adoptStatus(next, owner)
+              return
+            }
+            if (evaluation.depositCleared && !spend.depositSeenCleared) {
+              recordFinalizedSpend(owner, {
+                ...spend,
+                depositSeenCleared: true,
+              })
+            }
+            client.setQueryData([CHAIN_GAMMA_STATUS_QUERY_KEY, owner], next)
+            delayMs = pollMs
+          } catch (error) {
+            if (signal.aborted || isTerminalPollError(error)) return
+            const next = nextRefreshDelayAfterError(
+              error,
+              pollMs,
+              rateLimitStreak
+            )
+            delayMs = next.delayMs
+            rateLimitStreak = next.rateLimitStreak
+          }
+        }
+      }
+      void poll()
+      return () => controller.abort()
+    }
+  )
 
   // What the payment uses: TAO, or $DITTO (SN118 alpha) already staked.
   // Both count 1e9 units per coin, so one amount field serves both.
@@ -353,13 +575,34 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     }
   )
 
-  const finished = (result: PaymentResult) => {
+  const finished = (owner: string, result: PaymentResult) => {
+    if (uid() !== owner) return
+    const now = deps().now ?? Date.now
     setLastResult(result)
-    adoptStatus(result.status)
-    if (result.status) {
+    if (result.credited) {
+      const stillStale =
+        result.status !== null &&
+        isStaleFinalizedDeposit(
+          linkedKeyFor(result.status, {
+            address: result.finalizedSpend.keyAddress,
+          }),
+          result.finalizedSpend,
+          now()
+        )
+      recordFinalizedSpend(
+        owner,
+        result.finalizedSpend.depositSeenCleared || !stillStale
+          ? null
+          : { ...result.finalizedSpend, credited: true }
+      )
+    } else {
+      recordFinalizedSpend(owner, { ...result.finalizedSpend })
+    }
+    adoptStatus(result.status, owner)
+    if (result.credited) {
       toast.success(
         t(msg("Added {{amount}} in credit."), {
-          amount: formatGammaUsd(result.spentUnits),
+          amount: formatGammaUsd(result.creditedUnits),
         })
       )
     }
@@ -367,29 +610,62 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   const run = async (
     operation: string,
-    task: (owner: string, current: ChainGammaStatus) => Promise<PaymentResult>
+    task: (
+      owner: string,
+      current: ChainGammaStatus,
+      callbacks: PaymentCallbacks
+    ) => Promise<PaymentResult>
   ) => {
     const owner = uid()
     const current = status()
     // Never start while a payment key is being unlinked: the refresh that
     // credits the payment could no longer find that key.
     if (busy() || removing() || !owner || !current) return
+    activeRunController?.abort()
+    const controller = new AbortController()
+    activeRunController = controller
+    const callbacks: PaymentCallbacks = {
+      onPhase: (nextPhase) => {
+        if (!controller.signal.aborted && uid() === owner) setPhase(nextPhase)
+      },
+      onMintFinalized: (keyAddress) => {
+        const existing = finalizedSpend()
+        if (existing && sameWalletKey(existing.keyAddress, keyAddress)) {
+          recordFinalizedSpend(owner, null)
+        }
+      },
+      onSpendFinalized: (spend) => {
+        recordFinalizedSpend(owner, spend)
+        if (!controller.signal.aborted && uid() === owner) {
+          setLocalAddress(spend.keyAddress)
+        }
+      },
+      signal: controller.signal,
+    }
     setBusy(true)
     setLastResult(null)
     try {
-      finished(await task(owner, current))
-      setAmount("")
+      const result = await task(owner, current, callbacks)
+      if (controller.signal.aborted) return
+      finished(owner, result)
+      if (uid() === owner) setAmount("")
     } catch (error) {
-      setPhase(null)
+      if (controller.signal.aborted) return
+      if (uid() === owner) setPhase(null)
       notifyError(error, t, { operation, where: WHERE })
       // A mint may have landed before the failure; show any deposit it left.
-      adoptStatus(null)
+      adoptStatus(null, owner)
     } finally {
-      setBusy(false)
-      const key = await deps()
-        .loadKey(owner)
-        .catch(() => null)
-      if (uid() === owner) setLocalAddress(key?.address ?? null)
+      if (activeRunController === controller) activeRunController = null
+      if (!controller.signal.aborted) {
+        setBusy(false)
+        const key = await deps()
+          .loadKey(owner)
+          .catch(() => null)
+        if (!controller.signal.aborted && uid() === owner) {
+          setLocalAddress(key?.address ?? null)
+        }
+      }
     }
   }
 
@@ -400,42 +676,55 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     if (mode() === "stake") {
       const from = position()
       if (!from || units > from.alphaUnits) return
-      void run(t(msg("Couldn't use your $DITTO")), (owner, current) =>
-        payWithStake(
-          {
-            uid: owner,
-            status: current,
-            account: chosen,
-            originHotkey: from.hotkey,
-            amountAlpha: units,
-          },
-          setPhase,
-          deps()
-        )
+      void run(
+        t(msg("Couldn't use your $DITTO")),
+        (owner, current, callbacks) =>
+          payWithStake(
+            {
+              uid: owner,
+              status: current,
+              account: chosen,
+              originHotkey: from.hotkey,
+              amountAlpha: units,
+            },
+            callbacks,
+            deps()
+          )
       )
       return
     }
-    void run(t(msg("Couldn't pay with TAO")), (owner, current) =>
+    void run(t(msg("Couldn't pay with TAO")), (owner, current, callbacks) =>
       payWithTao(
         { uid: owner, status: current, account: chosen, amountRao: units },
-        setPhase,
+        callbacks,
         deps()
       )
     )
   }
 
   const finish = () =>
-    void run(t(msg("Couldn't finish your payment")), (owner, current) =>
-      finishPendingDeposit({ uid: owner, status: current }, setPhase, deps())
+    void run(
+      t(msg("Couldn't finish your payment")),
+      (owner, current, callbacks) =>
+        finishPendingDeposit({ uid: owner, status: current }, callbacks, deps())
     )
 
   // Unlinking a payment key.
   const unlink = async (key: ChainGammaKey) => {
     // An in-flight payment needs its key linked until refresh credits it.
     if (removing() || busy()) return
+    const owner = uid()
     setRemoving(key.id)
     try {
       await unlinkChainGammaKey(key.id)
+      const existing = finalizedSpend()
+      if (
+        owner &&
+        existing &&
+        sameWalletKey(existing.keyAddress, key.address)
+      ) {
+        recordFinalizedSpend(owner, null)
+      }
       setConfirming(null)
       toast.success(t(msg("Payment key removed.")))
     } catch (error) {
@@ -445,7 +734,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       })
     } finally {
       setRemoving(null)
-      adoptStatus(null)
+      adoptStatus(null, owner)
     }
   }
 
@@ -761,7 +1050,11 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
               </fieldset>
             </Show>
 
-            <PhaseLine phase={phase()} result={lastResult()} />
+            <PhaseLine
+              phase={phase()}
+              result={lastResult()}
+              awaitingCredit={!!finalizedSpend() && !finalizedSpend()?.credited}
+            />
 
             <Show when={current().keys.length > 0}>
               <ul class="space-y-2" aria-label={t(msg("Payment keys"))}>
@@ -923,8 +1216,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 const PhaseLine: Component<{
   phase: PaymentPhase | null
   result: PaymentResult | null
+  awaitingCredit?: boolean
 }> = (props) => (
-  <Show when={props.phase}>
+  <Show when={props.phase || props.awaitingCredit}>
     <p role="status" class="text-sm" data-testid="pay-with-tao-phase">
       <Switch>
         <Match when={props.phase === "linking"}>
@@ -942,10 +1236,10 @@ const PhaseLine: Component<{
         <Match when={props.phase === "crediting"}>
           <T>Almost done…</T>
         </Match>
-        <Match when={props.phase === "done" && props.result?.status}>
+        <Match when={props.phase === "done" && props.result?.credited}>
           <T>Credit added.</T>
         </Match>
-        <Match when={props.phase === "done"}>
+        <Match when={props.phase === "done" || props.awaitingCredit}>
           <T>Paid. Your credit will appear shortly.</T>
         </Match>
       </Switch>
