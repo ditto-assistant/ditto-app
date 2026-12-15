@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read Slack from your Mac",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse your local Slack Desktop conversations",
+          "description": "Ditto Desktop can read messages and attachments from Slack Desktop on your Mac without requiring a Ditto sign-in. Search and refresh to find recent conversations, and use the results in your local chat."
+        }
+      ]
+    }
+  ]
+}
