@@ -263,10 +263,23 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.studio-sidebar.is-mobile-home .bot-row__time {
+/* Messages-style trailing column: the time sits level with the name and the
+   badge stacks beneath it, so the preview line keeps its width and every
+   row's time lines up whether or not it has a badge. */
+.studio-sidebar.is-mobile-home .bot-row__meta {
+  display: flex;
   flex: none;
   align-self: flex-start;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
   margin-top: 4px;
+}
+.studio-sidebar.is-mobile-home .bot-row__meta .bot-row__working {
+  max-width: none;
+}
+.studio-sidebar.is-mobile-home .bot-row__time {
+  flex: none;
   color: var(--app-muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;

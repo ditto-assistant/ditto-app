@@ -937,6 +937,12 @@
   animation: bot-live-pulse 1.5s ease-in-out infinite;
 }
 
+/* Time and badge share one trailing slot; outside mobile home the slot is
+   transparent so the row's own flex line places them. */
+.bot-row__meta {
+  display: contents;
+}
+
 /* Unread messages across the agent's chats, from the agent directory. */
 .bot-row__count {
   flex: none;
