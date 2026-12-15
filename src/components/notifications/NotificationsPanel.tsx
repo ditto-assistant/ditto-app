@@ -13,6 +13,7 @@ import {
   createUniqueId,
   For,
   Loading,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -1137,6 +1138,11 @@ function focusWasDropped(): boolean {
 let surfaceFocusPending = false
 function focusPendingSurface(): void {
   if (!surfaceFocusPending) return
+  // The view was left (possibly before it ever mounted): drop the request.
+  if (untrack(cardSurfaceView) !== "cards") {
+    surfaceFocusPending = false
+    return
+  }
   const tab = document.querySelector<HTMLElement>(
     '#v2-attention-card-surface [role="tab"][aria-selected="true"]'
   )
@@ -1292,6 +1298,11 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   // Mounting late (behind Loading) still picks up a pending "View all" focus.
   onSettled(() => {
     requestAnimationFrame(focusPendingSurface)
+  })
+  // Leaving the cards view before the tab appeared cancels the request, so a
+  // later, unrelated mount of this view cannot take focus for it.
+  onCleanup(() => {
+    if (untrack(cardSurfaceView) !== "cards") surfaceFocusPending = false
   })
   // Done unmounts this view and its button, so focus would fall to the body.
   // Return it to the bell that opens notifications.

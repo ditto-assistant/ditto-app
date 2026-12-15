@@ -6,7 +6,11 @@ import {
   resetNotificationsForTest,
   toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
-import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
+import {
+  cardSurfaceView,
+  showCards,
+  showChat,
+} from "@/components/files/cardSurfaceState"
 import {
   NotificationsPopover,
   NotificationsSurface,
@@ -111,5 +115,24 @@ describe("Notifications full view focus (DITTO-4020)", () => {
     flush()
     await new Promise((resolve) => requestAnimationFrame(resolve))
     expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it("drops a View all focus request when the view is left before it settles", async () => {
+    render(() => <Harness />)
+    toggleNotificationsPopover(true)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "View all" }))
+    // Leave the cards view in the same task, before the tab can take focus.
+    showChat()
+    flush()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+
+    showCards()
+    flush()
+    await screen.findByRole("button", { name: "Done" })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(document.body)
   })
 })
