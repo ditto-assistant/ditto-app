@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages on Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pair in a private browser window",
+          "description": "Ditto now completes Google Messages pairing in a private browser window. The flow waits for sign-in to finish before it treats the window as closed, making the connection flow clearer."
+        }
+      ]
+    }
+  ]
+}

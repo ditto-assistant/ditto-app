@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect the Ditto Companion securely",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Verify the Companion extension",
+          "description": "Ditto Desktop now checks the Companion connection against the published extension, and Ditto pages allow that extension to connect. This helps keep browser control tied to the intended Companion."
+        }
+      ]
+    }
+  ]
+}
