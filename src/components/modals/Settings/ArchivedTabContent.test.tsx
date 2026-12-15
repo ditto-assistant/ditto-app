@@ -402,16 +402,23 @@ describe("ArchivedTabContent", () => {
     )
   })
 
-  async function openDeleteAction() {
+  async function openDeleteAction(keyboard = false) {
     expect(screen.queryByLabelText("Delete Work forever")).toBeNull()
     const trigger = screen.getByRole("button", {
       name: "More actions for Work",
     })
     await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
     await fireEvent.click(trigger)
-    await fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete Work forever" })
-    )
+    const item = await screen.findByRole("menuitem", {
+      name: "Delete Work forever",
+    })
+    if (keyboard) {
+      item.focus()
+      await fireEvent.keyDown(item, { key: "Enter" })
+      return
+    }
+    await fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    await fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
   }
 
   it("shows a confirmation dialog before deleting an agent forever", async () => {
@@ -430,7 +437,7 @@ describe("ArchivedTabContent", () => {
 
     render(() => <ArchivedTabContent />)
 
-    await openDeleteAction()
+    await openDeleteAction(true)
     flush()
     flush()
 

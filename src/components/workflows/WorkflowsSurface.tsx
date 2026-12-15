@@ -237,6 +237,8 @@ const WorkflowsSurface: Component = () => {
 
   // The limits ride on the full connected-tool catalog (including schemas).
   // Only fetch it for the near-cap warning or when the editor requests it.
+  // The backend enforces one fixed maxAutomationsPerUser for every user
+  // (pkg/services/automations/service.go). Keep the schema default in sync.
   // A cached server limit still wins over the pre-fetch default.
   const defaultCap = AutomationLimitsSchema.parse({}).maxAutomationsPerUser
   const tools = useAutomationTools(

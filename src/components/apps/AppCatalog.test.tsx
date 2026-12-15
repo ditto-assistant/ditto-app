@@ -465,6 +465,9 @@ describe("AppCatalog", () => {
     flush()
     expect(screen.getByText("Finding apps for you…")).toBeVisible()
     expect(screen.queryByText(/^0 apps$/)).toBeNull()
+    expect(
+      document.querySelector('p[aria-live="polite"][aria-atomic="true"]')
+    ).toBeEmptyDOMElement()
   })
 
   it.each([false, true])(

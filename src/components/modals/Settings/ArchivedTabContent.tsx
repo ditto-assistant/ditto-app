@@ -279,7 +279,7 @@ const ArchivedTabContent: Component = () => {
                             <DropdownMenuContent class="portal-scope">
                               <DropdownMenuItem
                                 variant="destructive"
-                                onClick={() => handleDeleteForever(session)}
+                                onSelect={() => handleDeleteForever(session)}
                                 aria-label={t(msg("Delete {{name}} forever"), {
                                   name: session.title || t(msg("agent")),
                                 })}

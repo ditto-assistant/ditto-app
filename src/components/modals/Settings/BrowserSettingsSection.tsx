@@ -842,7 +842,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
         </Show>
       </SettingsGroup>
 
-      <details class="group" open={settings().developerFullCdp}>
+      <details class="group">
         <summary class="cursor-pointer py-3 text-sm font-medium">
           <T>Advanced browser permissions and developer mode</T>
         </summary>

@@ -2576,13 +2576,13 @@ export const AppCatalog: Component<{
         </Show>
       </Show>
       <div class="text-xs text-muted-foreground">
-        <Show
-          when={
-            !suggested() ||
-            (!recommendations.isPending && !recommendations.isError)
-          }
-        >
-          <p aria-live="polite" aria-atomic="true">
+        <p aria-live="polite" aria-atomic="true">
+          <Show
+            when={
+              !suggested() ||
+              (!recommendations.isPending && !recommendations.isError)
+            }
+          >
             <Show
               when={!catalogPending() && !issueStatusPending()}
               fallback={<T>Loading app catalog…</T>}
@@ -2598,8 +2598,8 @@ export const AppCatalog: Component<{
                 <T>1 app</T>
               </Show>
             </Show>
-          </p>
-        </Show>
+          </Show>
+        </p>
         <Show when={showNoExactMatch()}>
           <p>
             <T>
