@@ -14,6 +14,10 @@ export function syncActiveStudentSpaceKgID(kgID: string | null): void {
   setActiveStudentSpaceKgID(kgID)
 }
 
+export function getActiveStudentSpaceKgID(): string | null {
+  return activeStudentSpaceKgID()
+}
+
 export function isActiveStudentSpaceKg(kgID: string | undefined): boolean {
   const studentKg = activeStudentSpaceKgID()
   return !!studentKg && kgID === studentKg
@@ -85,6 +89,33 @@ function isKnownCachedStudentPrivateThread(
   return false
 }
 
+function classifyKnownStudentThread(
+  threadId: string | null | undefined,
+  agents: readonly ChatAgent[],
+  sessions: readonly Session[],
+  kgID?: string
+): "shared" | "private" | "unknown" {
+  if (!threadId || threadId === "main" || threadId.startsWith("main:")) {
+    return "shared"
+  }
+  const known = kgID
+    ? sessions.find(
+        (session) => session.id === threadId && session.kgID === kgID
+      )
+    : undefined
+  if (known?.visibility === "private") return "private"
+  if (known?.visibility === "space") return "shared"
+  if (isKnownCachedStudentPrivateThread(kgID, threadId)) return "private"
+  if (
+    agents.some(
+      (agent) => agent.mainThreadId === threadId || agent.id === threadId
+    )
+  ) {
+    return "shared"
+  }
+  return "unknown"
+}
+
 /**
  * True when `threadId` addresses a shared Space thread (or an unresolved Space
  * Main / null / unverified deep-link target while directory data is still
@@ -103,22 +134,9 @@ export function isStudentSharedThreadId(
   kgID?: string,
   directoryPending = false
 ): boolean {
-  if (!threadId || threadId === "main" || threadId.startsWith("main:")) {
-    return true
-  }
-  const known = sessions.find(
-    (session) => session.id === threadId && (!kgID || session.kgID === kgID)
-  )
-  if (known?.visibility === "private") return false
-  if (known?.visibility === "space") return true
-  if (isKnownCachedStudentPrivateThread(kgID, threadId)) return false
-  if (
-    agents.some(
-      (agent) => agent.mainThreadId === threadId || agent.id === threadId
-    )
-  ) {
-    return true
-  }
+  const state = classifyKnownStudentThread(threadId, agents, sessions, kgID)
+  if (state === "private") return false
+  if (state === "shared") return true
   // Fail closed while the Space directory is still loading (or before any
   // agents/sessions for this Space have populated) so a deep-linked shared
   // main thread cannot fire a 403 feed/draft request before classification.
@@ -126,6 +144,27 @@ export function isStudentSharedThreadId(
     return true
   }
   return false
+}
+
+/**
+ * True when `useStudentSpaceThreadRedirect` should proactively navigate a
+ * student away from `threadId` into their private thread.
+ *
+ * Unlike `isStudentSharedThreadId` (which fails closed for feed/draft/send
+ * gating while the directory is pending), this only redirects root/main targets
+ * and positively identified shared threads so a student deep-linking directly
+ * to their own private thread URL is not redirected to a fallback agent before
+ * sessions finish loading.
+ */
+export function shouldRedirectStudentThread(
+  threadId: string | null | undefined,
+  agents: readonly ChatAgent[],
+  sessions: readonly Session[],
+  kgID?: string
+): boolean {
+  return (
+    classifyKnownStudentThread(threadId, agents, sessions, kgID) === "shared"
+  )
 }
 
 function isCourseCoachAgent(agent: ChatAgent): boolean {

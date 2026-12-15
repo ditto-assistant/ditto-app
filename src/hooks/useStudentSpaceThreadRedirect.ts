@@ -11,8 +11,8 @@ import {
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
   invalidateStudentPrivateThreadQueries,
-  isStudentSharedThreadId,
   pickStudentTargetAgent,
+  shouldRedirectStudentThread,
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 
@@ -62,12 +62,11 @@ export function useStudentSpaceThreadRedirect(): void {
         return
       }
       if (
-        !isStudentSharedThreadId(
+        !shouldRedirectStudentThread(
           activeThreadId,
           agents,
           sessions,
-          graph.kgID,
-          threads.isPending?.() ?? false
+          graph.kgID
         )
       ) {
         return

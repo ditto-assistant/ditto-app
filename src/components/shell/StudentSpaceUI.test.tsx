@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   activeThreadId: null as string | null,
   agents: [] as ChatAgent[],
   sessions: [] as Session[],
+  threadsPending: false,
   openFiles: vi.fn(),
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -105,6 +106,7 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => mocks.activeThreadId,
     sidebarAgents: () => mocks.agents,
     sessions: () => mocks.sessions,
+    isPending: () => mocks.threadsPending,
     registerThreadMetadata: mocks.registerThreadMetadata,
     setEditingSession: vi.fn(),
     isThreadUnread: () => false,
@@ -236,6 +238,7 @@ describe("Student Space UI and private thread routing", () => {
     mocks.activeThreadId = "coach-shared-main"
     mocks.agents = [coachAgent]
     mocks.sessions = []
+    mocks.threadsPending = false
     mocks.openFiles.mockReset()
     mocks.openPrimary.mockReset()
     mocks.openThread.mockReset()
@@ -386,5 +389,59 @@ describe("Student Space UI and private thread routing", () => {
       )
       expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
     })
+  })
+
+  it("does not redirect a student private-thread deep link while sessions are pending", async () => {
+    mocks.activeThreadId = "student-private-deep-link"
+    mocks.agents = [coachAgent]
+    mocks.sessions = []
+    mocks.threadsPending = true
+
+    const [tick] = createSignal(0)
+    renderHook(() => {
+      tick()
+      useStudentSpaceThreadRedirect()
+    })
+    flush()
+    await Promise.resolve()
+
+    expect(mocks.createChatAgentThread).not.toHaveBeenCalled()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("uses the active Space graph scope on StudioRail when ChatAgent.kgId is empty", () => {
+    const agentWithoutKg = ChatAgentSchema.parse({
+      id: "coach-agent-1",
+      name: "Course Coach",
+      kind: "agent",
+      mainThreadId: "coach-shared-main",
+      metadata: { agentProfile: "course_coach" },
+    })
+    mocks.agents = [agentWithoutKg]
+    mocks.sessions = [privateCoachSession]
+    mocks.activeThreadId = "student-private-thread-1"
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          student
+          studentKgID="app_test-course_owner"
+          account={<button type="button">Account</button>}
+          settingsNav={() => <nav />}
+        />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    const coachBtn = screen.getByRole("button", { name: "Course Coach" })
+    expect(coachBtn.getAttribute("aria-current")).toBe("page")
+    fireEvent.click(coachBtn)
+    expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
   })
 })

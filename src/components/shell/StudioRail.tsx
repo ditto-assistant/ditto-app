@@ -20,6 +20,7 @@ import {
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
+  getActiveStudentSpaceKgID,
   invalidateStudentPrivateThreadQueries,
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
@@ -89,6 +90,8 @@ const RAIL_DIRECTORY_REQUESTS = 6
 export default function StudioRail(props: {
   /** Student-role Space: hide builder tools and route agent clicks to private threads. */
   student?: boolean
+  /** Active Space graph ID for scoping student private-thread lookups/creation. */
+  studentKgID?: string
   /** The space switcher, folded to its glyph, rendered by the sidebar. */
   space?: JSX.Element
   /** The account menu trigger, rendered for the rail by the sidebar. */
@@ -163,7 +166,11 @@ export default function StudioRail(props: {
           when={settingsActive()}
           fallback={
             <Loading fallback={<RailSkeleton />}>
-              <RailAgents scroller={scroller} student={isStudent()} />
+              <RailAgents
+                scroller={scroller}
+                student={isStudent()}
+                studentKgID={props.studentKgID}
+              />
             </Loading>
           }
         >
@@ -179,6 +186,7 @@ export default function StudioRail(props: {
 function RailAgents(props: {
   scroller: () => HTMLElement | undefined
   student?: boolean
+  studentKgID?: string
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -217,6 +225,8 @@ function RailAgents(props: {
     )
   })
 
+  const studentScopeKg = (agent: ChatAgent): string | undefined =>
+    props.studentKgID || getActiveStudentSpaceKgID() || agent.kgId || undefined
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
@@ -229,14 +239,15 @@ function RailAgents(props: {
     if (mainSurface() !== "chat") return false
     const active = threads.activeThreadId()
     if (isStudent() && active) {
+      const kg = studentScopeKg(agent)
       const priv = findStudentPrivateSessionForAgent(
         agent.id,
         threads.sessions(),
-        agent.kgId
+        kg
       )
       if (
         priv?.id === active ||
-        cachedStudentPrivateThreadId(agent.kgId, agent.id) === active
+        cachedStudentPrivateThreadId(kg, agent.id) === active
       ) {
         return true
       }
@@ -248,7 +259,7 @@ function RailAgents(props: {
   const openBot = (agent: ChatAgent): void => {
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     if (isStudent()) {
-      const kg = agent.kgId
+      const kg = studentScopeKg(agent)
       const existing = findStudentPrivateSessionForAgent(
         agent.id,
         threads.sessions(),

@@ -1991,6 +1991,7 @@ export default function SendMessage(props: SendMessageProps) {
     applyThreadTitle,
     sessions: threadSessions,
     sidebarAgents,
+    isPending: threadsDirectoryPending,
   } = useThreads()
 
   /**
@@ -7028,7 +7029,8 @@ export default function SendMessage(props: SendMessageProps) {
           targetThreadId,
           sidebarAgents(),
           threadSessions(),
-          target.kgID
+          target.kgID,
+          threadsDirectoryPending?.() ?? false
         )
       ) {
         const studentAgent = pickStudentTargetAgent(
@@ -10207,7 +10209,8 @@ export default function SendMessage(props: SendMessageProps) {
           activeThreadId(),
           sidebarAgents(),
           threadSessions(),
-          activeGraph().kgID
+          activeGraph().kgID,
+          threadsDirectoryPending?.() ?? false
         )) ||
       temporaryComposerActive() ||
       codeChromeActive() ||

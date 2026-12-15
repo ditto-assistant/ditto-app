@@ -11,6 +11,7 @@ import {
   isActiveStudentSpaceKg,
   isStudentSharedThreadId,
   pickStudentTargetAgent,
+  shouldRedirectStudentThread,
   syncActiveStudentSpaceKgID,
 } from "./studentPrivateThread"
 
@@ -136,14 +137,47 @@ describe("studentPrivateThread", () => {
         "app_test-course_owner"
       )
     ).toBe(false)
+    // Do not trust private-session matches when active Space kgID is undefined.
     expect(
       isStudentSharedThreadId(
-        "student-priv-1",
+        "other-space-priv-1",
+        [],
+        [otherSpacePrivateSession],
+        undefined,
+        true
+      )
+    ).toBe(true)
+    // Nonempty sessions with agents still pending fails closed on unknown IDs.
+    expect(
+      isStudentSharedThreadId(
+        "coach-shared-main",
+        [],
+        [privateSession],
+        "app_test-course_owner",
+        true
+      )
+    ).toBe(true)
+    // Redirect helper only redirects root/main or positively identified shared threads,
+    // leaving unknown non-root deep links alone while sessions are still loading.
+    expect(
+      shouldRedirectStudentThread(
+        "student-private-deep-link",
         agents,
         [],
         "app_test-course_owner"
       )
     ).toBe(false)
+    expect(
+      shouldRedirectStudentThread(
+        "coach-shared-main",
+        agents,
+        [],
+        "app_test-course_owner"
+      )
+    ).toBe(true)
+    expect(
+      shouldRedirectStudentThread(null, agents, [], "app_test-course_owner")
+    ).toBe(true)
   })
 
   it("prefers Course Coach when landing on Space root and matches direct agent IDs", () => {

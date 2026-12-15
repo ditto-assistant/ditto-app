@@ -470,6 +470,7 @@ function StudioDesktopSidebar(props: {
       <Show when={props.collapsed && props.rail}>
         <StudioRail
           student={isStudent()}
+          studentKgID={activeGraph().kgID}
           space={
             chrome.shows("workspace") ? (
               <SidebarSpaceSwitcher
