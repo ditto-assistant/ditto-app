@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer audio recording and playback",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See audio activity as it happens",
+          "description": "A waveform now makes it easier to tell when audio is recording or playing. Live dictation also has a clear Send button, so you can choose when your transcript is ready to send."
+        }
+      ]
+    }
+  ]
+}

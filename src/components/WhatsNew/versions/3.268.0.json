@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open chat apps from their approval cards",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue an action in its app",
+          "description": "When this feature is available, chat cards for supported app actions include an Open in app link. Jump to the relevant app to review or continue the action there."
+        }
+      ]
+    }
+  ]
+}
