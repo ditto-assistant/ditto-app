@@ -70889,6 +70889,186 @@
     "Workflow run cards show status and results in chat, with inline approval prompts so you can review each action before confirming it. Workflow details also make it easier to review run history.": {
       "hash": "b14356e8cc54f384",
       "source": "Workflow run cards show status and results in chat, with inline approval prompts so you can review each action before confirming it. Workflow details also make it easier to review run history."
+    },
+    "A waveform now makes it easier to tell when audio is recording or playing. Live dictation also has a clear Send button, so you can choose when your transcript is ready to send.": {
+      "hash": "3b784a58d7c0d8b7",
+      "source": "A waveform now makes it easier to tell when audio is recording or playing. Live dictation also has a clear Send button, so you can choose when your transcript is ready to send."
+    },
+    "Bring your browser profile to Ditto Desktop": {
+      "hash": "ddd9787efa1d7745",
+      "source": "Bring your browser profile to Ditto Desktop"
+    },
+    "Checking approval…": {
+      "hash": "7d2227b96bc40069",
+      "source": "Checking approval…"
+    },
+    "Choose a default computer for your chats": {
+      "hash": "ab69cfe2b3e925e8",
+      "source": "Choose a default computer for your chats"
+    },
+    "Choose how long an approval lasts": {
+      "hash": "17e668671f153e9a",
+      "source": "Choose how long an approval lasts"
+    },
+    "Clearer audio recording and playback": {
+      "hash": "c4d5b1ebc11dec14",
+      "source": "Clearer audio recording and playback"
+    },
+    "Connect Ditto to your Chrome browser": {
+      "hash": "1686c811eba00e99",
+      "source": "Connect Ditto to your Chrome browser"
+    },
+    "Connect Video Studio to Ditto Desktop": {
+      "hash": "f3e2f65676e8b76f",
+      "source": "Connect Video Studio to Ditto Desktop"
+    },
+    "Continue an action in its app": {
+      "hash": "4df66f95a8deb845",
+      "source": "Continue an action in its app"
+    },
+    "Couldn’t save your choice. Try again.": {
+      "hash": "4c6da40162a84978",
+      "source": "Couldn’t save your choice. Try again."
+    },
+    "Find custom domains on published app cards": {
+      "hash": "3f196634f64a753b",
+      "source": "Find custom domains on published app cards"
+    },
+    "Fine-tune recurring action approvals": {
+      "hash": "a3dc16cbd0ebb930",
+      "source": "Fine-tune recurring action approvals"
+    },
+    "Import a local browser profile": {
+      "hash": "0eff0f37f6449744",
+      "source": "Import a local browser profile"
+    },
+    "Job completed": {
+      "hash": "3bf9b58a8e18824c",
+      "source": "Job completed"
+    },
+    "Job failed": {
+      "hash": "874c30a858be93b8",
+      "source": "Job failed"
+    },
+    "More reliable Discord on desktop": {
+      "hash": "5d8ae9a7b821bcf8",
+      "source": "More reliable Discord on desktop"
+    },
+    "Next action": {
+      "hash": "365987d015f79bfb",
+      "source": "Next action"
+    },
+    "Open app pages from their URLs": {
+      "hash": "c52db59e4b363c2b",
+      "source": "Open app pages from their URLs"
+    },
+    "Open chat apps from their approval cards": {
+      "hash": "e98db2dd23dd5b5f",
+      "source": "Open chat apps from their approval cards"
+    },
+    "Open chat to reply": {
+      "hash": "0b6ef8bab06c2589",
+      "source": "Open chat to reply"
+    },
+    "Opened": {
+      "hash": "b19fb8d1b395b333",
+      "source": "Opened"
+    },
+    "Opt in to Video Studio on your Mac": {
+      "hash": "c38f93b500a71cd8",
+      "source": "Opt in to Video Studio on your Mac"
+    },
+    "Previous action": {
+      "hash": "730c9f9f651f9871",
+      "source": "Previous action"
+    },
+    "Published app cards now show the custom domain connected to an app. App details refresh when you take an app offline, so the card reflects its current status.": {
+      "hash": "57222726fe629e08",
+      "source": "Published app cards now show the custom domain connected to an app. App details refresh when you take an app offline, so the card reflects its current status."
+    },
+    "Recover when the Discord directory needs attention": {
+      "hash": "5c4f1b00ad87b1f4",
+      "source": "Recover when the Discord directory needs attention"
+    },
+    "Review this request before deciding.": {
+      "hash": "6fbbebe2d3bb0479",
+      "source": "Review this request before deciding."
+    },
+    "Route cloud browser traffic through your phone": {
+      "hash": "7b06b41c1bd18c67",
+      "source": "Route cloud browser traffic through your phone"
+    },
+    "See audio activity as it happens": {
+      "hash": "6f1055c38943eba3",
+      "source": "See audio activity as it happens"
+    },
+    "See your app’s domain at a glance": {
+      "hash": "f059971f008ef4e4",
+      "source": "See your app’s domain at a glance"
+    },
+    "Set your primary computer": {
+      "hash": "f57c870957d30493",
+      "source": "Set your primary computer"
+    },
+    "Share links to apps and messaging pages": {
+      "hash": "e8bea86790bb0083",
+      "source": "Share links to apps and messaging pages"
+    },
+    "Show summary": {
+      "hash": "3d083a866f4ff774",
+      "source": "Show summary"
+    },
+    "Skipped in this summary": {
+      "hash": "d73e201f6a963088",
+      "source": "Skipped in this summary"
+    },
+    "The desktop Discord directory now shows a clear error and Retry action if it cannot load. Session and directory updates are also handled more reliably, so your sidebar can recover without losing track of your accounts.": {
+      "hash": "eafe32f0a9dddb10",
+      "source": "The desktop Discord directory now shows a clear error and Retry action if it cannot load. Session and directory updates are also handled more reliably, so your sidebar can recover without losing track of your accounts."
+    },
+    "Use the Ditto Companion extension": {
+      "hash": "d4a1d83862bbe4cd",
+      "source": "Use the Ditto Companion extension"
+    },
+    "Use your phone’s network for cloud browsing": {
+      "hash": "144cd81c45a2dcf8",
+      "source": "Use your phone’s network for cloud browsing"
+    },
+    "View job": {
+      "hash": "59012f37729a5c1c",
+      "source": "View job"
+    },
+    "When browser import is available for your account, connect a Chromium browser profile to Ditto Desktop in a guided setup. Review the import and its permissions, and remove the imported access from Local Computer settings when you no longer need it.": {
+      "hash": "c108142134240dec",
+      "source": "When browser import is available for your account, connect a Chromium browser profile to Ditto Desktop in a guided setup. Review the import and its permissions, and remove the imported access from Local Computer settings when you no longer need it."
+    },
+    "When local browser features are available, install the Ditto Companion Chrome extension and connect it to Ditto Desktop. You can pause or stop browser control from your Mac when you want to take over.": {
+      "hash": "f530596aa6e6ae39",
+      "source": "When local browser features are available, install the Ditto Companion Chrome extension and connect it to Ditto Desktop. You can pause or stop browser control from your Mac when you want to take over."
+    },
+    "When multi-computer features are available, choose which enrolled computer Ditto should use by default. Chat details also show computer task activity and let you browse older activity.": {
+      "hash": "cce2994814cfd17b",
+      "source": "When multi-computer features are available, choose which enrolled computer Ditto should use by default. Chat details also show computer task activity and let you browse older activity."
+    },
+    "When multi-level approvals are available, choose a supported approval scope and duration for future matching actions. Clearer target names and an approval history help you review what you’ve approved and when each approval expires.": {
+      "hash": "d7068a3a4727aae5",
+      "source": "When multi-level approvals are available, choose a supported approval scope and duration for future matching actions. Clearer target names and an approval history help you review what you’ve approved and when each approval expires."
+    },
+    "When shareable app and messaging links are available, copy or open a page URL to return to that app directly. The page stays in sync as you navigate, so browser Back and Forward take you between the views you visited.": {
+      "hash": "05129bea32a3424c",
+      "source": "When shareable app and messaging links are available, copy or open a page URL to return to that app directly. The page stays in sync as you navigate, so browser Back and Forward take you between the views you visited."
+    },
+    "When this feature is available, chat cards for supported app actions include an Open in app link. Jump to the relevant app to review or continue the action there.": {
+      "hash": "2355754fd4f127cc",
+      "source": "When this feature is available, chat cards for supported app actions include an Open in app link. Jump to the relevant app to review or continue the action there."
+    },
+    "When Video Studio is available, enable it in Ditto Desktop to connect its video tools through your computer. Choose a project folder on your Mac, and turn Video Studio off whenever you want to disconnect it.": {
+      "hash": "3f507855552e4c90",
+      "source": "When Video Studio is available, enable it in Ditto Desktop to connect its video tools through your computer. Choose a project folder on your Mac, and turn Video Studio off whenever you want to disconnect it."
+    },
+    "When your account includes mobile egress, choose whether a cloud browser can use your phone’s network. You can require Wi-Fi or charging, set a daily data limit, and stop the relay from Settings.": {
+      "hash": "2a852c335b4c1dff",
+      "source": "When your account includes mobile egress, choose whether a cloud browser can use your phone’s network. You can require Wi-Fi or charging, set a daily data limit, and stop the relay from Settings."
     }
   }
 }
