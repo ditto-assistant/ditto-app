@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother Android plan changes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Resume or change a Google Play plan correctly",
+          "description": "Android subscription changes now use the active Google Play plan, so you can try a canceled purchase again without mistakenly resuming a sandbox plan. Subscription details also remain readable when a newer store type is returned."
+        }
+      ]
+    }
+  ]
+}

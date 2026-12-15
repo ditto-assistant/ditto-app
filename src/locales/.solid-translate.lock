@@ -71477,6 +71477,450 @@
     "Work with X media and video captions": {
       "hash": "f8ca3c51a3916a7f",
       "source": "Work with X media and video captions"
+    },
+    "A cleaner mobile home list": {
+      "hash": "771f93acc3b0a307",
+      "source": "A cleaner mobile home list"
+    },
+    "A newer memory updated or corrected this earlier detail": {
+      "hash": "8dc5c812f90ff31e",
+      "source": "A newer memory updated or corrected this earlier detail"
+    },
+    "A prompt no longer reappears in the composer after you send it, even when a background reply finishes or the chat reconnects. Cleared prompts stay cleared while chat history catches up.": {
+      "hash": "d1f4b0d417337f28",
+      "source": "A prompt no longer reappears in the composer after you send it, even when a background reply finishes or the chat reconnects. Cleared prompts stay cleared while chat history catches up."
+    },
+    "A steadier Android chat experience": {
+      "hash": "0129b28ea428b5ff",
+      "source": "A steadier Android chat experience"
+    },
+    "A steadier jump-to-latest button": {
+      "hash": "6002c7c97fadc5c5",
+      "source": "A steadier jump-to-latest button"
+    },
+    "Accounts on a store-provided trial now see subscription management instead of an upgrade prompt. Previously discovered plan options also remain available if a later refresh omits product details.": {
+      "hash": "52701bab7f07a533",
+      "source": "Accounts on a store-provided trial now see subscription management instead of an upgrade prompt. Previously discovered plan options also remain available if a later refresh omits product details."
+    },
+    "Add privacy controls for subjects": {
+      "hash": "04203f47c14015eb",
+      "source": "Add privacy controls for subjects"
+    },
+    "Allow Ditto to control this Mac. To see its screen from another device, open Chat details → Computers and choose View live.": {
+      "hash": "cfa0cefd08d26322",
+      "source": "Allow Ditto to control this Mac. To see its screen from another device, open Chat details → Computers and choose View live."
+    },
+    "Alternate": {
+      "hash": "1b99710fd13e12ca",
+      "source": "Alternate"
+    },
+    "Android improvements help image previews recover when files are temporarily unavailable and keep chat scrolling and the keyboard layout stable through device changes. Availability may depend on your app configuration.": {
+      "hash": "f90ebe2e34d82241",
+      "source": "Android improvements help image previews recover when files are temporarily unavailable and keep chat scrolling and the keyboard layout stable through device changes. Availability may depend on your app configuration."
+    },
+    "Android now waits to start the Play data sync service until the connection flow needs it, helping the mobile egress tunnel start more reliably.": {
+      "hash": "638ea3e421caf45e",
+      "source": "Android now waits to start the Play data sync service until the connection flow needs it, helping the mobile egress tunnel start more reliably."
+    },
+    "Android subscription changes now use the active Google Play plan, so you can try a canceled purchase again without mistakenly resuming a sandbox plan. Subscription details also remain readable when a newer store type is returned.": {
+      "hash": "1d07d4e62b70470b",
+      "source": "Android subscription changes now use the active Google Play plan, so you can try a canceled purchase again without mistakenly resuming a sandbox plan. Subscription details also remain readable when a newer store type is returned."
+    },
+    "Android users can manage Ditto subscriptions through Google Play when the feature is available for their account. Choose a plan in Ditto and complete the purchase using the Play billing flow.": {
+      "hash": "54f64094b2760060",
+      "source": "Android users can manage Ditto subscriptions through Google Play when the feature is available for their account. Choose a plan in Ditto and complete the purchase using the Play billing flow."
+    },
+    "Apply updates when you safely return": {
+      "hash": "87e47e7693187e7e",
+      "source": "Apply updates when you safely return"
+    },
+    "Approve X posts from chat": {
+      "hash": "9a7836ee29aad7a9",
+      "source": "Approve X posts from chat"
+    },
+    "Browse owned workflows in agent details": {
+      "hash": "365a1ccdfc124d81",
+      "source": "Browse owned workflows in agent details"
+    },
+    "Can’t reach this Mac": {
+      "hash": "18f9f4e77318adaa",
+      "source": "Can’t reach this Mac"
+    },
+    "Changing spaces no longer triggers stale chat state that can interrupt access checks or approval cards. Chat and space permissions now refresh more safely as you move between spaces.": {
+      "hash": "e59223e037a4a181",
+      "source": "Changing spaces no longer triggers stale chat state that can interrupt access checks or approval cards. Chat and space permissions now refresh more safely as you move between spaces."
+    },
+    "Chat now better preserves the visible message when it loads earlier messages or Ditto collapses a response. This helps prevent the conversation from jumping while its layout changes.": {
+      "hash": "25dc708a413556c8",
+      "source": "Chat now better preserves the visible message when it loads earlier messages or Ditto collapses a response. This helps prevent the conversation from jumping while its layout changes."
+    },
+    "Chat now distinguishes recoverable reply interruptions from other failures and offers an action such as retry when available. Neutral stream updates are also less likely to be presented as errors.": {
+      "hash": "251f5e15ac8635bd",
+      "source": "Chat now distinguishes recoverable reply interruptions from other failures and offers an action such as retry when available. Neutral stream updates are also less likely to be presented as errors."
+    },
+    "Chat now groups replies from other agents behind a compact preview, which you can expand to read the full exchange. Connected chat conversations also show when Ditto or a bot is preparing a reply.": {
+      "hash": "8a21df6499dc58cc",
+      "source": "Chat now groups replies from other agents behind a compact preview, which you can expand to read the full exchange. Connected chat conversations also show when Ditto or a bot is preparing a reply."
+    },
+    "Choose whether a subject is visible, hidden, or locked from its details. Use Show hidden in the subject list to find hidden subjects, and manage locked subjects in Settings under Security. Unlock them with a passkey or PIN.": {
+      "hash": "a802eaa955a7abb7",
+      "source": "Choose whether a subject is visible, hidden, or locked from its details. Use Show hidden in the subject list to find hidden subjects, and manage locked subjects in Settings under Security. Unlock them with a passkey or PIN."
+    },
+    "Clearer chat recovery messages": {
+      "hash": "5379d1e256eebd7b",
+      "source": "Clearer chat recovery messages"
+    },
+    "Competing note from the same timeframe — review alongside updates": {
+      "hash": "b6acacd907e38bb0",
+      "source": "Competing note from the same timeframe — review alongside updates"
+    },
+    "Complete app connections on desktop": {
+      "hash": "381be05b915c54da",
+      "source": "Complete app connections on desktop"
+    },
+    "Composer suggestions line up with text": {
+      "hash": "348b91d2a6d9661d",
+      "source": "Composer suggestions line up with text"
+    },
+    "Couldn't open Computer Use setup.": {
+      "hash": "922432f3388f58d1",
+      "source": "Couldn't open Computer Use setup."
+    },
+    "Date link": {
+      "hash": "79e32c15760e648f",
+      "source": "Date link"
+    },
+    "Date link · {{date}}": {
+      "hash": "6ad5dcb630d2fd54",
+      "source": "Date link · {{date}}"
+    },
+    "Direct a prompt to a space": {
+      "hash": "0059ea1d29c57a5d",
+      "source": "Direct a prompt to a space"
+    },
+    "Ditto Desktop on Windows": {
+      "hash": "e40c92d443825b46",
+      "source": "Ditto Desktop on Windows"
+    },
+    "Ditto Desktop releases now include a Windows installer, with improved handling of Windows file locations during setup and updates.": {
+      "hash": "eb24715692cce50b",
+      "source": "Ditto Desktop releases now include a Windows installer, with improved handling of Windows file locations during setup and updates."
+    },
+    "Do not restore a prompt after its reply finishes": {
+      "hash": "5beeb751a141cb3d",
+      "source": "Do not restore a prompt after its reply finishes"
+    },
+    "Earlier": {
+      "hash": "e10ae99074011888",
+      "source": "Earlier"
+    },
+    "Earlier event in this topic's timeline": {
+      "hash": "bb74607ad01f2922",
+      "source": "Earlier event in this topic's timeline"
+    },
+    "Easier mobile message actions": {
+      "hash": "32240d8543847521",
+      "source": "Easier mobile message actions"
+    },
+    "Entity bridge": {
+      "hash": "4c587d4063d08476",
+      "source": "Entity bridge"
+    },
+    "Expand cross-agent replies when you need them": {
+      "hash": "519c125ad2edc347",
+      "source": "Expand cross-agent replies when you need them"
+    },
+    "Find an action when a reply fails": {
+      "hash": "ae1eb6c1d48f8b96",
+      "source": "Find an action when a reply fails"
+    },
+    "Finish OAuth sign-in in your browser": {
+      "hash": "c98723be0966cdc7",
+      "source": "Finish OAuth sign-in in your browser"
+    },
+    "Flag a reply from its actions menu": {
+      "hash": "8b402eb297bba310",
+      "source": "Flag a reply from its actions menu"
+    },
+    "Follow conversations across agents": {
+      "hash": "1368d74c18a81da0",
+      "source": "Follow conversations across agents"
+    },
+    "Found through a multi-hop link via {{term}} connecting related memories": {
+      "hash": "23c23fb23abc42af",
+      "source": "Found through a multi-hop link via {{term}} connecting related memories"
+    },
+    "Found through a shared entity connecting separate clues in your question": {
+      "hash": "7e99287eac550523",
+      "source": "Found through a shared entity connecting separate clues in your question"
+    },
+    "Hide or lock a subject": {
+      "hash": "5c6dbfae68402f5f",
+      "source": "Hide or lock a subject"
+    },
+    "If Instagram writing tools are available in Ditto Desktop, connect a local Chrome session to draft and schedule posts. Review each proposed post in chat before publishing, and check its status if the outcome is uncertain.": {
+      "hash": "fec7ea99c185a4a8",
+      "source": "If Instagram writing tools are available in Ditto Desktop, connect a local Chrome session to draft and schedule posts. Review each proposed post in chat before publishing, and check its status if the outcome is uncertain."
+    },
+    "If older chat history cannot load, an inline message now lets you retry without leaving the conversation. Chat ignores cancelled page requests, and retrying a history load is less likely to interrupt other chat actions.": {
+      "hash": "1cff73aeffb78d32",
+      "source": "If older chat history cannot load, an inline message now lets you retry without leaving the conversation. Chat ignores cancelled page requests, and retrying a history load is less likely to interrupt other chat actions."
+    },
+    "Install and update the Windows app": {
+      "hash": "c92352ff36b013df",
+      "source": "Install and update the Windows app"
+    },
+    "Keep chat badges beneath the pinned card": {
+      "hash": "caa25dc9fd47ad15",
+      "source": "Keep chat badges beneath the pinned card"
+    },
+    "Keep inline suggestions aligned while typing": {
+      "hash": "2fbb5254b6d4d41b",
+      "source": "Keep inline suggestions aligned while typing"
+    },
+    "Keep previews and chat steady on Android": {
+      "hash": "138b8e8da7eaf629",
+      "source": "Keep previews and chat steady on Android"
+    },
+    "Keep Run cards up to date": {
+      "hash": "c57af0ba31f80d73",
+      "source": "Keep Run cards up to date"
+    },
+    "Keep sent messages sent": {
+      "hash": "ab1b4c0ac9e60cb4",
+      "source": "Keep sent messages sent"
+    },
+    "Keep trial subscriptions recognized": {
+      "hash": "b1d14c14827b87ae",
+      "source": "Keep trial subscriptions recognized"
+    },
+    "Keep working across desktop updates": {
+      "hash": "2051ff40b01d7459",
+      "source": "Keep working across desktop updates"
+    },
+    "Keep your place in chat": {
+      "hash": "0283fcf39987e8c2",
+      "source": "Keep your place in chat"
+    },
+    "Less interruption when Ditto updates": {
+      "hash": "e48c8a0cf949827a",
+      "source": "Less interruption when Ditto updates"
+    },
+    "Linked through an explicit date reference": {
+      "hash": "18affe36301ffbe3",
+      "source": "Linked through an explicit date reference"
+    },
+    "Linked through an explicit date reference ({{date}})": {
+      "hash": "d9700f3bb92128d3",
+      "source": "Linked through an explicit date reference ({{date}})"
+    },
+    "Linked via {{term}}": {
+      "hash": "2f2f03b3aac15826",
+      "source": "Linked via {{term}}"
+    },
+    "Manage Android subscriptions": {
+      "hash": "d36d6ef73125d7b8",
+      "source": "Manage Android subscriptions"
+    },
+    "Mention a space in the composer": {
+      "hash": "b8532537b96eab96",
+      "source": "Mention a space in the composer"
+    },
+    "More dependable workflow approvals": {
+      "hash": "d0afa306e0f79cea",
+      "source": "More dependable workflow approvals"
+    },
+    "More reliable Android connections": {
+      "hash": "2a5951c609035950",
+      "source": "More reliable Android connections"
+    },
+    "More reliable space switching": {
+      "hash": "fc6366367bb1b7e0",
+      "source": "More reliable space switching"
+    },
+    "More reliable subscription access": {
+      "hash": "5e6854da1c8a5f0f",
+      "source": "More reliable subscription access"
+    },
+    "Most recent state in this topic's timeline": {
+      "hash": "1d4153357244d138",
+      "source": "Most recent state in this topic's timeline"
+    },
+    "Multi-hop": {
+      "hash": "2366336da79302fd",
+      "source": "Multi-hop"
+    },
+    "Mute a thread or agent": {
+      "hash": "3c56604de73e8e7d",
+      "source": "Mute a thread or agent"
+    },
+    "Mute conversations and agents": {
+      "hash": "09db0e24ec0b5be7",
+      "source": "Mute conversations and agents"
+    },
+    "Open Ditto Desktop on this Mac. In Settings → On this computer, choose Resume on this Mac if stopped. Then check Computer Use and reconnect.": {
+      "hash": "b1114c3210a4ed77",
+      "source": "Open Ditto Desktop on this Mac. In Settings → On this computer, choose Resume on this Mac if stopped. Then check Computer Use and reconnect."
+    },
+    "Open More actions without menu overlap": {
+      "hash": "bc8da2a82f83285a",
+      "source": "Open More actions without menu overlap"
+    },
+    "Opening live view…": {
+      "hash": "664b60bc657e1d30",
+      "source": "Opening live view…"
+    },
+    "Organize standing approvals": {
+      "hash": "f2b8361fa3077e5c",
+      "source": "Organize standing approvals"
+    },
+    "Permission needed": {
+      "hash": "4e25d34a20313a61",
+      "source": "Permission needed"
+    },
+    "Post and schedule Instagram from chat": {
+      "hash": "4d54e3c3c309fb72",
+      "source": "Post and schedule Instagram from chat"
+    },
+    "Preserve the scroll position as history changes": {
+      "hash": "241b1c5a7e28ab3d",
+      "source": "Preserve the scroll position as history changes"
+    },
+    "Reconnect chat apps after an update": {
+      "hash": "b7c4f3d796ea8b5c",
+      "source": "Reconnect chat apps after an update"
+    },
+    "Recover chat history more easily": {
+      "hash": "60ef36f4ffc1d90f",
+      "source": "Recover chat history more easily"
+    },
+    "Remove routine app update notifications": {
+      "hash": "b38af09f5b92be61",
+      "source": "Remove routine app update notifications"
+    },
+    "Report assistant replies": {
+      "hash": "5c09376416a739ef",
+      "source": "Report assistant replies"
+    },
+    "Resume or change a Google Play plan correctly": {
+      "hash": "e00b9b8309a2a68f",
+      "source": "Resume or change a Google Play plan correctly"
+    },
+    "Retry loading older messages in chat": {
+      "hash": "43aaa0e7cc9fe7a1",
+      "source": "Retry loading older messages in chat"
+    },
+    "Return to the latest reply more easily": {
+      "hash": "63357e4e15dfbef1",
+      "source": "Return to the latest reply more easily"
+    },
+    "Review approvals grouped by tool": {
+      "hash": "90255b7ccaaee6d9",
+      "source": "Review approvals grouped by tool"
+    },
+    "Review Instagram posts before publishing": {
+      "hash": "ec2614af7a465578",
+      "source": "Review Instagram posts before publishing"
+    },
+    "Review X posts before sending": {
+      "hash": "4dff58e383fcc568",
+      "source": "Review X posts before sending"
+    },
+    "See an agent's workflows": {
+      "hash": "87af891095320e32",
+      "source": "See an agent's workflows"
+    },
+    "Settings no longer includes a separate category for routine app update notices, and Ditto no longer sends those notices to your notification inbox. Ditto can still show a recovery message when an update is required.": {
+      "hash": "70a5e01908ada350",
+      "source": "Settings no longer includes a separate category for routine app update notices, and Ditto no longer sends those notices to your notification inbox. Ditto can still show a recovery message when an update is required."
+    },
+    "Simpler notification settings": {
+      "hash": "a1e81560f1ed28a7",
+      "source": "Simpler notification settings"
+    },
+    "Smoother Android plan changes": {
+      "hash": "6de4e6c8c8926b5d",
+      "source": "Smoother Android plan changes"
+    },
+    "Standing approvals in Settings are now grouped by the tool they apply to, making it easier to review related permissions together. You can explicitly consolidate matching approvals when you choose to manage them as one.": {
+      "hash": "750c95c3600a3587",
+      "source": "Standing approvals in Settings are now grouped by the tool they apply to, making it easier to review related permissions together. You can explicitly consolidate matching approvals when you choose to manage them as one."
+    },
+    "Start Play data sync when needed": {
+      "hash": "b1455fff8a53aefd",
+      "source": "Start Play data sync when needed"
+    },
+    "Subscribe through Google Play": {
+      "hash": "76b4238539725685",
+      "source": "Subscribe through Google Play"
+    },
+    "Surfaced via related memories connected in your memory graph": {
+      "hash": "9c7ae46c97d75c81",
+      "source": "Surfaced via related memories connected in your memory graph"
+    },
+    "Switch spaces without chat access errors": {
+      "hash": "7b92061b5c8311c9",
+      "source": "Switch spaces without chat access errors"
+    },
+    "The inline prompt completion now stays aligned with the text in the rich composer, including when formatting or longer prompts change the layout.": {
+      "hash": "fe72acec34113f70",
+      "source": "The inline prompt completion now stays aligned with the text in the rich composer, including when formatting or longer prompts change the layout."
+    },
+    "The jump-to-latest button now appears consistently across platforms when you move away from the newest messages. Its visibility is less likely to flicker while a reply is streaming.": {
+      "hash": "8cc85916415323ee",
+      "source": "The jump-to-latest button now appears consistently across platforms when you move away from the newest messages. Its visibility is less likely to flicker while a reply is streaming."
+    },
+    "The More actions menu now opens above the mobile message sheet and stays tappable. Mobile menus also better account for the keyboard and screen edges.": {
+      "hash": "65f623f551084ad1",
+      "source": "The More actions menu now opens above the mobile message sheet and stays tappable. Mobile menus also better account for the keyboard and screen edges."
+    },
+    "The web app can now apply a waiting update silently when you return to a safe point, instead of interrupting your current work with a reload prompt. Updates that could disrupt an active session wait until it is safe to continue.": {
+      "hash": "b13d125d4fcc775a",
+      "source": "The web app can now apply a waiting update silently when you return to a safe point, instead of interrupting your current work with a reload prompt. Updates that could disrupt an active session wait until it is safe to continue."
+    },
+    "Unread badges, edit markers, and drag handles on mobile chat tiles now stay beneath the pinned Ditto card as you scroll.": {
+      "hash": "dda332e7f5bec1b8",
+      "source": "Unread badges, edit markers, and drag handles on mobile chat tiles now stay beneath the pinned Ditto card as you scroll."
+    },
+    "Updated later": {
+      "hash": "73f0534822cc610d",
+      "source": "Updated later"
+    },
+    "Use Report response on an assistant message to tell us about a reply. The option is available from the message actions on mobile and desktop.": {
+      "hash": "b19d4f1a1b05528d",
+      "source": "Use Report response on an assistant message to tell us about a reply. The option is available from the message actions on mobile and desktop."
+    },
+    "View live": {
+      "hash": "fbe9628a9380f412",
+      "source": "View live"
+    },
+    "When available, an agent details panel can show the workflows owned by that agent. The list is read-only, with loading and empty states that update as you switch contacts.": {
+      "hash": "b5f7405dfc52302c",
+      "source": "When available, an agent details panel can show the workflows owned by that agent. The list is read-only, with loading and empty states that update as you switch contacts."
+    },
+    "When available, connector and MCP sign-in can open in your system browser. After approval, you return to Ditto to finish connecting the app.": {
+      "hash": "abefc87d088366bc",
+      "source": "When available, connector and MCP sign-in can open in your system browser. After approval, you return to Ditto to finish connecting the app."
+    },
+    "When available, mute a conversation or agent from its sidebar menu and review muted threads in the agent panel. Muting can also pause memory saving for that conversation where supported.": {
+      "hash": "671f44ee95eb2874",
+      "source": "When available, mute a conversation or agent from its sidebar menu and review muted threads in the agent panel. Muting can also pause memory saving for that conversation where supported."
+    },
+    "When space mentions are available, type @ followed by a space name to scope your prompt to that space. A scope chip shows the selected space, and Ditto checks that the space is available before using it.": {
+      "hash": "9d950258aa655f3e",
+      "source": "When space mentions are available, type @ followed by a space name to scope your prompt to that space. A scope chip shows the selected space, and Ditto checks that the space is available before using it."
+    },
+    "When X writing tools are available, review a proposed post in its approval card before Ditto sends it. You can approve or reject the post, with account and delivery checks applied along the way.": {
+      "hash": "5500fde30a682f15",
+      "source": "When X writing tools are available, review a proposed post in its approval card before Ditto sends it. You can approve or reject the post, with account and delivery checks applied along the way."
+    },
+    "With desktop session preservation, supported chat app connections can survive a Ditto Desktop update and reconnect afterward. Ditto Code also adds thread settle controls, GitHub pull request status, follow-up actions, and a Teleport handoff when those tools are available.": {
+      "hash": "49232ebef196b4cc",
+      "source": "With desktop session preservation, supported chat app connections can survive a Ditto Desktop update and reconnect afterward. Ditto Code also adds thread settle controls, GitHub pull request status, follow-up actions, and a Teleport handoff when those tools are available."
+    },
+    "Workflow Run cards now keep their status and dismissal state consistent as live updates arrive. Repeated clicks and delayed updates are less likely to undo a completed action or show an outdated result.": {
+      "hash": "a2b27890a616076d",
+      "source": "Workflow Run cards now keep their status and dismissal state consistent as live updates arrive. Repeated clicks and delayed updates are less likely to undo a completed action or show an outdated result."
     }
   }
 }

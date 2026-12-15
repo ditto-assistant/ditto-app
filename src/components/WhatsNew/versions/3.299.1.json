@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to the latest reply more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "A steadier jump-to-latest button",
+          "description": "The jump-to-latest button now appears consistently across platforms when you move away from the newest messages. Its visibility is less likely to flicker while a reply is streaming."
+        }
+      ]
+    }
+  ]
+}

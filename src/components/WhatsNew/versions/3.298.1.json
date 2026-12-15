@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Composer suggestions line up with text",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep inline suggestions aligned while typing",
+          "description": "The inline prompt completion now stays aligned with the text in the rich composer, including when formatting or longer prompts change the layout."
+        }
+      ]
+    }
+  ]
+}

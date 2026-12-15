@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Ditto Desktop on Windows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Install and update the Windows app",
+          "description": "Ditto Desktop releases now include a Windows installer, with improved handling of Windows file locations during setup and updates."
+        }
+      ]
+    }
+  ]
+}

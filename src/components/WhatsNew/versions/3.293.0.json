@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mute conversations and agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Mute a thread or agent",
+          "description": "When available, mute a conversation or agent from its sidebar menu and review muted threads in the agent panel. Muting can also pause memory saving for that conversation where supported."
+        }
+      ]
+    }
+  ]
+}
