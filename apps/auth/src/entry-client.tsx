@@ -722,6 +722,16 @@ export function wireCLIDevicePermissionForm(form: HTMLFormElement): void {
   ]
   const total = itemBoxes.length
 
+  const formatCount = (
+    template: string | undefined,
+    fallback: string,
+    checked: number,
+    countTotal: number
+  ) =>
+    (template || fallback)
+      .replace("__CHECKED__", String(checked))
+      .replace("__TOTAL__", String(countTotal))
+
   const sync = () => {
     let totalChecked = 0
     const byGroup = new Map<string, { checked: number; total: number }>()
@@ -745,11 +755,21 @@ export function wireCLIDevicePermissionForm(form: HTMLFormElement): void {
       const group = counter.dataset.permissionGroupCount || ""
       const stats = byGroup.get(group)
       if (stats) {
-        counter.textContent = `${stats.checked} of ${stats.total} selected`
+        counter.textContent = formatCount(
+          counter.dataset.permissionGroupTemplate,
+          "__CHECKED__ of __TOTAL__ selected",
+          stats.checked,
+          stats.total
+        )
       }
     }
     if (summary) {
-      summary.textContent = `${totalChecked} of ${total} allowed`
+      summary.textContent = formatCount(
+        summary.dataset.permissionSummaryTemplate,
+        "__CHECKED__ of __TOTAL__ allowed",
+        totalChecked,
+        total
+      )
     }
   }
 

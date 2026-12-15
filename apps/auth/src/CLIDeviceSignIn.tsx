@@ -314,8 +314,16 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
                           class="text-xs tabular-nums text-muted-foreground"
                           data-permission-summary="true"
                           data-permission-total={String(totalCount())}
+                          data-permission-summary-template={t(
+                            msg("{{checked}} of {{total}} allowed"),
+                            {
+                              checked: "__CHECKED__",
+                              total: "__TOTAL__",
+                            }
+                          )}
                         >
-                          {t(msg("0 of {{total}} allowed"), {
+                          {t(msg("{{checked}} of {{total}} allowed"), {
+                            checked: "0",
                             total: String(totalCount()),
                           })}
                         </span>
@@ -344,10 +352,21 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
                                     data-permission-group-total={String(
                                       group.permissions.length
                                     )}
+                                    data-permission-group-template={t(
+                                      msg("{{checked}} of {{total}} selected"),
+                                      {
+                                        checked: "__CHECKED__",
+                                        total: "__TOTAL__",
+                                      }
+                                    )}
                                   >
-                                    {t(msg("0 of {{total}} selected"), {
-                                      total: String(group.permissions.length),
-                                    })}
+                                    {t(
+                                      msg("{{checked}} of {{total}} selected"),
+                                      {
+                                        checked: "0",
+                                        total: String(group.permissions.length),
+                                      }
+                                    )}
                                   </p>
                                 </div>
                                 <Show when={group.permissions.length > 1}>

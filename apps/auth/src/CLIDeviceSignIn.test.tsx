@@ -31,9 +31,24 @@ describe("heyditto CLI device sign-in page (DITTO-3976, DITTO-4008)", () => {
     expect(screen.getByTestId("auth-cli-device-unverified")).toBeVisible()
     expect(screen.getByText("This sign-in also asks to:")).toBeVisible()
 
-    // Files group has 3 scopes -> shows group header + Allow all toggle + risk badges.
+    // Files group has 3 scopes -> shows group header + Allow all toggle + risk badges
+    // and server-localized counter templates for progressive client updates.
     const filesGroup = screen.getByTestId("auth-cli-perm-group-files")
     expect(within(filesGroup).getByText("Files")).toBeVisible()
+    expect(
+      filesGroup.querySelector("[data-permission-group-count='files']")
+    ).toHaveAttribute(
+      "data-permission-group-template",
+      "__CHECKED__ of __TOTAL__ selected"
+    )
+    expect(
+      screen
+        .getByTestId("auth-cli-device-permissions")
+        .querySelector("[data-permission-summary='true']")
+    ).toHaveAttribute(
+      "data-permission-summary-template",
+      "__CHECKED__ of __TOTAL__ allowed"
+    )
     const filesAllowAll = within(filesGroup).getByRole("checkbox", {
       name: /Allow all/,
     })
