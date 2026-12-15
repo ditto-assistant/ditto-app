@@ -447,6 +447,46 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     expect(api.approve).not.toHaveBeenCalled()
   })
 
+  it("shows the exact account for a locked Discord webhook draft", async () => {
+    const discord = ALL_CHAT_APPS[0]
+    const args = {
+      source: "webhook",
+      mentions: [{ user_id: "123456789012345678", label: "@Sam" }],
+      text: "Hello @Sam. Email user_@example.com",
+    }
+    const row = makeRow(discord, { arguments: args })
+    Object.assign(row.presentation!, {
+      editable: false,
+      readOnly: "mentions",
+      text: args.text,
+    })
+    api.get.mockResolvedValue(row)
+    renderCard(envelope(discord.toolName, args))
+    await screen.findByRole("heading", { name: "#releases" })
+    expect(screen.getByText("@Sam (123456789012345678)")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled()
+    expect(screen.queryByText(/plain text/)).not.toBeInTheDocument()
+  })
+
+  it("blocks a partial Discord label in a webhook draft", async () => {
+    const discord = ALL_CHAT_APPS[0]
+    const args = {
+      source: "webhook",
+      mentions: [{ user_id: "123456789012345678", label: "@Sam" }],
+      text: "Hello @Samuel",
+    }
+    const row = makeRow(discord, { arguments: args })
+    Object.assign(row.presentation!, {
+      editable: false,
+      readOnly: "mentions",
+      text: args.text,
+    })
+    api.get.mockResolvedValue(row)
+    renderCard(envelope(discord.toolName, args))
+    await screen.findByRole("heading", { name: "#releases" })
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled()
+  })
+
   it("labels explicitly literal Discord names", async () => {
     const discord = ALL_CHAT_APPS[0]
     const args = { ...discord.args, literal_at_names: true }

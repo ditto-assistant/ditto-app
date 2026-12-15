@@ -21,10 +21,10 @@ import { msg, T, useT } from "@/i18n"
 import {
   chatTooLong,
   containsDiscordMassMention,
-  withoutDiscordEmails,
   isComposingKey,
   sendBytes,
   sendLength,
+  withoutDiscordEmails,
 } from "@/lib/sendEdit"
 import { cn } from "@/lib/utils"
 import type { ResolvedChatAppLink } from "@/lib/chatAppLinks"
@@ -153,6 +153,16 @@ export function chatSendConfirmed(
   }
 }
 
+const discordTargets = z
+  .array(
+    z.object({
+      user_id: z.string().regex(/^[1-9][0-9]{14,19}$/),
+      label: z.string().regex(/^@[^@\r\n]+$/),
+    })
+  )
+  .min(1)
+  .max(10)
+
 export const TelegramSendApproval: Component<{
   state: Accessor<TelegramCardState>
   presentation: Accessor<TelegramPresentation | undefined>
@@ -160,6 +170,7 @@ export const TelegramSendApproval: Component<{
   provider?: string
   /** The envelope's draft, shown read-only until the server row loads. */
   literalAtNames?: Accessor<boolean>
+  discordTargets?: Accessor<unknown>
   placeholderText: Accessor<string>
   result: Accessor<unknown>
   /** Whether the app confirmed the send; defaults to the provider's receipt check. */
@@ -232,8 +243,37 @@ export const TelegramSendApproval: Component<{
     !massMention() &&
     !rawPing() &&
     /@[^\s@]/u.test(withoutDiscordEmails(value()))
+  const webhook = () =>
+    provider() === "discord" && props.presentation()?.readOnly === "mentions"
+  const targets = createMemo(() => {
+    if (!webhook() || props.presentation()?.editable !== false) return ""
+    const result = discordTargets.safeParse(props.discordTargets?.())
+    if (!result.success) return ""
+    const ids = new Set<string>()
+    let rest = finalText()
+    for (const person of result.data) {
+      const parts = finalText().split(person.label)
+      const before = parts[0] ?? ""
+      const after = parts[1] ?? ""
+      if (
+        ids.has(person.user_id) ||
+        parts.length !== 2 ||
+        !rest.includes(person.label) ||
+        (before && !" \t\n([,".includes(before.slice(-1))) ||
+        (after &&
+          !/^\.(?:[ \t\n]|$)/.test(after) &&
+          !" \t\n,!?)]".includes(after.charAt(0)))
+      )
+        return ""
+      ids.add(person.user_id)
+      rest = rest.replace(person.label, " ")
+    }
+    if (/@[^\s@]/u.test(withoutDiscordEmails(rest))) return ""
+    return result.data.map((m) => `${m.label} (${m.user_id})`).join(", ")
+  })
   const invalidMention = () =>
-    rawPing() || (hasAtName() && !props.literalAtNames?.())
+    rawPing() ||
+    (webhook() ? !targets() : hasAtName() && !props.literalAtNames?.())
   // Count only once it starts to matter, so a short note stays uncluttered.
   const showCount = () =>
     length() >= Math.floor(maxLength() * 0.8) ||
@@ -327,6 +367,11 @@ export const TelegramSendApproval: Component<{
         msg(
           "Availability reminders are sent with their exact preview text and can't be edited here."
         )
+      )
+    }
+    if (webhook()) {
+      return t(
+        msg("Discord will post this exact text through a server webhook.")
       )
     }
     if (reason === "mentions") {
@@ -715,6 +760,11 @@ export const TelegramSendApproval: Component<{
             />
           </Show>
 
+          <Show when={props.state() === "pending" && targets()}>
+            <p class="mt-2 break-words text-sm">
+              <T>Discord accounts to mention</T> <bdi>{targets()}</bdi>
+            </p>
+          </Show>
           <Show when={props.state() === "pending" && invalidMention()}>
             <p role="alert" class="mt-2 text-sm text-destructive">
               <T>
@@ -725,7 +775,10 @@ export const TelegramSendApproval: Component<{
           </Show>
           <Show
             when={
-              props.state() === "pending" && hasAtName() && !invalidMention()
+              props.state() === "pending" &&
+              !webhook() &&
+              hasAtName() &&
+              !invalidMention()
             }
           >
             <p class="mt-2 text-sm text-muted-foreground">
