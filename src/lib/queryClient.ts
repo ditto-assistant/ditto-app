@@ -8,6 +8,7 @@ import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { clearAllAgentsHomeSnapshots } from "@/lib/agentsHomeSnapshot"
 import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
+import { clearAllTermsConsentSnapshots } from "@/lib/tosConsentSnapshot"
 import {
   deserializePersistedCache,
   serializePersistedCache,
@@ -330,6 +331,7 @@ export function clearQueryCaches() {
   persister.removeClient()
   clearAllMainFeedSnapshots()
   clearAllAgentsHomeSnapshots()
+  clearAllTermsConsentSnapshots()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

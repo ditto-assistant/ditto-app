@@ -220,6 +220,32 @@ export default function Modal({
   // The provider mounts a Modal only while it is open, but read the open
   // state reactively anyway so these effects stay correct if that changes.
   const isOpen = () => !!getModalState(id)
+  let capturedOpener: HTMLElement | null = (() => {
+    if (typeof document === "undefined") return null
+    const active = document.activeElement
+    return active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement
+      ? active
+      : null
+  })()
+  createEffect(isOpen, (open) => {
+    if (!open) {
+      capturedOpener = null
+      return
+    }
+    if (!capturedOpener && typeof document !== "undefined") {
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !modalRef?.contains(active)
+      ) {
+        capturedOpener = active
+      }
+    }
+  })
   createEffect(
     () => ({
       open: isOpen(),
@@ -434,7 +460,7 @@ export default function Modal({
           null,
         modalElement: activeModalRef,
         onClose: closeModal,
-        returnFocusTo,
+        returnFocusTo: returnFocusTo ?? capturedOpener,
       })
 
       return releaseFocusTrap

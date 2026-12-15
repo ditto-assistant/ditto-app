@@ -163,6 +163,7 @@ import {
   parseOnboardingAcquisition,
 } from "@/lib/onboardingIntent"
 import { rememberLanding } from "@/lib/landingNote"
+import { clearTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import type { JSX } from "@solidjs/web"
 import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
 
@@ -910,6 +911,7 @@ const LoginForm = (props: LoginFormProps) => {
     if (isNewUser) {
       if (!options?.newAccount) claimCampaign(user, true)
       localStorage.removeItem("hasSeenTOS")
+      clearTermsConsentSnapshot(user.uid)
     }
 
     const email = user.email
