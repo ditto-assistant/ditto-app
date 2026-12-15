@@ -7743,6 +7743,36 @@ describe("SendMessage", () => {
         return { textarea, deck, trigger }
       }
 
+      it("closes on Escape while the caret is still in the draft", () => {
+        // DITTO-3999: the rich editor consumes Escape (ProseMirror prevents
+        // default) before it bubbles, so the drawer only closed when focus was
+        // inside it.
+        const { textarea, deck, trigger } = renderModelDrawer()
+        const editorEscape = vi.fn((event: KeyboardEvent) => {
+          if (event.key === "Escape") event.preventDefault()
+        })
+        textarea.addEventListener("keydown", editorEscape)
+        fireEvent.pointerDown(trigger, {
+          button: 0,
+          pointerId: 8,
+          pointerType: "mouse",
+          clientX: 100,
+          clientY: 100,
+        })
+        expect(deck).toHaveAttribute("data-layout", "model")
+        expect(trigger).toHaveAttribute("aria-expanded", "true")
+        textarea.focus()
+
+        fireEvent.keyDown(textarea, { key: "Escape" })
+        flush()
+
+        expect(trigger).toHaveAttribute("aria-expanded", "false")
+        expect(deck).not.toHaveAttribute("data-layout", "model")
+        // One Escape closes one layer: the editor never sees it.
+        expect(editorEscape).not.toHaveBeenCalled()
+        textarea.removeEventListener("keydown", editorEscape)
+      })
+
       it("opens inline options and returns focus after changing reasoning", async () => {
         const { textarea, deck, trigger } = renderModelDrawer()
         // Reasoning is named in the label, not repeated on the chip.

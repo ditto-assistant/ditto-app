@@ -61,7 +61,7 @@ describe("V2 composer context style contract", () => {
       /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="model"[^)]*\)\s*\{\s*border-top-color: transparent;/
     )
     expect(desktopStyles).toMatch(
-      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(calc\(104px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
+      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(\s*max\(calc\(112px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 180px\),\s*52vh\s*\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
     )
     expect(desktopStyles).toMatch(
       /\.composer-context-deck\[data-layout="model"\][\s\S]*?\.composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 1\.25fr\) minmax\(0, 1fr\);/
@@ -69,6 +69,20 @@ describe("V2 composer context style contract", () => {
     expect(desktopStyles).toMatch(
       /\.composer-context-deck\[data-layout="model"\][\s\S]*?\.composer-context-panel \{[\s\S]*?grid-area: 2 \/ 1;/
     )
+  })
+
+  it("sizes the model chip to its label instead of the toolbar gap", () => {
+    // DITTO-3999: as a flex: 1 item the chip spanned the empty space after
+    // Memory, so clicking blank toolbar space opened the model drawer.
+    const chip = ruleBody(styles, ".composer-model-chip")
+    expect(chip).toContain("flex: 0 1 auto")
+    expect(chip).toContain("margin-left: auto")
+    expect(chip).not.toMatch(/flex: 1;/)
+    const mobileChip = ruleBody(
+      styles,
+      "  .product-shell .mobile-command-region .composer-model-chip"
+    )
+    expect(mobileChip).toContain("margin-left: 0")
   })
 
   it("keeps the context chips in the phone composer's action line", () => {
